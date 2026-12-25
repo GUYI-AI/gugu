@@ -1,6 +1,12 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "正在下载…",
+    "done": "已保存",
+    "keepOpen": "请让咕咕留在前台",
+    "cancel": "取消"
+  },
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
@@ -14,6 +20,7 @@ export default {
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
   },
+  "customerSupport": { "solved": "解决了", "unresolved": "还是不行", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
@@ -75,105 +82,11 @@ export default {
     },
     "turnFailure": {
       "reply": {
-        "fiveHourQuota": {
-          "lead": "我的模型账号",
-          "cause": "五小时额度用完",
-          "tail": "了，"
-        },
-        "weeklyQuota": {
-          "lead": "我的模型账号",
-          "cause": "周限额度用完",
-          "tail": "了，"
-        },
-        "monthlyQuota": {
-          "lead": "我的模型账号",
-          "cause": "月限额度用完",
-          "tail": "了，"
-        },
-        "creditsQuota": {
-          "lead": "我的",
-          "cause": "咕咕积分用完",
-          "tail": "了，"
-        },
-        "quota": {
-          "lead": "我的模型账号",
-          "cause": "额度用完",
-          "tail": "了，"
-        },
-        "rateLimited": {
-          "lead": "我的模型账号被",
-          "cause": "限流",
-          "tail": "了，"
-        },
-        "modelUnavailable": {
-          "lead": "我用的",
-          "cause": "模型不可用",
-          "tail": "，"
-        },
-        "network": {
-          "lead": "我和模型服务的",
-          "cause": "连接断开",
-          "tail": "了，"
-        },
-        "timeout": {
-          "lead": "模型",
-          "cause": "响应超时",
-          "tail": "，"
-        },
-        "authentication": {
-          "lead": "我的模型账号",
-          "cause": "没有授权",
-          "tail": "，"
-        },
-        "one": "这条没回上，",
-        "quotaReset": "额度重置时间 {{time}}。",
-        "many": "刚才的消息没回上，",
-        "changeModel": "换个模型再发我一次。",
-        "afterRecovery": "恢复后再发我一次。",
-        "tryAgain": "再发我一次试试。",
+        "failed": "失败",
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
-      "card": {
-        "appUnavailable": "应用不可用",
-        "deliveryRejected": "消息未送达",
-        "outcomeUnknown": "发送失败",
-        "generic": "回复未完成",
-        "authentication": "模型服务拒绝了授权",
-        "network": "无法连接模型服务",
-        "timeout": "响应超时",
-        "rateLimited": "请求过于频繁",
-        "recovered": "{{name}} 之前 {{count}} 次未完成，现已恢复。",
-        "settings": "打开设置"
-      },
-      "state": {
-        "quota": "额度已用完",
-        "fiveHourQuota": "五小时额度已满",
-        "creditsQuota": "咕咕积分不足",
-        "weeklyQuota": "周限额度已满",
-        "monthlyQuota": "月限额度已满",
-        "modelUnavailable": "模型不可用"
-      },
-      "stateAction": "{{name}} {{state}}，点击切换模型",
-      "authentication": "模型服务拒绝了本次请求的授权，回复未完成。",
-      "network": "与模型服务的连接中断，本次回复未完成。",
-      "fiveHourQuota": "五小时额度不足，当前账号暂时无法回复。",
-      "creditsQuota": "咕咕积分不足，充值或切换模型后再试。",
-      "weeklyQuota": "周限额度不足，当前账号暂时无法回复。",
-      "monthlyQuota": "月限额度不足，当前账号暂时无法回复。",
-      "rateLimited": "请求过于频繁，请稍后重试。",
-      "quota": "当前模型账号的额度已用完，请切换模型或等待额度恢复。",
-      "modelUnavailable": "模型服务暂时不可用，请稍后重试或切换模型。",
-      "changeModel": "切换模型",
-      "close": "关闭",
-      "deliveryRejected": "该消息未送达助理，且不会自动重新发送。",
-      "notAdmitted": "消息已保留，助理就绪后回复。",
-      "outcomeUnknown": "消息发送失败。",
-      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。",
-      "appUnavailable": "未送达：该消息来自应用，此应用无法在该智能体的运行设备上使用（未安装、已关闭、需要更新，或不支持手机）。",
-      "retry": "重试",
-      "retrying": "重试中…",
-      "timeout": "智能体长时间未响应，本次回复未完成"
+      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。"
     }
   },
   "announcement": {
@@ -202,19 +115,15 @@ export default {
     },
     "attachment": "[附件]",
     "backToList": "返回对话列表",
+    "backToListUnread": "返回对话列表，别处有 {{count}} 条未读",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInChatFolder": "在聊天文件夹中显示", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览", "emptyTable": "表格是空的", "column": "第 {{index}} 列", "firstRows": "前 {{shown}} 行", "firstColumns": "前 {{shown}} 列", "tableCut": "只显示{{parts}}", "tableCutJoin": "、", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
     },
-    "loadFailedBody": "无法加载聊天记录，这并不表示没有消息。请重试。",
-    "loadFailedCopy": "复制",
-    "loadFailedDetails": "查看详情",
-    "loadFailedHideDetails": "收起详情",
     "loadFailedRetry": "重试",
-    "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
     "loadingMessages": "正在读取消息…",
     "management": {
@@ -248,6 +157,10 @@ export default {
     "selectedMessages": "已选 {{count}} 条",
     "selectedMessages_one": "已选 {{count}} 条",
     "selectedMessages_other": "已选 {{count}} 条",
+    "deleteSelectedTitle_one": "删除 {{count}} 条消息",
+    "deleteSelectedTitle_other": "删除 {{count}} 条消息",
+    "deleteSelectedConfirm_one": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
+    "deleteSelectedConfirm_other": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
     "settings": {
       "conversation": "对话设置",
       "members": "聊天成员"
@@ -315,6 +228,23 @@ export default {
     }
   },
   "chatList": {
+    "selectMany": "多选",
+    "selectedCount": "已选 {{count}} 个",
+    "selectAll": "全选",
+    "exitSelection": "退出多选",
+    "switchModel": "换模型",
+    "archiveAgents": "归档智能体",
+    "nameSeparator": "、",
+    "modelSwitched": "{{name}}已换成 {{model}}",
+    "modelsSwitched": "{{count}} 个智能体已换成 {{model}}",
+    "modelSwitchFailed": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelListFailed": "读不到 {{names}} 的模型列表",
+    "modelSignedOut": "{{names}} 的引擎还没登录",
+    "modelNoneShared": "这几个没有都能用的模型",
+    "modelNone": "没有可换的模型",
+    "batchFailed": "{{count}} 个没有改成",
     "unpinFromSidebar": "取消固定到左侧栏",
     "hide": "从列表隐藏",
     "createAgent": "新建智能体",
@@ -341,6 +271,8 @@ export default {
     "emptyHint": "点击上方“新建智能体”开始对话",
     "emptyHintMobile": "点右上角的铅笔图标，新建智能体开始对话",
     "enableNotifications": "开启通知",
+    "markUnread": "设为未读",
+    "markedUnread": "已设为未读",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
     "markAllReadConfirm": "将清除所有会话的未读标记，包括已静音的会话。",
@@ -491,17 +423,17 @@ export default {
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
     "file": "文件",
-    "photos": "照片",
+    "photos": "相册",
     "recentPhotos": "最近照片",
     "originalPhotos": "原图",
     "recentPhotoReadFailed": "无法读取这张照片",
-    "camera": "拍摄",
+    "camera": "拍照",
     "memberType": {
       "all": "全员"
     },
     "mentionAll": "所有人",
     "mentionNoMatch": "没有匹配的成员",
-    "mentionRoleHuman": "人",
+    "mentionRoleHuman": "成员",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
     "removeAttachment": "移除 {{fileName}}",
@@ -512,6 +444,7 @@ export default {
     "filesSendFailed": "{{count}} 个文件发送失败：{{guidance}}",
     "failureReason": {
       "tooLarge": "超过服务器允许的文件大小，请缩小后重新发送",
+      "overLimit": "文件超过上限 {{limit}}，请缩小后重新发送",
       "signIn": "登录已失效，请重新登录后发送",
       "denied": "没有发送权限，请确认对话权限后重新发送",
       "busy": "发送过于频繁，请稍后重新发送",
@@ -560,6 +493,8 @@ export default {
     "selected_one": "已选 {{count}} 个",
     "selected_other": "已选 {{count}} 个",
     "shareFailed": "分享失败，请稍后重试",
+    "preparingShare": "正在准备分享…",
+    "preparingOpen": "正在准备打开…",
     "shareToApps": "分享到其他应用",
     "title": "转发"
   },
@@ -691,6 +626,68 @@ export default {
     },
     "renameHintTopic": "编辑话题名",
     "renamePlaceholderTopic": "话题名称",
+    "bots": {
+      "settings": "设置",
+      "runsOn": "运行设备",
+      "external": "外部接入",
+      "title": "机器人",
+      "count": "{{count}} 个",
+      "add": "新建",
+      "ownedBy": "{{name}}的",
+      "full": "本群已有 {{count}} 个",
+      "emptyTitle": "还没有机器人",
+      "emptyBody": "把别处运行的智能体接进群，比如 Muse。它能被 @，用自己的名字回复。",
+      "createTitle": "新建机器人",
+      "pictureOptional": "头像（选填）",
+      "upload": "上传图片",
+      "name": "名字",
+      "originOptional": "来自哪里（选填）",
+      "originPlaceholder": "如 Muse",
+      "bioOptional": "它能做什么（选填）",
+      "bioPlaceholder": "一句话，如 汇总竞品动态，收发文件",
+      "create": "创建",
+      "connect": "接入",
+      "waitingFor": "等{{name}}连上",
+      "linked": "已接通",
+      "polledAgo": "{{time}}连接过",
+      "key": "密钥",
+      "copy": "复制",
+      "keyCopied": "密钥已复制",
+      "keyOnce": "只显示这一次",
+      "instructionsLabel": "接入说明",
+      "copyInstructions": "复制接入说明",
+      "instructionsCopied": "接入说明已复制",
+      "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
+      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种都要登记，或者登记它们共同的开头 {{root}}/。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "sectionProfile": "资料",
+      "lastPoll": "最近连接",
+      "neverPolled": "还没连上",
+      "reset": "重新生成密钥",
+      "inGroup": "所在的群",
+      "receives": "收到什么",
+      "listenPassive": "只收 @ 和回复",
+      "listenActive": "本群所有新消息",
+      "sectionSwitch": "停用与删除",
+      "disable": "停用",
+      "disabledOn": "停用期间它收不到也发不了消息；打开后用原来的密钥照常接入。",
+      "delete": "删除机器人",
+      "deleted": "已删除",
+      "resetTitle": "重新生成「{{name}}」的密钥？",
+      "resetBody": "旧密钥立刻失效，接着把新密钥交给它。",
+      "resetConfirm": "重新生成",
+      "deleteTitle": "删除「{{name}}」？",
+      "deleteBody": "它会离开本群，密钥立刻失效。它发过的消息保留。",
+      "deleteConfirm": "删除",
+      "disabledLine": "已停用",
+      "waitingLine": "还没连上",
+      "notLinked": "没接通",
+      "idleHours": "{{count}} 小时没连接了",
+      "idleHours_one": "{{count}} 小时没连接了",
+      "idleHours_other": "{{count}} 小时没连接了",
+      "idleDays": "{{count}} 天没连接了",
+      "idleDays_one": "{{count}} 天没连接了",
+      "idleDays_other": "{{count}} 天没连接了"
+    },
     "webhooks": {
       "dmIntro": "外部系统拿到地址，就能往这个私聊发消息。地址相当于密码，只发给要用的系统。",
       "dmEmpty": "添加 Webhook，接收部署、CI 或监控通知。",
@@ -846,8 +843,10 @@ export default {
     "directTopicSource": "来自私聊「{{name}}」",
     "backToDirect": "回到私聊",
     "backToGroup": "回到群",
+    "search": "搜索",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",
+    "peopleAndAgents": "{{people}}，{{agents}}",
     "people": "{{count}} 人",
     "people_one": "{{count}} 人",
     "agents": "{{count}} 个智能体",
@@ -886,6 +885,7 @@ export default {
   "message": {
     "myAgentTag": "我的智能体",
     "removedMemberName": "{{name}}（已移除）",
+    "botTag": "机器人",
     "webhookTag": "Webhook",
     "webhookCardBody": "这条消息来自外部系统。回复不会发给该系统。",
     "webhookCardManage": "在群管理里查看",
@@ -937,8 +937,8 @@ export default {
     "unreadable": "消息无法显示",
     "sendStatus": {
       "resend": "重发",
-      "archived": "对方已归档、未送达",
-      "removed": "对方已移除、未送达",
+      "archived": "已归档、未送达",
+      "removed": "已移除、未送达",
       "refused": "未送达",
       "failed": "发送失败",
       "albumImagesFailed": "{{count}} 张未发出",
@@ -946,6 +946,12 @@ export default {
       "failedActions": "发送失败消息操作",
       "failedHint": "发送失败，点击查看消息操作",
       "undelivered": "所在实例未运行、未送达",
+      "named": {
+        "undelivered": "{{names}}：所在实例未运行、未送达",
+        "archived": "{{names}}：已归档、未送达",
+        "removed": "{{names}}：已移除、未送达",
+        "refused": "{{names}}：未送达"
+      },
       "sending": "发送中",
       "failure": {
         "hostOffline": "运行该智能体的设备离线，设备上线后将自动发送",
@@ -994,7 +1000,9 @@ export default {
     "viaApp": "由『{{app}}』应用代你发送",
     "viaAppFor": "由『{{app}}』应用代 {{name}} 发送",
     "voice": "语音消息 {{duration}}",
+    "whisperBetween": "{{from}} 给 {{to}} 的悄悄话",
     "whisperBoth": "仅你与对方可见的悄悄话",
+    "whisperFrom": "{{from}} 发的悄悄话",
     "whisperOnlyYou": "仅你可见的悄悄话",
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
@@ -1011,7 +1019,6 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "offscreenFailure": "「{{chatName}}」中的消息未送达，回到该对话可重试或丢弃",
     "chatById": "会话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",
     "sendFailed": "发送失败"
@@ -1031,7 +1038,17 @@ export default {
     "searchChats": "搜索对话",
     "title": "发送到"
   },
+  "quoteLine": {
+    "sender": "<name>{{name}}</name>：",
+    "gone": "原消息已不在",
+    "unloaded": "原消息",
+    "image": "[图片]",
+    "file": "[文件] {{name}}",
+    "voice": "[语音]"
+  },
   "topic": {
+    "origin": "跳到原消息",
+    "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
     "noInviteCandidates": "暂无可邀请的成员。",
     "sendInvitation": "发送邀请",

@@ -7,7 +7,10 @@ import './lib/diagnostics/errorCaptureBootstrap'
 import './lib/insecure-context-shims'
 // 没更新过的老 Android WebView(Chrome 91)没有 structuredClone,首屏渲染即抛;同样 import 即装。
 import './lib/platform/legacy-webview-shims'
+// A phone may be pointed at a self-hosted server from its sign-in screen.
+import './mobile/own-server/installPhoneOwnServer'
 import { installPasswordSaveCards } from './lib/diagnostics/passwordSaveCards'
+import { installPasswordVaultUi } from './lib/diagnostics/passwordVaultUi'
 import React from 'react'
 import { MotionConfig } from 'framer-motion'
 import App from './App'
@@ -38,6 +41,7 @@ import './lib/connection-copy'
 import './styles/sora.css'
 import './styles/tokens.css'
 import { StartupMotionBoundary } from './components/StartupMotionBoundary'
+import { isAndroidStartupRuntime } from './platform/androidStartupHandoff'
 import { AndroidStartupFrame } from './platform/AndroidStartupFrame'
 import '@gugu/session-shared/animation-visibility.css'
 import '@gugu/session-shared/running-glyph.css'
@@ -48,9 +52,12 @@ import { followConnection } from './lib/connection'
 import { installStorageUnreachableNotice } from './lib/storageUnreachableNotice'
 import { installSelectionEnd } from './lib/platform/selectionEnd'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
+import { installAccountProcessHostBridge } from './lib/session/installAccountProcessHostBridge'
 
 // The shell supplies its previews and the phone's on-demand App host before rendering.
 wireMainRendererViews()
+// Before the first render: with accounts in their own processes, every session-host reader reaches the account's process.
+installAccountProcessHostBridge()
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()
@@ -72,6 +79,7 @@ installScrollbarAutoHide()
 followConnection()
 installStorageUnreachableNotice()
 installSelectionEnd()
+installPasswordVaultUi()
 installPasswordSaveCards()
 
 // @@@1238-platform-attr / @@@822 — surface the OS to CSS. Mac keeps native traffic lights (titleBarStyle:hiddenInset);
@@ -95,6 +103,7 @@ if (window.desktopWindow) document.documentElement.dataset.windowMaterial = 'opa
 notifyHostTheme()
 // 安卓壳的系统栏同理(@@@mobile-shell-chrome),开机一次、之后跟属性走。
 startShellChromeTone()
+if (isAndroidStartupRuntime()) document.documentElement.setAttribute('data-native-android', '')
 
 // ❌ 别改回 `ReactDOM.createRoot(...)`:热更新会重新执行本模块,那样会在同一个 `#root` 上
 // 建出第二棵 React 树(React 只 console.error 一句,然后照样建)。为什么这会把开发环境搞死、

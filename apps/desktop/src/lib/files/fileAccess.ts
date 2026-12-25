@@ -1,3 +1,5 @@
+import type { FileOption, FilePick } from '../../../shared/chat-file-actions'
+import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
@@ -109,6 +111,11 @@ const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   },
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
+const blobBytes = (blob: Blob): FileBytes => ({
+  size: blob.size,
+  async read(offset, length) { return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()) },
+  async dispose() {},
+})
 const imageCache = { match: async (request: string) => (await attachmentCache()).match(request), put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
 type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview'>
 /**
@@ -168,9 +175,16 @@ function mainCloudProviders(): CloudProviders {
 const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
   : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
+  // @@@phone-kept-copy - With no main process (the phone, the web) this machine's bytes of a sha are the copy the page kept;
+  // without it, sharing or opening a file already on screen downloaded all of it again. Imported late: it imports this module.
   async here(sha256, context) {
-    const file = await storedBytes(context, sha256)
-    return file ? servedBytes(context, file) : null
+    if (mainKeepsFiles) {
+      const file = await storedBytes(context, sha256)
+      return file ? servedBytes(context, file) : null
+    }
+    const { keptAttachmentCopy } = await import('../attachmentLocalCopies')
+    const kept = await keptAttachmentCopy(sha256, '')
+    return kept ? blobBytes(kept) : null
   },
   async local(context) {
     const revision = await native('local', context) as FileRevision | null
@@ -220,9 +234,9 @@ export async function nativeLocalBytes(sha256: string, contentType = ''): Promis
  * `<Downloads>/咕咕/<folder>/` (`folder`: the chat it is in). Null where the page saves (the web, the phone).
  */
 type Unavailable = Exclude<FileMetadata['status'], 'ready'>
-export async function nativeDownload(ref: FileContext['ref'], fileName: string, sha256?: string | null, open?: { folder?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
+export async function nativeDownload(ref: FileContext['ref'], actor: FileContext['actor'], fileName: string, sha256?: string | null, open?: { folder?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
   if (!mainKeepsFiles) return null
-  return await mainRead(open ? 'open-with' : 'download', { ref, actor: fileReader(), signal: fileReadSignal() }, { name: fileName, ...(sha256 ? { sha256 } : {}), ...(open?.folder ? { folder: open.folder } : {}) }) as { saved: boolean; revision?: FileRevision } | { status: Unavailable }
+  return await mainRead(open ? 'open-with' : 'download', { ref, actor, signal: fileReadSignal() }, { name: fileName, ...(sha256 ? { sha256 } : {}), ...(open?.folder ? { folder: open.folder } : {}) }) as { saved: boolean; revision?: FileRevision } | { status: Unavailable }
 }
 
 /** Where a chat file's bytes are kept, from the same metadata batch the resolver reads: no bytes, no transfer. */
@@ -238,4 +252,18 @@ export async function localFileRevision(itemId: string): Promise<FileRevision | 
   const file = await resolveFile({ item_id: itemId }, fileReader(), { localOnly: true, signal: fileReadSignal() })
   if (file?.status !== 'ready') return null
   try { return file.revision } finally { await file.dispose() }
+}
+
+/** Preserve the original reader through a menu pick. No URL or local path crosses this boundary. */
+export function desktopFileOptions(source: AttachmentSource) {
+  const ref = attachmentFileRef(source)
+  if (!ref || !mainKeepsFiles || !getRendererSession()?.user.id) return null
+  const actor = fileReader(source.kind === 'message' ? source.as : null)
+  const signal = fileReadSignal()
+  return async (pick?: FilePick | 'menu'): Promise<FileOption[]> => {
+    signal.throwIfAborted()
+    const options = await native('file-actions', { actor, ref }, { pick })
+    signal.throwIfAborted()
+    return options as FileOption[]
+  }
 }

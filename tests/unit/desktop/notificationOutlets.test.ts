@@ -20,7 +20,9 @@ const outlets: Record<string, string> = {
 const captureOnlyAudio: Record<string, string> = {
   'apps/desktop/src/lib/voice/microphone.ts': 'Microphone PCM capture uses an AudioContext with a silent worklet output; it does not produce notification sound (pcm-worklet.test.ts).',
 };
-const outlet = /\bnew (electron\.)?Notification\(|\.showNotification\(|LocalNotifications\.schedule\(|\bsetBadgeCount\(|\.setBadge\(|setOverlayIcon\(|flashFrame\(|requestUserAttention\(|dock\.bounce\(|\bnew Audio\(|new AudioContext\(/;
+const voiceCallAudio = 'apps/desktop/src/session/renderer/features/sessions/voice-call/voice-call.ts';
+const outlet = /\bnew (electron\.)?Notification\(|\.showNotification\(|LocalNotifications\.schedule\(|\bsetBadgeCount\(|\.setBadge\(|setOverlayIcon\(|flashFrame\(|requestUserAttention\(|dock\.bounce\(|\bnew Audio\(/;
+const audioContext = /\bnew AudioContext\(/;
 
 function sources(directory: string): string[] {
   if (!existsSync(directory)) return [];
@@ -33,12 +35,15 @@ function sources(directory: string): string[] {
 }
 
 describe('notification outlets', () => {
-  it('has exactly the reviewed outlets and capture-only audio contexts, with no new or stale allowlist entry', () => {
+  it('has exactly the reviewed notification outlets and tracks audio contexts separately', () => {
     const roots = ['apps/desktop/src', 'apps/desktop/electron', ...readdirSync(join(root, 'packages')).map((name) => `packages/${name}/src`)];
-    const actual = roots.flatMap((directory) => sources(join(root, directory)))
-      .filter((file) => readFileSync(file, 'utf8').split('\n').some((line) => outlet.test(line)))
-      .map((file) => relative(root, file).replaceAll('\\', '/')).sort();
-    expect(actual, guide).toEqual([...Object.keys(outlets), ...Object.keys(captureOnlyAudio)].sort());
+    const files = roots.flatMap((directory) => sources(join(root, directory)))
+      .map((file) => ({ path: relative(root, file).replaceAll('\\', '/'), source: readFileSync(file, 'utf8') }));
+    const matching = (pattern: RegExp) => files.filter(({ source }) => pattern.test(source)).map(({ path }) => path).sort();
+    expect(matching(outlet), guide).toEqual(Object.keys(outlets).sort());
+    // The call context handles microphone and speech output during a person's active call.
+    // Its source still participates in the notification outlet assertion above.
+    expect(matching(audioContext)).toEqual([...Object.keys(captureOnlyAudio), voiceCallAudio].sort());
     for (const reason of [...Object.values(outlets), ...Object.values(captureOnlyAudio)]) expect(reason.trim()).not.toBe('');
   });
 
@@ -48,9 +53,11 @@ describe('notification outlets', () => {
       'apps/desktop/src/lib/sync/alerts.ts',
       'apps/desktop/src/lib/agent-wait/agent-watch-alerts.ts',
       'apps/desktop/src/store/chat.tsx',
+      // The unread badge's one sum (the tray badge and each account process take it): chatAttention underneath.
+      'packages/core/src/shared/chat-list/attention.ts',
     ]) {
       expect(readFileSync(join(root, path), 'utf8'), `${path}: ${guide}`)
-        .toMatch(/import\s*{[^}]*\bshouldNotify\b[^}]*}\s*from\s*['"][^'"]*notificationModels['"]|import\s*{[^}]*\bchatAttention\b[^}]*}\s*from\s*['"][^'"]*chatModels['"]/s);
+        .toMatch(/import\s*{[^}]*\bshouldNotify\b[^}]*}\s*from\s*['"][^'"]*notificationModels['"]|import\s*{[^}]*\bchatAttention\b[^}]*}\s*from\s*['"][^'"]*chatModels['"]|import\s*{[^}]*\bbadgeOf\b[^}]*}\s*from\s*['"][^'"]*chat-list\/attention['"]/s);
     }
   });
 });

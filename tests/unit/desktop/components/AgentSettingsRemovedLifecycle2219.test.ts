@@ -21,6 +21,11 @@ const { confirmOwnedAgentArchiveMock, readMobileShell } = vi.hoisted(() => ({
 }))
 vi.mock('../../../../apps/desktop/src/lib/archiveOwnedAgent', () => ({ confirmOwnedAgentArchive: confirmOwnedAgentArchiveMock }))
 vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: readMobileShell }))
+// The agent's detail page also reads whether it answers people it cannot reply to (identity.users): off here.
+vi.mock('../../../../apps/desktop/src/lib/contacts', async (original) => {
+  const module = await original<typeof import('../../../../apps/desktop/src/lib/contacts')>()
+  return { ...module, contactsService: { ...module.contactsService, readAgentFailureAutoReply: async () => false } }
+})
 vi.mock(
   '../../../../apps/desktop/src/hooks/useAgentDisplayStatus',
   () => import('../../../support/agentDisplayStatusTestDouble'),

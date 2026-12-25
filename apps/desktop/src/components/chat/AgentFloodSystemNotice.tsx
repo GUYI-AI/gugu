@@ -5,7 +5,7 @@
 //   ❌ 不做成设置里的一行说明,❌ 也不做成一条「建议」——建议没人会点。做了再告知,比先问要不要做有用。
 //
 // 分工:改档、写系统消息(正文里已经点名改了哪几个)、写台账,全在数据库那一侧
-// (gugu-supabase 的 supabase/migrations/20260918211700_agent_flood_auto_passive_5856.sql)。这里只做两件事:
+// (gugu-backend 的 supabase/migrations/20260918211700_agent_flood_auto_passive_5856.sql)。这里只做两件事:
 //   ① 用系统消息本身的版式把 content 照原样摆出来(壳与 MessageBubble 的 content_type==='system' 一致);
 //   ② 按 message_id 查台账,决定这条消息上挂「全部撤回」还是「已撤回」。
 //

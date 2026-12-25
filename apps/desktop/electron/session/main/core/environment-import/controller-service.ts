@@ -1,6 +1,6 @@
 import { importItemMetadata } from './metadata';
 import { anySignal } from '@gugu/core/shared/anySignal';
-import { appScope } from '@main/app/app-scope';
+import { appShutdownSignal } from '@main/app/app-shutdown';
 import {
   isOutsideImportCategory, isEnvironmentImportSource,
   type OutsideImportCategory, type EnvironmentImportItem, type EnvironmentImportRequest,
@@ -8,8 +8,6 @@ import {
 } from '@shared/core/session-import/environment-import';
 import { importOutside, scanOutsideImport } from './outside-import';
 
-const closing = new AbortController();
-appScope.add(() => closing.abort());
 let active: { id: string; controller: AbortController } | undefined;
 
 /**
@@ -43,7 +41,7 @@ export async function importEnvironmentCategory(request: EnvironmentImportReques
   const controller = new AbortController();
   active = { id: request.requestId, controller };
   try {
-    const result = await importOutside(request.source, request.category, request.selection, anySignal([controller.signal, closing.signal]));
+    const result = await importOutside(request.source, request.category, request.selection, anySignal([controller.signal, appShutdownSignal]));
     return { items: result.items.map(item => importItemMetadata(item)) };
   } finally { active = undefined; }
 }

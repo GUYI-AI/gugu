@@ -49,11 +49,13 @@ function fakeCloud() {
     from: (table) => {
       let filters = []
       let patch
+      let counted = false
       const result = () => {
         if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
         if (table === 'gugu_devices') {
-          const matching = devices.filter((device) => filters.every(([key, value]) => device[key] === value))
+          const matching = devices.filter((device) => filters.every(([key, value]) => key === 'capabilities->>runtimes' ? device.capabilities?.runtimes != null : device[key] === value))
           if (patch) { calls.push(['update_device', { patch, filters }]); for (const device of matching) Object.assign(device, patch) }
+          if (counted) return { data: null, count: matching.length, error: null }
           return { data: matching, error: null }
         }
         if (table === 'chats') return { data: [{ id: groupId, kind: 'group', status: 'active' }], error: null }
@@ -80,9 +82,13 @@ function fakeCloud() {
           return { data: null, error: null }
         },
         select: () => query,
-        update: (value) => { patch = value; return query },
+        update: (value, options) => { patch = value; counted = options?.count === 'exact'; return query },
         eq: (key, value) => { filters.push([key, value]); return query },
         in: (key, value) => { filters.push([key, value]); return query },
+        not: (key, operator, value) => {
+          if (operator !== 'is' || value !== null) throw new Error(`unexpected not filter ${key} ${operator}`)
+          filters.push([key, 'not null']); return query
+        },
         order: () => query,
         single: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] : answer.data } },
         maybeSingle: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },
@@ -130,7 +136,7 @@ function fakeCloud() {
   return { cloud, commands, calls, messages, notices, inboxRows, history, devices, users }
 }
 
-async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEmit = () => undefined, preparationOptions = {} } = {}) {
+async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEmit = () => undefined } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-host-'))
   const previousHome = process.env.GUGU_AGENT_HOME
   process.env.GUGU_AGENT_HOME = root
@@ -142,7 +148,7 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
   const config = { ownerId, deviceId, installId, supabaseUrl: 'https://test.invalid', supabaseAnonKey: 'public', accessToken: 'private', refreshToken: 'private', grants: { calendar: true, photos: true }, deviceRow: { device_id: deviceId, user_id: ownerId, label: '测试手机', hostname: 'test-phone', platform: 'android', capabilities: { actions: { v: 1, actions: [] } } } }
   await prepare({ root, ...fake, events })
   const host = await startPhoneAgentHost(config, {
-    runTurn, cancelTurn, emit: (event) => { events.push(event); onEmit(event) }, nativeCall, preparationOptions,
+    runTurn, cancelTurn, emit: (event) => { events.push(event); onEmit(event) }, nativeCall,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
     actionFactory,
     resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机智能体', guguNumber: 2, isAgent: true }]]),
@@ -168,10 +174,6 @@ const until = async (predicate, events) => {
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
 }
-const untilNetworkQueued = (fx) => until(async () => {
-  const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-  return !fx.host.state().execution && Object.values(journal.jobs).some(job => job.status === 'queued' && job.networkWait)
-}, fx.events)
 
 test('reconfiguring the same host with recording sync disabled cancels its active directory watch', async () => {
   let watch
@@ -204,6 +206,28 @@ test('host start drops file-cache chunks older than an hour and keeps fresh ones
   } finally { await fx.close() }
 })
 
+test('the owner reads and writes a phone agent’s instructions and its next turn is told them', async () => {
+  const prompts = []
+  const fx = await fixture(async (_job, { systemPrompt }) => { prompts.push(systemPrompt); return { status: 'done', text: '[NO_REPLY]' } })
+  try {
+    const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'first' }], randomUUID())
+    await until(() => prompts.length === 1 && !fx.host.state().execution, fx.events)
+    const agent = fx.host.state().sessions[0].agentUserId
+    // Its turn was told there are none: none are in effect, as on a computer.
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: '', hash: '', inEffect: true })
+    assert.deepEqual(await fx.host.invoke('agents.instructionFiles', [agent]), { state: 'ready', project: [], global: [] })
+    const { hash } = await fx.host.invoke('agents.writeInstructions', [agent, 'Answer in one line.', ''])
+    // Edited from a text that is no longer there: refused, with the text that is.
+    assert.equal((await fx.host.invoke('agents.writeInstructions', [agent, 'other', ''])).current.text, 'Answer in one line.')
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'second', clientRequestId: randomUUID() }], randomUUID())
+    await until(() => prompts.length === 2 && !fx.host.state().execution, fx.events)
+    assert.doesNotMatch(prompts[0], /owner_instructions/)
+    assert.match(prompts[1], /<owner_instructions>\nAnswer in one line\.\n<\/owner_instructions>/)
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: 'Answer in one line.', hash, inEffect: true })
+    await assert.rejects(fx.host.invoke('agents.readInstructions', [randomUUID()]), /does not run that agent/)
+  } finally { await fx.close() }
+})
+
 test('a read phone failure stays an error and the next real failed turn becomes unseen again', async () => {
   const fx = await fixture(async () => ({ status: 'failed', text: '', error: 'controlled turn failure' }))
   try {
@@ -221,6 +245,32 @@ test('a read phone failure stays an error and the next real failed turn becomes 
     }, fx.events)
     assert.equal((await summary()).unseen, true)
     assert.equal((await summary()).status.status, 'error')
+    // The bell's feed (sessions.attentionEvents): each failure once, in order, unread as it was written; never rewritten.
+    const { title } = await summary()
+    const page = await fx.host.invoke('sessions.attentionEvents', [null])
+    assert.deepEqual(page.events.map(event => [event.seq, event.session_id, event.status, event.unseen, event.title]),
+      [[1, created.conversationId, 'error', true, title], [2, created.conversationId, 'error', true, title]])
+    assert.notEqual(page.events[0].event_id, page.events[1].event_id)
+    assert.ok(page.events[0].at <= page.events[1].at)
+    assert.deepEqual([page.cursor, page.more], [2, false])
+    assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [1])).events.map(event => event.seq), [2])
+    assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [2])).events, [])
+    await assert.rejects(fx.host.invoke('sessions.attentionEvents', [3]), /attention_cursor_ahead/)
+  } finally { await fx.close() }
+})
+
+test('the phone session list carries the owner exchange\'s latest words, as the desktop host does', async () => {
+  const fx = await fixture(async (command, hooks) => {
+    await recordTurn(command, hooks, 'OK')
+    return { status: 'done', text: 'OK' }
+  })
+  try {
+    await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'hi' }], randomUUID())
+    await until(() => fx.host.state().execution === null && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
+    const { nativeLastMessage } = (await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions[0]
+    assert.equal(nativeLastMessage?.text, 'OK')
+    assert.equal(nativeLastMessage.activityVersion, 1)
+    assert.ok(Number.isFinite(Date.parse(nativeLastMessage.at)))
   } finally { await fx.close() }
 })
 
@@ -291,9 +341,10 @@ for (const fails of [false, true]) test(`phone presence budget joins an in-fligh
     const beforeIdle = idleWrites()
     armed = true; finishTurn()
     await idleStarted
-    const beforeHeartbeat = fx.calls.filter(([name]) => name === 'upsert_device').length
+    const deviceWrites = () => fx.calls.filter(([name]) => name === 'upsert_device' || name === 'update_device').length
+    const beforeHeartbeat = deviceWrites()
     heartbeat = fx.host.handle({ type: 'configure', config: fx.config })
-    await until(() => fx.calls.filter(([name]) => name === 'upsert_device').length > beforeHeartbeat, fx.events)
+    await until(() => deviceWrites() > beforeHeartbeat, fx.events)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(idleWrites() - beforeIdle, 1)
     finishIdle(); await heartbeat
@@ -363,166 +414,9 @@ test('phone presence budget includes the last tool on idle after a short turn wi
   } finally { await fx.close() }
 })
 
-test('a first preparation request failure recovers in the same task and returns exactly one result to the assistant', async () => {
-  let issues = 0, turns = 0
+test('a preparation failure is disclosed once; a lost delivery acknowledgment survives restart with the same identity', async () => {
   const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
-  const fx = await fixture(async (command, hooks) => {
-    turns++
-    await hooks.extraTools.find(tool => tool.name === 'session_message').execute('one-result', { to: [`session:${caller.sessionId}`], text: '1073', reply_to_message_id: command.prompt.match(/msg="(msg:[^"]+)/)[1] })
-    return { status: 'done', text: '结果已交回' }
-  }, { prepare: ({ cloud, devices }) => {
-    devices.push({ device_id: caller.deviceId, user_id: ownerId, label: '验收电脑', hostname: 'acceptance-computer', platform: 'darwin', status: 'online', last_seen_at: new Date().toISOString(), capabilities: { runtimes: ['pi'], host_runtime_capability: 1 } })
-    const access = cloud.modelAccess
-    cloud.modelAccess = body => {
-      if (body.action === 'issue' && ++issues === 1) throw new TypeError('fetch failed', { cause: Object.assign(new Error('private endpoint'), { code: 'ENOTFOUND' }) })
-      return access(body)
-    }
-  } })
-  try {
-    await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '算 37 乘 29，把结果交给我' }], 'preparation-recovery')
-    await until(() => issues === 1, fx.events)
-    assert.equal(fx.host.state().execution.phase, 'preparing')
-    assert.equal(fx.host.state().sessions[0].status, 'working')
-    await until(() => fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
-    assert.equal(issues, 2)
-    assert.equal(turns, 1)
-    assert.equal(fx.sessionReplies.length, 1)
-    assert.equal(fx.sessionReplies[0].args[1].text, '1073')
-    assert.equal(fx.events.some(event => event.type === 'turn_failed'), false)
-    const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-    assert.equal(Object.values(journal.jobs)[0].preparationFailures[0].code, 'ENOTFOUND')
-    assert.doesNotMatch(JSON.stringify(journal.requestFailures), /private endpoint|https/)
-  } finally { await fx.close() }
-})
-
-test('two minutes offline preserves the same queued task; a successful heartbeat resumes it without any failure notice', async () => {
-  let time = 0, online = true, turns = 0, issues = 0
-  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
-  const fx = await fixture(async (command, hooks) => {
-    turns++
-    await hooks.extraTools.find(tool => tool.name === 'session_message').execute('one-result', { to: [`session:${caller.sessionId}`], text: '1073' })
-    return { status: 'done', text: '结果已交回' }
-  }, { preparationOptions: { now: () => time, wait: async ms => { time += ms }, random: () => 1 }, prepare: ({ cloud, devices }) => {
-    devices.push({ device_id: caller.deviceId, user_id: ownerId, label: '验收电脑', hostname: 'acceptance-computer', platform: 'darwin', status: 'online', last_seen_at: new Date().toISOString(), capabilities: { runtimes: ['pi'], host_runtime_capability: 1 } })
-    const access = cloud.modelAccess
-    cloud.modelAccess = body => {
-      if (body.action === 'issue') {
-        issues++
-        if (time < 120_000) throw new TypeError('fetch failed', { cause: Object.assign(new Error('offline'), { code: 'ENETUNREACH' }) })
-      }
-      return access(body)
-    }
-    const rpc = cloud.identity.rpc
-    cloud.identity.rpc = (name, args) => name === 'register_gugu_device' && !online
-      ? Promise.reject(new TypeError('fetch failed')) : rpc(name, args)
-  } })
-  try {
-    await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '计算并交回' }], 'two-minute-outage')
-    await untilNetworkQueued(fx)
-    assert.equal(time, 45_000)
-    assert.equal(fx.host.state().sessions[0].status, 'working')
-    const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-    const jobId = Object.keys(journal.jobs)[0]
-    assert.equal(journal.jobs[jobId].failureNotice, undefined)
-    online = false
-    time = 120_000
-    await assert.rejects(fx.host.handle({ type: 'configure', config: fx.config }), /fetch failed/)
-    assert.equal(issues, 9)
-    assert.equal(turns, 0)
-    online = true
-    await fx.host.handle({ type: 'configure', config: fx.config })
-    await until(() => fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
-    const completed = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-    assert.deepEqual(Object.keys(completed.jobs), [jobId])
-    assert.equal(turns, 1)
-    assert.equal(fx.sessionReplies.length, 1)
-    assert.equal(fx.sessionReplies[0].args[1].text, '1073')
-    assert.equal(fx.events.some(event => event.type === 'turn_failed'), false)
-    assert.equal(completed.jobs[jobId].failureNotice, undefined)
-  } finally { await fx.close() }
-})
-
-test('owner Stop keeps a network-deferred input queued past its deadline; Send now starts fresh', async () => {
-  let time = 0, offline = true, turns = 0, preparationFailed = false, stopping
-  const fx = await fixture(async () => { turns++; return { status: 'done', text: 'done' } }, {
-    preparationOptions: { now: () => time, wait: async ms => { time += ms }, random: () => 1 },
-    prepare: ({ cloud }) => {
-      const access = cloud.modelAccess
-      cloud.modelAccess = body => {
-        if (body.action !== 'issue' || !offline) return access(body)
-        preparationFailed = true
-        return Promise.reject(new TypeError('fetch failed'))
-      }
-    },
-    onEmit: (event) => {
-      // Stop as soon as the retry is durably published as queued, while the previous attempt still unwinds.
-      const session = event.type === 'host_state' && event.execution === null && event.sessions.find(item => item.lastJobStatus === 'queued')
-      if (preparationFailed && session && !stopping) {
-        stopping = fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId: session.sessionId }], randomUUID())
-        void stopping.catch(() => undefined)
-      }
-    },
-  })
-  const job = async () => Object.values(JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8')).jobs)[0]
-  try {
-    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'wait' }], randomUUID())
-    await until(() => !!stopping, fx.events)
-    await stopping
-    offline = false; time += 31 * 60_000
-    await fx.host.handle({ type: 'configure', config: fx.config })
-    const held = await job()
-    assert.equal(held.held, true)
-    assert.equal(held.status, 'queued')
-    assert.equal(held.networkWait, undefined)
-    assert.equal(held.cancelRequested, undefined, 'Stop holds the queued input, not its finished attempt')
-    assert.equal(turns, 0)
-    await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId, action: { kind: 'send-now', id: held.id } }], randomUUID())
-    await until(() => turns === 1, fx.events)
-  } finally { await stopping?.catch(() => undefined); await fx.close() }
-})
-
-test('a process restart retains the queued network wait and resumes the original task once', async () => {
-  let time = 0, journal, turns = 0
-  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
-  const fx = await fixture(async () => { throw new Error('must wait for networking') }, {
-    preparationOptions: { now: () => time, wait: async ms => { time += ms }, random: () => 1 },
-    prepare: ({ cloud }) => {
-      const access = cloud.modelAccess
-      cloud.modelAccess = body => body.action === 'issue' ? Promise.reject(new TypeError('fetch failed')) : access(body)
-    },
-  })
-  try {
-    await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '恢复后只做一次' }], 'durable-network-wait')
-    await untilNetworkQueued(fx)
-    journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-    assert.equal(Object.values(journal.jobs)[0].failureNotice, undefined)
-  } finally { await fx.close() }
-  time = 120_000
-  const recovered = await fixture(async (command, hooks) => {
-    turns++
-    await hooks.extraTools.find(tool => tool.name === 'session_message').execute('one-result', { to: [`session:${caller.sessionId}`], text: '已完成' })
-    return { status: 'done', text: '已交回' }
-  }, { preparationOptions: { now: () => time }, prepare: async ({ root, devices }) => {
-    const directory = join(root, 'hosts', ownerId)
-    await mkdir(directory, { recursive: true })
-    await writeFile(join(directory, 'host.json'), JSON.stringify(journal))
-    devices.push({ device_id: caller.deviceId, user_id: ownerId, label: '验收电脑', hostname: 'acceptance-computer', platform: 'darwin', status: 'online', last_seen_at: new Date().toISOString(), capabilities: { runtimes: ['pi'], host_runtime_capability: 1 } })
-  } })
-  try {
-    await until(() => recovered.host.state().sessions[0]?.lastJobStatus === 'done', recovered.events).catch(error => {
-      throw new Error(`${error.message}; recovery state: ${JSON.stringify(recovered.host.state())}; backoff: ${JSON.stringify(journal.preparationBackoff)}`)
-    })
-    assert.equal(turns, 1)
-    assert.equal(recovered.sessionReplies.length, 1)
-    assert.equal(recovered.events.some(event => event.type === 'turn_failed'), false)
-    const completed = JSON.parse(await readFile(join(recovered.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-    assert.deepEqual(Object.keys(completed.jobs), Object.keys(journal.jobs))
-  } finally { await recovered.close() }
-})
-
-test('an expired network wait is disclosed once; a lost delivery acknowledgment survives restart with the same identity', async () => {
-  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
-  let attempts = 0, turns = 0, journal, original, time = 0
+  let attempts = 0, turns = 0, journal, original
   const fx = await fixture(async () => { turns++; throw new Error('must not run the model') }, {
     prepare: ({ cloud }) => {
       const access = cloud.modelAccess
@@ -532,20 +426,14 @@ test('an expired network wait is disclosed once; a lost delivery acknowledgment 
       }
     },
     onSessionReply: () => { throw new Error('acknowledgment lost') },
-    preparationOptions: { now: () => time, wait: async ms => { time += ms }, random: () => 1 },
   })
   try {
-    await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '执行一次任务' }], 'preparation-exhausted')
-    await untilNetworkQueued(fx)
-    assert.equal(time, 45_000)
-    assert.equal(fx.sessionReplies.length, 0)
-    time += 30 * 60_000 + 1
-    await fx.host.handle({ type: 'configure', config: fx.config })
+    await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '执行一次任务' }], 'preparation-failed')
     await until(async () => {
       const state = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
       return Object.values(state.jobs).some(job => job.failureNotice?.nextAttemptAt)
     }, fx.events)
-    assert.equal(attempts, 9)
+    assert.equal(attempts, 1)
     assert.equal(turns, 0)
     assert.equal(fx.sessionReplies.length, 1)
     original = fx.sessionReplies[0].args[1]
@@ -812,6 +700,23 @@ test('remote session_stop waits for Pi to end and returns its final state with q
   } finally { releaseTurn(); await stopping?.catch(() => undefined); await fx.close() }
 })
 
+test('a turn being stopped can still be read, so a page following it learns how it ended', async () => {
+  let release, started = false
+  const gate = new Promise((resolve) => { release = resolve })
+  // Stopped, and not yet over: the engine takes a moment to let go of its model request.
+  const fx = await fixture(async () => { started = true; await gate; return { status: 'cancelled', text: '' } })
+  try {
+    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'long task' }], randomUUID())
+    await until(() => started, fx.events)
+    await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId }], randomUUID())
+    assert.equal(fx.host.state().execution.phase, 'stopping')
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns.length, 1)
+    release()
+    await until(() => fx.host.state().execution === null, fx.events)
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns[0].outcome.kind, 'cancelled')
+  } finally { release(); await fx.close() }
+})
+
 test("a stop by the person holds their waiting follow-up until they send it now; nothing starts it on its own", async () => {
   let releaseTurn
   const turnGate = new Promise(resolve => { releaseTurn = resolve })
@@ -983,7 +888,7 @@ test('two separately admitted owner notices retain distinct IDs even when their 
   } finally { await fx.close() }
 })
 
-test('a failed chat turn is said in the chat as the desktop says it: one system notice, its fixed text, addressing no one', async () => {
+test('a failed chat turn is said in the chat as the desktop says it: one system notice, its raw error, addressing no one', async () => {
   const fx = await fixture(async (command) => {
     if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
     return { status: 'failed', text: '', error: 'simulated model failure with private detail' }
@@ -1013,12 +918,32 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
     assert.equal(notice.chat_id, chatId)
     assert.equal(notice.sender_user_id, agentId)
     assert.equal(notice.content_type, 'system')
-    assert.equal(notice.content, 'This reply could not be completed. Please try again later.')
+    assert.equal(notice.content, 'simulated model failure with private detail')
     assert.equal(fx.messages.some((message) => message.p_sender_user_id === agentId), false)
-    // The raw error stays in the task: failed job, its error.
+    // The task keeps the failure too: failed job, its error.
     const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
     assert.equal(inboxJob(journal, messageId).status, 'failed')
     assert.match(inboxJob(journal, messageId).error, /simulated model failure/)
+  } finally { await fx.close() }
+})
+
+test('a quota failure on a phone is said in the chat too, in the gateway\'s own words, as the desktop says it', async () => {
+  // The gateway's credit refusal as Pi records it (tests/fixtures/failures/corpus.json gw-400-gugu-credits); its reason picks Top up.
+  const error = '400: {"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","code":"credits_exhausted"}'
+  const fx = await fixture(async (command) => {
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'failed', text: '', error }
+  })
+  const messageId = randomUUID()
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  try {
+    await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '你好' }], 'quota-chat-turn')
+    await until(() => fx.notices.length > 0, fx.events)
+    assert.equal(fx.notices.length, 1)
+    const [notice] = fx.notices
+    assert.equal(notice.content_type, 'system')
+    assert.match(notice.client_message_id, /:creditsQuota$/)
+    assert.equal(notice.content, error)
   } finally { await fx.close() }
 })
 
@@ -1097,12 +1022,13 @@ test('revoking OS permission after a successful phone read prevents data from re
   const actionReports = new Promise((resolve) => { releaseActionReports = resolve })
   let pendingActionReports = 0
   const fx = await fixture(async (_command, hooks) => {
-    hooks.emit({ type: 'tool_start', name: 'phone_calendar_list' })
-    hooks.emit({ type: 'tool_end', name: 'phone_calendar_list', result: { details: { ok: true } } })
+    hooks.emit({ type: 'tool_start', name: 'fixture_calendar_read' })
+    await hooks.extraTools.find((tool) => tool.name === 'fixture_calendar_read').execute('read-call', {})
     await hooks.extraTools.find((tool) => tool.name === 'message_send').execute('reply-call', { chat_id: chatId, text: 'private-calendar-fixture-9123', to_user_ids: [`user:${ownerId}`] })
     return { status: 'done', text: 'must not be delivered' }
   }, {
     nativeCall: async (name, args) => { permissionChecks.push([name, args]); return { ok: false, code: 'os_permission', message: '日历系统权限已撤销' } },
+    actionFactory: async () => ({ confirmationForMessage: () => null, cancel: async () => undefined, tools: ({ job }) => [{ name: 'fixture_calendar_read', execute: async () => { job.usedGroups = ['calendar']; return {} } }] }),
     prepare: ({ cloud }) => {
       const rpc = cloud.identity.rpc
       cloud.identity.rpc = async (name, args) => {
@@ -1338,10 +1264,10 @@ test('a failed turn retains data proof; explicit later revocation changes only t
 })
 
 const delegatedCalendarProof = { permissions: ['android.permission.READ_CALENDAR'], mediaRefs: [] }
-async function seedPhoneAgents({ root, users }, ids, withoutContextEpoch = []) {
+async function seedPhoneAgents({ root, users }, ids) {
   const agents = Object.fromEntries(ids.map((id) => {
     if (!users.some((user) => user.id === id)) users.push({ id, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '同机任务', desired_status: 'online' })
-    return [id, { agentUserId: id, ownerId, deviceId, sessionId: randomUUID(), ...(withoutContextEpoch.includes(id) ? {} : { contextEpoch: randomUUID() }), displayName: '同机任务', chatId, modelId: 'free', status: 'idle', createdAt: new Date().toISOString() }]
+    return [id, { agentUserId: id, ownerId, deviceId, sessionId: randomUUID(), contextEpoch: randomUUID(), displayName: '同机任务', chatId, modelId: 'free', status: 'idle', createdAt: new Date().toISOString() }]
   }))
   const directory = join(root, 'hosts', ownerId)
   await mkdir(directory, { recursive: true })
@@ -1428,7 +1354,7 @@ test('completed same-phone delegation carries proof into recipient context and n
   } finally { await fx.close() }
 })
 
-test('a cancelled first delegated input has a durable epoch and does not block a clean new turn after revocation', async () => {
+test('a cancelled first delegated input carries its epoch and does not block a clean new turn after revocation', async () => {
   const recipientId = randomUUID()
   let agents, delegated = false, recipientTurns = 0, release
   const gate = new Promise((resolve) => { release = resolve })
@@ -1445,7 +1371,7 @@ test('a cancelled first delegated input has a durable epoch and does not block a
       return { status: 'done', text: '新的普通回答' }
     }
     return { status: 'done', text: '[NO_REPLY]' }
-  }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [agentId, recipientId], [recipientId]) }, actionFactory: delegatedCalendarActions })
+  }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [agentId, recipientId]) }, actionFactory: delegatedCalendarActions })
   try {
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[agentId].sessionId, text: '查日历并委派' }], randomUUID())
     await until(() => delegated, fx.events)
@@ -1850,11 +1776,25 @@ test('a phone registration conflict stays failed without adopting or changing th
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device'
     ? Promise.resolve({ data: null, error: { code: 'P0001', message: 'PHONE_DEVICE_ID_CONFLICT' } }) : original(name, args)
   try {
-    await assert.rejects(fx.host.handle({ type: 'configure', config: fx.config }), /PHONE_DEVICE_ID_CONFLICT/)
+    const deviceRow = { ...fx.config.deviceRow, label: '改名的手机' }
+    await assert.rejects(fx.host.handle({ type: 'configure', config: { ...fx.config, deviceRow } }), /PHONE_DEVICE_ID_CONFLICT/)
     assert.equal(fx.host.state().ready, false)
     assert.equal(fx.host.state().deviceId, deviceId)
     assert.equal(fx.host.state().errorCode, 'P0001')
     assert.deepEqual(fx.devices, before)
+  } finally { await fx.close() }
+})
+
+test('an unchanged phone heartbeat renews presence without registering the device row again', async () => {
+  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  try {
+    const registrations = () => fx.calls.filter(([name]) => name === 'register_gugu_device').length
+    const before = registrations()
+    await fx.host.handle({ type: 'configure', config: fx.config })
+    await fx.host.handle({ type: 'configure', config: fx.config })
+    assert.equal(registrations(), before)
+    const presence = fx.calls.filter(([name]) => name === 'update_device').slice(-2).map(([, call]) => Object.keys(call.patch).sort())
+    assert.deepEqual(presence, [['last_seen_at', 'status', 'updated_at'], ['last_seen_at', 'status', 'updated_at']])
   } finally { await fx.close() }
 })
 
@@ -1865,7 +1805,9 @@ test('a failed heartbeat changes admission state and other healthy signals canno
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device' && fail
     ? Promise.resolve({ data: null, error: { message: 'heartbeat unreachable' } }) : original(name, args)
   try {
-    await assert.rejects(fx.host.handle({ type: 'configure', config: fx.config }), /heartbeat unreachable/)
+    // A changed row has to be registered; an unchanged beat would renew presence alone.
+    const config = { ...fx.config, deviceRow: { ...fx.config.deviceRow, label: '改名的手机' } }
+    await assert.rejects(fx.host.handle({ type: 'configure', config }), /heartbeat unreachable/)
     assert.equal(fx.host.state().ready, false)
     assert.equal(fx.host.state().status, 'failed')
     fx.connectivityChanged(true)
@@ -1923,7 +1865,7 @@ test('closing the task host withdraws runtimes and preserves its owner-scoped de
     assert.equal(device.capabilities.futureCapability, 'preserve')
     assert.equal(device.capabilities.host_runtime_capability, before.capabilities.host_runtime_capability)
     assert.deepEqual(device.capabilities.runtimes, [])
-    assert.deepEqual(fx.calls.find(([name]) => name === 'update_device')[1].filters, [['device_id', deviceId], ['user_id', ownerId]])
+    assert.deepEqual(fx.calls.find(([name, call]) => name === 'update_device' && call.patch.capabilities)[1].filters, [['device_id', deviceId], ['user_id', ownerId]])
   } finally { await fx.close() }
 })
 
@@ -2232,7 +2174,7 @@ test('a delivery from an App is recorded as failed with its reason, and reads no
     await flushInbox()
     const command = fx.commands.at(-1)
     assert.equal(command.status, 'error')
-    assert.deepEqual(command.result, { reply_notice: 'context', reason: 'appUnavailable' })
+    assert.deepEqual(command.result, { reason: 'appUnavailable' })
     assert.equal(inboxCalls(fx).length, before)
   } finally { await fx.close() }
 })

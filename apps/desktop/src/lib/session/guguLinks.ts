@@ -7,6 +7,10 @@ import type { SessionClickPlace } from '@shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { notify } from '../notices'
 import { loadPhoneHost } from '../phoneHost'
+import { handlesServerLogin } from './inAppLinks'
+import { resolveShareLinkRoute, type QrScanRoute } from './qrScanRoute'
+import { isOwnLink } from '@gugu/core/shared/siteOrigin'
+import { edition } from '@gugu/edition/shared'
 import { readMobileShell } from '../../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
@@ -14,8 +18,12 @@ export const OPEN_LINK_TARGET = 'gugu:open-link-target'
 export type SenderFile = { path: string; at?: FilePlace }
 /** `beside`: a Ctrl/Cmd-click (a message's avatar): the sender's 1:1 opens beside what the screen view shows, as a row's does. */
 export type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
+/** A share link (a group invite, a contact): it opens where a scan of its code does. */
+export type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
+/** A sign-in link the edition takes (`isAccountLink`), whether the system opens it or a message carries it. */
+export type AccountLinkTarget = { kind: 'account-link'; link: string }
 export type LinkNavigation = {
-  target: GuguLinkTarget | SenderChatTarget
+  target: GuguLinkTarget | SenderChatTarget | ShareLinkTarget | AccountLinkTarget
   /** The message it was clicked in: its chat is where a file's tab waits for the host's answer. */
   message?: MessageItem
   restore?: () => void
@@ -29,6 +37,8 @@ export type LinkNavigation = {
   intent?: TabOpenIntent
   /** The chat the asker named the file in: it must be there. */
   chatId?: string
+  /** The topic a phone closes onto this chat, the one it came from. */
+  closes?: string
   /** API 57 (`openingViewOf`): the files an App page showed with it, and the clicked picture's box on the window. */
   among?: string[]
   origin?: ViewBox
@@ -70,17 +80,23 @@ export class OpenSuperseded extends Error { constructor() { super('The file open
 /** Which App opens the file could not be asked: this computer is offline. Only the latest request is told so. */
 export class OpenOffline extends Error { constructor(cause: unknown) { super('The file opener could not be asked offline', { cause }) } }
 
-export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'among' | 'origin'>
-export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {
+export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'closes' | 'among' | 'origin'>
+export function openLinkTarget(target: LinkNavigation['target'], source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {
   return new Promise((resolve, reject) => {
     const detail: LinkNavigation = { target, ...source, resolve, reject }
     if (window.dispatchEvent(new CustomEvent(OPEN_LINK_TARGET, { detail, cancelable: true }))) reject(new Error('The chat shell is not ready to open this link'))
   })
 }
 
+// A malformed App-scheme one is still taken (`isAccountLink`): the edition says it is invalid.
+const ownAccountLink = (raw: string) => edition.isAccountLink(raw) && (!URL.canParse(raw) || isOwnLink(new URL(raw)))
+
 /** A click is parsed once here; main receives the target, not a URL to parse a second time. */
 export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> | null {
-  const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined }) : raw
+  const route = typeof raw === 'string' ? resolveShareLinkRoute(raw) : null
+  if (route) return openLinkTarget({ kind: 'share', route }).then(() => true)
+  if (typeof raw === 'string' && ownAccountLink(raw)) return openLinkTarget({ kind: 'account-link', link: raw }).then(() => true)
+  const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: handlesServerLogin(readMobileShell()) ? getSupabaseUrl() : undefined }) : raw
   if (!target) return null
   return groupParticipantRequestId || source ? openTarget(target, groupParticipantRequestId, source) : openTarget(target)
 }
@@ -130,7 +146,7 @@ async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file'
  * row does (the same session-page request). A message link and anything else open as a plain click would.
  */
 export function besideLink(raw: string): string | OpenTarget {
-  const target = parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined })
+  const target = parseGuguLink(raw)
   return (target?.kind === 'chat' && !target.messageId) || target?.kind === 'session' ? { ...target, beside: true } : raw
 }
 

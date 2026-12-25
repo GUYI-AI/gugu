@@ -115,6 +115,16 @@ afterAll(() => document.documentElement.removeAttribute('data-theme'));
 
 describe('the login page in the master\'s roles (#7333)', () => {
   for (const theme of ['dark', 'light'] as const) {
+    it(`keeps the brand copy and animation on the same dark surface — ${theme}`, () => {
+      document.documentElement.setAttribute('data-theme', theme);
+      const background = token(theme === 'dark' ? '--page' : '--primary', 'background-color');
+      const foreground = token(theme === 'dark' ? '--fg' : '--primary-fg');
+      for (const selector of ['.gugu-auth-brand', '.gugu-auth-motion']) {
+        expect(css(q(selector)!, 'background-color')).toBe(background);
+        expect(css(q(selector)!, 'color')).toBe(foreground);
+      }
+    });
+
     it(`paints the primary button ink with the inverted foreground — ${theme}`, async () => {
       if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
       const button = submit();
@@ -166,6 +176,18 @@ describe('the login page in the master\'s roles (#7333)', () => {
   });
 });
 
+it('keeps the mark and the title where they are across the steps, and lines the code step up with its field', async () => {
+  const top = () => [q('.gugu-auth-logo')!, q('h1')!].map(node => node.getBoundingClientRect().top);
+  const before = top();
+  await toCodeStep();
+  await untilStable('the code step stands still', () => otp().getBoundingClientRect().left);
+  expect(top()).toEqual(before);
+  const words = (node: Element) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
+  const field = otp().getBoundingClientRect(), [change, resend] = [...host.querySelectorAll('.gugu-auth-actions button')];
+  expect(words(change!).left).toBeCloseTo(field.left, 0);
+  expect(words(resend!).right).toBeCloseTo(field.right, 0);
+});
+
 describe('the login page keeps its real flow (母版补页 05: eight states)', () => {
   it('填邮箱: an empty or malformed email does not submit; the legal links open as before', async () => {
     expect(submit().disabled).toBe(true);
@@ -197,17 +219,20 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     expect(host.textContent).toContain(t('auth.otpNotSent', { email: 'lin@example.com' }));
     expect(email()).toBeNull();
     expect(otp().value).toBe('123456');
-    expect(submit().disabled).toBe(true);
-    expect(buttonNamed(t('auth.resend'))!.disabled).toBe(false);
+    // No code went out: the form's own button is the one that sends it, and it is not offered twice.
+    expect(submit().textContent).toBe(t('auth.resend'));
+    expect(submit().disabled).toBe(false);
+    expect([...host.querySelectorAll('button')].filter(b => b.textContent === t('auth.resend'))).toHaveLength(1);
     await userEvent.fill(otp(), '654321');
     expect(alertText()).toBe('Controlled network failure');
     const retry = pending();
     auth.requestLoginOtp.mockReturnValueOnce(retry.promise);
-    await userEvent.click(buttonNamed(t('auth.resend'))!);
+    await userEvent.click(submit());
     await until('retry is in flight', () => auth.requestLoginOtp.mock.calls.length === 2);
     expect(buttonNamed(t('auth.resend'))!.disabled).toBe(true);
     retry.answer({ success: true });
-    await until('sending success permits verification', () => !submit().disabled);
+    await until('sending success permits verification', () => !submit().disabled && submit().textContent === t('auth.login'));
+    expect(auth.verifyLoginOtp).not.toHaveBeenCalled();
     expect(otp().value).toBe('654321');
     expect(alertText()).toBeNull();
   });
@@ -243,6 +268,7 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     verify.answer({ success: false, error: '验证码错误' });
     await until('the error is in the form', () => alertText() === '验证码错误');
     expect(otp().value, 'a failed verify cleared the code').toBe('123456');
+    await until('the digits are selected, ready to be typed over', () => document.activeElement === otp() && otp().selectionStart === 0 && otp().selectionEnd === 6);
     expect(submit().textContent).toBe(t('auth.retry'));
     expect(coordinator.acceptInteractiveSession).not.toHaveBeenCalled();
     const session = { access_token: 'token' };
@@ -312,6 +338,7 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     await userEvent.click(buttonNamed(t('auth.changeEmail'))!);
     await until('the email step is back', () => email() !== null && otp() === null);
     expect(email().value).toBe('lin@example.com');
+    expect(document.activeElement).toBe(email());
     expect(alertText()).toBeNull();
     expect(submit().textContent).toBe(t('auth.continue'));
     expect(host.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();

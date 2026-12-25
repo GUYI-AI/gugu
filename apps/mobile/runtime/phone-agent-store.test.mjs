@@ -35,6 +35,7 @@ test('a process crash never silently replays a running turn and owners remain is
     assert.equal(cold.state.jobs[id].status, 'interrupted')
     assert.equal(cold.state.agents[agent].status, 'error')
     assert.equal(cold.state.agents[agent].agentStatusSeen, 0)
+    assert.deepEqual(cold.state.attention.map(event => [event.seq, event.status, event.unseen]), [[1, 'error', true]], 'the bell hears of the interrupted turn')
     const other = await openPhoneAgentStore(root, 'fba789f0-53e9-4b5b-a289-c3cce6151234')
     assert.deepEqual(other.state.jobs, {})
     assert.equal(JSON.parse(await readFile(join(cold.directory, 'host.json'), 'utf8')).jobs[id].status, 'interrupted')

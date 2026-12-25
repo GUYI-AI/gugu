@@ -50,6 +50,9 @@ export function encodeJsonFrame(type: FrameType, value: unknown): Buffer {
   return encodeFrame(type, JSON.stringify(value));
 }
 
+/** The other end ends the link at a frame over its limit, and everything on the link with it: a sender asks first. */
+export const frameFits = (frame: Buffer): boolean => frame.length - HEADER_BYTES <= MAX_FRAME_BYTES;
+
 /** One piece of a stream, no base64: the bytes go on the line as they are. */
 export function encodeDataFrame(stream: string, offset: number, bytes: Uint8Array): Buffer {
   const id = Buffer.from(stream, 'utf8');
@@ -163,7 +166,18 @@ export function parseCall(payload: Buffer): AttachCall | AttachError {
 
 // ── 设备连接(link)─────────────────────────────────────────────────────────────
 
-type LinkHello = { v: number };
+/**
+ * `window`: the link is from the window of this computer that started the account process (design §16.3): the account
+ * process asks it what only the screen in front of the person answers (`window.call`, server/window-calls.ts). A link a
+ * desktop opens from another computer (`gugu-server link` over SSH) never says it.
+ */
+export type LinkHello = { v: number; window?: true };
+
+/** On the window's link, the account process asks (`{ type: WINDOW_CALL, request_id, method, params }`) and the window answers. */
+export const WINDOW_CALL = 'window.call';
+export const WINDOW_REPLY = 'window.reply';
+/** The window's answer to a call from an account it does not show (any method): refused at once, never queued. */
+export const WINDOW_ACCOUNT_NOT_SHOWN = 'account_not_shown';
 
 export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
   const value = parseJson<Partial<LinkHello>>(payload);
@@ -178,7 +192,7 @@ export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
       protocol: { server: ATTACH_PROTOCOL_VERSION, client: value.v },
     };
   }
-  return { v: value.v };
+  return value.window === true ? { v: value.v, window: true } : { v: value.v };
 }
 
 /**

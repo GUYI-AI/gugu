@@ -1,45 +1,35 @@
 # Renderer
 
-All paths are relative to `apps/desktop/`.
+Paths below start at `apps/desktop/src/session/renderer/`.
 
-## Main Entry Points
+## Main entry points
 
-- `apps/desktop/src/session/renderer/main.tsx`: renderer bootstrap
-- `apps/desktop/src/session/renderer/App.tsx`: top-level provider composition
-- `apps/desktop/src/session/renderer/app/workspace.tsx`: main post-onboarding shell
-- `apps/desktop/src/session/renderer/app/view-registry.ts`: view definitions and navigation guards; switches between views
-- `apps/desktop/src/session/renderer/lib/ipc.ts`: typed RPC client (`rpc`) and event emitter (`events`) used throughout renderer
+- [embedded.tsx](../../src/session/renderer/embedded.tsx) publishes the session page mount and unmount functions to the host.
+- `App.tsx` composes the top-level providers.
+- `app/workspace.tsx` brings the sidebar, keyboard handling and workspace layout together.
+- `app/view-registry.ts` lists the views, including `app/home-view.tsx` and the session views.
+- `app/modal-registry.ts` and `app/app-menu-events.tsx` handle modal registration and app menu events.
+- `lib/ipc.ts` creates the typed RPC client and event emitter.
 
-## App Shell (`apps/desktop/src/session/renderer/app/`)
+## Feature areas
 
-- `workspace.tsx`, `home-view.tsx`, `welcome.tsx` — shell and top-level views
-- `modal-registry.ts` — central modal registry; all modals are registered here
-- `view-registry.ts` — central view registry; all views are registered here
-- `app-menu-events.tsx` — native app menu event wiring
+Inside `features/`, start with `sessions/` for session creation, ACP, session configuration
+and stores. See `sessions/stores/session-selectors.ts` and `projects/stores/project-selectors.ts`
+for access by ID. The sidebar, tabs and remote hosts have their own directories.
 
-## Feature Areas (`apps/desktop/src/session/renderer/features/`)
-
-- `tasks/` — task experience: `conversations/`, `diff-view/`, `editor/` (CodeMirror file editor, file tree),
-  `terminals/`, `create-session-modal/`, `issue-context/`, `session-config/`, `tabs/`, `stores/`
-  (MobX task stores and `session-selectors.ts`), `hooks/`, `view/`
-- `projects/` — project management, settings panel, branch selector; `stores/` holds
-  project stores and `project-selectors.ts`
-- `sidebar/` — app sidebar
-- `mcp/` — MCP server management UI (`mcp-view.tsx`, `components/`)
-- `skills/` — skills catalog and management
-- `integrations/` — integration management (GitHub, GitLab, Jira, Linear, ...)
-- `settings/` — settings view
-- `automations/`, `browser/`, `command-palette/`, `library/`
+The [MCP guide](../integrations/mcp.md) distinguishes the per-session panel
+from the library. Other features include `settings/`, `integrations/`,
+`automations/`, `browser/` and `command-palette/`.
 
 ## Shared Renderer Infrastructure (`apps/desktop/src/session/renderer/lib/`)
 
 - `ipc.ts` — typed RPC client and event emitter
 - `modal/` — modal provider, renderer, store, and close-guard infrastructure
-- `layout/` — layout, navigation, and panel drag providers
+- `layout/` — workspace layout, navigation and panel resizing
 - `commands/` — command registry (`registry.ts`) and view-level `commandProvider` hooks
 - `pty/` — frontend PTY sessions, pool provider, panes, prompt injection
 - `text-model/`, `codemirror/`, `editor/` — file text models and the CodeMirror editors
-- `stores/` — cross-feature stores (navigation, dependencies, resource monitor, ...)
+- `stores/` — cross-feature stores (navigation, host state and resource monitoring)
 - `providers/`, `hooks/`, `components/`, `ui/`, `theme/` — shared providers, hooks, and UI primitives
 
 ## Tests
@@ -49,11 +39,6 @@ All paths are relative to `apps/desktop/`.
 
 ## When Editing Here
 
-- Check `agents/conventions/renderer-patterns.md` for modal, view, PTY frontend, and store patterns.
-- Call RPC methods via the typed `rpc` client from `apps/desktop/src/session/renderer/lib/ipc.ts`
-  (alias `@renderer/lib/ipc`), e.g. `rpc.sessionCreate.create(...)`.
-- New modals must be registered in `apps/desktop/src/session/renderer/app/modal-registry.ts`.
-- New views must be registered in `apps/desktop/src/session/renderer/app/view-registry.ts`.
-- The preload bridge (`src/preload/index.ts`) exposes only `invoke`, `eventSend`,
-  `eventOn`, and `getPathForFile` on `window.electronAPI`; keep renderer-main calls on
-  typed RPC and typed events.
+- Follow the [renderer conventions](../conventions/renderer-patterns.md) for modal, view, PTY and store patterns.
+- Register new modals in `app/modal-registry.ts` and new views in `app/view-registry.ts`.
+- For a typed call such as `rpc.sessionCreate.createAndProvisionSession(params)`, follow the [IPC guide](../conventions/ipc.md).

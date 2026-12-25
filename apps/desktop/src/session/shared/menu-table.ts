@@ -25,8 +25,8 @@ import type { CommandId } from './commands'
 export type MenuLabel = { ns: 'session' | 'messaging' | 'contacts'; key: string; params?: Readonly<Record<string, string>> }
 
 export type MenuIcon =
-  | 'read' | 'pin' | 'unpin' | 'sidebar' | 'sidebar-off' | 'rename' | 'bell' | 'archive' | 'fork' | 'copy'
-  | 'reload' | 'history' | 'trash' | 'chat' | 'alias' | 'leave' | 'hide' | 'window' | 'go'
+  | 'read' | 'unread' | 'pin' | 'unpin' | 'sidebar' | 'sidebar-off' | 'rename' | 'bell' | 'archive' | 'fork' | 'copy'
+  | 'reload' | 'trash' | 'chat' | 'alias' | 'leave' | 'hide' | 'window' | 'go' | 'select' | 'model'
 
 export type MenuTableItem<A extends string> = {
   id: A

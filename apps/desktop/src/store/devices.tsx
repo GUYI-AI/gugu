@@ -5,6 +5,7 @@ import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { isLocalDeviceUnidentified } from '../lib/localDeviceIdentity'
 import { rendererLogger } from '../lib/log'
 import { partitionPhones, sortDevices } from '../lib/devicesSort'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { useLocale } from '../i18n'
 import { usePhoneHostIdentity } from '../mobile/local-agent/usePhoneHostIdentity'
 import { useAuth } from './auth'
@@ -123,7 +124,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const kept = readCachedDevices().filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
     const rows = [...kept, ...fresh]
     cache.set(rows)
-    if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) }).catch(() => undefined)
+    if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) })
   }, [userId])
   // The feed of `devices` (fresh: Infinity) starts with the account: starting over rows held as current reads them once
   // (what changed while nobody listened, e.g. the shell was inactive). Rows kept from before are stale: the mount reads them.
@@ -204,7 +205,8 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // #7199 手机(只被调动作,不是运行位置)单独一份:设置 → 设备列它,「在哪跑」、侧栏、各处机器选择只读 machines。
   // 在手机上,这台手机自己那一行标成本机。
   const { ios, deviceId: thisPhoneId } = usePhoneHostIdentity(userId)
-  const { machines, phones } = useMemo(() => partitionPhones(listedHere, thisPhoneId, ios), [listedHere, thisPhoneId, ios])
+  const phoneAgents = usePhoneAgentsOffered()
+  const { machines, phones } = useMemo(() => partitionPhones(listedHere, thisPhoneId, ios, phoneAgents), [listedHere, thisPhoneId, ios, phoneAgents])
   const directoryDevices = useMemo(() => [...machines, ...phones], [machines, phones])
   // 布局期发布:头像角标、收回着与否从这份读,首帧就要是这份,❌ 先画一帧旧的再翻。
   useLayoutEffect(() => { publishDirectoryDevices(directoryDevices) }, [directoryDevices])

@@ -1,3 +1,4 @@
+import { readShellSlots } from '@/lib/shellSlots';
 import { SidebarConversationFilters } from './sidebar-conversation-filters';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
@@ -22,7 +23,7 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { SidebarOneList } from './sidebar-one-list';
 import { innerSidebarChat } from './inner-sidebar';
 import { RailRowHint } from './rail-row-hint';
-import { followListOffset, ONE_LIST_ROW_SIZE_PX, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from './sidebar-one-list-chrome';
+import { ONE_LIST_ROW_SIZE_PX, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from './sidebar-one-list-chrome';
 import './sidebar-list-fold.css';
 
 // #2548 the desktop left sidebar, one list (界面减法: the zero rail, the window's leftmost column): the head (「«」), the
@@ -64,6 +65,28 @@ function useSidebarListPaint() {
     return () => observer.disconnect();
   }, [paint, scrollRef]);
   return { scrollRef, clipId, clip, labelId, label };
+}
+
+function setCallSlot(element: HTMLDivElement | null) {
+  if (!element) return;
+  const slots = readShellSlots();
+  slots?.setSlot('sidebar-voice-call', element);
+  // Commit the new layout once, then slide the filters and list from their previous positions.
+  let height = element.offsetHeight;
+  const observer = new MutationObserver(() => {
+    const next = element.offsetHeight;
+    const delta = height - next;
+    height = next;
+    if (!delta || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (let row = element.nextElementSibling; row; row = row.nextElementSibling) {
+      row.animate([{ translate: `0 ${delta}px` }, { translate: '0 0' }], { duration: 300, easing: 'ease-out' });
+    }
+  });
+  observer.observe(element, { childList: true });
+  return () => {
+    observer.disconnect();
+    slots?.setSlot('sidebar-voice-call', null);
+  };
 }
 
 /** The rail is the sidebar's attribute, written in the frame the edge lands with the layer's width, not by a re-render. */
@@ -117,8 +140,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   // starts (or only on release, for a drag), the progress is what is on screen.
   const listRef = useSidebarProgressFollow<HTMLDivElement>(followRail);
   const paint = useSidebarListPaint();
-  // The rows move with the fold, ❌ jump where the layout flips (followListOffset).
-  const listOffsetRef = useSidebarProgressFollow<HTMLDivElement>(followListOffset);
 
   // 创建智能体 (what 新建任务 did) always lands on the dedicated compose view.
   const handleNewSession = () => {
@@ -164,6 +185,9 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // 界面减法 #10: the zero rail keeps the shell's warm translucent ground (no fill of its own); a line on its right
         // edge parts it from the content (#52).
         'relative flex h-full flex-col border-r border-border text-foreground-tertiary-muted transition-colors',
+        // The left line, 14 in: the create button, the filter, the call bar, the list's avatars (gutter 8 + row padding 6)
+        // and mine (the foot's 12 + 2 around it) all start on it.
+        '[--sidebar-line:14px]',
         // 界面减法 #53 #69: a row is a 52px square block on the rail (padding 6 around its 40px avatar), 52 tall open, 6 apart; its
         // unread mark sits on the avatar's top-right corner (AvatarUnread) and the row has no end (no time, no muted bell). Its
         // text (name, preview) follows the open/close progress in sidebar-list-fold.css.
@@ -172,11 +196,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // tokens.css) are outside the utilities layer, so a plain utility loses to them.
         '[&_[data-region=sidebar-scroll]_.gg-list-row-subtitle]:!text-[length:var(--font-caption)] [&_[data-region=sidebar-scroll]_.gg-list-row-title]:!font-normal',
         '[&_[data-region=sidebar-scroll]_.gg-chat-row-muted]:hidden',
-        // The list's gutters: 14 open; on the rail the end gutter is 4px smaller, where the scrollbar (tokens.css
-        // @@@scrollbar-autohide, it takes layout width) is always reserved: a list long enough to scroll otherwise narrowed every
-        // 52px block by 4 while its 40px avatar kept its place, so the avatar sat off the block's centre (yangchichi 11-24).
-        // Variables, ❌ padding classes on the box: the content layer spans the same gutters (@@@sidebar-blank-drags-window).
-        'data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter:calc((var(--sidebar-rail-width)-var(--sidebar-row-size))/2)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter-end:calc(var(--sidebar-gutter)-4px)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[scrollbar-gutter:stable]'
       )}
     >
       {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group or the sample. */}
@@ -185,6 +204,8 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
       <SidebarContainer className="min-h-0 w-full flex-1 border-r-0">
         <SidebarContent className="flex flex-col">
           <SidebarOneListTop collapsed={railed} onCreateAgent={handleNewSession} />
+          <div ref={setCallSlot} data-call-slot="" data-compact={railLayout || undefined}
+            className="h-0 shrink-0 overflow-hidden px-(--sidebar-line) has-[button]:h-13" />
           {!railLayout && <SidebarConversationFilters />}
           {/* @@@sidebar-single-scroller — the list's one scroll container, with one content layer in it: the chat list
               (ChatListPanel, @@@sidebar-chat-window) virtualises its lines against these two. It must be a **block**: as a
@@ -204,9 +225,13 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
             // does (yangchichi 11-24): the scroll box is a drag region and its one content layer opts out, gutters included,
             // so every row keeps its clicks, its HTML5 drag and the wheel. app-region is inherited, so the opt-out is on the
             // layer itself, ❌ on each row.
-            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [--sidebar-gutter:14px] [--sidebar-gutter-end:var(--sidebar-gutter)] mask-b-from-[calc(100%-1.5rem)] [-webkit-app-region:drag]"
+            // The list's gutters: 8 on both sides, open and on the rail, so the avatars stay put through the fold. The end one
+            // is 4px of padding plus the scrollbar (tokens.css @@@scrollbar-autohide, it takes layout width), always reserved:
+            // a list long enough to scroll otherwise moved its rows by 4 (yangchichi 11-24). They are variables on the scroll box,
+            // ❌ padding classes: the content layer spans the same gutters (@@@sidebar-blank-drags-window).
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [--sidebar-gutter:8px] [--sidebar-gutter-end:4px] [scrollbar-gutter:stable] mask-b-from-[calc(100%-1.5rem)] [-webkit-app-region:drag]"
           >
-            <div ref={listOffsetRef} className="-ml-(--sidebar-gutter) -mr-(--sidebar-gutter-end) pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [-webkit-app-region:no-drag]">
+            <div className="-ml-(--sidebar-gutter) -mr-(--sidebar-gutter-end) pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [-webkit-app-region:no-drag]">
               <svg aria-hidden="true" width={0} height={0} className="pointer-events-none absolute">
                 <defs>
                   <clipPath id={paint.clipId}>

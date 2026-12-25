@@ -446,7 +446,7 @@ it('renders a true empty shelf as one square dashed Add tile, not a trailing emp
   } finally { await fixture.close() }
 })
 
-it.each([[350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone shell marker: %s)', async (width, phoneShellMarker) => {
+it.each([[348, true], [350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone shell marker: %s)', async (width, phoneShellMarker) => {
   await page.viewport(width, 790)
   document.documentElement.toggleAttribute('data-phone-shell', phoneShellMarker)
   const remote = fakeLibrary()
@@ -490,8 +490,35 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
     expect(cells[4]!.top).toBeGreaterThan(cells[3]!.top)
     expect(cells[0]!.left).toBe(search.left)
     expect(Math.abs(cells[3]!.right - search.right)).toBeLessThanOrEqual(0.03125)
-    expect(cells[0]!.top - search.bottom).toBe(8)
+    expect(cells[0]!.top - search.bottom).toBe(12)
     expect(cells[0]!.width).toBeGreaterThanOrEqual(44)
+    const input = picker.getByRole('searchbox', { name: 'Search stickers' }).element()
+    const icon = input.parentElement!.querySelector('svg')!.getBoundingClientRect()
+    const inputBox = input.getBoundingClientRect()
+    expect(cells[0]!.top - inputBox.bottom).toBe(18)
+    const add = picker.element().querySelector<HTMLElement>('[data-sticker-add]')!
+    const pigeon = buttons[2]!.querySelector('img')!
+    const pigeonBox = pigeon.getBoundingClientRect()
+    expect([icon.width, icon.height, inputBox.height, icon.left - search.left, inputBox.left - search.left]).toEqual([16, 16, 24, 12, 36])
+    expect([pigeonBox.width, pigeonBox.height]).toEqual([24, 24])
+    expect(pigeon.getAttribute('src')).toMatch(/^data:image\/svg/)
+    expect(getComputedStyle(pigeon).filter).toBe('invert(1)')
+    expect(cells[0]!.height).toBeCloseTo(cells[0]!.width)
+    expect(cells[1]!.left - cells[0]!.right).toBeCloseTo(8)
+    const addStyle = getComputedStyle(add)
+    expect(addStyle.borderTopWidth).toBe('0px')
+    expect(addStyle.borderTopLeftRadius).toBe('12px')
+    expect(addStyle.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+    if (width === 348) {
+      expect(cells.slice(0, 4).map(cell => [cell.left - left, cell.width, cell.height])).toEqual([[12, 75, 75], [95, 75, 75], [178, 75, 75], [261, 75, 75]])
+      expect([icon.left - left, inputBox.left - left, inputBox.width]).toEqual([24, 48, 276])
+      if (import.meta.env.VITE_PHONE_2694_C_CAPTURE) {
+        await document.fonts.ready
+        await page.screenshot({ element: picker.element(), path: '__screenshots__/phone-2694-c/k39-favorites-348.png', animations: 'disabled' })
+      }
+    }
+
+
 
     await picker.getByRole('tab', { name: 'Pigeon stickers' }).click()
     const pack = picker.getByRole('toolbar', { name: 'Pigeon stickers' })

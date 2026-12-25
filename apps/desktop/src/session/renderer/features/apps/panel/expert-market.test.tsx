@@ -6,10 +6,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { setLocalePreference } from '@/i18n';
 import type { Expert } from '@/lib/experts';
+import { installIdentityDirectoryBridge, publishIdentityDirectory, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
+import { currentAppsLocation } from '@renderer/features/apps/apps-location';
 import { ExpertMarket } from './expert-market';
+import type { Forging } from './expert-forge';
 import '@renderer/lib/stores/app-state';
 
 const row = (id: string, values: Record<string, unknown>) => ({
@@ -20,6 +23,19 @@ const row = (id: string, values: Record<string, unknown>) => ({
 // Only the database's reply is a fixture; the catalog, its search and the page are real.
 const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], refused: null as null | Record<string, unknown> }));
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
+const mine = vi.hoisted(() => ({
+  agents: [{ id: 'agent-notes', display_name: '发版助手', avatar: null }, { id: 'agent-away', display_name: '周报', avatar: null }],
+  skills: [{ id: 's1', name: 'release-notes', description: 'Writes notes', enabled: true, dir: '/skills/release-notes', source: { kind: 'market', id: 'acme/kit/release-notes', repo: 'acme/kit', commit: 'c1' } }, { id: 's2', name: 'switched-off', description: '', enabled: false, dir: '/skills/off', source: { kind: 'folder', path: '/skills/off' } }],
+}));
+vi.mock('@/lib/ownedAgents', async () => {
+  const { replica } = await import('@/lib/replica');
+  return { ownedAgents: replica({ name: 'ownedAgents', scope: 'account', fresh: Infinity, toldBy: 'log', read: async () => mine.agents.map((agent) => agent.id) }) };
+});
+vi.mock('@/hooks/useAgentDisplayStatus', () => ({ useAgentDisplayStatuses: () => ({ 'agent-away': 'offline' }), useAgentRecentActivity: () => ({}) }));
+vi.mock('@renderer/features/apps/installed/use-skill-library', () => ({ useSkillLibrary: () => ({ list: { state: 'value', value: mine.skills } }) }));
+const clipboard = vi.hoisted(() => ({ write: vi.fn(async (_text: string) => {}) }));
+vi.mock('@/lib/copyTextWithFeedback', () => ({ copyTextWithFeedback: clipboard.write }));
+vi.mock('@/components/ui/Illustration', () => ({ Illustration: () => null }));
 vi.mock('@/lib/supabase', async (original) => {
   const reply = (data: unknown) => {
     const chain = { order: () => chain, abortSignal: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
@@ -36,6 +52,9 @@ let host: HTMLDivElement;
 const used: { expert: string; prompt?: string }[] = [];
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // What jsdom has not: the beads are drawn by the browser alone.
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   queryClient.clear();
   used.length = 0;
   db.experts = [
@@ -47,6 +66,8 @@ beforeEach(() => {
   db.uses = [{ expert_id: 'designer', used_at: '2026-12-05T01:00:00Z' }];
   db.refused = null;
   followRendererSession('SIGNED_IN', 'expert-market-fixture');
+  installIdentityDirectoryBridge();
+  publishIdentityDirectory(Object.fromEntries(mine.agents.map((agent) => [agent.id, agent])) as unknown as IdentityDirectorySnapshot, null);
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => {
@@ -56,7 +77,8 @@ afterEach(async () => {
 
 function Market({ query = '', installedOnly = false }: { query?: string; installedOnly?: boolean }) {
   const [kind, setKind] = useState<Expert['kind']>('expert');
-  return <ExpertMarket query={query} installedOnly={installedOnly} kind={kind} onKindChange={setKind}
+  const [forging, setForging] = useState<Forging | null>(null);
+  return <ExpertMarket query={query} installedOnly={installedOnly} kind={kind} onKindChange={setKind} forging={forging} onForge={setForging}
     onUse={(expert, prompt) => used.push({ expert: expert.id, ...(prompt && { prompt }) })} />;
 }
 const render = (props: Parameters<typeof Market>[0] = {}) => act(async () => root.render(
@@ -64,17 +86,19 @@ const render = (props: Parameters<typeof Market>[0] = {}) => act(async () => roo
 const cards = () => [...host.querySelectorAll('[data-testid^=expert-market-card-]')].map((card) => card.getAttribute('data-testid')!.slice('expert-market-card-'.length));
 const click = (element: Element | null | undefined) => act(async () => (element as HTMLElement).click());
 
-it('lists the experts by category, and the teams under their own kind', async () => {
+it('lists the experts in the catalog\'s order, and the teams under their own kind', async () => {
   await render();
   await until('the experts are listed', () => cards().length > 0);
-  // Categories in their fixed order: product design before engineering.
-  expect(cards()).toEqual(['designer', 'reviewer', 'tester']);
-  expect(host.textContent).toContain(t('expert.category.product_design'));
+  expect(cards()).toEqual(['reviewer', 'designer', 'tester']);
   await click(host.querySelector('[data-testid=expert-market-kind-team]'));
   expect(cards()).toEqual(['launch']);
-  await click(host.querySelector('[data-testid=expert-market-kind-expert]'));
-  await click(host.querySelector('[data-testid=expert-market-category-engineering]'));
-  expect(cards()).toEqual(['reviewer', 'tester']);
+});
+
+it('offers no team kind while the market has no teams', async () => {
+  db.experts = [row('reviewer', {})];
+  await render();
+  await until('the expert is listed', () => cards().length > 0);
+  expect(host.querySelector('[data-testid=expert-market-kind-team]')).toBeNull();
 });
 
 it('searches name, profession, category, description and tags; no result names the other kind when it has some', async () => {
@@ -131,11 +155,17 @@ it('a card opens its page beside the list; its button and its quick prompts use 
 it('a search that hides the open card closes its page', async () => {
   await render();
   await until('the experts are listed', () => cards().length > 0);
+  const panel = () => host.querySelector('[data-testid=expert-market-panel]')!;
+  expect(panel().hasAttribute('data-browsing')).toBe(false);
   await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
   expect(host.querySelector('[data-testid=expert-market-page]')).not.toBeNull();
+  // An open card puts the panel on the shared list-and-page columns (@@@browse-columns in app-store.css).
+  expect(panel().classList.contains('mk-browse-pair')).toBe(true);
+  expect(panel().hasAttribute('data-browsing')).toBe(true);
   await render({ query: '护航' });
   await until('nothing matches among experts', () => !!host.querySelector('[data-testid=expert-market-empty]'));
   expect(host.querySelector('[data-testid=expert-market-page]')).toBeNull();
+  expect(panel().hasAttribute('data-browsing')).toBe(false);
 });
 
 it('reads a platform expert in the UI language where it has that language, and finds it by those words', async () => {
@@ -163,4 +193,93 @@ it('reads a platform expert in the UI language where it has that language, and f
   setLocalePreference('zh-CN');
   await render();
   await until('the Chinese name is back', () => host.textContent!.includes('UI 设计师'));
+});
+
+const prompt = () => host.querySelector('[data-testid=expert-forge-prompt]')!.textContent!;
+const material = (key: string) => host.querySelector<HTMLButtonElement>(`[data-testid="expert-forge-material-${key}"]`);
+const shelf = (name: string) => host.querySelector(`[data-testid=expert-forge-shelf-${name}]`);
+const type = (input: HTMLInputElement, value: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+it('the forge copies exactly the prompt it shows, made of what was picked', async () => {
+  setLocalePreference('zh-CN');
+  clipboard.write.mockClear();
+  await render();
+  await until('the experts are listed', () => cards().length > 0);
+  await click(host.querySelector('[data-testid=expert-market-forge]'));
+  const copy = host.querySelector<HTMLButtonElement>('[data-testid=expert-forge-copy]')!;
+  await until('my agents are listed', () => !!material('agent:agent-notes'));
+  expect(copy.disabled).toBe(true);
+  // An agent on a computer that is off cannot be asked; a skill switched off is not offered.
+  expect(material('agent:agent-away')!.disabled).toBe(true);
+  await click(material('agent:agent-notes'));
+  await click(shelf('skills'));
+  expect(material('agent:agent-notes')).toBeNull();
+  expect(material('skill:s2')).toBeNull();
+  await click(material('skill:s1'));
+  await click(shelf('experts'));
+  await click(material('expert:reviewer'));
+  await type(host.querySelector('[data-testid=expert-forge-goal]')!, '写更新公告');
+  expect(prompt()).toBe(`帮我做一个新专家。
+
+用来：写更新公告
+
+参考这些专家：
+- 代码审查专家（expert_id: reviewer）
+
+把这些技能的 SKILL.md 全文一起存进专家（从文件夹读，这台电脑上没有就从链接取）：
+- release-notes（/skills/release-notes, https://skills.sh/acme/kit/release-notes）
+
+先给这些智能体发消息，问它们：这类活你怎么做，我纠正过你什么，各举一个例子。
+- 发版助手（aid:agent-notes）
+
+给它画一张头像：扁平插画，人物头像，脸要大，纯色背景。
+
+只留用得上的做法。说法有冲突的，列出来问我。
+写好连头像一起给我看，我同意了再用咕咕自带的 expert_save 工具保存。`);
+  await click(copy);
+  expect(clipboard.write).toHaveBeenCalledWith(prompt());
+  expect(copy.textContent).toBe(t('forge.copied'));
+  // Taking a material off its bead changes the prompt, so what was copied is no longer what is shown.
+  await click(host.querySelector('[data-bead="skill:s1"] button'));
+  expect(prompt()).not.toContain('release-notes');
+  expect(copy.textContent).toBe(t('forge.copy'));
+});
+
+it('the forge leads to the skill market, also with no skill yet, and a search looks through every shelf', async () => {
+  setLocalePreference('zh-CN');
+  const skills = mine.skills;
+  mine.skills = [];
+  try {
+    await render();
+    await until('the experts are listed', () => cards().length > 0);
+    await click(host.querySelector('[data-testid=expert-market-forge]'));
+    await click(shelf('skills'));
+    expect(host.textContent).toContain(t('forge.noSkills'));
+    await click(host.querySelector('[data-testid=expert-forge-skill-market]'));
+    expect(currentAppsLocation().tab).toBe('skills');
+  } finally { mine.skills = skills; }
+  await render({ query: 'release' });
+  expect(shelf('skills')).toBeNull();
+  expect(material('skill:s1')).not.toBeNull();
+  await render({ query: '审查' });
+  expect(material('skill:s1')).toBeNull();
+  expect(material('expert:reviewer')).not.toBeNull();
+});
+
+it('one of the account\'s own experts is updated; a market expert is a reference', async () => {
+  setLocalePreference('zh-CN');
+  db.experts = [row('reviewer', { name: '代码审查专家' }), row('own', { slug: null, name: '发版文案', owner_user_id: 'owner' })];
+  await render();
+  await until('the experts are listed', () => cards().length > 0);
+  await click(host.querySelector('[data-testid=expert-market-card-own]'));
+  const forgeWith = () => host.querySelector('[data-testid=expert-market-forge-with]')!;
+  expect(forgeWith().textContent).toBe(t('forge.update'));
+  await click(forgeWith());
+  expect(prompt()).toMatch(/^帮我更新专家「发版文案」（expert_id: own）。/);
+  expect(prompt()).not.toContain('参考这些专家');
+  await click(host.querySelector('[data-testid=expert-forge-page] button'));
+  expect(cards()).toEqual(['reviewer', 'own']);
 });

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFeedTimeline, createSessionRecordSource, createSessionTimeline, TurnFold, type FoldCheckpoint, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
+import { createFeedTimeline, createSessionRecordSource, createSessionTimeline, FOLD_CHECKPOINT_VERSION, TurnFold, type FoldCheckpoint, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { openFold, readCheckpoint, type FoldRequest } from './fold';
 import { TIMELINE_SEGMENT_TURNS } from '@gugu/session-core/session-record/contract';
@@ -25,13 +25,13 @@ async function stage() {
   return { record, locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
 
-/** The record folded in memory, as a reader with no fold thread reads it: what every fold must show. */
+/** The record folded in memory, as a reader with no fold process reads it: what every fold must show. */
 const whole = async (locator: SessionRecordLocator) => {
   const timeline = await createSessionTimeline(createSessionRecordSource(locator), { sessionId: 'session' });
   disposers.push(() => timeline.dispose());
   return timeline;
 };
-/** A fold as the fold thread opens it, and the timeline over it. */
+/** A fold as the fold process opens it, and the timeline over it. */
 const folded = async (request: FoldRequest, warn?: (warning: string) => void) => {
   const opened = await openFold(request, { live: false, ...(warn ? { warn } : {}) });
   const timeline = createFeedTimeline(opened.fold, { sessionId: 'session' });
@@ -66,13 +66,13 @@ function holdFirstWrite() {
   const calls: number[] = [];
   const spy = vi.spyOn(turnStore, 'createTurnStore').mockImplementation((dir) => {
     const store = createTurnStore(dir);
-    return { ...store, async write(generation, index, segment) {
+    return { ...store, async append(generation, index, segment) {
       calls.push(index);
       if (calls.length === 1) {
         started.resolve([generation, index]);
         await release.promise;
       }
-      return store.write(generation, index, segment);
+      return store.append(generation, index, segment);
     } };
   });
   // On a failed assertion release the IO before the fixture's directory cleanup.
@@ -165,7 +165,7 @@ describe('fold off the main thread', () => {
       expect(settled).toBe(false);
       barrier.release();
       await drained;
-      expect((await stat(join(turns, generation, `${index}.json`))).isFile()).toBe(true);
+      expect((await stat(join(turns, generation, `${index}.jsonl`))).isFile()).toBe(true);
       await rm(turns, { recursive: true });
       await expect(stat(turns)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
@@ -188,8 +188,8 @@ describe('fold off the main thread', () => {
       barrier.release();
       await opened.fold.whenWritten();
       expect(barrier.calls).toEqual([index]);
-      expect((await stat(join(turns, generation, `${index}.json`))).isFile()).toBe(true);
-      await expect(stat(join(turns, generation, `${index + 1}.json`))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await stat(join(turns, generation, `${index}.jsonl`))).isFile()).toBe(true);
+      await expect(stat(join(turns, generation, `${index + 1}.jsonl`))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       opened.fold.dispose();
       barrier.release();
@@ -197,16 +197,21 @@ describe('fold off the main thread', () => {
     }
   });
 
-  it('removes a checkpoint another version wrote, reads the record whole and writes it in this version', async () => {
+  it('removes a checkpoint another version wrote, says so, reads the record whole and writes it in this version', async () => {
     const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
     // What a build before the turns left as they settled wrote (version 13: whole segments only, no parked turns).
     await writeFile(checkpoint, JSON.stringify({ version: 13, resume: null, journalResume: null, epoch: 'old-epoch', stored: { generation: 'g', count: 0, records: 0, ends: [] } }));
-    const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
+    const warnings: string[] = [];
+    const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns }, (warning) => warnings.push(warning));
+    // After an upgrade every session folds from the start once: never silently.
+    // …and says when that read is done, how long it took and how much it read.
+    expect(warnings).toEqual([`checkpoint not resumed, written by version 13 (this build reads ${FOLD_CHECKPOINT_VERSION}): reading from the start`,
+      expect.stringMatching(/^read from the start in \d+ ms: \d+ characters of the record and journal, record file \d+ bytes$/)]);
     expect((await shown(opened.timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
-    expect(written.version).toBe(14);
+    expect(written.version).toBe(FOLD_CHECKPOINT_VERSION);
     expect(written.stored.generation).toBe(opened.fold.generation);
   });
 
@@ -220,7 +225,8 @@ describe('fold off the main thread', () => {
 
     const warnings: string[] = [];
     const again = await folded(request, warning => warnings.push(warning));
-    expect(warnings).toEqual([expect.stringContaining(`checkpoint not resumed, the record was read whole: generation ${broken.stored.generation}`)]);
+    expect(warnings).toEqual([expect.stringContaining(`checkpoint not resumed, the record was read whole: generation ${broken.stored.generation}`),
+      expect.stringMatching(/^read from the start in \d+ ms: \d+ characters of the record and journal, record file \d+ bytes$/)]);
     expect(warnings[0]).toContain('ENOENT');
     await again.write();
     expect(JSON.parse(await readFile(checkpoint, 'utf8')).stored.generation).toBe(again.fold.generation);
@@ -228,7 +234,8 @@ describe('fold off the main thread', () => {
 
     const next = await folded(request, warning => warnings.push(warning));
     expect(next.fold.generation).toBe(again.fold.generation);
-    expect(warnings).toHaveLength(1);
+    // Gone on from: nothing more said than the read from the start before it.
+    expect(warnings).toHaveLength(2);
     expect(await allPages(next.timeline)).toEqual(await allPages(await whole(locator)));
   });
 });
@@ -256,3 +263,32 @@ async function stageLong(count: number) {
   const locator: SessionRecordLocator = { harness: 'codex', providerSessionId: THREAD_ID, roots: [root] };
   return { locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
+
+it.each(['shorter', 'missing'])('drops even a single checkpointed tail and warns on a %s journal', async mode => {
+  const root = await mkdtemp(join(tmpdir(), 'journal-tail-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'S.jsonl');
+  const request: FoldRequest = { sessionId: 'S', journalPrimary: true, locator: null, checkpoint: join(root, 'checkpoint.json'),
+    turns: join(root, 'turns'), journal: { harness: 'gugu', providerSessionId: 'S', roots: [root] } };
+  const turn = { id: 'a', seq: 0, initiator: 'agent', startedAt: 1, endedAt: 2, outcome: { kind: 'done' },
+    items: [{ kind: 'message', id: 'm', seq: 0, role: 'assistant', text: 'old' }] };
+  await writeFile(file, JSON.stringify({ id: 'a', at: 1, turn }) + '\n');
+  const first = await folded(request);
+  await first.write();
+  first.timeline.dispose();
+  expect((await readCheckpoint(request.checkpoint))!.stored.count).toBe(0);
+  if (mode === 'missing') await rm(file);
+  else await writeFile(file, '');
+  const warnings: string[] = [];
+  const second = await folded(request, message => warnings.push(message));
+  expect(await allPages(second.timeline)).toEqual([]);
+  expect(second.fold.generation).not.toBe(first.fold.generation);
+  await second.write();
+  second.timeline.dispose();
+  const third = await folded(request, message => warnings.push(message));
+  expect(third.fold.generation).toBe(second.fold.generation);
+  expect(await allPages(third.timeline)).toEqual([]);
+  // A journal alone: no record file to name.
+  expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed'),
+    expect.stringMatching(/^read from the start in \d+ ms: \d+ characters of the record and journal, record file null bytes$/)]);
+});

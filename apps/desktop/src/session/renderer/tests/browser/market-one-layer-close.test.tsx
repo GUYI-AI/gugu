@@ -22,8 +22,8 @@ const options: ComposerAgentOption[] = [
 ];
 
 // Only catalog data is a fixture. Navigation, sheets, marketplace/agent detail ownership and editor are actual.
-vi.mock('@renderer/features/library/apps-library-page', () => ({
-  AppsLibraryPage: function MarketFixture({ onOpenAgentDetail }: { onOpenAgentDetail(id: string): void }) {
+vi.mock('@renderer/features/settings/components/AppsSettingsCard', () => ({
+  AppsSettingsCard: function MarketFixture({ onOpenAgentDetail }: { onOpenAgentDetail(id: string): void }) {
     const { params } = useParams('apps');
     if (params.location?.detail) return <h2>App product</h2>;
     return <>

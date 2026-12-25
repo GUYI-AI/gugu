@@ -23,8 +23,8 @@ import { RadioGroup, RadioGroupItem } from '@renderer/lib/ui/radio-group';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { Unknown } from '@/components/ui/Unknown';
-import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { refreshFailure } from '@/lib/replica';
+import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 
 type AddRemoteModalArgs = {
   projectId: string;
@@ -252,7 +252,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
               {settingsError && <p className="text-foreground-destructive text-xs">{settingsError}</p>}
               {/* Unreadable, or read before and its re-read failed (the owners read before stay offered). */}
               {ownersFailure && (
-                <ReadFailedLine className="text-foreground-destructive" message={ownersFailure.message} onRetry={retryOwners} />
+                <ReadFailedLine message={ownersFailure.message} onRetry={retryOwners} />
               )}
             </Field>
             <Field>

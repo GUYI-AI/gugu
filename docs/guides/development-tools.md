@@ -34,8 +34,8 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 显式指定开发目录时使用 `GUGU_DEV_HOME` 与 `GUGU_DEV_USER_DATA_DIR`。
 终端会打印实际传入的目录、调试端口及日志位置。脚本不会清理其他实例或进程。
 
-配置以 [.envs/example.env](../../.envs/example.env) 为模板，官方服务的可选开关见
-[官方服务配置](optional-cloud-services.md)。数据库初始化及授权流程仍需遵循对应后端文档；
+配置以 [.envs/example.env](../../.envs/example.env) 为模板。官方服务不靠构建开关：客户端运行时读后端的
+`public.capabilities()`，见[可选官方服务](optional-cloud-services.md)。数据库初始化及授权流程仍需遵循对应后端文档；
 脚本本身不创建数据库或账号。真实桌面验收使用 Electron；`--web` 仅用于网页开发和移动 shell。
 
 无需热更新时，可以直接运行构建产物，关闭后不留开发服务器：

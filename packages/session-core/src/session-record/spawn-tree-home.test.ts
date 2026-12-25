@@ -16,7 +16,8 @@ describe('spawnTreeHome', () => {
 
   it('refuses another group than its tree\'s', () => {
     expect(() => spawnTreeHome({ parentSessionId: 'p', rootChatId: 'g', chatId: 'h' }))
-      .toThrow('a child under session:p lives in that session\'s group (chat_id g); omit chat_id, or pass parent_session_id: null to start it top-level in chat_id h.');
+      .toThrow('a child under session:p lives in that session\'s group (chat_id g). To keep it under session:p, omit chat_id: it starts in chat_id g. '
+        + 'Only to start it in chat_id h instead, pass parent_session_id: null: it is then top-level, listed under no session (session_set_parent can reparent the listing later; its group stays).');
   });
 
   it('a top-level agent starts in the group it names, and needs one', () => {

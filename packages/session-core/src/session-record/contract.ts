@@ -158,7 +158,7 @@ export type RecordBoundary = { messageId?: string } & (
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
    */
-  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string; status?: number });
+  | { kind: 'turn_failed'; detail?: string; status?: number });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -171,31 +171,54 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
-  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never; line?: RecordLine };
+  | { key: string; at?: number; turn?: string; committed?: never; src?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; record?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed?: never; src?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never; record?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; src?: number; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine; record?: never; revert?: never }
+  | { key: string; at: number; turn?: never; committed?: never; src?: never; event?: never; boundary?: never; imageOrigins?: never; record?: never; revert: JournalRevert }
+  | { key: string; at: number; turn?: never; committed?: never; src?: never; event?: never; boundary?: never; imageOrigins?: never; revert?: never; record: JournalRecord };
+/** A record the journal names (`journal-v2.ts`'s `source` line), the `seq` its turns' `src` says. */
+export type JournalRecord = { readonly seq: number; readonly at: number; readonly providerSessionId: string; readonly path?: string };
+/** A revert the journal holds (`journal-v2.ts`): the turn of the person's message `anchor` and those after it leave. */
+export type JournalRevert = { readonly anchor: string; readonly startedAt: number | null };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
-// through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`foldJournal`).
+// through the reducer. `src`: the journal's `source` line of the record its references are into (`journal-v2.ts`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
 // `line`: where a committed turn's line is in its file, so the turn can leave memory and be read back
-// (`SessionRecordSource.readCommitted`).
+// (`SessionRecordSource.readCommitted`). `revert`: the journal's revert line (`JournalRevert`). `record`: its `source` line.
 
 /** A line of a record file: its first byte and its length in bytes. */
 export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };
 
 /**
  * Where a session's fold keeps its settled turns (@@@one-fold, `TurnFold`): segments of `TIMELINE_SEGMENT_TURNS` turns
- * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`), never
- * changed once written. A generation is one fold from the sources' start: a reset starts another, and an older
- * generation's segments are never read.
+ * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`). A
+ * segment is only ever added to (`append`): a turn written again at its place, or an item's pictures, replace the ones
+ * appended before (`SegmentParts`), so neither a write nor a read holds a whole segment as one text (@@@segment-lines).
+ * A generation is one fold from the sources' start: a reset starts another, and an older generation's segments are
+ * never read.
  */
 export interface TimelineTurnStore {
-  write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
+  append(generation: string, segment: number, data: TimelineSegment): Promise<void>;
   read(generation: string, segment: number): Promise<TimelineSegment>;
 }
 /** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`FoldCheckpoint.images`). */
 export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
+
+/** What a segment holds after the parts appended to it, in order: a later turn at a place, or pictures of an item, win. */
+export class SegmentParts {
+  private readonly turns = new Map<number, TranscriptTurn>();
+  private readonly images = new Map<string, RecordImageRef[]>();
+
+  add(part: TimelineSegment): void {
+    for (const turn of part.turns) this.turns.set(turn.seq, turn);
+    for (const [id, refs] of part.images) this.images.set(id, refs);
+  }
+
+  get segment(): TimelineSegment {
+    return { turns: [...this.turns.values()].sort((a, b) => a.seq - b.seq), images: [...this.images] };
+  }
+}
 export const TIMELINE_SEGMENT_TURNS = 64;
 
 /**
@@ -218,10 +241,13 @@ export type RecordImageRef = {
 };
 
 export interface SessionRecordSourceEvents {
-  /** 新解码出的记录，按记录里的先后顺序。 */
-  onEntries(entries: RecordEntry[]): void;
-  /** 记录整份换掉了（分叉、被删重建、库被重置）。收到后 timeline 必须换 epoch 并整份重读。 */
-  onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void;
+  /**
+   * 新解码出的记录，按记录里的先后顺序。`size`: how much of the record (characters of its lines) they were decoded
+   * from, when the source can tell; a fold's first read lets settled turns go by it (`TurnFold.settled`).
+   */
+  onEntries(entries: RecordEntry[], size?: number): void;
+  /** 记录整份换掉了（分叉、被删重建、库被重置）。首次读取发现分叉时，须等重置完成才交付重读的条目。 */
+  onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void | Promise<void>;
   /** A live source can no longer follow its record. Keep existing history and expose the failure. */
   onError?(error: unknown): void;
 }
@@ -269,8 +295,11 @@ export interface SessionRecordSource {
   recordPath?(): Promise<string | null>;
   /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
   stamp?(): Promise<string | null>;
-  /** The committed turn at `line` (`RecordEntry.line`) read back, with its key; null when that line is gone. */
-  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn } | null>;
+  /**
+   * The committed turn at `line` (`RecordEntry.line`) read back, with its key and its pictures' places in that line
+   * (`imageOrigins`, as `locateImages` finds them); null when that line is gone.
+   */
+  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn; imageOrigins?: readonly (RecordImageRef | null)[] } | null>;
 }
 
 // ─── 时间线 ───────────────────────────────────────────────────────────────
@@ -289,6 +318,15 @@ export type { SettlementOption } from '../../../core/src/shared/questionAnswer.t
  * 原契约只带结算状态、不带提问内容 ⇒ 手机拿到 pending 也只能干瞪眼）。
  * 全部可选：宿主没填时手机如实说「请在桌面端回答」，❌ 不渲染任何猜出来的按钮。
  */
+/** What a permission request asks to do, where the card can say it better than a tool name. */
+export type ApprovalFacts = { about?: 'command' | 'edit' | 'read'; purpose?: string; files?: readonly string[] };
+
+/**
+ * The same facts as a host sends them. A read goes in a field of its own, never as an `about` value: a client looks
+ * `about` up among the values it knows, and one released before reads had cards must still draw its generic card.
+ */
+export type ApprovalWireFacts = { about?: 'command' | 'edit'; purpose?: string; files?: readonly string[]; readFiles?: readonly string[] };
+
 export type Settlement = {
   itemId: string;
   /** 这是审批还是提问 —— 决定卡片形态，也回填 `sessionTimeline.sessionRespond` 的 `kind`。 */
@@ -297,9 +335,16 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** An approval's explanation, where `detail` says what would be touched. Absent on older hosts. */
+  description?: string;
   /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
   tool?: string;
   subject?: PermissionSubject | null;
+  /** What an approval is about (`ApprovalWireFacts`): absent on older hosts. */
+  about?: ApprovalWireFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
+  readFiles?: readonly string[];
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
   /**
@@ -400,9 +445,36 @@ export type TimelineInsert = {
   text: string;
   sentAt?: number;
   annotations?: readonly import('../acp/models/turn-annotations').TurnAnnotation[];
-  /** The host did not get it to the agent, or cannot tell: when the host lets go of it then, it was discarded. */
-  undelivered?: true;
+  /** Where its delivery stands, as the page draws it: carried on its item (`DELIVERY_META`), never into the journal. */
+  delivery: InsertDelivery;
+  /**
+   * Its row is on its way to the agent (`dispatching`): the host's own fact for `InsertPlaces.hold`, never on an item. The
+   * one way a row leaves the host taken is its accepted receipt, written only from `dispatching`, and published as
+   * `dispatching` first (session-life `apply`); every other way out is a discard. Not read from `delivery`: a row on its
+   * way when its session failed to start is drawn as failed.
+   */
+  sending?: true;
 };
+
+/**
+ * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
+ * person retries or chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
+ * is the host's own words; the page says them to the person. An item without it is a message delivered.
+ */
+export type InsertDelivery =
+  | { state: 'receiving' }
+  | { state: 'accepted' }
+  | { state: 'awaiting-choice' }
+  | { state: 'failed'; resendable: boolean; discardable?: true; failure: string }
+  | { state: 'unknown'; resendable: boolean; discardable?: true; failure: string | null };
+
+/** The `_meta` key a held message's item carries its `InsertDelivery` under. */
+export const DELIVERY_META = 'guguDelivery';
+
+/** Not got to the agent, or not known to have been: when the host lets go of it, nobody took it. */
+export function undelivered(insert: Pick<TimelineInsert, 'delivery'>): boolean {
+  return insert.delivery.state !== 'receiving' && insert.delivery.state !== 'accepted';
+}
 
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
@@ -547,8 +619,13 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  description?: string;
   tool?: string;
   subject?: PermissionSubject | null;
+  about?: ApprovalWireFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
+  readFiles?: readonly string[];
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
   questions?: readonly SettlementQuestion[];
@@ -559,15 +636,11 @@ export type PendingRequest = {
   origin?: AskOrigin;
 };
 
-/** An answered `Settlement`, as the session list carries it: which kind of ask, the option taken, who answered and when. */
-export type AnsweredAsk = Pick<Settlement, 'itemId' | 'kind' | 'optionId' | 'resolvedBy' | 'resolvedAt'> & {
-  /** Absent for a harness's own approval, which carries no origin. */
-  source?: AskSource;
-  /** The chosen option as it was offered; null when the answer is not one of them (a question's answers). */
-  option: SettlementOption | null;
-};
-
 export type SettleResult = { ok: true; settlement: Settlement } | { ok: false; existing: Settlement };
+
+/** A journal turn's line id and the references of it the record does not hold (`FoldChange.missing`). */
+export type JournalMissing = { readonly line: string; readonly refs: readonly string[] };
+export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; readonly stored?: readonly string[] };
 
 export interface SessionTimeline {
   readonly epoch: string;
@@ -600,6 +673,16 @@ export interface SessionTimeline {
   /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
   questionOpen(itemId: string): boolean;
   /**
+   * What the fold tells of the journal's turns that refer to the record (`journal-v2.ts`): those whose references the
+   * record turned out not to hold (`missing`, by line id, each told once), and the line ids of turns stored since
+   * (`stored`). Its host writes the former again from what it drew and lets its copies of both go (`@@@held-turn-copy`).
+   */
+  watchJournal?(listener: (change: JournalFoldChange) => void): () => void;
+  /** The journal turns held for what the record does not hold of them, as they are now (`watchJournal` `missing`). */
+  journalMissing?(): readonly JournalMissing[];
+  /** The journal holds the line `lineId` (`journalLineId`) and the fold has not stored its turn. */
+  journalHolds?(lineId: string): boolean;
+  /**
    * 宿主把**活运行时**里此刻正在等人回答的请求整份同步进来（不是增量：这一批就是当前全集）。
    *
    * 只管自己报过的那些 itemId：
@@ -627,6 +710,8 @@ export interface SessionTimeline {
    * The runtime hands it over trimmed for transport.
    */
   syncActiveTurn(turn: TranscriptTurn | null): void;
+  /** The runtime's turn as the runtime settled it, when it commits it (`RecordTimeline.syncSettledTurn`). */
+  syncSettledTurn(turn: TranscriptTurn): void;
   /**
    * The runtime's own state of this session (`RuntimeReading`; its running turn comes from `syncActiveTurn`), null when
    * no runtime reports on it. The timeline keeps the failure's summary (`TimelineFailure`).
@@ -644,7 +729,8 @@ export interface SessionTimeline {
    * 提问的结果已经进了记录(`resultRecorded`)时,放掉认领就是这条已经不需要回答了(`cancelled`),❌ 放回可答。
    */
   releaseSettlement(itemId: string): void;
-  dispose(): void;
+  /** Settles once the timeline's fold writes nothing more to the session's archive. */
+  dispose(): Promise<void>;
   /**
    * The fold's checkpoint as it stands (@@@one-fold), for the next fold to read on from; null when the record cannot be
    * read on from here (that is only slower).
@@ -800,7 +886,7 @@ export type SessionpageSessionOptionsRequest = {
 export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as const;
 export type SessionOptionDimension = (typeof SESSION_OPTION_DIMENSIONS)[number];
 
-export type SessionpageSessionCancelRequest = { conversationId: string };
+export type SessionpageSessionCancelRequest = { conversationId: string; turnId?: string };
 export type SessionpageSessionDeleteRequest = { conversationId: string };
 /** 三格都可选,给了哪格改哪格;`archived: true` 只归档(手机上不列归档的,取消归档在桌面做)。 */
 export type SessionpageSessionUpdateRequest = {
@@ -812,7 +898,7 @@ export type SessionpageSessionUpdateRequest = {
 };
 export type SessionpageSessionUpdateResult = { title: string; isPinned: boolean; archived: boolean };
 /** `cancelled=false` = 这条会话此刻没有在飞的东西可停(引擎不在 / 终端腿没起),不是失败。 */
-export type SessionpageSessionCancelResult = { cancelled: boolean };
+export type SessionpageSessionCancelResult = { cancelled: boolean; alreadyEnded?: true };
 
 export type SessionpageSessionSetOptionRequest = {
   conversationId: string;
@@ -901,11 +987,6 @@ export type SessionpageSessionSummary = {
   spawnedByConversationId?: string | null;
   /** Original request links persisted by session_spawn / session_message. Absent on older hosts. */
   activitySourceLinks?: readonly string[];
-  /**
-   * The last approval or question a person answered here, kept until the session starts its next turn — the same span an
-   * error stays listed. The notification list shows it as handled below what still waits. Absent on older hosts.
-   */
-  lastAnswered?: AnsweredAsk | null;
   /** 这条会话的 agent(本机名录的绑定,没有身份 = null)。只带 id:显示名只在云端 `identity.users`,看的一端按 id 取。老宿主不带。 */
   agent?: { userId: string } | null;
   /** 宿主提供的真实咕咕私聊；手机 Agent 可通过它继续任务，独立于 workspace 转录支持。 */
@@ -1350,7 +1431,7 @@ export type SessionpageSessionOlderRequest = { conversationId: string; beforeTur
 export type SessionpageOpenedFileReadRequest = { conversationId: string; path: string; offset: number; length: number };
 /** 读到的一段。`etag` 在文件被改时变:几段对不上 = 读的时候文件变了。`data` 是 base64。 */
 export type SessionpageOpenedFileChunk = { size: number; etag: string; data: string };
-/** 手机一次看的文件最多这么大:附件卡指的是给人看的汇报、网页、文档,不是任意大文件。 */
+/** 手机预览的文件最多这么大(整份读进页面内存里画)。更大的只能「下载」:分块边读边写到手机上,不受这个数限制。 */
 export const OPENED_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 export type SessionpageSessionSubscribeRequest = {

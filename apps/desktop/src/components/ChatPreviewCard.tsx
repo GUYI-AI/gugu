@@ -1,5 +1,5 @@
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { messageForUser } from '@/lib/userFacingError'
+import { rawError } from '@/lib/failureWords'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus, ChatItem } from '@gugu/core/shared/types/chat'
@@ -48,14 +48,14 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const { toast } = useToast()
   const line = useChatStore('identitiesById', 'messages', 'messageWindow', 'loadingMessages', 'messagesError', 'refreshMessages', 'unreadEntry',
     'setFollowingTail', 'loadMessageAnchor', 'loadOlderMessages', 'loadNewerMessages', 'returnToLatestMessages')
-  const { rows, listedMessages } = useChatRows(line.messages)
+  const { rows, listedMessages } = useChatRows(line.messages, undefined, user?.id, chat)
   const listRef = useRef<FlowListHandle | null>(null)
   const isAtBottomRef = useRef(true)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const resetKey = `${chat.id}#${line.messageWindow?.viewVersion ?? 0}`
   const viewport = useMessageListViewport({ line, chatId: chat.id, messageIds: rows.map((row) => row.message.id), listedMessages, resetKey,
     activationKey: chat.id, viewportKey: 'chat-preview', remember: false, presented: true, navigate: false, navigationTarget: false, listRef, isAtBottomRef,
-    setFlashMessageId: none, flashTimerRef, onError: (error) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/preview-history' }), 'error') })
+    setFlashMessageId: none, flashTimerRef, onError: (error) => toast(t('chatArea.loadFailedTitle'), 'error', rawError(error)) })
   const memberProfiles = useMessageMemberProfiles({ chat, userId: user?.id, roster: null, agentStatuses: NO_STATUSES, identitiesById: line.identitiesById, messages: line.messages })
   const source = topicsSourceChatId(chat)
   const topics = source ? topicsOfChat.peekValue(source) : undefined

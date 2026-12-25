@@ -18,6 +18,9 @@ import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/cha
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
 
 // The group has one of my folders mounted on 'machine': a group task starts only in one of the group's folders.
+// The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
+// retried, that keeps the place unread for seconds).
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
   useAgentCreationMounts: (chatId: string | null) => chatId === 'chat'
     ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
@@ -184,7 +187,7 @@ describe('chat editor draft writes', () => {
     } } as unknown as ReturnType<typeof sessionRpc.machineRpc>)
     function Host() {
       const base = useDevicesStore()
-      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" /></DevicesContext.Provider>
     }
     try {
       await import('@/mobile/agent-watch/CreateSessionPage')
@@ -232,7 +235,7 @@ describe('chat editor draft writes', () => {
     expect(readComposer(input())).toBe('unsaved\nfrom outside the scope')
   })
 
-  it('appends a phone share to live input instead of the older persisted draft', async () => {
+  it('stages a phone share once after existing live input, even when the target is activated twice', async () => {
     const shared = new File(['shared'], 'shared.txt')
     const onDone = vi.fn()
     await renderWithAppProviders(harness, <><Actions /><ChatMessageComposer chatId="chat" onSend={async () => {}} />
@@ -240,7 +243,7 @@ describe('chat editor draft writes', () => {
     { chat: { chats: [chat({ id: 'chat', name: 'Share target', kind: 'group' })], drafts: { chat: 'old snapshot' } } })
     await act(async () => { writeComposer(input(), 'live phone input') })
     const target = [...document.querySelectorAll<HTMLElement>('[data-pick-row]')].find((row) => row.textContent?.includes('Share target'))!
-    await clickElement(target)
+    await act(async () => { target.click(); target.click() })
     expect(readComposer(input())).toBe('live phone input\nshared text')
     expect(onDone).toHaveBeenCalledOnce()
   })

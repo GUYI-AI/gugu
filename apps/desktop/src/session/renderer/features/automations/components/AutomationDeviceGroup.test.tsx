@@ -4,7 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Automation } from '@shared/core/automations/automation';
 
-const io = vi.hoisted(() => ({ navigate: vi.fn(), toggle: vi.fn() }));
+const io = vi.hoisted(() => ({ navigate: vi.fn(), toggle: vi.fn(), automations: [] as Partial<Automation>[] }));
+const SOME = [
+  { id: 'daily', name: 'Daily digest', enabled: true },
+  { id: 'paused', name: 'Weekly digest', enabled: false },
+  { id: 'ended', name: 'One-time report', enabled: false, triggerConfig: { at: 1 } },
+] as Partial<Automation>[];
 vi.mock('../automations-host', () => ({ useAutomationsHost: () => ({ remote: { deviceId: 'd22', deviceLabel: 'Linux', online: true } }) }));
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { cloudScope: () => null } }));
 vi.mock('@renderer/features/remote-hosts/device-scope-picker', () => ({ DeviceScopeNoticeLine: () => null }));
@@ -35,11 +40,7 @@ vi.mock('../use-automations', () => ({
   useAutomations: () => ({
     automations: {
       state: 'value',
-      value: [
-        { id: 'daily', name: 'Daily digest', enabled: true },
-        { id: 'paused', name: 'Weekly digest', enabled: false },
-        { id: 'ended', name: 'One-time report', enabled: false, triggerConfig: { at: 1 } },
-      ],
+      value: io.automations,
     },
     toggleEnabled: { mutate: io.toggle },
   }),
@@ -53,6 +54,7 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
+  io.automations = SOME;
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -68,43 +70,36 @@ function button(container: ParentNode, label: string) {
   return match;
 }
 
-describe('automation device groups', () => {
-  it('opens each device by default and collapses device and inactive sections independently', () => {
-    act(() => root.render(<><AutomationDeviceGroup label="Linux" collapsible search="" /><AutomationDeviceGroup label="Mac" collapsible search="" /></>));
-    const [linux, mac] = Array.from(container.querySelectorAll('section'));
-    const linuxHeading = button(linux, 'Linux');
-    const inactiveHeading = button(linux, 'automations.inactiveGroup2');
-    expect(linuxHeading.getAttribute('aria-expanded')).toBe('true');
+describe('automation device group', () => {
+  it('heads the list with the page picker and keeps inactive automations collapsed until opened', () => {
+    act(() => root.render(<AutomationDeviceGroup picker={<span>Linux picker</span>} search="" emptyState={null} />));
+    expect(container.querySelector('h2')?.textContent).toBe('Linux picker');
+    const inactiveHeading = button(container, 'automations.inactiveGroup2');
     expect(inactiveHeading.getAttribute('aria-expanded')).toBe('false');
-    expect(button(linux, 'Daily digest').closest('[hidden]')).toBeNull();
-    expect(button(linux, 'Weekly digest').closest('[hidden]')).not.toBeNull();
-    expect(button(linux, 'One-time report').closest('[hidden]')).not.toBeNull();
+    expect(button(container, 'Daily digest').closest('[hidden]')).toBeNull();
+    expect(button(container, 'Weekly digest').closest('[hidden]')).not.toBeNull();
+    expect(button(container, 'One-time report').closest('[hidden]')).not.toBeNull();
     act(() => inactiveHeading.click());
     expect(inactiveHeading.getAttribute('aria-expanded')).toBe('true');
-    expect(button(mac, 'automations.inactiveGroup2').getAttribute('aria-expanded')).toBe('false');
-    act(() => linuxHeading.click());
-    expect(linuxHeading.getAttribute('aria-expanded')).toBe('false');
-    expect(button(mac, 'Mac').getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('keeps the single device open with a plain heading and preserves the inactive count', () => {
-    act(() => root.render(<AutomationDeviceGroup label="Linux" collapsible search="" />));
-    act(() => button(container, 'Linux').click());
-    expect(button(container, 'Daily digest').closest('[hidden]')).not.toBeNull();
-
-    act(() => root.render(<AutomationDeviceGroup label="Linux" collapsible={false} search="" />));
-    expect(container.querySelector('h2')?.textContent).toBe('Linux');
-    expect(container.querySelector('h2 button')).toBeNull();
-    expect(button(container, 'Daily digest').closest('[hidden]')).toBeNull();
-    expect(button(container, 'automations.inactiveGroup2').getAttribute('aria-expanded')).toBe('false');
+    expect(button(container, 'Weekly digest').closest('[hidden]')).toBeNull();
   });
 
   it('filters within the group and opens details with the owning device ID', () => {
-    act(() => root.render(<AutomationDeviceGroup label="Linux" collapsible={false} search=" daily " />));
+    act(() => root.render(<AutomationDeviceGroup picker="Linux" search=" daily " emptyState={null} />));
     expect(container.textContent).not.toContain('Weekly digest');
     act(() => button(container, 'Daily digest').click());
     expect(io.navigate).toHaveBeenCalledWith('automations', { automationId: 'daily', automationDeviceId: 'd22' });
     act(() => button(container, 'Toggle Daily digest').click());
     expect(io.toggle).toHaveBeenCalledWith({ id: 'daily', enabled: false });
+  });
+
+  it('offers the templates on whichever machine is selected while it has no automations', () => {
+    io.automations = [];
+    act(() => root.render(<AutomationDeviceGroup picker="Linux" search="" emptyState={<p>templates</p>} />));
+    expect(container.textContent).toContain('templates');
+    expect(container.textContent).not.toContain('automations.deviceEmpty');
+    act(() => root.render(<AutomationDeviceGroup picker="Linux" search="digest" emptyState={<p>templates</p>} />));
+    expect(container.textContent).not.toContain('templates');
+    expect(container.textContent).toContain('automations.searchEmpty');
   });
 });

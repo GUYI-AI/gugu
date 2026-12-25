@@ -14,7 +14,7 @@ import { AVATAR_PX } from '@/components/Avatar';
 import type { SearchItem } from '@shared/core/search';
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
-import { FIELD_INPUT_CLASS, Highlighted, OtherDevice, PANEL_CLASS, PanelHints, ResultRow, SearchFieldRow, SessionFace } from '@renderer/features/global-search/search-panel-parts';
+import { FIELD_INPUT_CLASS, FINDER_COLUMNS, Highlighted, OtherDevice, PANEL_CLASS, PanelHints, ResultRow, SearchFieldRow, SessionFace } from '@renderer/features/global-search/search-panel-parts';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
@@ -111,7 +111,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
   };
 
   return (
-    <div className={PANEL_CLASS} data-testid="go-to">
+    <div className={`${PANEL_CLASS} ${FINDER_COLUMNS}`} data-testid="go-to">
       <SearchFieldRow>
         <input autoFocus value={composition ?? text} data-testid="go-to-input" aria-label={translate('palette.switchPlaceholder')}
           placeholder={translate('palette.switchPlaceholder')} className={FIELD_INPUT_CLASS}
@@ -129,13 +129,12 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
         <PickList sections={sections} onMore={(id) => setExpanded((open) => new Set([...open, id]))} row={(row) => (
           // Only the read's rows are dimmed while stale: the names and the search-messages row are the current words'.
           <div className={stale && row.id.startsWith('task:') ? 'gg-stale' : undefined}>
-            <ResultRow id={row.id} testId="go-to-row" face={row.face()} title={<Highlighted text={row.name} query={search} />} accessory={row.badge} subtitle={row.hint} selected={row.id === keys.active}
+            <ResultRow id={row.id} testId="go-to-row" face={row.face()} title={row.id === 'search-messages' ? row.name : <Highlighted text={row.name} query={search} />} accessory={row.badge} subtitle={row.hint} selected={row.id === keys.active}
               onSelect={() => { if (row.id !== keys.active) keys.setActive(row.id); }} onOpen={(beside) => open(row, beside)} />
           </div>
         )} />
       </div>
-      <PanelHints hints={[{ keys: ['ArrowUp', 'ArrowDown'], label: translate('common.navigate') }, { keys: ['Enter'], label: translate('common.select') }]}
-        end={{ keys: [], label: translate('palette.prefixHint') }} />
+      <PanelHints hints={[{ keys: [], label: translate('palette.prefixHint') }]} />
     </div>
   );
 }

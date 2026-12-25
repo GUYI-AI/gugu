@@ -15,7 +15,6 @@ let i18n: typeof import('../../../../apps/desktop/src/i18n')['i18n']
 beforeEach(async () => {
   vi.resetModules()
   notify.mockClear()
-  dismissNotice.mockClear()
   handles = await import('../../../../apps/desktop/src/lib/platform/indexedDbHandle')
   install = await import('../../../../apps/desktop/src/lib/storageUnreachableNotice')
   await import('../../../../apps/desktop/src/i18n/registerMainCatalog')
@@ -63,10 +62,8 @@ it('opens are counted in the order they finish: lost, opened, lost in one turn s
   expect(notify).not.toHaveBeenCalled()
 })
 
-it('an open that succeeds after the card came takes the card back', async () => {
+it('a page that just loaded forgets a card closed before the reload', () => {
+  dismissNotice.mockClear()
   stop = install.installStorageUnreachableNotice(vi.fn())
-  await Promise.allSettled([failing(lost).get(), failing(lost).get()])
-  expect(notify).toHaveBeenCalledTimes(1)
-  await handles.createIndexedDbHandle(async () => fakeDb()).get()
-  expect(dismissNotice).toHaveBeenCalledExactlyOnceWith(install.STORAGE_UNREACHABLE_NOTICE)
+  expect(dismissNotice).toHaveBeenCalledWith(install.STORAGE_UNREACHABLE_NOTICE)
 })

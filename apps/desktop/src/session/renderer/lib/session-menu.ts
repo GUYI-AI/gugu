@@ -23,7 +23,6 @@ export type SessionMenuAction =
   | 'fork'
   | 'copy-id'
   | 'reload'
-  | 'legacy-history'
   | 'leave-split'
   | 'open-window'
 
@@ -43,8 +42,6 @@ type SessionMenuState = {
   canFork?: boolean
   /** Restarting is unavailable while one is in flight. */
   reloading?: boolean
-  /** The legacy DM history exists for this agent. */
-  hasLegacyHistory?: boolean
   /** The task is a block of a split screen: 取消并排 takes it off the screen. */
   inSplit?: boolean
   /** The whole task can open in a window of its own (screen-layout openInWindow): the one entry for it, on its row. */
@@ -71,7 +68,6 @@ const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> =
     'mark-read': 'This task row has no conversation of its own to mark read.',
     notifications: 'This task row has no conversation of its own to mute.',
     reload: 'Restarting asks through the session page confirmation, which lives with the open session.',
-    'legacy-history': 'The legacy history dialog lives with the open session page.',
   },
   'one-list-task': {
     'open-chat': 'Clicking the row opens it.',
@@ -80,7 +76,6 @@ const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> =
     notifications: 'A task without an identity has no conversation of its own to mute.',
     fork: 'Forking is offered on the open task\'s tab, where its engine and runtime are read.',
     reload: 'Restarting asks through the session page confirmation, which lives with the open session.',
-    'legacy-history': 'The legacy history dialog lives with the open session page.',
   },
   phone: {
     'open-chat': 'The phone session menu is on the open session page or on its row, which opens it.',
@@ -90,14 +85,12 @@ const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> =
     fork: 'The phone has no fork call to the task host.',
     'copy-id': 'Session ids are a desktop tool.',
     reload: 'The phone has no restart call to the task host.',
-    'legacy-history': 'The legacy history dialog is desktop only.',
   },
   contacts: {
     'sidebar-pin': 'Pin to sidebar is offered on the agent\'s own rows in the left list.',
     fork: 'The contact may stand for a task on another machine; forking needs the task on this one.',
     'copy-id': 'The contact may stand for a task on another machine; its session id is not known here without opening it.',
     reload: 'Restarting needs the task mounted on this machine.',
-    'legacy-history': 'The legacy history dialog lives with the open session page.',
   },
 }
 
@@ -144,11 +137,9 @@ function allItems(state: SessionMenuState): SessionMenuItem[] {
   if (!state.reloading) items.push({ id: 'reload', label: session('session.manualReload'), icon: 'reload', fold: true })
   // 更多 — copy the session id: a tool for reporting a problem.
   items.push({ id: 'copy-id', label: session('sidebar.copySessionId'), icon: 'copy', fold: true })
-  // 更多 — the legacy history: read once, after the move to tasks.
   // A window of its own: now and then, to keep an eye on a task beside the main window. Offered on the left list's rows
   // (canOpenWindow), where a double-click on the row does the same.
   if (state.canOpenWindow) items.push({ id: 'open-window', label: session('screen.openInWindow'), icon: 'window', fold: true })
-  if (state.hasLegacyHistory) items.push({ id: 'legacy-history', label: session('legacyDm.history'), icon: 'history', fold: true })
   return items
 }
 

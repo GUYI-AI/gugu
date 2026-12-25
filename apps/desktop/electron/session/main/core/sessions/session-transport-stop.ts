@@ -23,7 +23,8 @@ export async function stopSessionTransport(target: SessionRow, reason: SessionSt
   if (target.runtime === 'pty') await stopUnattachedTmuxSession(target);
   // 状态桥要等下一次摘要推送才看得到这条会话没了;回执 ❌ 抢在它前面读到旧的 working(#6095 的 ACP 面)。
   // 停这一端自己把「被打断」交给写入者(与终端腿 stopSession 同一个写口),桥随后那一次是空操作。
-  await agentStatusWriter.settleSessionExited({ sessionId: target.id, projectId: target.projectId });
+  await agentStatusWriter.settleSessionExited({ sessionId: target.id, projectId: target.projectId,
+    ...(reason === 'user-stop' ? { byPerson: true as const } : {}) });
 }
 
 /**

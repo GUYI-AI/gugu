@@ -375,7 +375,7 @@ export function registerSshMachinesIpc(options: {
   /** 桌面此刻登着的账号;映射只认同一个账号装上的机器。 */
   currentUserId?: () => Promise<string | null>
 }): void {
-  const readOwnerId = async () => (await options.currentUserId?.().catch(() => null)) ?? null
+  const readOwnerId = async () => (await options.currentUserId?.()) ?? null
   // 只给桌面此刻登着的账号装上的那些(换了账号,上一个人的机器 ❌ 出现在这个人的列表里、❌ 被挑成 SSH 通道)。
   const mine = async (): Promise<SshMachine[]> => {
     const userId = await readOwnerId()

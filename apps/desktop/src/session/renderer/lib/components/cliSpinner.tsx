@@ -7,22 +7,14 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
  *
  * 字形与节拍是全产品共用的那一枚(@gugu/session-shared/running-glyph.css:二十四态、125ms 一格、对齐文档时间轴),
  * 转动全在 CSS 里 —— 合成器上的位移,主线程不逐帧换字、不重渲。
- * 看不见就停:滚出视口、窗口不可见、所在页面没在显示时去掉动画(共用开关 data-animation-off);页签上被 × 盖住的那个由
+ * 看不见就停:滚出视口、窗口不可见时去掉动画(data-animation-off),搬走的页面统一暂停。页签上被 × 盖住的那个由
  * 页签自己暂停(tab-close-button)。
  */
 export function CLISpinner({ className = 'text-foreground/60' }: { className?: string }) {
   const element = useRef<HTMLSpanElement>(null);
   const shown = useContext(SurfaceShownContext);
 
-  // The same switch the transcript's glyph uses (stopAnimationsOffscreen), set on the element itself: a hidden window
-  // or a scrolled-away glyph loses its animation on the spot, not on the next render.
-  useEffect(() => {
-    const host = element.current;
-    if (!host) return;
-    if (shown) return stopAnimationsOffscreen(host);
-    host.setAttribute('data-animation-off', '');
-    return () => host.removeAttribute('data-animation-off');
-  }, [shown]);
+  useEffect(() => stopAnimationsOffscreen(element.current!, undefined, shown), [shown]);
 
   return (
     <span ref={element} className={`gg-running-glyph ${className}`}>

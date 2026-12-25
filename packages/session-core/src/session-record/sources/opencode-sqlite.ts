@@ -15,6 +15,7 @@ import {
   toolCallResult,
   toolKindTable,
   failedBoundary,
+  REASONING_MESSAGE_ID,
 } from './shared';
 import { SqlitePollSource, openSessionDb } from './sqlite-db';
 
@@ -292,11 +293,13 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     const key = emissions === 0 ? `opencode:${row.id}` : `opencode:${row.id}#${emissions}`;
     this.parts.set(row.id, { emittedText: text, signature, emissions: emissions + 1 });
 
-    // The agent's own message ids, as its ACP agent streams them live (opencode 1.19.6 `handlePartDelta`): reasoning by
-    // its part id, the agent's text by its message id, so the record's copy of a turn shares them with the runtime's
-    // (`identityKeys`, `HostPrompts.nameOf`). ACP never sees the person's message id; their parts keep their own.
+    // The agent's own message ids, as its ACP agent streams them live: the agent's text by its message id, so the
+    // record's copy of a turn shares them with the runtime's (`identityKeys`, `HostPrompts.nameOf`). Its reasoning goes by
+    // part id (opencode 1.19.6 `handlePartDelta`) or by message id (opencode 1.18.25, MiMo Code 0.1.13, Kilo Code): the
+    // part keeps its own id and names its message beside it (`REASONING_MESSAGE_ID`). ACP never sees the person's message
+    // id; their parts keep their own.
     const event: NormalizedEvent = type === 'reasoning'
-      ? { kind: 'thinking', messageId: row.id, text: delta }
+      ? { kind: 'thinking', messageId: row.id, text: delta, _meta: { [REASONING_MESSAGE_ID]: row.message_id } }
       : this.roleOf(row.message_id) === 'user'
         ? { kind: 'message', role: 'user', messageId: `opencode:${row.id}`, text: delta }
         : { kind: 'message', role: 'assistant', messageId: row.message_id, text: delta };

@@ -7,7 +7,7 @@ import { notify } from '@/lib/notices'
 import { useAuth } from '@/store/auth'
 import { useChatStore } from '@/store/chatContext'
 import { Button } from '@/components/ui/Button'
-import { Sheet } from '@/components/ui/Sheet'
+import { AskSheet, AskText } from '@/components/ui/Ask'
 import { ChatPickSheet } from '@/components/chat/ChatPickSheet'
 import { sendableConversations } from '@/components/chat/forwardMessageUtils'
 import { pickSections } from '@/lib/pick/pickSections'
@@ -54,19 +54,17 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
   )
   const title = t('settings.dataImport.groupPick.title', { count, source })
   return (
-    <Sheet onClose={onClose} desktopWidth="400px" mobileFitContent ariaLabel={title} testId="import-group-prompt" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px] text-[length:var(--font-body)] leading-[1.5]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{title}</div>
-        <div className="text-[var(--muted-fg)]">{t('settings.dataImport.groupPick.body')}</div>
-        <div className="flex flex-col gap-2 pt-1">
-          <Button variant="primary" className="w-full" data-testid="import-group-new" disabled={busy} onClick={() => { void createGroup() }}>
-            {t('settings.dataImport.groupPick.new')}
-          </Button>
-          <Button className="w-full" data-testid="import-group-alone" disabled={busy} onClick={() => onPick(null)}>{t('settings.dataImport.groupPick.alone')}</Button>
-          {groups.length > 0 && <Button variant="ghost" className="w-full" data-testid="import-group-existing-open" disabled={busy}
-            onClick={() => setQuery('')}>{t('settings.dataImport.groupPick.existing')}</Button>}
-        </div>
-      </div>
-    </Sheet>
+    <AskSheet onClose={onClose} title={title} testId="import-group-prompt" zIndex="var(--z-settings-modal)" stacked
+      actions={<>
+        <Button variant="primary" data-testid="import-group-new" disabled={busy} onClick={() => { void createGroup() }}>
+          {t('settings.dataImport.groupPick.new')}
+        </Button>
+        <Button data-testid="import-group-alone" disabled={busy} onClick={() => onPick(null)}>{t('settings.dataImport.groupPick.alone')}</Button>
+        {groups.length > 0 && <Button variant="ghost" data-testid="import-group-existing-open" disabled={busy}
+          onClick={() => setQuery('')}>{t('settings.dataImport.groupPick.existing')}</Button>}
+      </>}
+    >
+      <AskText>{t('settings.dataImport.groupPick.body')}</AskText>
+    </AskSheet>
   )
 }

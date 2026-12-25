@@ -4,7 +4,7 @@ import type { PasswordApproval, PasswordSaveRequest } from '@gugu/core/shared/pa
 import { openPasswordRequest } from './beta-messages'
 import type { SaveProposal } from './beta-save'
 import { httpsOrigin } from './schema'
-import { releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from './server-delivery'
+import { PasswordAccountNotShownError, releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from './server-delivery'
 import { openSealed } from './sync-crypto'
 import { searchCredentials, type AgentCredential, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
@@ -53,14 +53,20 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
   /** The desktop that answers for the vault; found again when it stops answering. */
   async function vault<T>(payload: RemoteOp): Promise<{ device: string; result: T }> {
     if (desktop && desktop.until > Date.now()) {
-      try { return { device: desktop.id, result: await ask<T>(desktop.id, payload) } } catch { desktop = undefined }
+      try { return { device: desktop.id, result: await ask<T>(desktop.id, payload) } } catch (error) {
+        if (error instanceof PasswordAccountNotShownError) throw error
+        desktop = undefined
+      }
     }
     for (const id of await host.desktops()) {
       try {
         const result = await ask<T>(id, payload)
         desktop = { id, until: Date.now() + 5 * 60_000 }
         return { device: id, result }
-      } catch { /* not this one */ }
+      } catch (error) {
+        // The window of this computer shows another account: said to the Agent as it is, no other desktop asked.
+        if (error instanceof PasswordAccountNotShownError) throw error
+      }
     }
     throw unavailable()
   }
@@ -96,7 +102,7 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
       const { device, result } = await vault<{ requestId: string; status: string; view: PasswordApproval }>({ op: 'request', caller: who, credentialId: input.credentialId, origin })
       logins.set(result.requestId, { desktop: device, caller: who, url: input.url, origin, selection, status: result.status })
       if (result.status === 'pending') {
-        await openPasswordRequest(result.view)
+        await openPasswordRequest(result.view, () => ask(device, { op: 'reject', caller: who, requestId: result.requestId }).then(() => {}))
         watch(() => ask<{ status: string }>(device, { op: 'status', caller: who, requestId: result.requestId }), ({ status }) => {
           const login = logins.get(result.requestId)
           if (login) login.status = status
@@ -132,7 +138,8 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
       if (result.status !== 'pending' || !result.requestId || !result.view) return { status: result.status, ...(result.credentialId ? { credentialId: result.credentialId } : {}) }
       const requestId = result.requestId
       saves.set(requestId, { desktop: device, caller: who })
-      await openPasswordRequest({ ...result.view, ...(input.hint ? { hint: input.hint } : {}), ...(input.help ? { help: input.help } : {}) })
+      await openPasswordRequest({ ...result.view, ...(input.hint ? { hint: input.hint } : {}), ...(input.help ? { help: input.help } : {}) },
+        () => ask(device, { op: 'reject', caller: who, requestId }).then(() => {}))
       watch(() => ask<{ status: string; credentialId?: string }>(device, { op: 'saveStatus', caller: who, requestId }),
         ({ status, credentialId }) => { void host.deliverSave(who.sessionId, requestId, status, credentialId).catch(() => {}) })
       return { requestId, status: 'pending' }

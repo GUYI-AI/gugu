@@ -1,12 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import * as language from '@codemirror/language';
 import * as state from '@codemirror/state';
 import * as view from '@codemirror/view';
-import * as lezerHighlight from '@lezer/highlight';
-import { basicSetup } from 'codemirror';
-import * as autocomplete from '@codemirror/autocomplete';
 import * as Y from 'yjs';
 import { yCollab } from 'y-codemirror.next';
 import html from '../../../../../preinstalled-apps/workspace/index.html?raw';
@@ -14,6 +9,7 @@ import workspaceCss from '../../../../../preinstalled-apps/workspace/style.css?r
 import tokensCss from '@/styles/tokens.css?raw';
 import uiCss from '@/session/app-runtime/ui/ui.css?raw';
 import { appPaletteCss } from '@/session/app-runtime/ui/app-palette.mjs';
+import { codemirror } from '@/session/app-runtime/codemirror-entry';
 import { renderer } from '@/session/app-runtime/markdown-entry';
 import '@/session/app-runtime/markdown.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -61,6 +57,7 @@ const remove = vi.fn(async (entry: { id: string }) => { folderEntries = folderEn
 const dispatch = vi.fn(async (_text: string, _options: unknown) => ({}));
 // The page's selection as it tells the host (API 60): the host draws its menu there.
 const reported = vi.fn((_selection: unknown) => {});
+const formatBar = vi.fn((_bar: unknown) => {});
 const verbs = {
   openLink: async () => {}, openBrowserTab: async () => {}, reportError: async (message: string) => { throw new Error(message); },
   clipboard: { writeText: async (text: string) => { copied.push(text); } },
@@ -72,7 +69,7 @@ const verbs = {
       if (!found) throw new Error(`Unknown test file: ${id}`);
       return { type: 'binary', entry: found, blob: async () => image, close: () => {} };
     },
-    onChanged: () => () => {}, upload, replace, remove, showSelection: reported,
+    onChanged: () => () => {}, upload, replace, remove, showSelection: reported, showSelectionBar: formatBar,
     list: async () => folderEntries, canDelete: async () => [false],
   },
 };
@@ -126,7 +123,7 @@ const gugu = {
     const draw = renderer(verbs);
     return { render: (...args: Parameters<typeof draw>) => { draw(...args); renders++; } };
   },
-  codemirror: async () => ({ EditorView: view.EditorView, EditorState: state.EditorState, basicSetup, markdown, markdownLanguage, view, state, language, autocomplete, lezerHighlight }),
+  codemirror: async () => codemirror,
   bind: { codemirror: (editor: view.EditorView) => {
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: file.text } });
     editor.dispatch({ effects: state.StateEffect.appendConfig.of(yCollab(ytext, null)) });
@@ -705,8 +702,8 @@ it('a right click on a reading selection opens the host file menu about that sel
   await pointer(x, y, 'mousePressed', { clickCount: 2 });
   await pointer(x, y, 'mouseReleased', { clickCount: 2 });
   await until('the pressed word is selected and told to the host', () => !!document.getSelection()?.toString() && !!reported.mock.calls.at(-1)?.[0]);
-  // The page's own bar is the source's marks only: a reading selection has none.
-  expect(byId('sel-bar').hidden).toBe(true);
+  // The format bar is for editing only: a reading selection has none.
+  expect(formatBar.mock.calls.at(-1)?.[0] ?? null).toBeNull();
   await pointer(x, y, 'mousePressed', { button: 'right', buttons: 2 });
   await pointer(x, y, 'mouseReleased', { button: 'right' });
   await until('the host file menu opens about the selection', menuOpen);

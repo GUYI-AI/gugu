@@ -46,7 +46,7 @@ export function registerServerSshUninstallIpc(options: {
     SERVER_SSH_MACHINES_CHANNELS.uninstallStart,
     async (_event, request: { deviceId?: unknown }): Promise<ServerUninstallStartResponse> => {
       const deviceId = typeof request?.deviceId === 'string' ? request.deviceId : ''
-      const userId = await options.currentUserId().catch(() => null)
+      const userId = await options.currentUserId()
       const machine = userId ? options.store.list().find((m) => m.deviceId === deviceId && m.ownerUserId === userId) : undefined
       if (!userId || !machine) return { error: 'unknownMachine' }
       const target = sshTargetOf(machine)

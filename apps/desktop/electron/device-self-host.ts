@@ -1,20 +1,19 @@
 import { hostname, platform } from 'os'
 import { app } from 'electron'
-import { detectDeviceCapabilities, type DeviceCapabilities } from '@gugu/core'
+import type { DeviceCapabilities } from '@gugu/core'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
+
+type DeviceAgentsBridge = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'installedOfferedAgents'>
 
 export function createDeviceSelfHost(options: {
   runtimeReady: () => boolean
   localDeviceId: () => Promise<string | null>
+  loadEmdashBridge: () => DeviceAgentsBridge | null
 }) {
-  // @@@cached-capabilities Probes fork subprocesses. Cache success only: pinning a transient error would keep
-  // every later heartbeat from writing capabilities until the process restarted.
-  let cachedLocalCapabilities: Promise<DeviceCapabilities> | null = null
-  function localCapabilitiesOnce(): Promise<DeviceCapabilities> {
-    return (cachedLocalCapabilities ??= detectDeviceCapabilities().catch((error: unknown) => {
-      cachedLocalCapabilities = null
-      throw error
-    }))
+  /** What this computer can run, as the dependency manager has found it by now; no agents listed until it has. */
+  function localCapabilities(): DeviceCapabilities {
+    const runtimes = options.loadEmdashBridge()?.installedOfferedAgents() ?? null
+    return runtimes ? { runtimes } : {}
   }
 
   async function getLocalDeviceSelfSnapshot() {
@@ -29,9 +28,9 @@ export function createDeviceSelfHost(options: {
       status: 'online' as const,
       last_seen_at: new Date().toISOString(),
       // The self snapshot replaces the cloud row, so report the running version (#663).
-      capabilities: { ...(await localCapabilitiesOnce()), app_version: app.getVersion() },
+      capabilities: { ...localCapabilities(), app_version: app.getVersion() },
     }
   }
 
-  return { localCapabilitiesOnce, getLocalDeviceSelfSnapshot }
+  return { localCapabilities, getLocalDeviceSelfSnapshot }
 }

@@ -4,7 +4,7 @@ import { requestUnreadMessageReveal, type CapturedUnreadEntry, type Conversation
 import { callStops, callStopsAhead, startCallStops, takeCallStop, withLiveCalls, type CallStopCursor } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
 import { openingCalls } from '@/lib/messages/openingCalls'
-import { isAppActive, useAppActive } from '@/lib/onScreenChat'
+import { useAppActive } from '@/lib/onScreenChat'
 import { useReplica, valueOf } from '@/lib/replica'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
 import { messageRowElement } from './messageAlbum'
@@ -14,8 +14,6 @@ export type MentionJumpScope = {
   accountId: string | null | undefined
   /** The main line is the one drawn here. */
   presented: boolean
-  /** An open of this conversation has answered (a retry's too): what its snapshot holds is read, what comes after lands live. */
-  opened: boolean
 }
 type Input = MentionJumpScope & {
   chatId: string | null | undefined
@@ -24,7 +22,6 @@ type Input = MentionJumpScope & {
   /** This opening's first unread, for the plain pill: the ×, and the stops, end it too. */
   entry: CapturedUnreadEntry | null | undefined
   messages: readonly MessageItem[]
-  isAtBottomRef: RefObject<boolean>
   /** The list has landed where this opening puts it: rows passing by before that are not seen. */
   landed: boolean
   scrollerRef: RefObject<HTMLElement | null>
@@ -32,7 +29,7 @@ type Input = MentionJumpScope & {
 }
 
 /**
- * What the 「↑ New messages」 pill shows while calls are left: how many, and whether the next is below the view. `count`
+ * What the 「↑ New messages」 pill shows while calls are left: how many, and whether reaching the next moves down (it does not start above the view). `count`
  * null: the server has not answered for this opening's calls, and no pill is drawn (neither a number nor the plain one).
  */
 export type MentionPill = { count: number | null; below: boolean; busy: boolean; onJump: () => void; onDismiss: () => void }
@@ -55,20 +52,18 @@ function keepUnmountedCalls() {
 /**
  * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor): the
  * server's calls after what the list had read as it opened (@@@opening-calls), and the ones that land while it is
- * open unless they land in view. Until the server answers there is no pill. Each press goes to the next of them in order.
+ * open. Until the server answers there is no pill. Each press goes to the next of them in order.
  * Only a call seen on screen stops being one, or the pill's × ends them all (and the entry): reaching the bottom does not,
  * however it got there (a scroll, a send or reply taking the list down, 「back to latest」). Jumping does not run the
  * first-unread window/commit path: that path writes the read watermark.
  */
 export function useMentionJump(input: Input) {
-  const { accountId, chatId, conversationOpening, entry, messages, presented, opened, isAtBottomRef, landed, scrollerRef, onError } = input
+  const { accountId, chatId, conversationOpening, entry, messages, presented, landed, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
   const [below, setBelow] = useState(false)
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
-  const presentedRef = useRef(presented)
-  presentedRef.current = presented
 
   // Another conversation starts empty; each opening starts from what the list had read as it opened. The stops outlive
   // the entry: the pill's first unread consumes it once seen. The panel mounted again in the same opening takes the
@@ -82,16 +77,13 @@ export function useMentionJump(input: Input) {
     setCursor(kept && kept.generation === generation ? kept : startCallStops(openingChat, readThrough, generation))
   }, [openingChat, generation, readThrough])
   useEffect(() => { if (cursor && cursor.generation) openingCursors.set(cursor.chatId, cursor) }, [cursor])
-  // A render can come before the effects above catch up with another conversation or a new opening: it neither asks for
-  // nor draws anything of the one before.
+  const answer = useOpeningAnswer(cursor, messages)
+  // A render can come before the effects above catch up with another conversation or a new opening: it draws nothing of
+  // the one before.
   const current = !!cursor && cursor.chatId === chatId && (!conversationOpening || conversationOpening.chatId !== chatId || conversationOpening.generation === cursor.generation)
-  const answer = useOpeningAnswer(current ? cursor : null, opened, messages)
   const stops = current ? callStops(cursor, answer) : null
-  useEffect(() => watchLiveCalls((calls) => {
-    // A call landing at the bottom I am reading is seen as it lands.
-    if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
-    setCursor(current => current && withLiveCalls(current, calls))
-  }), [isAtBottomRef])
+  // A call landing while the panel is up is a stop like any other: seen on screen (the rule below), it is taken.
+  useEffect(() => watchLiveCalls((calls) => setCursor(current => current && withLiveCalls(current, calls))), [])
 
   // × ends this opening's stops, not the opening: the cursor keeps its generation, so calls landing after it still count.
   const dismiss = useCallback(() => {
@@ -123,8 +115,8 @@ export function useMentionJump(input: Input) {
     const stops = new Set(ahead ? ahead.split(' ').map(Number) : [])
     if (stop !== undefined) stops.add(stop)
     const known = placedRef.current.seqs
-    const stopped = [...stops].map(seq => observeRowPlacement(scroller, () => stopRow(scroller, messages, seq), () => stopAbsent(scroller, messages, seq), (where) => {
-      if (seq === stop) setBelow(where !== 'above')
+    const stopped = [...stops].map(seq => observeRowPlacement(scroller, () => stopRow(scroller, messages, seq), () => stopAbsent(scroller, messages, seq), (where, topCut) => {
+      if (seq === stop) setBelow(!topCut)
       if (watching && where === 'seen') setCursor(current => current && takeCallStop(current, seq))
       const since = settleRef.current?.since
       const fresh = !known.has(seq) || (!!since && !since.has(seq))
@@ -194,12 +186,12 @@ function settledCount(settle: RefObject<Settle | null>, opening: object | null, 
 }
 
 /**
- * The server's calls for this opening (@@@opening-calls), asked once the open has settled and shows messages past the read
- * position: none past it, none to ask (an empty answer). Undefined until answered.
+ * The server's calls for this opening (@@@opening-calls), asked once the list shows messages past the read position: none
+ * past it, none to ask (an empty answer). Undefined until answered.
  */
-function useOpeningAnswer(cursor: CallStopCursor | null, opened: boolean, messages: readonly MessageItem[]): readonly number[] | undefined {
+function useOpeningAnswer(cursor: CallStopCursor | null, messages: readonly MessageItem[]): readonly number[] | undefined {
   const tail = messages.reduce((last, row) => !row.thread_root_id && row.seq > last ? row.seq : last, 0)
-  const after = cursor && opened ? cursor.after : null
+  const after = cursor ? cursor.after : null
   const answered = valueOf(useReplica(openingCalls, cursor && after !== null && tail > after ? [cursor.chatId, after, cursor.generation] : null))
   return after !== null && tail <= after ? [] : answered
 }

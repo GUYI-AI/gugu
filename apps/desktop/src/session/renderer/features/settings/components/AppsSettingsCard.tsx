@@ -4,11 +4,14 @@ import { openWebLink } from '@renderer/lib/open-web-link';
 import type { InstalledItem } from '@renderer/features/apps/installed/installed-item';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-request';
+import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkills';
+import { SkillMarket } from '@renderer/features/apps/skill-market/SkillMarket';
 import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import type { Expert } from '@/lib/experts';
+import type { Forging } from '@renderer/features/apps/panel/expert-forge';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
 import { expertChoices } from '@renderer/features/sessions/expert-choice';
 import { UI_EVENTS } from '@/lib/uiEvents';
@@ -57,7 +60,7 @@ import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-mark
 import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
 import { useBrowseList } from '@renderer/features/apps/panel/use-browse-list';
-import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller';
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import type { AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button';
 import { AppManagePage } from '@renderer/features/apps/panel/app-manage-page';
 import { AppProductPage } from '@renderer/features/apps/panel/app-product-page';
@@ -150,19 +153,19 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
   const location = currentAppsLocation();
   const tab = location.tab;
-  // Skills have no market: the tab is its own listing (`location.skills`), never the Installed page.
-  const installedPlace = tab === 'skills' ? undefined : installedPlaceOf(location);
+  const installedPlace = installedPlaceOf(location);
   const [expertKind, setExpertKind] = useState<Expert['kind']>('expert');
+  // Kept across the tabs: the forge sends people to the skill market and they come back to what they had picked.
+  const [forging, setForging] = useState<Forging | null>(null);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
     moveAppsLocation((place) => {
-      // The Installed place the other tabs share: from Skills it is the one they left, untouched there.
-      const carried = place.tab === 'skills' ? place.installed : installedPlaceOf(place);
+      // The Installed place the tabs share.
+      const carried = installedPlaceOf(place);
       return {
         ...place, tab: next, detail: undefined, scroll: undefined,
         installed: carried && { ...carried, scroll: undefined, query: undefined, focusId: undefined },
-        ...(next === 'skills' ? { skills: { ...place.skills, scroll: undefined, query: undefined, focusId: undefined } } : {}),
       };
     });
   };
@@ -174,6 +177,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       moveAppsLocation((here) => ({ ...here, installed: undefined, detail: undefined }));
     }
   };
+  const [skillCategory, setSkillCategory] = useState('all');
   const [agentCategory, setAgentCategory] = useState<AgentMarketFilter>('all');
   const [chip, setChip] = useState<'all' | MarketCategory>('all');
   // 刚在产品页里装好的那一个:那一页头下面说一句「装好了」和去哪找它。
@@ -219,14 +223,15 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const [subjects, setSubjects] = useState<Record<string, MarketSubject>>({});
   const subjectOf = (appId: string): MarketSubject | undefined => subjectIn(shelf, subjects, appId);
   const keepSubject = (subject: MarketSubject) => setSubjects((known) => ({ ...known, [subject.manifest.id]: subject }));
-  const page = location.detail;
+  const skillId = location.detail?.page === 'skill' ? location.detail.extensionId : undefined;
+  const page = skillId ? undefined : location.detail;
   const marketSubject = page?.page === 'market' ? subjectOf(page.extensionId) : undefined;
   const detail: AppDetail | null = appDetailOf(page, marketSubject);
   // An App page is a step of the back stack (apps-location): leaving the list records how far down it was.
   const openPage = (next: NonNullable<AppsLocation['detail']>) => {
     if (!location.detail) moveAppsLocation((here) => ({ ...here, scroll: scroller()?.scrollTop ?? 0 }));
     const here = currentAppsLocation();
-    openAppsLocation({ ...here, installed: next.page === 'market' ? undefined : here.installed, detail: next });
+    openAppsLocation({ ...here, installed: next.page === 'market' || next.page === 'skill' ? undefined : here.installed, detail: next });
   };
   const replacePage = (next: NonNullable<AppsLocation['detail']>) => moveAppsLocation((here) => ({ ...here, detail: next }));
   const clearPage = () => moveAppsLocation((here) => ({ ...here, detail: undefined }));
@@ -314,7 +319,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // 产品页铺开时整个清单卸掉、页脚那一行跟着没了;回来以后是新的一行,要重新盯上(`detail` 进依赖)。
   }, [canLoadMore, tab, detail]);
 
-  const detailId = detailIdOf(detail);
+  const detailId = detailIdOf(detail) ?? skillId;
   // An App opened from the market list: its page beside the list (Obsidian's plugin browser); from its settings page it is
   // the whole page, its back button returns there.
   const fromSettings = previousAppsLocation()?.detail?.page === 'manage';
@@ -324,7 +329,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     const scrolled = scroller();
     if (scrolled) scrolled.scrollTop = detailId ? 0 : location.scroll ?? 0;
   }, [detailId, tab]);
-  useBrowseList(rootRef, scroller, browsing?.subject.manifest.id, shelf.status === 'ready' ? shelf.items.length : 0);
+  useBrowseList(rootRef, scroller, browsing?.subject.manifest.id ?? skillId, shelf.status === 'ready' ? shelf.items.length : 0);
 
   /**
    * 一个扩展当前在市场上的那一版:先看已经取到的页(清单是分页的),没有就定点问一次。
@@ -799,6 +804,15 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const toggleOf = (manifest: ExtensionManifest) =>
     apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
 
+  const marketStatus = (item: MarketListItem) => {
+    const { id } = item.manifest;
+    const active = operation(id);
+    if (active?.phase) return { progress: pendingLabel(active.phase, translate, active.percent) };
+    const state = lifecycleOf(id, item);
+    if (installedById?.has(id)) return { status: translate(state?.kind === 'update' ? 'apps.updateAction' : 'apps.installedMark') };
+    return { status: state?.kind === 'word' ? state.text : undefined };
+  };
+
   const installedRows = installedRowsOf(apps, query);
   const appShelf: ShelfState = appShelfOf(shelf, debouncedQuery);
   const marketRows = marketRowsOf(shelf);
@@ -816,7 +830,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   };
   // A link names only the App: it settles on its settings or its market page (beside the market list).
   useAppDetailRequest({
-    page: location.detail, deviceId: location.deviceId, ready: installed.state === 'value', host, rootRef,
+    page, deviceId: location.deviceId, ready: installed.state === 'value', host, rootRef,
     hasSubject: (appId) => subjectOf(appId) !== undefined,
     onSubject: keepSubject,
     onPage: (settled) => moveAppsLocation((here) => here.detail
@@ -872,7 +886,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     setQuery(replacementId);
   };
 
-  const searchPlaceholder = searchPlaceholderOf(tab, translate, expertKind);
+  const searchPlaceholder = forging && tab === 'experts' ? translate('forge.search') : searchPlaceholderOf(tab, translate, expertKind);
   const pendingPermissionsOf = (appId: string) => pendingPermissionsIn(pendingPermissions, appId);
 
   if (renderInstalledApps) {
@@ -933,7 +947,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       placeholder={searchPlaceholder}
       aria-label={searchPlaceholder}
       value={query}
-      onChange={(event) => setQuery(event.target.value)}
+      onChange={(event) => { setQuery(event.target.value); if (tab === 'skills' && event.target.value) setSkillCategory('all'); }}
     />
   );
 
@@ -970,9 +984,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   );
   // An App's own page (its settings, its market page on its own) keeps the tabs row only: the page has its way back.
   const tabsRow = <div className="mk-bar mk-market-header">{tabs}</div>;
-  // Market and Installed are the rail's first rows. Skills have no market: the section is what is on the device (and its
-  // projects), so its rail starts with the devices.
-  const scope = tab === 'skills' ? undefined : (
+  // Market and Installed are the rail's first rows.
+  const scope = (
     <MarketRailList label={translate('apps.tabMarket')}>
       <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
         {translate('apps.tabMarket')}
@@ -982,7 +995,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       </MarketRailRow>
     </MarketRailList>
   );
-  const add = tab === 'connectors' && !detail ? <AddConnectorButton /> : undefined;
+  const add = tab === 'connectors' && !detail ? <AddConnectorButton /> : tab === 'skills' && !installedPlace ? <AddSkillButton /> : undefined;
 
   const header = (aside?: ReactNode) => (
     <PageHeader sticky title={translate('apps.tabMarket')} aside={aside} />
@@ -1108,7 +1121,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           agentStatus={agentStatus?.[managed.id]}
           permissionsNote={builtIn ? translate('apps.permissionsNoteBuiltIn') : undefined}
           disclosure={builtIn ? undefined : apps.disclosure[managed.id]}
-          givenApi={builtIn ? undefined : api}
+          given={!builtIn}
           docked={apps.dock.includes(managed.id)}
           hiddenTabs={hiddenTabs}
           prompts={enabled && managed.contributes.prompts?.length ? <AppPromptsSection extensionId={managed.id} store={apps} /> : undefined}
@@ -1144,22 +1157,26 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     );
   }
 
-  const listing = tab === 'skills' || (tab !== 'experts' && !!location.installed);
+  const listing = tab !== 'experts' && !!location.installed;
   const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>
       {notice && <DeviceScopeNoticeLine notice={notice} onRetry={refresh} />}
       <MarketShell tabs={tabs} scope={scope} add={add}
-        scopeLabel={tab === 'skills' ? undefined : translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
-        // The Installed page and Skills put their own search here (InstalledItems); Experts search the page's list on both sides.
-        search={tab === 'experts' || (!installedPlace && tab !== 'skills') ? search : undefined}>
+        scopeLabel={translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
+        // The Installed page puts its own search here (InstalledItems); Experts search the page's list on both sides.
+        search={tab === 'experts' || !installedPlace ? search : undefined}>
         <fieldset disabled={!!notice?.readOnly} className="contents">
           {listing && installedPage}
+
+          {shownTab === 'skills' && <SkillMarket query={query} category={skillCategory} onCategory={(next) => { setSkillCategory(next); setQuery(''); }} selected={skillId}
+            onOpen={(id) => (skillId ? replacePage : openPage)({ page: 'skill', extensionId: id })} onBack={() => closeAppsDetail({ ...location, detail: undefined })} />}
 
           {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
 
           {shownTab === 'experts' && (
-            <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
+            <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert}
+              forging={forging} onForge={(next) => { if (!next !== !forging) setQuery(''); setForging(next); }} />
           )}
 
           {shownTab === 'agents' && onOpenAgentDetail && (
@@ -1221,7 +1238,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                       query={appShelf.query}
                       category={chip}
                       onCategoryChange={setChip}
-                      installedIds={installedById ? new Set(installedById.keys()) : undefined}
+                      statusOf={marketStatus}
                       onOpen={openShelfDetail}
                       resourceOf={resourceOf}
                       sentinelRef={sentinelRef}

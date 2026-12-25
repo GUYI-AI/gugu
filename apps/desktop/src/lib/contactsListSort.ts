@@ -1,11 +1,9 @@
+import { displayName } from './contactDisplayName'
+export { displayName } from './contactDisplayName'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 
 export const PINNED_CONTACTS_SECTION = '__pinned__'
-
-export function displayName(contact: ContactUser): string {
-  return contact.alias?.trim() || contact.display_name
-}
 
 // 拼音首字母:ICU 拼音排序,拿每段首字当分界(阿→A、八→B…)。❌ 按码位切段(码位按部首排,周→B 林→G 陈→X)。
 const PINYIN_LETTERS = 'ABCDEFGHJKLMNOPQRSTWXYZ'

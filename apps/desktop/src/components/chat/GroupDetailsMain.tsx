@@ -4,12 +4,11 @@ import type { ChatItem, GroupChatSettings, NotificationLevel } from '@gugu/core/
 import { BookOpen, FileText, Info, LogOut, Monitor, Shield } from '@/lib/icons'
 import { DetailsGroupTitle, DetailsList, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
-import { useReplica } from '../../lib/replica'
-import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupHeader } from './GroupHeader'
-import { GroupAliasRow, GroupMembersBlock } from './GroupInfoRows'
+import { GroupAliasRow, GroupBotsRow, GroupMembersBlock } from './GroupInfoRows'
+import { useAnnouncementPreview } from './useAnnouncementPreview'
 import { firstLine } from './useGroupChatSettings'
 
 interface GroupDetailsMainProps {
@@ -25,7 +24,7 @@ interface GroupDetailsMainProps {
   setAvatarUrl: (url: string | null) => void
   onAvatarError: (error: string | null) => void
   onRename: (name: string) => Promise<void>
-  onOpenPage: (page: 'members' | 'announcement' | 'manage') => void
+  onOpenPage: (page: 'members' | 'announcement' | 'manage' | 'bots') => void
   onOpenFolders: () => void
   folderSummary: ReactNode
   onOpenText: (page: 'rules' | 'description') => void
@@ -45,9 +44,7 @@ interface GroupDetailsMainProps {
 export function GroupDetailsMain(props: GroupDetailsMainProps) {
   const { chat, name, settings, memberIds, total, exit } = props
   const { t } = useTranslation('messaging')
-  // 公告行的预览(设计稿):置顶的、否则最新的那一条的第一行(同公告页那份读数,排序是服务端给的:置顶在前、新的在前)。
-  const announcements = useReplica(groupAnnouncements, [chat.id])
-  const latestAnnouncement = announcements.state === 'value' ? firstLine(announcements.value[0]?.content) : null
+  const latestAnnouncement = useAnnouncementPreview(chat.id)
   return (
     <DetailsPage testId="group-details">
       <GroupHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
@@ -56,11 +53,12 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
       <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} />
       <DetailsList>
         <DetailsRow icon={<FileText />} label={t('header.announcement')} testId="group-settings-announcement" chevron onClick={() => props.onOpenPage('announcement')}
-          end={latestAnnouncement ?? undefined} />
+          end={latestAnnouncement} />
         <DetailsRow icon={<BookOpen />} label={t('group.settings.rules')} testId="group-settings-rules" chevron onClick={() => props.onOpenText('rules')}
           end={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} />
         <DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="group-settings-devices-folders" chevron
           end={props.folderSummary} onClick={props.onOpenFolders} />
+        <GroupBotsRow chatId={chat.id} onOpen={() => props.onOpenPage('bots')} />
         <DetailsRow icon={<Info />} label={t('group.settings.description')} testId="group-settings-description" chevron onClick={() => props.onOpenText('description')}
           end={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} />
         <GroupAliasRow chat={chat} />
@@ -70,7 +68,7 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
       <ChatManagementActions activeChat={chat} appearance="details"
         onSetNotificationLevel={props.onSetNotificationLevel} onTogglePinned={props.onTogglePinned} />
       {exit ? exit.confirming ? (
-        <div className="mt-2 px-1">
+        <div className="mt-2">
           <p className="mb-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{exit.owner ? t('group.settings.dissolveConfirm') : t('group.settings.leaveConfirm')}</p>
           <div className="flex gap-2">
             <Button variant="danger" size="sm" disabled={exit.busy} className="flex-1" onClick={exit.run}>{exit.owner ? t('group.settings.dissolve') : t('group.settings.leave')}</Button>

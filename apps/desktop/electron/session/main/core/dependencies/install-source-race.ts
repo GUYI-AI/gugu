@@ -12,7 +12,7 @@ const MIN_BYTES = 64 * 1024;
 
 type SourceFact = {
   registry: string;
-  status: 'measured' | 'unknown' | 'missing' | 'older-version' | 'unmeasurable';
+  status: 'measured' | 'unknown' | 'missing' | 'other-version' | 'unmeasurable';
   version?: string;
   bytes?: number;
   elapsedMs?: number;
@@ -23,7 +23,7 @@ type InstallSourceSelection = {
   attempts: InstallSourceCandidate[];
   report: { reason: string; selected: string | null; sources: SourceFact[] };
 };
-type Input = { target: MiseTarget; source?: InstallSourceIntent; env: NodeJS.ProcessEnv; signal?: AbortSignal; minimumVersion?: string };
+type Input = { target: MiseTarget; source?: InstallSourceIntent; env: NodeJS.ProcessEnv; signal?: AbortSignal; version?: string };
 type Dependencies = {
   resolve: typeof resolveMiseDistribution;
   transport: typeof createInstallTransport;
@@ -32,8 +32,19 @@ type Dependencies = {
 
 type InstallSourceProbe = SourceFact & { order: number };
 
-export function rankInstallSources(probes: readonly InstallSourceProbe[], fallback?: string): string[] {
-  const usable = probes.filter((probe) => probe.status !== 'missing' && probe.status !== 'older-version');
+function parseRelease(version: string): semver.SemVer | null {
+  return semver.parse(version, { loose: true }) ?? semver.coerce(version);
+}
+
+/** Same release, whatever the spelling (`v1.2.3` from a tag, `1.2.3` from a manifest). */
+export function sameRelease(a: string, b: string): boolean {
+  const left = parseRelease(a);
+  const right = parseRelease(b);
+  return left && right ? semver.eq(left, right) : a === b;
+}
+
+function rankInstallSources(probes: readonly InstallSourceProbe[], fallback?: string): string[] {
+  const usable = probes.filter((probe) => probe.status !== 'missing' && probe.status !== 'other-version');
   const measured = usable.filter((probe) => probe.status === 'measured');
   const silent = usable.filter((probe) => probe.status !== 'measured');
   return [
@@ -43,7 +54,7 @@ export function rankInstallSources(probes: readonly InstallSourceProbe[], fallba
 }
 
 /** Concurrent as before; the callback now supplies actual archive bytes/time, not metadata latency. */
-export async function probeInstallSources<T extends SourceFact>(registries: readonly string[], probe: (registry: string) => Promise<T>): Promise<Array<T & { order: number }>> {
+async function probeInstallSources<T extends SourceFact>(registries: readonly string[], probe: (registry: string) => Promise<T>): Promise<Array<T & { order: number }>> {
   return Promise.all(registries.map(async (registry, order) => ({ ...await probe(registry), order })));
 }
 
@@ -119,8 +130,8 @@ export async function selectInstallSources(input: Input, dependencies: Partial<D
       try {
         distribution = await resolve(input.target, registry, signal, process.platform, process.arch, undefined, transport.fetch);
         signal.throwIfAborted();
-        if (input.minimumVersion && semver.valid(input.minimumVersion) && semver.lt(distribution.version, input.minimumVersion)) {
-          return { registry, version: distribution.version, status: 'older-version' };
+        if (input.version && !sameRelease(distribution.version, input.version)) {
+          return { registry, version: distribution.version, status: 'other-version' };
         }
         distributions.set(registry, distribution);
         if (!distribution.sampleUrl) return { registry, version: distribution.version, status: 'unmeasurable' };

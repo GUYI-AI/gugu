@@ -48,7 +48,10 @@ export function UpdateBanner({ placement = 'floating' }: { placement?: UpdatePla
   const labels = updateBannerLabels(model, t)
 
   // 手机上是横幅位上的一条常驻提示(桌面在栏底,见下);关闭钮与「稍后」都只收起这一次。
-  useNotice('app-update', placement === 'floating' && visible ? renderUpdateNotice(model, labels, t) : null)
+  // Each offered version is its own matter, so the key names it: a closed card does not keep the next release away.
+  // ❌ Never `null` here: idle is also「not checked yet」and a failed check, neither of which ends the matter.
+  const noticeKey = `app-update:${model.version ?? ''}`
+  useNotice(noticeKey, placement === 'floating' && visible ? renderUpdateNotice(noticeKey, model, labels, t) : undefined)
 
   return visible && placement === 'rail' ? renderUpdateRail(model, labels, t) : null
 }
@@ -74,7 +77,19 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     // @@@5837 Separate push and query transitions once lost “download ready” on one path.
     const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
       if (!receiveStatus.current(detail)) return
+      const offered = detail?.updateInfo?.version
+      if (typeof offered === 'string') setVersion(offered)
       switch (detail?.status) {
+        case 'not-available':
+        case 'error': {
+          const failure = updateFailure(detail, phaseRef.current, installInFlight.current)
+          phaseRef.current = failure ? 'failed' : 'idle'
+          setPhase(phaseRef.current)
+          setFailReason(failure)
+          installInFlight.current = false
+          setInstalling(false)
+          break
+        }
         case 'downloaded':
         case 'installing': {
           const restarting = detail.status === 'installing'
@@ -96,17 +111,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
           setPhase('manual-install')
           break
         case 'available':
-          setVersion(typeof detail.updateInfo?.version === 'string' ? detail.updateInfo.version : null)
-          setPhase(updateAvailablePhase)
-          break
-        case 'error':
-          if (phaseRef.current !== 'downloading' && !installInFlight.current) break
-          setFailReason(classifyUpdateError(typeof detail.message === 'string' ? detail.message : ''))
-          phaseRef.current = 'failed'
-          setPhase('failed')
-          // A replacement download can fail after the user already pressed Install.
-          setInstalling(false)
-          installInFlight.current = false
+          setPhase(previous => updateAvailablePhase(previous, placement))
           break
       }
     }
@@ -116,7 +121,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     // @@@5837 A renderer reload loses local state even when the host already has the package. Without the query the only install entry disappears.
     void Promise.resolve(platform.updateState?.())
       .then((state) => applyStatus(state as UpdateStatusDetail | null))
-      .catch(() => {})
+      .catch((err: unknown) => updateLog.error({ err: err instanceof Error ? err.message : String(err) }, 'read update state failed'))
     return () => window.removeEventListener(UI_EVENTS.updateStatus, onStatus)
   }, [placement])
 
@@ -139,6 +144,14 @@ function useUpdateBannerState(placement: UpdatePlacement) {
   return { phase, version, installing, percent, failReason, install, startDownload }
 }
 
+// The host filters transient check failures while staged. Only a failed
+// user-visible operation needs a retry action when the host clears readiness.
+function updateFailure(detail: UpdateStatusDetail, phase: UpdatePhase, installing: boolean) {
+  if (detail.status !== 'error') return null
+  if (!installing && phase !== 'downloading' && phase !== 'failed') return null
+  return classifyUpdateError(typeof detail.message === 'string' ? detail.message : '')
+}
+
 // @@@5576 The About rail can show background progress. The floating banner stays quiet
 // until the download is ready unless the person started an update or retry.
 function shouldShowUpdateDownload(placement: UpdatePlacement, prev: UpdatePhase): boolean {
@@ -146,8 +159,11 @@ function shouldShowUpdateDownload(placement: UpdatePlacement, prev: UpdatePhase)
 }
 
 // #2126 A background check must not reset failed to available; the error remains until retry or dismissal.
-function updateAvailablePhase(prev: UpdatePhase): UpdatePhase {
-  return prev === 'downloading' || prev === 'ready' || prev === 'manual-install' || prev === 'failed' ? prev : 'available'
+function updateAvailablePhase(prev: UpdatePhase, placement: UpdatePlacement): UpdatePhase {
+  // A phone may repeat its offer while transferring. On the desktop the
+  // host only publishes available after an automatic download has ended.
+  if (placement === 'floating' && prev === 'downloading') return prev
+  return prev === 'ready' || prev === 'manual-install' || prev === 'failed' ? prev : 'available'
 }
 
 type UpdateBannerState = ReturnType<typeof useUpdateBannerState>
@@ -187,6 +203,7 @@ function updatePercent(percent: number): number {
 }
 
 function renderUpdateNotice(
+  noticeKey: string,
   { phase, percent, installing, startDownload, install }: UpdateBannerState,
   { failed, ready, manualInstall, downloading, title, sub }: UpdateBannerLabels,
   t: TFunction<'main'>,
@@ -232,7 +249,7 @@ function renderUpdateNotice(
           >
             {ready ? updateInstallLabel(installing, t) : failed ? t('shell.update.retry') : t('shell.update.download')}
           </button>
-          <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
+          <button type="button" onClick={() => persistentNotices.defer(noticeKey)} style={laterBtnStyle}>
             {t('shell.update.later')}
           </button>
         </div>

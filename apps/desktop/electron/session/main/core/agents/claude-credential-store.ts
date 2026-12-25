@@ -111,12 +111,8 @@ function quote(value: string): string {
 function decodeSecret(output: string): string {
   const text = output.replace(/\r?\n$/, '');
   if (/^[0-9a-f]+$/i.test(text) && text.length % 2 === 0 && !text.startsWith('{')) {
-    try {
-      const decoded = Buffer.from(text, 'hex').toString('utf8');
-      if (decoded.trimStart().startsWith('{')) return decoded;
-    } catch {
-      // 不是十六进制就按原文。
-    }
+    const decoded = Buffer.from(text, 'hex').toString('utf8');
+    if (decoded.trimStart().startsWith('{')) return decoded;
   }
   return text;
 }

@@ -1,29 +1,28 @@
 /** @jsxImportSource solid-js */
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { StreamContext, createStreamAnimation } from '@session-chat/components/contexts/StreamContext';
+import { StreamContext } from '@session-chat/components/contexts/StreamContext';
 import { useTurnState } from '@session-chat/components/contexts/TurnStateContext';
 import { BlockStackView } from '@session-chat/components/primitives/BlockStackView';
 import { clipTrackedHeight, isCardAnimating } from '@session-chat/components/primitives/card-clip';
 import { FileMark, IconStop } from '@session-chat/components/primitives/icons';
-import type { StackLayout } from '@session-chat/core/compose';
-import type { Measured, MeasureCtx, RenderCtx } from '@session-chat/core/define';
-import { layoutBlockStack } from '@session-chat/core/layout/block-stack';
-import { blockPlainText } from '@session-chat/core/markdown/plain-text';
+import type { RenderCtx } from '@session-chat/core/define';
+import { userBubbleBody } from './user-message-metrics';
+import { blocksPlainText } from '@session-chat/core/markdown/plain-text';
 import { pxTokens } from '@session-chat/styles/px-tokens';
 import { vars as themeVars } from '@session-chat/styles/theme.css';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
-import { fileRowBox, fileRowStyle } from '@gugu/session-shared/file-row';
+import { fileNameParts, fileRowBox, fileRowStyle } from '@gugu/session-shared/file-row';
 import '@gugu/session-shared/file-row.css';
+import { fileTypeText } from '../file-card/FileCard';
 import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, type JSX } from 'solid-js';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
 import {
-  actionGap, attachStripHeight,
+  actionGap, userMessageActionsHeight, attachStripHeight,
   effectiveMessageVars, messageAttachmentGap,
   type MessageVars,
   userAvailableWidth,
   userInnerWidth,
   userPillWidth,
-  replyMarkRoom,
 } from './metrics';
 import { isDoubleColumnLayout } from '@session-chat/core/layout/preset';
 import { srOnly } from './message.css';
@@ -33,11 +32,13 @@ import { ConversationDestination } from './ConversationDestination';
 import { UserMessageActions } from './UserMessageActions';
 import { CONVERSATION_EXPAND_H, conversationBubbleKey, conversationCanCollapse, conversationTailLane } from './conversation-body';
 import { UserMessageEditor } from './UserMessageEditor';
-import { SentMessageBodies, sentBodiesLayout } from './SentMessageBodies';
+import { ConversationQuoteLine } from './ConversationQuoteLine';
+import { QUOTE_LINE_GAP, QUOTE_LINE_HEIGHT } from './conversation-quote-line';
+import { SentMessageBodies } from './SentMessageBodies';
 import { InputSendStatus } from './InputSendStatus';
 import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
 import { CITATION_GAP } from '@session-chat/lib/message-citation';
-import { annotationBodyLayout, MessageAnnotations } from './MessageAnnotations';
+import { MessageAnnotations } from './MessageAnnotations';
 import { messageEditorMetrics } from './message-editor-metrics';
 import {
   attachmentStrip,
@@ -57,7 +58,8 @@ type UserMessageCardProps = {
   vars: MessageVars;
   conversation?: boolean;
   sender?: () => string | null;
-  bubbleReference?: () => JSX.Element;
+  /** The message this bubble replies to (`MeasureCtx.quoteLine` holds its line). */
+  quoteItemId?: string;
 };
 
 function useUserMessageTextMount(
@@ -135,67 +137,35 @@ function useUserMessageEditor(
 
 function useUserMessageContent(
   props: UserMessageCardProps,
-  { mCtx, vars, availableWidth, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
+  { mCtx, vars, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
 ) {
-  // One parse path for layout and copy text: a full parse drops the streaming record, so every
-  // chunk would re-parse the reply and remount its settled blocks (and lose a selection in them).
-  const parse = (ctx: MeasureCtx) => (props.data.streaming ? ctx.caches.parseBlocksStreaming : ctx.caches.parseBlocks)(props.data.id, props.data.text);
-
-  // An agent reply drawn in this card streams as it does in AssistantRender: its new text fades in. Read once at mount, as there: a row mounted for a committed message never animates.
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
-
-  /** What the agent sent to people is drawn by the host's MessageBody in slots (`SentMessageBodies`), not as text here. */
+  const streaming = () => props.data.streaming === true;
   const bodies = () => props.data.receivedMessages ?? props.data.sentMessages;
-  const sent = createMemo(() => {
-    const ctx = mCtx(), messages = bodies();
-    return ctx && messages?.length ? sentBodiesLayout(messages, ctx, innerWidth()) : null;
-  });
-  const annotations = createMemo(() => {
+  const body = createMemo(() => {
     const ctx = mCtx();
-    return ctx && props.data.annotations?.length && !sent() ? annotationBodyLayout(props.data.annotations, ctx, innerWidth()) : null;
+    return ctx && userBubbleBody(props.data, ctx, innerWidth());
   });
-  /** The reply mark's room in the bubble: the same call the row's measure makes. */
-  const markRoom = (ctx: MeasureCtx) => replyMarkRoom(parse(ctx), ctx.replyMarkInBubble);
-  const stack = createMemo<Measured<StackLayout> | null>(() => {
-    const ctx = mCtx();
-    if (!ctx || sent()) return null;
-    const { blocks } = markRoom(ctx);
-    if (blocks.length === 0) return null;
-    const innerCtx = { ...ctx, width: innerWidth() };
-    return layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
-  });
-
-  /**
-   * 卡片自己的高度 —— **不含附件条**(#5269)。附件条挂在卡片外面(见 render),所以夹住长消息
-   * 的那个上限只该量正文:附件不该把正文挤进折叠态,也不该被折叠遮住。
-   */
-  const fullContentH = createMemo(() => {
-    const ctx = mCtx();
-    const v = vars();
-    if (!ctx) return v.collapsedMaxH;
-    const innerW = userInnerWidth(availableWidth(), v);
-    const bodies = sent();
-    if (bodies) return bodies.height + replyMarkRoom([], ctx.replyMarkInBubble).extra + 2 * v.userCardPadY + 2 * v.cardBorder;
-    const { blocks, extra } = markRoom(ctx);
-    // 还在流、一个字没到:先占一行的气泡;收口了还没正文(只有附件)就没有气泡。
-    const notes = annotations()?.height ?? 0;
-    if (blocks.length === 0 && !notes) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + extra + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
-    const innerCtx = { ...ctx, width: innerW };
-    const s = layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
-    return notes + (notes && s.height ? CITATION_GAP : 0) + s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
-  });
-  const plainText = () => {
-    const ctx = mCtx();
-    if (!ctx) return props.data.text;
-    return parse(ctx).map(blockPlainText).join('\n\n');
+  const sent = () => body()?.sent;
+  const annotations = () => body()?.annotations;
+  const stack = () => body()?.stack;
+  const quote = () => body()?.quote ?? null;
+  // Attachments sit outside the card and do not count towards the folding threshold.
+  const fullContentH = () => {
+    const measured = body(), v = vars();
+    if (measured === undefined) return v.collapsedMaxH;
+    return measured ? measured.height + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
   };
-  return { streamAnimation, bodies, sent, stack, annotations, fullContentH, plainText };
+  const plainText = () => {
+    const current = body();
+    return current ? blocksPlainText(current.parsed) : props.data.text;
+  };
+  return { streaming, bodies, sent, stack, quote, annotations, fullContentH, plainText };
 }
 
 function useUserMessageDimensions(
   props: UserMessageCardProps,
   { mCtx, layout, vars, availableWidth, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
-  { stack, sent, annotations, fullContentH }: ReturnType<typeof useUserMessageContent>,
+  { stack, sent, quote, annotations, fullContentH }: ReturnType<typeof useUserMessageContent>,
   { edit }: ReturnType<typeof useUserMessageEditor>,
 ) {
   const destination = () => props.conversation && props.ctx.measureCtx ? conversationDestinationLayout(props.data, props.ctx.measureCtx(), innerWidth()) : null;
@@ -222,7 +192,7 @@ function useUserMessageDimensions(
     if (!isDoubleColumnLayout(layout())) return available;
     const s = stack() ?? sent();
     const notes = annotations();
-    return userPillWidth(available, s || notes ? Math.max(s?.width ?? 0, notes?.width ?? 0, destination()?.width ?? 0) : null, vars(), layout());
+    return userPillWidth(available, s || notes ? Math.max(s?.width ?? 0, notes?.width ?? 0, destination()?.width ?? 0, quote()?.width ?? 0) : null, vars(), layout());
   });
 
   const isExpanded = () => mCtx()?.expandedId === props.data.id;
@@ -352,7 +322,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
   const props = cardProps.message;
   const {
     setMenuRoot, setTextRoot, isExpanded, isOverflowing, isGenerating, plainText, destination, cardH,
-    vars, streamAnimation, stack, bodies, sent, annotations, mCtx, innerWidth, showStop, commands, translate,
+    vars, streaming, stack, bodies, sent, annotations, quote, mCtx, innerWidth, showStop, commands, translate,
   } = cardProps.state;
   return (
     <div
@@ -365,12 +335,14 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
       style={userBubbleStyle(cardProps)}
     >
       <div class={srOnly} role="note" aria-label={plainText()} />
+      <Show when={props.quoteItemId ? quote() : null}>{line =>
+        <ConversationQuoteLine line={line()} itemId={props.quoteItemId!} mine={props.data.role !== 'assistant'} />}</Show>
       <div ref={setTextRoot} data-conversation-text={props.conversation ? props.data.id : undefined}
-        style={destination() ? { height: `${Math.max(0, cardH() - 2 * vars().userCardPadY - 2 * vars().cardBorder)}px`, overflow: 'hidden' } : undefined}>
+        style={destination() ? { height: `${Math.max(0, cardH() - 2 * vars().userCardPadY - 2 * vars().cardBorder - (quote() ? QUOTE_LINE_HEIGHT + QUOTE_LINE_GAP : 0))}px`, overflow: 'hidden' } : undefined}>
         <Show when={annotations()}>{notes => <div style={{ 'margin-bottom': stack() ? `${CITATION_GAP}px` : undefined }}>
           <MessageAnnotations annotations={props.data.annotations!} layout={notes()} />
         </div>}</Show>
-        <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
+        <StreamContext.Provider value={props.data.streaming ? streaming : null}>
           <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
         </StreamContext.Provider>
         <Show when={sent() ? bodies() : null}>{messages =>
@@ -379,12 +351,6 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
       <Show when={!isExpanded() && isOverflowing()}>
         <div class={cardFadeOverlay} style={destination() ? { bottom: `${destination()!.height + vars().userCardPadY}px` } : undefined} />
       </Show>
-      {/* The reply mark in the bubble's bottom-right corner, on the room its last line keeps (a chat bubble's place for it). */}
-      <Show when={props.bubbleReference}>{reference =>
-        <span data-bubble-reply-mark style={{ position: 'absolute', right: `${vars().userCardPadX}px`, display: 'inline-flex',
-          bottom: `${vars().userCardPadY + (destination()?.height ?? 0)}px`, height: `${mCtx()!.theme.fonts.body.lineHeight}px`, 'align-items': 'center' }}>
-          {reference()()}
-        </span>}</Show>
       <Show when={destination()}>{target => <ConversationDestination text={target().text} width={target().width} />}</Show>
       <Show when={showStop()}>
         <button
@@ -420,7 +386,10 @@ function UserMessageTail(view: UserMessageViewProps) {
             data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
         </div>
       </Show>
-      <Show when={!props.conversation || conversationTailLane(props.data, canCollapse()) !== 'none'}>
+      <Show when={props.conversation && conversationTailLane(props.data, canCollapse()) === 'held'}>
+        <div aria-hidden="true" style={{ height: `${userMessageActionsHeight(props.vars, actionGap(layout()))}px` }} />
+      </Show>
+      <Show when={!props.conversation || !['none', 'held'].includes(conversationTailLane(props.data, canCollapse()))}>
         <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
           gap={actionGap(layout())}
           collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
@@ -471,8 +440,7 @@ function AttachmentChip(props: AttachmentChipProps) {
     async () => commands().resolveAttachment?.(props.attachment) ?? null
   );
   const dataUrl = () => props.attachment.dataUrl ?? held() ?? resolvedDataUrl() ?? undefined;
-  // 第二行只写扩展名(CSV、MD),没有扩展名就不画;类型文案归群聊卡片那套,❌ 这里再抄一份。
-  const extension = () => /\.([^./]+)$/.exec(props.attachment.name)?.[1].toUpperCase();
+  const name = () => fileNameParts(props.attachment.name);
 
   return (
     <button
@@ -508,8 +476,8 @@ function AttachmentChip(props: AttachmentChipProps) {
           </Show>
           <Show when={!isImage()}>
             <span class="gg-file-row-text">
-              <span class="gg-file-row-name">{props.attachment.name}</span>
-              <Show when={extension()}>{extension => <span class="gg-file-row-detail">{extension()}</span>}</Show>
+              <span class="gg-file-row-name"><span>{name().stem}</span>{name().suffix}</span>
+              <Show when={fileTypeText(props.attachment.name, translate)}>{type => <span class="gg-file-row-detail">{type()}</span>}</Show>
             </span>
           </Show>
         </>}

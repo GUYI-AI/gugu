@@ -1,4 +1,4 @@
-import { settingsSectionsForAccount } from './sectionsForAccount'
+import { useSettingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { AuthUser } from '../../store/auth'
@@ -20,7 +20,6 @@ import {
   Activity,
   Folder,
   FolderFilled,
-  FileText,
   SquarePen,
   SquarePenFilled,
   SidebarMinimalistic,
@@ -33,6 +32,8 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
+import { edition } from '@gugu/edition/renderer'
+import { PhoneSpaceRows } from '../me/PhoneSpaceRows'
 
 interface NavItem {
   key: ActiveSection
@@ -45,9 +46,9 @@ type NavGroupId = SettingsGroupId | 'diagnostics'
 
 // Desktop organization is independent of the existing mobile Settings order.
 const DESKTOP_NAV_GROUPS: readonly { id: NavGroupId; sections: readonly ActiveSection[] }[] = [
-  { id: 'account', sections: ['account', 'team', 'subscriptions', 'usage'] },
+  { id: 'account', sections: ['account', 'organization', 'subscriptions', 'usage'] },
   { id: 'preferences', sections: ['general', 'data-import', 'interface', 'model', 'permissions', 'passwords'] },
-  { id: 'work', sections: ['sessions', 'prompts', 'devices', 'browser', 'files'] },
+  { id: 'work', sections: ['sessions', 'devices', 'browser', 'files'] },
   { id: 'diagnostics', sections: ['resource-monitor', 'help', 'about'] },
 ]
 
@@ -151,13 +152,12 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'usage',   labelKey: 'settings.nav.usage', il: <IlUsage />,   ib: <IbUsage />   },
   { key: 'files', labelKey: 'settings.nav.files', il: <Folder size={15} />, ib: <FolderFilled size={15} /> },
   { key: 'subscriptions', labelKey: 'settings.nav.subscriptions', il: <IlSubscriptions />, ib: <IbSubscriptions /> },
-  { key: 'team', labelKey: 'settings.nav.team', il: <Buildings size={15} />, ib: <Buildings size={15} /> },
+  { key: 'organization', labelKey: edition.settings.organizationLabelKey, il: <Buildings size={15} />, ib: <Buildings size={15} /> },
   { key: 'apps',    labelKey: 'settings.nav.apps', il: <IlApps />,    ib: <IbApps />    },
   { key: 'phone',   labelKey: 'settings.nav.phone', il: <IlPhone />,   ib: <IbPhone />   },
   { key: 'about',   labelKey: 'settings.nav.about', il: <IlAbout />,   ib: <IbAbout />   },
   { key: 'help', labelKey: 'productTour:help.label', il: <HelpCircle size={15} />, ib: <HelpCircleFilled size={15} /> },
   // 会话页画的那几格(product spec)。同一套 Solar linear / bold,尺寸与上面这些一样。
-  { key: 'prompts', labelKey: 'settings.nav.prompts', il: <FileText size={15} />, ib: <FileText size={15} /> },
   { key: 'sessions', labelKey: 'settings.nav.sessions', il: <SquarePen size={15} />, ib: <SquarePenFilled size={15} /> },
   { key: 'interface', labelKey: 'settings.nav.interface', il: <Palette size={15} />, ib: <PaletteFilled size={15} /> },
   { key: 'resource-monitor', labelKey: 'settings.nav.resource-monitor', il: <Activity size={15} />, ib: <Activity size={15} /> },
@@ -171,7 +171,7 @@ function warmSettingsSection(key: string): void {
 
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
-  const sections = settingsSectionsForAccount(availableSections, user, mobile)
+  const sections = useSettingsSectionsForAccount(availableSections, edition.account.useManaged(), mobile)
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
@@ -190,14 +190,16 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
   return (
     // @@@ui-ruler 设置导航比会话列表窄是合理的(216 vs 240 --nav-col-w,#7333 视觉规范),但仍是同一把尺子的产物 —— 用
     // calc() 从 token 派生而不是裸写,窄多少一目了然,--nav-col-w 变了这里跟着变。
-    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane">
+    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane" data-testid={mobile ? "phone-settings-me" : undefined}>
       <PaneHeader
         title={navTitle}
+        titleLevel={mobile ? 'page' : undefined}
         mobile={mobile}
         className="gg-settings-nav-header"
+        data-phone-header-row={mobile ? "" : undefined}
         leading={mobile && onBack ? (
           // @@@1787 手机导航规范(owner):出口=左上返回箭头(✗ 只留桌面)
-          <IconButton size="lg" aria-label={t('settings.back')} onClick={onBack}>
+          <IconButton size="lg" data-phone-header-round="" aria-label={t('settings.back')} onClick={onBack}>
             <ChevronLeft />
           </IconButton>
         ) : undefined}
@@ -224,7 +226,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
           </div>
         )}
 
-        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
+        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle} data-phone-nav-clearance={mobile ? "" : undefined}>
           {navGroups.map((group) => {
             const caption = captionFor(group.id)
             return (
@@ -271,6 +273,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                     />
                   )
                 })}
+                {mobile && group.id === 'account' && <PhoneSpaceRows />}
                 </div>
               </div>
             )

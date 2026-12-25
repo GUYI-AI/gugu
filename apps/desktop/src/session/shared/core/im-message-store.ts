@@ -1,3 +1,4 @@
+import { requireMessagePageLimit as requireLimit } from './im-message-page-limit';
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessageState } from '@gugu/core/shared/ui/messageState'
 import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite, MessageKey } from './im-messages'
@@ -56,10 +57,6 @@ export interface MessageStoreAdapter {
 
 export function requireId(id: string): void {
   if (typeof id !== 'string' || !id.trim()) throw new Error('Persistent messages require a scoped identity')
-}
-
-function requireLimit(limit: number): void {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error('Invalid persistent message page limit')
 }
 
 /** What every platform stores: no renderer-only fields, and no absent (undefined) fields, as a JSON row has none. */
@@ -137,6 +134,23 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     const tail = ranges.length ? Math.max(...ranges.map(range => range.toSeq)) : null
     cover({ chatId: message.chat_id, threadRootId: message.thread_root_id,
       fromSeq: tail !== null && tail < message.seq ? tail + 1 : message.seq, toSeq: message.seq, ev })
+  }
+
+  /**
+   * @@@hidden-reach - a `hidden` event is one of the conversation's gapless events too: it names a message (a whisper)
+   * whose row the channel does not carry, and proves what a message event proves, that nothing up to its seq is missing
+   * from the main stream. The covered tail reaches it. The row, for the two people it is between, comes on their own
+   * channel, before or after: one already stored is in the window from now on, and is answered as applied so its window
+   * is read again; one that comes later lands inside the range. A seq at or below the tail (a change of an older
+   * whisper) proves nothing new.
+   */
+  function reach(chatId: string, seq: number, ev: number): ImMessageWrite[] {
+    if (!Number.isSafeInteger(seq) || seq < 1) throw new Error('Invalid hidden message sequence')
+    const ranges = store.ranges(chatId, '')
+    const tail = Math.max(0, ...ranges.map(range => range.toSeq))
+    if (!ranges.length || seq <= tail) return []
+    cover({ chatId, fromSeq: tail + 1, toSeq: seq, ev })
+    return folded(store.stream(chatId, null, tail, seq + 1, Number.MAX_SAFE_INTEGER, true)).map(message => ({ type: 'put', message }))
   }
 
   function updateRangeEvents(chatId: string, root: string, matches: (range: SeqRange) => boolean, ev: number): void {
@@ -282,6 +296,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
         }
       }
       for (const operation of batch.writes) applied.push(...write(operation, channel?.to))
+      if (channel?.hidden !== undefined) applied.push(...reach(channel.chatId, channel.hidden, channel.to))
       for (const span of batch.verified ?? []) verify(span)
       for (const range of batch.ranges ?? []) cover(range)
       if (retain !== null) {
@@ -330,7 +345,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       requireLimit(limit)
       chatIds.forEach(requireId)
       // @@@contiguous-window - a window is the newest covered range: an older range, or a row stored with no range
-      // around it (a jump's single read, a copy of a call or whisper that came before the conversation was read), is
+      // around it (a jump's single read, a copy of a whisper that came before the conversation was read), is
       // history with a hole between, and shown with the tail it would read as joined (no older page asked across the
       // hole, a stop in it placed by the rows around it). Above the range only my own sends: a confirmed send is stored
       // before its event covers it. A conversation with no range has no hole to leave out: its rows are what it has.

@@ -1,6 +1,7 @@
 import { action, makeObservable, observable } from 'mobx';
 import { replicaAccount } from '@/lib/replica';
-import { readViewState, takeLegacyLocalStorage, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
+import { onViewStateAccount, takeLegacyLocalStorage, takeLegacyLocalStorageForAccount } from '@/lib/viewStateTable';
+import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 import type { JoinedGroup } from '@/lib/sidebarJoinedGroups';
 import { contentKey, screenLayout, type ScreenBlockContent, type ScreenLayoutStore } from '@renderer/app/screen-layout';
 import type { PaneLayoutNode } from '@renderer/features/tabs/pane-layout-tree';
@@ -9,17 +10,16 @@ import { participantSplitSizes } from './group-participant-width';
 
 type Placement = { source: ScreenBlockContent; target: ScreenBlockContent };
 type Saved = { rightWidth?: number; placements?: Record<string, Placement> };
-// Per account, view state (lib/viewStateTable). Kept in localStorage before (`gugu.group-participant-pane.v1:<account>`, and
+// Per account, in the workspace (lib/workspace, `placement.participants`). Kept in localStorage before (`gugu.group-participant-pane.v1:<account>`, and
 // an older unscoped one, taken as the last signed-in account's); moved over once, the account's own winning.
 const LEGACY_KEY = 'gugu.group-participant-pane.v1';
-const panesOf = (account: string): ViewPanel => ({ conversation: '', panel: 'participant-panes', account });
 const moveSaved = (raw: string, account: string) => {
   const saved = JSON.parse(raw) as Saved;
-  writeViewState<Saved>(panesOf(account), { rightWidth: saved.rightWidth, placements: saved.placements });
+  writeWorkspace<Saved>('placement', 'participants', { rightWidth: saved.rightWidth, placements: saved.placements }, account);
 };
 takeLegacyLocalStorage((key) => key.startsWith(`${LEGACY_KEY}:`), (key, raw) => moveSaved(raw, key.slice(LEGACY_KEY.length + 1)));
 takeLegacyLocalStorageForAccount((key) => key === LEGACY_KEY, (_, raw, account) => {
-  if (!readViewState<Saved>(panesOf(account)).placements) moveSaved(raw, account);
+  if (!readWorkspace<Saved>('placement', 'participants', account)?.placements) moveSaved(raw, account);
 });
 
 /** Placement only: closing/replacing this auxiliary block never closes the target's workspace or tabs. */
@@ -31,10 +31,11 @@ class GroupParticipantPanes {
   constructor(readonly screen: ScreenLayoutStore) {
     makeObservable(this, { rightWidth: observable, show: action, hide: action, rememberWidth: action, useAccount: action });
     this.load();
+    // The account's saved placements are here (this module may load before them), or another account's.
+    onViewStateAccount((accountId) => this.useAccount(accountId));
   }
 
   useAccount(accountId: string | null): void {
-    if (this.accountId === accountId) return;
     this.accountId = accountId;
     this.placements.clear();
     this.rightWidth = 480;
@@ -43,7 +44,7 @@ class GroupParticipantPanes {
 
   private load(): void {
     if (!this.accountId) return;
-    const saved = readViewState<Saved>(panesOf(this.accountId));
+    const saved = readWorkspace<Saved>('placement', 'participants', this.accountId) ?? {};
     const width = saved.rightWidth;
     if (typeof width === 'number' && Number.isFinite(width) && width >= MIN_PANE_WIDTH_PX) this.rightWidth = width;
     for (const [id, value] of Object.entries(saved.placements ?? {})) {
@@ -157,7 +158,7 @@ class GroupParticipantPanes {
 
   private save(): void {
     if (!this.accountId) return;
-    writeViewState<Saved>(panesOf(this.accountId), { rightWidth: this.rightWidth, placements: Object.fromEntries(this.placements) });
+    writeWorkspace<Saved>('placement', 'participants', { rightWidth: this.rightWidth, placements: Object.fromEntries(this.placements) }, this.accountId);
   }
 }
 

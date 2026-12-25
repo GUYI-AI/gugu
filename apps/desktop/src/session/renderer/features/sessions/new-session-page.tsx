@@ -7,6 +7,8 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AgentCreationBlock } from './agent-creation-block';
 import { NEW_SESSION_DRAFT_KEY } from './composer-drafts';
+import { FirstScreenCards } from './first-screen/first-screen-cards';
+import { useFirstScreen } from './first-screen/use-first-screen';
 
 type NewSessionPageProps = {
   agentSelection?: { agentId: string; deviceId?: string };
@@ -31,6 +33,7 @@ export const NewSessionPage = observer(function NewSessionPage({
     const target = remoteHostsStore.takeNewSessionTarget();
     if (target) setAsked(target.deviceId);
   }, [pendingTarget]);
+  const first = useFirstScreen({ enabled: !agentSelection, draftKey: NEW_SESSION_DRAFT_KEY, askedDeviceId: asked ?? undefined });
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <AgentCreationBlock
@@ -39,10 +42,10 @@ export const NewSessionPage = observer(function NewSessionPage({
         memoryKey={NEW_SESSION_DRAFT_KEY}
         draftKey={NEW_SESSION_DRAFT_KEY}
         title={translate('session.newTask')}
-        hint={translate('session.newTaskHint')}
         lastUsedLabel={translate('session.lastUsed')}
         initialDeviceId={asked ?? undefined}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
+        intro={first === 'pending' ? first : first ? { title: first.title, hidden: first.hidden, body: <FirstScreenCards cards={first.cards} picking={first.picking} onPick={first.pick} /> } : undefined}
         onCreated={onSessionCreated}
       />
     </div>

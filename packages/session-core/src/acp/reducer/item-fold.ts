@@ -26,6 +26,7 @@ import type {
   TranscriptThinking,
   ToolCallItem,
   ToolGroup,
+  ToolApproval,
   ToolImage,
   ToolNode,
   ToolStatus,
@@ -160,6 +161,8 @@ type ToolPayloadFields = {
   backgroundTaskId?: string;
   /** 那个后台任务的完成通知到了(#5117)。 */
   backgroundTaskDone?: true;
+  /** The answered approval card; see `ToolApproval`. */
+  approval?: ToolApproval;
 };
 
 function toolPayloadFields(params: ToolPayloadFields): ToolPayloadFields {
@@ -173,6 +176,7 @@ function toolPayloadFields(params: ToolPayloadFields): ToolPayloadFields {
     ...(params.backgroundTaskDone !== undefined
       ? { backgroundTaskDone: params.backgroundTaskDone }
       : {}),
+    ...(params.approval !== undefined ? { approval: params.approval } : {}),
   };
 }
 
@@ -212,6 +216,7 @@ export function createToolCallItem(params: {
   images?: ToolImage[];
   backgroundTaskId?: string;
   backgroundTaskDone?: true;
+  approval?: ToolApproval;
   terminalId?: string;
   exitStatus?: TerminalExit;
   locations: ReadonlyArray<NormalizedToolLocation>;
@@ -823,6 +828,7 @@ function foldCompaction(
     const row = base[idx] as TranscriptCompaction;
     const updated: TranscriptCompaction = {
       ...row,
+      ...(event.recordId !== undefined ? { compactionId: event.recordId } : {}),
       // 没带状态的是补数更新(token 数),❌ 不许拿它把 completed 改回 in_progress。
       ...(event.status !== undefined ? { status: event.status } : {}),
       // 终报带的摘要是**权威版**(RFD: "authoritative final replacement"),覆盖流式拼的那份;
@@ -845,7 +851,7 @@ function foldCompaction(
     kind: 'compaction',
     id,
     seq: nextSeq(base),
-    compactionId: event.compactionId,
+    compactionId: event.recordId ?? event.compactionId,
     status: event.status ?? 'in_progress',
     summary: event.summary ?? '',
     startedAt: at,

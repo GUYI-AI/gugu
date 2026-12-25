@@ -17,7 +17,7 @@ export function markdownPlainText(text: string, { chartLabel, resolveLink, chatI
     if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
     return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
   }, text)
-  return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel)
+  return withoutTableSyntax(withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel))
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
     .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
@@ -26,12 +26,38 @@ export function markdownPlainText(text: string, { chartLabel, resolveLink, chatI
     .trim()
 }
 
+/** The first line of code inside a fenced block, trimmed, for text that is only code; empty when there is none. */
+export function firstFencedLine(text: string): string {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const mask = fencedLineMask(lines.join('\n'))
+  return lines.find((line, index) => mask[index] && line.trim() && !/^ {0,3}(`{3,}|~{3,})/.test(line))?.trim() ?? ''
+}
+
 function withoutFencedBlocks(text: string, chartLabel?: string): string {
   const charts = new Map<number, string>();
   const mask = fencedLineMask(text, (index, info) => {
     if (chartLabel && /^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.set(index, chartLabel);
   });
   return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
+}
+
+/**
+ * A table is its cells here: the rows around a delimiter line, and lines written as rows (`| a | b |`) for a cut preview
+ * that lost its delimiter. Any other pipe is the writer's (`|x| = 1`), and inline code keeps its own.
+ */
+function withoutTableSyntax(text: string): string {
+  const lines = text.split('\n')
+  const delimiter = lines.map(line => line.includes('|') && /^[\s|:-]*-[\s|:-]*$/.test(line))
+  const row = lines.map(line => /^\s*\| .* \| .* \|\s*$/.test(line))
+  delimiter.forEach((found, at) => {
+    if (!found) return
+    if (lines[at - 1]?.includes('|')) row[at - 1] = true
+    for (let below = at + 1; lines[below]?.includes('|'); below++) row[below] = true
+  })
+  if (row[1] && /\s\|\s*$/.test(lines[0]!)) row[0] = true // the cut left the end of a row above the rest
+  return lines.flatMap((line, at) => delimiter[at] ? [] : !row[at] ? [line] : [line.split(INLINE_CODE)
+    .map((part, index) => index % 3 === 0 ? part.replace(/(?<!\\)\|/g, ' ').replace(/ {2,}/g, ' ') : index % 3 === 1 ? part : '')
+    .join('').trim()]).join('\n')
 }
 
 function replaceInlineLinks(text: string): string {
@@ -80,7 +106,7 @@ function plainSegment(text: string): string {
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]+#+[ \t]*$/gm, '$1')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\](?:\s+|$))?/gm, '')
     .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
     .replace(/(?<![\w*])(\*|_)(?=\S)([^*_\n]*?\S)\1(?![\w*])/g, '$2')
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1')

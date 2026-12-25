@@ -23,6 +23,11 @@ export interface ProjectionSource {
   refresh(): void;
   /** Tear down capture/input immediately; called once, including App-wide revocation. */
   close(): void | Promise<void>;
+  /**
+   * `input` hands its commands to the driver in call order before it first waits (Chrome's pipe): the next input goes out
+   * without waiting for this one's answer, as screencast viewers (DevTools, steel-browser, neko) send input.
+   */
+  ordered?: boolean;
 }
 
 type Resource = {
@@ -128,7 +133,7 @@ export class AppProjections {
   }
 
   connect(principal: ProjectionPrincipal, id: string, connection: ProjectionConnection): {
-    receive(packet: unknown): Promise<void>; close(): void; disconnect(): Promise<void>;
+    receive(packet: unknown): Promise<void>; close(reason?: string): void; disconnect(): Promise<void>;
   } {
     this.authorize(principal);
     principal = { ...principal };
@@ -175,7 +180,8 @@ export class AppProjections {
           await resource.queue;
           throw new ProjectionInputFailure('Projection input generation reset after release barrier', true);
         };
-        if (resource.queued >= 64) {
+        // An ordered source hands input on at once: nothing waits behind it, so nothing is bounded or thrown away.
+        if (!resource.source.ordered && resource.queued >= 64) {
           if (releasesThisViewer()) {
             // No extra queue capacity: cancel the old generation and await its
             // disconnect barrier, which releases all native keys and buttons.
@@ -192,7 +198,7 @@ export class AppProjections {
         const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
         let started = false;
         resource.queued += 1;
-        const session = resource.queue.then(async () => {
+        const dispatched = resource.queue.then(async () => {
           signal.throwIfAborted();
           await drain();
           signal.throwIfAborted();
@@ -204,12 +210,17 @@ export class AppProjections {
           if (resource.driver && resource.driver !== viewer.generation) throw new Error('Projection is controlled by another viewer');
           resource.driver = viewer.generation;
           started = true;
-          const outcome = await resource.source.input(packet.input, { frame, signal, viewer: viewer.generation });
-          if (outcome && outcome.status !== 'applied') throw new ProjectionInputFailure(outcome.reason, outcome.status === 'unknown', outcome);
+          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: viewer.generation }) };
+        });
+        const session = dispatched.then(async ({ outcome }) => {
+          const result = await outcome;
+          if (result && result.status !== 'applied') throw new ProjectionInputFailure(result.reason, result.status === 'unknown', result);
           signal.throwIfAborted();
-        }).finally(() => { resource.queued -= 1; });
+        });
+        const next = resource.source.ordered ? dispatched : session;
+        void next.finally(() => { resource.queued -= 1; }).catch(() => undefined);
         // One source's native input is ordered; a different source is never held behind it.
-        resource.queue = session.catch(() => undefined);
+        resource.queue = next.then(() => undefined, () => undefined);
         let abort!: () => void;
         try {
           return await Promise.race([session, new Promise<never>((_resolve, reject) => {
@@ -225,7 +236,7 @@ export class AppProjections {
           throw new ProjectionInputFailure(error instanceof Error ? error.message : String(error), started);
         } finally { signal.removeEventListener('abort', abort); }
       },
-      close: () => viewer.close('Viewer closed'),
+      close: (reason = 'Viewer closed') => viewer.close(reason),
       // The direct-media authority must release held native input before its lease.
       // Keep the uncaught cleanup result even though the resource queue handles failure.
       disconnect: async () => { viewer.close('Viewer closed'); await disconnected; },

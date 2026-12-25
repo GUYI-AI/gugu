@@ -1,6 +1,6 @@
 import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
-import { memo, type KeyboardEventHandler } from 'react'
+import { memo, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BellOff, PanelLeft } from '@/lib/icons'
 import { ListRow } from '../../ui/ListRow'
@@ -22,9 +22,21 @@ import { AgentHostStaleBadge } from '../../AgentHostStaleBadge'
 import { chatActivityAt, chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { chatIsAgent } from './chatListRowModel'
+import { useConversationPeer } from '@/lib/messages/conversationPeer'
+import { SelectionCheckbox } from '../../contacts/ContactSearch'
 
-// ── Chat row ───────────────────────────────────────────────────────────────────
+// ── Chat row ───────────────────────────────────────────────────
+
+const preventMenu = (event: { preventDefault: () => void }) => event.preventDefault()
+
+/** The tick circle before the avatar while conversations are being selected. */
+function SelectableLeading({ picked, children }: { picked: boolean | undefined; children: ReactNode }) {
+  if (picked === undefined) return children
+  return <span className="gg-batch-row-leading"><SelectionCheckbox checked={picked} />{children}</span>
+}
+
+// F05/F06: the draft starts the phone menu at the row inset, not the touch point.
+const PHONE_ROW_MENU_LEFT = 57
 
 /** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
 export interface ChatRowActions {
@@ -40,6 +52,9 @@ export interface ChatRowActions {
   unpinFromSidebar: (sessionId: string) => void
   setNotificationLevel: (chatId: string, level: NotificationLevel) => void
   remove: (chatId: string) => void
+  /** 多选: start selecting with this conversation, then tick and untick rows. */
+  select: (chatId: string) => void
+  toggle: (chatId: string) => void
   focus: (chatId: string) => void
   keyDown: (event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => void
 }
@@ -65,19 +80,21 @@ interface ChatRowProps {
   pinnedHome?: string
   /** …and the pinned session, which its menu unpins. */
   pinnedSessionId?: string
+  /** While conversations are being selected: whether this one is. Absent otherwise. */
+  picked?: boolean
 }
 
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId, picked }: ChatRowProps) {
+  const picking = picked !== undefined
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const account = useAuth().user?.id, getStore = useChatStoreReader()
   const resolveLink: PreviewLinkName = link => previewLinkName(account, getStore, link)
   const menu = useRowContextMenu()
-  const longPress = useLongPress(at => { if (mobile) menu.openMenu(at) })
-  const peerIdentity = identitiesById[chat.peer_user_id ?? '']
-  const isAgentChat = chatIsAgent(chat, peerIdentity)
+  const longPress = useLongPress(at => { if (mobile && !picking) menu.openMenu(at) })
+  const { identity: peerIdentity, isAgent: isAgentChat } = useConversationPeer(chat, identitiesById)
   // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
   // 写 kind === 'group' 的后果:话题落进私聊分支 → peer_user_id 为 null → resolveOrLoud 在正式包
   // 返回空串 ⇒ 会话列表里话题是**一行没有名字的空行**,还每渲染一次刷一条 console.error。
@@ -87,6 +104,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
+  // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 
   return (
     <>
@@ -97,31 +115,33 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
-        selected={isActive}
+        selected={picking ? picked : isActive && !mobile}
         pinned={chat.is_pinned}
         emphasis={unreadCount > 0 || newsDot}
         mobile={mobile}
         role="option"
-        aria-selected={isActive}
+        aria-selected={picking ? picked : isActive}
+        // The menu lies over the rows: the one it is about stays tinted while it is open.
+        data-popup-open={mobile && menu.menuPos ? '' : undefined}
         tabIndex={tabIndex}
-        onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey)}
-        onDoubleClick={actions.openInWindow ? () => actions.openInWindow!(chat) : undefined}
+        onClick={(event) => picking ? actions.toggle(chat.id) : actions.activate(chat, event.metaKey || event.ctrlKey)}
+        onDoubleClick={actions.openInWindow && !picking ? () => actions.openInWindow!(chat) : undefined}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
-        onContextMenu={menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
-        {...(mobile ? longPress : {})}
+        onContextMenu={picking ? preventMenu : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
+        {...(mobile && !picking ? longPress : {})}
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).
-          <AvatarUnread calls={unreadCount} news={newsDot} latest={latestCall}><Avatar
+          <SelectableLeading picked={picked}><AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}><Avatar
             name={shownName}
             avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
-            size={mobile ? 48 : oneList ? ONE_LIST_AVATAR_PX : 'sm'}
+            size={mobile || oneList ? ONE_LIST_AVATAR_PX : 'sm'}
             isAgent={isAgentChat}
-            agentStatus={agentStatus}
+            agentStatus={isAgentChat ? agentStatus : undefined}
             variant={isRoom ? 'group' : 'default'}
-          /></AvatarUnread>
+          /></AvatarUnread></SelectableLeading>
         }
         title={
           <>
@@ -129,6 +149,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             {shownName}
           </>
         }
+        accessory={mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
@@ -141,7 +162,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           ) : pinnedHome !== undefined ? [pinnedHome, preview].filter(Boolean).join(' · ') : preview
         }
         // owner 10-28:agent 行不再标它在哪台机器上(「本机」/ 设备名);机器只在悬停卡与对话标题栏里说。未读在头像右上(AvatarUnread)。
-        trailing={chat.is_muted ? (
+        trailing={!mobile && chat.is_muted ? (
           <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--faint-fg)' }}>
             <BellOff size={13} strokeWidth={1.8} aria-hidden="true" />
           </span>
@@ -151,14 +172,16 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
       {/* Context menu — portalled to body */}
       {menu.menuPos && (
         <ChatRowContextMenu
-          x={menu.menuPos.x}
+          x={mobile ? PHONE_ROW_MENU_LEFT : menu.menuPos.x}
           y={menu.menuPos.y}
           chat={chat}
+          mobile={mobile}
           onClose={menu.closeMenu}
           onPin={() => actions.pin(chat)}
           onUnpinFromSidebar={pinnedSessionId === undefined ? undefined : () => actions.unpinFromSidebar(pinnedSessionId)}
           onSetNotificationLevel={(level) => actions.setNotificationLevel(chat.id, level)}
           onHide={() => actions.remove(chat.id)}
+          onSelect={() => actions.select(chat.id)}
         />
       )}
     </>

@@ -7,7 +7,7 @@
   {
     "rule": "cast-any",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-store.session-absent.test.ts",
-    "count": 5
+    "count": 4
   },
   {
     "rule": "cast-any",
@@ -356,11 +356,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/browser/native-session-app-page-screen.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/browser/page-protocol-maintenance.ts",
     "count": 1
   },
@@ -531,16 +526,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/team-issue-intents.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/team-payment-checkout.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/typing-stall-capture.ts",
     "count": 2
   },
@@ -622,11 +607,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/appSlot/useChatOpener.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/assistant-ui/tool-fallback.aui.tsx",
     "count": 1
   },
   {
@@ -761,11 +741,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/legacy-dm-history/LegacyDmHistory.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/NewFriendsPanel.tsx",
     "count": 1
   },
@@ -861,36 +836,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/AccountIdentityMigration.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamAuthPane.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamInviteDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamMembers.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamPage.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamTopupDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/lib/account/authErrors.ts",
     "count": 1
   },
@@ -917,11 +862,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/lib/replica.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/lib/session/projectTurnFailureMessages.ts",
     "count": 1
   },
   {
@@ -1072,7 +1012,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/session-history/session-history-view.tsx",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -1097,11 +1037,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/agent-creation-block.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/create-session-modal/use-create-session-state.ts",
     "count": 1
   },
   {
@@ -1356,11 +1291,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/cloud/deviceRuntime.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/core/src/cloud/machineLimit.ts",
     "count": 1
   },
@@ -1418,11 +1348,6 @@
     "rule": "complexity",
     "file": "packages/session-core/src/agents/plugins/helpers/agent-home-import.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-core/src/agents/plugins/session-runtime-compatibility.ts",
-    "count": 1
   },
   {
     "rule": "complexity",

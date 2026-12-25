@@ -1,6 +1,6 @@
 /*
  * 左栏「App」= App 市场(#7059)。版面照 Google Play(owner 10-10 指着它的应用首页说「这个是我想要的」):
- *   · 市场:顶上一张精选大卡(照它「活动进行中」那种);下面一类一排大图标格子,放不下就横着翻,两头一颗圆的翻页钮。
+ *   · 市场:顶部推荐轮播，下面按两列列出应用。
  *   · 产品页:大字名字、发布方、一排要点(数在上、名目在下、格子之间一根短竖线)、宽的主按钮,右边大图标;
  *     下面左栏 截图一排 → 关于此 App → 对 agent 说 → 新功能 → 装上后多了什么 → 权限(一张框),右栏 审核卡、链接、类似 App。
  *     左右两栏的小节标题同一档字号(只有头上的名字是大字)。
@@ -616,16 +616,29 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
-   content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
-   list's tools and the Add button never move between sections or between Market and Installed. */
+/* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content is one width
+   whatever it lists (categories, devices, kinds), so the content column, and with it the list's columns, is the same
+   on every section and on both Market and Installed. Above the content one bar: the search box at the start, the
+   list's tools and the Add button at the end edge of the list; a place a section leaves empty takes no width. */
 .mk { min-height: 100%; }
-.mk-shell { display: flex; min-height: 100%; flex: 1; flex-direction: column; container: market-shell / inline-size; }
+.mk-shell {
+  --mk-rail-width: 200px;
+  /* @@@browse-columns: the list's column beside an open page (an App's page, an expert's card) — 272 is the narrowest
+     that still shows the longest row whole (Khan with its "Needs gugu …" note); the page takes the rest. */
+  --mk-browse-list-width: 272px;
+  display: flex;
+  min-height: 100%;
+  flex: 1;
+  flex-direction: column;
+  container: market-shell / inline-size;
+}
 .mk-shell-body { margin-inline: calc(var(--spacing-2xl) * -1); }
 /* The rail and the toolbar share the measured bottom edge of the tabs, including in a resized modal. */
 .mk-shell-columns {
   display: grid;
-  grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
+  /* ❌ fit-content: a rail as wide as its own labels made each section's content column a different width, and the
+     list jumped between three and two columns between Market and Installed. A longer device name ends in an ellipsis. */
+  grid-template-columns: var(--mk-rail-width) minmax(0, 1fr);
 }
 .mk-rail-anchor { display: contents; }
 /* Stays under the tabs row while the content scrolls, as tall as the scroller below it (@@@fit-in-scroller); a rail
@@ -635,7 +648,7 @@
   top: var(--fit-top);
   display: flex;
   height: var(--fit-height);
-  min-width: 0;
+  min-width: 128px;
   flex-direction: column;
   align-self: start;
   gap: var(--spacing-md);
@@ -685,11 +698,10 @@
   padding-block: var(--spacing-lg) 18px;
   background: var(--screen-ground, var(--background));
 }
-.mk-shell-search { width: 320px; flex: none; }
-/* The two places keep their width while empty, so a section without them leaves a gap instead of moving the rest. */
-.mk-shell-tools { margin-inline-start: auto; display: flex; width: 184px; flex: none; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
-.mk-shell-add { display: flex; width: 148px; flex: none; justify-content: flex-end; }
-.mk-shell-add > * { width: 100%; }
+.mk-shell-search { width: 320px; flex: none; margin-inline-end: auto; }
+.mk-shell-tools { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); }
+.mk-shell-add { display: flex; flex: none; }
+.mk-shell-tools:empty, .mk-shell-add:empty { display: none; }
 /* Wide: the rail stands beside the content and its button is not drawn. */
 .mk-rail-button { display: none; }
 
@@ -719,7 +731,7 @@
     top: 0;
     inset-inline-start: var(--spacing-2xl);
     box-sizing: border-box;
-    width: var(--mk-rail-w, 272px);
+    width: var(--mk-rail-width);
     height: auto;
     max-height: min(60vh, calc(var(--fit-height) - var(--mk-rail-offset) - var(--spacing-sm)));
     overscroll-behavior: contain;
@@ -731,8 +743,9 @@
   }
   .mk-rail:not([data-open]) { display: none; }
   .mk-rail-button {
-    display: flex;
-    width: 200px;
+    /* The forge has nothing to narrow: it puts the button away (expert-forge.css). */
+    display: var(--mk-rail-button, flex);
+    width: var(--mk-rail-width);
     height: var(--control-h-md);
     flex: none;
     align-items: center;
@@ -759,161 +772,151 @@
   font-weight: 600;
   background: transparent;
 }
-.mk-scope {
-  gap: 0;
-  height: 32px;
-  padding: 2px;
-  background: var(--background-2);
-  overflow: visible;
-}
-.mk-scope [data-slot='toggle-group-item'] {
-  min-width: 65px;
-  border-radius: calc(var(--radius-control) - 2px);
-}
-.mk-scope [data-slot='toggle-group-item'][data-pressed] {
-  background: var(--foreground);
-  color: var(--background);
-}
 .mk-market-section > h3 {
   font-size: var(--font-title);
   font-weight: 600;
-}
-.mk-market-section {
-  margin-top: 12px;
 }
 .mk-market-section > h3,
 .mk-market-section > .mk-stale {
   margin-bottom: 12px;
 }
-.mk-market-grid {
+/* @@@market-list - every tab's list (market, experts, installed, skills): as many columns as fit the list's own
+   width at 256 or more each, 24 apart, so the count follows the window and any pane beside it; no breakpoints.
+   256: three columns beside the rail (--mk-rail-width) in a 1440 px window. */
+.mk-market-list {
   display: grid;
-  /* Three columns only where each card still gets 300 (3 * 300 + 2 * 16 gap); else two, and one when even that is tight. */
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr));
+  gap: 2px 24px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.mk-market-grid > li {
-  min-width: 0;
-}
-.mk-market-card {
+.mk-market-row {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  height: 100%;
-  min-height: 118px;
-  padding: 20px 20px 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  text-align: start;
-  transition: box-shadow var(--xp-fast);
-}
-.mk-market-card:hover {
-  box-shadow: var(--shadow-lift);
-}
-.mk-market-card:focus-visible:not([data-pointer-focus]) {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.mk-market-card-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  width: 100%;
-}
-.mk-market-card-header .mk-icon > img,
-.mk-market-card-header .mk-icon > span {
-  width: 44px;
-  height: 44px;
-}
-.mk-market-extension-icon {
-  grid-template: 'icon' / 1fr;
-}
-.mk-market-extension-icon > * {
-  grid-area: icon;
-}
-.mk-market-extension-icon > img[data-loaded='false'] {
-  visibility: hidden;
-}
-.mk-market-card-identity {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-}
-.mk-market-card-name {
-  overflow: hidden;
-  color: var(--foreground);
-  font-size: var(--font-title);
-  font-weight: 600;
-  line-height: var(--lh-title);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mk-market-card-name[data-deprecated] {
-  color: var(--foreground-muted);
-  text-decoration: line-through;
-}
-.mk-market-card-mark {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: var(--radius-control);
-  color: var(--foreground-muted);
-}
-.mk-market-card-mark[data-installed='false'] {
-  color: var(--foreground);
-  background: var(--selected);
-}
-.mk-market-card-meta {
-  display: flex;
-  gap: 8px;
-  color: var(--foreground-muted);
-  font-size: var(--font-caption);
-  line-height: var(--lh-caption);
-}
-.mk-market-card-meta > span {
-  white-space: nowrap;
-}
-.mk-market-card-installed {
-  display: inline-flex;
-  flex: none;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  padding-inline-end: var(--spacing-xs);
+  border-radius: var(--radius-control);
 }
-.mk-market-card-description {
+.mk-market-open {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm);
+  border-radius: inherit;
+  text-align: start;
+}
+.mk-market-open:disabled { cursor: not-allowed; opacity: 0.58; }
+.mk-market-open:focus-visible:not([data-pointer-focus]) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.mk-market-copy { display: grid; flex: 1; min-width: 0; line-height: var(--lh-body); }
+.mk-market-copy [data-deprecated] { text-decoration: line-through; color: var(--foreground-muted); }
+.mk-market-sub { color: var(--foreground-muted); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.mk-market-extension-icon { grid-template: 'icon' / 1fr; }
+.mk-icon.mk-market-extension-icon > * { grid-area: icon; width: var(--icon-size, 36px); height: var(--icon-size, 36px); }
+.mk-market-extension-icon > img[data-loaded='false'] { visibility: hidden; }
+
+.mk-featured {
+  display: grid;
+  grid-template-columns: 52% minmax(0, 1fr);
+  margin-block-start: var(--spacing-lg);
+  border-radius: var(--radius-surface);
+  border: 1px solid var(--border);
+  background: var(--card);
   overflow: hidden;
+}
+.mk-featured-copy { display: flex; flex-direction: column; align-items: stretch; padding: 20px 24px; }
+.mk-featured-copy h3 {
+  font-size: var(--font-heading);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+  margin-block: 3px 5px;
+}
+.mk-featured-copy p {
   color: var(--foreground-muted);
   font-size: var(--font-body);
   line-height: var(--lh-body);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin-bottom: 16px;
 }
-@container (width >= 932px) {
-  .mk-market-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.mk-featured-copy > div { margin-top: auto; }
+.mk-featured-pages { display: flex; align-items: center; }
+.mk-featured-pages button { display: grid; place-items: center; height: 28px; width: 18px; }
+.mk-featured-pages button::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: color-mix(in oklab, var(--foreground) 20%, transparent);
+}
+.mk-featured-pages button[aria-pressed='true'] { width: 26px; }
+.mk-featured-pages button[aria-pressed='true']::before { background: var(--foreground); width: 18px; border-radius: var(--radius-control); }
+.mk-featured-art {
+  position: relative;
+  overflow: hidden;
+  min-height: 172px;
+  background:
+    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, var(--mk-featured-ring) 38px, transparent 39px),
+    radial-gradient(ellipse at 16% 95%, var(--mk-featured-0-glow-low) 0, transparent 65%),
+    radial-gradient(ellipse at 96% 0%, var(--mk-featured-0-glow-high) 0, transparent 62%),
+    linear-gradient(120deg, var(--mk-featured-0-from), var(--mk-featured-0-to));
+}
+.mk-featured-art[data-slide='1'] {
+  background:
+    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, var(--mk-featured-ring) 38px, transparent 39px),
+    radial-gradient(ellipse at 20% 95%, var(--mk-featured-1-glow), transparent 70%),
+    linear-gradient(120deg, var(--mk-featured-1-from), var(--mk-featured-1-mid) 80%, var(--mk-featured-1-to));
+}
+.mk-featured-art[data-slide='2'] {
+  background:
+    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, var(--mk-featured-ring) 38px, transparent 39px),
+    radial-gradient(ellipse at 14% 10%, var(--mk-featured-2-glow), transparent 65%),
+    linear-gradient(140deg, var(--mk-featured-2-from), var(--mk-featured-2-to));
+}
+.mk-featured-art::before { content: ''; position: absolute; inset: 0; background: var(--mk-featured-veil); }
+.mk-featured-art .mk-icon {
+  position: absolute;
+  translate: -50% -50%;
+  box-shadow: 0 12px 18px -6px var(--mk-featured-shadow-far), 0 2px 4px var(--mk-featured-shadow-near), 0 0 0 1px var(--mk-featured-edge);
+}
+.mk-featured-art .mk-icon:first-child {
+  --icon-size: 88px;
+  top: 50%;
+  left: 34%;
+  rotate: -7deg;
+  outline: 5px solid var(--mk-featured-ring);
+}
+.mk-featured-art .mk-icon:nth-child(2) { --icon-size: 58px; top: 63%; left: 82%; rotate: -9deg; }
+.mk-featured-art .mk-icon:nth-child(3) { --icon-size: 46px; top: 23%; left: 66%; rotate: 9deg; }
+.mk-featured-art .mk-icon:nth-child(4) { --icon-size: 38px; top: 19%; left: 10%; rotate: -12deg; }
+.mk-featured-art .mk-icon:nth-child(5) { --icon-size: 32px; top: 84%; left: 10%; rotate: 9deg; }
+.mk-featured-art .mk-icon:nth-child(6) { --icon-size: 40px; top: 83%; left: 57%; rotate: 11deg; }
+
+/* When the rail folds, keep its anchored trigger immediately below the tabs. */
+@container market-shell (width < 888px) {
+  .mk-shell-main > .mk-shell-bar { order: -1; }
+  .mk-featured { margin-block: 0 var(--spacing-md); }
+}
+@container (width < 560px) {
+  .mk-featured { display: none; }
 }
 @container (width < 492px) {
-  .mk-market-header {
-    gap: 8px;
-  }
-  .mk-market-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .mk-market-header { gap: 8px; }
 }
 
-/* ── 「应用」里点开一个 App:清单收到左边,它的市场页在右边(照 Obsidian 的插件浏览);窄了只放市场页 ── */
-.mk-browse[data-browsing] {
+/* ── 点开一项:清单收到左边,它的页在右边(照 Obsidian 的插件浏览)。「应用」的市场页和「专家」的卡片是同一套两栏,
+   清单一栏的宽只有 --mk-browse-list-width 一个来源(@@@browse-columns);「应用」窄了只放市场页 ── */
+:is(.mk-browse, .mk-browse-pair)[data-browsing] {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: var(--mk-browse-list-width) minmax(0, 1fr);
   gap: 32px;
   align-items: start;
+}
+.mk-browse[data-browsing] {
   /* The page's end space is its own: in the grid it would push the stuck list up at the bottom of the page. */
   padding-bottom: 0;
 }
@@ -921,7 +924,7 @@
   padding-bottom: 56px;
 }
 .mk-browse[data-browsing] > .mk-browse-list {
-  /* 清单自己一栏:卡片按这一栏的宽度排成一列(上面的容器查询),和右边的页分开滚。它钉在起点不动,高度正好到滚动区
+  /* 清单自己一栏:只放得下一列(@@@market-list),和右边的页分开滚。它钉在起点不动,高度正好到滚动区
      底边(use-browse-list 量出起点和高度);滚到头也不带动外面那层,❌ 一边滚、另一边跟着走。 */
   container-type: inline-size;
   position: sticky;
@@ -930,9 +933,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 4px 24px 0;
-}
-.mk-market-card[aria-current] {
-  background: var(--selected);
 }
 @container (width < 900px) {
   .mk-browse[data-browsing] {

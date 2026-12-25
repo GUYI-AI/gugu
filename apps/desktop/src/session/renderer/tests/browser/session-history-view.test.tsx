@@ -678,6 +678,41 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(mocks.listDirectories.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 
+  it('shows the verification count instead of an empty list until the claim check finishes', async () => {
+    const offline = remoteHostsStore.hosts.get('dev-off')!;
+    runInAction(() => remoteHostsStore.hosts.delete('dev-off'));
+    try {
+      setLocalePreference('en-US');
+      let pending = 320;
+      mocks.listDirectories.mockImplementation(async (params: SessionHistoryDirectoryParams) => {
+        if (params.source !== 'codex') return directoryPageOf([DIRS[0]]);
+        return directoryPageOf(pending ? [] : [dir({ key: BILLING, sessionCount: 1, sessions: [BILLING_ROWS[0]] })], {
+          local: { discovered: 320, indexed: 320, pending, codexPending: pending, stale: params.mode === 'cached' },
+        });
+      });
+      render();
+      await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(1));
+      await pick('session-history-filter', 'session-history-filter-source-codex');
+      await expect.element(screen.getByTestId('session-history-verifying')).toHaveTextContent('Verifying 320 Codex sessions');
+      expect(screen.getByTestId('session-history-empty').all()).toHaveLength(0);
+      pending = 0;
+      emitFrom(null, 'session-import:codex-claims-changed', undefined);
+      await expandUntil(() => expect(rowKeys()).toHaveLength(1));
+      expect(screen.getByTestId('session-history-verifying').all()).toHaveLength(0);
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+    }
+  });
+
+  it('refreshes the open history when background verification rejects a Codex claim', async () => {
+    render();
+    await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));
+    await vi.waitFor(() => expect(mocks.listDirectories.mock.calls.map(([params]) => params.mode)).toEqual(['cached', 'fresh']));
+    const before = mocks.listDirectories.mock.calls.length;
+    emitFrom(null, 'session-import:codex-claims-changed', undefined);
+    await vi.waitFor(() => expect(mocks.listDirectories.mock.calls.length).toBeGreaterThan(before));
+  });
+
   it('#6956 面板开着时在别处归档(手机、侧栏、agent):跟着问得到的每台机器的 session:changed 重拉;别的字段、离线的机器不重拉', async () => {
     render();
     await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));
@@ -1083,6 +1118,33 @@ describe('会话历史(按目录分节)核心合同', () => {
     action.onClick();
     await vi.waitFor(() => expect(mocks.restore).toHaveBeenCalledTimes(1));
     expect(mocks.restore).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 'live-1' });
+  });
+
+  it('bulk archive of a collapsed section skips rows newer than the time filter even when the machine ignores `before`', async () => {
+    // A machine that passes the handshake but whose matcher ignores `before` returns every row.
+    const rows = [
+      gugu({ key: 'gugu:old-1', updatedAt: NOW - 60 * 24 * 60 * 60 * 1000 }),
+      gugu({ key: 'gugu:recent-1', updatedAt: NOW - 60_000 }),
+    ];
+    const counts = { active: rows.length, archived: 0, 'not-imported': 0 };
+    mocks.listDirectories.mockImplementation((params: SessionHistoryDirectoryParams) => Promise.resolve(directoryPageOf([
+      dir({ key: WEBAPP_SECTION, projectName: 'webapp', sessionCount: rows.length, countsBySource: { gugu: rows.length, 'claude-code': 0, codex: 0 }, countsByStatus: counts, providers: ['claude'], sessions: rows.slice(0, params.sessionsPerDirectory ?? 0) }),
+    ])));
+    mocks.list.mockImplementation(() => Promise.resolve(pageOf(rows, { matched: rows.length })));
+    mocks.confirmArchive.mockImplementation(({ proceed }: { proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void }) => proceed(false, true));
+    mocks.archiveSession.mockImplementation((_device, projectId: string, sessionId: string) =>
+      Promise.resolve({ archived: [{ projectId, sessionId }], unreached: [] }));
+    render();
+    await expect.element(screen.getByTestId('session-history-time')).toBeVisible();
+    await pick('session-history-time', 'session-history-time-30');
+    await vi.waitFor(() => expect(directoryParams().some((p) => p.before !== undefined)).toBe(true));
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-section-count').first().element().textContent).toBe('活跃 2 条'));
+    (sectionCheck().element() as HTMLElement).click();
+    await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 1 条');
+    click('session-history-bulk-archive');
+    await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalledTimes(1));
+    expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'old-1', expect.anything());
+    expect(mocks.archiveSession).not.toHaveBeenCalledWith(null, 'p1', 'recent-1', expect.anything());
   });
 
   it('时间筛选:最后更新在那之前,交给主进程(与来源 / 状态叠加);触发钮写着那一档', async () => {

@@ -70,6 +70,37 @@ final class GuguIOSMessageBridge {
         }
     }
 
+    /// A failed chat turn says so in its chat with the notice Android and desktop post (`deliveryDisclosureMessage`),
+    /// addressed to no one: not for a whisper, nor once the turn has said something in that chat. Its id is stable per
+    /// turn, so posting it again after a crash is harmless.
+    func discloseFailure(context: GuguHostContext, error: String?, project: @escaping ([String: Any], @escaping ([String: Any]) -> Void) throws -> Void,
+                         completion: @escaping (Result<Void, Error>) -> Void) {
+        queue.async {
+            do {
+                try self.validate(context)
+                guard let input = try self.store.record("inputs", id: context.jobId), let route = input["route"] as? [String: Any],
+                      route["kind"] as? String == "chat", route["whisper"] as? Bool != true, let chat = route["chatId"] as? String else { completion(.success(())); return }
+                let outbox = try self.store.snapshot()["outbox"] as? [String: [String: Any]] ?? [:]
+                let said = outbox.values.contains { row in
+                    (row["context"] as? [String: Any])?["jobId"] as? String == context.jobId && (row["body"] as? [String: Any])?["p_chat_id"] as? String == chat && row["status"] as? String == "sent"
+                }
+                if said { completion(.success(())); return }
+                let id = try GuguIOSStableID.strings("turn-failure", "phone", context.jobId)
+                try project(["messageId": id, "agentUserId": context.agentUserId, "chatId": chat, "error": error as Any? ?? NSNull()]) { reply in self.queue.async {
+                    do {
+                        guard reply["ok"] as? Bool == true, let row = reply["data"] as? [String: Any], row["id"] as? String == id else {
+                            throw Self.failure(reply["code"] as? String ?? "notice_invalid", reply["message"] as? String ?? "Failure notice projection is invalid")
+                        }
+                        try self.validate(context)
+                        self.broker.perform(.postNotice(row), binding: self.store.binding) { response in self.queue.async {
+                            completion(response.map { _ in () })
+                        } }
+                    } catch { completion(.failure(error)) }
+                } }
+            } catch { completion(.failure(error)) }
+        }
+    }
+
     func invoke(context: GuguHostContext, name: String, args: [String: Any], authorize: @escaping Authorize,
                 completion: @escaping ([String: Any]) -> Void) {
         queue.async {

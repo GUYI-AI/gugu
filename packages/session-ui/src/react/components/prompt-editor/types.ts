@@ -56,6 +56,8 @@ export type RenderMentionIcon = (attrs: {
   name?: string;
   role?: MentionRole | null;
   engine?: string | null;
+  /** The box it is drawn in: 14 in a pill (the default), 20 in a menu row's icon slot. */
+  size?: number;
 }) => ReactNode | null;
 
 // ── Context mention provider ──────────────────────────────────────────────────
@@ -138,8 +140,11 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface PromptEditorRef {
-  /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
-  beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
+  /**
+   * One recording: a provisional tail, its final words, and exact pre-recording document restoration. The text comes in
+   * segments; after `retain`, `append` corrects each segment the user has not edited.
+   */
+  beginDictation(placement?: 'end' | 'caret'): { partial(segments: readonly string[]): void; append(segments: readonly string[]): void; retain?(): boolean; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -217,6 +222,11 @@ export interface PromptEditorProps {
   onMentionInsert?: (item: MentionItem) => void;
   /** Reports whether the mention picker is visible. */
   onMentionMenuOpenChange?: (open: boolean) => void;
+  /**
+   * The box the @ and / menus are docked to instead of the caret (a phone's composer): as wide as it, against its edge,
+   * touch-list rows. Omitted: the menus open at the caret.
+   */
+  menuAnchorRef?: React.RefObject<HTMLElement | null>;
   /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,

@@ -3,11 +3,13 @@ import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
   type ActivityQuery } from '../../../../foundation/activity-contract';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
-import { sessionName } from '../sessions/session-name';
+import { listedSessionRows } from '../sessions/session-row-readers';
+import { ATTENTION_CURSOR_AHEAD, type AttentionEvent } from '@shared/core/sessions/attentionEvents';
 
 type Row = { seq: number; data: string };
 type Coverage = { started_at: number; last_seen_at: number; ended_at: number | null };
 const HEARTBEAT_GAP_MS = 180_000;
+const ATTENTION_PAGE = 200;
 
 /** Append-only temporal metadata. It has no dependency on any transcript/preview reader. */
 export class ActivityJournal {
@@ -75,6 +77,27 @@ export class ActivityJournal {
     if (!row) throw new Error('Activity event does not exist on this machine');
     return activityEventSchema.parse(JSON.parse(row.data));
   }
+  /**
+   * The bell's feed (needsYou/agentEventFeed.ts): each failure and wait recorded here, oldest first, 200 at a time, after
+   * `after` (a `seq` this journal gave). No `after`: the bell's keep window (`since`). An `after` beyond this journal's last
+   * `seq` means the journal was replaced: an error, never an empty answer. `cursor`: where the next read starts.
+   */
+  attention(after: number | null, since: number) {
+    const high = (this.sql.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM activity_events').get() as { n: number }).n;
+    if (after !== null && after > high) throw new Error(`${ATTENTION_CURSOR_AHEAD}: cursor ${after} is beyond this journal (last ${high})`);
+    const rows = this.sql.prepare(`SELECT seq, data FROM activity_events WHERE kind = 'agent.status'
+      AND json_extract(data, '$.status') IN ('error', 'needs_user') AND seq > ? AND seq <= ?
+      AND COALESCE(occurred_at, observed_at) >= ? ORDER BY seq LIMIT ?`).all(after ?? 0, high, after === null ? since : 0, ATTENTION_PAGE + 1) as Row[];
+    const page = rows.slice(0, ATTENTION_PAGE);
+    const events = page.map(row => {
+      const { event_id, occurred_at, observed_at, session_id, status, detail, unseen } = activityEventSchema.parse(JSON.parse(row.data));
+      const event: Omit<AttentionEvent, 'title' | 'agentUserId'> = { event_id, seq: row.seq, at: occurred_at ?? observed_at,
+        session_id: session_id!, status: status as AttentionEvent['status'], detail: detail ?? null, unseen: unseen ?? null };
+      return event;
+    });
+    const more = rows.length > ATTENTION_PAGE;
+    return { events, cursor: more ? page.at(-1)!.seq : high, more };
+  }
   list(input: ActivityQuery) {
     if (this.fault) throw new Error('Activity capture failed in this process; coverage is incomplete. Check the host log.');
     const q = activityQuerySchema.parse(input);
@@ -113,7 +136,8 @@ export class ActivityJournal {
       .map(event => ({ since: event.occurred_at!, until: event.sleep_until_at!, source: event.sleep_source! }));
     return {
       events,
-      session_titles: Object.fromEntries(named.map(row => [row.id, sessionName({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } })])),
+      // Through the one listing source: a session this home cannot name has no title here (@@@session-outside-home).
+      session_titles: Object.fromEntries(listedSessionRows(named.map(row => ({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } }))).map(({ row, name }) => [row.id, name])),
       next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: events.at(-1)!.sequence, high })).toString('base64url') : null,
       order: 'observation_sequence',
       coverage: { scope: 'this_machine', queried_at: this.now(), collector_running: this.segmentId !== null,

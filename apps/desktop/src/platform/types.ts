@@ -51,6 +51,10 @@ interface PlatformCapabilities {
   calendarSettings?: boolean
 }
 
+export type SaveResult = { saved: boolean; announced?: boolean }
+/** A file to save that is read as it is written: `stream` yields its bytes in order, frames of at most FILE_CHUNK_BYTES. */
+export interface SaveStream { size: number; contentType: string; stream(): AsyncIterable<Uint8Array> }
+
 /** 交给系统分享面板的一份内容。附件只给地址,由宿主自己取字节,交出去的是文件本身。 */
 export interface ShareToAppsPayload {
   text?: string
@@ -58,6 +62,8 @@ export interface ShareToAppsPayload {
   files?: Array<{ file: FileHandle; name: string; mimeType?: string }>
   /** Bytes made here (a live document's text, say), shared as files beside `files`. */
   blobs?: Array<{ blob: Blob; name: string }>
+  /** Aborted: the person gave up while the bytes were being read, and no sheet is shown. */
+  signal?: AbortSignal
 }
 
 /** 没收下的原因,给界面挑一句用户看得懂的话;原文只进日志。 */
@@ -91,6 +97,11 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
  * state, never another identity's face). Names and faces are resolved on this device from the identity directory and
  * are never part of what a push provider is sent.
  */
+/** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
+export type NotificationTap = { chatId: string | null; unread?: true }
+/** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
+export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
+
 export type ChatNotificationPresentation = {
   accountId: string
   messageId: string
@@ -136,6 +147,8 @@ export interface AppPlatform {
   subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
   /** The backend answered the host process's own cloud request; `served`: with success. Only hosts that make any implement it (desktop). */
   subscribeHostCloudAnswers?: (listener: (served: boolean) => void) => () => void
+  /** The host process holds this access token and found it spent; the session coordinator renews it. Only hosts whose own process sends with the window's token implement it (desktop). */
+  subscribeHostAuthRenewal?: (listener: (accessToken: string) => void) => () => void
   /**
    * App 此刻在不在前台 —— 订阅时先用当前值回调一次,之后每次变化再回调。
    *
@@ -173,9 +186,13 @@ export interface AppPlatform {
   openRemoteFile: (file: FileHandle, filename: string) => Promise<void>
   /**
    * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
-   * 安卓的 WebView 不接下载,交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
+   * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
+   * announced:系统已经自己告诉过人存好了,界面别再报一遍。
+   * `signal` 在字节交给系统之前能取消;交出去的那一刻调 `handedOver`(只有手机壳调),之后取消不了了。
    */
-  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean }>
+  saveFile: (blob: Blob, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
+  /** 「保存」 of bytes still arriving: the phone shells write them to disk as they come, so a file's size is not held in memory. */
+  saveStream?: (source: SaveStream, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
@@ -189,6 +206,8 @@ export interface AppPlatform {
   androidNotificationSettings?: {
     read(silent: boolean): Promise<{ enabled: boolean; importance?: number }>
     open(silent: boolean, appWide: boolean): Promise<void>
+    /** Names the app's notification categories in its current language and removes the ones nothing posts to. */
+    tidy(): Promise<void>
   }
   /**
    * 手机「权限」页的三个动作(product spec),由 systemPermissions 能力位把门;
@@ -221,17 +240,36 @@ export interface AppPlatform {
   /** 系统交给 App 打开的 https 链接(安卓 App Links);拉起 App 的那一条在第一次订阅时补发。只有安卓壳有这个口。 */
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
-  subscribeNotificationClicks?: (listener: (click: { chatId: string | null }) => void) => () => void
+  subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void
+  /** Android's message card: these conversations were read to their end, so they leave its count; with nothing of mine
+   * unread, the card goes (the push service's too). */
+  readChatNotifications?: (accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>
+  /** Android's message card at a cold start: the conversations new since the app last ran take over the push service's card. */
+  listChatNotifications?: (accountId: string, conversations: CardListed[]) => Promise<void>
   prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
   finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
+  /**
+   * 主进程先定下这个账号登出(只在账号各跑自己的进程时有此口):记下登出、账号进程退场;定下之后窗口的登录镜像还没删掉的,
+   * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。
+   */
+  commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
+  /** Accounts kept signed in (accounts in their own processes; the phone): every one on this device, the one shown included. */
+  listPageSignIns?: () => Promise<import('../../shared/account-process-mode').ListedPageSignIn[]>
+  /** Accounts kept signed in: the page says what the account it shows is (the switcher's row for it). */
+  describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
+  /** Accounts kept signed in: the sign-in kept for that account, for a switch to it; null when there is none. */
+  openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+  /** Accounts kept signed in: a fresh sign-in for one whose kept one no longer renews, granted by its process; a phone has none and rejects. */
+  renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+  /** The phone keeps its sign-ins itself (the desktop's are kept by main as the mirror is written): each sign-in taken. */
+  keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
+  /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */
+  forgetPageSignIn?: (accountId: string) => Promise<void>
+  /** The phone: the account shown is about to be left for another and stays signed in. */
+  leavePageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-  /**
-   * 本机刚把一条设备命令放回了 pending(失败条的「重试」)—— 告诉本机的设备 runtime 当场去取。
-   * 可选:只有带本机设备 runtime 的宿主(Electron)有这个口;网页与移动端没有可通知的对象。
-   */
-  notifyDeviceCommandsChanged?: () => void
   /** 渲染层建 / 改 / 删了定时任务:本机设备 runtime 当场重排(表上没有事件)。只有 Electron 有。 */
   notifyScheduledTasksChanged?: () => void
   /**

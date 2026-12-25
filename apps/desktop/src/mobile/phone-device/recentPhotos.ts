@@ -4,7 +4,7 @@ import { nativePhoneData, readPhoneDataStatus } from './phoneDataActions'
 const RECENT_PHOTO_LIMIT = 12
 const ASKED_KEY = 'gugu.recentPhotos.asked'
 
-export type RecentPhoto = { id: string; name: string; mime_type: string; version: string }
+export type RecentPhoto = { id: string; name: string; mime_type: string; version: string; width?: number; height?: number }
 
 export function recentPhotosAvailable(): boolean {
   return Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguPhoneData')
@@ -30,8 +30,8 @@ export async function readRecentPhotos(): Promise<RecentPhoto[]> {
   }
 }
 
-export async function readRecentPhotoThumbnail(id: string): Promise<string | null> {
-  const { jpeg } = await nativePhoneData.recentPhotoThumbnail({ id })
+export async function readRecentPhotoThumbnail(id: string, edge: number): Promise<string | null> {
+  const { jpeg } = await nativePhoneData.recentPhotoThumbnail({ id, edge })
   return jpeg ? `data:image/jpeg;base64,${jpeg}` : null
 }
 

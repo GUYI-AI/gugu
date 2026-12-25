@@ -66,7 +66,7 @@ export function byteRange(header: string | null | undefined, size: number): { st
 
 const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
 
-function escapeXml(text: string): string {
+export function escapeXml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
@@ -75,7 +75,8 @@ function headers(contentType: string, length: number, csp?: string): Record<stri
     'Content-Type': contentType,
     'Content-Length': String(length),
     'Accept-Ranges': 'bytes',
-    // The page runs sandboxed (an opaque origin): its own module scripts and fonts come with `Origin: null`.
+    // A page in an opaque frame (the web preview) asks for its own module scripts and fonts with `Origin: null`. A phone
+    // preview keeps its own origin, and nothing here checks who asks, so it holds no secret from another preview's page.
     'Access-Control-Allow-Origin': '*',
     'Cache-Control': 'no-store',
     ...(csp ? { 'Content-Security-Policy': csp } : {}),

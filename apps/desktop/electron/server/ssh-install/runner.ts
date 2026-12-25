@@ -11,6 +11,7 @@
  *
  * 依赖全部注入(spawn ssh、向云端要登录凭证、本机下载),单测里换成假的就能把整条状态机走一遍。
  */
+import { ownServer } from '@gugu/core/cloud/ownServer'
 import type {
   ServerSshInstallFailure,
   ServerSshInstallFailureReason,
@@ -20,6 +21,7 @@ import type {
   ServerSshInstallStepId,
 } from '../../../shared/server-ssh-install'
 import { SERVER_SSH_INSTALL_LOG_LINES, SERVER_SSH_INSTALL_STEPS } from '../../../shared/server-ssh-install'
+import { OFFICIAL_SERVER_DOWNLOAD_BASE } from '../server-download'
 import type { DesktopPackage } from './desktop-download'
 import { existingIdentityScript, parseExistingIdentity, safeSshText, sshAccountLabel, type ExistingDeviceLookup } from './existing-account'
 import {
@@ -107,11 +109,11 @@ export type SshInstallDeps = {
   controlPath: string | null
   /** 复用连接收尾后留多久;用的是这台机器那条共享连接时一直留着('yes'),装完直接开终端不用再输密码。 */
   controlPersist?: string
-  /** 下载站根地址(install.sh、版本清单都在它下面)。 */
-  downloadBase: string
-  /** 下载根是不是非默认的(开发/测试时由 GUGU_SERVER_DOWNLOAD_BASE 指定):是的话原样带给那台机器上的 install.sh。 */
-  customDownloadBase: boolean
-  channel: string
+  /** 下载站根地址(install.sh、版本清单都在它下面)。不是正式站时原样带给那台机器上的 install.sh。 */
+  downloadBase: string | null
+  /** 桌面登着的后端(backendIdentity 形式):那台机器只装连这个后端的包。 */
+  backend: string
+  channel: 'stable' | 'beta'
   signal: AbortSignal
   /** 超时(毫秒);单测里调小。 */
   timeouts?: Partial<typeof DEFAULT_TIMEOUTS>
@@ -378,7 +380,8 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     // A version signal is not consent to restart work through the fallback installer.
     if (upgradeOnly && !deps.now) {
       if (found.protocolCheck === 'unknownCommand') {
-        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl'))
+        if (!deps.downloadBase) throw new StepFailure('noDownloadSite')
+        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.backend, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl'))
       }
       run.update(draft => { draft.finished = true })
       return { ...run.snapshot(), awaitingConfirmation: true }
@@ -391,13 +394,14 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     current = 'download'
     const tooOld = installedServerTooOld(found)
     const replacing = tooOld && found.running ? found.installedVersion : null
-    if (found.installedVersion && found.supportsGrant && !tooOld) {
+    if (found.installedVersion && found.supportsGrant && !tooOld && !ownServer()) {
       run.setStep('download', {
         status: 'skipped',
         skippedBecause: 'alreadyInstalled',
         ...(found.installedVersion !== 'unknown' ? { version: found.installedVersion } : {}),
       })
     } else {
+      if (!deps.downloadBase) throw new StepFailure('noDownloadSite')
       if (found.freeKb !== null && found.freeKb < MIN_FREE_KB) {
         throw new StepFailure('diskFull', `${Math.round(found.freeKb / 1024)} MB`)
       }
@@ -407,13 +411,14 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         ...(tooOld && found.installedVersion ? { upgradeFrom: found.installedVersion } : {}),
       })
       const installUrl = installScriptUrl(deps.downloadBase, deps.channel)
+      const customBase = deps.downloadBase === OFFICIAL_SERVER_DOWNLOAD_BASE ? null : deps.downloadBase
       const manifest = manifestUrl(deps.downloadBase, deps.channel, found)
       let viaDesktop = !found.fetcher
       if (!viaDesktop) {
         run.appendLog(`── 在 ${target.display} 上下载 ──`)
         let total: number | null = null
         const installed = await ssh(
-          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, downloadBase: deps.customDownloadBase ? deps.downloadBase : null }),
+          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, backend: deps.backend, downloadBase: customBase }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',
@@ -467,7 +472,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
           throw new StepFailure(reason === 'installFailed' ? 'uploadFailed' : reason, lastLines(text))
         }
         const installed = await ssh(
-          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256 }),
+          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256, backend: deps.backend, downloadBase: customBase }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',

@@ -104,7 +104,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
   return { field, pane: <ContactsPageFrame testId="contacts-search-results" title={t('searchPane.title', { query: needle })} subtitle={t('searchPane.count', { count: rows.length })}>
     {bySection.map(({ section, hits, forest }) => (
       <section key={section.key}>
-        <SectionLabel className="!mt-4">{section.title} · {hits.length}</SectionLabel>
+        <SectionLabel className="!mt-4">{t('sectionPane.counted', { label: section.title, count: hits.length })}</SectionLabel>
         {forest.length > 0 ? (
           <SearchMap forest={forest} hits={hits} current={rows[current]} pick={pick} onOpen={open} onOpenContact={(c) => { onQuery(''); onOpenContact(c, section.key) }} />
         ) : null}
@@ -125,7 +125,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
         </ContactsGrid>
       ) : (
         <div className="grid min-h-[60%] place-items-center">
-          <PaneEmptyState art={<Illustration name="no-match" className="w-[96px]" />} caption={t('searchPane.empty', { query: needle })}
+          <PaneEmptyState art={<Illustration name="no-match" />} caption={t('searchPane.empty', { query: needle })}
             hint={t('searchPane.emptyHint')}
             action={<Button variant="secondary" size="sm" data-testid="contacts-search-everyone" onClick={() => onSearchEveryone(needle)}><Search size={15} aria-hidden />{t('searchPane.searchEveryone')}</Button>} />
         </div>

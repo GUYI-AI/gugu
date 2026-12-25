@@ -3,6 +3,7 @@ import type { AgentStatus } from '@gugu/core/shared/agentStatus';
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
 import type { Session } from '@shared/core/sessions/sessions';
+import type { InsertDelivery, TimelineInsert } from '@gugu/session-core/session-record/contract';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -53,19 +54,31 @@ export interface LifeView {
  * A message waiting in the queue above the composer: the person's own, still queued, sent while the agent worked
  * (`waits`) or held by their stop (spec GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二, yangchichi #224:
  * what a stop holds stays in the pending area). The one rule for the host's queue actions, its queue feed and the page.
+ * During a failed start each queued row appears once in the conversation, waiting for the session to restart.
  */
-export function waitingMessage(row: LifeView['pending']['items'][number]): boolean {
-  return row.state === 'queued' && (row.waits === true || row.held === true);
+export function waitingMessage(row: LifeView['pending']['items'][number], hold: LifeView['hold']): boolean {
+  return row.state === 'queued' && (row.waits === true || row.held === true) && !lifeHoldIsFailure(hold);
 }
 
 /**
  * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
  * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.
  */
-export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): import('@gugu/session-core/session-record/contract').TimelineInsert[] {
-  return view.pending.items.filter(row => !waitingMessage(row)).sort((a, b) => a.seq - b.seq)
+export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): TimelineInsert[] {
+  return view.pending.items.filter(row => !waitingMessage(row, view.hold)).sort((a, b) => a.seq - b.seq)
     .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
-      ...(row.state === 'failed' || row.state === 'unknown' ? { undelivered: true as const } : {}) }));
+      delivery: rowDelivery(row, view.hold), ...(row.state === 'dispatching' ? { sending: true as const } : {}) }));
+}
+
+/** Where a held row's delivery stands, as the page draws it. A failed start is the session's failure, said once by the
+ * session (`LifeView.failure`): what it holds waits for the person's retry or choice there (`awaiting-choice`), and goes
+ * when the start succeeds. Only a row the agent's side refused is failed, in its own words. */
+export function rowDelivery(row: LifeView['pending']['items'][number], hold: LifeView['hold']): InsertDelivery {
+  const discardable = row.discardable ? { discardable: true as const } : {};
+  if (row.state === 'unknown') return { state: 'unknown', resendable: row.resendable === true, ...discardable, failure: row.failure };
+  if (lifeHoldIsFailure(hold) && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' };
+  if (row.state === 'failed') return { state: 'failed', resendable: row.resendable === true, ...discardable, failure: row.failure ?? '' };
+  return { state: 'receiving' };
 }
 
 /** Inputs held by a failed start stay queued until the person retries. Sign-out is not a send failure. */
@@ -76,6 +89,11 @@ export function lifeHoldIsFailure(hold: LifeView['hold']): boolean {
 /** The session is starting, or is about to for a row it can start for. Held (a stop, sign-out, failure) is not starting. */
 export function lifeIsStarting(view: Pick<LifeView, 'kind' | 'hold'> & { pending: Pick<LifeView['pending'], 'count'> }): boolean {
   return view.kind === 'starting' || (view.kind === 'dormant' && view.hold === null && view.pending.count > 0);
+}
+
+/** The host runs, starts and stops nothing for the session: no turn of it is on its way. */
+export function lifeAtRest(view: Pick<LifeView, 'kind'>): boolean {
+  return view.kind === 'dormant' || view.kind === 'failed' || view.kind === 'archived';
 }
 
 /**
@@ -111,17 +129,18 @@ export function startPhase(view: LifeView | null): StartPhase | undefined {
 }
 
 /** What the agent status feed carries of a session's LifeView (the chat-page pill). */
-export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processExited'>;
+export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processExited' | 'awaitsPerson'>;
 
 /**
  * The one composition of a session-life session's status (session_get, session_peers, the pill): its lifecycle answers
- * first (archived, starting, failed), otherwise the activity the status writer recorded.
+ * first (archived, starting, failed), otherwise the activity the status writer recorded. A failure that waits for its
+ * person is what the writer says of it: an error until the person stops it, then stopped (idle).
  */
-export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 'resumes'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
+export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 'resumes' | 'awaitsPerson'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
   switch (life.kind) {
     case 'archived': return 'archived';
     case 'starting': return 'starting';
-    case 'failed': return 'error';
+    case 'failed': return life.awaitsPerson && activity === 'idle' ? 'idle' : 'error';
     // Only the lifecycle owner's observed exit overrides activity. Silence, pending inputs and an
     // unstarted session (including an older host without this fact) are not evidence of an exit.
     // A recorded failure stays: the exit ended the process, not the failure the person has to see.

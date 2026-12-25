@@ -34,13 +34,18 @@ import {
 import { adoptDeviceName, renameDevice, type DeviceLabelClient, type DeviceRpcClient } from '@gugu/core/cloud/devices'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { writeStoredServerSession } from './server-auth'
+import { writeStoredServerSession, type ServerSessionTokens } from './server-auth'
+import { cloudMintGrant } from './ssh-install/system'
+import type { RuntimeAuth } from '@gugu/core'
+import { storedPathPresent } from './stored-path'
+import { changeSignInUnderLock, ServerSignInBusyError, withServerSignInLock } from './desktop-account-control'
+import { AccountInstanceLock } from './server-account-instance-lock'
 import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
 import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
 import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from './server-login-marks'
 import { EXIT_CONFIG } from './server-exit'
 import { controllerOwnsUpdates } from './server-package-environment.mts'
-import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, writeAccountMeta, writeServerConnectVia } from './server-layout'
+import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, SESSION_FILE, writeAccountMeta, writeServerConnectVia } from './server-layout'
 
 type StartResponse = { device_code: string; user_code: string; expires_in: number; interval: number }
 
@@ -111,7 +116,8 @@ export async function deviceIdForAccount(userId: string, accessToken: string): P
     schema: 'identity',
     headers: { Authorization: `Bearer ${accessToken}` },
   }) as unknown as DeviceHeartbeatTableClient
-  return await resolveLocalDeviceId({ userId, heartbeatClient, env: process.env })
+  // A deployed server's own sign-in and unregistration: this is a server device.
+  return await resolveLocalDeviceId({ userId, deviceKind: 'server', heartbeatClient, env: process.env })
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -129,6 +135,56 @@ async function readFirstStdinLine(): Promise<string> {
     if (buffered.length > 4096) break
   }
   return buffered.trim()
+}
+
+/**
+ * The desktop window's account process (`desktop-account`): the window asked server-login/grant for an approved request
+ * as the signed-in person; this process redeems it for a session chain of its own (never the window's refresh token,
+ * which rotates). The account it names must be the one the window started this process for. The signed-out mark it clears
+ * is in its own directory (`dataDir`, the window's accounts/<id>): each process clears only its own, and a deployed server's
+ * account data is never touched from here.
+ */
+export async function redeemDesktopGrant(deviceCode: string, accountId: string, dataDir: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error('The desktop handed no valid sign-in grant')
+  const polled = await postJson(functionsUrl('/poll'), { device_code: deviceCode })
+  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
+    throw new Error(`The sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
+  }
+  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
+  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
+  if (userId !== accountId) throw new Error('The sign-in grant is for another account')
+  writeStoredServerSession(tokens)
+  clearSignedOutMark(dataDir)
+}
+
+/**
+ * A fresh sign-in for the window's page of this account (accounts in their own processes, design §2), when the one the
+ * window kept no longer renews: approved by this process's own sign-in (server-login/grant, as the window grants a
+ * process) and redeemed for a session chain of the page's own — never this process's, which renews on its own.
+ */
+export async function mintPageSignIn(getAuth: () => Promise<RuntimeAuth | null>, accountId: string): Promise<ServerSessionTokens> {
+  const minted = await cloudMintGrant(getAuth)({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
+  if ('error' in minted) throw new Error(`No sign-in grant for the page: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
+  const polled = await postJson(functionsUrl('/poll'), { device_code: minted.deviceCode })
+  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
+    throw new Error(`The page's sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
+  }
+  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
+  if (userIdFromSupabaseAccessToken(tokens.accessToken) !== accountId) throw new Error('The page\'s sign-in grant is for another account')
+  return tokens
+}
+
+/**
+ * The login's sign-in published in the account's `dataDir` (where the session file is written, applyAccountEnv): holding
+ * the account's lock, and only while no sign-in is stored there (re-signed-in, the signed-out mark goes with it). A
+ * logout or uninstall decides and removes under the same lock, so this login never appears between its check and its
+ * removal. False: signed in there meanwhile, nothing written.
+ */
+export function publishLogin(dataDir: string, tokens: ServerSessionTokens, lock = new AccountInstanceLock()): boolean {
+  return changeSignInUnderLock(dataDir, lock, () => !storedPathPresent(join(dataDir, SESSION_FILE)), () => {
+    writeStoredServerSession(tokens)
+    clearSignedOutMark(dataDir)
+  })
 }
 
 /** 远程隧道暂不开放、交互登录被关掉(install.sh 据此不再补一句「登录没完成」)。 */
@@ -173,13 +229,13 @@ export async function runServerLogin(out: Out = defaultOut, args: readonly strin
   const start = started.data as unknown as StartResponse
   const link = `${functionsUrl('')}?code=${encodeURIComponent(start.user_code)}`
   out('')
-  out('打开链接,登录你的咕咕账号:')
+  out('请在已登录的咕咕桌面端或手机端里点开以下链接。不要转给他人。')
   out('')
   out(`  ${link}`)
   out('')
   out(`短码:${start.user_code}(${Math.round(start.expires_in / 60)} 分钟内有效)`)
   out('')
-  out(`核对页面上的机器名是 ${os.hostname()},再点「允许」。`)
+  out(`核对机器名是 ${os.hostname()} 且短码一致，再点「允许」。`)
   out('不是你自己发起的,别点允许。')
   out('')
   out('等待确认…')
@@ -236,15 +292,16 @@ async function pollUntilDone(
   return 1
 }
 
-async function finishApprovedLogin(
-  out: Out, tokenHash: string, tokenType: string, fromGrant: boolean, name: string | null,
-): Promise<number> {
-  const tokens = await exchangeTokenHash(tokenHash, tokenType)
-  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
-  if (!userId) throw new Error('登录令牌里没有用户 id(sub)')
+/**
+ * The login's part under the server's sign-in lock (@@@server-sign-in-lock): whose the account's directory is, choosing
+ * it (retiring another account's), its name, and the sign-in published. No other login can move the directory between
+ * this check and the write. A number: refused, that exit code; null: published.
+ */
+async function signInHere(
+  out: Out, tokens: ServerSessionTokens, userId: string, email: string | null, fromGrant: boolean, name: string | null,
+): Promise<number | null> {
   try { assertAccountLogin(readServerAccount(), userId) }
   catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
-  const email = emailFromAccessToken(tokens.accessToken)
   // 知道是谁之后才把数据目录指到这个账号自己的目录,再落登录态(替身的 userData 第一次读到就缓存住)。
   prepareAccountLogin(serverHome(), userId)
   applyAccountEnv(userId)
@@ -270,15 +327,40 @@ async function finishApprovedLogin(
       return 1
     }
   }
-  writeStoredServerSession(tokens)
-  // 重新登上了:之前「登录已失效 / 被移除」的说法作废。
-  clearSignedOutMark(accountDataDir())
+  if (!publishLogin(accountDataDir(), tokens)) {
+    out('登录期间这台机器已经登上了,这次登录没有覆盖它。')
+    return 1
+  }
+  return null
+}
+
+/** The login's sign-in, chosen, checked and published under the server's sign-in lock (signInHere); null: published. */
+export async function signInServerAccount(
+  out: Out, tokens: ServerSessionTokens, userId: string, email: string | null, fromGrant: boolean, name: string | null,
+): Promise<number | null> {
+  try { return await withServerSignInLock(serverHome(), new AccountInstanceLock(), () => signInHere(out, tokens, userId, email, fromGrant, name)) }
+  catch (error) {
+    if (!(error instanceof ServerSignInBusyError)) throw error
+    out(error.message)
+    return 1
+  }
+}
+
+async function finishApprovedLogin(
+  out: Out, tokenHash: string, tokenType: string, fromGrant: boolean, name: string | null,
+): Promise<number> {
+  const tokens = await exchangeTokenHash(tokenHash, tokenType)
+  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
+  if (!userId) throw new Error('登录令牌里没有用户 id(sub)')
+  const email = emailFromAccessToken(tokens.accessToken)
+  const refused = await signInServerAccount(out, tokens, userId, email, fromGrant, name)
+  if (refused !== null) return refused
   if (fromGrant) {
     // The desktop supplies an SSH alias as a default, so a stored custom name takes precedence.
-    const deviceId = await deviceIdForAccount(userId, tokens.accessToken).catch(() => null)
-    if (deviceId && name) {
+    const deviceId = await deviceIdForAccount(userId, tokens.accessToken)
+    if (name) {
       const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
-      await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name).catch(() => false)
+      await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name)
     }
     out(
       `${LOGIN_RESULT_MARK}${JSON.stringify({

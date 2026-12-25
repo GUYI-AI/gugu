@@ -13,9 +13,10 @@ import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
 import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
+import type { QrScanRoute } from '../lib/qrScanRoute'
+import { edition } from '@gugu/edition/renderer'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
-import { noteOpeningGroup } from '../lib/conversationChannel'
 import { chatService } from '../lib/chat'
 import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
@@ -31,11 +32,15 @@ interface LinkNavigationState {
   readChat: (chatId: string) => Promise<ChatItem | undefined>
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
+  /** A phone's topic is closed onto the private chat with an agent of mine it came from. False: `chatId` is no such chat. */
+  closeTopicOntoAgent?: (chatId: string, topic: string) => boolean
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore' | 'from'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, appId: string, tab: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (appId: string, tab: string) => void
+  /** A share link's route: where a scan of the same code goes (the group's join confirm, the add-friend search). */
+  openShareRoute: (route: QrScanRoute) => void
 }
 
 type LinkTarget = LinkNavigation['target']
@@ -96,7 +101,9 @@ function routeLinkRequest(
     // The host's task list brings up sessions (openLinkWith → its sessionProject / bringUp).
     case 'session': return Promise.resolve(undefined)
     case 'server-login': return openServerLoginTarget(target)
-    case 'chat': return openChatTarget(target, state, isCurrent)
+    case 'share': state.openShareRoute(target.route); return Promise.resolve(undefined)
+    case 'account-link': edition.links.open(target.link); return Promise.resolve(undefined)
+    case 'chat': return openChatTarget(target, state, isCurrent, request.closes)
     default: return Promise.reject(new Error('This target is not available in the chat shell'))
   }
 }
@@ -304,7 +311,7 @@ async function readUnlistedChat(chatId: string, state: LinkNavigationState): Pro
 }
 
 async function openChatTarget(
-  target: Extract<LinkTarget, { kind: 'chat' }>, state: LinkNavigationState, isCurrent: () => boolean,
+  target: Extract<LinkTarget, { kind: 'chat' }>, state: LinkNavigationState, isCurrent: () => boolean, closes?: string,
 ): Promise<undefined> {
   const chatId = resolveChatId(target.chatId) ?? target.chatId
   const chat = state.chats().find((row) => row.id === chatId) ?? await readUnlistedChat(chatId, state)
@@ -314,9 +321,7 @@ async function openChatTarget(
     if (!message || message.chat_id !== chat.id || message.retracted_at) throw new UnavailableChatReference('Message reference is unavailable')
   }
   if (!isCurrent()) return
-  // Its line keeps up by its group's head channel; the group read here is the line's, whatever its own read says (@@@head-gaps).
-  if (chat.kind === 'topic' && chat.source_chat_id) noteOpeningGroup(state.ownerId, chat.id, chat.source_chat_id)
-  const viewportKey = state.openChat(chat.id, target.beside === true)
+  const viewportKey = closes && state.closeTopicOntoAgent?.(chat.id, closes) ? 'tasks' : state.openChat(chat.id, target.beside === true)
   if (target.messageId) {
     revealChatWorkspaceMessage(chat.id)
     askReveal(chat.id, target.messageId, viewportKey || undefined)

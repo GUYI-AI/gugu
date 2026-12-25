@@ -98,7 +98,7 @@ beforeEach(() => {
   setAgentModelNameOverride('codex', 'gpt-5.4')
   setAgentEngineOverride('codex', 'codex')
   setAgentEngineOverride('claude', 'claude-code')
-  viewStateCache.forget('view:')
+  viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   harness = createReactHarness()
   // The view-state table is keyed by the signed-in account: a fresh one per case keeps one case's search words out of the next.
   publishRendererSession('SIGNED_IN', { user: { id: `view-${viewAccount++}` } } as never)
@@ -742,7 +742,7 @@ describe('a topic open as the main conversation', () => {
   it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
     await renderTopicSettings(mobile)
     if (!mobile) {
-      expect(q('[data-testid="chat-details-search"]')?.textContent).toBe('搜索聊天记录')
+      expect(q('[data-testid="chat-details-search"]')?.textContent).toBe('搜索')
       expect(q('[data-testid="chat-details-back-to-group"]')).not.toBeNull()
       expect(q('[data-testid="chat-details-topics"]')).toBeNull()
     }

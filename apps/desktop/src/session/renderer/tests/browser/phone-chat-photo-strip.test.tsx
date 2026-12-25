@@ -1,7 +1,7 @@
 import { act, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { cdp, page } from 'vitest/browser'
 import { ChatComposer, MessageProvider, type ComposerAttachment, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
@@ -27,16 +27,16 @@ async function mount(width: number, theme: string, newChat = true) {
   host.style.cssText = 'position:fixed;bottom:24px;left:12px;right:12px'
   root = createRoot(host)
   const api = createRef<PromptEditorRef>()
-  const change = vi.fn()
+  const change = vi.fn(), view = vi.fn()
   const render = async (attachments: ComposerAttachment[]) => {
     await act(async () => root!.render(<MessageProvider locale="zh-CN" translate={translateSessionMessage}>
-      <ChatComposer mobile editorApiRef={api} onSubmit={vi.fn()} attachments={attachments} onAttachmentsChange={change}
-        phoneChatActions={newChat ? { expressions: <span />, attachment: <span /> } : undefined} />
+      <ChatComposer mobile editorApiRef={api} onSubmit={vi.fn()} attachments={attachments} onAttachmentsChange={change} onViewAttachment={view}
+        phoneChatActions={newChat ? () => <><span /><span /></> : undefined} />
     </MessageProvider>))
   }
   await render(photos())
   await until('real phone editor', () => !!api.current && !!host!.querySelector('[contenteditable]'))
-  return { api, render, change, strip: () => host!.querySelector<HTMLElement>('[data-slot="composer-attachments"]')! }
+  return { api, render, change, view, strip: () => host!.querySelector<HTMLElement>('[data-slot="composer-attachment-files"]')! }
 }
 
 it.each([
@@ -44,6 +44,8 @@ it.each([
   { width: 390, theme: 'light' }, { width: 390, theme: 'dark' },
 ])('keeps ready photos 56px, scrollable and removable at $width/$theme', async ({ width, theme }) => {
   const { api, render, change, strip } = await mount(width, theme)
+  const pops = [...strip().querySelectorAll('[data-slot="composer-attachment"]')].map(chip => chip.getAnimations()[0]?.effect!.getTiming().duration)
+  expect(pops, 'a photo pops in over the signed 180ms').toEqual(Array(7).fill(180))
   const editor = host!.querySelector<HTMLElement>('[contenteditable]')!
   await act(async () => api.current!.setText('保留这句草稿'))
   editor.focus()
@@ -55,27 +57,20 @@ it.each([
   const before = { node: selection.anchorNode, offset: selection.anchorOffset }
   const pending = photos(); pending[6] = { ...pending[6], state: 'uploading', cancelable: true }
   await render(pending)
-  expect(strip().hasAttribute('data-ready-photos')).toBe(false)
-  // Resolve the pending state so the mount animation can't stand in for the new entrance.
   const chips = [...strip().querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')]
-  expect(chips[6].getAnimations()).toEqual([])
-  // Capture the real animation at the ready commit: it may be over by the time act returns.
-  const pops: Animation[] = []
-  const observer = new MutationObserver(() => pops.push(...chips[6].getAnimations()))
-  observer.observe(strip(), { attributes: true, attributeFilter: ['data-ready-photos'] })
-  try { await render(photos()) } finally { observer.disconnect() }
-  expect(strip().hasAttribute('data-ready-photos')).toBe(true)
+  await waitForEntranceSettled(host!, { subtree: true })
+  expect(chips[6].getBoundingClientRect().width, 'a photo has its size before it is ready').toBe(56)
+  await render(photos())
   expect(getComputedStyle(host!.querySelector('[data-slot="composer-bar"]')!).borderRadius).toBe('20px')
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
   expect(document.activeElement).toBe(editor)
   expect(selection.anchorNode).toBe(before.node)
   expect(selection.anchorOffset).toBe(before.offset)
-  expect(pops.map(pop => pop.effect!.getTiming().duration), 'a photo pops in over the signed 180ms').toEqual([180])
   await waitForEntranceSettled(host!, { subtree: true })
   expect(chips.map(chip => chip.getBoundingClientRect().width)).toEqual(Array(7).fill(56))
   expect(chips.map(chip => chip.getBoundingClientRect().height)).toEqual(Array(7).fill(56))
   expect(chips.every(chip => chip.getBoundingClientRect().top === chips[0].getBoundingClientRect().top)).toBe(true)
-  expect(strip().getBoundingClientRect().height).toBe(64)
+  expect(strip().getBoundingClientRect().height).toBe(56)
   expect(chips[0].getBoundingClientRect().left).toBe(strip().getBoundingClientRect().left + 8)
   expect(strip().scrollWidth).toBeGreaterThan(strip().clientWidth)
   const inputTop = host!.querySelector('[data-slot="composer-input"]')!.getBoundingClientRect().top
@@ -93,9 +88,39 @@ it.each([
   expect(editor.textContent).toBe('保留这句草稿')
 })
 
-it('leaves generic phone photos and mixed/error file strips on their prior grid', async () => {
+/** A finger on the glass, `[x, y]` from the photo's corner. CDP takes top-page coordinates, so map through every test frame. */
+async function touch(tile: HTMLElement, [x, y]: readonly [number, number]) {
+  const box = tile.getBoundingClientRect(), session = cdp() as unknown as { send: (method: string, params: object) => Promise<unknown> }
+  let at = { x: box.left + x, y: box.top + y }
+  for (let view: Window = window; view.frameElement; view = view.parent) {
+    const frame = view.frameElement as HTMLElement, edge = frame.getBoundingClientRect(), scale = edge.width / frame.offsetWidth
+    at = { x: edge.left + (frame.clientLeft + at.x) * scale, y: edge.top + (frame.clientTop + at.y) * scale }
+  }
+  await act(async () => {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...at, radiusX: 14, radiusY: 14 }] })
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  })
+}
+
+it('a finger on the middle of a photo opens it; only its × corner removes it', async () => {
+  const { change, view, strip } = await mount(347, 'light')
+  await waitForEntranceSettled(host!, { subtree: true })
+  const tile = strip().querySelector<HTMLElement>('[data-slot="composer-attachment"]')!
+  let opened = 0
+  for (const spot of [[28, 28], [20, 12], [36, 40]] as const) {
+    await touch(tile, spot)
+    opened += 1
+    await until(`the photo opens from ${spot}`, () => view.mock.calls.length === opened)
+    expect(change).not.toHaveBeenCalled()
+  }
+  await touch(tile, [42, 14])
+  await until('the × removes it', () => change.mock.calls.length === 1)
+  expect(view).toHaveBeenCalledTimes(opened)
+})
+
+it('leaves the generic phone composer on its grid, and keeps files in a chat in the photos\' one row, named', async () => {
   const { render, strip } = await mount(347, 'light', false)
-  expect(getComputedStyle(strip()).display).toBe('grid')
+  expect(getComputedStyle(strip().parentElement!).display).toBe('grid')
   const originalWidth = strip().querySelector('[data-slot="composer-attachment"]')!.getBoundingClientRect().width
   await render(photos().slice(0, 2))
   expect(strip().querySelector('[data-slot="composer-attachment"]')!.getBoundingClientRect().width).toBe(originalWidth)
@@ -103,7 +128,15 @@ it('leaves generic phone photos and mixed/error file strips on their prior grid'
   const signed = await mount(347, 'dark')
   const file: ComposerAttachment = { id: 'file', name: 'report.txt', kind: 'file', state: 'error', meta: '测试文件读取失败', retryable: true }
   await signed.render([...photos(), file])
-  expect(signed.strip().hasAttribute('data-ready-photos')).toBe(false)
-  expect(getComputedStyle(signed.strip()).display).toBe('grid')
-  expect(host!.querySelector('[data-slot="composer-attachment-error"]')?.textContent).toContain('测试文件读取失败')
+  await waitForEntranceSettled(host!, { subtree: true })
+  const tiles = [...signed.strip().querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')].map(tile => tile.getBoundingClientRect())
+  expect(tiles.map(tile => [tile.width, tile.height])).toEqual([...Array(7).fill([56, 56]), [148, 56]])
+  expect(new Set(tiles.map(tile => tile.top)).size, 'one row').toBe(1)
+  const label = signed.strip().querySelector<HTMLElement>('[data-kind="file"] [data-slot="composer-attachment-label"]')!
+  expect(label.getBoundingClientRect().height).toBeGreaterThan(0)
+  expect(label.textContent).toContain('report.txt')
+  const error = host!.querySelector<HTMLElement>('[data-slot="composer-attachment-error"]')!
+  expect(error.textContent).toContain('测试文件读取失败')
+  expect(error.getBoundingClientRect().top, 'the reason stands under the files').toBeGreaterThan(tiles[0].bottom)
+  expect(error.getBoundingClientRect().right).toBeLessThanOrEqual(host!.getBoundingClientRect().right)
 })

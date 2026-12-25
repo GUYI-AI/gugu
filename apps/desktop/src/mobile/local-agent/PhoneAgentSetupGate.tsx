@@ -7,6 +7,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
 import { platform } from '@/platform'
 import { phoneInstallation } from '../phone-device/phoneInstallation'
+import { openPhonePermissions } from '../phone-device/phonePermissionsNavigation'
 import { useReplica } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import { usePhoneHostIdentity } from './usePhoneHostIdentity'
@@ -22,7 +23,8 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   const { t } = useTranslation('settings')
   const { ios, binding, publication } = usePhoneHostIdentity(ownerId)
   const [setup, setSetup] = useState<StoredPhoneSetup | null>(null)
-  const [visible, setVisible] = useState(false)
+  // 'permissions': the full-screen guide would cover My → Permissions, so it steps aside until the person backs out of that page.
+  const [view, setView] = useState<'shown' | 'hidden' | 'permissions'>('hidden')
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const requested = useSyncExternalStore(subscribePhoneAgentSetup, () => phoneAgentSetupRequest(ownerId), () => 0)
@@ -39,7 +41,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   useEffect(() => {
     if (!phoneHost) return
     setError(null)
-    setVisible(false)
+    setView('hidden')
     if (!installId) { setSetup(null); return }
     let progress: PhoneAgentSetupProgress
     try {
@@ -56,22 +58,22 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
       setError(messageForUser(error))
     }
     setSetup({ ownerId, request: retry, installId, progress })
-    setVisible(!progress.dismissed && !progress.completed)
+    setView(progress.dismissed || progress.completed ? 'hidden' : 'shown')
   }, [ownerId, retry, phoneHost, installId])
   useEffect(() => {
     if (!installFailure) return
     rendererLogger('actions/PhoneAgentSetupGate').error({ error: installFailure }, 'action failed')
     setError(messageForUser(installFailure))
-    setVisible(true)
+    setView('shown')
   }, [installFailure])
   useEffect(() => { if (retry > 0 && readsInstallation) void phoneInstallation.refresh() }, [retry, readsInstallation])
   useEffect(() => {
     if (requested <= (handled.current.get(ownerId) ?? 0)) return
-    if (ios && !binding) { setVisible(true); return }
+    if (ios && !binding) { setView('shown'); return }
     setError(null)
     if (currentSetup) {
       handled.current.set(ownerId, requested)
-      setVisible(true)
+      setView('shown')
     } else setRetry((value) => value + 1)
   }, [ownerId, requested, currentSetup, ios, binding])
 
@@ -92,19 +94,20 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
     handled.current.set(ownerId, requested)
     if (currentSetup) save(currentSetup, { ...currentSetup.progress, dismissed: true })
     else dismissedBeforeIdentity.current = ownerId
-    setVisible(false)
+    setView('hidden')
   }
 
   return <PhoneInstallationContext.Provider value={currentSetup ? ownerId : null}>
     {children}
-    {platform.capabilities.phoneAgentHost && visible && (
+    {platform.capabilities.phoneAgentHost && view === 'shown' && (
       <Sheet onClose={dismiss} ariaLabel={t('devices.phoneActions.setupTitle')} titleId="phone-agent-setup-heading" fullScreenMobile testId="phone-agent-setup">
         {currentSetup ? (
           <PhoneAgentSetup
             key={`${ownerId}:${currentSetup.installId}`}
             ownerId={ownerId}
-            onFinish={() => { if (save(currentSetup, { step: 'tools', dismissed: true, completed: true })) setVisible(false) }}
+            onFinish={() => { if (save(currentSetup, { step: 'tools', dismissed: true, completed: true })) setView('hidden') }}
             onLater={dismiss}
+            onOpenPermissions={() => { setView('permissions'); openPhonePermissions(() => setView('shown')) }}
             saveError={error}
           />
         ) : renderUnavailable()}

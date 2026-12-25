@@ -22,9 +22,8 @@
   --member-ink-l: 0.5;
   --member-ink-c: 0.13;
 }
-/* 先缩归属标签,再省略名字;回复入口始终留在同一行。 */
+/* 先缩归属标签,再省略名字。 */
 .msg-sender-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.msg-sender:has(> .gg-chat-reply-quote) > .msg-sender-name { max-width: calc(100% - var(--lh-caption) - 6px); }
 .msg-sender-link { border: 0; border-radius: 0; padding: 0; min-height: 0; height: auto; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
 .msg-sender-link:hover, .msg-sender-link:focus-visible:not([data-pointer-focus]) { text-decoration: underline; }
 .msg-sender > .gg-chip { flex-shrink: 100000; font-weight: var(--font-weight-regular); }
@@ -37,7 +36,7 @@
 /* 触屏没有悬停:手指点一下会被当成悬停,标签冒出来又只剩几个字。主人看名片。 */
 @media (hover: none) { .msg-sender > [data-message-agent-owner] { display: none; } }
 /* #3934 「Webhook」标签一直在:它说的是「这不是人、回它没人收到」,❌ 悬停才浮出。 */
-.msg-sender > [data-message-webhook-tag] { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
+.msg-sender > :is([data-message-webhook-tag], [data-message-bot-tag]) { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
 
 /* 时间:标注字号的灰字,钉在气泡右下角。 */
 .msg-time {
@@ -61,7 +60,7 @@
 [data-message-bubbleless] > .msg-time:not([data-mine]):not([data-inline]) { justify-content: flex-start; }
 :where(:root[data-phone-root]) .msg-time[data-inline] { bottom: 1px; }
 :where(:root[data-phone-root]) .msg-time:not([data-inline]) { margin-top: 0; }
-/* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
+/* 时间在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
 [data-star-slot] {
   --msg-star-space: 24px;
   --gg-md-tail-room: calc(10px + var(--msg-star-space));
@@ -71,9 +70,8 @@
 }
 /* 手机:没收藏的消息不给收藏标记留位。 */
 :where(:root[data-phone-root]) [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
-[data-message-bubbleless] .msg-time[data-mine] .msg-star-slot:empty,
+[data-message-bubbleless] .msg-star-slot:empty,
 :where(:root[data-phone-root]) .msg-star-slot:empty { display: none; }
-[data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
    尾巴只画气泡外面那 8px 弯角,贴着气泡边、不与气泡重叠;那一角改成直角接上它。
@@ -129,8 +127,9 @@
 }
 [data-message-actions-row]:is(:hover, [data-open]) > .gg-msg-actions-slot > .gg-msg-actions,
 .gg-msg-actions:has(:focus-visible:not([data-pointer-focus])) { opacity: 1; }
-/* --chat-dock-h 不继承(tokens.css),在写它的那一层转成能继承的一份,行里的按钮条才读得到底部那一摞的高。 */
-[data-chat-dock-reads] { --gg-chat-dock-h: var(--chat-dock-h); }
+/* --chat-dock-h 不继承(tokens.css),在写它的那一层转成能继承的一份,行里的按钮条才读得到底部那一摞的高。
+   手机没有按钮条,不转:能继承的那一份一变,整列消息都要重算样式。 */
+[data-chat-dock-reads]:not([data-phone-chat-list], [data-phone-chat-list] *) { --gg-chat-dock-h: var(--chat-dock-h); }
 @container gg-chat-list (width < 480px) {
   [data-message-bubble-column][data-actions] { --gg-msg-actions-bar: var(--control-h-sm); }
   /* 按 data-action 认,不按位置:菜单打开时 Base UI 会在触发钮后面插元素,:last-child 就不再是 ⋯。 */
@@ -182,21 +181,94 @@
 [data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div { background: var(--bg); }
 
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
-[data-phone-chat-bubble] { -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
-[data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
-[data-phone-chat-bubble][data-message-reply-footer] { --gg-md-tail-room: calc(6px + 14px + 4px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(56px + var(--msg-star-space, 0px)); }
-[data-phone-chat-bubble] .msg-time { line-height: 16px; color: var(--muted-fg); }
+[data-phone-chat-bubble] {
+  --gg-bubble-inset: 20px;
+  -webkit-font-smoothing: auto;
+  --gg-phone-message-meta-size: calc(10px * var(--text-scale, 1));
+  --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px));
+  --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px));
+}
+/* The failure control belongs to this message row, not the desktop window size. */
+.gg-failed-send[data-phone-failed-send] {
+  flex-direction: column;
+  justify-content: center;
+  --failed-send-gap: 2px;
+  --failed-send-padding: 4px 6px;
+  --failed-send-height: 44px;
+  --failed-send-radius: 16px;
+  --failed-send-shrink: 1;
+  --failed-send-font: .75rem;
+  --failed-send-leading: 1rem;
+  --failed-send-weight: 500;
+  --failed-send-icon-size: 16px;
+}
+[data-theme='light'] .gg-failed-send[data-phone-failed-send] {
+  --failed-send-color: var(--phone-failure-ink);
+}
+[data-phone-chat-bubble][data-phone-send-failed] { background: transparent !important; }
+[data-phone-failed-menu] {
+  width: min(252px, calc(100vw - 16px));
+  border-radius: 20px;
+  padding: 8px;
+}
+[data-phone-failed-menu] .gg-failed-send-reason {
+  padding-inline: 0;
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+}
+[data-phone-failed-menu] [role='menuitem'] {
+  min-height: 44px;
+  padding-inline: 12px;
+  font-weight: var(--font-weight-medium);
+}
+[data-phone-failed-menu] [role='menuitem']:not([data-variant='danger']) {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+}
+[data-phone-failed-menu] [role='menuitem'][data-variant='danger'] {
+  color: var(--phone-discard-ink, var(--menu-danger));
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+}
+
+/* D1.5.2 chat prose 15/19; names and timestamps use the 10/14 metadata scale. */
+[data-phone-chat-bubble] .gg-md.gg-md--compact { line-height: calc(19px * var(--text-scale, 1)); }
+/* Headings, tables and inline code on the phone's 15px prose land on whole sizes of the type scale. */
+[data-phone-chat-bubble] .gg-md--compact { --md-h1: 1.33333em; --md-h2: 1.2em; }
+[data-phone-chat-bubble] .gg-md--compact h1 { line-height: 1.4; }
+[data-phone-chat-bubble] .gg-md--compact :is(h2, h3, h4, h5, h6) { line-height: 1.33333; }
+[data-phone-chat-bubble] .gg-md--compact table { font-size: calc(14px * var(--text-scale, 1)); }
+[data-phone-chat-bubble] .gg-md--compact :not(pre) > code { font-size: calc(13px * var(--text-scale, 1)); }
+[data-phone-chat-bubble] :is(.msg-sender, .msg-time) {
+  font-size: var(--gg-phone-message-meta-size);
+  line-height: calc(14px * var(--text-scale, 1));
+  font-weight: var(--font-weight-regular);
+}
+[data-phone-chat-bubble] .msg-sender { color: var(--phone-member-ink, oklch(var(--member-ink-l) var(--member-ink-c) var(--member-hue))); }
+[data-phone-chat-bubble] .msg-time { color: var(--muted-fg); }
 [data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }
 /* The signed tail is drawn as a path (BubbleTime), not the desktop mask: the two do not share one antialiased edge. */
-[data-phone-chat-bubble][data-bubble-tail]::before { content: none; }
+/* No box, and nothing inherited by it either: a rule that inherits has everything in the bubble styled again with the bubble. */
+[data-phone-chat-bubble][data-bubble-tail]::before { content: none; background: none; }
 .phone-bubble-tail { position: absolute; bottom: 0; left: -6px; width: 6px; height: 10px; display: block; color: var(--bubble-agent); pointer-events: none; }
 .phone-bubble-tail path { fill: currentColor; }
 [data-bubble-tail='mine'] > .phone-bubble-tail { left: auto; right: -6px; color: var(--bubble-own); transform: scaleX(-1); }
 /* The name's ellipsis box ends on its text advance and cut the last glyph's edge; give the ink 1px. */
 [data-phone-chat-bubble] .msg-sender > .msg-sender-name { padding-inline-end: 1px; margin-inline-end: -1px; }
 
-/* Match the signed short timestamp slot without capping localized or scaled text. */
-[data-phone-chat-bubble] .gg-md-tail-room .gg-md > p:last-child::after,
-[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(ul, ol):last-child > li:last-child::after {
+/* Measure the same D1.5.2 time glyphs as .msg-time, not the larger shared caption.
+   Keep the signed minimum and allow wider localized or scaled times to grow. */
+[data-phone-chat-bubble] .gg-md-tail-room-inline::after,
+[data-phone-chat-bubble] .gg-md-tail-room [data-annotation-only] [data-message-annotation]:last-child > :not([data-citation-frame])::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(ul, ol):last-child > li:last-child::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > blockquote:last-child > p:last-child::after {
+  font-size: var(--gg-phone-message-meta-size);
+  font-weight: var(--font-weight-regular);
   min-width: var(--gg-phone-tail-min);
 }
+
+/* @@@private-name - a name shown as my alias for someone is for my eyes: it stays out of a selection, so quoting, commenting
+ * on or copying words picked in a message cannot send it. Inside message text itself a person keeps their own name. */
+[data-private-name] { user-select: none; -webkit-user-select: none; }

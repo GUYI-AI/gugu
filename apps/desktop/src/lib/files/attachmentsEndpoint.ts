@@ -12,6 +12,7 @@ import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { rendererLogger } from '../log'
 import { i18n } from '../../i18n'
 import { pathOfFile } from '../fileOnDisk'
+import { ATTACHMENTS_FOLDER } from '@gugu/core/shared/attachmentFolderLine'
 
 // Every image this renderer uploads or declares (the phone's and the web's composer, a session turn's file) offers this preview.
 drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })
@@ -34,12 +35,12 @@ async function publishNative(args: Record<string, unknown>) {
   if (refused) throw new AttachmentsError('publish', 400, refused.code, refused.message, refused.details)
   return answer
 }
-type NativeRefusal = { route: string; status: number; code: string; message: string; details?: string }
+type NativeRefusal = { route: string; status: number; code: string; message: string; details?: string; limitBytes?: number }
 /** The main process answers a server's refusal as data (an IPC error keeps only its message): thrown here as it was there. */
 function refusedOrAnswer<T>(answer: T | { refused: NativeRefusal }): T {
   if (answer && typeof answer === 'object' && 'refused' in answer) {
-    const { route, status, code, message, details } = answer.refused
-    throw new AttachmentsError(route, status, code, message, details)
+    const { route, status, code, message, details, limitBytes } = answer.refused
+    throw new AttachmentsError(route, status, code, message, details, undefined, undefined, limitBytes)
   }
   return answer as T
 }
@@ -128,7 +129,8 @@ export type FolderFileTarget = { chatId: string; owner: string }
  * Puts a file a person sends with a session turn into a chat's folder, with no message, as a Files upload does
  * (app-files-core `uploadAppFiles`): a stored file from a device that keeps what it sends stays on that device (the one
  * publisher, its own file storage setting); anything else, a text file included (a live document), goes up and the
- * server places it. Answers the folder file, whose link the turn's words carry (`fileLinkLines`).
+ * server places it. Either way it goes in the attachments folder, as every file sent with no folder said does. Answers
+ * the folder file, whose link the turn's words carry (`fileLinkLines`).
  */
 export async function placeFolderFile(file: File, to: FolderFileTarget, options: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {}): Promise<LinkedFolderFile> {
   const { signal, onProgress } = options
@@ -150,7 +152,7 @@ export async function placeFolderFile(file: File, to: FolderFileTarget, options:
     const transfer = { ...endpoint, singleFormAttempt: true }
     item = await withUploadedAttachment(transfer, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
       signal?.throwIfAborted()
-      return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, as_user_id: to.owner, content_type: mimeType })
+      return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, folder: ATTACHMENTS_FOLDER, as_user_id: to.owner, content_type: mimeType })
     }, {
       signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)),
       // The permit bounds the whole upload and XHR reports progress for its idle clock. Without a valid

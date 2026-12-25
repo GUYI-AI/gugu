@@ -1,12 +1,14 @@
 /**
  * owner 10-28 手机试用:底部菜单没选中的那格看不清,图标和字没上下居中,切换时一点动静都没有。
- * 真 Chromium、真 tokens / 咕咕页渐变 / 手机壳样式,挂产品同一个 PhoneTabBar,390 宽。
+ * 真 Chromium、真 tokens / 咕咕页渐变 / 手机壳样式,挂产品同一个 PhoneTabBar,347 宽。
  */
-import { createRef } from 'react'
+import { createRef, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, expect, it } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
+import { MobileTabPager } from '@/mobile/MobileTabPager'
 import { PhoneTabBar } from '@/mobile/PhoneTabBar'
 import { commandRegistry } from '@renderer/lib/commands/registry'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -31,10 +33,10 @@ afterEach(() => {
 })
 
 const VIEWPORT = { viewportHeight: 844, viewportOffsetTop: 0, inputFocused: false, keyboardVisible: null }
-const TABS = ['chats', 'contacts'] as const
+const TABS = ['chats', 'contacts', 'settings'] as const
 
-async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number] = 'chats') {
-  await page.viewport(390, 844)
+async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number] = 'chats', { width = 347, height = 844, requests = 0 } = {}) {
+  await page.viewport(width, height)
   setLocalePreference('zh-CN')
   if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light')
   const shell = document.body.appendChild(document.createElement('div'))
@@ -45,11 +47,12 @@ async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number
   const barRef = createRef<HTMLElement>()
   const render = (tab: (typeof TABS)[number]): void => root!.render(
     <LocalizationProvider>
-      <PhoneTabBar activeTab={tab} onTabChange={(next) => render(next as (typeof TABS)[number])} pendingContactsCount={0} barRef={barRef} tabs={TABS} viewport={VIEWPORT} />
+      <PhoneSearchButton />
+      <PhoneTabBar activeTab={tab} onTabChange={(next) => render(next as (typeof TABS)[number])} pendingContactsCount={requests} barRef={barRef} tabs={TABS} viewport={{ ...VIEWPORT, viewportHeight: height }} />
     </LocalizationProvider>,
   )
   render(activeTab)
-  await until('the tab bar has mounted', () => document.querySelectorAll('.gg-phone-nav-item').length === 2)
+  await until('the tab bar has mounted', () => document.querySelectorAll('.gg-phone-nav-item').length === TABS.length)
   return { shell, render, barRef, items: [...document.querySelectorAll<HTMLElement>('.gg-phone-nav-item')] }
 }
 
@@ -113,35 +116,46 @@ it.each([
   await page.screenshot({ path: `phone-tabbar-${theme}-partners.png` })
 })
 
-it('icon and label sit in the vertical middle of each tab', async () => {
+it('centers the icon and label inside each tab, where the selection pill sits', async () => {
   const { items } = await mountBar('dark')
   for (const item of items) {
     const box = item.getBoundingClientRect()
     const icon = item.querySelector<HTMLElement>('.gg-phone-nav-icon')!.getBoundingClientRect()
-    const label = item.querySelector<HTMLElement>(':scope > span:last-child')!.getBoundingClientRect()
+    const label = item.querySelector<HTMLElement>(':scope > span:last-child')!
+    // The phone-wide gap remap must not replace the tab's own gap, and nothing may nudge the label back into place.
+    expect(getComputedStyle(item).rowGap).toBe('2px')
+    expect(getComputedStyle(label).transform).toBe('none')
+    expect(label.getBoundingClientRect().height).toBe(14)
+    expect(getComputedStyle(label).lineHeight).toBe('14px')
+    expect(getComputedStyle(label).flexShrink).toBe('0')
     const above = icon.top - box.top
-    const below = box.bottom - label.bottom
+    const below = box.bottom - label.getBoundingClientRect().bottom
+    expect(above, 'the icon stays inside the pill').toBeGreaterThan(0)
     expect(Math.abs(above - below), `top ${above} / bottom ${below}`).toBeLessThanOrEqual(1)
   }
   await page.screenshot({ path: 'phone-tabbar-chats.png' })
 })
 
-// owner 11-22:点按切换要立刻生效,❌ 胶囊像水一样流过去(#3310 的液态动画已删)。点下去的同一帧,胶囊已停在目标格、
-// 两格颜色已到位,栏上没有任何在跑的动画或过渡。
-it('tapping a tab switches the capsule and colours at once, with nothing animating', async () => {
+// owner 11-22: a tap switches at once, ❌ a capsule that flows like water (the liquid motion of #3310 was deleted then and
+// came back in #5775, owner 12-18: the capsule stretched into one long bar across two tabs). In the frame the tap lands,
+// the capsule already sits on the target at one tab's size and both colours are in place; nothing on the bar animates.
+it('tapping a tab moves the capsule at its own size and switches colours at once, with nothing animating', async () => {
   const { items } = await mountBar('dark')
   const nav = document.querySelector<HTMLElement>('.gg-phone-nav-destinations')!
-  const pillLeft = () => {
-    const pill = getComputedStyle(nav, '::before')
-    return new DOMMatrixReadOnly(pill.transform).m41 + Number.parseFloat(pill.insetInlineStart)
+  expect(nav.getBoundingClientRect().width).toBe(307)
+  expect(nav.getBoundingClientRect().height).toBe(52)
+  const pill = () => {
+    const style = getComputedStyle(nav, '::before')
+    return { left: new DOMMatrixReadOnly(style.transform).m41 + Number.parseFloat(style.insetInlineStart), width: Number.parseFloat(style.width) }
   }
-  const restLeft = pillLeft()
   const settledColor = getComputedStyle(items[0]!).color
-  for (const [to, from] of [[1, 0], [0, 1]] as const) {
+  for (const [to, from] of [[1, 0], [2, 1], [0, 2]] as const) {
     items[to]!.click()
     await until('the tapped tab is current', () => items[to]!.getAttribute('aria-current') === 'page')
     expect(document.getAnimations().filter((a) => nav.closest('nav')!.contains((a.effect as KeyframeEffect | null)?.target ?? null)).map((a) => `${(a as CSSTransition).transitionProperty} on ${((a.effect as KeyframeEffect).target as Element).className}`), 'nothing animates on the bar').toEqual([])
-    expect(pillLeft() - restLeft).toBeCloseTo(to * items[0]!.getBoundingClientRect().width, 0)
+    const cell = items[to]!.getBoundingClientRect()
+    expect(pill().left).toBeCloseTo(cell.left - nav.getBoundingClientRect().left, 0)
+    expect(pill().width).toBeCloseTo(cell.width, 0)
     expect(getComputedStyle(items[to]!).color).toBe(settledColor)
     expect(getComputedStyle(items[from]!).color).not.toBe(settledColor)
   }
@@ -207,4 +221,72 @@ it.each(['light', 'dark'] as const)('%s: pressing search preserves the glyph as 
     await userEvent.keyboard('{/Space}')
   }
   expect(reading()).toEqual(before)
+})
+
+
+it('the page goes out under the bar across the whole screen, and the fade takes no taps', async () => {
+  await mountBar('light')
+  const fade = getComputedStyle(document.querySelector('[data-phone-tabbar]')!, '::before')
+  expect(Number.parseFloat(fade.width)).toBe(innerWidth)
+  expect(fade.pointerEvents).toBe('none')
+})
+
+// Returning to the list, the page's transition group is drawn over everything unnamed, and the rows showed past the bar.
+it('the fade has its own group while a page transition arrives at the bar', async () => {
+  await mountBar('light')
+  document.documentElement.dataset.mobileArrived = ''
+  try {
+    expect(getComputedStyle(document.querySelector('[data-phone-tabbar]')!, '::before').viewTransitionName).toBe('phone-tabbar-veil')
+  } finally { delete document.documentElement.dataset.mobileArrived }
+})
+
+it('shows the pending request count on the Partners destination', async () => {
+  const { items } = await mountBar('light', 'contacts', { width: 348, height: 694, requests: 4 })
+  const badges = items.map((item) => item.querySelector('.gg-phone-nav-badge')?.textContent)
+  expect(badges).toEqual([undefined, '4', undefined])
+  const badge = items[1]!.querySelector('.gg-phone-nav-badge')!.getBoundingClientRect()
+  // The icon's box ends 2px past its last stroke: the count stands beside the drawing, not on it.
+  expect(badge.left).toBeGreaterThanOrEqual(items[1]!.querySelector('.gg-phone-nav-icon')!.getBoundingClientRect().right - 2)
+  expect(innerWidth).toBe(348)
+  expect(innerHeight).toBe(694)
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: `__screenshots__/phone-2694-a/F02-tabbar-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
+  })
+})
+
+
+it('settles a Chromium touch drag to the next root without crossing two tabs', async () => {
+  const { shell } = await mountBar('light', 'chats', { width: 348, height: 694, requests: 4 })
+  function PagerFixture() {
+    const [tab, setTab] = useState<(typeof TABS)[number]>('chats')
+    const barRef = useRef<HTMLElement>(null)
+    const onSettle = (next: string) => setTab(next as (typeof TABS)[number])
+    return <LocalizationProvider><div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <MobileTabPager mobile tabs={TABS} activeTab={tab} swipeable onSettle={onSettle} tabBarRef={barRef}
+        pages={{ chats: <h1>消息</h1>, contacts: <h1>伙伴</h1>, settings: <h1>我的</h1> }} />
+      <PhoneTabBar tabs={TABS} activeTab={tab} onTabChange={onSettle} barRef={barRef}
+        pendingContactsCount={4} viewport={{ ...VIEWPORT, viewportHeight: 694 }} />
+    </div></LocalizationProvider>
+  }
+  root!.render(<PagerFixture />)
+  await until('the phone pager is mounted', () => !!shell.querySelector('[data-mobile-tab-pager]'))
+  const frame = window.frameElement!.getBoundingClientRect()
+  const session = cdp() as unknown as { send: (method: string, params: object) => Promise<unknown> }
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: frame.left + x * frame.width / innerWidth, y: frame.top + 280 * frame.height / innerHeight }],
+    })
+  const selected = (tab: string) => shell.querySelector(`[data-mobile-tab-page="${tab}"]:not([inert])`)
+  expect(selected('chats')).not.toBeNull()
+  await touch('touchStart', 290)
+  for (const x of [250, 210, 170, 130, 90, 50]) await touch('touchMove', x)
+  await touch('touchEnd', 50)
+  await until('the swipe settles in the middle cell', () => !!selected('contacts'))
+  expect(selected('settings')).toBeNull()
+  expect(innerWidth).toBe(348)
+  expect(innerHeight).toBe(694)
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: `__screenshots__/phone-2694-a/F65-pager-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
+  })
 })

@@ -3,6 +3,10 @@ import { useBackLayer } from '../ui/sheetStack'
 import { DrawerContext } from './contactsDrawer'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { ModalBack } from '../ui/ModalClose'
+import { IconButton } from '../ui/IconButton'
+import { PhoneOwnServerButton } from '@/pages/login/OwnServer'
+import { PhoneChatChevronLeft } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { ct } from './contactsPanelStyles'
 
 // 通讯录桌面右侧的同一副版式:页头(标题 + 计数) · 可滚的正文 · 右边一列抽屉(浮在正文右侧之上,正文宽度不变、不重排)。
@@ -24,6 +28,14 @@ export function DrawerBack({ onBack }: { onBack: () => void }) {
 
 // @@@1944 返回只在手机整页传入；保留紧凑页头，44px 触控目标交给 ModalBack。
 export function ContactsPanelHeader({ title, onBack }: { title: string; onBack?: () => void }) {
+  const mobile = useMobileShell()
+  if (mobile && onBack) return (
+    <div data-phone-header-row="" className="flex shrink-0 gap-[9px] px-2 text-[length:var(--font-title)] font-semibold">
+      <IconButton data-phone-header-round="" aria-label={ct('common.back')} onClick={onBack}><PhoneChatChevronLeft /></IconButton>
+      {title}
+      <PhoneOwnServerButton />
+    </div>
+  )
   return (
     <div className="window-drag-region flex shrink-0 items-center gap-[9px] px-4 pb-3 pt-4 text-[length:var(--font-title)] font-semibold [-webkit-app-region:no-drag]">
       {onBack && <span className="-my-2.5 -ml-2.5 inline-flex"><ModalBack label={ct('common.back')} onBack={onBack} /></span>}
@@ -67,7 +79,7 @@ export function ContactsPageFrame({ title, subtitle, actions, drawer, onCloseDra
     <div className="relative flex h-full min-w-0 flex-1 overflow-hidden [--contacts-drawer-w:400px]">
       {/* The modal centers this page's content column (desktop-shell.css @@@page-modal). */}
       <Pane paneRole="detail" data-testid={testId} data-contacts-page="">
-        <PaneHeader divider atWindowEdge title={title} subtitle={subtitle} actions={actions} />
+        <PaneHeader divider atWindowEdge titleLevel="panel" title={title} subtitle={subtitle} actions={actions} />
         <div className="flex-1 overflow-y-auto !px-6 !pb-6" data-contacts-body="" onPointerDown={closeOnBlank}>
           <div data-contacts-content=""><DrawerContext.Provider value={slot}>{children}</DrawerContext.Provider></div>
         </div>

@@ -137,7 +137,7 @@ it('attachment forwarding uses the server operation with the same queued id', as
   await f.wiring.forward(source('attachment'), 'destination', 'me')
   const id = f.rows()[0].id
   await f.wiring.outbox.delivered(id)
-  expect(attachmentForward).toHaveBeenCalledWith(expect.anything(), { source_message_id: 'source', message_id: id, chat_id: 'destination', sender_user_id: 'me', to_user_ids: [] })
+  expect(attachmentForward).toHaveBeenCalledWith(expect.anything(), { source_message_id: 'source', message_id: id, chat_id: 'destination', sender_user_id: 'me' })
   expect(send).not.toHaveBeenCalled()
   f.wiring.dispose()
 })

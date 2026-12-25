@@ -1,6 +1,7 @@
 import { err, ok } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { IExecutionContext } from '../../exec/execution-context';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import { HostDependencyManager } from './host-dependency-manager';
 import { createReplicaLedger, EMPTY_MANAGED_INSTALL_DIRS } from './ledger';
 import type { InstallMethodDetector } from './method-detection';
@@ -257,6 +258,43 @@ describe('Windows installer registrations', () => {
     if (pathHit) expect(ctx.findWindowsRegisteredPaths).not.toHaveBeenCalled();
     else expect(ctx.findWindowsRegisteredPaths).toHaveBeenCalledWith('example-installer', 'resources\\cli.cjs', undefined);
     expect(ctx.exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Windows PATH lookup that could not finish', () => {
+  it('reads as an error naming the share that did not answer, never as missing, and never falls back to where', async () => {
+    const ctx = makeCtx(async () => { throw new Error('the lookup must not run a command'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) => {
+      throw new PathLookupIncompleteError(command, ['\\\\10.255.255.1\\tools\\bin'], 5_000);
+    });
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [{ id: 'codex', name: 'Codex', category: 'agent', commands: ['codex'], skipVersionProbe: true }],
+      installMethodDetector: unknownDetector,
+    });
+
+    await manager.probeAll();
+
+    expect(manager.get('codex')).toMatchObject({ status: 'error', error: expect.stringContaining('\\\\10.255.255.1\\tools\\bin') });
+    expect(ctx.exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('an unfinished PATH lookup does not hide a copy at a known path', () => {
+  it('finds the vendor-location install when the bare name lookup could not finish', async () => {
+    const known = 'C:\\Users\\test\\AppData\\Local\\Programs\\ZCode\\resources\\glm\\zcode.cjs';
+    const ctx = makeCtx(async () => { throw new Error('discovery must not execute the CLI'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) => {
+      if (command === 'zcode') throw new PathLookupIncompleteError(command, ['\\\\10.255.255.1\\tools\\bin'], 5_000);
+      return command === known ? [known] : [];
+    });
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [{ id: 'zcode', name: 'ZCode', category: 'agent', commands: ['zcode'], skipVersionProbe: true, knownPaths: { windows: [known] } }],
+      installMethodDetector: unknownDetector,
+    });
+
+    await expect(manager.probe('zcode', { waitForInstallations: true })).resolves.toMatchObject({ status: 'available', path: known });
   });
 });
 
@@ -605,6 +643,25 @@ describe('HostDependencyManager probe env (#6186)', () => {
     const manager = new HostDependencyManager(ctx, { dependencies: copilotLike, installMethodDetector: unknownDetector });
     await manager.probe('codex');
     expect(probeEnvs(ctx).every((env) => env === undefined)).toBe(true);
+  });
+
+  it('hands the installer the same env, so the new binary is checked the way it will run', async () => {
+    const ctx = versionCtx(true);
+    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'stop here', cause: 'stop here', output: '' }));
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'linux',
+      dependencies: [{
+        ...copilotLike[0]!,
+        installCommands: { linux: [{ method: 'mise', command: 'mise install http:gugu-codex', target: { kind: 'mise', package: '@openai/codex', binary: 'codex', backend: { kind: 'platform-archive', executables: {} } } }] },
+      }],
+      installMethodDetector: unknownDetector,
+      resolveProbeEnv: async () => ({ PATH: '/caller/bin', COPILOT_AUTO_UPDATE: 'true' }),
+      runInstallCommand: run,
+    });
+    await manager.install('codex');
+    expect(run).toHaveBeenCalledWith('mise install http:gugu-codex', expect.objectContaining({
+      mise: expect.objectContaining({ operation: 'install', runEnv: { PATH: '/caller/bin', COPILOT_AUTO_UPDATE: 'false' } }),
+    }));
   });
 });
 
@@ -2151,9 +2208,10 @@ describe('HostDependencyManager 探测失败的副本', () => {
 });
 
 describe('mise migration of an application-owned legacy copy', () => {
-  it.each([undefined, 'npmmirror'])('forwards intent/actual source and verifies the new entry (explicit=%s)', async (registry) => {
-    const legacy = '/managed/npm/codex';
-    const stable = '/managed/mise-bin/codex';
+  const legacy = '/managed/npm/codex';
+  const stable = '/managed/mise-bin/codex';
+
+  async function legacyCodex(registry: string | undefined) {
     let installed = false;
     const ctx = makeCtx(async (command, args = []) => {
       if (command === 'realpath') return { stdout: args[0]!, stderr: '' };
@@ -2165,8 +2223,6 @@ describe('mise migration of an application-owned legacy copy', () => {
       if (command === stable && installed) return { stdout: 'codex-cli 2.0.0', stderr: '' };
       throw new Error('missing');
     });
-    const signal = new AbortController().signal;
-    const onProgress = vi.fn();
     const run = vi.fn(async () => { installed = true; return ok({ registry: registry ?? 'huawei' }); });
     const manager = new HostDependencyManager(ctx, {
       platform: 'linux',
@@ -2185,13 +2241,29 @@ describe('mise migration of an application-owned legacy copy', () => {
     });
     await probeAndSettle(manager, 'codex');
     expect(manager.getHostDependency('codex')?.installations.length).toBeGreaterThan(0);
-    const result = await manager.update('codex', undefined, { signal, onProgress });
+    return { manager, run };
+  }
+
+  it.each([undefined, 'npmmirror'])('forwards intent/actual source and verifies the new entry (explicit=%s)', async (registry) => {
+    const { manager, run } = await legacyCodex(registry);
+    const signal = new AbortController().signal;
+    const onProgress = vi.fn();
+    const result = await manager.update('codex', undefined, { signal, onProgress, version: '1.1.0' });
     expect(result.success).toBe(true);
     expect(manager.getHostDependency('codex')?.installations.find(copy => copy.realpath === stable)?.provenance.registry).toBe(registry ?? 'huawei');
+    // The update carries the exact release the check reported — not the installed version as a floor.
     expect(run).toHaveBeenCalledWith('mise install http:gugu-codex', {
       signal, onProgress,
-      mise: { operation: 'update', source: registry ? { kind: 'explicit', registry } : { kind: 'automatic', fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] }, minimumVersion: '1.0.0', selectedPath: legacy, target: expect.objectContaining({ kind: 'mise' }) },
+      mise: { operation: 'update', source: registry ? { kind: 'explicit', registry } : { kind: 'automatic', fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] }, version: '1.1.0', selectedPath: legacy, target: expect.objectContaining({ kind: 'mise' }) },
     });
+  });
+
+  // A check cached before the copy moved ahead (or a mirror behind it) must never become a downgrade.
+  it.each(['0.9.0', '1.0.0'])('refuses an update to %s over installed 1.0.0 and runs nothing', async (version) => {
+    const { manager, run } = await legacyCodex(undefined);
+    const result = await manager.update('codex', undefined, { version });
+    expect(result).toEqual(err({ type: 'not-newer', id: 'codex', version, installed: '1.0.0', path: legacy }));
+    expect(run).not.toHaveBeenCalled();
   });
 });
 

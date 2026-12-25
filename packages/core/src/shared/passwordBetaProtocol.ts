@@ -41,8 +41,8 @@ export interface PasswordSaveDraft { origin: string; name?: string; account: str
 export const PASSWORD_REQUEST_PREFIX = 'gugu-password-request-v1\n'
 /** A pending request is an Ask of its Agent's session with this source; its payload is the `PasswordRequestView`. */
 export const PASSWORD_ASK_SOURCE = 'password'
-/** The Ask's one option, for surfaces that do not draw the card: refused, it says where to answer. */
-export const PASSWORD_ASK_OPEN = 'open'
+/** The Ask's one option, for surfaces that do not draw the card: turns down this request only. */
+export const PASSWORD_ASK_REJECT = 'reject'
 /** The request a session's `password` Ask carries, when it is one. */
 export function passwordAskOf(origin: { source: string; payload?: unknown } | undefined): PasswordRequestView | null {
   if (origin?.source !== PASSWORD_ASK_SOURCE) return null
@@ -63,7 +63,7 @@ export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: str
  * did: `waiting` for the login to go through, `kept` in the vault, or `dropped` (it did not go through).
  */
 export interface PasswordFillOutcome { requestId: string; result: string; keep?: 'waiting' | 'kept' | 'dropped' }
-export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; candidates: PasswordGrantCandidate[]; sync?: PasswordSyncView
+export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; sync?: PasswordSyncView
   outcomes?: PasswordFillOutcome[] }
 /** A value the person added on a card under a name of theirs, to keep with the credential. */
 export interface PasswordExtraValue { name: string; value: string; secret: boolean }
@@ -96,6 +96,8 @@ export type PasswordUiCommand =
 export type PasswordUiReply = { ok: true; snapshot: PasswordSnapshot; secrets?: PasswordSecrets; draft?: PasswordSaveDraft; recoveryCode?: string }
   | { ok: false; code: string }
 export interface PasswordBetaUi { invoke(command: PasswordUiCommand): Promise<PasswordUiReply>; subscribe(listener: () => void): () => void }
+/** The preload's vault channel: every command names the account the page shows (`owner`). */
+export interface PasswordVaultHost { invoke(owner: string | null, command: PasswordUiCommand): Promise<PasswordUiReply>; subscribe(listener: () => void): () => void }
 
 /** 「去填写」 in a chat card hands one save request to Settings → 密码, which may not be mounted yet. */
 export const PASSWORD_FILL_EVENT = 'gugu:password-fill'

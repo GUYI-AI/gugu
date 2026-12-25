@@ -1,4 +1,6 @@
 import nodePath from 'node:path';
+import { app } from 'electron';
+import { windowControlsPath } from '../../../../foundation/mac-native';
 import { createGitStatusClient } from '@gugu/session-core/git/status-worker';
 import {
   createBoundExec,
@@ -84,7 +86,9 @@ class LocalMachineRuntime implements MachineRuntime {
   private readonly watcher = spawnFsWatchWorker({
     entry: desktopWorkerPath('fs-watch'),
     scope: this.scope,
-    env: process.env,
+    env: process.platform === 'darwin'
+      ? { ...process.env, GUGU_FS_WATCH_NATIVE: windowControlsPath(app) }
+      : process.env,
     onError: (context, error) =>
       log.warn('File watching background error', { context, error: String(error) }),
   });

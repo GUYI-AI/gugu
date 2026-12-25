@@ -3,7 +3,8 @@ import { messageRowElement } from './messageAlbum'
 import { rendererLogger } from '../../lib/log'
 import { restoreLanding } from '../../lib/listLanding'
 import type { FlowListHandle, ListLanding } from '../../lib/flowList'
-import { clearViewState, readViewState, showConversation, writeViewState, type ViewPanel } from '../../lib/viewStateTable'
+import { showConversation } from '../../lib/viewStateTable'
+import { readWorkspace, writeWorkspace, type WorkspaceNode } from '../../lib/workspace/workspace'
 import type { UnreadLocatorCommit } from '../../lib/chatUnreadLocatorWindow'
 import { afterPaint } from '../../lib/afterPaint'
 import { isDom } from '@shared/dom-realm'
@@ -14,20 +15,20 @@ type ConversationViewportPosition =
   | { atBottom: true }
   | { atBottom: false; messageId: string; offset: number }
 
-// Where each viewport of a conversation was read to, per account, in the view-state table (panel `reading:<viewport>`): it
+// Where each viewport of a conversation was read to, in the chat's workspace node (field `reading:<viewport>`): it
 // survives a remount, switching away and a restart. Written on scroll, so an unchanged position is not written again.
 type Reading = { position: ConversationViewportPosition }
-const readingOf = (positionKey: string): ViewPanel => {
+const readingOf = (positionKey: string): [Exclude<WorkspaceNode, string>, string] => {
   const [viewportKey, chatId] = JSON.parse(positionKey) as [string, string]
-  return { conversation: chatId, panel: `reading:${viewportKey}` }
+  return [['chats', chatId], `reading:${viewportKey}`]
 }
 const positions = {
-  get: (positionKey: string) => readViewState<Reading>(readingOf(positionKey)).position,
+  get: (positionKey: string) => readWorkspace<Reading>(...readingOf(positionKey))?.position,
   set: (positionKey: string, position: ConversationViewportPosition) => {
-    const panel = readingOf(positionKey)
-    if (JSON.stringify(readViewState<Reading>(panel).position) !== JSON.stringify(position)) writeViewState<Reading>(panel, { position })
+    const [node, field] = readingOf(positionKey)
+    if (JSON.stringify(readWorkspace<Reading>(node, field)?.position) !== JSON.stringify(position)) writeWorkspace<Reading>(node, field, { position })
   },
-  delete: (positionKey: string) => clearViewState(readingOf(positionKey)),
+  delete: (positionKey: string) => writeWorkspace(...readingOf(positionKey), undefined),
 }
 
 interface UseConversationScrollMemoryOptions {
@@ -99,7 +100,7 @@ function captureReadingPosition(owner: ReadingViewportOwner) {
 }
 
 function useCaptureReadingPosition(
-  scrollerEl: HTMLElement | null,
+  scrollerGeneration: number,
   scrollerRef: RefObject<HTMLElement | null>,
   scrollerOwnerRef: RefObject<ReadingViewportOwner | null>,
   isPreservingPosition: () => boolean,
@@ -117,7 +118,7 @@ function useCaptureReadingPosition(
     })
     scroller.addEventListener('scroll', remember.schedule, { passive: true })
     return () => scroller.removeEventListener('scroll', remember.schedule)
-  }, [scrollerEl, scrollerRef, scrollerOwnerRef])
+  }, [scrollerGeneration, scrollerRef, scrollerOwnerRef])
 }
 
 function useStableMessageIds(messageIds: ReadonlyArray<string>) {
@@ -143,7 +144,7 @@ export function useConversationScrollMemory({
   discardSaved,
   landOn,
 }: UseConversationScrollMemoryOptions): {
-  scrollerEl: HTMLElement | null
+  scrollerGeneration: number
   scrollerRef: RefObject<HTMLElement | null>
   setScrollerRef: (value: HTMLElement | Window | null) => void
   hasSavedOffBottomPosition: () => boolean
@@ -161,11 +162,11 @@ export function useConversationScrollMemory({
   const restoreDeadlineRef = useRef<RestoreDeadline | null>(null)
   const lastActivationRef = useRef<string | null>(null)
   const requestedAnchorRef = useRef<string | null>(null)
-  // @@@scroller-out-of-closures — 滚动容器元素**只**以 state 的身份出现在依赖数组与返回值里;闭包一律读
-  // scrollerRef.current。React 每一轮渲染的闭包共用一个作用域,而被 useCallback 记住的旧闭包会把整条旧作用域
-  // 链留在内存里(换一次会话就多两环);闭包若捕获 scrollerEl,每一环都钉住那一轮的旧容器 —— 连同它底下
-  // 整页已卸载的消息行。mac1 2026-09-25:每切一次会话多留 ~905 个脱离文档的节点,97% 经由这里。
-  const [scrollerEl, setScrollerEl] = useState<HTMLElement | null>(null)
+  // @@@scroller-out-of-closures — 滚动容器元素只放在 scrollerRef 里,不进 React state,也不进任何闭包或渲染作用域;
+  // 换容器只让 scrollerGeneration 加一(依赖数组用它)。React 每一轮渲染的闭包共用一个作用域,被记住的旧闭包会把
+  // 整条旧作用域链留在内存里;链上只要有 setState 的 dispatch,它绑着的 hook queue 的 lastRenderedState 就是那一轮
+  // 的值。从前容器是 state:聊天面板每卸载一次,旧 queue 就钉住旧容器连同底下整页消息行(Air 12-16 堆快照:13 页)。
+  const [scrollerGeneration, scrollerChanged] = useReducer((n: number) => n + 1, 0)
   const scrollerRef = useRef<HTMLElement | null>(null)
   // @@@restore-ends — 恢复结束(落定、让位给读者、放弃、忘掉)是一次状态变化:isPreservingPosition 换身份,
   // useFollowingTail 按列表电平重算跟尾。从前落定时硬写「不跟尾」,落定在最底(偏移摆不下被夹住)时电平一直是
@@ -227,13 +228,15 @@ export function useConversationScrollMemory({
   }, [hasSavedOffBottomPosition, isAtBottomRef, setFollowingTail])
 
   const forgetSavedPosition = useCallback(() => {
+    // Only releasing a saved anchor changes the following gate. On an ordinary tail open, signalling a
+    // restore here would detach the live scroller ref and synchronously measure the same viewport again.
+    const ending = isPreservingPosition()
     if (chatId) positions.delete(positionKey)
-    const ending = completedActivationRef.current !== activationKey
     completedActivationRef.current = activationKey
     restoringActivationRef.current = null
     restoreDeadlineRef.current = null
-    if (ending) restoreEnded() // every pin to the bottom forgets; only the first one ends this opening's restore
-  }, [activationKey, chatId, positionKey])
+    if (ending) restoreEnded()
+  }, [activationKey, chatId, positionKey, isPreservingPosition])
 
   const setScrollerRef = useCallback((value: HTMLElement | Window | null) => {
     const element = isDom(value, 'HTMLElement') ? value : null
@@ -243,11 +246,12 @@ export function useConversationScrollMemory({
     scrollerOwnerRef.current = element && chatId
       ? { key: positionKey, element, captureEnabled: enabled }
       : null
+    if (scrollerRef.current === element) return
     scrollerRef.current = element
-    setScrollerEl(element)
+    scrollerChanged()
   }, [chatId, positionKey, enabled, isPreservingPosition])
 
-  useCaptureReadingPosition(scrollerEl, scrollerRef, scrollerOwnerRef, isPreservingPosition)
+  useCaptureReadingPosition(scrollerGeneration, scrollerRef, scrollerOwnerRef, isPreservingPosition)
 
   // Show one message of this conversation, loaded or not: it becomes the position to restore, so a window
   // loaded around it (loadMessageAnchor) remounts the list landing on it, and the settle loop holds it there
@@ -366,9 +370,9 @@ export function useConversationScrollMemory({
     const index = messageIds.indexOf(position.messageId)
     return index < 0 ? waitForRestoreAnchor() : reconcileRestoredAnchor(index, scroller)
   }, [
-    activationKey, chatId, enabled, listRef, isAtBottomRef, messageIds, scrollerEl, setFollowingTail, loadMessageAnchor,
+    activationKey, chatId, enabled, listRef, isAtBottomRef, messageIds, scrollerGeneration, setFollowingTail, loadMessageAnchor,
     forgetSavedPosition, settleReveal, revealRequest, positionKey,
   ])
 
-  return { scrollerEl, scrollerRef, setScrollerRef, hasSavedOffBottomPosition, prepareForSavedPosition, isPreservingPosition, forgetSavedPosition, openLocation, revealMessage }
+  return { scrollerGeneration, scrollerRef, setScrollerRef, hasSavedOffBottomPosition, prepareForSavedPosition, isPreservingPosition, forgetSavedPosition, openLocation, revealMessage }
 }

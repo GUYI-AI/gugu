@@ -1,3 +1,8 @@
+// NEVER DELAY GROUP OR TOPIC READ RECEIPTS UNTIL A TOOL BOUNDARY OR THE END OF A TURN.
+// FOR A HUMAN DM ON ACP, WAIT FOR ACP TO CONFIRM ADMISSION. ENQUEUEING ALONE DOES NOT COUNT.
+// ON 'accepted', `receiptEffects` EMITS 'mark-source-read'. THE HOST THEN CALLS `markInboxRowsRead` FOR INBOX SOURCES.
+// `goesWhileBusy` CONTROLS DISPATCH ONLY. A 'next-tool-call' CHANNEL CAN TAKE INSERTED OR EAGER ROWS MID-REPLY
+// UNLESS THEY ARE BEING EDITED OR MUST WAIT BETWEEN TURNS. SEE `pendingView` IN `session-life-adapter.ts`.
 import type {
   Destination, Effect, Event, Gen, Hold, InterruptEvent, Life, LifeShape, PendingView,
   Progress, ReceiptEvent, Seq, SerializedError, StageResult, StepContext, Transition,
@@ -101,6 +106,22 @@ function recheckOnInput(hold: Hold | null): boolean {
   return hold.recheckOnInput === true || name === 'ProviderSessionMissing' || (typeof data === 'string' && data.includes('"type":"provider_session_missing"'))
 }
 
+/**
+ * The wait before the n-th retry of something that failed for a passing reason (a start, a wake): 30 s, doubling, at most
+ * 30 min.
+ */
+export const RETRY_FIRST_MS = 30_000
+export const RETRY_MAX_MS = 30 * 60_000
+export function retryBackoffMs(failures: number): number {
+  return Math.min(RETRY_FIRST_MS * 2 ** (Math.max(1, failures) - 1), RETRY_MAX_MS)
+}
+
+/**
+ * How many times a failed start is retried on its own: its waits run 30 s to 16 min, about half an hour in all. A cause
+ * that outlasts them is not passing; the session waits for new input, the backend coming back, or its person.
+ */
+export const START_RETRIES = 6
+
 /** Retry an outage-held batch when the backend returns, unless a person must resolve the failure. */
 export function shouldStartAfterOutage(state: Life, q: PendingView): boolean {
   return state.kind === 'failed' && state.hold.reason === 'start-failed' && !awaitsPerson(state.hold) && q.queued.some(seq => !heldRow(stopOf(state), q, seq))
@@ -198,13 +219,15 @@ function goesWhileBusy(state: Ready, q: PendingView, seq: Seq): boolean {
   return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq) || !!q.eager?.includes(seq))
 }
 
-/** A waiting row goes out when the agent is idle; an inserted row goes first, and in mid-reply where the harness takes it.
- * Rows a stop holds stay; the hold lets go once none of them is left. */
+/** A waiting row goes out when the agent is idle; an inserted row overtakes what waits, and goes in mid-reply where the
+ * harness takes it. It never overtakes an `opening` row (sent before it, still waiting only for the session to start): that
+ * one opens the turn the insert goes into. Rows a stop holds stay; the hold lets go once none of them is left. */
 function pump(state: Ready, q: PendingView): Transition {
   const hold = state.hold !== null && q.queued.some(row => heldRow(state.hold, q, row)) ? state.hold : null
   const ready = (row: Seq | null) => row !== null && !q.editing?.includes(row) ? row : null
+  const goesFirst = (row: Seq) => (!!q.inserted?.includes(row) && ready(row) !== null) || (!!q.opening?.includes(row) && !heldRow(hold, q, row))
   const seq = state.agent === 'idle'
-    ? q.queued.find(row => q.inserted?.includes(row) && ready(row) !== null) ?? ready(q.queued.find(row => !heldRow(hold, q, row)) ?? null)
+    ? ready(q.queued.find(goesFirst) ?? q.queued.find(row => !heldRow(hold, q, row)) ?? null)
     : q.queued.find(row => goesWhileBusy(state, q, row) && !heldRow(hold, q, row)) ?? null
   const released: Effect[] = hold === state.hold ? [] : [{ e: 'write-hold', hold: null }]
   return [seal({ ...state, hold, admission: seq === null ? { kind: 'free' } : { kind: 'awaiting', seq, idleSeen: false } }),
@@ -255,7 +278,13 @@ function interruptIdle(state: Extract<Life, { kind: 'dormant' | 'failed' }>, eve
   const teardown = () => state.kind === 'failed' ? residueTeardown(state) : []
   switch (event.reason) {
     case 'user-stop': {
-      if (state.kind === 'failed') return unchanged(state)
+      // The person's stop on a failed start: nothing starts it again but the person (awaitsPerson), not even new input.
+      if (state.kind === 'failed') {
+        if (state.hold.reason !== 'start-failed' || (state.hold.awaitsPerson && !state.hold.recheckOnInput)) return unchanged(state)
+        const { recheckOnInput: _recheck, ...failed } = state.hold
+        const hold = { ...failed, awaitsPerson: true as const }
+        return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
+      }
       if (state.hold?.reason === 'sign-out') return protocol(state, event)
       if (state.hold) return unchanged(state)
       const hold = userStop(q)

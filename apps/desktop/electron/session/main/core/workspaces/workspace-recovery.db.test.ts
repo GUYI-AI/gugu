@@ -52,7 +52,7 @@ describe('workspace operations after the host process loses its cache', () => {
       return {
         workspace: {
           id, path: context.workDir, fileSystem: new FileSystem(),
-          fileTree: { dispose: vi.fn() }, lifecycleService: { dispose: vi.fn() },
+          lifecycleService: { dispose: vi.fn() },
           git: async () => ({ worktree: { getSnapshot: async () => ({ head: 'recorded-head' }) } }),
           dispose: vi.fn(),
         },
@@ -77,6 +77,17 @@ describe('workspace operations after the host process loses its cache', () => {
     await rm(root, { recursive: true, force: true });
   });
 
+  it.each([0, 1])('reading settings leaves a home workspace with %i archived sessions and no active session unmounted', async archived => {
+    fixture.sqlite.exec("UPDATE projects SET kind = 'workspace'; UPDATE sessions SET provider = 'claude', archived_at = CURRENT_TIMESTAMP");
+    if (!archived) fixture.sqlite.exec('DELETE FROM sessions');
+    const { resolveAllProjectSettingsTargets } = await import('../projects/settings/sharing/project-settings-target-resolver');
+    const { getProjectWorkspaces } = await import('../sessions/operations/getProjectWorkspaces');
+    const project = Object.assign(h.project!, { fileSystem: new FileSystem(), projectConfigPath: path.join(root, '.gugu.json') });
+    expect(await resolveAllProjectSettingsTargets(project)).toEqual([expect.objectContaining({ type: 'project', path: root })]);
+    expect(await getProjectWorkspaces('p')).toMatchObject([{ id: 'ws', kind: 'project-root', isLive: false, linkedSessionCount: 0 }]);
+    expect(h.factory).not.toHaveBeenCalled();
+  });
+
   it('saves through the existing file RPC immediately, opening the recorded project on demand', async () => {
     expect(registry.get('ws')).toBeUndefined();
     const result = await files.writeFile('p', 'ws', 'note.ts', 'after restart');
@@ -96,12 +107,15 @@ describe('workspace operations after the host process loses its cache', () => {
     expect(references).toBeLessThanOrEqual(1);
   });
 
-  it('restores through the git and preview entry points independently', async () => {
+  it('restores through the git entry point and names the root a preview asks for', async () => {
     const { gitWorktreeController } = await import('../git/worktree/controller');
     expect(await gitWorktreeController.getWorktreeSnapshot('p', 'ws')).toMatchObject({ success: true, data: { head: 'recorded-head' } });
     await registry.teardownAll('detach');
-    const { createPreview, handlePreviewRequest, releasePreview } = await import('../files/preview-protocol');
-    const preview = await createPreview('p', 'ws', path.join(root, 'note.ts'));
+    const { createWorkspaceFileSystemController } = await import('../files/file-system/controller');
+    const named = await createWorkspaceFileSystemController({} as never).getAbsolutePath('p', 'ws', '.');
+    expect(named).toMatchObject({ success: true });
+    const { createLocalPreview, handlePreviewRequest, releasePreview } = await import('../files/preview-protocol');
+    const preview = createLocalPreview((named as { data: { path: string } }).data.path, path.join(root, 'note.ts'));
     expect(preview).not.toBeNull();
     try {
       const response = await handlePreviewRequest(new Request(preview!.url), 'pane');

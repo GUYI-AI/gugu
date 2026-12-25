@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import os from 'node:os';
 import { acpRuntimeApiContract } from '@gugu/session-core/acp';
-import { AgentPluginHost, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
+import { AgentPluginHost, agentHomesHome, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import {
   createAgentHomeProvisioner,
   createLocalPluginFs,
@@ -69,7 +69,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         settle: (event) => preparationSettled.emit(undefined, event),
         warn: (message, detail) => logger.warn(message, detail),
       });
-      const attachmentStore = new LocalAttachmentStore(attachmentsDir);
+      const attachmentStore = new LocalAttachmentStore(attachmentsDir, (message, detail) => logger.warn(message, detail));
       const promptQueueStore = new LocalPromptQueueStore(join(attachmentsDir, 'prompt-queues'));
       const homeDir = os.homedir();
       const agentHost = new AgentPluginHost({
@@ -81,7 +81,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         homeDir,
         // 独立 home:声明了 `configRoot` 的家读写咕咕自己那一份配置根。
         // 没有 GUGU_HOME 时返回 undefined = 整套不启用(❌ 不猜路径)。
-        agentHome: createAgentHomeProvisioner(env.GUGU_HOME, homeDir, env),
+        agentHome: createAgentHomeProvisioner(agentHomesHome(env), homeDir, env),
         resolveProviderEnv: options.resolveProviderEnv,
       });
       const acp = new AcpRuntime({

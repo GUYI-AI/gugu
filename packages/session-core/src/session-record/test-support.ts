@@ -2,7 +2,7 @@
  * 只给这个目录下的单测用的小件。不导出到 barrel，产品路径上没有调用者。
  */
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns';
-import type { RecordEntry } from './contract';
+import { SegmentParts, type RecordEntry, type TimelineTurnStore } from './contract';
 import { AcpTranscriptParser } from '../acp/reducer';
 
 export type ToolItemView = TranscriptItem & { status: 'running' | 'done' | 'error' };
@@ -61,5 +61,24 @@ export function recordProjection(entries: readonly RecordEntry[]) {
     records,
     turns: [...parser.history, ...(parser.activeTurn ? [parser.activeTurn] : [])].map((turn) => JSON.stringify(turn)),
     agents: parser.agents.map((agent) => JSON.stringify(agent)),
+  };
+}
+
+/** 内存里的 turn store：每个 segment 存它依次追加的各段，读时按追加顺序合起来（同 `SegmentParts`）。 */
+export function memoryTurnStore(): TimelineTurnStore & { segments: Map<string, string[]> } {
+  const segments = new Map<string, string[]>();
+  return {
+    segments,
+    async append(generation, segment, data) {
+      const key = `${generation}/${segment}`;
+      segments.set(key, [...(segments.get(key) ?? []), JSON.stringify(data)]);
+    },
+    async read(generation, segment) {
+      const data = segments.get(`${generation}/${segment}`);
+      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
+      const parts = new SegmentParts();
+      for (const one of data) parts.add(JSON.parse(one));
+      return parts.segment;
+    },
   };
 }

@@ -1,8 +1,10 @@
-import { useCallback, useRef, type ComponentProps } from 'react'
+import { useCallback, useContext, useRef, type ComponentProps } from 'react'
 import { ChatComposer, type ComposerVoice, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useVoiceInput } from '@/lib/voice/use-voice-input'
 import type { VoiceAccess } from '@/lib/voice/voice-access'
 import { createGatewayVoiceAccess } from '@/lib/voice/voice-models'
+import { useCapability } from '@/lib/installationCapabilities'
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 
 /** All three hosts retain their existing drafts, send handlers and model controls. */
 export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess, voiceEnabled = true, voiceButton, ...props }: ComponentProps<typeof ChatComposer> & {
@@ -14,19 +16,23 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
   latest.current = props
   const { editorApiRef } = props
   const editor = useRef<PromptEditorRef | null>(null)
-  const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled, props.mobile && props.phoneChatActions ? 'caret' : undefined)
+  const voiceOffered = useCapability('platform_models')
+  const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled && voiceOffered, 'caret')
   const receive = useCallback((handle: PromptEditorRef | null) => {
     editor.current = handle
     if (typeof editorApiRef === 'function') editorApiRef(handle)
     else if (editorApiRef) editorApiRef.current = handle
   }, [editorApiRef])
+  const keyboardDown = useContext(PhoneViewportContext)?.keyboardVisible === false
+  // Android brings a put-away keyboard back on any tap while a text box keeps the focus. Speaking needs no keyboard.
+  const leaveKeyboardDown = () => { if (keyboardDown && document.activeElement instanceof HTMLElement) document.activeElement.blur() }
   const submitting = useRef(false)
   const send = async (text: string, working = false, chord: 'enter' | 'alternate' = 'enter') => {
     if (submitting.current) return
     submitting.current = true
     try {
       const dictating = active()
-      if (dictating && !await finish()) return
+      if (dictating && !await finish(true)) return
       const value = dictating ? editor.current?.getText() ?? text : text
       const host = latest.current
       if (host.disabled || host.canSubmit === false) return
@@ -37,7 +43,8 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
     } finally { submitting.current = false }
   }
   return <ChatComposer {...props} editorApiRef={receive}
-    editorOptions={{ ...props.editorOptions, ...(voice.recording || voice.busy ? { clearOnSubmit: false } : {}) }}
+    editorOptions={{ ...props.editorOptions, ...(active() ? { clearOnSubmit: false } : {}) }}
     onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? (text, chord) => send(text, true, chord) : undefined}
-    voice={{ ...voice, button: voiceButton, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } }} />
+    voice={voiceOffered ? { ...voice, button: voiceButton,
+      start: () => { leaveKeyboardDown(); voice.start() }, stop: () => { leaveKeyboardDown(); voice.stop() }, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } } : undefined} />
 }

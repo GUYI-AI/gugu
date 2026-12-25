@@ -25,7 +25,6 @@ export interface CommandDef {
   workspaceShortcut?: boolean;
   /** Capture before terminal widgets and modal roots consume global entry keys. */
   capture?: boolean;
-  conflictBehavior?: 'prevent' | 'allow';
   ignoreWhenCodeEditorFocused?: boolean;
   ignoreWhenBrowserFocused?: boolean;
   /**
@@ -397,35 +396,34 @@ export const COMMANDS = defineCommands({
     label: 'Leave Composer',
     description: 'Move from the composer to the newest message, keeping the draft',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
   'session.rename': {
+    ignoreInputs: false,
     defaultHotkey: (platform) => sessionActionDefault('R', platform),
     label: 'Rename',
     labelKey: 'session.rename',
     description: 'Rename the highlighted agent in place',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
   'session.pinHighlighted': {
+    ignoreInputs: false,
     defaultHotkey: (platform) => sessionActionDefault('P', platform),
     label: 'Pin Agent',
     description: 'Pin or unpin the highlighted agent',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
   'session.archiveHighlighted': {
+    ignoreInputs: false,
     defaultHotkey: (platform) => sessionActionDefault('X', platform),
     label: 'Archive Highlighted Agent',
     description: 'Archive the highlighted agent (press twice to confirm)',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
@@ -551,6 +549,86 @@ export const COMMANDS = defineCommands({
     description: 'Open the conversation in position 9 of the list',
     category: 'Navigation',
     defaultHotkey: 'Mod+9',
+  },
+  // Accounts in their own processes: the account switcher in my menu (features/accounts/spaces.ts), personal first.
+  'account.openMenu': {
+    label: 'Open My Menu',
+    description: 'Open my menu, with the accounts signed in on this computer',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Shift+O',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch1': {
+    hideFromPalette: true,
+    label: 'Switch to Account 1',
+    description: 'Show the account in position 1 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+1',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch2': {
+    hideFromPalette: true,
+    label: 'Switch to Account 2',
+    description: 'Show the account in position 2 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+2',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch3': {
+    hideFromPalette: true,
+    label: 'Switch to Account 3',
+    description: 'Show the account in position 3 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+3',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch4': {
+    hideFromPalette: true,
+    label: 'Switch to Account 4',
+    description: 'Show the account in position 4 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+4',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch5': {
+    hideFromPalette: true,
+    label: 'Switch to Account 5',
+    description: 'Show the account in position 5 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+5',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch6': {
+    hideFromPalette: true,
+    label: 'Switch to Account 6',
+    description: 'Show the account in position 6 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+6',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch7': {
+    hideFromPalette: true,
+    label: 'Switch to Account 7',
+    description: 'Show the account in position 7 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+7',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch8': {
+    hideFromPalette: true,
+    label: 'Switch to Account 8',
+    description: 'Show the account in position 8 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+8',
+    whenSessionPageHidden: 'run',
+  },
+  'account.switch9': {
+    hideFromPalette: true,
+    label: 'Switch to Account 9',
+    description: 'Show the account in position 9 of my menu (personal first)',
+    category: 'Navigation',
+    defaultHotkey: 'Mod+Alt+9',
+    whenSessionPageHidden: 'run',
   },
 });
 

@@ -73,6 +73,8 @@ describe('participant mention presentation', () => {
     { name: 'Everyone', id: '*' },
   ].map((member) => ({ ...member, width }))))('shows an avatar in suggestions and an avatar-free @$name pill at $width px', async ({ name, id, width }) => {
     await page.viewport(width, 720)
+    // The composer was mounted at 900px; the window resize event switches it to the new width later.
+    await until(`the composer follows the ${width}px window`, () => document.querySelector('[data-slot="composer"]')?.hasAttribute('data-mobile') === width < 720)
     const input = page.getByTestId('chat-composer')
     await input.click()
     await userEvent.keyboard('@')
@@ -96,6 +98,8 @@ describe('participant mention presentation', () => {
 
   it.each([390, 900])('a click on a mention puts the caret right after it at $0 px', async (width) => {
     await page.viewport(width, 720)
+    // The composer was mounted at 900px; the window resize event switches it to the new width later.
+    await until(`the composer follows the ${width}px window`, () => document.querySelector('[data-slot="composer"]')?.hasAttribute('data-mobile') === width < 720)
     const input = page.getByTestId('chat-composer')
     await input.click()
     await userEvent.keyboard('@Alice')

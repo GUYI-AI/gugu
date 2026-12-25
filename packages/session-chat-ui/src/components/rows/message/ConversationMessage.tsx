@@ -24,21 +24,21 @@ import { segmentItem } from './DeliveryCard';
 import { isMessageEditing } from './message-editor-metrics';
 import { UserMessageCard } from './UserMessageCard';
 import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
-import { ConversationReplyReference } from './ConversationReplyReference';
 import { CONVERSATION_EXPAND_H, CONVERSATION_FOOTER_H, conversationBubbleKey, conversationCanCollapse, conversationTailLane } from './conversation-body';
 export { isConversationMessage } from './conversation-body';
 import { ConversationNarration, conversationNarrationHeight } from './ConversationNarration';
 import { measureUserMessage } from './user-message-metrics';
 import { conversationGaps } from '@session-chat/core/spacing';
 import { actionGap, conversationGutter, userMessageActionsHeight, type MessageVars } from './metrics';
-import { conversationRoot, conversationHeader, conversationHeadBreak, conversationName, conversationTime, conversationProcessButton, conversationProcessChevron, conversationTimeSeparator, conversationReferenceSeparator } from './conversation-message.css';
+import { conversationRoot, conversationHeader, conversationHeadBreak, conversationName, conversationTime, conversationProcessButton, conversationProcessChevron, conversationTimeSeparator } from './conversation-message.css';
 
 import { CONVERSATION_PREVIEW_MAX_H, USER_PREVIEW_MAX_H } from '@session-chat/components/engine/row-metrics';
 
 function conversationContext(ctx: MeasureCtx, item: ChatMessage): MeasureCtx {
+  const full = item.role === 'assistant' && ctx.theme.layout?.phone;
   return { ...ctx,
     expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null,
-    theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: conversationGutter(ctx.width) } } };
+    theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: full ? 0 : conversationGutter(ctx.width) } } };
 }
 
 function conversationVars(item: ChatMessage, vars: MessageVars): MessageVars {
@@ -53,7 +53,7 @@ function segments(item: ChatMessage): ChatMessage[] {
   return batch && batch.length > 1 ? batch.map((segment, index) => {
     const reply = segment.facts?.replyTo;
     return { ...segmentItem(item, segment, index), conversationReply: reply ? {
-      itemId: reply.messageId.replace(/^msg:/, ''), text: reply.preview ?? '',
+      itemId: reply.messageId.replace(/^msg:/, ''), messageId: reply.messageId.replace(/^msg:/, ''), text: reply.preview ?? '',
       ...(reply.from ? { from: reply.from } : {}), ...(reply.fromId ? { fromId: reply.fromId } : {}), unloaded: true,
     } : undefined, conversationPreviousSpeaker: index ? conversationSpeaker(segmentItem(item, batch[index - 1]!, index - 1)) : item.conversationPreviousSpeaker };
   }) : [item];
@@ -81,6 +81,19 @@ function replySenderLabel(quote: NonNullable<ChatMessage['conversationReply']>, 
     quote.self ? ctx.commands?.conversationAgentName?.() ?? null : sender]
     .filter((part): part is string => Boolean(part?.trim())).join(t('metadata.separator'));
 }
+/** The line a reply's bubble opens with (@@@conversation-quote-line): who said the quoted message, and its words as the host writes a quoted message. */
+function conversationQuoteLine(item: ChatMessage, ctx: MeasureCtx): MeasureCtx['quoteLine'] {
+  const reference = messageReplyReference(item);
+  if (!reference) return undefined;
+  // A quoted message this transcript does not hold is read by the host (`messageId`): its sender and words fill what the
+  // reference lacks. Until then, or when it cannot be read, it is only not here: ❌ never drawn as gone.
+  const messageId = reference.unloaded && reference.messageId ? reference.messageId : undefined;
+  const read = messageId ? ctx.quotedMessage?.(messageId) : undefined;
+  const quote = read ? { ...reference, text: reference.text || read.content,
+    ...(reference.from || reference.fromId ? {} : { from: read.from ?? undefined, fromId: read.fromId ?? undefined }) } : reference;
+  const text = ctx.commands?.quoteLineText?.(quote.text, { messageId: quote.messageId, gone: read?.gone, unloaded: quote.unloaded }) ?? quote.text;
+  return { sender: replySenderLabel(quote, ctx) || null, text, ...(messageId ? { messageId } : {}) };
+}
 function headerLayout(item: ChatMessage, ctx: MeasureCtx) {
   return conversationHeaderLayout(item, ctx, conversationSenderName(item, ctx));
 }
@@ -94,14 +107,14 @@ function singleHeight(item: ChatMessage, ctx: MeasureCtx, vars: MessageVars, bod
   if (item.conversationNarration) return conversationNarrationHeight(item, ctx);
   if (item.conversationPart === 'head') {
     const head = headerLayout(item, ctx);
-    return head.height + backgroundHeight(item, ctx) + (head.referenceInBubble ? bodyHeight(item, { ...conversationContext(ctx, item), replyMarkInBubble: true }, conversationVars(item, vars)) : 0);
+    return head.height + backgroundHeight(item, ctx);
   }
   const header = conversationBubbleTop(item, ctx);
   const password = passwordRequest(item);
   if (password) return header + passwordCardHeight(password);
   const bodyVars = conversationVars(item, vars);
   // 时间、复制、编辑那一行照原气泡画在气泡下面(owner 定稿 0 号图);没有正文就没有气泡,也不留这一行。
-  const bodyCtx = { ...conversationContext(ctx, item), replyMarkInBubble: headerLayout(item, ctx).referenceInBubble };
+  const bodyCtx = { ...conversationContext(ctx, item), quoteLine: conversationQuoteLine(item, ctx) };
   const body = bodyHeight(item, bodyCtx, bodyVars);
   // 折着 ⇔ 展开量出来比现在高;那时气泡下面多一行「展开全文」。
   const folded = bodyCtx.expandedId !== item.id && !isMessageEditing(item.id, ctx) && bodyHeight(item, { ...bodyCtx, expandedId: item.id }, bodyVars) > body;
@@ -144,20 +157,13 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
     const facts = props.data.guguDelivery?.segments.at(0)?.facts;
     return facts ? messageSenderTarget(facts) : conversationAgentTarget({ userId: self()?.userId });
   };
-  const quoteLabel = (quote: NonNullable<ChatMessage['conversationReply']>) => replySenderLabel(quote, measuredCtx());
-  const reference = () => <Show when={messageReplyReference(props.data)}>{quote => <ConversationReplyReference itemId={quote().itemId}
-    head={quoteLabel(quote()) || undefined} text={quote().text || translate('transcript.showOriginalMessage')} />}</Show>;
-  const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => ({ ...conversationContext(props.ctx.measureCtx!(), props.data), replyMarkInBubble: head().referenceInBubble }) };
+  const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => ({ ...conversationContext(props.ctx.measureCtx!(), props.data), quoteLine: conversationQuoteLine(props.data, measuredCtx()) }) };
   return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
     data-conversation-part={props.data.conversationPart} {...rvAttributes(saidMarker(props.data))}>
     <Show when={props.data.conversationPart !== 'body' && head().height > 0}>
     <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px`, 'padding-bottom': `${head().gapBelow}px` }}>
-      <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ width: `${head().nameWidth}px` }} />}</Show>
+      <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ 'max-width': `${head().nameLimit}px` }} />}</Show>
       <Show when={head().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
-      {reference()}
-      <Show when={messageReplyReference(props.data) && subject() && props.data.conversationProcess}>
-        <span class={conversationReferenceSeparator} data-slot="conversation-reference-separator" aria-hidden="true"> </span>
-      </Show>
       <Show when={subject() && props.data.conversationProcess}>{process =>
         <div class={conversationTime} style={{ width: `${head().processWidth}px`, height: `${processRowHeight(props.data.id, process(), head().processCtx)}px` }}>
           <ConversationProcess measureCtx={() => head().processCtx} process={process()} anchorId={props.data.id} expanded={turnProcessExpanded(process().live, props.ctx.viewState.isCollapsed(process().toggleId ?? process().id))} />
@@ -169,9 +175,9 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
     <Show when={subject() && props.data.conversationProcess}>
       <ProcessBackgroundList ownerId={props.data.id} ctx={props.ctx} />
     </Show>
-    <Show when={props.data.conversationPart !== 'head' || head().referenceInBubble}>
+    <Show when={props.data.conversationPart !== 'head'}>
       <Show when={passwordRequest(props.data)} fallback={<UserMessageCard data={props.data} ctx={bodyCtx} vars={conversationVars(props.data, props.vars)} conversation sender={name}
-        bubbleReference={head().referenceInBubble ? reference : undefined} />}>{request => <PasswordRequestCard request={request()} />}</Show>
+        quoteItemId={messageReplyReference(props.data)?.itemId} />}>{request => <PasswordRequestCard request={request()} />}</Show>
     </Show>
   </div>;
 }

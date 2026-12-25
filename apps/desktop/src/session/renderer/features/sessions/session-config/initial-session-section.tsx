@@ -398,6 +398,7 @@ function useEnqueueInitialDraftAttachments(
   const enqueueAttachments = useCallback(async (files: File[]) => {
     const selected = fileSelection.choose(files);
     if (!selected.length) return;
+    draft?.holdCardSend(); // before the preview is read: the send must not leave without the file
     try {
       const queued = await Promise.all(
         selected.map(async ({ file, id }) => {
@@ -1631,7 +1632,7 @@ function useInitialRemoteInstall(
 ) {
   const remoteInstall = useRemoteInstallBeforeCreate(option?.machine ?? null, providerId);
   const replacesNotice = remoteInstall.beforeCreate && remoteInstall.note && option?.showNote
-    && option.machine?.deviceId === machine && notice?.key === 'harnessCatalog.notInstalled';
+    && (option.machine?.deviceId ?? null) === (machine ?? null) && notice?.key === 'harnessCatalog.notInstalled';
   return { remoteInstall, visibleHarnessNotice: replacesNotice ? null : notice };
 }
 

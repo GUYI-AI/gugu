@@ -157,6 +157,7 @@ export function useHostAskBand(
     request: {
       requestId: ask.itemId,
       title: words.title,
+      about: install ? 'app' : 'device',
       options: (ask.options ?? []).map((option) => ({
         optionId: option.optionId,
         name: option.name,

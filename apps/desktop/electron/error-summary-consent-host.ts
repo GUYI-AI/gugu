@@ -56,6 +56,8 @@ export function registerErrorSummaryConsent(deps: {
       if (owner === previousOwner) return
       const previous = previousOwner
       previousOwner = owner
+      // Saving can fail: the account is then blocked for this run, and the next start reads the record again.
+      try { store.signedIn() } catch { createLogger('error-summary').warn('The choice made before signing in was not saved for this account') }
       changed()
       if (previous === undefined) return
       try { discardPending() } catch {

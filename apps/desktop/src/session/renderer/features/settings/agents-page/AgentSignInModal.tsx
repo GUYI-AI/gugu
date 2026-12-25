@@ -61,7 +61,7 @@ type AgentSignInModalArgs = {
 };
 
 /** 登录绑定的那张面 —— 本机与远端各一种,窗口不分。 */
-type LoginBinding = Pick<AcpAuthLoginBinding, 'sendInput' | 'resize' | 'markUrlHandled' | 'dispose' | 'confirm'> & {
+type LoginBinding = Pick<AcpAuthLoginBinding, 'sendInput' | 'markUrlHandled' | 'dispose' | 'confirm'> & {
   status: { follow(listener: (state: AuthStatusModelState) => void): () => void };
   /** 再问一次登录态(本机那种有;远端那台由它自己判成没成)。 */
   refreshStatus?: () => void;
@@ -197,12 +197,6 @@ export function AgentSignInModal({ providerId, providerName, step: listed, remot
   );
 }
 
-/**
- * 登录进程没有可见的终端了,把它的宽度放到足够大:Ink 一类的 CLI 会按终端宽度给长链接**硬折行**,
- * 折开的链接主进程拼不回来(主进程也把登录终端起得一样宽,这一下是给老版本的机器补的)。
- */
-const LOGIN_COLS = 1000;
-const LOGIN_ROWS = 40;
 /** 登录命令正常退出、但读数还没翻成「已登录」:等这么久再说没登上(退出后主进程要重探一次登录态)。 */
 const EXIT_GRACE_MS = 10_000;
 
@@ -300,7 +294,6 @@ export function LinkSignIn({
         return;
       }
       bindingRef.current = binding;
-      binding.resize(LOGIN_COLS, LOGIN_ROWS);
       // The first snapshot can be the auth reading from before this attempt.
       const progress = { sawInitialReading: false };
       stop = binding.status.follow((current) => {
@@ -401,12 +394,12 @@ export function LinkSignIn({
     if (confirming || exit || login?.outcome?.kind === 'succeeded' || (submittedAt !== null && !askingAgain)) return 'verifying';
     return login && (link || login.userCode) ? 'waiting' : 'starting';
   };
-  // 宿主读得出「在不在要码」(新版本)⇒ 只在它要的时候开;读不出(老版本的机器)⇒ 留手动入口。
+  // 宿主说「在要码」才开;回调登录或从浏览器回来后留手动入口。
   const signInCode = (): SignInCodeEntry | null => login && login.transport !== 'acp-authenticate' && !failed
     ? {
         open: (inlineMode === 'code' && !!link) || login.awaitingInput === true || revealed,
         rejected: askingAgain,
-        canReveal: inlineMode === 'callback' || login.awaitingInput === undefined || returned,
+        canReveal: inlineMode === 'callback' || returned,
         kind: login.inputKind ?? 'code',
         onReveal: () => setRevealed(true),
         onSubmit: (code) => {

@@ -229,7 +229,19 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // The page is told only the one they picked, as `context.device` (absent: this computer). An older host leaves the element empty.
 // 82 (run-script.ts): `gugu.approveScripts` and `gugu.runScript`, with `scripts:run:all-machines`. The person lets a script
 // run by its exact text; it is fed to `bash -s` here or, with `on`, over the SSH path to another machine.
-export const EXTENSION_API_VERSION = 82;
+// 83 (selection-menu-dom.ts): `files.showSelectionBar({ rect, items, onPress } | null)` draws gugu's one selection bar with the
+// page's own buttons (an editor's marks, an App's picks), in the selection menu's look and place, in its stead. An older host
+// has no such member.
+// 84 (host-calls.ts, `VerbFacts.hosts`): who has a member is its row alone. An App's program has `readData` / `writeData` /
+// `listData`, `callProgram` (with `device`: its own program on that computer, where the data is), `getAppState`,
+// `readAgentHistory`, `stopAgent` and `notify`, as a page does, and no longer `onContextChanged` (main never told a program).
+// A phone's page has `onProgramNotification` outside a session too, and no `bindings` nor `files.readText` / `exists` /
+// `writeText` (a phone holds no working copy). An older host has none of the eight in a program.
+// 85 (app-send-core.ts): `gugu.dispatch(text, { preselect })` ticks that agent of the person's in the sheet, in place of the
+// page's session's; one the sheet does not list ticks nothing. Refused with `to`, with a draft of `refs` and without `my-agent`
+// offered. `gugu.pickAgent({ preselect })` now refuses an empty or non-string one it used to ignore. An older host ignores
+// `dispatch`'s and ticks the session's agent.
+export const EXTENSION_API_VERSION = 85;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -268,6 +280,11 @@ export interface ExtensionChatFolder {
   online: boolean;
   /** Whether this computer is that machine: files elsewhere are only read. Absent on a phone. @app Elsewhere, files are only read. */
   thisMachine?: boolean;
+  /**
+   * Whether that machine tells another one what changes in it (its device row's `folder_watch`): false, its gugu is too
+   * old to, and `files.onChanged` hears nothing there until it is updated. @app False: its changes are not heard until that machine's gugu is updated.
+   */
+  liveChanges?: boolean;
 }
 
 /**
@@ -824,7 +841,7 @@ export type ExtensionHostEvent =
    */
   | { type: 'programNotification'; server: string; method: string; params?: unknown };
 
-/** The background page's own preload argument: its `gugu` has the background's members, not a page's (`VerbFacts.only`). */
+/** The background page's own preload argument: its `gugu` has the background's members, not a page's (`VerbFacts.hosts`). */
 export const BACKGROUND_PAGE_ARG = '--gugu-app-background';
 
 type ExtensionFileChangeKind = 'create' | 'update' | 'delete';
@@ -841,18 +858,29 @@ export type ExtensionFileChangeBatch =
   /** A chat's files (#7257): these as they are now; `gone` ids are no longer there. */
   | { kind: 'entries'; entries: AppFileEntry[]; gone: string[] };
 
+/** Who runs an App's code: a desktop page, a phone page, its MCP program, its background page (`VerbFacts.hosts`). */
+export type AppHost = 'page' | 'phone' | 'program' | 'background';
+
 /** Everything the host knows about one verb — one row each in `BRIDGE_VERBS`. */
 interface VerbFacts {
   /** The capability it needs, or null when it needs none — or which one, from what the call names (`dispatch`'s target). */
   needs: ExtensionCapability | null | ((args: Record<string, unknown>) => ExtensionCapability | null);
   /**
-   * Which caller has it, when not every one does (真源原则 13: where a page is only fills its context, so a verb answers
-   * the same for a page, the background page and a program). Absent: all of them.
-   * - `page`: it is about a page itself — its tab's title, the person's gesture on it, its message to the background;
-   * - `background`: the background page's word to the App's pages.
-   * A host leaves out the members it has not (`typeof gugu.x`), so none of them stands there refusing.
+   * The hosts that have it, when not every one does. Absent: all of them. The one fact of who has a verb: every host's
+   * `gugu` is built from it (`hostMembers`), and every host's door refuses by it (`callRefusal`). A host leaves out the
+   * members it has not (`typeof gugu.x`), so none of them stands there refusing.
+   * - `page`: an App's page on a computer (tab, panel, widget, modal). Its own tab, the person's gesture on it, and what
+   *   needs the computer it is on: a shell (`runScript`), its keychain and prompt library, its Finder and terminal, its
+   *   WebContents (projection, mounted pages), its agents (`taskMessage`, `stopAgent`), its notifications.
+   * - `phone`: an App's page on the phone. A page's own facts (title, gesture, modal, back), but no computer: what needs
+   *   one is not its, nor anything of a conversation binding (a phone binds no App to one).
+   * - `program`: an App's MCP program. No page, no gesture, nobody clicks it: it does not hear a page's lifecycle
+   *   (`appState`, `agentsChanged`), a banner click or a link, nor its own `programNotification`.
+   * - `background`: the background page; its word to the App's pages is its own (`broadcastToViews`).
+   * A call from another machine (`agentSession.app_call`) is checked there as `program` (`app-call-from-machine.ts`),
+   * so a `machine` verb a page has elsewhere is a program's too.
    */
-  only?: 'page' | 'background' | 'program';
+  hosts?: readonly AppHost[];
   /**
    * Only inside the person's gesture (a click, a key), checked where a page script can neither fake nor extend it:
    * `true` always; a function, for the calls that need one — when the host is to show its picker (`filesUpload` with no
@@ -882,48 +910,48 @@ interface VerbFacts {
  * and a row without any of its facts does not build.
  */
 export const BRIDGE_VERBS = {
-  taskMessage: { needs: 'agents:tools', only: 'page', gesture: true },
-  showTaskPages: { needs: 'agents:tools', only: 'program' },
-  taskPageAcquire: { needs: 'agents:tools', only: 'program' },
-  taskPageSend: { needs: 'agents:tools', only: 'program' },
-  taskPageMaintain: { needs: 'agents:tools', only: 'program' },
-  taskPagePresentation: { needs: 'agents:tools', only: 'program' },
-  taskPageFilePayloads: { needs: 'agents:tools', only: 'program' },
-  taskPageRelease: { needs: 'agents:tools', only: 'program' },
-  taskPageMount: { needs: 'agents:tools', only: 'page' },
-  taskPageUnmount: { needs: 'agents:tools', only: 'page' },
+  taskMessage: { needs: 'agents:tools', gesture: true, hosts: ['page'] },
+  showTaskPages: { needs: 'agents:tools', hosts: ['program'] },
+  taskPageAcquire: { needs: 'agents:tools', hosts: ['program'] },
+  taskPageSend: { needs: 'agents:tools', hosts: ['program'] },
+  taskPageMaintain: { needs: 'agents:tools', hosts: ['program'] },
+  taskPagePresentation: { needs: 'agents:tools', hosts: ['program'] },
+  taskPageFilePayloads: { needs: 'agents:tools', hosts: ['program'] },
+  taskPageRelease: { needs: 'agents:tools', hosts: ['program'] },
+  taskPageMount: { needs: 'agents:tools', hosts: ['page'] },
+  taskPageUnmount: { needs: 'agents:tools', hosts: ['page'] },
   /** Generic picture/input resources. Scope comes from the host's task binding, not the argument object. */
-  projectionCreate: { needs: 'agents:tools', only: 'program' },
-  projectionPublish: { needs: 'agents:tools', only: 'program' },
-  projectionPresent: { needs: 'agents:tools', only: 'program' },
-  projectionClose: { needs: 'agents:tools', only: 'program' },
-  projectionClosed: { needs: 'agents:tools', only: 'program' },
-  projectionInputResult: { needs: 'agents:tools', only: 'program' },
-  projectionWatch: { needs: 'agents:tools', only: 'page' },
-  projectionMediaOpen: { needs: 'agents:tools', only: 'page' },
-  projectionMediaAnswer: { needs: 'agents:tools', only: 'page' },
-  projectionMediaSign: { needs: 'agents:tools', only: 'page' },
-  projectionMediaClose: { needs: 'agents:tools', only: 'page' },
-  projectionUnwatch: { needs: 'agents:tools', only: 'page' },
-  projectionSend: { needs: 'agents:tools', only: 'page' },
+  projectionCreate: { needs: 'agents:tools', hosts: ['program'] },
+  projectionPublish: { needs: 'agents:tools', hosts: ['program'] },
+  projectionPresent: { needs: 'agents:tools', hosts: ['program'] },
+  projectionClose: { needs: 'agents:tools', hosts: ['program'] },
+  projectionClosed: { needs: 'agents:tools', hosts: ['program'] },
+  projectionInputResult: { needs: 'agents:tools', hosts: ['program'] },
+  projectionWatch: { needs: 'agents:tools', hosts: ['page'] },
+  projectionMediaOpen: { needs: 'agents:tools', hosts: ['page'] },
+  projectionMediaAnswer: { needs: 'agents:tools', hosts: ['page'] },
+  projectionMediaSign: { needs: 'agents:tools', hosts: ['page'] },
+  projectionMediaClose: { needs: 'agents:tools', hosts: ['page'] },
+  projectionUnwatch: { needs: 'agents:tools', hosts: ['page'] },
+  projectionSend: { needs: 'agents:tools', hosts: ['page'] },
   /** The App's own sandboxed page, in the host's dialog shell. No new authority or per-call consent. */
-  modalOpen: { needs: null, only: 'page' },
-  appSurfaceOpen: { needs: 'agents:tools', only: 'program' },
-  appSurfaceScreen: { needs: 'agents:tools', only: 'program' },
-  appSurfaceUpdate: { needs: 'agents:tools', only: 'program' },
-  appSurfaceClose: { needs: 'agents:tools', only: 'program' },
-  appSurfacePost: { needs: 'agents:tools', only: 'page' },
-  modalClose: { needs: null, only: 'page' },
+  modalOpen: { needs: null, hosts: ['page', 'phone'] },
+  appSurfaceOpen: { needs: 'agents:tools', hosts: ['program'] },
+  appSurfaceScreen: { needs: 'agents:tools', hosts: ['program'] },
+  appSurfaceUpdate: { needs: 'agents:tools', hosts: ['program'] },
+  appSurfaceClose: { needs: 'agents:tools', hosts: ['program'] },
+  appSurfacePost: { needs: 'agents:tools', hosts: ['page'] },
+  modalClose: { needs: null, hosts: ['page', 'phone'] },
   /** Runtime keyboard traversal at the edge of a modal guest; not an App-facing member. */
-  modalKey: { needs: null, only: 'page' },
+  modalKey: { needs: null, hosts: ['page', 'phone'] },
   /** Facts about where this surface sits. */
   getContext: { needs: null },
-  navigationGo: { needs: null, only: 'page' },
+  navigationGo: { needs: null, hosts: ['page', 'phone'] },
   /** The page holds a Back step of its own (a folder inside the App): the host's Back goes to it first (`onBack`). */
-  navigationClaimBack: { needs: null, only: 'page' },
-  showContextMenu: { needs: null, only: 'page' },
+  navigationClaimBack: { needs: null, hosts: ['page', 'phone'] },
+  showContextMenu: { needs: null, hosts: ['page', 'phone'] },
   /** `<gugu-device-picker>` was pressed: the host's list opens at it. The pick arrives as `context.device`; the list never does. */
-  chooseDevice: { needs: null, gesture: true, only: 'page' },
+  chooseDevice: { needs: null, gesture: true, hosts: ['page'] },
   /**
    * What the app is showing right now.
    *
@@ -935,11 +963,11 @@ export const BRIDGE_VERBS = {
    */
   getAppState: { needs: null },
   /** Rename this tab (its own tab only). */
-  setTabTitle: { needs: null, only: 'page' },
+  setTabTitle: { needs: null, hosts: ['page', 'phone'] },
   /** Mark this tab as having something new (its own tab only). */
-  setTabBadge: { needs: null, only: 'page' },
+  setTabBadge: { needs: null, hosts: ['page', 'phone'] },
   /** Say whether a tab this page drew has edits not yet saved: the host's dot, and its question before closing. */
-  setTabDirty: { needs: null, only: 'page' },
+  setTabDirty: { needs: null, hosts: ['page', 'phone'] },
   /** Ask the host to open an http(s) URL: a tab in the page's chat/session, or the system browser with external:true. */
   openBrowserTab: { needs: null },
   /** Say something went wrong, loudly, where the user can see it. */
@@ -952,9 +980,9 @@ export const BRIDGE_VERBS = {
    * 仍然由它落到的那一头各自的能力决定 —— 后台想读文件照样要 `files:read`。
    */
   // 演练里也照常:App 跟自己的后台页说话,是 App 自己的事(owner 10-13)。
-  sendToBackground: { needs: null, only: 'page' },
+  sendToBackground: { needs: null, hosts: ['page'] },
   /** 后台 → 自己所有活着的视图。同上,不要能力。 */
-  broadcastToViews: { needs: null, only: 'background' },
+  broadcastToViews: { needs: null, hosts: ['background'] },
   /**
    * Hand something to someone (15, app-dispatch-core.ts): a member of a chat (a whisper, or `visible`), one of the person's
    * agents, a new agent — or only a draft into a chat's or an agent's composer. No target: the person picks in the host's
@@ -966,29 +994,29 @@ export const BRIDGE_VERBS = {
    * A chat's messages, as whoever reads sees them (`app-messages-core.ts`): a stretch of its timeline or one thread, and the
    * ones holding a piece of text or naming a file — the doors an agent's `message_history` / `message_search` take.
    */
-  bindingsGet: { needs: 'chat:unread', only: 'page' },
+  bindingsGet: { needs: 'chat:unread', hosts: ['page'] },
   /**
    * #1927 (40): the bound conversation's chat-folder files, read only and as the person — one folder listed, one file's
    * text read, by its path there. The host finds the chat from the binding; the call never names one.
    */
-  bindingsList: { needs: 'chat:files', only: 'page' },
-  bindingsRead: { needs: 'chat:files', only: 'page' },
+  bindingsList: { needs: 'chat:files', hosts: ['page'] },
+  bindingsRead: { needs: 'chat:files', hosts: ['page'] },
   /**
    * #1928 (43): the schedules of the agent the bound conversation is with — listed, heard changing (`schedulesChanged`),
    * and changed through the host's schedule store by the caller's operation id. The host finds the agent from the binding.
    */
-  bindingsSchedules: { needs: 'chat:schedules', only: 'page' },
-  bindingsSchedulesWatch: { needs: 'chat:schedules', only: 'page' },
-  bindingsScheduleControl: { needs: 'chat:schedules:control', only: 'page' },
+  bindingsSchedules: { needs: 'chat:schedules', hosts: ['page'] },
+  bindingsSchedulesWatch: { needs: 'chat:schedules', hosts: ['page'] },
+  bindingsScheduleControl: { needs: 'chat:schedules:control', hosts: ['page'] },
   /**
    * #1925 (44) A short line in the host's own toast, as the host says 「更改已保存」 after a save: only from a page the person
    * works, while it is on screen and has the focus; text only (no action, link or icon), at most `APP_TOAST_MAX` characters,
    * one every `APP_TOAST_INTERVAL_MS` (else `rate-limited`). No capability: it says nothing outside what the page could
    * show itself, and only while the person is looking at it.
    */
-  toast: { needs: null, only: 'page' },
+  toast: { needs: null, hosts: ['page', 'phone'] },
   /** 64 A widget page's content is drawn (`gugu.ready()`): the host takes its last picture away and keeps this one. */
-  ready: { needs: null, only: 'page' },
+  ready: { needs: null, hosts: ['page', 'phone'] },
   messagesHistory: { needs: 'chat:read' },
   messagesSearch: { needs: 'chat:read' },
   /**
@@ -1006,28 +1034,28 @@ export const BRIDGE_VERBS = {
    * `gugu.prompts` (34): the person's own prompts, the 「我的」 group of the composer's `/` menu (prompt-library.ts). An App's
    * prompts are listed, never written; a delete is shown to the person at once with its undo.
    */
-  promptsList: { needs: 'prompts' },
-  promptsSave: { needs: 'prompts' },
-  promptsDelete: { needs: 'prompts' },
+  promptsList: { needs: 'prompts', hosts: ['page', 'program', 'background'] },
+  promptsSave: { needs: 'prompts', hosts: ['page', 'program', 'background'] },
+  promptsDelete: { needs: 'prompts', hosts: ['page', 'program', 'background'] },
   cloudRead: { needs: null },
-  cloudWrite: { needs: null, gesture: true, only: 'page' },
+  cloudWrite: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * `gugu.credentials` (61, app-credentials.ts): a request the host sends for the page with the credential the person
    * picked for that website; the value never reaches the page. Gated by `permissions.credentials`, `permissions.network`
    * and that pick, not a capability word. A page an agent works never uses the person's credential: a read there answers
    * `unavailable`, a write is handed to the agent.
    */
-  credentialsRead: { needs: null, only: 'page' },
-  credentialsWrite: { needs: null, gesture: true, only: 'page' },
-  credentialsChoose: { needs: null, gesture: true, only: 'page' },
-  cloudProgramWrite: { needs: null, only: 'program' },
-  cloudSubscribe: { needs: null, only: 'page' },
-  cloudUnsubscribe: { needs: null, only: 'page' },
+  credentialsRead: { needs: null, hosts: ['page'] },
+  credentialsWrite: { needs: null, gesture: true, hosts: ['page'] },
+  credentialsChoose: { needs: null, gesture: true, hosts: ['page'] },
+  cloudProgramWrite: { needs: null, hosts: ['program'] },
+  cloudSubscribe: { needs: null, hosts: ['page', 'phone'] },
+  cloudUnsubscribe: { needs: null, hosts: ['page', 'phone'] },
   /**
    * The person picks one of their own agents in the host's 「交给谁」 sheet, in the App's words: an App never lists them.
    * The answer is whom, or that they cancelled.
    */
-  pickAgent: { needs: null, gesture: true, only: 'page' },
+  pickAgent: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * The agents at work, and how each one is doing.
    *
@@ -1045,7 +1073,7 @@ export const BRIDGE_VERBS = {
    * merging them would make the narrower one unobtainable — you would have to
    * hand over the conversation to get a status light.
    */
-  readAgentHistory: { needs: 'agents:history' },
+  readAgentHistory: { needs: 'agents:history', hosts: ['page', 'program', 'background'] },
   /** External CLI history is every session, never only the agents this App started. */
   sessionsIndex: { needs: 'agents:history:all', machine: true, reads: true },
   sessionsRead: { needs: 'agents:history:all', machine: true, reads: true },
@@ -1056,7 +1084,7 @@ export const BRIDGE_VERBS = {
    * 起会话和投轮次确实会消耗额度,但那是使用这个产品的后果,不是一个需要独立守卫
    * 的类别 —— agent 早就能递归起 agent,中间也没有预算闸。
    */
-  stopAgent: { needs: 'agents:control' },
+  stopAgent: { needs: 'agents:control', hosts: ['page', 'program', 'background'] },
   /**
    * The extension's own data folder, shared with the MCP programs it runs
    * (`GUGU_EXTENSION_DATA_DIR`). No capability: it is the extension's own storage,
@@ -1073,11 +1101,11 @@ export const BRIDGE_VERBS = {
    */
   callProgram: { needs: null, machine: true },
   /** The person lets the App run these scripts, in the host's sheet with each one's text. Nothing else makes a script runnable. */
-  approveScripts: { needs: 'scripts:run:all-machines', gesture: true, only: 'page' },
+  approveScripts: { needs: 'scripts:run:all-machines', gesture: true, hosts: ['page'] },
   /** One script they approved, to the character, on this computer or a machine they reach over SSH. */
-  runScript: { needs: 'scripts:run:all-machines', only: 'page' },
+  runScript: { needs: 'scripts:run:all-machines', hosts: ['page'] },
   /** Post a system banner under this extension's name. */
-  notify: { needs: 'notifications' },
+  notify: { needs: 'notifications', hosts: ['page', 'program', 'background'] },
   /**
    * A link that opens one of this extension's tabs from outside gugu — for a README,
    * an email, an OAuth redirect. No capability: a link does nothing until a person
@@ -1098,13 +1126,13 @@ export const BRIDGE_VERBS = {
   /** Up to 512 KB of a working copy's file at an offset (`f.read`): how a file of any size is read, on its own machine. */
   filesRead: { needs: ({ ref }) => ref !== null && typeof ref === 'object' && 'workspace' in ref ? 'files:read' : null, machine: 'place', reads: true },
   /** A working copy's text whole, and whether it is there, in those pieces: gated as filesOpen, in `app-files.ts`. */
-  filesReadText: { needs: null },
+  filesReadText: { needs: null, hosts: ['page', 'program', 'background'] },
   /** 60 (file-selection.ts): Cite or Send pressed on the page's selection menu, in the person's gesture: a draft, or the host's own box. */
-  filesSelectionAction: { needs: null, only: 'page', gesture: true },
-  filesExists: { needs: null },
+  filesSelectionAction: { needs: null, gesture: true, hosts: ['page', 'phone'] },
+  filesExists: { needs: null, hosts: ['page', 'program', 'background'] },
   /** What survives a crash of a file's unsaved edits, on the file's machine: read, kept (`text`), dropped (`text: null`). */
   filesDraft: { needs: null, machine: 'place' },
-  filesWriteText: { needs: null },
+  filesWriteText: { needs: null, hosts: ['page', 'program', 'background'] },
   /**
    * Files across every chat the reader is in (gugu-supabase 20261017002319): found by a piece of their path, and the ones
    * this person opened last. `files:read` already reads any chat they are in, so it is the same consent.
@@ -1112,11 +1140,11 @@ export const BRIDGE_VERBS = {
   filesSearch: { needs: 'files:read' },
   filesRecent: { needs: 'files:read' },
   filesCreate: { needs: 'files:write', machine: 'place' },
-  filesViewPreferences: { needs: 'files:read', only: 'page' },
+  filesViewPreferences: { needs: 'files:read', hosts: ['page', 'phone'] },
   filesRemove: { needs: 'files:write', machine: 'place' },
   filesRename: { needs: 'files:write', machine: 'place' },
   /** 「设为临时 / 一直保留」: the person's own upload, from the page they act in (an App's program has no say in it). */
-  filesKeep: { needs: 'files:write', only: 'page' },
+  filesKeep: { needs: 'files:write', hosts: ['page', 'phone'] },
   /** 子文件夹: a folder made (all the way down; one already there is answered), and a file or folder moved into another. */
   filesMkdir: { needs: 'files:write', machine: 'place' },
   filesMove: { needs: 'files:write', machine: 'place' },
@@ -1126,14 +1154,14 @@ export const BRIDGE_VERBS = {
   /** One part of a file going into a working copy (`files.upload` with bytes): where the working copy is, however large the file. */
   filesWriteChunk: { needs: 'files:write', machine: 'place' },
   /** A working copy's file or folder shown in this computer's file manager. */
-  filesReveal: { needs: 'files:read', only: 'page' },
+  filesReveal: { needs: 'files:read', hosts: ['page'] },
   /** 「用 VS Code 打开」: the programs of this computer a file can be opened in, and opening it in one. */
-  filesOpenInApps: { needs: 'files:read', only: 'page' },
-  filesOpenIn: { needs: 'files:read', gesture: true, only: 'page' },
-  filesTerminalOffer: { needs: 'files:read', only: 'page' },
-  filesOpenTerminal: { needs: 'files:read', gesture: true, only: 'page' },
+  filesOpenInApps: { needs: 'files:read', hosts: ['page'] },
+  filesOpenIn: { needs: 'files:read', gesture: true, hosts: ['page'] },
+  filesTerminalOffer: { needs: 'files:read', hosts: ['page'] },
+  filesOpenTerminal: { needs: 'files:read', gesture: true, hosts: ['page'] },
   /** A `files.download` under way stopped: what it had saved goes. */
-  filesDownloadStop: { needs: null, only: 'page' },
+  filesDownloadStop: { needs: null, hosts: ['page'] },
   /**
    * A stored file's content replaced: the same file, its new content (G1). Gated like open read-write: the file the host
    * handed this page needs nothing, any other `files:write` (checked in `app-files.ts`).
@@ -1154,43 +1182,43 @@ export const BRIDGE_VERBS = {
    */
   filesUpload: { needs: 'files:write', gesture: (args) => args.pick === true },
   /** Save a file to disk through the host's save dialog, inside a gesture. Gated like open. */
-  filesDownload: { needs: null, gesture: true, only: 'page' },
+  filesDownload: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * API 23: 「转发」 files — the host's forward page for them (the person picks the chats there; the page learns nothing of
    * them). Inside a gesture; gated like download: forwarding a reference needs no more than reading it.
    */
-  filesForward: { needs: null, gesture: true, only: 'page' },
+  filesForward: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * 「用 X 打开」: open a file with the App the person uses for it where it lives (the claims in `opensFiles.chat` or
    * `opensFiles.session`, 「用哪个打开」 when several). Inside a gesture; gated like download. `peek` (G1): beside the
    * page that asked, in its slot, the page left as it is — a chat file nobody opens in the host's preview there.
    */
-  filesOpenWith: { needs: null, gesture: true, only: 'page' },
+  filesOpenWith: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * Bring a message into view: its chat opens, scrolled to it (the files' source messages, 真源 §2.4) — any chat the
    * person is in, wherever the page is. Inside a gesture; the page learns nothing about the message.
    */
-  showMessage: { needs: null, gesture: true, only: 'page' },
+  showMessage: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * Bring a session into view, as a click on its row in the task list does — one of this computer's, or one of another
    * computer's the list shows (#6264) — wherever the page is. Its id as `ctx.session.id`, `listAgents`' `sessionId` and a
    * tool call's `call.session` give it. Inside a gesture; the page learns nothing about the session. `peek` (G1): its own
    * session page beside the page that asked, instead.
    */
-  showSession: { needs: null, gesture: true, only: 'page' },
+  showSession: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * The person clicked a link of gugu's own in the page (what `linkTo` makes): it opens through the one opener a link
    * from outside gugu takes. Public on `window.gugu`; the runtime also sends a real click on an
    * `<a>`; a page script that moves `location` is still stopped at `will-navigate`, and any other link is still refused.
    */
-  openLink: { needs: null, gesture: true, only: 'page' },
+  openLink: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**
    * Put text on the system clipboard (`gugu.clipboard.writeText`). No capability, as on the
    * web: it needs the person's gesture — read where a page script cannot fake it (`CallRefusalCaller`)
    * — and it only ever writes. It exists because a sandboxed frame on
    * WebView 133 offers no copy menu at all (真源 §4, L1 T3).
    */
-  clipboardWriteText: { needs: null, gesture: true, only: 'page' },
+  clipboardWriteText: { needs: null, gesture: true, hosts: ['page', 'phone'] },
 } as const satisfies Record<string, VerbFacts>;
 
 export type ExtensionBridgeMethod = keyof typeof BRIDGE_VERBS;
@@ -1226,7 +1254,7 @@ export function gestureRefusal(method: string): { code: 'denied'; message: strin
   return { code: 'denied', message: `${method} needs a gesture from the person: call it from a click or key handler` };
 }
 
-const CALLER_WORDS = { page: 'a page', background: 'the background page', program: 'a program' } as const;
+const HOST_WORDS = { page: 'a page', phone: "a phone's page", background: 'the background page', program: 'a program' } as const;
 
 /**
  * Who is calling, as the verb's row needs to know it. A page's `gesture` is a fact, never the page's word: whether the
@@ -1235,12 +1263,12 @@ const CALLER_WORDS = { page: 'a page', background: 'the background page', progra
  * document, the App frame's parent in an origin of its own (gate.ts). Every host reads it there and hands it here.
  */
 export type CallRefusalCaller =
-  | { kind: 'page'; has: (capability: ExtensionCapability) => boolean; gesture: boolean; widget: boolean; decorative?: boolean }
+  | { kind: 'page' | 'phone'; has: (capability: ExtensionCapability) => boolean; gesture: boolean; widget: boolean; decorative?: boolean }
   | { kind: 'background' | 'program'; has: (capability: ExtensionCapability) => boolean };
 
 /**
  * Whether this caller may make this call at all, by the verb's row — said in the same words on every host (the desktop's
- * main, the phone's host): a verb that is no verb, one that is another caller's (`only`), one whose capability this App
+ * main, the phone's host): a verb that is no verb, one this host has not (`hosts`), one whose capability this App
  * has not (`needs`), and one outside the gesture it needs. Null: it may.
  */
 export function callRefusal(
@@ -1251,17 +1279,17 @@ export function callRefusal(
   const facts = verbFacts(method);
   if (!facts) return { code: 'invalid', message: `Unknown method: ${method}` };
   // Not on its `gugu` at all (`typeof gugu.x`): only a caller that went around its host gets here.
-  if (facts.only && facts.only !== caller.kind) return { code: 'invalid', message: `${method} is ${CALLER_WORDS[facts.only]}'s; ${CALLER_WORDS[caller.kind]} has none` };
+  if (facts.hosts && !facts.hosts.includes(caller.kind)) return { code: 'invalid', message: `${method}: ${HOST_WORDS[caller.kind]} has none` };
   // Named so the author can see which declaration is missing (or was taken back) instead of guessing why a call stopped working.
   const needs = capabilityNeeded(facts, args);
   if (needs !== null && !caller.has(needs)) return { code: 'denied', message: `Not permitted: this App does not have "${needs}"` };
-  if (caller.kind === 'page' && caller.decorative
+  const page = caller.kind === 'page' || caller.kind === 'phone' ? caller : null;
+  if (page?.decorative
     && (needsGesture(method, args) || ['appSurfacePost', 'modalOpen', 'modalKey', 'projectionSend', 'openLink'].includes(method))) {
     return { code: 'denied', message: 'A decorative surface cannot receive input, request focus or forward a person’s actions' };
   }
   // Only a page has a gesture: the background page and a program never make a call that needs one.
-  if ((caller.kind !== 'page' || !caller.gesture)
-    && (needsGesture(method, args) || (caller.kind === 'page' && caller.widget && method === 'dispatch'))) return gestureRefusal(method);
+  if (!page?.gesture && (needsGesture(method, args) || (page?.widget && method === 'dispatch'))) return gestureRefusal(method);
   return null;
 }
 
@@ -1280,7 +1308,7 @@ export const BRIDGE_ERRORS = {
   'content-changed': 'it changed since you read it: read again, merge, save',
   'too-large': 'over the limit: an upload 25 MB, a forward from a working copy 512 MiB, a call to another computer 1 MB, an App data file 8 MB',
   'rate-limited': 'too often: later ones go through',
-  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run. With `detail.reason` `transfer-full` a transfer allowance is used up (`detail.scope`, `detail.kind`): asking again before it resets gets the same answer, so do not retry it on your own',
+  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run. With `detail.reason` `transfer-full` a transfer allowance is used up (`detail.scope`, `detail.kind`): asking again before it resets gets the same answer, so do not retry it on your own. With `detail.reason` `no-live-documents` the requested file needs a document service that this installation does not run. Do not retry. Markdown documents open as read-only snapshots here',
   'not-installed': 'that computer has not got your App',
   'version-mismatch': 'that computer has another version of it',
   'machine-outdated': 'that computer\'s gugu is too old for the call; `detail.machine` names it, and gugu offers the update',
@@ -1293,7 +1321,8 @@ export type BridgeErrorCode = keyof typeof BRIDGE_ERRORS;
  * of that code it was (`invalid` → `folder`, `live-text-file`, `expected-updated-at`; `content-changed` → `replaced-since`
  * with the file's `name`, `now` and `expected`, `old-not-found`; `ambiguous` → `old-matches-many`; `unavailable` →
  * `transfer-full`, a used-up transfer allowance, with its `scope` (account, group, global) and `kind` (download, storage):
- * not to be retried on its own, only when the person asks again after the allowance resets),
+ * not to be retried on its own, only when the person asks again after the allowance resets; `no-live-documents`, a
+ * document `files.open` cannot open live on an installation with no document service: not to be retried at all),
  * plus the numbers it is about.
  */
 export type ErrorDetail = { reason: string } & Record<string, string | number>;

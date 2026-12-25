@@ -1,3 +1,4 @@
+import { deliveryPolicy } from '@gugu/core/local/delivery/policy';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
@@ -284,7 +285,7 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },
-    process: async () => lease<Worker>(await acpWorkerLease()) as ProcessLease,
+    process: async () => lease<Worker>(await acpWorkerLease(sessionId)) as ProcessLease,
     async channel(have, signal, gen): Promise<AdmittedChannel> {
       const admitted = admitAcpChannel(attempt, have, signal, gen);
       attempt.starting = admitted.then(() => true, () => false);
@@ -376,8 +377,7 @@ function sendAcpPrompt(
 ): Promise<AcpAdmission> {
   const { sessionId } = attempt;
   const { delivery } = pending.message;
-  // The row carries the sender's choice; an envelope's own origin is still read from its text.
-  const origin = turn.origin ?? delivery?.origin;
+  const origin = turn.origin ?? delivery?.origin ?? deliveryPolicy(pending.sources).origin;
   // The host decided: steer goes into the running turn; nothing goes into the runtime's queue. Where the runtime cannot
   // take it now (an idle-only agent working, a steer while it cancels or compacts) it says busy, and the row waits for idle.
   return injectEmdashPromptDetached(sessionId, pending.message.text, {
@@ -442,7 +442,7 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
   attempt.stopping = true;
   try {
     if (have.process || have.channel) {
-      await stopAcpSessionAndSettle(have.process ? read<Worker>(have.process) : await acpWorkerLease(), sessionId);
+      await stopAcpSessionAndSettle(have.process ? read<Worker>(have.process) : await acpWorkerLease(sessionId), sessionId);
     } else if (have.platform || (!attempt.platformPreparation && have.capabilities)) await releaseEmdashPlatformSession(sessionId);
     else if (attempt.platformPreparation) {
       // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):

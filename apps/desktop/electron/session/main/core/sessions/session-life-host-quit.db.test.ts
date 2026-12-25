@@ -22,7 +22,7 @@ import { stopAcpSessionAndSettle } from '@main/core/acp/runtime-process/host';
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
@@ -48,7 +48,7 @@ function host(teardown: LegAdapter['teardown'] = async () => {}) {
       }, dispatch, teardown,
       onExit: (_have, cb) => { exits.push(cb); return () => {}; }, onAgent: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure, publish: () => {}, removed: () => {}, failed, now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure, publish: () => {}, removed: () => {}, failed, refuseOutsideHome: () => {}, now: Date.now });
   const startFailures = () => failed.mock.calls.map(([, error]) => String(error)).filter(text => text.includes('Start stage'));
   return { owner, stages, exits, dispatch, letGo: async () => {}, reportFailure, startFailures,
     handshake: (next: () => Promise<void>) => { handshake = next; },
@@ -168,7 +168,7 @@ async function quitThenRestart(teardown: LegAdapter['teardown']) {
 async function freshFixture() {
   fixture.close();
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
 }
 
 it('#1995 a worker killed before the quit reaches its session ends the session where ⌘Q does: same state, same hold, usable after restart', async () => {

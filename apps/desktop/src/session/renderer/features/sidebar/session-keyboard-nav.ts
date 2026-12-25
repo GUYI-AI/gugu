@@ -118,7 +118,7 @@ class SessionKeyboardNavStore {
   }
 
   /** The agent row the keyboard stands on, else the open agent. */
-  private get target(): SidebarNavNode | null {
+  get target(): SidebarNavNode | null {
     const { sessionId, projectId } = keyboardSidebarRow()?.dataset ?? {};
     return sessionId && projectId ? { kind: 'conversation', projectId, sessionId } : this.cursor;
   }
@@ -126,9 +126,9 @@ class SessionKeyboardNavStore {
   // ---- conversation actions (never act on a project row or the New task entry) ----
 
   /** Open the shared session rename dialog for the exact conversation under the cursor. */
-  startRename(target?: SidebarNavNode): boolean {
+  startRename(target?: SidebarNavNode): void {
     const node = target ?? this.target;
-    if (node?.kind !== 'conversation') return false;
+    if (node?.kind !== 'conversation') return;
     this.clearPendingArchive();
     // 别的机器上还没挂的那一行:先挂上(没连上 / 挂完找不到都当场说),键已经接住。
     withMountedSession(node.projectId, node.sessionId, (session) =>
@@ -137,19 +137,17 @@ class SessionKeyboardNavStore {
         currentTitle: session.data.title,
       })
     );
-    return true;
   }
 
-  togglePin(): boolean {
+  togglePin(): void {
     const node = this.target;
-    if (node?.kind !== 'conversation') return false;
+    if (node?.kind !== 'conversation') return;
     this.clearPendingArchive();
     // Pinning lifts the conversation out of its project subtree into the Pinned section; the cursor
     // is keyed by conversation id, so the highlight follows the row to its new home by itself.
     withMountedSession(node.projectId, node.sessionId, (session, manager) => {
       void manager.setSessionPinned(node.sessionId, session.data.isPinned !== true);
     });
-    return true;
   }
 
   /**
@@ -158,15 +156,14 @@ class SessionKeyboardNavStore {
    * Archive, not delete (#6949): the person's side only ever archives, same as the agent's
    * `session_archive`; the undo toast and Session history bring it back.
    */
-  pressArchive(): boolean {
+  pressArchive(): void {
     const node = this.target;
-    if (node?.kind !== 'conversation') return false;
+    if (node?.kind !== 'conversation') return;
     if (this.pendingArchiveSessionId === node.sessionId) {
       this.archive();
-      return true;
+      return;
     }
     this.armArchive(node.sessionId);
-    return true;
   }
 
   /** The one archive confirmation for the agent under the keyboard; the palette asks at once, the key on its second press. */

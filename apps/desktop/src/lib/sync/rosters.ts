@@ -12,8 +12,8 @@
  *   That second read goes once `roster_v` is in my_list.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
-import { askingPeople, peopleFromRows, type Identity, type PeopleAsk } from '../account/displayIdentity'
-import type { RosterSeat as EventSeat } from './rosterSeats'
+import { askPeople, peopleFromRows, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import type { RosterSeat as EventSeat, SittingSeat } from './rosterSeats'
 import { headChannel } from '../chatChannelNames'
 import type { Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
@@ -21,8 +21,8 @@ import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
 import { AccountCacheResetError } from '../localSyncDb'
 import type { CellTable } from './cells'
-import { isListed } from './conversation'
-import { readRosters, type Roster, type RosterSeat, type StoredRoster } from './listAnswers'
+import { isListed } from '@gugu/core/shared/chat-list/conversation'
+import { readRosters, seatsWhole, type Roster, type RosterSeat, type StoredRoster } from './listAnswers'
 import { rosterKey } from './listEvents'
 
 /** One seat of a room that came, left, or changed role or listen mode; `memberId` null: the room moved and who is not known. */
@@ -55,6 +55,7 @@ function seatsMoved(chatId: string, before: readonly RosterSeat[], after: readon
 export function restoredRoster(stored: StoredRoster): { value: Roster | undefined; v?: string; owed?: string } {
   const owed = stored.owed === undefined ? {} : { owed: String(stored.owed) }
   if (!('seats' in stored)) return { value: undefined, ...owed }
+  if (!seatsWhole(stored.seats)) return { value: undefined, owed: String(Math.max(stored.v, stored.owed ?? -1)) }
   return { value: { chat_id: stored.chat_id, v: stored.v, seats: stored.seats }, v: String(stored.v), ...owed }
 }
 
@@ -71,7 +72,7 @@ export function createRosters(at: {
   read: (ids: readonly string[]) => Promise<unknown>
   /** Stored before the seats that name them are drawn. */
   people: (rows: Identity[], sent: PeopleAsk) => Promise<void>
-  /** People a seat event brought (@@@people-said). */
+  /** People a seat event brought: stored when not held; one held who looks other is read by id. */
   heard: (rows: Identity[]) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
@@ -103,11 +104,10 @@ export function createRosters(at: {
     isGroup(id) && !at.lined(id) && get(id) !== undefined && table.stoodAt(headChannel(id)) === undefined && at.connection.answering()
 
   async function readBatch(ids: readonly string[], sent: number): Promise<void> {
-    const { rooms, unnamed } = await askingPeople(async (sentPeople) => {
-      const answer = readRosters(await at.read(ids))
-      if (!stopped) await at.people(answer.people, sentPeople)
-      return answer
-    })
+    const sentPeople = askPeople()
+    const { rooms, people, unnamed } = readRosters(await at.read(ids))
+    if (stopped) return
+    await at.people(people, sentPeople)
     if (stopped) return
     at.unnamed(unnamed)
     const answered = new Map(rooms.map(room => [room.chat_id, room]))
@@ -225,12 +225,12 @@ export function createRosters(at: {
       if (!held || held.v !== v - 1) return false
       const was = new Map(held.seats.map(seat => [seat.user_id, seat]))
       const now = new Map(seats.map(seat => [seat.user_id, seat]))
-      const sits = (seat: EventSeat): RosterSeat => {
+      const sits = (seat: SittingSeat): RosterSeat => {
         const joined_at = seat.joined_at ?? was.get(seat.user_id)?.joined_at
-        return { user_id: seat.user_id, role: seat.role as RosterSeat['role'], type: seat.type, listen_mode: seat.listen_mode, ...(joined_at ? { joined_at } : {}) }
+        return { user_id: seat.user_id, role: seat.role as RosterSeat['role'], type: seat.type, listen_mode: seat.listen_mode, ...(joined_at ? { joined_at } : {}), joined_seq: seat.joined_seq, last_read_seq: seat.last_read_seq }
       }
       // Who came, or sat down again in one commit (a new joined_at), stands where a whole read puts them: (joined_at, user_id).
-      const placed = (seat: EventSeat) => !seat.left && (!was.has(seat.user_id) || (!!seat.joined_at && seat.joined_at !== was.get(seat.user_id)!.joined_at))
+      const placed = (seat: EventSeat): seat is SittingSeat => !seat.left && (!was.has(seat.user_id) || (!!seat.joined_at && seat.joined_at !== was.get(seat.user_id)!.joined_at))
       const next = held.seats.flatMap(seat => { const moved = now.get(seat.user_id); return !moved ? [seat] : moved.left || placed(moved) ? [] : [sits(moved)] })
       const after = (a: RosterSeat, b: RosterSeat) => !!a.joined_at && !!b.joined_at && (a.joined_at > b.joined_at || (a.joined_at === b.joined_at && a.user_id > b.user_id))
       for (const seat of seats) {

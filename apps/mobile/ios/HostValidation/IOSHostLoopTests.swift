@@ -106,6 +106,7 @@ private final class LoopFixture {
                     for (key, value) in body { command[key] = value }; self.command = command
                 }
                 result = [command]
+            case "set_agent_runtime_state": break
             case "recheck_device_command_execution": result = self.commandLeaseValid
             case "active_users":
                 let raw = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "id" }!.value!

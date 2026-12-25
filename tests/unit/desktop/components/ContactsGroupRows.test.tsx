@@ -57,7 +57,7 @@ describe('contacts Groups page', () => {
     await render()
     const ids = [...harness.container.querySelectorAll<HTMLElement>('[data-testid="contacts-section-pane"] [data-group-id]')].map((r) => r.dataset.groupId)
     expect(ids).toEqual(['desk', 'old', 'quiet'])
-    expect(row('desk').textContent).toContain('1 人 · 2 个智能体')
+    expect(row('desk').textContent).toContain('1 人，2 个智能体')
     expect(row('desk').querySelector('[data-slot="chip"][data-shape="count"]')?.textContent).toBe('3')
     expect(row('desk').hasAttribute('data-emphasis')).toBe(true)
     expect(row('old').textContent).toContain('2 人')

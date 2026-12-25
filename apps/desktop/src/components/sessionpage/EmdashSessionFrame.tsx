@@ -17,6 +17,7 @@ import { platform } from '@/platform'
 import { i18n } from '@/i18n'
 import { useTheme, type Theme } from '@/store/theme'
 import { sessionSkinClassName } from './sessionSkin'
+import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { hasStartupMotion, retainStartupMotion, subscribeStartupMotion } from '@/lib/startup-motion'
@@ -188,8 +189,9 @@ const GUGU_SKIN_BRIDGE_CSS = `
    e2e/agent/taskpage-emdash-skin-shots.spec.ts(#6270 已删) 的 "Home ... label font-family" 诊断)。
    :where() 保零特异度,!important 只用来稳赢 preflight。
    .gg-md 的后代排除:共享 markdown 排版自己定字体(正文继承这里的 Sora、代码行 mono、公式 KaTeX),
-   被钉成 Sora 的是代码里的着色 span 和整棵 KaTeX 子树。 */
-.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root], [data-chat-root] *, [data-chat-overlay], [data-chat-overlay] *):not(.gg-md *)) {
+   被钉成 Sora 的是代码里的着色 span 和整棵 KaTeX 子树。
+   [data-patch-row] 的后代同理:「本轮改动」页的代码行在 chat 根之外,钉成 Sora 就不是等宽了。 */
+.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root], [data-chat-root] *, [data-chat-overlay], [data-chat-overlay] *):not(.gg-md *):not([data-patch-row] *)) {
   font-family: var(--em-font-sans) !important;
 }
 /* 图标字体排除(找茬 #8):会话页带 devicon(woff/ttf,element 级 font-family:'devicon')做技术/语言
@@ -207,7 +209,8 @@ const GUGU_SKIN_BRIDGE_CSS = `
 .gugu-skin samp,
 .gugu-skin [class*='mono'],
 .gugu-skin .cm-editor,
-.gugu-skin .cm-editor *,
+/* 编辑器里的两处是界面文字,留给 codemirror/theme 定字体:折叠行的灰条、查找框。 */
+.gugu-skin .cm-editor *:not(:where(.cm-collapsedLines, .cm-panels, .cm-panels *)),
 .gugu-skin .xterm {
   font-family: var(--em-font-mono) !important;
 }
@@ -262,6 +265,7 @@ function installSessionHostBridge(): SessionHostWsClient | null {
     const hostInvoke = (channel: string, ...args: unknown[]) => hostApi.invoke(channel, ...args)
     ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = {
       ...hostApi,
+      connection: { state: sessionHostClient.state, onStateChange: sessionHostClient.onStateChange },
       invoke: answerSessionShellChannels(hostInvoke, createWebSessionShellAnswers(hostInvoke)),
     }
     const client = sessionHostClient
@@ -349,6 +353,7 @@ export function EmdashSessionFrame() {
     // gugu-skin 皮肤 + 跟随 gugu 当前主题的会话页主题类。
     mount.className = sessionSkinClassName(themeRef.current)
     mountRef.current = mount
+    const unmarkModal = markModalFrame(mount)
 
     // 会话页 React 真挂上内容(mount 出现子节点)→ 收起 loading 态。慢不算失败:等多久都只是加载态。
     const mountWatch = new MutationObserver(() => {
@@ -379,6 +384,7 @@ export function EmdashSessionFrame() {
     return () => {
       live = false
       mountWatch.disconnect()
+      unmarkModal()
       queueSessionPage(() => entry.then((page) => page.unmountSessionPage(), () => undefined))
     }
   }, [])

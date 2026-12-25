@@ -11,6 +11,7 @@ import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { openAttachmentImage, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
 import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import { openImageViewer } from '../../lib/imageViewer'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { rememberPictureSize } from '../../lib/files/pictureSizes'
 import { webPicture } from '../../lib/files/webImage'
 import { useNearViewport } from '../chat/useNearViewport'
@@ -58,7 +59,7 @@ function fileShown(reading: Reading<FileMetadata>, file: FileMetadata | null, pi
   // An original whose cloud copy expired still has its preview: that is what is drawn.
   if (view.status === 'expired') return view.objectUrl ? { status: 'ready', url: view.objectUrl } : { status: 'failed' }
   if (view.status === 'failed') return { status: 'failed', ...(view.why ? { why: view.why } : {}) }
-  return view.status === 'gone' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
+  return view.status === 'gone' || view.status === 'denied' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
 }
 
 export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: string; message?: MessageItem }) {
@@ -78,7 +79,7 @@ export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: 
   return (
     <span ref={here} className="gg-md-picture-slot">
       <Frame sizeKey={key} shown={shown} name={name}
-        onOpen={(image) => openAttachmentImage(source, name, message ? { chatId: message.chat_id, messageId: message.id } : undefined, { picture: image })} />
+        onOpen={(image) => { noteDeliveryOpened(message); openAttachmentImage(source, name, message ? { chatId: message.chat_id, messageId: message.id } : undefined, { picture: image }) }} />
     </span>
   )
 }

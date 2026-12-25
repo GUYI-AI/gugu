@@ -1,3 +1,5 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { observer } from 'mobx-react-lite'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -68,6 +70,7 @@ export function SessionActions({
 }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
+  const mobile = useMobileShell()
   const [renaming, setRenaming] = useState<{ deviceId: string; session: SessionpageSessionSummary } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -121,6 +124,7 @@ export function SessionActions({
         ) : null}
       </DropdownMenu.Root>
       <Sheet open={renaming !== null} onClose={busy ? () => undefined : () => setRenaming(null)} mobileFitContent testId="agent-watch-session-rename-sheet" ariaLabel={t('agentWatch.sessions.rename')}>
+        {mobile && renaming && <PhoneBottomSheetHeader title={t('agentWatch.sessions.rename')} disabled={busy} onClose={() => setRenaming(null)} />}
         {renaming ? <div className="gg-aw gg-aw-sheet gg-aw-actions">
           <div className="gg-aw-actions-title">{renaming.session.title}</div>
           {error ? <div className="gg-aw-actions-error" data-testid="agent-watch-session-action-error">{error}</div> : null}
@@ -165,6 +169,7 @@ export const SessionRow = observer(function SessionRow({
   menu,
   statusAvailable,
   phoneHost = false,
+  rootAvatarSize = 40,
 }: {
   session: SessionpageSessionSummary
   /**
@@ -182,6 +187,7 @@ export const SessionRow = observer(function SessionRow({
   menu?: { handle: SessionMenuHandle; target: SessionMenuTarget } | undefined
   statusAvailable?: boolean | undefined
   phoneHost?: boolean
+  rootAvatarSize?: number
 }) {
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
@@ -248,7 +254,7 @@ export const SessionRow = observer(function SessionRow({
           agentId={session.agent?.userId}
           sessionId={session.conversationId}
           presentation={presentation}
-          size={depth > 0 ? 28 : 40}
+          size={depth > 0 ? 28 : rootAvatarSize}
         />
       } subtitle={
         <span className="gg-aw-item-meta">

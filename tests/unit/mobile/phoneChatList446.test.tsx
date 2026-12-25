@@ -98,6 +98,21 @@ it('phone shows one source row, aggregates topic unread, and updates after readi
   expect(source.calls).toBe(2)
 })
 
+it.each([true, false])('shows a manual 1 without a jump target, replaced by the true count (mobile: %s)', async mobile => {
+  const marked = { ...source, ...unread(0), marked_unread: true }
+  await render(mobile, [marked])
+  const badge = () => row().querySelector('.gg-avatar-unread-mark')
+  expect(badge()?.textContent).toBe('1')
+  expect(badge()?.getAttribute('data-tone')).toBe('danger')
+  expect(badge()?.getAttribute('aria-label')).toBe('已设为未读')
+  expect(badge()?.closest('a')).toBeNull()
+  expect(row().hasAttribute('data-unread-message-id')).toBe(false)
+  await render(mobile, [{ ...marked, ...unread(2) }])
+  expect(badge()?.textContent).toBe('2')
+  await render(mobile, [{ ...source, ...unread(0) }])
+  expect(badge()).toBeNull()
+})
+
 it('desktop Chats excludes independent tasks even when an older renderer has published them', async () => {
   const target = window as unknown as Record<string, unknown>
   target.__GUGU_SIDEBAR_SESSIONS__ = [{ projectId: 'task-home', sessionId: 'independent', title: 'Independent task', time: Date.now(), group: null, agentUserId: null }]
@@ -130,7 +145,7 @@ it('phone group long-press reuses all row actions and marks only the group and d
   await render(true)
   await hold(row())
   expect([...document.querySelectorAll('[role=menuitem]')].map(item => item.getAttribute('data-testid'))).toEqual([
-    'conversation-row-pin', 'conversation-row-mark-read', 'conversation-row-notifications', 'conversation-row-hide-chat',
+    'conversation-row-pin', 'conversation-row-mark-read', 'conversation-row-notifications', 'conversation-row-hide-chat', 'conversation-row-select',
   ])
   expect(state.select).not.toHaveBeenCalled()
   expect(state.open).not.toHaveBeenCalled()
@@ -151,6 +166,18 @@ it('phone group long-press keeps personal removal when the member cannot dissolv
   expect(state.select).not.toHaveBeenCalled()
 })
 
+it('a long press on a read phone row offers a reminder without opening the chat or writing a read receipt', async () => {
+  await render(true, [{ ...source, ...unread(0) }, { ...topic, ...unread(0) }])
+  await hold(row())
+  const action = document.querySelector<HTMLElement>('[data-testid=conversation-row-mark-unread]')!
+  expect(action.textContent).toContain('设为未读')
+  await clickElement(action)
+  expect(state.read).not.toHaveBeenCalled()
+  expect(state.open).not.toHaveBeenCalled()
+  expect(state.select).not.toHaveBeenCalled()
+  expect(document.querySelector('[role=menu]')).toBeNull()
+})
+
 it('short tap and a cancelled scroll retain ordinary row behavior', async () => {
   await render(true)
   vi.useFakeTimers()
@@ -169,14 +196,15 @@ it('short tap and a cancelled scroll retain ordinary row behavior', async () => 
   expect(state.read).not.toHaveBeenCalled()
 })
 
-it('desktop opens by right click and disables personal mark-read when only other rows are unread', async () => {
+it('desktop offers mark unread by right click when only other rows are unread', async () => {
   await render(false, [{ ...source, ...unread(0) }, { ...topic, ...unread(0) }, orphan])
   vi.useFakeTimers()
   await act(async () => { pointer(row(), 'pointerdown'); vi.advanceTimersByTime(650) })
   expect(document.querySelector('[role=menu]')).toBeNull()
   vi.useRealTimers()
   await act(async () => row().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 40 })))
-  expect(document.querySelector('[data-testid=conversation-row-mark-read]')?.getAttribute('aria-disabled')).toBe('true')
+  expect(readAction()).toBeNull()
+  expect(document.querySelector('[data-testid=conversation-row-mark-unread]')?.textContent).toContain('设为未读')
   expect(document.querySelector('[data-testid=conversation-row-mark-all-read]')).toBeNull()
 })
 
@@ -213,4 +241,34 @@ it.each([false, true])('lists a resolved empty human DM in place before the firs
   await open(true, true)
   expect(ids()).toEqual(['later-group', friend.id, 'earlier-group'])
   expect(friendRow()?.textContent).toContain('第一句')
+})
+
+it('presents search, notifications, new agent and the add menu once in that order in the phone header', async () => {
+  await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true, onOpenSessionCreate: vi.fn() }), { chat: { chats: [source] }, contacts: {} })
+  const actions = h.container.querySelector('[data-phone-root-list="chats"] .gg-pane-actions')!
+  expect([...actions.children].map(el => el.getAttribute('data-testid') ?? el.getAttribute('data-notification-slot'))).toEqual([
+    'phone-list-search', 'toggle', 'mobile-session-create-action', 'chat-list-plus-button',
+  ])
+  expect(h.container.querySelectorAll('[data-testid="phone-list-search"]')).toHaveLength(1)
+  expect(h.container.querySelector('[data-testid="phone-inbox-filters"]')).toBeTruthy()
+})
+
+it('keeps the running filter reversible when the last visible agent goes idle', async () => {
+  const dm = chat({ id: 'live-chat', kind: 'dm', peer_user_id: 'worker', last_message_at: '2026-06-05T00:00:00Z' })
+  const draw = () => renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true }), {
+    chat: { chats: [source, dm], identitiesById: { worker: displayIdentity('worker', { type: 'agent', display_name: 'Worker' }) } },
+    contacts: {},
+  })
+  state.statuses = { worker: 'working' }
+  await draw()
+  const filter = () => h.container.querySelector<HTMLButtonElement>('[data-testid="phone-running-only"]')
+  expect(filter()?.textContent).toContain('1')
+  await clickElement(filter()!)
+  expect(h.container.querySelector('[data-chat-row="group"]')).toBeNull()
+  state.statuses = { worker: 'idle' }
+  await draw()
+  expect(filter()?.getAttribute('aria-pressed')).toBe('true')
+  await clickElement(filter()!)
+  expect(h.container.querySelector('[data-chat-row="group"]')).toBeTruthy()
+  expect(filter()).toBeNull()
 })

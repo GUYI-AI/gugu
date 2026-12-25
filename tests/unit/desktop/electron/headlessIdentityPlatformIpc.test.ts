@@ -29,6 +29,10 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host
 }))
 vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ createLocalDeviceIdResolver: () => async () => null }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({}))
+vi.mock('../../../../apps/desktop/electron/session/main/core/dependencies/dependency-managers', () => ({
+  installedOfferedAgents: () => null,
+  offeredAgentsInventoried: new Promise(() => {}),
+}))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({}))
 vi.mock('../../../../apps/desktop/electron/session/main/embedded-boot', () => ({ setSessionNamer: () => {} }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks', () => ({
@@ -67,12 +71,15 @@ describe('headless platform model IPC', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.catalog.mockResolvedValue(catalog)
+    // The web host's entry declares it the desktop (session-host-entry.ts).
+    vi.stubEnv('GUGU_DEVICE_KIND', 'desktop')
     wiring = wireHeadlessSessionpageIdentity(host)
   })
 
   afterEach(() => {
     wiring.dispose()
     handlers.clear()
+    vi.unstubAllEnvs()
   })
 
   it('only sweeps the terminal settings scope at startup', () => {

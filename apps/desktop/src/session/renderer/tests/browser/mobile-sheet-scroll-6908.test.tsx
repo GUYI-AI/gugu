@@ -19,8 +19,10 @@ import { RequestDetailSheet } from '@/components/requests/RequestDetailSheet';
 import { ShareIntakeSheet } from '@/mobile/share-intake/ShareIntakeSheet';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import type { ChatItem } from '@gugu/core/shared/types/chat';
-import '@/i18n';
+import { getLocaleSnapshot, LocalizationProvider, setLocalePreference } from '@/i18n';
+import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
+import '@/mobile/phone-look.css';
 import '@/components/session-watch/agent-watch.css';
 
 // 资料卡、申请详情、发送到页经 lib/supabase 在加载时就建客户端,没有地址会当场抛;浏览器 project 没有 guguTestEnv,这里不连网,给个假地址。
@@ -33,15 +35,19 @@ vi.mock('@/store/chatContext', async (original) => ({
   useChatStore: () => ({ chats: [CHAT], identitiesById: {}, profilesById: {}, getImRepository: () => new Promise(() => {}), activeChatId: null, drafts: {}, draftAttachments: {}, setDraft: () => {}, keepDraft: () => {}, setDraftAttachments: () => {} }),
 }));
 vi.mock('@/store/auth', async (original) => ({ ...(await original<object>()), useAuth: () => ({ user: { id: 'owner', bio: null, email: null } }) }));
-vi.mock('@/store/contactsContext', async (original) => ({ ...(await original<object>()), useContactsStore: () => ({ contacts: [], updateContactAlias: async () => {} }) }));
+vi.mock('@/store/contactsContext', async (original) => ({ ...(await original<object>()), useContactsStore: () => ({ contacts: [], sentRequests: [], updateContactAlias: async () => {} }) }));
 vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatus: () => ({ presence: { presentation: null } }) }));
 
+const previousLocale = getLocaleSnapshot().preference;
 let root: Root | null = null;
 beforeEach(() => page.viewport(412, 842));
 afterEach(() => {
   root?.unmount();
   root = null;
   document.body.replaceChildren();
+  document.documentElement.removeAttribute('data-phone-root');
+  document.documentElement.removeAttribute('data-theme');
+  setLocalePreference(previousLocale);
 });
 const mount = (node: ReactNode) => {
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -116,4 +122,75 @@ it('share intake, mixed: text + 3 images + 25 files keep the text and the thumbn
   expect.soft(textBox.getBoundingClientRect().height, 'the text keeps its three lines').toBeGreaterThanOrEqual(3 * parseFloat(getComputedStyle(textBox).fontSize));
   expect.soft(thumbs.getBoundingClientRect().height, 'the thumbnails keep their 56 px').toBeGreaterThanOrEqual(56);
   await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-pick-row]')!, box));
+});
+
+
+it('puts a text share on the same signed preview ruler as a document', async () => {
+  await page.viewport(348, 694);
+  setLocalePreference('zh-CN');
+  document.documentElement.dataset.theme = 'light';
+  document.documentElement.setAttribute('data-phone-root', '');
+  mount(<LocalizationProvider><ShareIntakeSheet share={{
+    text: '分享内容', files: [], failures: [],
+  }} open onDone={() => {}} onClosed={() => {}} /></LocalizationProvider>);
+  await until('the text share is visible', () => !!sheet('share-intake-sheet')?.querySelector('.gg-si-text'));
+  const box = sheet('share-intake-sheet')!;
+  await until('the text share entrance finishes', () => box.getAnimations().every(animation => animation.playState === 'finished'));
+  const text = box.querySelector('.gg-si-text')!;
+  const rect = text.getBoundingClientRect();
+  const pill = box.querySelector('.gg-si-preview')!.getBoundingClientRect();
+  expect(rect.left).toBeCloseTo(36, 0);
+  // The signed pill is 40 tall with its one line centred in it, whole.
+  expect(pill.height).toBeCloseTo(40, 0);
+  expect(rect.top + rect.height / 2).toBeCloseTo(pill.top + pill.height / 2, 0);
+  expect(rect.bottom).toBeLessThanOrEqual(pill.bottom);
+  expect(getComputedStyle(text).color).toBe(getComputedStyle(box).color);
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: '__screenshots__/phone-2694-a/F66-text-348x694.png', animations: 'disabled',
+  });
+});
+
+it('shows the Android-share destination chooser without sending anything on arrival', async () => {
+  await page.viewport(348, 694);
+  setLocalePreference('zh-CN');
+  document.documentElement.dataset.theme = 'light';
+  document.documentElement.setAttribute('data-phone-root', '');
+  const onDone = vi.fn();
+  mount(<LocalizationProvider><ShareIntakeSheet share={{
+    text: null, files: [new File(['sample'], '样例文档.txt', { type: 'text/plain' })], failures: [],
+  }} open onDone={onDone} onClosed={() => {}} /></LocalizationProvider>);
+  await until('a share destination is shown', () => !!sheet('share-intake-sheet')?.querySelector('[data-pick-row]'));
+  await until('share picker starts on the frame, not Close', () => document.activeElement === sheet('share-intake-sheet'));
+  const title = sheet('share-intake-sheet')!.querySelector('h3')!;
+  const close = title.previousElementSibling!;
+  expect(close).toHaveAttribute('data-slot', 'icon-button');
+  expect(getComputedStyle(title).textAlign).toBe('start');
+  expect(title.getBoundingClientRect().left - close.getBoundingClientRect().right).toBeCloseTo(12, 1);
+  const preview = sheet('share-intake-sheet')!.querySelector('.gg-si-preview')!;
+  expect(preview.getBoundingClientRect().left - sheet('share-intake-sheet')!.getBoundingClientRect().left).toBeCloseTo(20, 1);
+  expect(getComputedStyle(preview.querySelector('.gg-si-file')!).fontSize).toBe('12px');
+  expect(getComputedStyle(preview.querySelector('.gg-si-file')!).lineHeight).toBe('16px');
+  expect(getComputedStyle(close.querySelector('svg')!).width).toBe('18px');
+  const row = page.elementLocator(sheet('share-intake-sheet')!.querySelector('[data-pick-row]')!);
+  await expect.element(row).toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+  expect(innerWidth).toBe(348);
+  expect(innerHeight).toBe(694);
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: `__screenshots__/phone-2694-a/F66-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
+  });
+  const field = sheet('share-intake-sheet')!.querySelector<HTMLElement>('[data-slot="search-field"]')!;
+  const search = page.elementLocator(field.querySelector('[data-slot="search-field-input"]')!);
+  const fieldBox = field.getBoundingClientRect();
+  const sheetBox = sheet('share-intake-sheet')!.getBoundingClientRect();
+  expect(sheetBox.right - fieldBox.right).toBeCloseTo(fieldBox.left - sheetBox.left, 0);
+  expect(field.querySelector('button')).toBeNull();
+  await search.fill('missing conversation');
+  const clear = page.elementLocator(field.querySelector('button')!);
+  await clear.click();
+  await expect.element(search).toHaveValue('');
+  await expect.element(search).toHaveFocus();
+  await expect.element(row).toBeVisible();
+  expect(field.querySelector('button')).toBeNull();
+  expect(onDone).not.toHaveBeenCalled();
 });

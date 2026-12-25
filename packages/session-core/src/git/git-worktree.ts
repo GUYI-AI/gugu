@@ -82,15 +82,9 @@ export class GitWorktree implements IGitWorktree {
   private readonly headModel: LiveModel<GitHeadModel>;
   private readonly watcher: IWatchService;
   private readonly onError: GitOnError;
-  /** 建在 ready() 里而不是构造函数里：订阅范围要先问 git 才知道（见 startWorktreeWatch）。 */
-  private worktreeWatchStart: Promise<WatchHandle> | null = null;
-  private readonly unregisterFromRepository: Unsubscribe;
-  /**
-   * linked worktree 自己的 gitDir(`<common>/worktrees/<名字>`,HEAD 与 index 在这里)这一层。它在 commonDir 的整棵树
-   * 订阅下面:一个目录一个 watch 的平台上,没有它,这棵 worktree 里的 add / commit 要等 nudge。主 checkout 的
-   * gitDir 就是 commonDir,由 repository 那一层盯着。
-   */
-  private readonly gitDirWatch: WatchHandle | null;
+  private watchStart?: Promise<WatchHandle>;
+  private unregisterFromRepository?: Unsubscribe;
+  private gitDirWatch?: WatchHandle;
 
   constructor(options: GitWorktreeOptions) {
     this.worktree = options.worktree;
@@ -116,7 +110,9 @@ export class GitWorktree implements IGitWorktree {
       onError: (error) => onError(`head ${this.worktree}`, error),
       onUnexpectedError: (error) => onError(`head ${this.worktree}`, error),
     });
+  }
 
+  private watch(): void {
     // The repository owns the `.git` (commonDir) watch and routes classified HEAD/index
     // effects here; this watch only covers working-tree file changes.
     this.unregisterFromRepository = this.repository.registerWorktree(this.worktree, {
@@ -127,8 +123,21 @@ export class GitWorktree implements IGitWorktree {
         if (effects.head) this.headModel.invalidate();
       },
     });
-    this.gitDirWatch =
-      this.gitDir === this.repository.gitCommonDir ? null : this.watcher.watch(this.gitDir, () => {}, { recursive: false });
+    if (this.gitDir !== this.repository.gitCommonDir) {
+      this.gitDirWatch = this.watcher.watch(this.gitDir, () => {}, { recursive: false });
+    }
+    this.watchStart = this.startWorktreeWatch();
+    void this.ready().catch(error => this.onError('watch ' + this.worktree, error));
+  }
+
+  private async stopWatching(): Promise<void> {
+    this.unregisterFromRepository?.();
+    this.unregisterFromRepository = undefined;
+    const { gitDirWatch, watchStart } = this;
+    this.gitDirWatch = undefined;
+    this.watchStart = undefined;
+    await gitDirWatch?.release();
+    await (await watchStart?.catch(() => undefined))?.release();
   }
 
   /**
@@ -191,21 +200,25 @@ export class GitWorktree implements IGitWorktree {
       .map((directory) => `${directory}**`);
   }
 
-  async ready(): Promise<void> {
-    this.worktreeWatchStart ??= this.startWorktreeWatch();
-    const handle = await this.worktreeWatchStart;
-    await handle.ready();
+  private async ready(): Promise<void> {
+    await Promise.all([this.repository.ready(), this.gitDirWatch?.ready(), this.watchStart?.then(handle => handle.ready())]);
   }
 
   async getStatus(): Promise<GitStatusModel> {
+    if (!this.statusModel.subscriberCount) this.statusModel.invalidate();
+    else await this.ready();
     return (await this.statusModel.get()).value;
   }
 
   async getHead(): Promise<GitHeadModel> {
+    if (!this.headModel.subscriberCount) this.headModel.invalidate();
+    else await this.ready();
     return (await this.headModel.get()).value;
   }
 
   async getSnapshot(): Promise<GitWorktreeSnapshot> {
+    if (!this.statusModel.subscriberCount) return this.refresh();
+    await this.ready();
     const [status, head] = await Promise.all([this.statusModel.get(), this.headModel.get()]);
     return { status, head };
   }
@@ -377,6 +390,11 @@ export class GitWorktree implements IGitWorktree {
   }
 
   subscribe(cb: (update: GitWorktreeUpdate) => void): Unsubscribe {
+    if (!this.statusModel.subscriberCount) {
+      this.watch();
+      this.statusModel.invalidate();
+      this.headModel.invalidate();
+    }
     const unsubscribeStatus = this.statusModel.subscribe(({ value, sequence, generation }) =>
       cb({ kind: 'status', model: value, sequence, generation })
     );
@@ -386,6 +404,7 @@ export class GitWorktree implements IGitWorktree {
     return () => {
       unsubscribeStatus();
       unsubscribeHead();
+      if (!this.statusModel.subscriberCount) void this.stopWatching();
     };
   }
 
@@ -519,11 +538,7 @@ export class GitWorktree implements IGitWorktree {
   }
 
   async dispose(): Promise<void> {
-    this.unregisterFromRepository();
-    await this.gitDirWatch?.release();
-    // 订阅可能还在建(ready() 未跑完就被 dispose)——等它落地再释放,否则句柄漏在半路。
-    const handle = await this.worktreeWatchStart?.catch(() => null);
-    await handle?.release();
+    await this.stopWatching();
     this.statusModel.dispose();
     this.headModel.dispose();
   }
@@ -658,17 +673,13 @@ export class GitWorktree implements IGitWorktree {
   }
 
   private async getRemoteReachableCommits(): Promise<Set<string>> {
-    try {
-      const { stdout } = await this.exec.exec(['rev-list', '--remotes', `--max-count=${REMOTE_REACHABLE_MAX_COUNT}`]);
-      return new Set(
-        stdout
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-      );
-    } catch {
-      return new Set();
-    }
+    const { stdout } = await this.exec.exec(['rev-list', '--remotes', `--max-count=${REMOTE_REACHABLE_MAX_COUNT}`]);
+    return new Set(
+      stdout
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    );
   }
 
   private toAbsolutePath(filePath: string): string {

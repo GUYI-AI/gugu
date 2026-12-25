@@ -1,3 +1,4 @@
+import { isObjectLike as isObject } from '../is-object-like';
 import { observable, runInAction, toJS } from 'mobx';
 import type { StateStore } from '../../live/replica/store';
 import { applyPatches, type Patch } from '../../live/state/immer-setup';
@@ -113,8 +114,4 @@ function parentForPath(root: unknown, path: Patch['path']): unknown {
 function toObservableData<T>(data: T): T {
   const cloned = structuredClone(data);
   return isObject(cloned) ? (observable(cloned) as T) : cloned;
-}
-
-function isObject(value: unknown): value is object {
-  return typeof value === 'object' && value !== null;
 }

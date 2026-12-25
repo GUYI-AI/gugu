@@ -1,10 +1,10 @@
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
-import { access, readdir } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
 import { homedir } from 'node:os';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, type AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
   AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, localOsErrorFields, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentSignInSource,
@@ -19,7 +19,7 @@ import { loginShellEnv } from '@main/utils/userEnv';
 import type { DependencyId } from '@gugu/session-core/deps/runtime';
 import { codexTerminalSignedIn, migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
-import { appScope } from '@main/app/app-scope';
+import { appShutdownSignal } from '@main/app/app-shutdown';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
@@ -27,7 +27,7 @@ function homeFor(providerId: string) {
   const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
   if (!bundle?.configRoot) return null;
   return resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
 }
 /**
  * A loop over harnesses goes on past one whose person's root cannot be resolved (the account's profile folder is
@@ -75,15 +75,13 @@ let inventoryComplete = false;
 const automaticAttempts = new Map<string, Promise<void>>();
 let spaceAdmission: Promise<void> | undefined;
 let migrationSpace: AgentHomeScan['migrationSpace'];
-const migrationAbort = new AbortController();
-appScope.add(() => migrationAbort.abort(new Error('Application is closing')));
 const migrationPreparation = new Map<string, NonNullable<AgentHomeScan['migrationPreparation']>>();
 async function prepareManagedCodexHistory(home: NonNullable<ReturnType<typeof homeFor>>) {
   migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
-  await prepareCodexHistoryAtHome(home, migrationAbort.signal, (progress) => {
+  await prepareCodexHistoryAtHome(home, appShutdownSignal, (progress) => {
     if (progress) migrationPreparation.set(home.providerId, { phase: 'history', startedAt: progress.startedAt, attempt: progress.attempt });
   });
-  migrationAbort.signal.throwIfAborted();
+  appShutdownSignal.throwIfAborted();
 }
 function admitAutomaticImports(providers: ReadonlySet<string>): Promise<void> {
   spaceAdmission ??= (async () => {
@@ -139,7 +137,7 @@ export function initializeAgentHomeUpgrade(priorProfile: boolean): void {
   upgradeProfile = priorProfile;
   upgradeStartedAt = Date.now();
   setAgentHomeUpgradePreparation(prepareAutomaticImport);
-  startNativeCodexHistoryRelocation(homeOrDefer('codex'), migrationAbort.signal);
+  startNativeCodexHistoryRelocation(homeOrDefer('codex'), appShutdownSignal);
   void upgradeProviders()?.then((ids) => Promise.allSettled([...ids].map(prepareAutomaticImport))).catch((error: unknown) => {
     log.error('Could not plan the managed configuration upgrade');
     reportAgentHomeMigrationFailure(error, 'inventory');
@@ -168,7 +166,7 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
       await carryGuguChats(home);
       if (importFailure) throw importFailure;
     })().catch(async (error: unknown) => {
-      if (migrationAbort.signal.aborted) return;
+      if (appShutdownSignal.aborted) return;
       const { cause, stage } = error instanceof AgentHomeMigrationFailure ? error : { cause: error, stage: 'marker' as const };
       if (cause instanceof AgentHomeSpaceError) { migrationSpace = cause.space; log.info('Deferred configuration migration until disk space is available'); return; }
       if ((cause as NodeJS.ErrnoException)?.code === 'ENOSPC' && providers) {
@@ -213,13 +211,13 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
     migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
     const own = new Set(recorded.map((id) => id.toLowerCase()));
     const ids = { has: (id: string) => own.has(id.toLowerCase()) };
-    const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, migrationAbort.signal) : ids;
+    const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, appShutdownSignal) : ids;
     // Every one of Gugu's own chats is carried; only free disk space bounds it (appendAgentHomeHistory checks).
     const plan = await planAgentHomeHistory(home, Number.POSITIVE_INFINITY, { sessionIds: selection, includeShared: false });
     // A folder that could not be read may hold chats: carry what was read, but ❌ record the carry as done.
     const unread = plan.issues.filter((issue) => issue.reason === 'unreadable').length;
     const result = plan.paths.length
-      ? await appendAgentHomeHistory(home, plan.paths, { signal: migrationAbort.signal, validate: async () => {}, extend: true })
+      ? await appendAgentHomeHistory(home, plan.paths, { signal: appShutdownSignal, validate: async () => {}, extend: true })
       : { added: [], preserved: [], extended: [] };
     // Codex resumes through its thread index; the manual task import prepares it the same way.
     if (home.providerId === 'codex' && plan.paths.length) await prepareManagedCodexHistory(home);
@@ -245,19 +243,6 @@ export function defaultAgentHomeGroups(groups: readonly { id: AgentHomeGroupId }
 }
 
 type AgentHome = NonNullable<ReturnType<typeof homeFor>>;
-
-async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
-  if (await readAgentHomeMarker(home)) return false;
-  // Detection is read-only and does not require the original CLI to remain
-  // installed. An absent or empty native directory is not an import offer.
-  const root = sourceRootOrDefer(home);
-  if (root === null) return false;
-  const entries = await readdir(root).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  return entries.some((name) => name !== '.DS_Store');
-}
 
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   // Reads observe migration state without starting or waiting for the copy/index job.
@@ -330,7 +315,9 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     if (providerIds && !providerIds.includes(providerId)) continue;
     if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
     const home = homeOrDefer(providerId);
-    if (!home || (firstInstallOnly ? !await hasFirstInstallSource(home) : sourceRootOrDefer(home) === null)) continue;
+    if (!home || sourceRootOrDefer(home) === null) continue;
+    // First run offers only what was never imported; whether it holds anything to offer is the scan's groups.
+    if (firstInstallOnly && await readAgentHomeMarker(home)) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
     if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);
   }
@@ -425,7 +412,7 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,
     files: Object.keys(result.marker.files).length, skipped: result.issues.length,
   });
-  if (providerId === 'codex') startNativeCodexHistoryRelocation(home, migrationAbort.signal);
+  if (providerId === 'codex') startNativeCodexHistoryRelocation(home, appShutdownSignal);
   const issues = combineImportIssues(result.issues, cleanupIssues);
   return { issues, ...notice };
 }

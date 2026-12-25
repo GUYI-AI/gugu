@@ -65,7 +65,7 @@ it.each(['closed-first', 'active-null-first', 'late-persistence'] as const)('%s:
   const view = createChatView({ parent: host, context: store.chatContext, state: store.chatState, composer: 'slot' });
   store.chatContext.setLayout({ preset: 'double', userGutter: 0, agentConversation: true });
   cleanup.push(() => { view.dispose(); host.remove(); });
-  await until('the actual working process is visible', () => host.textContent?.includes('Thinking and working') === true);
+  await until('the actual working process is visible', () => host.textContent?.includes('Working for') === true);
   // Count rendered cards, not the screen-reader text mirror inside each card.
   const promptCards = () => [...host.querySelectorAll('[data-user-card]')]
     .filter(card => card.textContent?.includes('Keep this original request')).length;
@@ -84,7 +84,7 @@ it.each(['closed-first', 'active-null-first', 'late-persistence'] as const)('%s:
     if (frame === 2 && order === 'late-persistence') finish();
   }
   await until('actual terminal outcome renders', () => host.textContent?.includes('You stopped') === true);
-  expect(host.textContent).not.toContain('Thinking and working');
+  expect(host.textContent).not.toContain('Working for');
   expect(frames).toEqual(Array(8).fill(1));
   expect(store.chatState.transcript.state.committedTurns).toHaveLength(1);
   expect(store.chatState.transcript.state.committedTurns[0]?.outcome?.kind).toBe('cancelled');

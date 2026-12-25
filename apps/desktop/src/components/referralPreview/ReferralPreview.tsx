@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '@/lib/installationCapabilities'
 import { InvitationPanel } from './InvitationPanel'
-import { ReferralClaimField, type ClaimOnContinue } from './ReferralClaimField'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
 import { SharePosterDialog, type SharePosterDialogProps } from '../SharePosterDialog'
@@ -16,8 +15,9 @@ import { useReferral } from './useReferral'
 import { referralOffer } from './referralOffer'
 import '../../i18n/registerMainCatalog'
 import './referralPreview.css'
+import { OnComputer, ReadFailed } from '@/components/ui/ReadFailed'
 
-const referralEnabled = () => officialServicesEnabled()
+const useReferralEnabled = () => useCapability('billing')
 
 /** Both entry points use the existing QR sheet; other people's cards stay unchanged. */
 export function PersonalSharePreview({
@@ -26,7 +26,7 @@ export function PersonalSharePreview({
 }: SharePosterDialogProps & { initialPurpose?: 'invite' | 'contact' }) {
   const { t } = useTranslation('main')
   const [purpose, setPurpose] = useState<'invite' | 'contact'>(initialPurpose)
-  if (!referralEnabled()) return <SharePosterDialog {...props} />
+  if (!useReferralEnabled()) return <SharePosterDialog {...props} />
   return (
     <SharePosterDialog
       {...props}
@@ -75,7 +75,7 @@ export function ReferralSharePreview({ onClose, zIndex }: { onClose: () => void;
 
 export function InviteFriendsMenuItem({ onSelect }: { onSelect: () => void }) {
   const { t } = useTranslation('main')
-  if (!referralEnabled()) return null
+  if (!useReferralEnabled()) return null
   return (
     <MenuItem data-testid="referral-preview-menu" icon={<Mail size={15} />} onClick={onSelect}>
       <span className="flex items-center gap-2">{t('referralPreview.invite')}</span>
@@ -86,7 +86,7 @@ export function InviteFriendsMenuItem({ onSelect }: { onSelect: () => void }) {
 export function InviteFriendsPreview() {
   const { t } = useTranslation('main')
   const [open, setOpen] = useState(false)
-  if (!referralEnabled()) return null
+  if (!useReferralEnabled()) return null
   return (
     <>
       <div className="mt-1 flex justify-center">
@@ -106,19 +106,19 @@ export function InviteFriendsPreview() {
 }
 
 export function ReferralAccountPreview() {
-  if (!referralEnabled()) return null
+  if (!useReferralEnabled()) return null
   return <ReferralAccountEntry />
 }
 function ReferralAccountEntry() {
   const { user } = useAuth()
   const { t } = useTranslation('main')
-  const { data, failed } = useReferral(user?.id)
+  const { data, failed, reload } = useReferral(user?.id)
   const [open, setOpen] = useState(false)
   const offer = data ? referralOffer(data) : null
   return <>
     <SettingsGroup className="gg-referral-account-preview">
       <SettingsRow title={t('referralPreview.invite')}
-        description={offer ? t(`referrals.offer.${offer.key}`, offer) : t(failed ? 'referrals.unavailable' : 'referrals.loading')}
+        description={offer ? t(`referrals.offer.${offer.key}`, offer) : failed ? <OnComputer><ReadFailed kind="item" message={t('referrals.unavailable')} onRetry={reload} /></OnComputer> : t('referrals.loading')}
         control={<div className="flex items-center gap-3">
           {data && <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('referrals.accountCount', { count: data.successful_invitations })}</span>}
           <Button variant="secondary" size="sm" data-testid="referral-preview-account" onClick={() => setOpen(true)}>{t('referrals.invite')}</Button>
@@ -126,9 +126,4 @@ function ReferralAccountEntry() {
     </SettingsGroup>
     {open && <ReferralSharePreview zIndex="var(--z-settings-modal)" onClose={() => setOpen(false)} />}
   </>
-}
-
-export function ReferralCodePreview({ userId, claimOnContinue }: { userId: string; claimOnContinue: ClaimOnContinue }) {
-  if (!referralEnabled()) return null
-  return <ReferralClaimField key={userId} userId={userId} claimOnContinue={claimOnContinue} />
 }

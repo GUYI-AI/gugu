@@ -7,10 +7,12 @@ import { usePhoneComposerTray } from './usePhoneComposerTray'
 
 /**
  * An agent's phone composer (a session, or the new-agent page) takes the chat's one tray: emoji go into the draft,
- * picked files go to the host's own attachment entry. The host gives the files its draft holds now.
+ * picked files go to the host's own attachment entry. A sticker or a favorite is a picked file too: it goes into the
+ * draft and leaves with the message, where a conversation would send it at once. The host gives the files its draft
+ * holds now, and whether the draft takes files at all.
  */
-export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, fileInput, addFiles, draft }: {
-  mobile: boolean; enabled: boolean; shown: boolean; session: string
+export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, fileInput, addFiles, draft, attachable = true }: {
+  mobile: boolean; enabled: boolean; shown: boolean; session: string; attachable?: boolean
   editor: RefObject<PromptEditorRef | null>
   fileInput: RefObject<HTMLInputElement | null>
   addFiles: (files: File[]) => void
@@ -24,8 +26,20 @@ export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, f
       addFiles(files)
       if (recentPhotoId && files[0]) rememberRecentPhoto(files[0], recentPhotoId)
     } })
-  const expressions = tray.trayKind === 'expressions' && <ComposerExpressionPicker key={`${session}:${tray.trayTurn}`} mobile
-    accountId={accountId} onClose={tray.close} onEmoji={emoji => editor.current?.insertText(emoji, 'selection')} />
+  const toDraft = async (read: (signal: AbortSignal) => Promise<File>, signal: AbortSignal) => {
+    const file = await read(signal)
+    if (signal.aborted) return false
+    addFiles([file])
+    return true
+  }
+  const shelfUserId = attachable ? accountId : null
+  const expressions = tray.expressionsShown && <ComposerExpressionPicker key={`${session}:${tray.trayTurn}`} mobile
+    accountId={accountId} shelfUserId={shelfUserId} onClose={tray.close} onEmoji={emoji => editor.current?.insertText(emoji, 'selection')}
+    onPackSticker={attachable ? toDraft : undefined}
+    onSticker={shelfUserId ? (id, signal) => toDraft(async current => {
+      const { stageStickerFile } = await import('@/lib/stickers/stickerLibraryRepository')
+      return stageStickerFile(shelfUserId, id, current)
+    }, signal) : undefined} />
   // A recent photo is ticked while the draft holds the file it became.
   const panel = tray.panel({ expressions, recent: { key: session,
     selected: new Set(draft.files.flatMap(file => recentPhotoOf(file) ?? [])),

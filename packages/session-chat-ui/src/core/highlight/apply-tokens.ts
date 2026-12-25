@@ -30,17 +30,3 @@ export function applyTokensToElement(el: HTMLElement, tokens: CodeToken[]): void
     }
   }
 }
-
-/**
- * Apply a 2D token array (one array per line) to a matching array of line elements.
- * Index i of `lineEls` corresponds to index i of `tokenLines`.
- * Mismatched lengths are handled gracefully (shorter of the two wins).
- */
-export function applyTokenLines(lineEls: HTMLElement[], tokenLines: CodeToken[][]): void {
-  for (let i = 0; i < lineEls.length; i++) {
-    const el = lineEls[i];
-    const tokens = tokenLines[i];
-    if (!el || !tokens) continue;
-    applyTokensToElement(el, tokens);
-  }
-}

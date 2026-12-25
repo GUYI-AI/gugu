@@ -5,14 +5,19 @@ import { createReactHarness } from '../../../support/testHarness';
 
 const state = vi.hoisted(() => ({
   event: undefined as ((event: unknown) => void) | undefined,
-  frame: {} as { reloadKey?: number; subscribeChanges?: (changed: (paths?: readonly string[]) => void) => () => void },
+  frame: {} as { register: (content: string) => Promise<unknown>; reloadKey?: number; subscribeChanges?: (changed: (paths?: readonly string[]) => void) => () => void },
 }));
 vi.mock('@/components/preview/HtmlPreviewFrame', () => ({ HtmlPreviewFrame: (props: typeof state.frame) => { state.frame = props; return null; } }));
-vi.mock('@/components/preview/html-preview-registration', () => ({ registerHtmlPreview: vi.fn() }));
+vi.mock('@/components/preview/html-preview-registration', () => ({
+  registerHtmlPreview: (_text: string, _register: unknown, watch: (path: string) => void) => watch('/w/sub/shot.png'),
+}));
+vi.mock('@renderer/features/sessions/workspace-backend/watch-directory', () => ({
+  watchWorkspacePath: (_project: string, _workspace: string, _path: string, callback: typeof state.event) => { state.event = callback; return vi.fn(); },
+}));
 vi.mock('@renderer/features/tabs/pane-context', () => ({ usePaneContext: () => ({ pane: { open: vi.fn() } }) }));
 vi.mock('@renderer/features/sessions/session-view-context', () => ({ useSessionViewContext: () => ({ projectId: 'p' }), useWorkspaceSurface: () => ({ openFile: vi.fn() }), useWorkspaceId: () => 'w', useWorkspace: () => ({ path: '/w' }) }));
 vi.mock('@renderer/features/browser/browser-toolbar-actions', () => ({ openBrowserUrlExternally: vi.fn() }));
-vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () => ({ workspaceEvents: { on: (_channel: unknown, callback: typeof state.event) => { state.event = callback; return vi.fn(); } }, workspaceRpc: vi.fn(), workspaceBackend: vi.fn() }));
+vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () => ({ workspaceRpc: vi.fn(), workspaceBackend: vi.fn() }));
 import { HtmlContentRenderer } from '@renderer/lib/editor/html-renderer';
 
 const harnesses: Array<ReturnType<typeof createReactHarness>> = [];
@@ -24,7 +29,8 @@ it.each([
   const harness = createReactHarness(); harnesses.push(harness);
   await harness.render(createElement(HtmlContentRenderer, { filePath: '/w/index.html', rawContent: 'page' }));
   const changed = vi.fn(); state.frame.subscribeChanges?.(changed);
+  await state.frame.register('page');
   await act(async () => state.event?.({ workspaceId: 'w', update }));
   expect(state.frame.reloadKey).toBeUndefined();
-  expect(changed).toHaveBeenCalledExactlyOnceWith(update.kind === 'resync' ? undefined : update.changes?.map(change => change.path));
+  expect(changed).toHaveBeenCalledExactlyOnceWith(update.kind === 'resync' ? undefined : ['/w/sub/shot.png']);
 });

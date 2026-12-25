@@ -28,8 +28,8 @@ vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (origi
   useLiveDeviceSessions: () => ({}),
 }))
 vi.mock('@/mobile/agent-watch/ProjectsPage', () => ({
-  ProjectsPage: ({ reveal, onCreate }: { reveal?: { projectId?: string; sessionId?: string }; onCreate: () => void }) =>
-    <button data-testid="projects" data-reveal={reveal?.projectId ?? reveal?.sessionId} onClick={onCreate}>New task</button>,
+  ProjectsPage: ({ reveal, onCreate }: { reveal?: { folder?: string; sessionId?: string }; onCreate: () => void }) =>
+    <button data-testid="projects" data-reveal={reveal?.folder ?? reveal?.sessionId} onClick={onCreate}>New task</button>,
 }))
 vi.mock('@/components/session-watch/SessionTimelinePage', () => ({
   SessionTimelinePage: ({ session, initialAppKind, draft, onBack }: {

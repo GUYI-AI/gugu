@@ -45,20 +45,29 @@ describe('message bubble sender ownership', () => {
   })
 
   it('tracks the label while the current owner has a discoverable agent', () => {
-    act(() => root.render(<BubbleSender member={{ ...agent, ownerUserId: 'me', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...agent, ownerUserId: 'me', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
     const sender = host.querySelector('[data-message-who]')
     const name = sender?.querySelector('.msg-sender-name')
     expect(name?.textContent).toBe('Task agent')
     expect(sender?.querySelector('[data-message-agent-owner]')?.textContent).toBe('message.myAgentTag')
     expect(observation.observe).toHaveBeenCalledWith(sender)
     expect(observation.observe).toHaveBeenCalledWith(name)
-    act(() => root.render(<BubbleSender member={{ ...agent, removedAt: '2026-08-01T00:00:00Z' }} senderId={agent.id} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...agent, removedAt: '2026-08-01T00:00:00Z' }} senderId={agent.id} />))
     expect(host.querySelector('[data-message-agent-owner]')).toBeNull()
     expect(observation.unobserve).toHaveBeenCalledWith(sender)
     expect(observation.unobserve).toHaveBeenCalledWith(name)
   })
 
-  it('collapses only the empty star slot of a sent bubbleless message on desktop', () => {
+  it('keeps a name shown as my alias out of a selection, and leaves their own name selectable', () => {
+    const member = { ...agent, ownerUserId: 'other', ownerDisplayName: 'Alice' }
+    act(() => root.render(<BubbleSender chatId="group-1" member={member} senderId={agent.id} />))
+    expect(host.querySelector('[data-private-name]')).toBeNull()
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...member, alias: 'My bot', ownerAlias: 'My boss' }} senderId={agent.id} />))
+    expect(host.querySelector('.msg-sender-name[data-private-name]')?.textContent).toBe('My bot')
+    expect(host.querySelector('[data-message-agent-owner][data-private-name]')).not.toBeNull()
+  })
+
+  it('collapses only the empty star slot of a bubbleless message on desktop, sent or received', () => {
     const css = readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8')
     const style = document.head.appendChild(document.createElement('style'))
     // Apply the actual top-level CSS rules. jsdom has no container query or pixel layout support.
@@ -75,7 +84,7 @@ describe('message bubble sender ownership', () => {
       const starred = slot(true, true, true)
       expect(getComputedStyle(starred).display).not.toBe('none')
       expect(starred.querySelector('button')).not.toBeNull()
-      expect(getComputedStyle(slot(false, true)).display).not.toBe('none')
+      expect(getComputedStyle(slot(false, true)).display).toBe('none')
       expect(getComputedStyle(slot(true, false)).display).not.toBe('none')
       // A phone is marked on <html> (@@@phone-root), as the app does with its shell.
       document.documentElement.setAttribute('data-phone-root', '')
@@ -84,9 +93,9 @@ describe('message bubble sender ownership', () => {
   })
 
   it('shows a webhook label instead of the underlying member ownership', () => {
-    act(() => root.render(<BubbleSender member={{ ...agent, ownerUserId: 'other', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...agent, ownerUserId: 'other', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
     expect(host.querySelector('[data-message-agent-owner]')?.textContent).toBe('message.agentOwnerTag:Alice')
-    act(() => root.render(<BubbleSender member={agent} senderId={agent.id} displayName="Build status" webhook={{ chatId: 'chat', id: 'hook' }} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={agent} senderId={agent.id} displayName="Build status" webhook={{ chatId: 'chat', id: 'hook' }} />))
     expect(host.textContent).toContain('Build status')
     expect(host.querySelector('[data-message-webhook-tag]')?.textContent).toBe('message.webhookTag')
     expect(host.querySelector('[data-message-agent-owner]')).toBeNull()

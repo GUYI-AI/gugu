@@ -79,10 +79,11 @@ it.each([
   expect(time.textContent?.trim()).toBeTruthy()
   expect(time.hasAttribute('data-inline')).toBe(false)
   expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.bottom)
-  const quote = markedBubble.querySelector('[data-chat-reply-quote] button')!
+  const quote = markedBubble.querySelector('[data-testid="message-reply-quote"]')!
   expect(markedBubble.querySelector('[data-testid="message-read-receipt"]')).toBeNull()
   const ring = harness.container.querySelector('#marked [data-testid="message-read-receipt"] svg')!
-  expect(ring.getBoundingClientRect().right).toBeLessThanOrEqual(quote.getBoundingClientRect().left)
+  expect(quote.getBoundingClientRect().bottom, 'the quote line sits above the sticker').toBeLessThanOrEqual(rect.top + 0.5)
+  expect(ring.getBoundingClientRect().right, 'the read ring stays outside the bubble').toBeLessThanOrEqual(markedBubble.getBoundingClientRect().left + 0.5)
   const reaction = harness.container.querySelector<HTMLButtonElement>('#marked [data-message-reactions] button')!
   expect(reaction).not.toBeNull()
   reaction.click()
@@ -279,10 +280,10 @@ it.each([[390, true], [1100, false]])('at %ipx (phone: %s) a time on a line of i
     range.selectNodeContents(text)
     const at = { bubble: target.getBoundingClientRect(), text: range.getBoundingClientRect(), slot: time.querySelector('.msg-star-slot')!.getBoundingClientRect() }
     expect(at.bubble.width - at.text.width - at.slot.width, `${row.id}: room to tell the two ends apart`).toBeGreaterThan(80)
-    // The time, and the star's slot after it, end at the bubble's right, inside its padding. A phone hides an empty
-    // star slot (no room kept for a star): the time itself ends the row there.
-    const end = (at.slot.width ? at.slot.right : at.text.right)
-    const inset = at.bubble.right - end
+    // The time ends at the bubble's right, inside its padding, and the star's slot stands before it. A phone hides an
+    // empty star slot (no room kept for a star).
+    if (at.slot.width) expect(at.slot.right, `${row.id}: the star stands before the time`).toBeLessThanOrEqual(at.text.left)
+    const inset = at.bubble.right - at.text.right
     expect(inset, `${row.id}: the time ends at the right`).toBeGreaterThanOrEqual(0)
     expect(inset, `${row.id}: the time ends at the right`).toBeLessThan(20)
   }

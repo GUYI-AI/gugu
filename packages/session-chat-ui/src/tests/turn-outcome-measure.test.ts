@@ -77,6 +77,32 @@ describe('turn outcome measurement', () => {
     expect(describeRefusal).toHaveBeenCalledWith('membership-required');
   });
 
+  it('a key the provider refused says the provider\'s words, with the way to the key', () => {
+    const said = 'Incorrect API key provided: sk-<redacted>.';
+    const commands: ChatCommands = { describeRefusal: () => ({ text: 'Model key error', action: { label: 'Model settings', run: vi.fn() } }) };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const dispose = render(() => CommandsContext.Provider({
+      value: () => commands,
+      get children() {
+        return turnOutcomeUnitDef.Render({
+          data: { kind: 'turn-outcome', id: 'turn-1:outcome', turnId: 'turn-1', outcome: { kind: 'error', reason: 'prompt_failed', guguReason: 'key-rejected', said, detail: `${said}\ncode=-32603` } },
+          vars: { rowH: ROW_H },
+          ctx: { viewState: { isCollapsed: () => false }, measureCtx: () => ({
+            width: 480, theme: DEFAULT_THEME, caches: createChatCaches(), commands, isCollapsed: () => false, expanded: () => false,
+          }) },
+        });
+      },
+    }), host);
+    try {
+      expect(host.querySelector('[data-slot="turn-outcome-reason"]')?.textContent).toBe(said);
+      expect(host.querySelector('[data-slot="turn-outcome-refusal-action"]')?.textContent).toBe('Model settings');
+    } finally {
+      dispose();
+      host.remove();
+    }
+  });
+
   it.each(['key-missing', 'key-rejected'] as const)('renders and measures the original draft recovery for %s', (guguReason) => {
     const item: TurnOutcomeItem = {
       kind: 'turn-outcome', id: 'turn-1:outcome', turnId: 'turn-1',
@@ -106,6 +132,7 @@ describe('turn outcome measurement', () => {
     try {
       const settings = host.querySelector<HTMLButtonElement>('[data-slot="turn-outcome-refusal-action"]');
       expect(settings?.textContent).toBe('Model settings');
+      expect(host.querySelector('[data-slot="turn-outcome-reason"]')?.textContent).toBe('Model key error');
       settings?.click();
       expect(runSettings).toHaveBeenCalledOnce();
       const recovery = host.querySelector<HTMLButtonElement>('[data-slot="turn-outcome-action"]');

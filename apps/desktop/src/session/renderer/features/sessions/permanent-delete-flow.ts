@@ -311,7 +311,7 @@ export class PermanentDeleteRun {
     if (this.phase !== 'undo') return;
     this.phase = 'deleting';
     this.emit();
-    if (this.options.beforeDelete) await this.options.beforeDelete().catch(() => undefined);
+    await this.options.beforeDelete?.();
     const batches = planDeleteBatches(this.targets, this.options.batchSize);
     let next = 0;
     for (; next < batches.length; next++) {

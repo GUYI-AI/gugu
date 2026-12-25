@@ -33,7 +33,6 @@ vi.mock('@/platform', async original => {
   } }) };
 });
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
-vi.mock('@gugu/core/cloud/optionalServices', async original => ({ ...(await original<object>()), officialServicesEnabled: () => true }));
 vi.mock('@/lib/session/appLinks', async original => ({ ...(await original<object>()), billingLinksAvailable: () => true }));
 vi.mock('@/lib/firstRun', async original => ({ ...(await original<object>()), readOccupation: async () => null, writeOccupation: vi.fn() }));
 vi.mock('@/lib/ownSettings', async original => {
@@ -104,15 +103,30 @@ function expectBeside(row: HTMLElement) {
   expect(box(description).width).toBeGreaterThanOrEqual(160);
 }
 
+// F55/F57: short setting values sit beside the title, without overlapping it.
+function expectTrailingSettingControl(row: HTMLElement) {
+  const title = box(row.querySelector('.gg-settings-row-title')!);
+  const control = box(row.querySelector('.gg-settings-row-control')!);
+  expect(control.left).toBeGreaterThanOrEqual(title.right);
+  expect(control.top).toBeLessThan(title.bottom);
+  expect(control.bottom).toBeGreaterThan(title.top);
+  expect(control.right).toBeCloseTo(box(row).right, 0);
+  return control;
+}
+
 it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN']] as const)('at %ipx in %s the voice input language is described across the row', async (width, lang) => {
   await mount(width, lang, <GeneralSection />);
-  expectStacked(rowOf('#settings-voice-input-language'));
+  const voice = rowOf('#settings-voice-input-language');
+  const control = expectTrailingSettingControl(voice);
+  const description = box(voice.querySelector('.gg-settings-row-description')!);
+  expect(description.right).toBeCloseTo(box(voice).right, 0);
+  expect(description.top).toBeGreaterThanOrEqual(control.bottom);
   // The short rows keep their control beside the title.
   const language = rowOf('#settings-language');
   expect(box(language.querySelector('.gg-settings-row-control')!).top).toBeLessThan(box(language.querySelector('.gg-settings-row-title')!).bottom);
 });
 
-it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %s the account page keeps its descriptions readable and its fields one width', async (width, lang) => {
+it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %s the account page keeps its descriptions readable and aligns its profile fields', async (width, lang) => {
   await mount(width, lang, <AccountSection mobile user={user as never} updateUser={vi.fn()} logout={vi.fn()} />);
   await until('occupation resolves', () => harness.container.querySelector('#settings-account-occupation') !== null);
   // A button's words set its width: the English ones leave the description no room beside them, the Chinese ones do.
@@ -122,7 +136,11 @@ it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %
     if (lang === 'en-US') expectStacked(row);
     else expectBeside(row);
   }
-  const fields = ['#settings-account-name', '#settings-account-occupation', '#settings-account-bio'].map(id => box(harness.container.querySelector(id)!));
+  // F55 keeps occupation as a trailing picker; only the text-entry fields are full-width.
+  const occupation = rowOf('#settings-account-occupation');
+  expectTrailingSettingControl(occupation);
+  expect(occupation.querySelector('#settings-account-occupation')!.tagName).toBe('BUTTON');
+  const fields = ['#settings-account-name', '#settings-account-bio'].map(id => box(harness.container.querySelector(id)!));
   for (const field of fields) {
     expect(field.left).toBeCloseTo(fields[0].left, 0);
     expect(field.right).toBeCloseTo(fields[0].right, 0);

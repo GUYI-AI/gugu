@@ -2,7 +2,7 @@
 // Banners and App packages through the whole list (Q970): the table says whether a push is a message's first, App
 // packages take only that one, and every push reaches the alerts, which claim a banner once it is due (#4493's order).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backend, push, resetBackend, startAccount, wait } from './account'
+import { backend, goOffline, goOnline, push, resetBackend, startAccount, wait } from './account'
 import type { Sent } from './server'
 
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
@@ -10,10 +10,19 @@ vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
   ...await original<typeof import('../../../../../apps/desktop/src/lib/readWriter')>(), writeRead: (await import('./account')).writeRead,
 }))
 
+const app = vi.hoisted(() => ({ active: false }))
+vi.mock('../../../../../apps/desktop/src/lib/onScreenChat', async (original) => ({
+  ...await original<typeof import('../../../../../apps/desktop/src/lib/onScreenChat')>(), isAppActive: () => app.active,
+}))
+vi.mock('../../../../../apps/desktop/src/lib/messages/chatNotificationFaces', async (original) => ({
+  ...await original<typeof import('../../../../../apps/desktop/src/lib/messages/chatNotificationFaces')>(), readMyAliases: async () => ({ ann: 'Boss' }),
+}))
+
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { createMemoryLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
 const { platform } = await import('../../../../../apps/desktop/src/platform')
 const { subscribeMessageArrivals } = await import('../../../../../apps/desktop/src/lib/messageArrivals')
+const { watchLiveCalls } = await import('../../../../../apps/desktop/src/lib/messages/liveCalls')
 
 type Account = Awaited<ReturnType<typeof startAccount>>
 let at: Account | null = null
@@ -23,6 +32,7 @@ let stopArrivals = (): void => undefined
 const banners = vi.fn(async (_payload: unknown) => undefined)
 
 beforeEach(async () => {
+  app.active = false
   resetBackend()
   publishRendererSession('SIGNED_IN', { access_token: 't1', user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1_000) + 360_000 } as never)
   backend.server.add('g1', 'group'); backend.server.add('g2', 'group')
@@ -60,6 +70,17 @@ describe('a banner per message, an App package per message', () => {
     expect(packages).toEqual([sent[0]!.payload.message_id])
   })
 
+  // @@@live-calls: a whisper's content comes on my own channel only, so its live call is said from here.
+  it('a whisper that calls me is a live call once, however often it is said', async () => {
+    const live = vi.fn()
+    const stop = watchLiveCalls(live)
+    const sent = backend.server.message('g1', 'ann', true, true)
+    push(sent); await wait()
+    push(sent); await wait()
+    stop()
+    expect(live.mock.calls).toEqual([[[{ chatId: 'g1', seq: (sent[0]!.payload.row as { seq: number }).seq }]]])
+  })
+
   it('the same unread push after restart rings again without a second App delivery', async () => {
     const sent = calling(true)
     const id = sent[0]!.payload.message_id
@@ -76,6 +97,43 @@ describe('a banner per message, an App package per message', () => {
     expect(packages).toEqual([id])
   })
 
+  it('what called on me while the link was down: one banner, for the newest, once', async () => {
+    goOffline()
+    await wait(1_000)
+    backend.server.message('g1', 'ann', true)
+    backend.server.message('g2', 'bob', true)
+    backend.server.message('g1', 'ann', true)
+    expect(banners).toHaveBeenCalledTimes(0)
+    goOnline()
+    await wait(60_000)
+    expect(at!.row('g1')?.calls).toBe(2)
+    expect(banners).toHaveBeenCalledTimes(1)
+    expect(banners.mock.calls[0]![0]).toMatchObject({ chatId: 'g1' })
+    // Another read of the same list says nothing again.
+    await at!.account.refresh()
+    await wait()
+    expect(banners).toHaveBeenCalledTimes(1)
+  })
+
+  it('a message without a call, sent while the link was down, raises nothing', async () => {
+    goOffline()
+    await wait(1_000)
+    backend.server.message('g1', 'ann', false)
+    goOnline()
+    await wait(60_000)
+    expect(banners).toHaveBeenCalledTimes(0)
+  })
+
+  it('a person looking at the app gets no banner for what they missed', async () => {
+    app.active = true
+    goOffline()
+    await wait(1_000)
+    backend.server.message('g1', 'ann', true)
+    goOnline()
+    await wait(60_000)
+    expect(banners).toHaveBeenCalledTimes(0)
+  })
+
   it.each([
     ['its head without my call, then my call', false, 'head-first'],
     ['its head with my call, then my call', true, 'head-first'],
@@ -85,5 +143,21 @@ describe('a banner per message, an App package per message', () => {
     for (const sent of order === 'head-first' ? [head, [call]] : [[call], head]) { push(sent); await wait() }
     expect(banners).toHaveBeenCalledTimes(1)
     expect(packages).toEqual([head[0]!.payload.message_id])
+  })
+})
+
+describe('the message card taken over at the first answer', () => {
+  it('names a room\'s caller as I call them', async () => {
+    const listed = vi.fn(async (..._args: unknown[]) => undefined)
+    const before = platform.listChatNotifications
+    platform.listChatNotifications = listed
+    try {
+      await at!.repository.putIdentities([{ id: 'ann', type: 'human', display_name: 'Ann' } as never])
+      await at!.stop()
+      backend.server.message('g1', 'ann', true)
+      at = await startAccount(disk, { alerts: true })
+      await wait(60_000)
+      expect(listed.mock.calls.at(-1)?.[1]).toEqual([expect.objectContaining({ id: 'g1', author: 'Boss' })])
+    } finally { platform.listChatNotifications = before }
   })
 })

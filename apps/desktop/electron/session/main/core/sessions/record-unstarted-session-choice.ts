@@ -5,7 +5,7 @@ import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { forgetSessionPlatformModel, recordSessionPlatformModel } from './platform-model-selection';
-import { effortAfterModelChoice, recordedModelOf } from './effort-after-model-choice';
+import { applyModelChoiceToConfig } from './effort-after-model-choice';
 
 /**
  * 一条**从没起来过**的会话(没有 provider 会话可续)换模型 / 档位:只把选择落进会话记录。
@@ -24,7 +24,7 @@ export async function recordUnstartedSessionChoice(input: {
   model?: string | null;
   modelSource?: 'platform' | 'own';
   resetModel?: boolean;
-  /** 三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 不碰。两条腿首启都按记录里这一档起(ACP 见 readSessionInjectionFacts)。 */
+  /** 三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 同模型保留，换模型清掉。两条腿首启都按记录里这一档起(ACP 见 readSessionInjectionFacts)。 */
   effort?: string | null;
   contextChoice?: SessionContextChoice;
 }): Promise<void> {
@@ -51,23 +51,10 @@ export async function recordUnstartedSessionChoice(input: {
   if (!row || !current || typeof current !== 'object') {
     throw new Error(`session ${sessionId} has no config to update (${reason})`);
   }
-  const next: Record<string, unknown> = { ...current };
+  const next = { ...current };
   if (input.contextChoice) next.contextChoice = input.contextChoice;
-  if (model) {
-    if (input.modelSource === 'platform') delete next.model;
-    else next.model = model;
-  } else if (input.resetModel) {
-    delete next.model;
-  }
-  const effort = effortAfterModelChoice({
-    current: current.effort,
-    effort: input.effort,
-    before: await recordedModelOf(sessionId, current),
-    after: model ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: model } : null,
-  });
-  if (effort) next.effort = effort;
-  else delete next.effort;
-  await db.update(sessions).set({ config: next as typeof current }).where(eq(sessions.id, sessionId));
+  await applyModelChoiceToConfig(sessionId, next, input);
+  await db.update(sessions).set({ config: next }).where(eq(sessions.id, sessionId));
   try {
     if (model) {
       await recordSessionPlatformModel(sessionId, input.modelSource === 'platform' ? { modelId: model } : null);
@@ -84,7 +71,7 @@ export async function recordUnstartedSessionChoice(input: {
   if (input.contextChoice) changes.contextChoice = input.contextChoice;
   if (model || input.resetModel) changes.model = model && input.modelSource === 'own' ? model : null;
   // A dropped level is a change too: the renderer's start input must not keep the old model's level.
-  if (input.effort !== undefined || (current.effort || undefined) !== effort) changes.effort = effort ?? null;
+  if (input.effort !== undefined || current.effort !== next.effort) changes.effort = next.effort ?? null;
   if (Object.keys(changes).length > 0) {
     events.emit(sessionChangedChannel, { sessionId, projectId: row.projectId, changes });
   }

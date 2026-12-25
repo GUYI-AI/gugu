@@ -1,12 +1,12 @@
 # Agent Docs
 
-This directory is the system of record for agent-facing repo guidance. Keep topic pages small, specific, and mechanically checkable where possible.
+This guide covers the desktop session subsystem. Start with the [repository rules](../../../AGENTS.md) and [product concepts](../../../docs/design/concepts.md) for guidance shared by all clients.
 
 ## Recommended Reading Order
 
-1. `quickstart.md`
-2. `architecture/overview.md`
-3. the task-specific page for the area you are changing
+1. [Quickstart](quickstart.md)
+2. [Architecture overview](architecture/overview.md)
+3. The page for the area you are changing
 
 ## Directory Layout
 
@@ -14,7 +14,7 @@ This directory is the system of record for agent-facing repo guidance. Keep topi
   - system structure and major code ownership boundaries
   - [`acp-runtime.md`](architecture/acp-runtime.md) — ACP runtime, session manager, connection pool, cells, live models, and API contract ownership
 - `workflows/`
-  - task-oriented procedures like testing, worktrees, remote development, and Nx task orchestration
+  - [testing](workflows/testing.md), [worktrees](workflows/worktrees.md) and [remote development](workflows/remote-development.md)
 - `integrations/`
   - provider, MCP, and external service guidance
 - `risky-areas/`

@@ -13,7 +13,7 @@ vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import
 
 const group = { id: 'desk', kind: 'group' as const, name: 'Desk', avatar_url: null, is_muted: false }
 const agent = contactWithProfile({ id: 'bot', type: 'agent', owner_user_id: 'other', agent_public: true })
-const seats = (...ids: string[]): Roster => ({ chat_id: group.id, v: 1, seats: ids.map(user_id => ({ user_id, type: 'human', role: null, listen_mode: null })) })
+const seats = (...ids: string[]): Roster => ({ chat_id: group.id, v: 1, seats: ids.map(user_id => ({ user_id, type: 'human', role: null, listen_mode: null, joined_seq: 0, last_read_seq: 0 })) })
 let view: ReturnType<typeof createReactHarness>
 let unbind: () => void
 afterEach(() => { view.cleanup(); unbind() })

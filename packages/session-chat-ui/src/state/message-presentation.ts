@@ -3,6 +3,7 @@ import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
 import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
 import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
+import type { ParseCaches } from '@session-chat/core/caches';
 import type { SegmentCtx } from '@session-chat/core/units';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
@@ -14,6 +15,11 @@ import { PASSWORD_REQUEST_PREFIX, type PasswordRequestView } from '@gugu/core/sh
 import { safeDeliveredBody, type DeliveryMessagePresentation } from './delivery-presentation';
 import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
+
+export function messageBlocks(item: ChatMessage, caches: Pick<ParseCaches, 'parseBlocks' | 'parseBlocksStreaming'>) {
+  if (!item.streaming) return caches.parseBlocks(item.id, item.text);
+  return item.liveBlocks ?? caches.parseBlocksStreaming(item.id, item.text);
+}
 
 type Receipt = NonNullable<ChatMessage['receipt']>;
 
@@ -178,6 +184,15 @@ export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage
       if (!ids.some(id => read(id))) return undefined;
       const { text, attachments, guguDelivery, receivedMessages } = normalizeMessage(item, read, (ctx.rowPresentation ?? ctx).folderFileSize);
       return { text, attachments, guguDelivery, receivedMessages };
+    };
+  }
+  // A settled group cannot translate during projection. Resolve the label when the row is read.
+  if (item.role === 'user' && item._meta?.guguVoiceDelegation === true) {
+    const content = normalized.readDeliveryContent;
+    const presentation = ctx.rowPresentation ?? ctx;
+    normalized.readDeliveryContent = () => {
+      const current = content?.();
+      return { ...current, text: `${presentation.translate('transcript.voiceDelegation')}\n${current?.text ?? normalized.text}` };
     };
   }
   return {

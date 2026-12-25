@@ -116,9 +116,9 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     busy: busy === key || (attempt?.key === key && life?.kind !== 'failed'),
     refreshing: attempt?.key === key && life?.kind === 'ready',
     pendingPrompt,
-    // A failed start says the same line as the desktop chat panel: the step in words and its error as is.
+    // A failed start says the same line as the desktop chat panel: its error as is.
     error: error?.key === key ? error.message
-      : life?.failure ? sessionStartFailureLine(life.failure, life.failure.at ? { at: life.failure.at, step: life.failure.step } : null, translateSessionMessage) : null,
+      : life?.failure ? sessionStartFailureLine(life.failure, translateSessionMessage) : null,
     startFresh: () => start(true),
     retry: life?.kind === 'failed' ? () => start(false) : null,
   }

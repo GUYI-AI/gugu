@@ -28,6 +28,8 @@ export GUGU_HOME="${GUGU_DEV_HOME:-$profile_root/home}"
 export GUGU_USER_DATA_DIR="${GUGU_DEV_USER_DATA_DIR:-$profile_root/user-data}"
 export GUGU_DEBUG_PORT="${GUGU_DEBUG_PORT:-$((9300 + 0x${slot_hash:0:3} % 200))}"
 unset ELECTRON_RUN_AS_NODE
+# 账号进程里的终端还会继承它的账号与数据目录;开发实例(含网页宿主)不是那个账号进程,不能沿用。
+unset GUGU_SERVER_ACCOUNT GUGU_TASK_HOST_USER_DATA
 
 if [ -z "${GUGU_DB_TARGET:-}" ]; then
   echo "dev-app: 未指定 GUGU_DB_TARGET；请核对当前 .envs 配置。" >&2
@@ -43,4 +45,17 @@ if [ -n "${GUGU_DEV_PORT:-}" ]; then
   }
   arguments+=(--port "$GUGU_DEV_PORT")
 fi
-pnpm "${arguments[@]}" 2>&1 | tee "$log_path"
+
+# 应用切换账号数据目录(首次登录)、或用户点「重启」时要重开自己;开发服务器随它退出,所以由这里重新启动。
+# 应用在 desktop-relaunch.ts 里写下这个文件表示要重开;没有它就是正常退出,保留原退出码。
+relaunch_dir="$(mktemp -d "${TMPDIR:-/tmp}/gugu-dev-relaunch.XXXXXX")"
+trap 'rm -rf "$relaunch_dir"' EXIT
+export GUGU_DEV_RELAUNCH_FILE="$relaunch_dir/requested"
+: > "$log_path"
+while :; do
+  status=0
+  pnpm "${arguments[@]}" 2>&1 | tee -a "$log_path" || status=$?
+  [ -e "$GUGU_DEV_RELAUNCH_FILE" ] || exit "$status"
+  rm -f "$GUGU_DEV_RELAUNCH_FILE"
+  echo "dev-app: 应用要求重启，正在重新启动。"
+done

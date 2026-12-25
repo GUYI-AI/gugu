@@ -39,8 +39,7 @@ async function clearComposer(editor: HTMLElement) {
     await until('empty editor transaction committed', () => committed && engine.isEmpty && !editor.textContent?.trim())
   } finally { engine.off('update', updated) }
 }
-// The group's composer in every chat: the paperclip stays with a draft and Send joins after it, all on one editor.
-it('keeps the paperclip with a draft and adds Send after it without moving or remounting the editor', async () => {
+it('keeps the plus below the draft when Send appears without moving or remounting the editor', async () => {
   const { editor, composer, attach, blur } = await mount()
   const send = () => composer.querySelector<HTMLElement>('[data-phone-send]')
   expect(attach()).not.toBeNull()
@@ -48,7 +47,7 @@ it('keeps the paperclip with a draft and adds Send after it without moving or re
   await page.getByTestId('chat-composer').fill('一行文字')
   await until('one-line draft committed', () => !!send())
   expect(attach()).not.toBeNull()
-  expect(send()!.getBoundingClientRect().left).toBeGreaterThanOrEqual(attach()!.getBoundingClientRect().right)
+  expect(attach()!.getBoundingClientRect().top).toBeGreaterThanOrEqual(send()!.getBoundingClientRect().bottom)
   const engine = (editor as HTMLElement & { editor: ComposerEngine }).editor
   engine.commands.setContent('<p>第一行</p><p>第二行</p><p>第三行</p>')
   await until('three lines laid out', () => composer.hasAttribute('data-phone-multiline'))
@@ -59,7 +58,7 @@ it('keeps the paperclip with a draft and adds Send after it without moving or re
   expect(attach()).not.toBeNull()
   expect(host!.querySelector('[contenteditable]')).toBe(editor); expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled()
 })
-it('opens the photo picker from the attachment tray with or without a draft', async () => {
+it('opens the photo picker from the attachment sheet with or without a draft', async () => {
   const { composer, attach } = await mount()
   const input = host!.querySelector<HTMLInputElement>('input[accept="image/*"][multiple]')!
   const pick = vi.spyOn(input, 'click').mockImplementation(() => {})

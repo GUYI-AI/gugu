@@ -1,6 +1,8 @@
 import { groupPanelError } from './groupPanelError'
 import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { openPhoneFolder } from '@/mobile/chat/phone-sidebar-navigation'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import { cn } from '@/lib/cn'
 import { Folder, Monitor, MoreHorizontal, Plus } from '@/lib/icons'
@@ -17,7 +19,7 @@ import { homeDirectory } from '@renderer/lib/machine-paths'
 import { findRemoteHostsBridge, hostAcceptsWork, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
+import { DropdownMenu, MenuItem, MenuRowName, MenuSearch, MenuSeparator, menuRowStateClassName, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { MachineConnectionNotice } from '../connection/MachineConnectionNotice'
 import { Unknown } from '../ui/Unknown'
@@ -32,6 +34,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
 }) {
   const { t, i18n } = useTranslation('messaging')
   const localId = useThisDeviceId()
+  const phone = useMobileShell()
   const { devices, refresh } = useDevicesStore()
   useReadContacts()
   const contacts = useContactList()
@@ -107,6 +110,8 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
                 path={group.local ? folderPath(mount.path, home) : mount.path}
                 agentCount={count ? t('group.folders.agentCount', { count }) : t('group.folders.noAgents')}
                 offline={!group.online} busy={busy}
+                // The phone's 「文件夹」 page lists a machine's folders; a greyed offline row stays still.
+                onOpen={phone && group.online ? () => openPhoneFolder(mount.deviceId, mount.path) : undefined}
                 onRemove={readOnly ? undefined : () => void updateMount(
                   () => unmountFolder({ deviceId: mount.deviceId, chatId, path: mount.path }),
                 )}
@@ -119,28 +124,31 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
   )
 }
 
-function FolderRow({ mount, path, agentCount, offline, busy, onRemove }: {
+function FolderRow({ mount, path, agentCount, offline, busy, onOpen, onRemove }: {
   mount: GroupMount
   path: string
   agentCount: string
   offline: boolean
   busy: boolean
+  onOpen?: () => void
   onRemove?: () => void
 }) {
   // The text makes room for ⋯ while the row is hovered or focused, and while its menu is open (the pointer is then in
   // the menu, off the row). The open state is the row's own: a `:has()` off the styled element widens invalidation.
   const [menuOpen, setMenuOpen] = useState(false)
+  const Content = onOpen ? 'button' : 'div'
   return (
     <div data-testid="group-folder-row" data-menu-open={menuOpen || undefined} className="group/row relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
-      <div className={cn('flex min-w-0 flex-1 items-center gap-2', offline && 'opacity-60',
-        onRemove && 'group-hover/row:pe-9 group-row-kbd-focus:pe-9 group-data-[menu-open]/row:pe-9')}>
+      <Content {...(onOpen ? { type: 'button' as const, onClick: onOpen, 'data-testid': 'group-folder-open' } : {})}
+        className={cn('flex min-w-0 flex-1 items-center gap-2', onOpen && 'self-stretch text-start', offline && 'opacity-60',
+          onRemove && 'group-hover/row:pe-9 group-row-kbd-focus:pe-9 group-data-[menu-open]/row:pe-9')}>
         <Folder size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[length:var(--font-body)] leading-5" title={folderName(mount.path)}>{folderName(mount.path)}</span>
           <span className="truncate text-[length:var(--font-caption)] leading-4 text-[var(--muted-fg)]" title={mount.path}>{path}</span>
         </div>
         <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{agentCount}</span>
-      </div>
+      </Content>
       {onRemove && <RemoveFolderMenu name={folderName(mount.path)} busy={busy} onRemove={onRemove} onOpenChange={setMenuOpen} />}
     </div>
   )
@@ -162,7 +170,7 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
         render={<Button variant="ghost" size="sm" className={centered
           ? 'mt-3 bg-[var(--muted)] text-[var(--fg)]'
-          : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
+          : '-me-2 min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
           <Plus size={14} aria-hidden />{t('group.folders.add')}
         </Button>} />
       <DropdownMenu.Content align={centered ? 'center' : 'end'} className={searchableMenuClassName}>
@@ -174,9 +182,10 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
         </MenuItem>
         {shown.map(device => (
           <MenuItem key={device.id} data-testid="group-folder-device" disabled={!hostAcceptsWork(device)}
-            icon={<Monitor size={14} />} shortcut={hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
-            onClick={() => onPick(device.id)}>
-            {device.label}
+            icon={<Monitor size={14} />} title={device.label} onClick={() => onPick(device.id)}>
+            <MenuRowName state={<span className={menuRowStateClassName}>
+              {hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
+            </span>}>{device.label}</MenuRowName>
           </MenuItem>
         ))}
         {addMachine && <>

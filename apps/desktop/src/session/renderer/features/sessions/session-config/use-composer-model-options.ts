@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { customComposerOptions, ownModelTag } from './custom-model-options';
@@ -152,12 +153,13 @@ export function openMembershipPage(): void {
 export function composerModelFooter(
   platformModels: readonly PlatformModelRow[],
   machine: string | null,
-  translate: Translate = translateSessionMessage
+  translate: Translate = translateSessionMessage,
+  billing = false
 ): { onManageModels: () => void; modelUpgrade: ComposerModelUpgrade | null; onModelUpgrade: () => void } {
   const locked = platformModels.filter((model) => model.requiresMembership).map((model) => model.displayName);
   return {
     onManageModels: () => openShellSettings('model', undefined, machine),
-    modelUpgrade: locked.length && billingLinksAvailable()
+    modelUpgrade: locked.length && billing && billingLinksAvailable()
       ? {
           label: translate('composer.platformModelUpgrade'),
           title: translate('composer.platformModelUpgradeTitle'),
@@ -171,11 +173,12 @@ export function composerModelFooter(
 /** Desktop import counts use the same read-only list as Settings; phone menus keep their existing footer. */
 export function useComposerModelFooter(platformModels: readonly PlatformModelRow[], machine: string | null) {
   const { translate } = useSessionMessages();
+  const billing = useCapability('billing');
   const reading = useReplica(customModels, platform.capabilities.modelSettings ? [machine] : null);
-  if (reading.state !== 'value') return composerModelFooter(platformModels, machine, translate);
+  if (reading.state !== 'value') return composerModelFooter(platformModels, machine, translate, billing);
   const pending = reading.value.filter(model => model.pendingImport).length;
   const review = reading.value.filter(model => !model.pendingImport && !model.confirmedAt).length;
-  return { ...composerModelFooter(platformModels, machine, translate),
+  return { ...composerModelFooter(platformModels, machine, translate, billing),
     manageModelsNotice: pending && review ? translate('customModels.importCounts', { pending, review }) : pending ? translate('customModels.pendingCount', { count: pending }) : review ? translate('customModels.reviewCount', { count: review }) : undefined };
 }
 

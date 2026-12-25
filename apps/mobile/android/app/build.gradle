@@ -67,7 +67,7 @@ def guguBuildDistribution = (System.getenv("GUGU_BUILD_DISTRIBUTION")?.trim()) ?
 if (!(guguBuildDistribution in ["local", "published"])) {
     throw new GradleException("Unknown GUGU_BUILD_DISTRIBUTION '${guguBuildDistribution}' — expected local or published")
 }
-def guguAllowLocalHttp = System.getenv("GUGU_DB_TARGET") == "local" \
+def guguAllowLocalHttp = guguBuildDistribution == "local" && System.getenv("GUGU_DB_TARGET") == "local" \
     && System.getenv("GUGU_ANDROID_ALLOW_LOCAL_HTTP") == "1"
 // @@@android-market-root — App 市场在下载站上的根(updateFeeds.json 的 market,桌面主进程读的同一份),原生读取器
 // (DownloadSite)读市场时只收它下面的相对路径,跟过重定向以后的地址也得还在它下面。debug 包可以用 GUGU_MARKET_BASE 指到一份
@@ -77,21 +77,14 @@ if (!guguMarketRoot?.startsWith("https://") || !guguMarketRoot.endsWith("/")) {
     throw new GradleException("updateFeeds.json 里的 market 要是 https:// 开头、/ 结尾的地址")
 }
 // @@@server-login-app-link — `gugu-server login` 打出的 `https://<库>/functions/v1/server-login?code=…` 直接进 App
-// (AndroidManifest 的 autoVerify 那一条;库那一侧的 assetlinks.json 在 nmhjklnm/gugu-supabase deploy/app-links)。
+// (AndroidManifest 的 autoVerify 那一条;库那一侧的 assetlinks.json 随后端部署)。
 // 主机 = 这个包连的那个库,由网页构建同一个选库函数给出(GUGU_DB_TARGET / .envs / shell),❌ 在这里另写一份或写死。
 def guguRepoRoot = rootProject.file("../../..")
-def guguClosureBackendAssets = layout.buildDirectory.dir("generated/account-closure-backend/assets")
-def generateClosureBackend = tasks.register("generateAccountClosureBackend", Exec) {
-    workingDir guguRepoRoot
-    commandLine guguNode, "scripts/build/prepare-android-backend.mts"
-    outputs.dir guguClosureBackendAssets
-    outputs.upToDateWhen { false } // environment selection must be revalidated for every build
-}
 def guguDbHost = providers.exec {
     workingDir guguRepoRoot
     commandLine guguNode, "scripts/build/build-env-preflight.mts", "--print-host"
 }.standardOutput.asText.get().trim()
-if (!(guguDbHost ==~ /^[A-Za-z0-9.-]+(:\d+)?$/)) {
+if (!(guguDbHost ==~ /^([A-Za-z0-9.-]+|\[::1\])(:\d+)?$/)) {
     throw new GradleException("build-env-preflight --print-host 没给出库主机(收到 '${guguDbHost}')")
 }
 def guguMarketOverride = System.getenv("GUGU_MARKET_BASE")?.trim()
@@ -107,7 +100,6 @@ if (guguFcmEnabled) {
 
 android {
     namespace = "app.gugu.chat"
-    sourceSets.main.assets.srcDir(guguClosureBackendAssets)
     compileSdk = rootProject.ext.compileSdkVersion
     buildFeatures.buildConfig = true
     def guguKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -179,7 +171,18 @@ android {
     }
 }
 
-tasks.named("preBuild").configure { dependsOn(generateClosureBackend) }
+// A combined build must never let a release consume debug-only HTTP settings.
+["debug", "release"].each { variant ->
+    def assets = layout.buildDirectory.dir("generated/account-closure-backend/" + (variant == "debug" ? "assets" : "release/assets"))
+    android.sourceSets.getByName(variant).assets.srcDir(assets)
+    def prepare = tasks.register("generate${variant.capitalize()}AccountClosureBackend", Exec) {
+        workingDir guguRepoRoot
+        commandLine guguNode, "scripts/build/prepare-android-backend.mts", variant
+        outputs.dir assets
+        outputs.upToDateWhen { false } // Revalidate the selected environment on every build.
+    }
+    tasks.matching { it.name == "pre${variant.capitalize()}Build" }.configureEach { dependsOn(prepare) }
+}
 
 repositories {
     flatDir{

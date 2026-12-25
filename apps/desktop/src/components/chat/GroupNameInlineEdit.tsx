@@ -19,6 +19,7 @@ export function GroupNameInlineEdit({
   onCommit,
   labels,
   hero = false,
+  phoneTopic = false,
 }: {
   name: string | null
   canEdit: boolean
@@ -27,6 +28,7 @@ export function GroupNameInlineEdit({
   labels?: { editHint: string; placeholder: string }
   /** 详情页头部(第 16 版设计稿 .hero .nm):19px、点名字直接改、后面一支小铅笔。 */
   hero?: boolean
+  phoneTopic?: boolean
 }) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
@@ -65,7 +67,8 @@ export function GroupNameInlineEdit({
   const editor = canEdit && editing && !sheet ? (
     <InlineNameInput name={name} onCommit={onCommit} onClose={closeEditor}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center leading-[var(--lh-heading)]' : undefined} />
+      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center'
+        : phoneTopic ? undefined : 'w-full text-[length:var(--font-heading)] font-semibold'} />
   ) : null
   const startEditing = () => setEditing(true)
   const canStartEditing = canEdit && !editing
@@ -109,10 +112,22 @@ export function GroupNameInlineEdit({
       ) : null}
     </div>
   )
-  if (editor && !hero) return editor
-  return <>
-    {hero ? renderHero() : nameLabel()}
-    {sheet ? <NameEditSheet title={t('group.renameTitle')} label={t('group.namePlaceholder')}
-      value={name} placeholder={t('group.namePlaceholder')} onSave={onCommit} onClose={closeEditor} /> : null}
-  </>
+  const renderPhoneTopic = () => <div className="gg-phone-topic-name-edit">
+    <div data-testid={editor ? undefined : 'group-name-display'} className="gg-phone-topic-name-title">
+      <div><span className={editor ? 'invisible' : undefined}>{name}</span></div>
+      {editor}
+    </div>
+    {canEdit && <IconButton size="lg" className="gg-phone-topic-edit-action" data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
+      onClick={startEditing} disabled={editing}><Pencil size={16} aria-hidden /></IconButton>}
+  </div>
+  const renderBody = () => {
+    if (phoneTopic) return renderPhoneTopic()
+    if (editor && !hero) return editor
+    return <>
+      {hero ? renderHero() : nameLabel()}
+      {sheet ? <NameEditSheet title={t('group.renameTitle')} label={t('group.namePlaceholder')}
+        value={name} placeholder={t('group.namePlaceholder')} onSave={onCommit} onClose={closeEditor} /> : null}
+    </>
+  }
+  return renderBody()
 }

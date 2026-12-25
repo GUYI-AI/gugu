@@ -25,6 +25,8 @@ const chatId = 'a540c592-971b-4bcf-89c3-944484a14640'
 const proof = { permissions: ['READ_MEDIA_IMAGES'], mediaRefs: [{ kind: 'image', id: '10', version: 'v1' }] }
 const bytes = Buffer.from('phone media bytes must not become model text')
 const chunk = { phone_file_chunk: { offset: 0, total_size: bytes.length, version: 'v1', name: 'image.jpg', mime_type: 'image/jpeg', data_base64: bytes.toString('base64'), eof: true } }
+// Smallest valid PNG (1x1, transparent): real image bytes, used to prove detection goes by magic bytes, not by a declared mime_type or extension.
+const onePixelPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 const json = (value) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
 const placedId = '7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e'
 /** message_send's file_path, as the phone's message_send runs it. */
@@ -407,6 +409,55 @@ test('a retry after a refused send names the file already placed: no second plac
   } finally { await fx.close() }
 })
 
+test('several files at once go up side by side (at most four), each placed once; the send keeps their order', async () => {
+  const fx = await fixture()
+  try {
+    const names = ['1.jpg', '2.jpg', '3.jpg', '4.jpg', '5.jpg', '6.jpg']
+    const paths = []
+    for (const name of names) {
+      const path = join(fx.root, name), content = Buffer.from(`bytes of ${name}`)
+      await writeFile(path, content)
+      const file = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name, mime_type: 'image/jpeg',
+        size: content.length, sha256: createHash('sha256').update(content).digest('hex'), groups: ['photos'] } })
+      paths.push(file.file_path)
+    }
+    const endpoint = await fx.cloud.attachmentEndpoint()
+    // Each upload is held until four are up at once, not for a while: on a busy machine the first ones finished
+    // before the fourth started (gugu-dev#2940). Fewer than four side by side never get there: the run hangs.
+    let inFlight = 0, maxInFlight = 0, fourUp
+    const four = new Promise(resolve => { fourUp = resolve })
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => {
+      if (!String(url).includes('/put')) return endpoint.fetch(url, options)
+      inFlight++
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      if (inFlight === 4) fourUp()
+      await four
+      inFlight--
+      return endpoint.fetch(url, options)
+    } })
+    const send = phoneFileSender({ access: createPhoneChatAccess({ agent, cloud: fx.cloud, store: fx.store }), agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined })
+    const group = { id: 'b8f0c7a2-2d3e-4f5a-8b6c-7d8e9f0a1b2c', size: names.length }
+    const sent = await send.group(paths.map((file_path) => ({ chat_id: chatId, file_path, sendGroup: group })))
+    assert.deepEqual(sent.map(({ file_name }) => file_name), names)
+    assert.equal(fx.requests.filter(([url]) => url.endsWith('/place')).length, 6)
+    assert.equal(fx.requests.filter(([url]) => url.endsWith('/share')).length, 1)
+    assert.equal(maxInFlight, 4)
+  } finally { await fx.close() }
+})
+
+test('a file that names no one is refused in the database\'s own words, nothing more', async () => {
+  const fx = await fixture()
+  try {
+    const words = 'Name the members you need a response from in to_user_ids; to just inform without waking anyone, pass [].'
+    const endpoint = await fx.cloud.attachmentEndpoint()
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => String(url).endsWith('/attachments/share')
+      ? new Response(JSON.stringify({ error: 'recipients_required', message: words }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+      : endpoint.fetch(url, options) })
+    await assert.rejects(sender(fx, async () => undefined).execute('first', { chat_id: chatId, file_path: fx.artifact.data.file_path }),
+      (error) => error.message === words)
+  } finally { await fx.close() }
+})
+
 test('download_file takes one file or message link; anything else queries nothing', async () => {
   const fx = await fixture()
   try {
@@ -540,5 +591,44 @@ test('text permission revoked during a file read prevents returning the private 
     const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked during read'), { code: 'os_permission' }) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
     await assert.rejects(read.execute('revoked', { file_path: registered.file_path }), { code: 'os_permission' })
     assert.equal(checks, 2)
+  } finally { await fx.close() }
+})
+
+test('task image reads draw a picture by sniffing its bytes, not by trusting a mislabeled mime_type or extension', async () => {
+  const fx = await fixture()
+  try {
+    const path = join(fx.root, 'attachment.bin')
+    await writeFile(path, onePixelPng)
+    // Declared as opaque binary (not image/*, not a known image extension): only the real PNG signature should route this to a picture.
+    const registered = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name: 'attachment.bin', mime_type: 'application/octet-stream', size: onePixelPng.length, sha256: createHash('sha256').update(onePixelPng).digest('hex'), permissionRequirements: [proof] } })
+    const checked = []
+    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async (groups, file) => { checked.push([groups, file.permissionRequirements]) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
+    const result = await read.execute('picture', { file_path: registered.file_path })
+    assert.equal(result.details.ok, true)
+    assert.equal(result.details.mime_type, 'image/png')
+    assert.equal(result.details.preview, true)
+    assert.equal(result.details.size, onePixelPng.length)
+    assert.equal(result.content.length, 2)
+    assert.equal(result.content[0].type, 'text')
+    assert.equal(result.content[1].type, 'image')
+    assert.equal(result.content[1].mimeType, 'image/png')
+    const drawn = photon.PhotonImage.new_from_byteslice(Buffer.from(result.content[1].data, 'base64'))
+    try { assert.deepEqual([drawn.get_width(), drawn.get_height()], [1, 1]) } finally { drawn.free() }
+    assert.ok(checked.length >= 2)
+    assert.deepEqual(checked[0][1], [proof])
+    assert.deepEqual(fx.job.permissionRequirements, [proof])
+    assert.deepEqual(fx.job.usedGroups, ['photos'])
+  } finally { await fx.close() }
+})
+
+test('an image past the preview size cap is refused, not silently read as text or decoded at full size', async () => {
+  const fx = await fixture()
+  try {
+    const big = Buffer.concat([onePixelPng, Buffer.alloc(6 * 1024 * 1024)])
+    const path = join(fx.root, 'huge.png')
+    await writeFile(path, big)
+    const registered = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name: 'huge.png', mime_type: 'image/png', size: big.length, sha256: createHash('sha256').update(big).digest('hex'), permissionRequirements: [proof] } })
+    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
+    await assert.rejects(read.execute('too-big', { file_path: registered.file_path }), { code: 'unsupported' })
   } finally { await fx.close() }
 })

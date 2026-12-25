@@ -5,10 +5,50 @@ import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { once } from 'node:events';
 import Database from 'better-sqlite3';
-import { expect, it } from 'vitest';
-import { resolveAgentHome, planAgentHomeHistory, appendAgentHomeHistory } from '@gugu/session-core/agents/plugins/helpers';
+import { afterEach, expect, it, vi } from 'vitest';
+import { openFixture } from '@tooling/utils/db';
+import type { CreateSessionParams } from '@shared/core/sessions/create-session';
+import { readBoundedLocalSessionPreview } from '../../../../sessionpage/local-session-preview';
+import { importLocalSession } from './import-local-session';
+import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { codexSessionBundleDescriptor as bundle } from '../../../../../../../packages/session-plugins/src/agents/impl/codex/session-bundle';
 import { scanCodexTasks, verifyCodexTaskFiles } from './codex-task-source';
+
+// Only substitute process and project boundaries. The public import, source reader, managed files,
+// journal, thread/read validation and the subsequent Codex resume are all real.
+const host = vi.hoisted(() => ({
+  db: undefined as Awaited<ReturnType<typeof openFixture>> | undefined,
+  env: {} as Record<string, string>,
+}));
+vi.mock('./claude-history', () => ({ managedClaudeRecord: vi.fn() }));
+vi.mock('@main/db/client', () => ({ get db() { return host.db!.db; } }));
+vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
+vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({ CODEX_HOME: host.env.CODEX_HOME }) }));
+vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => host.env.GUGU_HOME }));
+vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async () => cli }));
+vi.mock('@main/core/agents/agent-spawn-env', () => ({ resolveLocalAgentSpawnEnv: async () => host.env }));
+vi.mock('@main/core/projects/operations/openProject', () => ({ openProject: async () => ({ success: true }) }));
+vi.mock('@main/core/projects/operations/ensure-repository-workspace', () => ({ ensureRepositoryWorkspace: () => 'ws' }));
+vi.mock('@main/core/projects/operations/create-local-project', () => ({ createLocalProject: vi.fn() }));
+vi.mock('@main/core/sessions/session-service', () => ({ sessionService: {
+  async createSession(input: CreateSessionParams) {
+    const session = input.sessionConfig.initialSession!;
+    if (session.origin?.kind !== 'import') throw new Error('Expected an imported thread');
+    host.db!.sqlite.prepare("INSERT INTO sessions (id,project_id,provider,runtime,provider_session_id) VALUES (?,'p','codex','acp',?)")
+      .run(session.id, session.origin.providerSessionId);
+    return { success: true, data: {} };
+  },
+} }));
+vi.mock('./host-source', () => ({ getLocalSessionSource: () => ({
+  preview: ({ filePath }: { filePath: string }) => readBoundedLocalSessionPreview({
+    filePath, engine: 'codex', scanOptions: { nativeHomes: { codex: [host.env.CODEX_HOME], 'claude-code': [] } },
+  }),
+}) }));
+vi.mock('./codex-task-process', () => ({
+  readCodexTasks: (root: string, _signal: AbortSignal, selection: Parameters<typeof scanCodexTasks>[1]) => scanCodexTasks(root, selection),
+  verifyCodexTaskFiles: (...args: Parameters<typeof verifyCodexTaskFiles>) => verifyCodexTaskFiles(...args),
+}));
+afterEach(() => { host.db?.close(); host.db = undefined; vi.unstubAllEnvs(); });
 
 const root = process.env.GUGU_NATIVE_IMPORT_ROOT ?? '';
 const cli = process.env.GUGU_NATIVE_IMPORT_CLI ?? '';
@@ -101,10 +141,18 @@ it.runIf(enabled).each(['sessions', 'archived_sessions', 'missing'])("native res
   if (location !== 'missing') {
     expect(scan.rows).toHaveLength(1);
     const row = scan.rows[0]; expect(row.files).toHaveLength(2);
-    const map = new Map(row.files.map(file => [file.relativePath, { id: row.id, primary: file.relativePath === row.relativePath }]));
-    const selectedHome = { ...home, upgradeHistory: [...map.keys()], historySession: (path: string) => map.get(path) ?? null };
-    const plan = await planAgentHomeHistory(selectedHome, Number.MAX_SAFE_INTEGER, { sessionIds: new Set([row.id]), includeShared: false });
-    await appendAgentHomeHistory(selectedHome, plan.paths, { signal: new AbortController().signal, validate: root => verifyCodexTaskFiles(root, [row]) });
+    host.db = await openFixture('empty');
+    host.db.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','project','/private/tmp')");
+    host.env = { PATH: process.env.PATH!, HOME: join(caseRoot, 'os-home'), GUGU_HOME: join(caseRoot, 'gugu'),
+      GUGU_USER_DATA_DIR: join(caseRoot, 'profile'), CODEX_HOME: home.userConfigRoot, LANG: 'en_US.UTF-8',
+      RAYON_NUM_THREADS: '1', TOKIO_WORKER_THREADS: '1', UV_THREADPOOL_SIZE: '1', OMP_NUM_THREADS: '1', DISABLE_AUTOUPDATER: '1' };
+    for (const path of [host.env.HOME, host.env.GUGU_USER_DATA_DIR]) await mkdir(path, { recursive: true });
+    vi.stubEnv('GUGU_HOME', host.env.GUGU_HOME);
+    const imported = await importLocalSession({ engine: 'codex', filePath: join(home.userConfigRoot, primary), title: 'test',
+      cwd: '/private/tmp', providerSessionId: 'untrusted', sessionView: 'general' });
+    expect(host.db.sqlite.prepare('SELECT provider_session_id FROM sessions WHERE id=?').get(imported.sessionId))
+      .toEqual({ provider_session_id: taskId });
+    expect(await readFile(join(home.configRoot, primary), 'utf8')).toBe(session);
   } else {
     expect(scan.rows).toHaveLength(0); expect(scan.blocked).toEqual([{ id: taskId, title: 'Native lineage acceptance', reason: 'missing-history' }]);
     // Negative native control deliberately installs the incomplete synthetic fixture; product import refused it above.

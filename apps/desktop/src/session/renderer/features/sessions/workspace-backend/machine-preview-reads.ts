@@ -3,6 +3,7 @@
 // 路径关在工作区里由那台机器核。
 //
 // 纯逻辑(事件收发与读那一块注入),单测钉:成功回块、失败回原因码、每一问都回(❌ 让主进程干等到超时)。
+import { remoteErrorCode as codeOf } from '@renderer/features/remote-hosts/remote-failure-copy';
 export type MachinePreviewReadRequest = {
   requestId: string;
   projectId: string;
@@ -30,11 +31,6 @@ type MachinePreviewReadDeps = {
     chunk: { path: string; offset: number; length: number }
   ) => Promise<MachinePreviewChunk>;
 };
-
-function codeOf(error: unknown): string | null {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && code ? code : null;
-}
 
 /** 开始接主进程的取块请求;返回停止。 */
 export function answerMachinePreviewReads(deps: MachinePreviewReadDeps): () => void {

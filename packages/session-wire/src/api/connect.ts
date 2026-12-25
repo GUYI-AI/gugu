@@ -1,3 +1,4 @@
+import { isObjectLike as isRecord } from '../util/is-object-like';
 import { performanceNow } from '../util/performance-now';
 import { createRequestId } from './request-id';
 import type { Unsubscribe } from '@gugu/session-shared';
@@ -430,10 +431,6 @@ function requestContext(message: RequestMessage): WireErrorContext {
     ...(providerSessionId ? { providerSessionId } : {}),
     ...(agentUserId ? { agentUserId } : {}),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function toWireError(error: unknown): WireError {

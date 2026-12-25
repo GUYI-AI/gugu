@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type ReactNode } from 'react'
+import { useRef, type ChangeEvent, type CSSProperties, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
@@ -13,9 +13,12 @@ import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { Sheet } from '../ui/Sheet'
 import { highlightText } from './highlightText'
+import './phone-details.css'
 
 interface ChatPickSheetProps {
   title: string
+  mobileLeadingTitle?: boolean
+  mobileForward?: boolean
   onClose: () => void
   testId: string
   /** What is offered, as `pickSections` made it. */
@@ -31,7 +34,8 @@ interface ChatPickSheetProps {
   above?: ReactNode
   /** Above the rows while nothing is searched. */
   top?: ReactNode
-  /** Under the rows (an App's Hand to: what goes, in the composer's editor); with `listHidden` the rows give it their room. */
+  /** Under the rows (an App's Hand to: what goes, in the composer's editor); with `listHidden` the rows give it their room.
+   *  Otherwise the rows keep at least `PICK_ROWS_ROOM` and a taller `below` gives way: it shrinks and scrolls inside. */
   below?: ReactNode
   listHidden?: boolean
   /** The foot: how many are picked (several at once; a one-row pick says nothing), and what the pick is for. */
@@ -52,17 +56,35 @@ interface ChatPickSheetProps {
   zIndex?: number | string
   /** As Sheet's: a host that keeps the sheet mounted while it closes, and acts once it has (share intake opens the chat). */
   open?: boolean
+  /** Phone pickers focus the sheet frame unless this caller explicitly opts out. */
+  mobileFocusFrame?: boolean
+  /** Phone Share Intake: its compact rows and search pill. */
+  mobileShareIntake?: boolean
   onClosed?: () => void
 }
 
+// @@@pick-rows-room - the rows never shrink below about three rows: a long `below` (an App's words) once left half a row.
+const PICK_ROWS_ROOM = 'min-h-[10rem]'
 // The topic sub-row of the chat list (TopicSubRow): indented onto the `.gg-topic-subrows` rail, the topic mark for an avatar.
 const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
+const focusPickerFrame = (mobile: boolean, enabled?: boolean) => mobile && enabled !== false
+
+function pickerMode(props: ChatPickSheetProps, mobile: boolean) {
+  const forward = Boolean(mobile && props.mobileForward)
+  const share = Boolean(mobile && props.mobileShareIntake)
+  return {
+    forward,
+    avatarSize: mobile ? (share ? 36 : 'md') : 'sm',
+    bodyClass: cn('flex min-h-0 flex-1 flex-col', share && 'gg-phone-share-picker', forward && 'gg-phone-forward-picker'),
+  } as const
+}
 
 /** Shared by forwarding, places and dispatch. Callers supply search results, content and pick actions. */
 export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const { sections, selected, query, single = false } = props
+  const { forward, avatarSize, bodyClass } = pickerMode(props, mobile)
   const keys = usePickKeys(sections, query, !mobile && query.trim() !== '')
   // A chip outlives the search that hid its row.
   const seen = useRef(new Map<string, PickItem>()).current
@@ -83,17 +105,17 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       }}
       selected={item.id === keys.active}
       mobile={mobile}
-      style={topic ? TOPIC_ROW_STYLE : undefined}
+      style={topic && !forward ? TOPIC_ROW_STYLE : undefined}
       onClick={() => props.onToggle(item.id)}
-      leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(mobile ? 'md' : 'sm')}</>}
+      leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(avatarSize)}</>}
       title={highlightText(item.name, query.trim())}
       accessory={item.badge}
       meta={item.trailing}
-      subtitle={topic ? undefined : item.hint}
+      subtitle={topic && !forward ? undefined : item.hint}
     />
   }
   const list = (
-    <div ref={keys.setList} role="listbox" aria-multiselectable={!single} hidden={props.listHidden} className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-[var(--border-subtle)] !px-2 !pb-3">
+    <div ref={keys.setList} role="listbox" aria-multiselectable={!single} hidden={props.listHidden} className={cn(PICK_ROWS_ROOM, 'min-w-0 flex-1 overflow-y-auto border-t border-[var(--border-subtle)] !px-2 !pb-3')}>
       {!query.trim() && props.top}
       {sections.length === 0
         ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{props.empty}</p>
@@ -101,7 +123,6 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
     </div>
   )
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
-  const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
       open={props.open}
@@ -110,21 +131,16 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       desktopWidth={props.sources ? 'min(704px, 100%)' : 'min(480px, 100%)'}
       desktopHeight="min(640px, calc(100dvh - 32px))"
       fullScreenMobile
+      focusFrame={focusPickerFrame(mobile, props.mobileFocusFrame)}
       testId={props.testId}
       ariaLabel={props.title}
       zIndex={props.zIndex}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-          {mobile ? close : null}
-          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
-          {props.headerAction}
-          {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
-        </div>
+      <div className={bodyClass}>
+        {pickerHeader(props, mobile, t('common.close'))}
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
-          <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
-            clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} />
+          <PickerSearch props={props} mobile={mobile} clearLabel={t('chatList.clearSearch')} onKeyDown={keys.onKeyDown} />
         </div>
         {chips.length > 0 ? (
           <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>
@@ -136,12 +152,36 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
             ))}
           </div>
         ) : null}
-        {props.sources ? <div className="flex min-h-0 flex-1">{props.sources}{list}</div> : list}
+        {props.sources ? <div className={cn('flex flex-1', PICK_ROWS_ROOM)}>{props.sources}{list}</div> : list}
         {props.below}
         {props.error ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{props.error}</p> : null}
         {pickerFooter(props, mobile)}
       </div>
     </Sheet>
+  )
+}
+
+function PickerSearch({ props, mobile, clearLabel, onKeyDown }: {
+  props: ChatPickSheetProps
+  mobile: boolean
+  clearLabel: string
+  onKeyDown: KeyboardEventHandler<HTMLInputElement>
+}) {
+  return <SearchField value={props.query} onChange={(event: ChangeEvent<HTMLInputElement>) => props.onQuery(event.target.value)}
+    placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={onKeyDown} variant={mobile && props.mobileForward ? 'nav' : undefined}
+    clearLabel={clearLabel} onClear={() => props.onQuery('')} />
+}
+
+function pickerHeader(props: ChatPickSheetProps, mobile: boolean, closeLabel: string) {
+  const leadingTitle = mobile && props.mobileLeadingTitle
+  const close = <IconButton data-phone-header-round={mobile ? '' : undefined} aria-label={closeLabel} onClick={props.onClose}><X size={18} /></IconButton>
+  return (
+    <div data-phone-header-row={mobile ? '' : undefined} className={cn('gg-chat-picker-header flex items-center gap-2', mobile ? '!px-3 shrink-0' : '!px-5 !pt-4 !pb-3', leadingTitle && 'gg-phone-pick-header')}>
+      {mobile ? close : null}
+      <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && !leadingTitle && 'text-center')}>{props.title}</h3>
+      {props.headerAction}
+      {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
+    </div>
   )
 }
 

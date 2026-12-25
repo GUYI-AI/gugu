@@ -7,6 +7,7 @@ import {
   type IntegrationCliMethod,
 } from '@gugu/session-plugins/integrations';
 import { readAppSkills } from '../../agents/app-skills';
+import { batchLinesInUtf8 } from '../../pty/windows-batch';
 import { cliLauncherDir } from './cli-paths';
 import { installedCliTool, isCliToolInstalled, type InstalledCliTool } from './cli-tool-installer';
 import { cliToolRecipe, type CliToolRecipe } from './cli-tools';
@@ -33,8 +34,8 @@ function cliLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool, p
       if (/[\r\n"]/.test(value)) throw new Error('命令行工具的目录包含无效字符。');
       return value.replace(/%/g, '%%');
     };
-    const env = Object.entries(recipe.env(installed.homeDir)).map(([key, value]) => `set "${key}=${quote(value)}"`).join('\r\n');
-    return `@echo off\r\nsetlocal DisableDelayedExpansion\r\n${env}\r\n"${quote(installed.binPath)}" %*\r\n`;
+    const env = Object.entries(recipe.env(installed.homeDir)).map(([key, value]) => `set "${key}=${quote(value)}"`);
+    return ['@echo off', 'setlocal DisableDelayedExpansion', ...batchLinesInUtf8(env, `"${quote(installed.binPath)}" %*`), ''].join('\r\n');
   }
   const env = Object.entries(recipe.env(installed.homeDir))
     .map(([key, value]) => `export ${key}=${shellQuote(value)}`)
@@ -47,9 +48,10 @@ function powershellLauncherScript(recipe: CliToolRecipe, installed: InstalledCli
   const entries = Object.entries(recipe.env(installed.homeDir));
   const previous = entries.map(([key]) => `${quote(key)}=[Environment]::GetEnvironmentVariable(${quote(key)},'Process')`).join(';');
   const env = entries.map(([key, value]) => `$env:${key}=${quote(value)}`).join('\r\n');
+  // Windows PowerShell 5.1 reads a script with no BOM in the system's ANSI code page, which garbles a non-ASCII path.
   // PowerShell environment variables survive a script's local scope. Restore
   // the caller's values even when the vendor executable fails.
-  return `$guguCliPrevious=@{${previous}}\r\ntry {\r\n${env}\r\n& ${quote(installed.binPath)} @args\r\n$guguCliExit=$LASTEXITCODE\r\n} finally {\r\nforeach ($guguCliKey in $guguCliPrevious.Keys) { [Environment]::SetEnvironmentVariable($guguCliKey,$guguCliPrevious[$guguCliKey],'Process') }\r\n}\r\nexit $guguCliExit\r\n`;
+  return `\uFEFF$guguCliPrevious=@{${previous}}\r\ntry {\r\n${env}\r\n& ${quote(installed.binPath)} @args\r\n$guguCliExit=$LASTEXITCODE\r\n} finally {\r\nforeach ($guguCliKey in $guguCliPrevious.Keys) { [Environment]::SetEnvironmentVariable($guguCliKey,$guguCliPrevious[$guguCliKey],'Process') }\r\n}\r\nexit $guguCliExit\r\n`;
 }
 
 export async function publishCliLauncher(recipe: CliToolRecipe, installed: InstalledCliTool, guguHome?: string): Promise<void> {

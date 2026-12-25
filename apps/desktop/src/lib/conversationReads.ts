@@ -1,13 +1,14 @@
 import type { ImMessageBatch, ImMessageRange } from '../session/shared/core/im-messages'
 import { chatDb } from './supabase'
-import { messageFromChannelRow } from './channelMessageRow'
+import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
 import {
   channelMessageWrite, readConversationEvent, requireConversationCount as count, requireConversationRecord as record,
   ROOM_KINDS, type NumberedEvent, type RoomVersions,
 } from './conversationChannel'
 import { ingestMessages, readMessageCoverage } from './messageIngest'
-import { askingPeople, peopleFromRows, type Identity, type PeopleAsk } from './displayIdentity'
+import { askPeople, peopleFromRows, type Identity, type PeopleAsk } from './displayIdentity'
 import { openedImRepository } from './imRepository'
+import { messageWindow } from './messageWindows'
 
 /**
  * @@@conversation-reads — the three reads of an open conversation (delivery contract §5): open_chat when it opens,
@@ -17,7 +18,7 @@ import { openedImRepository } from './imRepository'
 
 /** open_chat takes at most this many ranges (its own limit). */
 const OPEN_RANGES = 50
-/** open_chat answers this many newest main-stream messages when the local tail is behind. */
+/** Maximum number of new main-stream messages in the opening answer. */
 const OPEN_LATEST = 30
 
 function rows(value: unknown, what: string): unknown[] {
@@ -31,7 +32,7 @@ export type OpenedConversation = { ev: number; latestSeq: number; viewV: number;
 /** What open_chat answered, as the store writes it: every row it gave, the ranges it confirmed, the tail it read. */
 export function openedBatch(chatId: string, viewerId: string, answer: unknown, sent: readonly ImMessageRange[]):
   { batch: ImMessageBatch; opened: OpenedConversation; people: Identity[] } {
-  const what = 'open_chat answer'
+  const what = `open_chat answer of ${chatId}`
   const raw = record(answer, what)
   const ev = count(raw, 'ev', what)
   const latestSeq = count(raw, 'latest_seq', what)
@@ -44,20 +45,28 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
   for (const item of rows(raw.reads, `${what} reads`)) {
     const read = record(item, `${what} read`)
     if (typeof read.user_id !== 'string' || !read.user_id) throw new Error(`${what} read requires user_id`)
-    reads[read.user_id] = count(read, 'last_read_seq', `${what} read`)
-    if (read.joined_seq !== undefined && read.joined_seq !== null) joins[read.user_id] = count(read, 'joined_seq', `${what} read`)
+    reads[read.user_id] = count(read, 'last_read_seq', `${what} read of ${read.user_id}`)
+    joins[read.user_id] = count(read, 'joined_seq', `${what} read of ${read.user_id}`)
   }
-  // The newest main-stream messages through the conversation's latest seq: a full page reaches back to its oldest row,
-  // a short one to the start.
-  const shown = latest?.filter(message => message.message) ?? []
-  const tail: ImMessageRange[] = latest === null || latestSeq === 0 ? [] : [{ chatId, threadRootId: null,
-    fromSeq: latest.length < OPEN_LATEST ? 1 : Math.min(...shown.map(message => message.seq), latestSeq), toSeq: latestSeq, ev }]
+  const tail = openedTail(chatId, sent, latest, latestSeq, ev, raw.latest_after === undefined ? 0 : count(raw, 'latest_after', what))
   return {
-    batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)],       verified: sent.map(range => ({ ...range, ev })), ranges: tail },
+    batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)],
+      verified: sent.map(range => ({ ...range, ev })), ranges: tail },
     opened: { ev, latestSeq, viewV, room, reads, joins },
     // Everyone the rows draw (senders, replied-to authors, addressees): their identity cells (@@@identity-cell).
     people: peopleFromRows(rows(raw.people, `${what} people`)),
   }
+}
+
+// A short page covers only the interval the server read. Never fill an earlier hole
+// when a chat extends an existing range, even if all new rows were hidden from this reader.
+function openedTail(chatId: string, sent: readonly ImMessageRange[], latest: ChannelMessage[] | null,
+  latestSeq: number, ev: number, after: number): ImMessageRange[] {
+  if (after && (!latest || after >= latestSeq || !sent.some(r => r.chatId === chatId && !r.threadRootId && r.toSeq === after)
+    || latest.some(row => row.seq <= after || row.seq > latestSeq))) throw new Error('open_chat returned an invalid tail boundary')
+  if (!latest || !latestSeq) return []
+  const fromSeq = latest.length < OPEN_LATEST ? after + 1 : Math.min(...latest.filter(row => row.message).map(row => row.seq), latestSeq)
+  return [{ chatId, threadRootId: null, fromSeq, toSeq: latestSeq, ev }]
 }
 
 /**
@@ -69,22 +78,29 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
   const coverage = await readMessageCoverage(viewerId, chatId)
-  // Each ask is under way (`askingPeople`) until its people are stored, or its answer is dropped for one from nothing.
-  const landed = await askingPeople(async (sent) => {
-    const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV, sent)
-    if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
-    return null
-  })
-  return landed ?? askingPeople(async (sent) => land(viewerId, await askOpen(viewerId, chatId, [], null, sent)))
+  const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV)
+  if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
+  return land(viewerId, await askOpen(viewerId, chatId, [], null))
 }
 
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
 
-async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[], viewV: number | null, sent: PeopleAsk): Promise<OpenAnswer> {
+function hasOpeningPage(viewerId: string, tail: ImMessageRange): boolean {
+  if (tail.fromSeq === 1) return true
+  const messages = messageWindow(viewerId, tail.chatId) ?? []
+  return messages.filter(row => row.seq >= tail.fromSeq && row.seq <= tail.toSeq).length >= OPEN_LATEST
+}
+
+async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[], viewV: number | null): Promise<OpenAnswer> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
-  const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
-  const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
-    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })), p_view_v: viewV })
+  const tail = stored.find(range => !range.threadRootId)
+  // Only a complete page (or the entire history) can be extended. A sparse range
+  // from a jump or a thread alone must still fetch the newest page.
+  const extend = viewV !== null && tail && hasOpeningPage(viewerId, tail)
+  const sent = askPeople()
+  const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail?.toSeq ?? 0,
+    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev,
+      ...(extend && range === tail ? { extend_tail: true } : {}) })), p_view_v: viewV })
   if (error) throw new Error(error.message)
   const answer = openedBatch(chatId, viewerId, data, stored)
   // Answered from nothing: the stored ranges were not read, so it confirms none of them.

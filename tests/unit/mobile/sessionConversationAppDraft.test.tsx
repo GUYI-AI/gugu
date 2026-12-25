@@ -22,7 +22,7 @@ const hostActions = vi.hoisted(() => ({
 const transcriptCommands = vi.hoisted(() => vi.fn())
 const transcriptView = vi.hoisted(() => ({ setScrollMode: vi.fn(), openItem: vi.fn(() => false) }))
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
-  SessionpageRpcError: class extends Error {}, fetchSessionOptions: vi.fn(() => new Promise(() => {})),
+  SessionpageRpcError: class extends Error {}, machineAppVersion: () => null, fetchSessionOptions: vi.fn(() => new Promise(() => {})),
   setSessionOption: vi.fn(), fetchOlder: vi.fn(), onLinkChange: vi.fn(() => () => {}),
   onMachineEvent: vi.fn((_device: string, channel: { name: string }, listener: (view: LifeView) => void) => {
     if (channel.name === 'session:life-view') hostActions.listeners.add(listener)

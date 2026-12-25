@@ -92,7 +92,7 @@ function identitiesFor(snapshot: GroupCollabSnapshot): DisplayIdentity[] {
 let harness: ReturnType<typeof createReactHarness>
 let viewAccount = 0
 beforeEach(() => {
-  viewStateCache.forget('view:')
+  viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   // The view-state table (search words, folds) is keyed by the signed-in account: a fresh one per case keeps cases apart.
   publishRendererSession('SIGNED_IN', { user: { id: `view-${viewAccount++}` } } as never)
   harness = createReactHarness()

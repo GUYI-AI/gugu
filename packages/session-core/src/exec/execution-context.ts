@@ -47,6 +47,7 @@ export interface IExecutionContext {
    * Windows only: where `command` is on this machine, found in-process along PATH × PATHEXT
    * (`findWindowsCommandPaths`). `null` = this context cannot look itself (not on Windows, or not local);
    * callers then fall back to `where`, whose console-code-page output garbles non-ASCII paths.
+   * Rejects with `PathLookupIncompleteError` when PATH directories did not answer and none that did held it.
    */
   findWindowsCommandPaths?(command: string, env?: Record<string, string>): Promise<string[] | null>;
 

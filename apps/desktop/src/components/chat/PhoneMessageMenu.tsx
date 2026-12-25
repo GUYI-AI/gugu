@@ -1,10 +1,15 @@
-import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MoreHorizontal } from '@/lib/icons'
-import { Menu, MenuBackRow, MenuItem, MenuSeparator } from '../ui/Menu'
-import { DeferredEmojiQuickPicker } from './messageActionModules'
+import {
+  PhoneChatChevronLeft, PhoneChatEllipsis, PhoneMessageCopy, PhoneMessageDelete, PhoneMessageDownload, PhoneMessageForward,
+  PhoneMessageReply, PhoneMessageSelectText, PhoneMessageSticker, type IconComponent,
+} from '@/lib/icons'
+import { Menu, MenuItem } from '../ui/Menu'
+import { DeferredReactionCatalog, DeferredReactionStrip } from './messageActionModules'
 import type { MessageActionItem } from './messageActionItems'
+import { useBackLayer } from '../ui/sheetStack'
 import { LIFT_SCALE, phoneMenuGrid, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
+import { usePhoneMenuSlide } from './phoneMenuSlide'
 import './phoneMessageMenu.css'
 
 /** A long press lifts the selected bubble and opens the shared message actions. */
@@ -31,9 +36,12 @@ export function PhoneMessageMenu({ open, bubble, touchY, mine, top, more, reacti
 
 function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onReact, onClose }: Omit<Parameters<typeof PhoneMessageMenu>[0], 'open'>) {
   const { t } = useTranslation('messaging')
-  const [expanded, setExpanded] = useState(false)
-  // 「更多」点开:格子换成它那几行(带返回),浮层不关。
-  const [showMore, setShowMore] = useState(false)
+  // @@@phone-menu-panel — 气泡下面那块只换内容:一格格动作、「更多」那几行、全部表情。外框同宽同圆角,回应条和气泡留在原处;
+  // 放不下才一起往上让,让的时候滑过去(usePhoneMenuSlide),❌ 整块闪到新位置。
+  const [panel, setPanel] = useState<'actions' | 'more' | 'reactions'>('actions')
+  const switched = useRef(false)
+  const show = (next: typeof panel) => { switched.current = true; setPanel(next) }
+  useBackLayer(() => show('actions'), panel !== 'actions') // Android Back = back to the grid of actions
   const [layout, setLayout] = useState<PhoneMenuLayout & { from: number }>()
   const frameRef = useRef<HTMLDivElement>(null)
   const reactionsRef = useRef<HTMLDivElement>(null)
@@ -53,6 +61,8 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     for (const el of [copy, ...copy.querySelectorAll('[id], [data-testid]')]) { el.removeAttribute('id'); el.removeAttribute('data-testid') }
     copy.style.width = `${r.width}px`
     copy.style.maxWidth = 'none'
+    // The page's own font, ❌ the overlay's: a wider one wraps the time onto a line the preview cuts off.
+    copy.style.fontFamily = getComputedStyle(source).fontFamily
     copy.style.visibility = 'visible'
     copy.inert = true
     preview.replaceChildren(copy)
@@ -61,20 +71,19 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     return () => { source.style.visibility = '' }
   }, [bubble])
 
-  // Lazy reactions and the expanded picker can change size after the first layout.
+  // The strip and the catalog load lazily, and the panel's height follows what it shows.
   useLayoutEffect(() => {
     const measure = () => {
-      const frame = frameRef.current?.getBoundingClientRect()
-      const host = frameRef.current?.parentElement?.getBoundingClientRect()
+      const frame = frameRef.current
+      const popup = frame?.parentElement
+      const host = popup?.getBoundingClientRect()
       // offset* 是没变形的尺寸:它们正带着 scale 弹出来,getBoundingClientRect 量到的是缩小的那一帧。
       const size = (el: HTMLElement | null) => ({ width: el?.offsetWidth ?? 0, height: el?.offsetHeight ?? 0 })
-      if (!origin.current || !frame || !host) return
+      if (!origin.current || !frame || !popup || !host) return
       const bubble = { ...origin.current.rect, top: origin.current.rect.top - host.top, left: origin.current.rect.left - host.left }
       const next = phoneMenuLayout({
         bubble, touchY: touchY - host.top, mine,
-        // frame 在浮层里按安全区内缩;浮层本身和屏幕一样大,所以安全区在屏幕上的位置 = frame.top - host.top,再换回浮层坐标。
-        // 横向同理:定位器会把浮层往里挪(碰撞留白),整屏宽的格子要按屏幕的左右边收,❌ 按浮层的。
-        viewport: { top: frame.top - 2 * host.top, left: frame.left - 2 * host.left, width: frame.width, height: frame.height },
+        viewport: phoneMenuVisibleFrame(frame, popup, host),
         reactions: size(reactionsRef.current),
         // Its full height: a capped list (maxHeight, it scrolls) must not measure as the cap and stay capped.
         list: { width: listRef.current?.offsetWidth ?? 0, height: listRef.current?.scrollHeight ?? 0 },
@@ -84,67 +93,110 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     measure()
     const observer = new ResizeObserver(measure)
     for (const el of [frameRef.current, reactionsRef.current, listRef.current]) if (el) observer.observe(el)
-    return () => observer.disconnect()
-  }, [expanded, touchY, mine])
+    const visual = window.visualViewport
+    visual?.addEventListener('resize', measure)
+    visual?.addEventListener('scroll', measure)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      visual?.removeEventListener('resize', measure)
+      visual?.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [panel, touchY, mine])
+  // The preview's copy moves inside it when a long message's clipping changes.
+  usePhoneMenuSlide(switched, () => [previewRef.current, previewRef.current?.firstElementChild, reactionsRef.current, listRef.current], layout)
   const grid = phoneMenuGrid(top, more)
   const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
   return <>
     <div ref={frameRef} className="gg-phone-menu-frame" aria-hidden />
-    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose}
+    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose} data-mine={mine || undefined} data-centred={layout?.centred || undefined}
       data-clipped-top={(layout?.clipTop ?? 0) > 0 || undefined} data-clipped-bottom={layout && origin.current && layout.clipTop + layout.preview.height < origin.current.rect.height || undefined}
-      style={phoneMenuPreviewStyle(layout, origin.current?.radius)} />
+      style={phoneMenuPreviewStyle(layout, origin.current)} />
     {!reactionsDisabled && (
-      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-expanded={expanded || undefined}
+      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-mine={mine || undefined}
         style={placePhoneMenuBox(layout?.reactions, { '--origin': mine ? '100% 100%' : '0 100%' } as CSSProperties)}>
-        <DeferredEmojiQuickPicker menu onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />
+        <DeferredReactionStrip menu onPick={onReact} onClose={onClose} expanded={panel === 'reactions'} onExpandedChange={(open) => show(open ? 'reactions' : 'actions')} />
       </div>
     )}
-    {!expanded && (
-      <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
-        style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
-        {showMore ? <>
-          <MenuBackRow label={t('message.actions.more')} onBack={() => setShowMore(false)} data-testid="message-action-more-back" />
-          {renderPhoneMenuRows(grid.more, onClose)}
-        </> : (
-          // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
-          <div className="gg-phone-menu-grid" data-one-row={cells <= 5 || undefined}>
-            {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
-            {grid.more.length > 0 && (
-              <MenuItem icon={<MoreHorizontal size={22} />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
-                onClick={() => setShowMore(true)}><>{t('message.actions.more')}</></MenuItem>
-            )}
-          </div>
-        )}
-      </div>
-    )}
+    <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
+      style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
+      {panel === 'reactions' ? (
+        <div className="gg-phone-menu-catalog"><DeferredReactionCatalog menu onPick={onReact} onClose={onClose} /></div>
+      ) : panel === 'more' ? <>
+        <MenuItem icon={<PhoneChatChevronLeft size={22} strokeWidth={1.7} />} closeOnClick={false} className="gg-phone-menu-back"
+          onClick={() => show('actions')} data-testid="message-action-more-back">{t('message.actions.more')}</MenuItem>
+        {renderPhoneMenuRows(grid.more, onClose)}
+      </> : (
+        // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
+        <div className="gg-phone-menu-grid" data-one-row={cells <= 5 || undefined}>
+          {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
+          {grid.more.length > 0 && (
+            <MenuItem icon={<PhoneChatEllipsis size={22} strokeWidth={1.7} className="gg-phone-menu-ellipsis" />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
+              onClick={() => show('more')}><>{t('message.actions.more')}</></MenuItem>
+          )}
+        </div>
+      )}
+    </div>
   </>
+}
+
+/** The fixed popup can be collision-shifted independently of the part of the screen the user actually sees. */
+function phoneMenuVisibleFrame(frame: HTMLElement, popup: HTMLElement, host: DOMRect): Rect {
+  const visual = window.visualViewport
+  const safeTop = frame.offsetTop
+  const safeBottom = popup.clientHeight - frame.offsetHeight - safeTop
+  const visualTop = visual?.offsetTop ?? 0
+  const visualLeft = visual?.offsetLeft ?? 0
+  const top = Math.max(safeTop, visualTop)
+  const bottom = Math.min(popup.clientHeight - safeBottom, visualTop + (visual?.height || window.innerHeight))
+  const left = Math.max(0, visualLeft)
+  const right = Math.min(popup.clientWidth, visualLeft + (visual?.width || window.innerWidth))
+  return { top: top - host.top, left: left - host.left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
 }
 
 function PhoneMenuCell({ item, onClose }: { item: MessageActionItem; onClose: () => void }) {
   const { onSelect } = item
+  const Icon = phoneActionIcons[item.key] ?? item.icon
   // A fragment, not the plain label: a cell's label wraps to two lines instead of being cut to one (MenuTextLabel).
-  return <MenuItem icon={<item.icon size={22} />} disabled={item.disabled} danger={item.danger} className="gg-phone-menu-cell" data-testid={`message-action-${item.key}`}
+  return <MenuItem icon={<Icon size={22} />} disabled={item.disabled} danger={item.danger} className="gg-phone-menu-cell" data-testid={`message-action-${item.key}`}
     onClick={onSelect ? () => { onSelect(); onClose() } : undefined}><>{item.label}</></MenuItem>
 }
 
+const phoneActionIcons: Partial<Record<string, IconComponent>> = {
+  reply: PhoneMessageReply,
+  copy: PhoneMessageCopy,
+  selectText: PhoneMessageSelectText,
+  forward: PhoneMessageForward,
+  download: PhoneMessageDownload,
+  saveSticker: PhoneMessageSticker,
+  delete: PhoneMessageDelete,
+}
+
 function renderPhoneMenuRows(items: MessageActionItem[], onClose: () => void) {
-  const danger = items.findIndex((item) => item.danger)
-  return items.map((item, index) => {
+  return items.map((item) => {
     const { onSelect } = item
-    return <Fragment key={item.key}>
-      {index === danger && index > 0 && <MenuSeparator />}
-      <MenuItem icon={<item.icon size={18} />} disabled={item.disabled} danger={item.danger} data-testid={`message-action-${item.key}`}
-        onClick={onSelect ? () => { onSelect(); onClose() } : undefined}>
-        {item.label}
-      </MenuItem>
-    </Fragment>
+    const Icon = phoneActionIcons[item.key] ?? item.icon
+    return <MenuItem key={item.key} icon={<Icon size={22} />} disabled={item.disabled} danger={item.danger} data-testid={`message-action-${item.key}`}
+      onClick={onSelect ? () => { onSelect(); onClose() } : undefined}>
+      {item.label}
+    </MenuItem>
   })
 }
 
 type PhoneMenuOrigin = { rect: Rect; radius: string }
 
-function phoneMenuPreviewStyle(layout: (PhoneMenuLayout & { from: number }) | undefined, borderRadius: string | undefined) {
-  return placePhoneMenuBox(layout?.preview, { width: layout?.preview.width, height: layout?.preview.height, borderRadius, '--lift-from': `${layout?.from ?? 0}px`, '--lift-scale': LIFT_SCALE, '--clip-top': `${-(layout?.clipTop ?? 0)}px` } as CSSProperties)
+function phoneMenuPreviewStyle(layout: (PhoneMenuLayout & { from: number }) | undefined, origin: PhoneMenuOrigin | undefined) {
+  const clipped = layout && origin && layout.preview.height < origin.rect.height
+  // Preserve the allocated height of the visible strip; scaling it vertically can undo a shallow crop.
+  return placePhoneMenuBox(layout?.preview, {
+    width: layout?.preview.width,
+    height: layout?.preview.height,
+    borderRadius: origin?.radius,
+    '--lift-from': `${layout?.from ?? 0}px`,
+    '--lift-scale': clipped ? `${LIFT_SCALE}, 1` : LIFT_SCALE,
+    '--clip-top': `${-(layout?.clipTop ?? 0)}px`,
+  } as CSSProperties)
 }
 
 function placePhoneMenuBox(box: { top: number; left: number } | undefined, extra?: CSSProperties): CSSProperties {

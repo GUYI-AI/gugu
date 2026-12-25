@@ -1,4 +1,5 @@
 import { hostOwnedAgentResources, resumeOwnedAgentResources, suspendOwnedAgentResources } from '@/lib/ownedAgentResources'
+import { readIsPhoneAgent } from '@/lib/agents/readIsPhoneAgent'
 import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import type { NativeComposerDraft } from '@/lib/nativeComposerHandoff'
 import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
@@ -16,6 +17,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { readSessionpageViewRequestBridge } from '@/lib/sessionpageViewRequestBridge'
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import type { GroupParticipantRequest } from '@/session/renderer/features/chats/group-participant-requests'
+import { AGENT_CONTEXT_CHANNEL } from '@/session/shared/lib/ipc/shell-port'
 
 /** Open a file beside its session, or over it when the session already shares the window with a group. */
 async function openFileInSession(target: Awaited<ReturnType<typeof ownedAgentConversation>>, file: SenderFile, besideGroup: boolean): Promise<void> {
@@ -68,9 +70,10 @@ export function useOwnedAgentConversationEntry(input: {
     void ownedAgentConversation(agentId, {
       // Read the directory on demand so device heartbeats do not re-render the shell.
       rows: directoryRows(directoryDevices(), liveDeviceSessions()),
-      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke('sessionpage:agent-context', agentId)) : null,
+      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke(AGENT_CONTEXT_CHANNEL, agentId)) : null,
+      onPhone: () => readIsPhoneAgent(agentId, store.getImRepository),
     }).then(async target => {
-      const superseded = () => receipt?.reject(new Error('The conversation opening was superseded'))
+      const superseded = () => receipt?.reject?.(new Error('The conversation opening was superseded'))
       if (!isCurrent()) return superseded()
       const destination = target.kind === 'local' ? target : { projectId: target.session.projectId, sessionId: target.session.conversationId }
       const groupArgs = (): [] | [string] => {
@@ -98,7 +101,7 @@ export function useOwnedAgentConversationEntry(input: {
         if (!state.mobile && isCurrent()) requestComposerEntryFocus(purpose ? null : `session:${destination.sessionId}`)
         if (purpose && chatId && isCurrent()) hostOwnedAgentResources(state.ownerId, chatId, destination)
         if (!isCurrent()) superseded()
-        else receipt?.resolve()
+        else receipt?.resolve?.()
       }
       if (isPlainSidebarOpen(state.mobile, place, sourceChatId, purpose, file, text, carried.length)) {
         const [{ machineCodec }, { raiseWindowOf }] = await Promise.all([import('@renderer/lib/machine-routing'), import('@renderer/app/screen-layout-actions')])
@@ -116,10 +119,13 @@ export function useOwnedAgentConversationEntry(input: {
           : { kind: 'session', projectId: machineCodec(target.deviceId).inbound(target.session.projectId), sessionId: target.session.conversationId })
       } else if (text || carried.length) {
         const row = target.kind === 'remote' ? target : { session: { conversationId: target.sessionId, projectId: target.projectId } as import('@gugu/session-core/session-record/contract').SessionpageSessionSummary }
-        await composeSessionDraft(row, text, state.mobile, carried.map(one => one.file), ...requestArgs)
+        const handed = composeSessionDraft(row, text, state.mobile, carried.map(one => one.file), ...requestArgs)
+        if (state.mobile) receipt?.shown?.()
+        await handed
         clearSentDraft()
       } else if (state.mobile && target.kind === 'remote') {
         window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { deviceId: target.deviceId, session: target.session } }))
+        receipt?.shown?.()
       } else {
         const { sessionId, projectId } = destination
         await openTarget({ kind: 'session', sessionId, projectId,
@@ -130,7 +136,7 @@ export function useOwnedAgentConversationEntry(input: {
     }).catch(error => {
       if (isLatest()) cancelGroupRequest.current?.()
       if (purpose && chatId && isLatest()) resumeOwnedAgentResources(state.ownerId, chatId)
-      if (receipt) receipt.reject(error)
+      if (receipt?.reject) receipt.reject(error)
       else if (isCurrent()) notify({ tier: 'error', title: messageForUser(error) })
     })
     return true

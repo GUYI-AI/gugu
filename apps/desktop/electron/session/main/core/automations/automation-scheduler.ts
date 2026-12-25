@@ -8,6 +8,7 @@ import {
   findRunsStuckInCreatingSession,
   findRunsStuckInLaunchingSession,
   getAutomation,
+  hasRunAwaitingAdmission,
   listQueuedRuns,
   closeSpentOneTimeAutomation,
   markDueCronRunsQueued,
@@ -15,7 +16,7 @@ import {
   startCreatingSession,
 } from './repo';
 import { markRunFailed, markRunSkipped, updateRunOrThrow, type OnStepCompleted } from './run-transitions';
-import { runQueuedAutomation, type AutomationRunExecutor } from './runtime';
+import type { AutomationRunExecutor } from './runtime';
 
 const TICK_MS = 60_000;
 // 每分钟整点之后这么久扫一次:排定的时刻都落在整分钟上(cron 最细到分;一次性的 `at` 默认也是),
@@ -31,6 +32,17 @@ export function msUntilNextTick(now: number): number {
 const MAX_DUE_ENQUEUE = 100;
 // Each run may allocate a worktree, PTY and agent process; keep local fan-out conservative.
 const MAX_CONCURRENT_RUNS = 4;
+
+/**
+ * A deadline is for a run that has not reached its session. Once an agent schedule's message is queued there it
+ * stays until the session takes it, so calling the run skipped would be wrong. A failed start is not queued.
+ */
+function deadlinePassed(run: AutomationRun, automation: Automation): boolean {
+  if (run.deadlineAt == null || run.deadlineAt > Date.now()) return false;
+  const handedOver = automation.agentSessionId != null && run.startedAt != null
+    && run.error?.code !== 'delivery_not_admitted';
+  return !handedOver;
+}
 
 export interface SchedulerCallbacks {
   onRunStep: OnStepCompleted;
@@ -70,6 +82,8 @@ export class AutomationScheduler {
   private bootstrapTail: Promise<void> = Promise.resolve();
   private recoveryTail: Promise<void> = Promise.resolve();
   private readonly deliveryRetryAfter = new Map<string, number>();
+  /** Agent schedule runs not yet delivered: run id → its session, and whether that took in a message since the attempt began. */
+  private readonly deliveries = new Map<string, { sessionId: string; accepted: boolean }>();
   private readonly inFlight = new Map<string, string>(); // automation ID → the run currently executing
   private readonly deletingAutomationIds = new Set<string>();
   private readonly slotPool = new SlotPool(MAX_CONCURRENT_RUNS, () => {
@@ -78,7 +92,7 @@ export class AutomationScheduler {
 
   constructor(
     private readonly callbacks: SchedulerCallbacks,
-    private readonly executor: AutomationRunExecutor = runQueuedAutomation
+    private readonly executor: AutomationRunExecutor
   ) {}
 
   start(): void {
@@ -135,6 +149,18 @@ export class AutomationScheduler {
       this.scanNow();
     }, wait);
     this.dueTimer.unref?.();
+  }
+
+  /** The queue answers `queued` even when the session takes the message at once: ask again when it says it did. */
+  sessionAccepted(sessionId: string): void {
+    let waiting = false;
+    for (const [runId, delivery] of this.deliveries) {
+      if (delivery.sessionId !== sessionId) continue;
+      delivery.accepted = true;
+      this.deliveryRetryAfter.delete(runId);
+      waiting = true;
+    }
+    if (waiting) void this.drainQueue();
   }
 
   async reload(): Promise<void> {
@@ -334,7 +360,7 @@ export class AutomationScheduler {
           continue;
         }
 
-        if (entry.run.deadlineAt != null && entry.run.deadlineAt <= Date.now()) {
+        if (deadlinePassed(entry.run, entry.automation)) {
           const skipped = await markRunSkipped(entry.run.id, {
             step: 'queue',
             code: 'deadline_exceeded',
@@ -359,14 +385,15 @@ export class AutomationScheduler {
           continue;
         }
 
-        if (this.inFlight.has(entry.automation.id)) {
-          // A pending delivery returns this same run to queued before its worker releases the slot.
-          // Reloads must wait for that handoff, not mistake it for a newer overlapping occurrence.
-          if (this.inFlight.get(entry.automation.id) === entry.run.id) {
-            attempted.add(entry.run.id);
-            madeProgress = true;
-            continue;
-          }
+        // A pending delivery returns this same run to queued before its worker releases the slot.
+        // Reloads must wait for that handoff, not mistake it for a newer overlapping occurrence.
+        if (this.inFlight.get(entry.automation.id) === entry.run.id) {
+          attempted.add(entry.run.id);
+          madeProgress = true;
+          continue;
+        }
+
+        if (await this.overlapsPrevious(entry.run, entry.automation)) {
           const skipped = await markRunSkipped(entry.run.id, {
             step: 'queue',
             code: 'previous_running',
@@ -388,6 +415,13 @@ export class AutomationScheduler {
 
       if (!madeProgress) return;
     }
+  }
+
+  /** An earlier run still working, or (for a new one) still waiting in the session, takes this occurrence's place. */
+  private async overlapsPrevious(run: AutomationRun, automation: Automation): Promise<boolean> {
+    if (this.inFlight.has(automation.id)) return true;
+    if (!automation.agentSessionId || run.startedAt != null) return false;
+    return hasRunAwaitingAdmission(automation.id);
   }
 
   /**
@@ -421,10 +455,20 @@ export class AutomationScheduler {
       this.callbacks.onRunStep(skipped);
       return;
     }
+    const delivery = current.agentSessionId ? { sessionId: current.agentSessionId, accepted: false } : null;
+    if (delivery) this.deliveries.set(run.id, delivery);
+    let askAgain = false;
     try {
       const result = await this.executor(current, run, this.callbacks.onRunStep);
-      if (!result.success && result.error === 'delivery_not_admitted') this.deliveryRetryAfter.set(run.id,Date.now() + 1500);
+      if (!result.success && result.error === 'delivery_not_admitted') {
+        // Taken in while this attempt was still running: the run stays due.
+        askAgain = delivery?.accepted === true;
+        if (!askAgain) this.deliveryRetryAfter.set(run.id, Date.now() + 1500);
+      } else {
+        this.deliveries.delete(run.id);
+      }
     } catch (error) {
+      this.deliveries.delete(run.id);
       const message = error instanceof Error ? error.message : String(error);
       log.error('AutomationScheduler worker failed unexpectedly', {
         automationId: automation.id,
@@ -465,6 +509,7 @@ export class AutomationScheduler {
         }
       }
       if (this.inFlight.get(automation.id) === run.id) this.inFlight.delete(automation.id);
+      if (askAgain) void this.drainQueue();
     }
   }
 }

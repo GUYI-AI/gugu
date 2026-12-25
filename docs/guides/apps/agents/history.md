@@ -41,7 +41,7 @@ document.querySelector('#said').replaceChildren(...messages.map(({ sender, text 
 ## An agent of gugu
 
 <!-- table: calls readAgentHistory -->
-- `gugu.readAgentHistory(agentId: string, before?: number): ExtensionAgentHistoryPage` (needs `agents:history`; not on a phone, not in a program): One page of what an agent and its person said, oldest first.
+- `gugu.readAgentHistory(agentId: string, before?: number): ExtensionAgentHistoryPage` (needs `agents:history`; not on a phone): One page of what an agent and its person said, oldest first. A program has it from API 84.
 <!-- /table -->
 
 `agents:history` reads the agents your App started, `:all` every one on this computer. It does not come with `agents:read`.

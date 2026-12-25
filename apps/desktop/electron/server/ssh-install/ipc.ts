@@ -2,7 +2,7 @@
  * #6264「从桌面用 SSH 一步装好」:主进程这一侧的接线(设置 → 设备 → 添加一台机器)。
  *
  * 真正的 ssh 用本机系统自带的 `ssh` 程序(见 logic.ts 开头);密码 / 口令 / 新主机指纹经 askpass 回到界面问人。
- * 登录凭证以桌面此刻登着的身份向云端 server-login/grant 要(见 nmhjklnm/gugu-supabase 的 supabase/functions/server-login),
+ * 登录凭证以桌面此刻登着的身份向云端 server-login/grant 要(见 GUYI-AI/gugu-backend 的 supabase/functions/server-login),
  * 只在内存里过一手就经 SSH 标准输入递走,❌ 写日志、❌ 发给渲染层。
  */
 import { spawn } from '@gugu/core/local/childProcess'
@@ -18,7 +18,7 @@ import {
   type ServerSshInstallState,
 } from '../../../shared/server-ssh-install'
 import { createLogger } from '../../lib/logger'
-import { serverDownloadBase } from '../server-download'
+import { OFFICIAL_SERVER_DOWNLOAD_BASE, serverInstallTarget } from '../server-download'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'
 import { downloadServerOnDesktop } from './desktop-download'
 import { oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
@@ -72,10 +72,15 @@ export function registerServerSshInstallIpc(options: {
   }
 
   // 连不上 SSH 的机器用一行安装命令，按桌面自己的通道拼好。
-  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => ({
-    installCommand: oneLineInstallCommand(serverDownloadBase(), options.channel),
-    installCommandWget: oneLineInstallCommand(serverDownloadBase(), options.channel, 'wget'),
-  }))
+  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => {
+    const { backend, downloadBase } = serverInstallTarget()
+    if (!downloadBase) return null
+    return {
+      installCommand: oneLineInstallCommand(downloadBase, backend, options.channel),
+      installCommandWget: oneLineInstallCommand(downloadBase, backend, options.channel, 'wget'),
+      selfHosted: downloadBase !== OFFICIAL_SERVER_DOWNLOAD_BASE,
+    }
+  })
 
   ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.listHosts, () => readSshConfigHosts())
 
@@ -109,7 +114,6 @@ export function registerServerSshInstallIpc(options: {
         workspace = await openAskpassWorkspace(prompts.handler)
         const workDir = workspace.dir
         env = { ...process.env, ...workspace.env }
-        const base = serverDownloadBase()
         const packageDir = workDir
         const shared = options.sharedControlPath?.() ?? null
         controlPath = shared ?? workspaceControlPath(workDir)
@@ -129,9 +133,7 @@ export function registerServerSshInstallIpc(options: {
           },
           controlPath,
           ...(keepConnection ? { controlPersist: SHARED_CONTROL_PERSIST } : {}),
-          downloadBase: base,
-          // 只有指到别处时才带给那台机器上的 install.sh;默认地址它自己知道。
-          customDownloadBase: Boolean(process.env.GUGU_SERVER_DOWNLOAD_BASE?.trim()),
+          ...serverInstallTarget(),
           channel: options.channel,
           signal: abort.signal,
         })

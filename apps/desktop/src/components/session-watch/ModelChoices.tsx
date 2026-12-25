@@ -28,6 +28,7 @@ export function ModelChoices({
   onPick,
   onLeave,
   sessionOptions,
+  machine,
 }: {
   sessionOptions?: Record<string, ComposerModelOption>
   models: SessionpageSessionCreateModels | null
@@ -39,6 +40,8 @@ export function ModelChoices({
   onPick: (model: string | null) => void
   /** 底部「管理模型」去设置之前收起这张面板。 */
   onLeave: () => void
+  /** The machine these models run on (null = this computer): 「管理模型」 opens its Settings › Models. */
+  machine: string | null
 }) {
   const { t } = useTranslation('main')
   const { t: controls } = useTranslation('mobileCreateControls')
@@ -110,6 +113,7 @@ export function ModelChoices({
         <ModelMenuFooter
           lockedModels={models.models.filter((m) => m.source === 'gugu' && m.requires_membership).map((m) => m.name)}
           onLeave={onLeave}
+          machine={machine}
         />
       ) : null}
     </div>

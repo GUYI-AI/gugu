@@ -2438,8 +2438,7 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   boundSessionIdByAgent(guguAgentUserId: string): string | null {
     // #6531 登记即认领(与 claude / opencode / droid 同口径),❌ 不以 threadId 为准:@@@6112 新会话登记时
     // TUI 还没建出 thread,而 promoteSessionpageDeliveryOwner 已在同一回合摘掉离线占位 —— 这里若答 null,
-    // 本机就有约 1s「无属主」,注入口 THROW「has no local session-page runtime」、读者向聊天披露失败,
-    // 随后同一条消息又被 session-live 重拉送达。可不可投是另一把钥匙:sessionIdForConversation 在 threadId
+    // 本机就有约 1s「无属主」,这条 conversation 的属主答不出来。可不可投是另一把钥匙:sessionIdForConversation 在 threadId
     // 到位前为 null ⇒ 注入答 not-live 留在收件箱,接入完成由 onThreadLive 叫醒读者。
     // ❌ 不退化成 agentKey:那不是 conversation id,报出去只会让调用方稳定查空。
     return this.byAgent.get(guguAgentUserId)?.session.productSessionId ?? null

@@ -48,7 +48,14 @@ final class GuguJavaScriptRuntime {
                 guard let self else { return }
                 do {
                     let payload = try Self.object(json)
+                    // Expire the RPC promise itself. Timing out only its outer projection
+                    // would leave the per-agent publisher waiting on a missing reply.
+                    let deadline: DispatchWorkItem? = method == "runtimeState" ? DispatchWorkItem { [weak self] in
+                        self?.settle(id, ["ok": false, "code": "presence_failed", "message": "Phone presence write timed out"])
+                    } : nil
+                    if let deadline { self.queue.asyncAfter(deadline: .now() + 45, execute: deadline) }
                     self.requestHandler(GuguBridgeRequest(id: id, method: method, payload: payload)) { [weak self] reply in
+                        deadline?.cancel()
                         self?.settle(id, reply)
                     }
                 } catch {
@@ -88,6 +95,28 @@ final class GuguJavaScriptRuntime {
             result["assetSHA256"] = assetSHA256
             result["bundleId"] = Bundle.main.bundleIdentifier ?? NSNull()
             return result
+        }
+    }
+
+    func agentsForOwner(_ agents: [[String: Any]], ownerId: String) throws -> [[String: Any]] {
+        try queue.sync {
+            guard let rows = context.objectForKeyedSubscript("GuguIOSRuntime")?
+                .invokeMethod("agentsForOwner", withArguments: [agents, ownerId])?.toArray() as? [[String: Any]] else {
+                throw GuguHostFailure(code: "runtime_not_ready", message: "Phone agent roster is unavailable")
+            }
+            return rows
+        }
+    }
+
+    /// The shared envelope owner's merge of several deliveries into one input.
+    func mergeDeliveries(_ envelopes: [String]) throws -> String {
+        try queue.sync {
+            guard let text = context.objectForKeyedSubscript("GuguIOSRuntime")?.invokeMethod("mergeDeliveries", withArguments: [envelopes]),
+                  text.isString, let merged = text.toString(), !merged.isEmpty else {
+                scriptError = nil
+                throw GuguHostFailure(code: "runtime_not_ready", message: "Waiting deliveries could not be merged")
+            }
+            return merged
         }
     }
 
@@ -132,19 +161,33 @@ final class GuguJavaScriptRuntime {
     /// Native inbox only: a picked cloud row, identity/rules facts and no token.
     /// The caller must persist its admitted input before advancing read receipts.
     func readDelivery(_ input: [String: Any], completion: @escaping Reply) throws {
+        try project("delivery", input, failure: "delivery_invalid", timeout: 15, completion: completion)
+    }
+
+    /// A failed turn's chat notice: the shared row (`disclosureRow`) for an id, agent, chat and the turn's error.
+    func readFailureNotice(_ input: [String: Any], completion: @escaping Reply) throws {
+        try project("failureNotice", input, failure: "notice_invalid", timeout: 15, completion: completion)
+    }
+
+    func reportPresence(_ input: [String: Any], completion: @escaping Reply) throws {
+        try project("presence", input, failure: "presence_failed", timeout: nil, completion: completion)
+    }
+
+    private func project(_ method: String, _ input: [String: Any], failure: String, timeout: TimeInterval?, completion: @escaping Reply) throws {
         try GuguIOSCloudBroker.rejectCredentials(input)
         let json = try Self.json(input), id = UUID().uuidString.lowercased()
         queue.async { [weak self] in
             guard let self else { return }
             self.projections[id] = completion
-            self.context.objectForKeyedSubscript("GuguIOSRuntime")?.invokeMethod("delivery", withArguments: [id, json])
+            self.context.objectForKeyedSubscript("GuguIOSRuntime")?.invokeMethod(method, withArguments: [id, json])
             if let message = self.scriptError {
                 self.scriptError = nil
-                self.projections.removeValue(forKey: id)?(["ok": false, "code": "delivery_invalid", "message": message])
+                self.projections.removeValue(forKey: id)?(["ok": false, "code": failure, "message": message])
             }
         }
-        queue.asyncAfter(deadline: .now() + 15) { [weak self] in
-            self?.projections.removeValue(forKey: id)?(["ok": false, "code": "delivery_invalid", "message": "Native inbox projection timed out"])
+        guard let timeout else { return }
+        queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+            self?.projections.removeValue(forKey: id)?(["ok": false, "code": failure, "message": "Native \(method) projection timed out"])
         }
     }
 

@@ -18,7 +18,8 @@ import {
   type RuntimeAuth,
   type RuntimeAuthProvider,
 } from '@gugu/core'
-import { clearSignedOutMark, writeSignedOutMark } from './server-layout'
+import { clearSignedOutMark, removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
+import { storedPathPresent } from './stored-path'
 import { createLogger } from '../lib/logger'
 
 const log = createLogger('server/auth')
@@ -41,12 +42,12 @@ export type ServerAuthProvider = RuntimeAuthProvider & {
 }
 
 function sessionPath(): string {
-  return path.join(app.getPath('userData'), 'server-session.enc')
+  return path.join(app.getPath('userData'), SESSION_FILE)
 }
 
 export function readStoredServerSession(): ServerSessionTokens | null {
   const file = sessionPath()
-  if (!fs.existsSync(file)) return null
+  if (!storedPathPresent(file)) return null
   const plain = safeStorage.decryptString(fs.readFileSync(file))
   const parsed = JSON.parse(plain) as Partial<ServerSessionTokens>
   if (typeof parsed.accessToken !== 'string' || typeof parsed.refreshToken !== 'string') {
@@ -157,8 +158,7 @@ export function createSessionPersister(deps: {
 }
 
 export function clearStoredServerSession(): void {
-  fs.rmSync(sessionPath(), { force: true })
-  fs.rmSync(slotPath(), { force: true })
+  removeStoredSession(app.getPath('userData'))
 }
 
 export function createServerAuthProvider(input: {
@@ -180,7 +180,9 @@ export function createServerAuthProvider(input: {
       recovered = true
     },
   })
-  process.on('exit', () => persister.flush())
+  // The last write of the sign-in is made holding the account's lock: before the lock's own release at exit
+  // (server-electron-shim.ts), which is registered first, at load. After it, a sign-out may already be removing it.
+  process.prependListener('exit', () => persister.flush())
 
   const install = (tokens: ServerSessionTokens): string => {
     const userId = userIdFromSupabaseAccessToken(tokens.accessToken)

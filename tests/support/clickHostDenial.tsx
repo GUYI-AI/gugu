@@ -20,9 +20,7 @@ export async function clickHostDenial(item: Settlement, runtime: 'acp' | 'pty', 
       return <ApprovalCard mobile request={approval.request} onResolve={(id, note) => pending = approval.resolve(id, note)} />
     }
     await act(async () => root.render(<MessageProvider locale="en-US" translate={key => key}><Card /></MessageProvider>))
-    const field = window.document.querySelector('textarea')!
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text)
-    await act(async () => { field.dispatchEvent(new window.Event('input', { bubbles: true })) })
+    await act(async () => typeInto(window, window.document.querySelector('textarea')!, text))
     await act(async () => {
       window.document.querySelector<HTMLButtonElement>('[data-approval="deny-and-send"]')!.click()
       if (!pending) throw new Error('No answer from the approval card')
@@ -33,4 +31,19 @@ export async function clickHostDenial(item: Settlement, runtime: 'acp' | 'pty', 
     vi.unstubAllGlobals()
     window.close()
   }
+}
+
+/**
+ * @@@dom-at-load - react-dom decides once, as it loads, whether it can hear input events: the unit projects share a
+ * worker across files (`isolate: false`) and load node_modules once per worker, so a file without a window may have
+ * loaded it first. Then it hears text the way it does in a browser without input events: it starts watching the field
+ * as it gets focus (through `attachEvent`, which jsdom does not have) and reads its value on each key. Typed both ways,
+ * the card hears the text whichever react-dom this worker has.
+ */
+function typeInto(window: JSDOM['window'], field: HTMLTextAreaElement, text: string) {
+  Object.assign(field, { attachEvent: () => {}, detachEvent: () => {} })
+  field.focus()
+  Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text)
+  field.dispatchEvent(new window.Event('input', { bubbles: true }))
+  field.dispatchEvent(new window.KeyboardEvent('keyup', { bubbles: true }))
 }

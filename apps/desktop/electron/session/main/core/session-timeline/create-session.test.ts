@@ -124,7 +124,7 @@ vi.mock('@main/core/projects/operations/getProjects', async (importOriginal) => 
   getLocalProjectByPath: async (path: string) => path === '/work/site' ? { id: 'proj-1' } : undefined,
 }));
 
-vi.mock('@main/core/sessions/name-generation/generateSessionName', () => ({ generateRandom: () => 'task-name' }));
+vi.mock('@shared/core/sessions/random-session-name', () => ({ randomSessionName: () => 'task-name' }));
 
 vi.mock('@main/core/sessions/operations/createSession', () => ({
   prepareCreateSession: async (params: { projectId: string; sessionType?: string }) => {
@@ -268,6 +268,16 @@ describe('createSession reasoning effort validation', () => {
     expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { effort: 'native-level' } } });
   });
 
+  it('stores advertised Persistent unchanged and rejects it on a model that does not report it', async () => {
+    probe.modelEfforts = { 'gpt-6-astra': ['high', 'ultra', 'persistent'], 'native-shallow': ['high'] };
+    const request = { projectId: 'proj-1', harness: 'codex', prompt: 'hi', effort: 'persistent' };
+    expect((await createSession({ ...request, model: 'gpt-6-astra' })).ok).toBe(true);
+    expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { effort: 'persistent' } } });
+    expect(await createSession({ ...request, model: 'native-shallow' }))
+      .toMatchObject({ ok: false, error: { code: 'effort_rejected' } });
+    expect(state.createParams).toHaveLength(1);
+  });
+
   it.each([{ offered: [] }, { offered: ['low'] }])('rejects an unoffered level before creating a row (offered=$offered)', async ({ offered }) => {
     probe.efforts = offered;
     const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi', effort: 'high' });
@@ -373,7 +383,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
     expect(state.createParams[1]).not.toHaveProperty('birthGroup');
   });
 
-  // OpenDCAI/gugu#446 手机在项目里派任务:首句落成那个群里的 Agent 卡(稳定 id 回给手机),agent 坐任务座位。
+  // GUYI-AI/gugu#446 手机在项目里派任务:首句落成那个群里的 Agent 卡(稳定 id 回给手机),agent 坐任务座位。
   it('派任务:首句带上卡的稳定 id 与派出的群,进群坐任务座位,卡的 id 回给发起方', async () => {
     const result = await createSession(
       { projectId: 'proj-1', harness: 'codex', prompt: '修好登录页', sessionView: 'general', chatId: 'chat-project-1', taskChatId: 'chat-project-1' },

@@ -1237,8 +1237,8 @@ it('a failed refresh preserves the last successful figures and timestamp without
   const { runtime } = makeRuntime({ subscriptionUsage: usage, usageRefresh: 'on-open' });
   await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
   const later = pastUsageReuseWindow();
-  usage.mockResolvedValue({ kind: 'unavailable', reason: 'error', readAt: 456, message: 'rate limited' });
-  expect(await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false)).toMatchObject({ data: { kind: 'windows', readAt: 123, refreshError: 'rate limited', windows: [{ usedPercent: 42 }] } });
+  usage.mockResolvedValue({ kind: 'unavailable', reason: 'error', readAt: 456, message: 'rate limited', currentPlan: { plan: 'ChatGPT Free' } });
+  expect(await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false)).toMatchObject({ data: { kind: 'windows', readAt: 123, refreshError: 'rate limited', windows: [{ usedPercent: 42 }], currentPlan: { plan: 'ChatGPT Free' } } });
   expect(await runtime.readSubscriptionUsage('claude', { ...SELECTED_CLI, connectionId: 'different' }, false)).toMatchObject({ data: { kind: 'unavailable', readAt: 456 } });
   later.mockRestore();
   await runtime.dispose();

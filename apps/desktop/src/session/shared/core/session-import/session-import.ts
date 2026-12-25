@@ -1,7 +1,7 @@
 // @@@sessionpage 导入本机已有会话 (spec session-page-import)。
 // 用户在别处（Claude Code / Codex 命令行）已经聊过的会话，从会话页选进来继续聊。
-// 导入的不是一份历史副本 —— conversation 绑定 provider 自己的 session id，
-// 下次启动直接 resume 原会话，上下文是 provider 那边的原件。
+// Both engines continue from a copy in the managed home, made before binding: Claude copies the chosen record and its side files, Codex the chosen record and its ancestors, checked to be readable.
+// 重新导入可以修复丢失的托管记录；切换模型后仍由同一条咕咕会话持有原件。
 
 import type { BirthGroup } from '@shared/core/sessions/create-session';
 

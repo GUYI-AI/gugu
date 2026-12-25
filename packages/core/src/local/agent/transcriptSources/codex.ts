@@ -42,11 +42,16 @@ function codexContext(entry: Record<string, unknown>, record: CodexRecord): Cont
 export type CodexRecordItem =
   | { kind: 'text'; role: 'user' | 'assistant'; text: string; id?: string }
   | { kind: 'thinking'; text: string; id?: string }
-  | { kind: 'tool_call'; id: string; name: string; input: unknown; namespace?: string }
+  /** `wrapper`: code mode's `exec` call, whose code runs the tools Codex completes as items of their own (`command`, …). */
+  | { kind: 'tool_call'; id: string; name: string; input: unknown; namespace?: string; wrapper?: true }
   | { kind: 'tool_result'; callId: string; output: unknown; failed: boolean }
   | { kind: 'file_change'; id: string; failed: boolean; changes: Array<{ path: string; kind: { type: 'add' | 'delete' } | { type: 'update'; move_path: string | null }; diff: string }> }
   | { kind: 'subagent'; id: string; threadId: string; name: string; activity: string }
   | { kind: 'mcp_call'; id: string; call: Record<string, unknown>; failed: boolean }
+  /** A command Codex completed as an item (`item_completed` `CommandExecution`), keyed as the app-server keys it live. */
+  | { kind: 'command'; id: string; command: string; input: Record<string, unknown>; output: string; failed: boolean }
+  /** A picture Codex looked at (`item_completed` `ImageView`). */
+  | { kind: 'image_view'; id: string; path: string }
   | { kind: 'image_generation'; id: string; status: 'in_progress' | 'completed' | 'failed'; result?: unknown; savedPath?: unknown }
   /** A context compaction Codex completed (`item_completed` `ContextCompaction`): `/compact` and automatic alike. */
   | { kind: 'compaction'; id: string }
@@ -136,6 +141,10 @@ function readMessageItem(payload: Record<string, unknown>): CodexRecordItem | nu
 
 /** A response_item function or custom tool call; an MCP tool gets its `mcp__<server>__<tool>` title. */
 function readToolCallItem(payload: Record<string, unknown>): CodexRecordItem | null {
+  if (payload.type === 'custom_tool_call' && payload.name === 'exec' && !payload.namespace) {
+    const id = nonEmptyString(payload.call_id)
+    return id ? { kind: 'tool_call', id, name: 'exec', input: payload.input, wrapper: true } : null
+  }
   const id = nonEmptyString(payload.call_id)
   const bare = nonEmptyString(payload.name)
   // An MCP tool is recorded as `namespace: "mcp__<server>"` + its bare name; `mcp__<server>__<tool>` is the title shape the reducer reads as MCP.
@@ -193,6 +202,30 @@ function readMcpCall(item: Record<string, unknown>): Extract<CodexRecordItem, { 
   return id ? { kind: 'mcp_call', id, call: item, failed: item.status !== 'completed' } : null
 }
 
+/**
+ * A completed command as the app-server's `commandExecution` item has it live: the command line joined as one string
+ * (53 of 53 runtime titles in two measured sessions read so; none of those words held a quote), its working directory,
+ * and the output the terminal showed.
+ */
+function readCommand(item: Record<string, unknown>): Extract<CodexRecordItem, { kind: 'command' }> | null {
+  const id = nonEmptyString(item.id)
+  if (!id) return null
+  const command = typeof item.command === 'string' ? item.command
+    : Array.isArray(item.command) ? item.command.map((part) => shellQuote(String(part))).join(' ') : ''
+  const output = item.aggregated_output
+  return {
+    kind: 'command', id, command, input: { command, ...(typeof item.cwd === 'string' ? { cwd: item.cwd } : {}) },
+    output: typeof output === 'string' ? output : '',
+    failed: item.status !== 'completed' || (typeof item.exit_code === 'number' && item.exit_code !== 0),
+  }
+}
+
+/** One word of a command line, quoted as a POSIX shell reads it back (Python's `shlex.quote`). */
+function shellQuote(word: string): string {
+  if (word === '') return "''"
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'"'"'`)}'`
+}
+
 // response_item 和 event_msg 都记录了对话正文。取前者避免重复，将后者用于回合边界、
 // 原生文件操作、子代理活动和 code mode 中只由 McpToolCall 记录的真实 MCP 调用。
 // In 40 local rollouts, response_item/message and event_msg/agent_message each recorded 242 assistant messages. Reading both makes duplicate bubbles.
@@ -248,6 +281,8 @@ function readCompletedItem(record: CodexRecord, payload: Record<string, unknown>
   const { id, type } = item
   if (type === 'FileChange') record.item = readFileChange(item)
   else if (type === 'McpToolCall') record.item = readMcpCall(item)
+  else if (type === 'CommandExecution') record.item = readCommand(item)
+  else if (type === 'ImageView' && typeof item.path === 'string' && item.id) record.item = { kind: 'image_view', id: item.id, path: item.path }
   else if (type === 'Extension' && item.kind === 'image_gen.generation') record.item = readExtensionImage(item)
   else if (type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string') {
     record.item = { kind: 'subagent', id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }

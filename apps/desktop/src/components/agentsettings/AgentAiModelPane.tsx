@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { useAgentHarnessIdentity } from '../../hooks/useAgentHarnessIdentity'
 import { isAgentType } from '@gugu/core/shared/enums/agentTypeModels'
 import type { AgentType } from '@gugu/core/shared/types/chat'
@@ -39,6 +40,7 @@ import { offeredInModelPicker } from '@/session/shared/core/agents/platform-mode
 import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import { useAuth } from '@/store/auth'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 function selectionValue(selection: AgentModelSelection): string {
   if (selection.source === 'default') return 'default'
@@ -73,6 +75,7 @@ function sameSelection(a: AgentModelSelection, b: AgentModelSelection | null): b
 
 export function AgentAiModelPane({ agent }: AgentSettingsPaneProps) {
   const { t } = useTranslation('agents')
+  const billing = useCapability('billing')
   const { devices } = useDevicesStore()
   const cloudComputer = useCloudComputer()
   // The assistant of the account signed in only (another owner's agent is never it); not read yet = treated as it, the safe side.
@@ -110,7 +113,7 @@ export function AgentAiModelPane({ agent }: AgentSettingsPaneProps) {
         <div className={asClass.aiModelArd} data-testid="agent-model-device-error">{deviceError}</div>
       )}
       {/* 买会员只在网页面板(GUGU_BILLING_URL 抬头写了为什么);点击走 openDashboard,带着这里的登录,与积分面板同一条路。 */}
-      {agentModelMembershipNotice(lockedSelection, t)}
+      {billing && agentModelMembershipNotice(lockedSelection, t)}
       {/* 手机上拿不到活会话的清单,判不出热切还是重开 —— 如实说两种可能,而不是假装知道。 */}
       <div className={asClass.aiModelArd}>{t('settings.model.liveSessionHint')}</div>
       {(error || deviceError) && <Button variant="ghost" size="sm" disabled={!canEdit} onClick={() => { if (value !== null) void save(value) }}>{t('settings.model.retryApply')}</Button>}
@@ -337,7 +340,7 @@ function agentModelHarnessNotice(
   harness: SessionpageSessionCreateModels | null,
   t: TFunction<'agents'>,
 ) {
-  return harnessFailed ? <div className={asClass.aiModelArd} role="status">{harnessFailed} <Button variant="ghost" size="sm" onClick={retryOf(harnessReading)}>{t('settings.model.retryCatalog')}</Button></div>
+  return harnessFailed ? <ReadFailed kind="block" message={harnessFailed} onRetry={retryOf(harnessReading)} />
     : harness?.harnessState === 'auth-required' ? <div className={asClass.aiModelArd}>{t('settings.model.deviceSubscriptionMissing')}</div> : null
 }
 

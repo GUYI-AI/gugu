@@ -60,15 +60,21 @@ export function createProjectFilePublisher(deps: {
   /** Offer an image's preview for its bytes; the publication never waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
-  const attachmentsFolderOf = async (chatId: string, actor: string) => {
-    const result = await deps.rpc('workspace_mkdir_as', { p_chat_id: chatId, p_as_user_id: actor, p_path: ATTACHMENTS_FOLDER })
+  /**
+   * The folder a new file goes in, as every file tool names it: a path from the top, made all the way down when it is not
+   * there; "" the top; not given, the attachments folder — wherever the file comes from, with a message or without one.
+   */
+  const folderIdOf = async (chatId: string, actor: string, folder: string | null | undefined) => {
+    const path = folder ?? ATTACHMENTS_FOLDER
+    if (path === '') return null
+    const result = await deps.rpc('workspace_mkdir_as', { p_chat_id: chatId, p_as_user_id: actor, p_path: path })
     const row = (Array.isArray(result) ? result[0] : result) as { id?: string } | undefined
-    if (!row?.id) throw new Error('The attachments folder was not found')
+    if (!row?.id) throw new Error(`The folder ${path} was not found`)
     return row.id
   }
   type Published = Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown> }
   /** A copy of the file in this device's store, hashed: its publication's arguments, and what follows once it is published. */
-  const prepareFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string, { message, next }: ProjectFilePublishOptions) => {
+  const prepareFile = async (chatId: string, file: SelectedProjectFile, folder: string | null | undefined, actor: string, { message, next }: ProjectFilePublishOptions) => {
     const identity = await deps.identity()
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
     const root = canonicalPath(await deps.store())
@@ -77,9 +83,8 @@ export function createProjectFilePublisher(deps: {
     file = { ...file, contentType: resolveAttachmentMimeType(file.name.split('/').at(-1)!, file.contentType), path: await importProjectFile(root, file) }
     const path = relative(root, file.path).split(sep).join('/')
     const { size, pixels, sha256 } = await hashImportedCopy(root, path, file)
-    // A new file sent with its message goes where every attachment goes (the attachments service puts an uploaded one
-    // there too): the attachments folder, made when the chat has none yet.
-    const parent = parentId ?? (message && !next ? await attachmentsFolderOf(chatId, actor) : null)
+    // A replacement stays where its file is.
+    const parent = next ? null : await folderIdOf(chatId, actor, folder)
     const args = {
       p_item: next?.itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
       p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: size,
@@ -116,8 +121,8 @@ export function createProjectFilePublisher(deps: {
     const rows = await deps.rpc('attachment_send', { p_files: prepared.map(file => ({ op: 'publish', ...file.args })), p_texts: {} }) as Record<string, unknown>[] | null
     return await Promise.all(prepared.map((file, index) => file.finish(rows?.[index])))
   }
-  const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string, options: ProjectFilePublishOptions): Promise<Published> => {
-    const prepared = await prepareFile(chatId, file, parentId, actor, options)
+  const publishFile = async (chatId: string, file: SelectedProjectFile, folder: string | null | undefined, actor: string, options: ProjectFilePublishOptions): Promise<Published> => {
+    const prepared = await prepareFile(chatId, file, folder, actor, options)
     if (options.message) return (await sendPrepared([prepared]))[0]!
     // Keep the old wire shape for the signed-in account; a delegated file_put has no message carrying its actor.
     await deps.rpc('file_device_publish', { ...prepared.args, ...(actor !== prepared.accountId && { p_actor: actor }) })
@@ -142,17 +147,18 @@ export function createProjectFilePublisher(deps: {
       return await use({ ...selected, path })
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
-  const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, parentId: string | null, actor: string,
+  /** `folder`: where a new file goes, a path from the top ("" the top); not given, the attachments folder. */
+  const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, folder: string | null | undefined, actor: string,
     options: ProjectFilePublishOptions = {}) => {
     if (await deps.uploads()) return null
-    return await onDisk(upload, file => publishFile(chatId, file, parentId, actor, options))
+    return await onDisk(upload, file => publishFile(chatId, file, folder, actor, options))
   }
   /** Several files sent at once with their messages (one send); null when this device uploads what it sends. */
   const send = async (chatId: string, files: readonly { file: SelectedProjectFile; message: ProjectFileMessage }[], actor: string): Promise<Published[] | null> => {
     if (await deps.uploads()) return null
     const prepared: Awaited<ReturnType<typeof prepareFile>>[] = []
     const next = async (index: number): Promise<Published[]> => index === files.length ? await sendPrepared(prepared)
-      : await onDisk(files[index]!.file, async file => { prepared.push(await prepareFile(chatId, file, null, actor, { message: files[index]!.message })); return await next(index + 1) })
+      : await onDisk(files[index]!.file, async file => { prepared.push(await prepareFile(chatId, file, undefined, actor, { message: files[index]!.message })); return await next(index + 1) })
     return await next(0)
   }
   /** Before a file is chosen to go up (the composer plans its send): this device keeps what it sends. */

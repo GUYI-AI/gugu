@@ -92,7 +92,7 @@ const gugu = {
   onLink: vi.fn(() => () => {}),
   dispatch: vi.fn(async (_text: string, _options: unknown) => ({ to: { chat: 'chat-1' } })),
   clipboard: { writeText: vi.fn(async (_text: string) => {}) },
-  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, markdown, markdownLanguage, view: cmView, state: cmState, language, autocomplete, lezerHighlight })),
+  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, markdown, markdownLanguage, view: cmView, state: cmState, language, autocomplete, lezerHighlight, code: { findBox: [] } })),
   markdown: vi.fn(async () => md),
   bind: {
     codemirror: vi.fn((view: EditorView, f: typeof file) => {
@@ -110,6 +110,8 @@ const gugu = {
     }),
     canDelete: vi.fn(async () => [true]), forward: vi.fn(async () => {}),
     download: vi.fn(async () => true), openWith: vi.fn(async () => {}),
+    showSelection: vi.fn((_selection: unknown) => {}),
+    showSelectionBar: vi.fn((_bar: { items: { id: string }[]; onPress: (id: string) => void } | null) => {}),
   },
 }
 
@@ -622,20 +624,46 @@ describe('folder documents: writing', () => {
     await redraw()
   })
 
-  test('the source\'s selection is wrapped in a mark and out of it again; a link leaves the caret in its ()', () => {
+  test('the source\'s selection gets the marks alone on its bar; a mark wraps it and unwraps it; a link leaves the caret in its ()', async () => {
     $('mode-edit').click()
+    vi.spyOn(view(), 'coordsAtPos').mockReturnValue({ top: 100, bottom: 120, left: 40, right: 60 })
+    // The bar the runtime draws over the selection (API 83): a press there is the page's own.
+    const press = async (id: string) => {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      const bar = gugu.files.showSelectionBar.mock.lastCall![0]!
+      expect(bar.items.map((item) => item.id)).toEqual(['bold', 'italic', 'code', 'link'])
+      expect(gugu.files.showSelection, 'no Copy · Cite · Comment while editing').toHaveBeenLastCalledWith(null)
+      bar.onPress(id)
+    }
     const from = line(6).from
     select(from, from + 2)
-    $('fmt-bold').click()
+    await press('bold')
     expect(line(6).text).toBe('**正文** 一句')
     expect(view().state.sliceDoc(view().state.selection.main.from, view().state.selection.main.to), 'still the words').toBe('正文')
-    $('fmt-bold').click()
+    await press('bold')
     expect(line(6).text).toBe('正文 一句')
     select(from, from + 2)
-    $('fmt-link').click()
+    await press('link')
     expect(line(6).text).toBe('[正文]() 一句')
     expect(view().state.selection.main.head - from, 'between the ()').toBe(5)
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: TEXT } })
+    vi.mocked(view().coordsAtPos).mockRestore()
+  })
+
+  test('a match the find box jumped to has no menu over it; the same words picked by hand do', async () => {
+    $('mode-edit').click()
+    vi.spyOn(view(), 'coordsAtPos').mockReturnValue({ top: 100, bottom: 120, left: 40, right: 60 })
+    const from = line(6).from
+    const menuAfter = async (userEvent: string) => {
+      view().dispatch({ selection: EditorSelection.single(from, from + 2), userEvent })
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      return gugu.files.showSelectionBar.mock.lastCall![0]
+    }
+    expect(await menuAfter('select.pointer'), 'picked by hand').not.toBeNull()
+    for (const userEvent of ['select.search', 'input.replace']) expect(await menuAfter(userEvent), userEvent).toBeNull()
+    expect(gugu.files.showSelection).toHaveBeenLastCalledWith(null)
+    expect(await menuAfter('select'), 'picked by hand again').not.toBeNull()
+    select(from, from)
   })
 
   test('front matter is one quiet block in the source, not a setext heading', () => {
@@ -647,6 +675,22 @@ describe('folder documents: writing', () => {
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: TEXT } })
   })
 
+  test('an empty read-only document shows its title without writing instructions or actions', async () => {
+    $('mode-preview').click()
+    file.readOnly = true
+    try {
+      view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: '' } })
+      await redraw()
+      expect($('doc-empty').hidden).toBe(false)
+      expect($('doc-empty-title').textContent).toBe('This document is empty')
+      for (const id of ['doc-empty-hint', 'empty-write', 'empty-draft']) expect($(id).hidden).toBe(true)
+    } finally {
+      file.readOnly = false
+      view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: TEXT } })
+      await redraw()
+    }
+  })
+
   test('an empty document says what can be done where its reading would be: write, or ask an agent for a draft', async () => {
     $('mode-preview').click()
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: '' } })
@@ -654,6 +698,7 @@ describe('folder documents: writing', () => {
     expect($('doc-empty').hidden).toBe(false)
     expect(document.body.classList.contains('empty-doc')).toBe(true)
     expect($('doc-empty-title').textContent).toBe('This document is empty')
+    expect($('doc-empty-hint').hidden).toBe(false)
     $('empty-draft').click()
     expect(gugu.dispatch).toHaveBeenCalledWith('Draft this document for me: ', { draft: true, refs: [{ file: entry }] })
     $('empty-write').click()

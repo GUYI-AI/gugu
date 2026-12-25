@@ -173,7 +173,7 @@ export async function createAcpAgentConnection(
   try {
     connection = behavior.connect({ stdin: handle.stdin, stdout: handle.stdout }, (agent) =>
       buildClient(agent, handle), { cliVersion: spawn.cliVersion, autoReviewAllowed: spawn.autoReviewAllowed, autoReviewUnavailable: spawn.autoReviewUnavailable, autoReviewByHaiku: spawn.autoReviewByHaiku,
-        autoReviewer: spawn.autoReviewer, autoReviewReason: spawn.autoReviewReason }
+        autoReviewer: spawn.autoReviewer, autoReviewReason: spawn.autoReviewReason, harnessLog: spawn.harnessLog }
     );
   } catch (e) {
     await connectionScope.dispose();

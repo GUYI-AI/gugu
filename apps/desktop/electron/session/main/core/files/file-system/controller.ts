@@ -1,6 +1,7 @@
 import { isFileNotFoundError } from '@gugu/session-core/files';
 import { err, ok } from '@gugu/session-shared';
 import { events } from '@main/lib/events';
+import { workspaceWatches } from './workspace-watches';
 import { planEventChannel } from '@shared/events/appEvents';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { log } from '@main/lib/logger';
@@ -14,7 +15,7 @@ import {
   resolveWorkspacePath,
 } from './workspace-file-policy';
 import { isAbsoluteMachinePath, joinMachinePath } from '../path-utils';
-import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
+import { createChatFolderPreview, createDocumentPreview, createLocalPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
 import {
   createWorkspaceUploads,
   readWorkspaceChunk,
@@ -25,9 +26,6 @@ import {
 import { changedOnItsMachine, machineStreams, workspaceFileRange } from '../machine-file-streams';
 
 const uploads = createWorkspaceUploads();
-/** watchDirectory 的租约:id → 撤掉它。 */
-const directoryWatches = new Map<string, () => void>();
-
 /** 分块读写的失败:原因码原样带回(那台电脑据此说「在目录外 / 被改过 / 太大」)。 */
 async function transfer<T>(run: () => Promise<T>) {
   try {
@@ -99,20 +97,14 @@ const workspaceFileMethods = {
   },
 
   /**
-   * 给一份 HTML 文档登记一次网页预览,拿回它的 `gugu-preview://` 地址(#6156)。
+   * 给这台电脑上的一份 HTML 文档登记一次网页预览,拿回它的 `gugu-preview://` 地址(#6156)。
    *
    * 预览此前把整页字符串塞进 `srcdoc`,文档因此没有自己的地址 —— 相对资源要手工内联、
    * 页内锚点会把 iframe 整个导走。换成真地址之后这两件事都归浏览器,渲染层只剩「拿地址」。
+   * `workspaceRoot` 是会话工作区的目录,由持有工作区的那一侧给(见 createLocalPreview)。
    */
-  createPreview: async (
-    projectId: string,
-    workspaceId: string,
-    filePath: string,
-    documentHtml?: string
-  ) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const preview = await createPreview(projectId, workspaceId, filePath, documentHtml);
+  createLocalPreview: async (workspaceRoot: string, filePath: string, documentHtml?: string) => {
+    const preview = createLocalPreview(workspaceRoot, filePath, documentHtml);
     if (!preview) {
       return err({ type: 'fs_error' as const, message: 'Could not resolve a preview URL' });
     }
@@ -328,37 +320,14 @@ const workspaceFileMethods = {
     return await readInlineBinaryDataUrl(fileSystem, target.data.path);
   },
 
-  /**
-   * 「界面在看这个目录」(打开着的文件所在的目录,见 Workspace.watchDirectory)。返回一个租约 id,
-   * 页签关掉时 `releaseDirectoryWatch`;工作区 dispose 时没撤的一并撤掉。
-   */
-  watchDirectory: async (projectId: string, workspaceId: string, dirPath: string) => {
-    const env = await resolveWorkspace(projectId, workspaceId);
-    if (!env) return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
-    const watched = env.watchDirectory(dirPath);
-    if (!watched.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(watched.error) });
-    const leaseId = crypto.randomUUID();
-    directoryWatches.set(leaseId, watched.data);
-    return ok({ leaseId });
-  },
+  ...workspaceWatches,
 
-  // projectId / workspaceId 只用来把这一调路由到开租约的那台机器(与 watchDirectory 同一条)。
-  releaseDirectoryWatch: async (_projectId: string, _workspaceId: string, leaseId: string) => {
-    directoryWatches.get(leaseId)?.();
-    directoryWatches.delete(leaseId);
-  },
-
-  /**
-   * 「这个工作区下面可能变过」:窗口回到眼前、改动面板 / 搜索被打开时界面发来。git status、App 这些粗粒度
-   * 订阅各重算一次;`reindex`(搜索被打开)且这一下兑现了,再让文件索引重扫一遍,扫完才返回 `rescanned: true`
-   * —— 没人盯着的目录里新建的文件靠这一步进索引,界面据此把搜索再查一次。
-   */
+  // The mention picker is the index's only reader. Reconcile when it opens, including unwatched paths.
   nudgeWorkspace: async (projectId: string, workspaceId: string, options?: { reindex?: boolean }) => {
     const env = await resolveWorkspace(projectId, workspaceId);
     if (!env) return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
-    const honored = await env.nudge();
-    // 只有这一下真的兑现了(一个目录一个 watch 的平台),索引才可能缺东西;否则它由变化流实时维护,❌ 白扫。
-    const rescanned = honored && !!options?.reindex;
+    await env.nudge();
+    const rescanned = !!options?.reindex;
     if (rescanned) await workspaceFileIndexService.reindex(workspaceId);
     return ok({ rescanned });
   },
@@ -462,6 +431,8 @@ const workspaceFileMethods = {
 export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
   /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
   createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+  /** An html-render page in a message, at an address of its own (figures.ts `servePage`). */
+  createPagePreview: async (pageHtml: string) => ok(createDocumentPreview(pageHtml, 'page')),
   /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
   createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
     const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());

@@ -128,7 +128,6 @@ export const TabContextMenu = observer(function TabContextMenu({
     ? [{ id: 'engine:open-conversation-in-window', label: translate('tabs.openConversationInWindow'), icon: ExternalLink, group: 'split', run: openInWindow }]
     : [];
   const groups = (titleMenu ? [conversationWindow, kindCommands, engineCommands.slice(0, 1)] : [engineCommands, splitCommands, kindCommands])
-    .map((commands) => commands.filter((c) => c.isAvailable?.() !== false))
     .filter((commands) => commands.length > 0);
 
   const row = (cmd: TabCommand) => (
@@ -148,13 +147,12 @@ export const TabContextMenu = observer(function TabContextMenu({
       ))}
     </>
   );
-  const onOpenChange = (open: boolean) => { if (open) kindCommands.forEach((cmd) => cmd.onMenuOpen?.()); };
   if (titleMenu) {
     const more = translate('common.more');
     return (
       <div className="flex h-full min-w-0 flex-1 items-center gap-1">
         {children}
-        <DropdownMenu.Root onOpenChange={onOpenChange}>
+        <DropdownMenu.Root>
           <DropdownMenu.Trigger render={<Button size="icon-sm" variant="ghost" aria-label={more} />}>
             <MoreHorizontal className="size-3.5" />
           </DropdownMenu.Trigger>
@@ -172,7 +170,6 @@ export const TabContextMenu = observer(function TabContextMenu({
         openedFrom.current = ElementType && active instanceof ElementType && trigger.current?.contains(active) ? active : null;
       }
       restoreAfterEscape.current = !open && details.reason === 'escape-key';
-      onOpenChange(open);
     }}>
       {/* 这层 trigger 长在 .session-tab-slot **里面**(见 generic-tab-item.tsx 的说明),所以它必须
           把 slot 填满并允许自己被压缩:`w-full` 撑满分到的宽度,`min-w-0` 解除 flex 的自动最小尺寸

@@ -4,6 +4,8 @@ import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
 import type { BridgeWait } from '@main/core/agents/acp-bridge';
 import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
+import { localLaunchProbeContext } from '@main/core/acp/transport/local-launch-probe';
+import { AgentInstallFailedError } from './ensure-agent-installed';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
 type ResolveLocalAgentRunOptions = {
@@ -76,8 +78,8 @@ export async function resolveLocalAgentRunContext(
     options.bridgeWait
   );
 
-  const cliVersion = await import('@main/core/agents/acp-bridge').then(({ resolveHostAcpCliVersion }) =>
-    resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned })).catch(() => undefined);
+  const { resolveHostAcpCliVersion } = await import('@main/core/agents/acp-bridge');
+  const cliVersion = await resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned });
 
   const connection = await resolveRunConnection(providerId, options, env, configRootEnv);
 
@@ -116,7 +118,6 @@ async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRu
   const selection = await hostDependencyStore.getSelection('local', 'codex');
   if (selection && selection.kind !== 'auto') return cli;
   const { getPlugin } = await import('./plugin-registry');
-  const { localLaunchProbeContext } = await import('../acp/transport/local-acp-process-host');
   const { resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
   const { diskFileStamp } = await import('@gugu/session-core/exec');
   const { sessionBundle: descriptor, hostDependency: { versionLine } } = getPlugin('codex').capabilities;
@@ -132,10 +133,9 @@ async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRu
     }
   };
   if (cli.kind === 'resolved' ? await check(cli.path) : cli.code !== 'harness-not-installed') return cli;
-  const { agentsController } = await import('./controller');
-  const { AgentInstallFailedError } = await import('./ensure-agent-installed');
+  const { installAgent } = await import('./agent-installs');
   signal?.throwIfAborted();
-  const result = await agentsController.install('codex', 'mise', selection?.registry, { signal, keepSelection: true });
+  const result = await installAgent('codex', 'mise', selection?.registry, { signal, keepSelection: true });
   signal?.throwIfAborted();
   if (!result.success) throw new AgentInstallFailedError('codex', result.error);
   const installed = await resolveCli('codex');

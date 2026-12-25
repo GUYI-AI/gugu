@@ -21,6 +21,8 @@ export type HtmlBlock = {
   html: string;
   /** What a reader sees, for screen readers and find-in-transcript. */
   text: string;
+  /** Reuse the mounted paragraph and measure the appended lines in batches, all within this block. */
+  paragraph?: { start: HtmlBlock; inline: string; groups: readonly string[] };
   /** A literal `**` is still waiting for its closing pair (streaming holds the block back). */
   pendingStrong?: boolean;
   /** Headings read as body text (reasoning rows). */
@@ -28,15 +30,10 @@ export type HtmlBlock = {
   /** The chat files its pills link (`gugu-file://…`): the host reads them when the block is shown (`onFileLinksShown`). */
   fileLinks?: readonly string[];
   /**
-   * Width kept free at the end of the last line (a bubble's reply mark sits there), or a line of its own when the block
-   * does not end in text. Measured and painted alike (`applyTailRoom`).
-   */
-  tailRoom?: number;
-  /**
    * The block is one drawn fence, and this its source. A page's box is as tall as the page last reported
    * (`caches.htmlRenderHeight`), so its block is measured again when it reports.
    */
-  figure?: { kind: 'mermaid' | 'svg' | 'html-render'; source: string };
+  figure?: { kind: 'mermaid' | 'svg' | 'html-render' | 'pictures'; source: string };
 };
 
 /**

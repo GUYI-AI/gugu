@@ -27,6 +27,7 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
@@ -58,14 +59,21 @@ import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
+import { MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
+import { ChevronDown, Folder } from '@/lib/icons'
+import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
+import { Unknown } from '@/components/ui/Unknown'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
+import '../../components/session-watch/phone-conversation.css'
 import {
   createBlocker,
   createModelNeedsSignIn,
   initialSelection,
   lastUsedDropped,
   reconcileModel,
+  selectedModelName,
   submittedCreationSelection,
   toSessionSummary,
   type CreateSelection,
@@ -145,7 +153,7 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
 
 type CreatedHandler = (session: SessionpageSessionSummary, firstPrompt: FirstPrompt | undefined, result?: SessionpageSessionCreateResult) => void
 
-type AgentCardGroup = { chatId: string; name: string }
+type AgentCardGroup = { chatId: string }
 type CreateSessionPageProps = {
   onBack?: () => void
   onCreated: (device: Device, ...created: Parameters<CreatedHandler>) => void
@@ -159,11 +167,15 @@ export function GroupCreationPage({ group, onClose, onCreated }: { group: AgentC
   </Sheet>
 }
 
-/** When the picked place is unavailable, keep a pending send on its original machine only. */
-function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'machine' | 'onlineComputer'>, kept: CreateMachine | undefined, submittedDeviceId: string | null) {
+/**
+ * The machine the page reads options from and creates on: the chosen place's. One chosen before stays while it cannot take
+ * work (a pending send only on its original machine). No place (still being read, or none yet) = no machine, ❌ some other
+ * online computer standing in: a send then asks for the folder, which decides the computer (the desktop's rule).
+ */
+function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'machine'>, kept: CreateMachine | undefined, submittedDeviceId: string | null) {
   if (place.machine) return place.machine
   if (submittedDeviceId) return kept?.device.device_id === submittedDeviceId ? kept : undefined
-  return place.onlineComputer ?? kept
+  return kept
 }
 
 export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
@@ -172,13 +184,14 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
+  const phoneAgents = usePhoneAgentsOffered()
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
   // Every Agent is born with a folder (owner 12-04); the folder decides its computer, in a group and outside one (12-06).
-  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows)
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, !loading)
   const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
@@ -190,37 +203,32 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
     <CreateTarget machine={machine ?? kept} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} place={{ ...place.control, label: place.label }} scopeChatId={agentCardGroup?.chatId ?? null} />
+      busy={busy} configuration={configuration} newAgent scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
-  if (!editingMachine) {
-    return <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page" bodyFill>
-      <AgentCreationBody testId="agent-watch-create-empty" hint={tFlow('chooseRunLocation')} draftKey={draftKey ?? ''}
-        groupName={agentCardGroup?.name} prompts={[]} controls={<div className="gg-aw-create-unavailable">
-          {target(false)}{place.overlay}
-          {!loading && error && devices.length === 0 ? (
-            <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
-          ) : place.unavailable && !loading && !error && <>
-            <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
-            <PhoneHostSetupEntry />
-          </>}
-        </div>} />
-    </AgentWatchScreen>
-  }
+  // Nothing to start in: said above the input, which stays (a send asks for the folder).
+  const placeNotice = !loading && error && devices.length === 0 ? (
+    <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
+  ) : place.readFailed ? <div className="gg-phone-place-read-failed"><MemoryReadFailed shown retry={place.retry} /></div>
+  : place.unavailable && !loading && !error ? <>
+    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : phoneAgents ? 'noOnlineComputer' : 'connectComputer')}</p>
+    {!agentCardGroup && <PhoneHostSetupEntry />}
+  </> : null
   return (
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
-      device={editingMachine.device}
+      device={editingMachine?.device ?? null}
       folder={place}
+      placeNotice={placeNotice}
       cwd={place.cwd}
       draftKey={draftKey}
       overlay={place.overlay}
       target={target}
       agentCardGroup={agentCardGroup}
       onBack={onBack}
-      onCreated={(...created) => {
+      onCreated={(device, ...created) => {
         place.remember(ownerId)
-        onCreated(editingMachine.device, ...created)
+        onCreated(device, ...created)
       }}
     />
   )
@@ -234,12 +242,16 @@ function CreateOnMachine({
   overlay,
   target,
   folder,
+  placeNotice,
   agentCardGroup,
   onBack,
   onCreated,
 }: {
-  device: Device
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  /** The chosen place's machine; none while the place is unread or not chosen yet (a send asks for the folder). */
+  device: Device | null
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  /** Why there is nothing to start in, said above the input. */
+  placeNotice: ReactNode
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
@@ -249,28 +261,29 @@ function CreateOnMachine({
   agentCardGroup: AgentCardGroup | null
   onBack?: () => void
   /** firstPrompt: absent only when retrying a stored phone attempt from before the first prompt carried its id. */
-  onCreated: CreatedHandler
+  onCreated: (device: Device, ...created: Parameters<CreatedHandler>) => void
 }) {
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const { t: tc } = useTranslation('common')
   const { label: machineLabel } = useMachineLabel()
   const ownerId = useAuth().user?.id ?? null
-  const phone = isPhoneDevice(device)
-  const online = device.is_online && (!phone || isAgentHostDevice(device))
+  const deviceId = device?.device_id ?? null
+  const phone = !!device && isPhoneDevice(device)
+  const online = !!device && device.is_online && (!phone || isAgentHostDevice(device))
   const draft = useRef<ReturnType<typeof bindCreationDraft> | null>(null)
   // Completion still settles the real request after leaving; only this page may navigate or alter its composer.
-  const page = useMemo(() => ({ active: true, deviceId: device.device_id, ownerId }), [device.device_id, ownerId])
+  const page = useMemo(() => ({ active: true, deviceId, ownerId }), [deviceId, ownerId])
   useEffect(() => {
     page.active = true
     return () => { page.active = false }
   }, [page])
   // #7199 在睡着的云电脑上新建 = 叫醒它;醒了(在线)选项照常读出来。
   const { issue: wakeIssue, dropped: wakeDropped, retry: retryWake } = useCloudComputerWake(device)
-  const catalogKey = JSON.stringify([ownerId, device.device_id, phone])
+  const catalogKey = JSON.stringify([ownerId, deviceId, phone])
   const via = phone ? 'phone' as const : 'machine' as const
   // 机器离线时不发 RPC(与会话页同一条):发过去只会等到超时,而超时长得像「机器没响应」。
-  const optionsReading = useReplica(sessionCreateOptions, online ? [device.device_id, via] : null)
+  const optionsReading = useReplica(sessionCreateOptions, online && deviceId ? [deviceId, via] : null)
   const options = optionsReading.state === 'value' ? optionsReading.value : null
   const optionsReadError = optionsReading.state === 'error' ? optionsReading.error : null
   const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: t('agentWatch.create.optionsFailed') })
@@ -280,7 +293,7 @@ function CreateOnMachine({
     if (optionsFailure) rendererLogger('phone/create-options').warn(safeErrorDiagnostic(optionsFailure), 'operation failed')
   }, [optionsFailure])
   /** 没确认完的那次创建(本机发件记录,同步读):带附件的那一次,或手机上的那一次;沿用它的选择,发的也只能是它。 */
-  const storedAttempt = useMemo(() => phone && ownerId ? readPhoneSessionCreate(ownerId, device.device_id) : null, [phone, ownerId, device.device_id])
+  const storedAttempt = useMemo(() => phone && ownerId && deviceId ? readPhoneSessionCreate(ownerId, deviceId) : null, [phone, ownerId, deviceId])
   const [attempt, setAttempt] = useState<{ key: string; value: SessionpageSessionCreateRequest | null } | null>(null)
   const phoneAttempt = attempt?.key === catalogKey ? attempt.value : storedAttempt
   const setPhoneAttempt = (value: SessionpageSessionCreateRequest | null) => setAttempt({ key: catalogKey, value })
@@ -298,7 +311,7 @@ function CreateOnMachine({
   // 展示不由手机选:那台电脑按自己的「终端」开关定。
   const harness = picked.harness
   const model = picked.model
-  const modelsReading = useReplica(sessionCreateModels, online && harness ? [device.device_id, harness, null, model, via] : null)
+  const modelsReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, model, via] : null)
   // 同一家同一腿只是换模型时**不清空**清单(清了会闪没,reconcile 还会把刚选的模型清掉):新读数到之前画上一份。
   const [keptModels, setKeptModels] = useState<{ key: string; value: SessionpageSessionCreateModels } | null>(null)
   const lastModels = keptModels?.key === catalogKey ? keptModels.value : null
@@ -312,11 +325,11 @@ function CreateOnMachine({
   const [createError, setCreateError] = useState<string | null>(null)
   // Opening the model menu reads the list again (what the machine offers may have changed since).
   const refreshModelList = () => {
-    if (!online || !harness || modelsReading.state === 'unknown') return
+    if (!online || !harness || !deviceId || modelsReading.state === 'unknown') return
     // The menu only needs the list: the directory entry (no model) is read again, its list put into the entry shown.
     // Reading the selected model's entry again would run its effort probe again.
-    const shown = sessionCreateModels.at(device.device_id, harness, null, model, via)
-    const directory = [device.device_id, harness, null, null, via] as const
+    const shown = sessionCreateModels.at(deviceId, harness, null, model, via)
+    const directory = [deviceId, harness, null, null, via] as const
     void sessionCreateModels.refresh(...directory)
       .then(() => sessionCreateModels.fetch(...directory))
       .then((next) => {
@@ -332,18 +345,23 @@ function CreateOnMachine({
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (models?.harnessAuthExpired ? tFlow('errors.modelAuthExpired')
-      : phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
-    : readingModelDefault ? t('agentWatch.create.modelLoading') : null
+    : modelNeedsSignIn ? (phone ? tFlow(models?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
+      // There is no sign-in from the phone yet: say where the agent signs in.
+      : tFlow(models?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
+        agent: options?.harnesses.find((option) => option.id === harness)?.name ?? harness, device: device ? machineLabel(device) : null,
+      }))
+    : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
   const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
-  const canAskForFolder = !folder.placeReady && online && !phone && !creating && !otherGroupAttempt
+  // No machine yet asks too: the folder decides it. Still reading the place: nothing to ask yet.
+  const canAskForFolder = !folder.placeReady && !folder.waiting && (online || !device) && !phone && !creating && !otherGroupAttempt
   const canSubmit = folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
   const reloadOptions = () => {
+    if (!deviceId) return
     setChosen(null)
-    void sessionCreateOptions.refresh(device.device_id, via)
-    if (harness) void sessionCreateModels.refresh(device.device_id, harness)
+    void sessionCreateOptions.refresh(deviceId, via)
+    if (harness) void sessionCreateModels.refresh(deviceId, harness)
   }
 
   const messages = useMemo<ThreadMessageLike[]>(
@@ -365,7 +383,7 @@ function CreateOnMachine({
       const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
       submittedDraft?.hold(originalText, files)
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (!folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt) {
+      if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt) {
         setCreateError(blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading'))
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
@@ -430,7 +448,7 @@ function CreateOnMachine({
         }
         submittedDraft?.accepted(originalText, files)
         creationDraft?.completeHandoff()
-        if (page.active) onCreated(result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
+        if (page.active) onCreated(device, result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
       } catch (err) {
         const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null
         // Host errors may include private paths. Log only a locally declared code;
@@ -462,8 +480,9 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
+  const openAgentSheet = useRef<(() => void) | null>(null)
   // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
-  const phoneTray = { scope: JSON.stringify([device.device_id, draftKey]), enabled: !creating }
+  const phoneTray = { scope: JSON.stringify([deviceId, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer
@@ -528,7 +547,7 @@ function CreateOnMachine({
   // 「为什么还不能发」钉在输入框上方,与失败横幅同一位置 —— 人看输入框时它就在眼前。
   // ⚠️ 这是**说明**,不是错误:机器上没项目是常态,❌ 不用报错的红。
   const blockerNotice = folder.placeReady && options && (blocker || modelNotice) ? (
-    <div className="gg-aw-create-blocker" data-testid="agent-watch-create-blocker" data-blocker={blocker ?? (modelNeedsSignIn ? 'model_auth_required' : 'loading_model')}>
+    <div className="gg-aw-create-blocker" data-testid="agent-watch-create-blocker" data-blocker={blocker ?? (modelNeedsSignIn ? 'model_auth_required' : 'model_read_failed')}>
       {blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice}
     </div>
   ) : null
@@ -580,11 +599,11 @@ function CreateOnMachine({
       ? t('agentWatch.create.loadingOptions')
       : null
   // Not reachable: the machine's state is the header subtitle (owner 11-08), ❌ a line under the header.
-  const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
+  const cloudAsleep = device?.cloud_computer === 'asleep' || device?.cloud_computer === 'waking'
   const wakeCredit = wakeCreditPrompt(wakeIssue?.kind, online)
   const wakeFailure = cloudAsleep ? wakeIssue : null
-  const connection = online ? 'online' as const : connectionStateOf({ answering: false, deviceOnline: device.is_online, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
-  const subtitle = connection !== 'online' ? (
+  const connection = online || !device ? 'online' as const : connectionStateOf({ answering: false, deviceOnline: device.is_online, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
+  const subtitle = device && connection !== 'online' ? (
     <ConnectionStatus
       state={connection}
       word={wakeFailure ? tc('connection.unreachable') : undefined}
@@ -601,6 +620,7 @@ function CreateOnMachine({
   ) : null
 
   const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+  const targetBusy = creating || (submittedAttempt !== null && !otherGroupAttempt)
   const controls = <>
     {errorNotice}
     {optionsNotice}
@@ -610,25 +630,52 @@ function CreateOnMachine({
     {pendingCreationNotice}
     {lastUsedNotice}
     {groupRecoveryNotice}
-    {target(creating || (submittedAttempt !== null && !otherGroupAttempt), {
-      options, selection, models, modelsState,
+    {placeNotice}
+    {/* The new Agent's place and, under it, its agent and model, each a row in words that opens its choice (owner 12-24).
+        The folder's name comes first, then its computer. */}
+    <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
+      <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
+        aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
+        data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
+        disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>
+        <Folder aria-hidden />
+        {folder.waiting ? <Unknown className="w-20" />
+          : <><span className="truncate">{folder.where?.folder ?? folder.where?.device ?? translateSessionMessage('groupAgent.chooseFolder')}</span>
+            {folder.where?.folder && <span className="gg-phone-target-device truncate">{folder.where.device}</span>}</>}
+        <ChevronDown aria-hidden />
+      </ButtonPrimitive>
+      {/* owner 12-18: the model stays in sight as words by the place; while its catalogue is read it holds the unknown
+          slot (❌ a loading sentence above, a raw id, then the name). A computer that is offline, or whose options could not
+          be read, has no read under way: no words and no slot. */}
+      {deviceId && online && !(optionsError && !options) && <ButtonPrimitive className={`${agentPlaceTriggerClassName} gg-phone-target-model`} data-testid="phone-task-target-model"
+        // Tappable while the default is still read, as the only way to another engine; the sheet lists no model until then,
+        // so none picked here is overwritten by the default.
+        aria-haspopup="dialog" disabled={targetBusy} onClick={() => openAgentSheet.current?.()}>
+        <PhoneAgentsGlyph />
+        {readingModelDefault ? <Unknown className="w-16" />
+          : <span className="truncate">{[options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}</span>}
+        <ChevronDown aria-hidden />
+      </ButtonPrimitive>}
+    </div>
+  </>
+  const creationControls = target(targetBusy, {
+      options, selection, models, modelsState, openSheet: openAgentSheet,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
         modelTouched.current = next.harness === selection.harness && (modelTouched.current || modelPicked === true)
         setChosen(next.model !== selection.model || next.harness !== selection.harness
           ? { ...next, fastMode: false } : next)
       },
-    })}
-  </>
+    })
   return (
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
-      onBack={onBack} testId="agent-watch-create-page" bodyFill>
+      onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
-        <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
-          draftKey={draftKey ?? ''} groupName={agentCardGroup?.name} controls={controls} folderChosen={!!cwd}
-          prompts={online && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
+        <AgentCreationBody testId="agent-watch-create-thread"
+          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
+          prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
-          <ComposerExtrasProvider phoneTray={phoneTray} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
             <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>
@@ -636,4 +683,9 @@ function CreateOnMachine({
       </AssistantRuntimeProvider>
     </AgentWatchScreen>
   )
+}
+
+/** A place in words: 「computer · folder」 (the folder with its telling parent when names collide); none chosen = null. */
+function placeLabel(where: { device: string; folder: string | null } | null): string | null {
+  return where && [where.device, where.folder].filter(Boolean).join(' · ')
 }

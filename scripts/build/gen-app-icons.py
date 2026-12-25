@@ -43,6 +43,10 @@
            底色在背景层,所以整张 1024 画面铺 ADAPTIVE_FG_DP=68dp(不是 72)—— 最远的翼尖离画面中心 481px,
            铺 72dp 时 33.8dp 压出安全区半径 33dp,铺 68dp 时 31.9dp,圆形遮罩切不到。换图形后要重新算这个数。
            主题层复用单色标 build-resources/icon-sources/tray-mark-source.png,与托盘图同源。
+  · iOS     apps/mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png —— 1024 单张
+           (Contents.json 只登记这一档,其余尺寸 Xcode 自己缩)。满幅方图、❌ 圆角:系统自己套遮罩。
+           ⚠ 必须是不带 alpha 的 RGB:App Store 校验拒收带透明通道的 1024 图标(#2847)。
+           这一张曾漏在生成器外,品牌换图(#2504)后 iOS 还是旧鸽子。
 """
 from __future__ import annotations
 import hashlib, json, os, shutil, subprocess, sys, tempfile
@@ -56,6 +60,7 @@ MONO_SRC = ROOT / 'build-resources' / 'icon-sources' / 'tray-mark-source.png'
 PACKAGING = ROOT / 'build-resources'
 PUBLIC = ROOT / 'public'
 ANDROID_RES = ROOT / 'apps' / 'mobile' / 'android' / 'app' / 'src' / 'main' / 'res'
+IOS_APPICON = ROOT / 'apps' / 'mobile' / 'ios' / 'App' / 'App' / 'Assets.xcassets' / 'AppIcon.appiconset'
 
 INK = (26, 28, 31)              # 底色 = 界面品牌色 --primary(tokens.css 浅色主题的墨 #1a1c1f)
 ICNS_SIZES = [16, 32, 128, 256, 512]
@@ -241,6 +246,9 @@ def build() -> None:
          ('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           f'    <color name="ic_launcher_background">#{INK[0]:02X}{INK[1]:02X}{INK[2]:02X}</color>\n'
           '</resources>\n').encode())
+
+    # --- iOS ---
+    emit_image(IOS_APPICON / 'AppIcon-512@2x.png', full)
 
 
 def main() -> int:

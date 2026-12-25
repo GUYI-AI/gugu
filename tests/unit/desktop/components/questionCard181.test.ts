@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// gugu-dev#181 ⑨ 问题卡在群里:问我的,选项能点(点了 = 引用卡回一句选项名)、一行状态读会话结算 ——
-// 待你回答 / 已回答：X(选项变灰)/ 该提问已结束;不是问我的(同事),只有问题和灰着的选项,不去读谁的会话。
+// gugu-dev#181 ⑨ 问题卡在群里:问我的,在卡上作答(选项或自行填写,经会话 respond;回复卡片只是一条消息);
+// 已回答 / 该提问已结束读会话结算;不是问我的(同事),只读的问题和选项,不去读谁的会话。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import type { QuestionCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
@@ -41,25 +41,45 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness(); viewer = 'owner-1'; link = 'ok'; settlement = null; reads.length = 0; send.mockClear(); respond.mockClear() })
 afterEach(() => { harness.cleanup() })
 
-const render = (card: QuestionCard = CARD) => renderWithAppProviders(harness, createNode(QuestionCardView, { card, chatId: 'group-1', messageId: 'card-msg', agentUserId: 'agent-7', time: '10:21' }))
-const options = () => [...harness.container.querySelectorAll('button')].filter((button) => CARD.options.includes(button.textContent ?? ''))
+const render = (card: QuestionCard = CARD) => renderWithAppProviders(harness, createNode(QuestionCardView, { card, agentUserId: 'agent-7', time: '10:21' }))
 
 describe('question card in a group (gugu-dev#181 ⑨)', () => {
-  it('asked of me and waiting: a pick replies to the card with the choice', async () => {
+  // A reply is a message (it wakes the agent and answers nothing): a card from a host that sends only its options is
+  // answered on the card, through the session, the same way as every other question card.
+  it('asked of me and waiting: a pick answers through the session, and no reply is sent', async () => {
     settlement = { itemId: 'agent-question:q1', state: 'pending', optionId: null }
     await render()
     expect(harness.container.textContent).toContain('要把初始化提前到登录之前吗？')
-    expect(harness.container.textContent).toContain('待你回答')
-    expect(options().every((button) => !button.disabled)).toBe(true)
-    await act(async () => { options()[0]!.click() })
-    expect(send).toHaveBeenCalledWith('group-1', '提前', { replyToMessageId: 'card-msg' })
+    const pick = [...harness.container.querySelectorAll<HTMLButtonElement>('.agent-question-card__option')].find(button => button.textContent === '提前')!
+    await act(async () => { pick.click() })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('.agent-question-card__submit')!.click() })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('.agent-question-card__submit')!.click() })
+    expect(respond).toHaveBeenCalledWith({ itemId: CARD.questionId, kind: 'question', answers: [{ selected: ['提前'] }] })
+    expect(send).not.toHaveBeenCalled()
   })
 
-  it('answered: says what, and the choices go grey', async () => {
+  it('asked of me and waiting: my own words are written on the card and answer through the session', async () => {
+    settlement = { itemId: 'agent-question:q1', state: 'pending', optionId: null }
+    await render()
+    const other = [...harness.container.querySelectorAll<HTMLButtonElement>('.agent-question-card__option')].find(button => button.textContent === '自行填写')!
+    await act(async () => { other.click() })
+    const box = harness.container.querySelector<HTMLTextAreaElement>('textarea.agent-question-card__custom')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, '登录之后再说')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('.agent-question-card__submit')!.click() })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('.agent-question-card__submit')!.click() })
+    expect(respond).toHaveBeenCalledWith({ itemId: CARD.questionId, kind: 'question', answers: [{ selected: [], other: '登录之后再说' }] })
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('answered: says what, with no choices left to press', async () => {
     settlement = { itemId: 'agent-question:q1', state: 'resolved', optionId: JSON.stringify([{ selected: ['先不动'] }]) }
     await render()
-    expect(harness.container.textContent).toContain('已回答：先不动')
-    expect(options().every((button) => button.disabled)).toBe(true)
+    expect(harness.container.textContent).toContain('已回答')
+    expect(harness.container.textContent).toContain('先不动')
+    expect(harness.container.querySelector('button')).toBeNull()
   })
 
   it('withdrawn: the question has closed', async () => {
@@ -68,22 +88,12 @@ describe('question card in a group (gugu-dev#181 ⑨)', () => {
     expect(harness.container.textContent).toContain('该提问已结束')
   })
 
-  it('read-only history (an old private chat): even the owner gets no answer controls, no waiting line, no session read', async () => {
-    settlement = { itemId: 'agent-question:q1', state: 'pending', optionId: null }
-    await renderWithAppProviders(harness, createNode(QuestionCardView, { card: CARD, chatId: 'dm-1', messageId: 'card-msg', agentUserId: 'agent-7', time: '10:21', readOnly: true }))
-    expect(harness.container.textContent).toContain('要把初始化提前到登录之前吗？')
-    expect(options().every((button) => button.disabled)).toBe(true)
-    expect(harness.container.textContent).not.toContain('待你回答')
-    expect(reads.every((read) => !read.enabled)).toBe(true)
-    await act(async () => { options()[0]!.click() })
-    expect(send).not.toHaveBeenCalled()
-  })
-
-  it('a colleague sees the question and its choices, greyed, and nobody\'s session is read', async () => {
+  it('a colleague sees the question and its choices, read-only, and nobody\'s session is read', async () => {
     viewer = 'colleague-1'
     settlement = { itemId: 'agent-question:q1', state: 'pending', optionId: null }
     await render()
-    expect(options().every((button) => button.disabled)).toBe(true)
+    expect(harness.container.textContent).toContain('先不动')
+    expect(harness.container.querySelector('button, textarea')).toBeNull()
     expect(harness.container.textContent).not.toContain('待你回答')
     expect(reads.every((read) => !read.enabled)).toBe(true)
   })

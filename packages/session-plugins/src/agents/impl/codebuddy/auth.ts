@@ -1,3 +1,4 @@
+import { authErrorText as messageOf } from '../../helpers/auth-error-text';
 import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 
 /**
@@ -87,8 +88,4 @@ export async function codebuddyAuthStatus(
 
 function isObject(value: unknown): boolean {
   return typeof value === 'object' && value !== null;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

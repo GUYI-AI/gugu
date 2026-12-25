@@ -9,7 +9,9 @@ import { createSessionTimeline } from './timeline';
 
 const envelope = (id: string) => renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
   messageId: `msg:${id}`, at: '2026-11-02 04:00 UTC-8', content: 'hello' });
-const insert = (id: string, text = envelope(id)): TimelineInsert => ({ id, text, sentAt: 4000 });
+const insert = (id: string, text = envelope(id)): TimelineInsert => ({ id, text, sentAt: 4000, delivery: { state: 'receiving' as const } });
+/** On its way to the agent: let go of, it was taken (`TimelineInsert.sending`). */
+const sent = (id: string): TimelineInsert => ({ ...insert(id), sending: true });
 const tool = (id: string): TranscriptItem => ({ kind: 'execute-tool-call', id, seq: 1, toolCallId: id, title: id, status: 'done' });
 const says = (id: string, text: string): TranscriptItem => ({ kind: 'message', id, seq: 2, role: 'assistant', text });
 const echo = (id: string, text: string): TranscriptItem => ({ kind: 'message', id, seq: 3, role: 'user', text });
@@ -104,7 +106,7 @@ describe('the timeline draws the inserts its host holds', () => {
       const hold = host(timeline);
       const running = turn([tool('before')]);
       timeline.syncActiveTurn(running);
-      hold([insert('a')], running);
+      hold([sent('a')], running);
       timeline.syncActiveTurn(turn([tool('before'), tool('after')]));
       expect((await shown(timeline))).toEqual([['running', 'before', 'a', 'after']]);
       hold([], running);
@@ -116,7 +118,7 @@ describe('the timeline draws the inserts its host holds', () => {
     const timeline = await createSessionTimeline(source, { sessionId: 'session' });
     try {
       const hold = host(timeline);
-      hold([insert('a')], null);
+      hold([sent('a')], null);
       expect((await shown(timeline))).toEqual([['pending:a:turn', 'a']]);
       // Taken: the host lets go of it before its turn shows it.
       hold([], null);
@@ -126,13 +128,77 @@ describe('the timeline draws the inserts its host holds', () => {
     } finally { timeline.dispose(); }
   });
 
+  // A opens the turn, B was sent with it while the session started, C once the turn ran and before the agent read B.
+  // The host's places and the running turn reach a timeline by two channels: either comes first.
+  it.each(['the turn', 'the places'])('keeps three sent one after another in that order, whether the agent has read the second or not (%s first)', async (first) => {
+    const timeline = await createSessionTimeline(source, { sessionId: 'session' });
+    try {
+      const places = new InsertPlaces();
+      const [a, b, c] = [{ ...sent('a'), sentAt: 4000 }, { ...sent('b'), sentAt: 4100 }, { ...sent('c'), sentAt: 4200 }];
+      const of = (items: TranscriptItem[]) => ({ ...turn(items), startedAt: 4000 });
+      const said = async () => (await shown(timeline)).flat().filter((id) => ['a', 'native-a', 'b', 'native-b', 'c', 'native-c', 'work', 'answer'].includes(id));
+      places.hold([a, b], null);
+      timeline.syncInserts(places.list());
+      expect(await shown(timeline)).toEqual([['pending:a:turn', 'a'], ['pending:b:turn', 'b']]);
+      const opened = of([echo('native-a', envelope('a'))]);
+      const steps = [() => timeline.syncActiveTurn(opened), () => { expect(places.opened(opened)).toBe(true); timeline.syncInserts(places.list()); }];
+      if (first === 'the places') steps.reverse();
+      steps[0]!();
+      if (first === 'the turn') expect(await shown(timeline)).toEqual([['running', 'native-a', 'b']]);
+      else expect(await shown(timeline)).toEqual([['pending:a:turn', 'a'], ['pending:b:turn', 'b']]);
+      steps[1]!();
+      expect(await shown(timeline)).toEqual([['running', 'native-a', 'b']]);
+      const working = of([echo('native-a', envelope('a')), tool('work')]);
+      expect(places.opened(working)).toBe(false);
+      timeline.syncActiveTurn(working);
+      places.hold([b, c], opened);
+      timeline.syncInserts(places.list());
+      expect(await said()).toEqual(['native-a', 'b', 'c', 'work']);
+      // The agent reads both, late in the turn: neither moves, nor is drawn a second time.
+      const read = of([echo('native-a', envelope('a')), tool('work'), echo('native-b', envelope('b')), echo('native-c', envelope('c')), says('answer', 'done')]);
+      places.hold([], read);
+      timeline.syncInserts(places.list());
+      timeline.syncActiveTurn(read);
+      expect(await said()).toEqual(['native-a', 'b', 'c', 'work', 'answer']);
+      // As the journal keeps it, and once the turn is over.
+      expect(ids(drawnWith(read, places.list()))).toEqual(['native-a', 'b', 'c', 'work', 'answer']);
+      places.ended(read);
+      timeline.syncInserts(places.list());
+      expect(await said()).toEqual(['native-a', 'b', 'c', 'work', 'answer']);
+    } finally { timeline.dispose(); }
+  });
+
+  it('shows one that was opened over and then failed once, where it stands', async () => {
+    const timeline = await createSessionTimeline(source, { sessionId: 'session' });
+    try {
+      const hold = host(timeline);
+      const a = { ...sent('a'), sentAt: 4000 }, b = { ...sent('b'), sentAt: 4100 };
+      hold([a, b], null);
+      const running = { ...turn([echo('native-a', envelope('a'))]), startedAt: 4000 };
+      timeline.syncActiveTurn(running);
+      hold([{ ...b, sending: undefined, delivery: { state: 'failed', resendable: true, failure: 'no' } }], running);
+      expect((await shown(timeline))).toEqual([['running', 'native-a', 'b']]);
+    } finally { timeline.dispose(); }
+  });
+
+  it('drops one the host lets go of that was not on its way: nobody took it (a queued row is let go of only when discarded)', async () => {
+    const timeline = await createSessionTimeline(source, { sessionId: 'session' });
+    try {
+      const hold = host(timeline);
+      hold([insert('a')], null);
+      expect((await shown(timeline))).toEqual([['pending:a:turn', 'a']]);
+      hold([], null);
+      expect((await shown(timeline))).toEqual([]);
+    } finally { timeline.dispose(); }
+  });
+
   it('keeps one first seen undelivered out of the running turn, and drops it when the host lets go of it', async () => {
     const timeline = await createSessionTimeline(source, { sessionId: 'session' });
     try {
       const hold = host(timeline);
       const running = turn([tool('before')]);
       timeline.syncActiveTurn(running);
-      hold([{ ...insert('failed'), undelivered: true }], running);
+      hold([{ ...insert('failed'), delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } }], running);
       expect((await shown(timeline))).toEqual([['pending:failed:turn', 'failed'], ['running', 'before']]);
       hold([], running);
       expect((await shown(timeline))).toEqual([['running', 'before']]);
@@ -150,7 +216,7 @@ describe('the timeline draws the inserts its host holds', () => {
         ({ key: `gugu:${one.id}@${one.startedAt}`, at: one.endedAt!, committed: one })) as Parameters<typeof sink.onEntries>[0]) };
     };
     const order = async (timeline: Timeline) => (await timeline.getSnapshot()).turns.map((one) => one.id);
-    const failed = { ...insert('failed'), undelivered: true as const };
+    const failed = { ...insert('failed'), delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } };
 
     it('keeps its place by when it was sent, and the turns after it stay', async () => {
       const { timeline, hold, wrote } = await journaling();

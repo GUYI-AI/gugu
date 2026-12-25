@@ -240,6 +240,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     !waiting && !blocked &&
     !blockReason &&
     !isContextPending &&
+    // @@@model-before-send - until the chosen agent's models are read, `platformModel` is null, and a send would
+    // ask for the agent's own model, which nobody chose (a Claude agent then starts on its own sign-in).
+    initialSession.modelKnown &&
     !initialSession.providerError &&
     !initialSession.engineOutdated &&
     hasTurnContent &&
@@ -258,6 +261,13 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   // 原因写在框下、话留在框里,等他再按。还没有项目的框(交接发起框)❌ 替他发:交出去之后它可能还挂着一拍,
   // 这一格已经挪给项目的框了,在这里发只会没项目可建、把「一能发就发」用掉。
   const handoff = draft?.handoff;
+  // A first-screen card's words (`words`) that cannot be sent as things stand stop waiting, so the card stops turning
+  // and can be pressed again: the words stay in the box, under what says why.
+  const cannotSend = blocked || Boolean(blockReason) || (initialSession.modelKnown
+    && (!initialSession.provider || Boolean(initialSession.providerError) || initialSession.engineOutdated));
+  useEffect(() => {
+    if (cannotSend && handoff?.words !== undefined && handoff.sendWhenReady) draft?.holdCardSend();
+  }, [cannotSend, draft, handoff]);
   useEffect(() => {
     if (sendWithoutProject || !draft || !handoff?.sendWhenReady || !canSend) return;
     draft.setHandoff({ ...handoff, sendWhenReady: false });
@@ -336,6 +346,6 @@ function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, notice
 }
 
 /** Only this computer's usable engines can seed the guide, Codex before Claude. */
-export function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {
+function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {
   return PREFERRED_SESSION_PROVIDERS.find((id) => statuses.some((agent) => agent.id === id && isAgentSelectable(agent.reading)));
 }

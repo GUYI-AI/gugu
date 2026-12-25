@@ -11,6 +11,7 @@ import { Result, type Result as ResultType } from '@gugu/session-shared/result';
 import { computed, makeObservable, reaction } from 'mobx';
 import { rpc } from '@renderer/lib/ipc';
 import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
+import { watchGit, whileObserved } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { bindMirror, coalesce, ModelMirror, type MirrorBinding } from '@renderer/lib/stores/live';
 import { Resource } from '@renderer/lib/stores/resource';
 import { gitRepoUpdateChannel } from '@shared/core/git/events';
@@ -34,6 +35,7 @@ export class GitRepositoryStore {
 
   private settingsDisposer: (() => void) | null = null;
   private started = false;
+  private stopWatching?: () => void;
 
   constructor(
     private readonly projectId: string,
@@ -86,7 +88,7 @@ export class GitRepositoryStore {
       [{ kind: 'demand' }]
     );
 
-    this.settingsDisposer = reaction(
+    if (!this.gitless) this.settingsDisposer = reaction(
       () => [
         settingsStore.settings?.baseRemote,
         settingsStore.settings?.pushRemote,
@@ -129,6 +131,8 @@ export class GitRepositoryStore {
     if (this.started) return;
     this.started = true;
     if (this.gitless) return;
+    this.stopWatching = whileObserved<{ current: unknown }>([this.refs, this.remotesModel], 'current', () =>
+      watchGit(this.projectId, undefined, () => void this.resync()));
     for (const binding of this.bindings) binding.start();
     this.providerRepositoryInfo.start();
     this.gitDefaultBranchInfo.start();
@@ -154,6 +158,7 @@ export class GitRepositoryStore {
   }
 
   dispose(): void {
+    this.stopWatching?.();
     for (const binding of this.bindings) binding.dispose();
     this.refs.dispose();
     this.remotesModel.dispose();

@@ -1,9 +1,13 @@
 // Experts: the agent's tools (expert_save / list / get / use) and the <expert> block its session is told at start.
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { instructionsInEffect, readAgentInstructions, resetInstructionsToldForTests, writeAgentInstructions } from '@gugu/core/local/agent/agentInstructions'
 // @ts-expect-error — the injected MCP server is an untyped .mjs; the runtime import works.
 import { callTool, expertBlock, sessionContextOf, TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
-const CONTEXT = { kind: 'social', supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1', getAccessToken: async () => '' }
+const CONTEXT = { kind: 'social', supabaseUrl: 'https://db.example.test', anonKey: '', agentId: '00000000-0000-4000-8000-0000000000a1', getAccessToken: async () => '' }
 const LEAD = { id: 'lead', name: '技术负责人', profession: '统筹分工', body: '# 技术负责人\n拆任务。' }
 const MEMBER = { id: 'qa', name: '测试工程师', profession: '质量保障', body: '# 测试工程师\n补测试。' }
 const TEAM = { id: 'team', name: '上线护航团', team_lead_id: 'lead', body: '# 上线护航团\n团里有谁。' }
@@ -66,8 +70,8 @@ describe('expert tools', () => {
     const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return name === 'experts_as' ? [MEMBER] : null }
     const out = String(await callTool(CONTEXT, 'expert_use', { expert_id: 'qa' }, { restRpc }))
     expect(calls).toEqual([
-      ['use_expert', { p_agent_user_id: 'agent-1', p_expert_id: 'qa', p_team_id: null }],
-      ['experts_as', { p_as_user_id: 'agent-1', p_ids: ['qa'], p_kind: null }],
+      ['use_expert', { p_agent_user_id: '00000000-0000-4000-8000-0000000000a1', p_expert_id: 'qa', p_team_id: null }],
+      ['experts_as', { p_as_user_id: '00000000-0000-4000-8000-0000000000a1', p_ids: ['qa'], p_kind: null }],
     ])
     expect(out).toContain('<expert name="测试工程师"')
   })
@@ -78,7 +82,7 @@ describe('expert tools', () => {
       owner_user_id: null, team_lead_id: null, team_member_ids: null, sort_order: 3 }
     const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return [row] }
     const out = await callTool(CONTEXT, 'expert_list', { kind: 'expert' }, { restRpc })
-    expect(calls).toEqual([['experts_as', { p_as_user_id: 'agent-1', p_ids: null, p_kind: 'expert' }]])
+    expect(calls).toEqual([['experts_as', { p_as_user_id: '00000000-0000-4000-8000-0000000000a1', p_ids: null, p_kind: 'expert' }]])
     expect(JSON.parse(String(out)).items).toEqual([{
       id: 'qa', kind: 'expert', name: '测试工程师', profession: '质量保障', category: 'engineering', description: 'd',
       tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], mine: false,
@@ -87,17 +91,32 @@ describe('expert tools', () => {
 })
 
 describe('session context', () => {
+  const rest = (calls: string[] = []) => async (url: string) => {
+    const path = new URL(url).pathname + new URL(url).search
+    calls.push(path)
+    const body = path.includes('/rpc/list_my_chats_as') ? []
+      : path.includes('/users?') ? [{ display_name: 'A', gugu_number: null, bio: null, owner_user_id: null }]
+        : path.includes('/rpc/agent_expert_as') ? [{ expert_id: 'lead', team_id: 'team' }]
+          : path.includes('/rpc/experts_as') ? [LEAD, TEAM]
+            : (() => { throw new Error(`unexpected ${path}`) })()
+    return new Response(JSON.stringify(body), { status: 200 })
+  }
+  let home: string
+  beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'gugu-instructions-')); vi.stubEnv('GUGU_HOME', home); resetInstructionsToldForTests() })
+  afterEach(async () => { vi.unstubAllEnvs(); await rm(home, { recursive: true, force: true }) })
+
   it('names the expert the agent carries, after its profile', async () => {
-    const fetch = async (url: string) => {
-      const path = new URL(url).pathname + new URL(url).search
-      const body = path.includes('/rpc/list_my_chats_as') ? []
-        : path.includes('/users?') ? [{ display_name: 'A', gugu_number: null, bio: null, owner_user_id: null }]
-          : path.includes('/rpc/agent_expert_as') ? [{ expert_id: 'lead', team_id: 'team' }]
-            : path.includes('/rpc/experts_as') ? [LEAD, TEAM]
-              : (() => { throw new Error(`unexpected ${path}`) })()
-      return new Response(JSON.stringify(body), { status: 200 })
-    }
-    const text = await sessionContextOf(CONTEXT, { fetch })
+    const text = await sessionContextOf(CONTEXT, { fetch: rest() })
     expect(text).toMatch(/<\/agent_profile>\n<expert name="技术负责人" profession="统筹分工">\n# 技术负责人\n拆任务。\n# 上线护航团/)
+    expect(text).not.toContain('<owner_instructions')
+  })
+
+  it('gives the owner\'s instructions after the expert, read from their file on this machine with no request', async () => {
+    await writeAgentInstructions(CONTEXT.agentId, 'Answer in French.', '')
+    const calls: string[] = []
+    const text = await sessionContextOf(CONTEXT, { fetch: rest(calls) })
+    expect(text).toMatch(/<\/expert>\n<owner_instructions>\nAnswer in French.\n<\/owner_instructions>/)
+    expect(calls.some((call) => call.includes('instructions'))).toBe(false)
+    expect(instructionsInEffect(CONTEXT.agentId, await readAgentInstructions(CONTEXT.agentId))).toBe(true)
   })
 })

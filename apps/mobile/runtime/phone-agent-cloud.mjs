@@ -140,6 +140,16 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
     if (Number(current.expires_at) * 1_000 - Date.now() < 60_000) await refresh()
     return current.access_token
   }
+  // Official services run only where the installation names them in capabilities() (the answer the desktop reads too).
+  // One answer per host; a failed read lets the next call retry.
+  let capabilities = null
+  const offered = async (name) => (await (capabilities ??= (async () => {
+    const response = await timedFetch(`${root}/rest/v1/rpc/capabilities`, { method: 'POST', body: '{}',
+      headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${config.supabaseAnonKey}`, 'Content-Type': 'application/json' } })
+    const answer = await response.json().catch(() => null)
+    if (!response.ok || !Array.isArray(answer?.capabilities)) throw new Error(`capabilities() failed with HTTP ${response.status}`)
+    return answer.capabilities
+  })().catch((error) => { capabilities = null; throw error }))).includes(name)
   // supabase-js asks for an initial realtime token in its constructor, before start() verifies
   // the owner. No data request or channel is opened until start() has succeeded.
   const client = createClient(root, config.supabaseAnonKey, { accessToken: async () => current ? token() : null, global: { fetch: timedFetch } })
@@ -149,7 +159,8 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
   const rpc = async (schema, name, args) => {
     const { data, error, status } = await (schema === 'identity' ? identity : chat).rpc(name, args)
     if (error) {
-      const failure = new Error(`${name}: ${error.message}`)
+      // The database's own refusal stays readable as it said it (hint, message), as the desktop's PostgREST writes keep it.
+      const failure = Object.assign(new Error(`${name}: ${error.message}`), { hint: error.hint, dbMessage: error.message })
       if (schema === 'chat' && name === 'publish_native_conversation_message'
         && error.code === '42501' && error.message === 'native_conversation_publication_denied') failure.code = error.message
       const metadata = expressionRpcFault(schema, name, status, error)
@@ -204,6 +215,7 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       } catch (error) { paused = false; arm(); throw error }
     },
     async modelAccess(body) {
+      if (!await offered('platform_models')) throw Object.assign(new Error('This installation offers no official models'), { code: 'platform_models_unavailable', status: 503 })
       const response = await timedFetch(`${root}/functions/v1/model-access`, { method: 'POST', headers: headers(await token()), body: JSON.stringify(body) })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw Object.assign(new Error(typeof data.error === 'string' ? data.error : `model access HTTP ${response.status}`), { code: data.reason ?? 'model_access_failed', status: response.status })

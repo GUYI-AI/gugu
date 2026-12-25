@@ -14,7 +14,7 @@ import { categoryLabelKey, currentCategoryResults } from './environment-import-v
 const log = rendererLogger('settings/data-import')
 
 type ImportDevice = { deviceId: string | null; deviceName: string; count: number }
-export type ImportedEntry = ImportedSession & { deviceId: string | null; deviceName?: string }
+type ImportedEntry = ImportedSession & { deviceId: string | null; deviceName?: string }
 export type ImportTarget = { devices: readonly ImportDevice[]; provider: ImportProvider; automatic?: boolean; seen?: Readonly<Record<string, string>>; group?: BirthGroup }
 type JobResult = { imported: ImportedEntry[]; entities: ImportedEntity[]; details: ImportOutcome[]; attempts: Record<string, string>; existing: number; failed: number }
 export type ImportJob = ImportTarget & {
@@ -57,7 +57,7 @@ export function enqueueImport(ownerId: string, target: ImportTarget, t: TFunctio
   if (jobs.some((job) => job.ownerId === ownerId && job.provider.id === target.provider.id && isActiveImport(job) &&
     job.devices.some(({ deviceId }) => target.devices.some((device) => device.deviceId === deviceId)))) return
   const entry: QueueEntry = {
-    job: { ...target, provider: target.provider.capture?.(target.automatic ? target.seen : undefined) ?? target.provider, id: String(++sequence), ownerId, state: 'queued', done: 0, total: 0 },
+    job: { ...target, provider: target.provider.capture?.(target.automatic ? target.seen ?? {} : undefined) ?? target.provider, id: String(++sequence), ownerId, state: 'queued', done: 0, total: 0 },
     controller: new AbortController(),
     t,
   }

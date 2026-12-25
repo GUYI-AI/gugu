@@ -68,8 +68,8 @@ const desktopComposerColumn = `${bottomComposer} > :last-child:not([data-phone-s
 // Every visible box at the top of the composer stack draws its own fade, at its own width: the input card's comes
 // from the column, anchored to the card's top edge and covering its top corners; a band above the card (the
 // schedule tray) draws its own. A message behind is never cut into a separate sliver: beside a narrower band it
-// runs on until the card's own fade. Without a band the card's top is the column's top. The phone's card spans
-// the screen (phone-look.css lays a full-width solid strip from its top edge), so its fade does too.
+// runs on until the card's own fade. Without a band the card's top is the column's top. The phone's composer
+// spans the screen, and so does its fade (below).
 const composerAnchor = '--gugu-session-composer';
 const composerEdgeFade = { content: '""', position: 'absolute', left: 0, right: 0, zIndex: -1, pointerEvents: 'none' } as const;
 
@@ -82,10 +82,11 @@ globalStyle(`${desktopComposerColumn}::before`, {
   background: 'linear-gradient(to top, var(--chat-bg) var(--radius-thread), transparent)',
 });
 
-// Seal only the gap below the card, leaving its top fade, side gutters and pointer routing unchanged.
+// Seal the gap below the card and the outside of its two bottom corners, leaving its top fade, side gutters and pointer
+// routing unchanged.
 globalStyle(`${desktopComposerColumn}::after`, {
   ...composerEdgeFade,
-  top: `anchor(${composerAnchor} bottom)`,
+  top: `calc(anchor(${composerAnchor} bottom) - var(--radius-thread))`,
   bottom: 0,
   background: 'var(--chat-bg)',
 });
@@ -102,16 +103,33 @@ globalStyle(`${desktopComposerColumn} > [data-composer-band]::before`, {
   background: 'linear-gradient(to top, var(--chat-bg), transparent)',
 });
 
-// The phone's menu row (Work / Skills / Agents) sits above the card and is transparent: messages run on behind it.
-// Its top is not the card's, so a fade hung off the layer would cut a faded line and then let the rest show again
-// between the menu buttons.
-globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded]) > :where([data-slot="composer-inputs"]) > [data-slot="composer-bar"]::after`, {
+// The phone's composer and everything below it is backed, with the fade over its top edge; the cards above it stay
+// see-through. Drawn from the composer, not from the input card inside it: that card clips what is drawn outside it, so
+// the messages showed under the key row and ended on a hard edge. No `top`: it starts where the composer does.
+globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded])::before`, {
+  content: '""',
+  position: 'absolute',
+  zIndex: -1,
+  left: '50%',
+  width: '100vw',
+  height: '100vh',
+  marginTop: -CHAT_COMPOSER_EDGE_FADE_PX,
+  transform: 'translateX(-50%)',
+  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
+  pointerEvents: 'none',
+});
+
+// The composer with its keys in a row under the input: the input bar clips what is drawn outside it, so the whole composer
+// carries the fade above and the solid page color behind it, down past the keys, the slot's bottom gap and the safe area.
+const phoneDraft = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"][data-phone-chat-draft]:not([data-phone-expanded])`;
+globalStyle(phoneDraft, { position: 'relative' });
+globalStyle(`${phoneDraft}::before`, {
   ...composerEdgeFade,
   left: '50%',
   right: 'auto',
   width: '100vw',
   transform: 'translateX(-50%)',
-  bottom: '100%',
-  height: CHAT_COMPOSER_EDGE_FADE_PX,
-  background: 'linear-gradient(to top, var(--chat-bg), transparent)',
+  top: -CHAT_COMPOSER_EDGE_FADE_PX,
+  height: '100vh',
+  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
 });

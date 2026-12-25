@@ -57,6 +57,16 @@ function show(key: string, value: Entry): void {
   });
 }
 
+/**
+ * Take down the card this run raised, as over. With nothing raised there is nothing to say: several producers pass
+ * `null` before their read has answered, so a card closed in an earlier run stays closed.
+ */
+function dismissRaised(key: string, value: Entry): void {
+  if (value.shown === undefined) return;
+  value.shown = undefined;
+  dismissNotice(key);
+}
+
 function attachNotice(key: string, owner: symbol) {
   entry(key).owners.set(owner, null);
   return () => {
@@ -65,11 +75,7 @@ function attachNotice(key: string, owner: symbol) {
     value.owners.delete(owner);
     value.diagnostics.delete(owner);
     if ([...value.owners.values()].some(Boolean)) show(key, value);
-    else {
-      dismissNotice(key);
-      // Unmounting keeps a dismissal across navigation and StrictMode.
-      value.shown = undefined;
-    }
+    else dismissRaised(key, value);
   };
 }
 
@@ -83,7 +89,7 @@ function updateNotice(key: string, owner: symbol, spec: SessionInputNotice | nul
   }
   value.owners.set(owner, spec);
   if (!spec && ![...value.owners.values()].some(Boolean)) {
-    dismissNotice(key);
+    dismissRaised(key, value);
     entries.delete(key);
     return;
   }
@@ -97,7 +103,7 @@ function updateNotice(key: string, owner: symbol, spec: SessionInputNotice | nul
   show(key, value);
 }
 
-/** null = verified recovery; undefined = still reading; unmount only hides the notice. */
+/** null = no failure to report; undefined = still reading (the card stays as it is). */
 export function useSessionInputNotice(key: string, spec: SessionInputNotice | null | undefined): void {
   const owner = useRef(Symbol('session-input-notice'));
   useEffect(() => attachNotice(key, owner.current), [key]);

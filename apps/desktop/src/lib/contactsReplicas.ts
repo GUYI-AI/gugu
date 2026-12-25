@@ -3,7 +3,7 @@ import { contactsService } from './contacts'
 import { listGroupInvitations, type GroupInvitation } from './groupInvitations'
 import { listManagedGroupJoinRequests, type ManagedGroupJoinRequest } from './groupJoinRequests'
 import { joinRequestIdentityIds } from './groupAgentJoin'
-import { askingPeople } from './displayIdentity'
+import { askPeople } from './displayIdentity'
 import { readDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
 import { openedImRepository } from './imRepository'
 import { replica, type Replica } from './replica'
@@ -17,8 +17,9 @@ import { replica, type Replica } from './replica'
  * model: a surface that asks whether one person is a friend does not read every friend's row.
  */
 /** The people these rows name, each of whom must be there (a row of one who is not cannot be drawn). */
-function readRequiredPeople(owner: string, ids: readonly string[]): Promise<void> {
-  return askingPeople(async (sent) => { await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids), sent) })
+async function readRequiredPeople(owner: string, ids: readonly string[]): Promise<void> {
+  const sent = askPeople()
+  await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids), sent)
 }
 
 /** My friends' ids. Whether one person is a friend is asked of this: ❌ the rows of all of them. */
@@ -38,12 +39,11 @@ export const friends = replica({
   toldBy: 'log',
   read: async (owner: string): Promise<string[]> => {
     const ids = await friendIds.fetch()
-    return askingPeople(async (sent) => {
-      // Legacy Agent-human friendship rows are intentionally not migrated or treated as contacts.
-      const people = (await readDisplayIdentities(ids)).filter((row) => row.type === 'human')
-      await (await openedImRepository(owner)).putIdentities(people, sent)
-      return people.map((row) => row.id)
-    })
+    const sent = askPeople()
+    // Legacy Agent-human friendship rows are intentionally not migrated or treated as contacts.
+    const people = (await readDisplayIdentities(ids)).filter((row) => row.type === 'human')
+    await (await openedImRepository(owner)).putIdentities(people, sent)
+    return people.map((row) => row.id)
   },
 })
 
@@ -81,28 +81,20 @@ export const contactGroups = replica({
 
 const peopleOf = (requests: readonly FriendRequest[]): string[] => [...new Set(requests.flatMap((request) => [request.sender_id, request.receiver_id]))]
 
-/** What waits for an answer, mine or theirs (friend requests both ways), and the group invitations: the badge counts these. */
+/**
+ * Every request of 「新的请求」 that is mine to see: what waits for an answer, mine or theirs (friend requests both ways),
+ * the latest already answered (both ways), and the group invitations. The badge counts the waiting ones. Read with the
+ * account and again on its request events, like the rest of the journal-fed lists: opening the page reads nothing.
+ */
 export const contactRequests = replica({
   name: 'contactRequests',
   scope: 'account',
   fresh: Infinity,
   toldBy: 'log',
-  read: async (owner: string): Promise<{ pending: FriendRequest[]; invitations: GroupInvitation[] }> => {
-    const [pending, invitations] = await Promise.all([contactsService.getPendingRequests(), listGroupInvitations()])
-    await readRequiredPeople(owner, peopleOf(pending))
-    return { pending, invitations }
-  },
-})
-
-/** Friend requests already answered, both ways: only 「新的请求」 shows them, and reads them each time it opens. */
-export const decidedRequests = replica({
-  name: 'decidedRequests',
-  scope: 'account',
-  toldBy: 'log',
-  read: async (owner: string): Promise<FriendRequest[]> => {
-    const decided = await contactsService.getDecidedRequests(owner)
-    await readRequiredPeople(owner, peopleOf(decided))
-    return decided
+  read: async (owner: string): Promise<{ pending: FriendRequest[]; decided: FriendRequest[]; invitations: GroupInvitation[] }> => {
+    const [pending, decided, invitations] = await Promise.all([contactsService.getPendingRequests(), contactsService.getDecidedRequests(owner), listGroupInvitations()])
+    await readRequiredPeople(owner, peopleOf([...pending, ...decided]))
+    return { pending, decided, invitations }
   },
 })
 
@@ -128,11 +120,12 @@ export const userSearch = replica({
   name: 'userSearch',
   scope: 'account',
   keep: 0,
-  read: (owner: string, query: string): Promise<ContactUser[]> => askingPeople(async (sent) => {
+  read: async (owner: string, query: string): Promise<ContactUser[]> => {
+    const sent = askPeople()
     const found = await contactsService.searchUsers(query)
     await (await openedImRepository(owner)).putIdentities(found, sent)
     return found
-  }),
+  },
 })
 
 /**

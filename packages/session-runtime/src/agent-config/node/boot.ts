@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { AgentPluginHost, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
+import { AgentPluginHost, agentHomesHome, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import {
   createAgentHomeProvisioner,
   createLocalPluginFs,
@@ -70,7 +70,7 @@ export function bootAgentConfigRuntimeProcess(options: BootAgentConfigRuntimePro
         },
         // 独立 home:声明了 `configRoot` 的家读写咕咕自己那一份配置根。
         // 没有 GUGU_HOME 时返回 undefined = 整套不启用(❌ 不猜路径)。
-        agentHome: createAgentHomeProvisioner(env.GUGU_HOME, homeDir, env),
+        agentHome: createAgentHomeProvisioner(agentHomesHome(env), homeDir, env),
         resolveProviderEnv: options.resolveProviderEnv,
       });
       const expiryFile = env.GUGU_AGENT_AUTH_EXPIRY_FILE?.trim();
@@ -79,7 +79,7 @@ export function bootAgentConfigRuntimeProcess(options: BootAgentConfigRuntimePro
       const harnessHomeKey = (providerId: string): string => {
         let home = homeDir;
         const bundle = options.pluginRegistry.get(providerId)?.capabilities.sessionBundle;
-        const guguHome = env.GUGU_HOME?.trim();
+        const guguHome = agentHomesHome(env);
         if (bundle && guguHome && bundle.injectionMode === 'managed-config-root') {
           try {
             home =

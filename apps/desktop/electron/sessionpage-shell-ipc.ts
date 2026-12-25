@@ -1,8 +1,9 @@
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { ipcMain } from 'electron'
 import type { DeviceRuntimeHost, DeviceRuntimeIdentityClient, RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { createDeviceCommandHoldingResolver } from '@gugu/core/local/agent/deviceCommandRuntime'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
-import { SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shared/lib/ipc/shell-port'
+import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shared/lib/ipc/shell-port'
 import type { FeedbackContext } from '../shared/feedback-attachments'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { hostCopy } from './host-locale-store'
@@ -15,9 +16,7 @@ import { resolveSessionpageAgentCard } from './sessionpage/sessionpage-agent-car
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
 import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mapping'
 import { retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage/sessionpage-birth-group-join'
-import { clearPlatformIssueBackoff } from './sessionpage/sessionpage-platform-model'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
-import { guguAgentUserIdForSession } from './sessionpage/sessionpage-session-agent'
 import { makeIdentityClient } from './supabase'
 
 // The session-page channels main.ts registers at load time, moved out of main.ts unchanged. main.ts calls each
@@ -126,6 +125,7 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
   // 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
   // 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
   ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
+    if (!await capabilityOffered('feedback')) return false
     sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
     return true
   })
@@ -134,35 +134,33 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
 /** What the session-page agent channels and the agent status feed use from main.ts. */
 interface SessionpageAgentIpcDeps {
   loadEmdashBridge: () => EmdashBridgeModule | null
-  ensureSessionpageSessionReady: (
-    sessionId: string,
-    trigger: string,
-  ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
   /** Getter: a main.ts `let`, assigned after registration. */
   sessionpagePlatformRecovery: () => SessionpagePlatformRecoveryCoordinator | null
-  kickInboxForAgent: (agentUserId: string, trigger: string) => void
   localDeviceId: () => Promise<string | null>
   /** Getter: a main.ts `let`, assigned when the device runtime host starts. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   readAuth: () => Promise<RuntimeAuth | null>
   /** The window's account log said one of my agents changed (@@@owned-agents-changed). */
   ownedAgentsChanged: () => Promise<void>
+  /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */
+  handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
 }
 
-/** Session readiness, platform recovery retry, the agent status feed and opening an agent's file. */
+/** The agent status feed and opening an agent's file. */
 export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDeps): void {
   const {
     loadEmdashBridge,
-    ensureSessionpageSessionReady,
     sessionpagePlatformRecovery,
-    kickInboxForAgent,
     localDeviceId,
     deviceRuntimeHost,
     readAuth,
     ownedAgentsChanged,
   } = deps
-  ipcMain.handle('sessionpage:owned-agents-changed', () => ownedAgentsChanged())
-  ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown) => {
+  ipcMain.handle('sessionpage:owned-agents-changed', (_event, change?: unknown) => {
+    if (change === 'removed') deviceRuntimeHost()?.notifyAgentRemoval()
+    return ownedAgentsChanged()
+  })
+  deps.handleShellChannel(AGENT_CONTEXT_CHANNEL, async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) return null
     const emdash = loadEmdashBridge()
@@ -188,29 +186,9 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     }
   })
 
-  ipcMain.handle('sessionpage:ensure-session-ready', async (_event, agentUserId: unknown) => {
-    const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-    return target ? ensureSessionpageSessionReady(target.sessionId, 'chat-send') : { status: 'ready' as const }
-  })
-
-  ipcMain.handle('sessionpage:retry-platform-recovery', async (_event, sessionId: unknown) => {
-    if (typeof sessionId !== 'string' || !sessionId.trim()) {
-      throw new Error('session id is required for platform recovery retry')
-    }
-    const normalized = sessionId.trim()
-    clearPlatformIssueBackoff(normalized)
-    const result = await (sessionpagePlatformRecovery()?.retry(normalized)
-      ?? Promise.resolve({ status: 'failed' as const, error: 'platform recovery coordinator is unavailable' }))
-    if (result.status === 'ready') {
-      const agentUserId = await guguAgentUserIdForSession(normalized, process.env)
-      if (agentUserId) kickInboxForAgent(agentUserId, 'platform-recovery-retry')
-    }
-    return result
-  })
-
   // (重)连接时的那一次对账:这台机器上每个 agent 此刻的条目。之后渲染层只吃 `agent-status-feed`。
   // Local reachability uses the command queue's holding fact, including live sibling instances.
-  ipcMain.handle('agent-status-feed:holding', async (_event, agents: unknown) => {
+  deps.handleShellChannel(AGENT_HOLDING_CHANNEL, async (_event, agents: unknown) => {
     if (!Array.isArray(agents)) throw new Error('Agent holding request must be an array')
     const deviceId = await localDeviceId()
     if (!deviceId) throw new Error('This computer is not identified')
@@ -232,7 +210,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
   })
   ipcMain.handle('agent-status-feed:snapshot', () => agentStatusFeed.snapshot())
 
-  ipcMain.handle('sessionpage:open-agent-file', async (
+  deps.handleShellChannel(OPEN_AGENT_FILE_CHANNEL, async (
     _event,
     agentUserId: unknown,
     filePath: unknown,

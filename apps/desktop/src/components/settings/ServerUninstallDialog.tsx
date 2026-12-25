@@ -15,7 +15,7 @@ import {
 import { rendererLogger } from '../../lib/log'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { Button } from '../ui/Button'
-import { Sheet } from '../ui/Sheet'
+import { AskSheet, AskText } from '../ui/Ask'
 import { SshPromptCard } from './addServer/SshPromptCard'
 
 // For servers installed by this computer over SSH, show the installation and signed-in accounts first.
@@ -23,9 +23,6 @@ import { SshPromptCard } from './addServer/SshPromptCard'
 // Once confirmed, archive host sessions and remove the installation while retaining account data.
 
 const log = rendererLogger('devices')
-
-const body = 'text-[length:var(--font-body)] leading-[1.5]'
-const muted = 'text-[var(--muted-fg)]'
 
 const uninstallReasons = new Set(['uninstallFailed', 'revokeFailed', 'registrationFailed', 'updateRequired', 'sshInterrupted'])
 const reasonKey = (reason: NonNullable<ServerUninstallState['failure']>['reason']): string =>
@@ -134,8 +131,8 @@ function UninstallAccounts({ t, accounts, othersSignedIn }: {
   if (accounts.length === 0) return null
   return (
     <div className="flex flex-col gap-1">
-      <div className={`${body} text-[var(--fg)]`}>{t('devices.uninstall.accounts')}</div>
-      <ul className={`${body} ${muted} m-0 list-disc pl-5`} data-testid="settings-device-uninstall-accounts">
+      <div className="text-[var(--fg)]">{t('devices.uninstall.accounts')}</div>
+      <ul className="m-0 list-disc pl-5" data-testid="settings-device-uninstall-accounts">
         {accounts.map((account, index) => (
           <li key={`${account.email ?? 'unknown'}-${index}`}>
             {account.email ?? t('devices.uninstall.unknownAccount')}
@@ -144,7 +141,7 @@ function UninstallAccounts({ t, accounts, othersSignedIn }: {
           </li>
         ))}
       </ul>
-      {othersSignedIn && <div className={`${body} text-[var(--warn-fg)]`}>{t('devices.uninstall.otherAccount')}</div>}
+      {othersSignedIn && <div className="text-[var(--warn-fg)]">{t('devices.uninstall.otherAccount')}</div>}
     </div>
   )
 }
@@ -154,23 +151,23 @@ function UninstallInspection({ t, inspection, othersSignedIn, needsSignIn, count
   needsSignIn: boolean; countError: boolean; agentCount: number | null
 }) {
   if (!inspection) return null
-  if (inspection.cleanupPending) return <div className={`${body} ${muted}`}>{t('devices.uninstall.cleanupPending')}</div>
-  if (!inspection.installed) return <div className={`${body} ${muted}`}>{t('devices.uninstall.notInstalled')}</div>
+  if (inspection.cleanupPending) return <div>{t('devices.uninstall.cleanupPending')}</div>
+  if (!inspection.installed) return <div>{t('devices.uninstall.notInstalled')}</div>
   const status = !inspection.supported ? t('devices.uninstall.updateRequired')
     : needsSignIn ? t('devices.uninstall.signInRequired') : countError ? t('devices.uninstall.countFailed')
     : agentCount === null ? t('devices.checkingAgents') : t('devices.uninstall.boundAgents', { count: agentCount })
   return (
     <>
       <div className="flex flex-col gap-1">
-        <div className={`${body} text-[var(--fg)]`}>{t('devices.uninstall.willDelete')}</div>
-        <ul className={`${body} ${muted} m-0 list-disc pl-5`}>
+        <div className="text-[var(--fg)]">{t('devices.uninstall.willDelete')}</div>
+        <ul className="m-0 list-disc pl-5">
           <li>{inspection.version ? t('devices.uninstall.deleteProgramVersion', { version: inspection.version }) : t('devices.uninstall.deleteProgram')}</li>
           <li>{t('devices.uninstall.revokeLogin')}</li>
         </ul>
-        <div className={`${body} ${muted}`}>{inspection.home ? t('devices.uninstall.keepAt', { path: inspection.home }) : t('devices.uninstall.keep')}</div>
+        <div>{inspection.home ? t('devices.uninstall.keepAt', { path: inspection.home }) : t('devices.uninstall.keep')}</div>
       </div>
       <UninstallAccounts t={t} accounts={inspection.accounts} othersSignedIn={othersSignedIn} />
-      <div className={`${body} ${muted}`}>{status}</div>
+      <div>{status}</div>
     </>
   )
 }
@@ -186,15 +183,15 @@ function UninstallActions({ t, phase, inspection, archiving, unknownMachine, cou
   const confirmed = phase === 'confirm'
   const finished = terminalPhases.has(phase)
   return (
-    <div className="flex justify-end gap-2">
-      {!finished && !archiving && phase !== 'uninstalling' && <Button size="sm" onClick={onClose}>{t('devices.cancel')}</Button>}
+    <>
+      {!finished && !archiving && phase !== 'uninstalling' && <Button onClick={onClose}>{t('devices.cancel')}</Button>}
       {confirmed && (installed || cleanupPending) && !archiving && (
-        <Button size="sm" variant="danger" disabled={!canConfirm} onClick={() => void onConfirm()}>{t(cleanupPending ? 'devices.uninstall.finishCleanup' : 'devices.uninstall.confirm')}</Button>
+        <Button variant="danger" disabled={!canConfirm} onClick={() => void onConfirm()}>{t(cleanupPending ? 'devices.uninstall.finishCleanup' : 'devices.uninstall.confirm')}</Button>
       )}
-      {((confirmed && inspection && !installed && !cleanupPending) || unknownMachine) && <Button size="sm" variant="danger" onClick={onRemoveOnly}>{t('devices.uninstall.removeFromList')}</Button>}
-      {(phase === 'failed' || (countError && !cleanupPending)) && <Button size="sm" onClick={onRetry}>{t('devices.uninstall.retry')}</Button>}
-      {finished && <Button size="sm" variant={phase === 'done' ? 'primary' : 'secondary'} onClick={onClose}>{t('devices.uninstall.close')}</Button>}
-    </div>
+      {((confirmed && inspection && !installed && !cleanupPending) || unknownMachine) && <Button variant="danger" onClick={onRemoveOnly}>{t('devices.uninstall.removeFromList')}</Button>}
+      {(phase === 'failed' || (countError && !cleanupPending)) && <Button onClick={onRetry}>{t('devices.uninstall.retry')}</Button>}
+      {finished && <Button variant={phase === 'done' ? 'primary' : 'secondary'} onClick={onClose}>{t('devices.uninstall.close')}</Button>}
+    </>
   )
 }
 
@@ -234,35 +231,31 @@ export function ServerUninstallDialog({
   const uninstalling = archiving || phase === 'uninstalling'
 
   return (
-    <Sheet
+    <AskSheet
       onClose={uninstalling ? () => undefined : onClose}
-      desktopWidth="440px"
       desktopMaxHeight="80vh"
-      mobileFitContent
       ariaLabel={t('devices.uninstall.label', { name: device.label })}
       testId="settings-device-uninstall-dialog"
       zIndex="var(--z-settings-modal)"
+      title={t('devices.uninstall.title', { name: device.label })}
+      actions={<UninstallActions t={t} phase={phase} inspection={inspection} archiving={archiving} unknownMachine={unknownMachine}
+        countError={countError} canConfirm={canConfirm} onConfirm={confirm}
+        onRemoveOnly={onRemoveOnly} onRetry={retry} onClose={onClose} />}
     >
-      <div className="flex flex-col gap-3 overflow-y-auto p-[18px]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('devices.uninstall.title', { name: device.label })}</div>
-        {unknownMachine && <div className={`${body} ${muted}`}>{t('devices.uninstall.unknownMachine')}</div>}
-        {phase === 'inspecting' && !prompt && <div className={`${body} ${muted}`}>{t('devices.uninstall.connecting', { target })}</div>}
-        {prompt && <SshPromptCard prompt={prompt} onAnswer={answer} />}
-        {phase === 'confirm' && <UninstallInspection t={t} inspection={inspection}
-          othersSignedIn={othersSignedIn} needsSignIn={needsSignIn} countError={countError} agentCount={agentCount} />}
-        {archiveError && <div role="alert" className={`${body} text-[var(--danger-fg)]`}>{t('devices.uninstall.archiveFailed')}</div>}
-        {uninstalling && <div className={`${body} ${muted}`}>{t(archiving ? 'devices.uninstall.archiving' : 'devices.uninstall.uninstalling')}</div>}
-        {phase === 'done' && <div className={`${body} text-[var(--fg)]`}>
-          {t('devices.uninstall.done', { target })}
-          {registrationRetained && <p className={muted}>{t('devices.uninstall.registrationRetained')}</p>}
-        </div>}
-        {phase === 'failed' && failure && <div className={`${body} text-[var(--danger-fg)]`}>
-          {t('devices.uninstall.failed', { reason: t(reasonKey(failure.reason)) })}
-        </div>}
-        <UninstallActions t={t} phase={phase} inspection={inspection} archiving={archiving} unknownMachine={unknownMachine}
-          countError={countError} canConfirm={canConfirm} onConfirm={confirm}
-          onRemoveOnly={onRemoveOnly} onRetry={retry} onClose={onClose} />
-      </div>
-    </Sheet>
+      {unknownMachine && <AskText>{t('devices.uninstall.unknownMachine')}</AskText>}
+      {phase === 'inspecting' && !prompt && <AskText>{t('devices.uninstall.connecting', { target })}</AskText>}
+      {prompt && <SshPromptCard prompt={prompt} onAnswer={answer} />}
+      {phase === 'confirm' && <UninstallInspection t={t} inspection={inspection}
+        othersSignedIn={othersSignedIn} needsSignIn={needsSignIn} countError={countError} agentCount={agentCount} />}
+      {archiveError && <AskText tone="danger">{t('devices.uninstall.archiveFailed')}</AskText>}
+      {uninstalling && <AskText>{t(archiving ? 'devices.uninstall.archiving' : 'devices.uninstall.uninstalling')}</AskText>}
+      {phase === 'done' && <AskText tone="fg">
+        {t('devices.uninstall.done', { target })}
+        {registrationRetained && <p className="text-[var(--text-secondary)]">{t('devices.uninstall.registrationRetained')}</p>}
+      </AskText>}
+      {phase === 'failed' && failure && <AskText tone="danger">
+        {t('devices.uninstall.failed', { reason: t(reasonKey(failure.reason)) })}
+      </AskText>}
+    </AskSheet>
   )
 }

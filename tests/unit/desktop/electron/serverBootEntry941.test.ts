@@ -28,7 +28,7 @@ const requireBuiltin = createRequire(import.meta.url)
 const entry = path.resolve(__dirname, '../../../../apps/desktop/electron/session/main/embedded-boot.ts')
 
 interface SessionProjectionSources {
-  getSessions: (options?: { includeArchived?: boolean }) => Promise<unknown[]>
+  getListedSessions: (options?: { includeArchived?: boolean }) => Promise<unknown[]>
   getProjects: () => Promise<unknown[]>
   listSessionStates: (limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
   agentIdsBySession: () => Promise<Map<string, string>>
@@ -155,7 +155,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     }
   }
   if (projection) {
-    overrides['@main/core/sessions/getSessions'] = { getSessions: projection.getSessions }
+    overrides['@main/core/sessions/getSessions'] = { getListedSessions: projection.getListedSessions, getSessions: async () => [] }
     overrides['@main/core/projects/operations/getProjects'] = { getProjects: projection.getProjects }
     overrides['@main/core/sessionpage/sessionpage-session-agent'] = { agentIdsBySession: projection.agentIdsBySession }
   }
@@ -398,7 +398,7 @@ describe('real session host boot entry', () => {
     const result = await boot(operation)
     expect(result.registered).toHaveBeenCalledOnce()
     expect(result.failures).toEqual([expect.objectContaining({ message: `refused ${operation}` })])
-    const info = resolveDeviceHostInfo({ GUGU_SERVER_MODE: '1', GUGU_SERVER_HOME: '/fixture', GUGU_TASK_HOST_USER_DATA: '/fixture/account' }, {
+    const info = resolveDeviceHostInfo('server', { GUGU_SERVER_MODE: '1', GUGU_SERVER_HOME: '/fixture', GUGU_TASK_HOST_USER_DATA: '/fixture/account' }, {
       readText: file => file.endsWith('/activity.json') ? JSON.stringify({ bootFailures: result.failures }) : null,
       uid: () => 1000,
     })
@@ -446,7 +446,7 @@ describe('real session host boot entry', () => {
   })
 
   it('reads archived sidebar facts', async () => {
-    const getSessions = vi.fn(async () => [
+    const getListedSessions = vi.fn(async () => [
       { id: 'pinned', projectId: 'project', title: 'Project task', agentStatus: 'idle', isPinned: true },
       { id: 'archived', projectId: 'workspace', title: 'Archived task', lastInteractedAt: '2026-12-01T00:00:00Z' },
     ])
@@ -458,7 +458,7 @@ describe('real session host boot entry', () => {
       ['archived', { modelId: 'gugu-platform/actual-platform', source: 'gugu' }],
     ]))
     const result = await boot('', false, undefined, false, undefined, {
-      getSessions,
+      getListedSessions,
       getProjects: async () => [],
       listSessionStates: () => ({ projects: [], sessions: [] }),
       agentIdsBySession: async () => new Map(),
@@ -473,7 +473,7 @@ describe('real session host boot entry', () => {
         model: { source: 'gugu', id: 'actual-platform', spawn_model_id: 'platform:actual-platform' } },
     ])
     expect(JSON.parse(JSON.stringify(facts))).toEqual(facts)
-    expect(getSessions).toHaveBeenLastCalledWith({ includeArchived: true })
+    expect(getListedSessions).toHaveBeenLastCalledWith({ includeArchived: true })
     expect(sessionPlatformModels).toHaveBeenLastCalledWith(['pinned', 'archived'])
     expect(sessionReportedModels).toHaveBeenLastCalledWith(['pinned', 'archived'])
   })
@@ -485,7 +485,7 @@ describe('real session host boot entry', () => {
       { conversationId: 'unknown' },
     ]
     const result = await boot('', false, undefined, false, undefined, {
-      getSessions: async () => [], getProjects: async () => [], agentIdsBySession: async () => new Map(),
+      getListedSessions: async () => [], getProjects: async () => [], agentIdsBySession: async () => new Map(),
       listSessionStates: () => ({ projects: [], sessions }),
     })
     const [privateTask, standalone, unknown] = result.digest(3)
@@ -502,7 +502,7 @@ describe('real session host boot entry', () => {
       status: { status: 'working', detail: 'running' }, isPinned: true, isPinnedToSidebar: false, unseen: true,
     }] }))
     const result = await boot('', false, undefined, false, undefined, {
-      getSessions: async () => [], getProjects: async () => [], listSessionStates, agentIdsBySession,
+      getListedSessions: async () => [], getProjects: async () => [], listSessionStates, agentIdsBySession,
     })
     const [initial] = result.digest(2)
     expect(initial).toMatchObject({ conversationId: 'task', projectName: '', status: { status: 'working', detail: 'running' },

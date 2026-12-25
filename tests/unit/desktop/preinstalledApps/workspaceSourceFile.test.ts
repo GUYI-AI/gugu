@@ -119,6 +119,23 @@ describe('a file edited as a whole', () => {
     expect(r.file.dirty).toBe(false)
   })
 
+  test('a save on its way says so, and saving again meanwhile joins it rather than writing twice', async () => {
+    const r = rig('a\n')
+    r.type('b\n')
+    let written: () => void = () => undefined
+    r.io.write.mockImplementationOnce((text: string) => new Promise<void>((resolve) => { written = () => { r.onDisk.value = text; resolve() } }))
+    const first = r.file.save()
+    expect(r.file.saving).toBe(true)
+    const second = r.file.save()
+    expect(r.io.write).toHaveBeenCalledOnce()
+    written()
+    expect(await first).toBe(true)
+    expect(await second).toBe(true)
+    expect(r.file.saving).toBe(false)
+    expect(r.file.dirty).toBe(false)
+    expect(r.io.write).toHaveBeenCalledOnce()
+  })
+
   test('a save that fails says so and keeps the edits', async () => {
     const r = rig('a\n')
     r.type('b\n')

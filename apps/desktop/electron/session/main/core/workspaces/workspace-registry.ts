@@ -16,19 +16,17 @@ type WorkspaceAcquireResult = {
 
 export type WorkspaceFactoryResult = WorkspaceAcquireResult & WorkspaceHooks;
 
-type WorkspaceEntry = {
-  workspace: Workspace;
+type WorkspaceEntry = WorkspaceFactoryResult & {
   refCount: number;
   projectId: string;
-  onDestroy?: (workspace: Workspace) => Promise<void>;
-  onDetach?: (workspace: Workspace) => Promise<void>;
+  started?: Promise<void>;
   /** Single-flight release of the workspace's native leases. */
   release: () => Promise<void>;
 };
 
 class WorkspaceRegistry {
   private entries = new Map<string, WorkspaceEntry>();
-  private acquiring = new Map<string, Promise<WorkspaceAcquireResult>>();
+  private acquiring = new Map<string, Promise<WorkspaceEntry>>();
 
   async acquire(
     key: string,
@@ -36,46 +34,30 @@ class WorkspaceRegistry {
     factory: () => Promise<WorkspaceFactoryResult>,
     { retain = true }: { retain?: boolean } = {}
   ): Promise<WorkspaceAcquireResult> {
-    const existing = this.entries.get(key);
-    if (existing) {
-      if (retain) existing.refCount += 1;
-      return { workspace: existing.workspace };
+    let entry = this.entries.get(key);
+    if (!entry) {
+      let pending = this.acquiring.get(key);
+      if (!pending) {
+        pending = factory().then(result => {
+          const created = {
+            ...result, refCount: 0, projectId,
+            release: once(async () => result.workspace.dispose()),
+          };
+          this.entries.set(key, created);
+          return created;
+        }).finally(() => this.acquiring.delete(key));
+        this.acquiring.set(key, pending);
+      }
+      entry = await pending;
     }
 
-    const inFlight = this.acquiring.get(key);
-    if (inFlight) {
-      const acquired = await inFlight;
-      const current = this.entries.get(key);
-      if (current && retain) current.refCount += 1;
-      return acquired;
+    // A cache lookup owns no lifecycle. The first actual mount starts it, even after a cold lookup.
+    if (retain && ++entry.refCount === 1) {
+      entry.onCreateSideEffect?.(entry.workspace);
+      entry.started = entry.onCreate?.(entry.workspace);
     }
-
-    const pending = factory()
-      .then(async (result) => {
-        const workspace = result.workspace;
-        this.entries.set(key, {
-          workspace,
-          // A lookup can populate the cache without owning a session/draft lease.
-          // Its resources live until the normal project or process teardown.
-          refCount: retain ? 1 : 0,
-          projectId,
-          onDestroy: result.onDestroy,
-          onDetach: result.onDetach,
-          release: once(async () => {
-            await workspace.dispose?.();
-            if (!workspace.dispose) await workspace.fileTree.dispose();
-          }),
-        });
-        result.onCreateSideEffect?.(workspace);
-        await result.onCreate?.(workspace);
-        return { workspace };
-      })
-      .finally(() => {
-        this.acquiring.delete(key);
-      });
-
-    this.acquiring.set(key, pending);
-    return pending;
+    if (entry.started) await entry.started;
+    return { workspace: entry.workspace };
   }
 
   async teardown(key: string, mode: TeardownMode = 'terminate'): Promise<void> {
@@ -95,12 +77,12 @@ class WorkspaceRegistry {
     }
 
     this.entries.delete(key);
-    if (mode === 'terminate') {
+    if (entry.refCount && mode === 'terminate') {
       await entry.onDestroy?.(entry.workspace);
     }
     await entry.release();
     await entry.workspace.lifecycleService.dispose();
-    if (mode === 'detach') {
+    if (entry.refCount && mode === 'detach') {
       await entry.onDetach?.(entry.workspace);
     }
   }
@@ -131,12 +113,12 @@ class WorkspaceRegistry {
     this.entries.clear();
     await Promise.all(
       entries.map(async (entry) => {
-        if (mode === 'terminate') {
+        if (entry.refCount && mode === 'terminate') {
           await entry.onDestroy?.(entry.workspace);
         }
         await entry.release();
         await entry.workspace.lifecycleService.dispose();
-        if (mode === 'detach') {
+        if (entry.refCount && mode === 'detach') {
           await entry.onDetach?.(entry.workspace);
         }
       })

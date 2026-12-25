@@ -5,6 +5,7 @@ export {
   type IShellRefreshableExecutionContext,
 } from './execution-context';
 export { NodeExecutionContext } from './node-execution-context';
+export { PathLookupIncompleteError } from './path-lookup-error';
 export { execInProcessGroup, type ProcessGroupExecOptions } from './process-group';
 export { spawnOwnedChild, type OwnedChild, type OwnedChildOptions } from './owned-child';
 export {

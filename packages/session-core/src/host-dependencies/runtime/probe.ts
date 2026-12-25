@@ -1,4 +1,5 @@
 import type { IExecutionContext } from '../../exec/execution-context';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import type { Platform, WindowsRegisteredPath } from '../capability';
 import { toPlatform } from './install-options';
 import type { DependencyStatus, ProbeResult } from './types';
@@ -101,7 +102,8 @@ function windowsCommandPaths(stdout: string): string[] {
  */
 function windowsWhereArgument(command: string): string {
   const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'));
-  if (separator < 0) return command;
+  // A bare name searches PATH only: plain `where codex` looks in the current directory first.
+  if (separator < 0) return `$PATH:${command}`;
   const head = command.slice(0, separator);
   // A file at a drive or filesystem root keeps its separator: `C:\:claude.exe`, not `C::claude.exe`.
   const directory = head === '' || /^[A-Za-z]:$/.test(head) ? command.slice(0, separator + 1) : head;
@@ -110,7 +112,8 @@ function windowsWhereArgument(command: string): string {
 
 /**
  * Windows 上找命令:本机上下文在进程内按 PATH × PATHEXT 找(`findWindowsCommandPaths`);
- * 找不了的上下文才退回 `where`。`where` 的输出是控制台代码页(中文系统 GBK),按 UTF-8 解出来,
+ * 找不了的上下文(远端)才用 `where`。本机查找没查完(PATH 里的网络盘不回话)抛 `PathLookupIncompleteError`,
+ * 原样往上抛:❌ 退回 `where`(它卡在同一个网络盘上),❌ 读成「没装」。`where` 的输出是控制台代码页(中文系统 GBK),按 UTF-8 解出来,
  * 非 ASCII 路径(中文用户名、`测试 目录`)全成乱码 —— 装上了也「未检测到」,会话卡在 spawn ENOENT。
  */
 async function windowsCommandLookup(
@@ -125,9 +128,9 @@ async function windowsCommandLookup(
 }
 
 /**
- * Resolves all usable absolute paths for a command binary. Uses `where` on
- * Windows (filtering non-Windows shims) and `which -a` on
- * macOS/Linux. Returns an empty array when the command is not found.
+ * Resolves all usable absolute paths for a command binary: `windowsCommandLookup` on Windows
+ * (filtering non-Windows shims) and `which -a` on macOS/Linux. Returns an empty array when the
+ * command is not found; rejects with `PathLookupIncompleteError` when that is unknown.
  *
  * The first entry is the PATH winner (same result as resolveCommandPath).
  */
@@ -142,7 +145,8 @@ export async function resolveAllCommandPaths(
     if (plat === 'windows') return await windowsCommandLookup(command, ctx, env);
     const { stdout } = await ctx.exec('which', ['-a', command], { timeout: WHICH_TIMEOUT_MS, env });
     return outputLines(stdout);
-  } catch {
+  } catch (error) {
+    if (error instanceof PathLookupIncompleteError) throw error;
     return [];
   }
 }
@@ -208,9 +212,9 @@ async function expandKnownPath(path: string, ctx: IExecutionContext, plat: Platf
 }
 
 /**
- * Resolves the absolute path of a command binary.
- * Uses `where` on Windows and `which` on macOS/Linux.
- * Returns `null` if the command is not found or the resolution fails.
+ * Resolves the absolute path of a command binary: `windowsCommandLookup` on Windows, `which` on macOS/Linux.
+ * Returns `null` if the command is not found or the resolution fails; rejects with
+ * `PathLookupIncompleteError` when a Windows PATH lookup could not finish.
  */
 export async function resolveCommandPath(
   command: string,
@@ -223,7 +227,8 @@ export async function resolveCommandPath(
     if (plat === 'windows') return (await windowsCommandLookup(command, ctx, env))[0] ?? null;
     const { stdout } = await ctx.exec('which', [command], { timeout: WHICH_TIMEOUT_MS, env });
     return outputLines(stdout)[0] ?? null;
-  } catch {
+  } catch (error) {
+    if (error instanceof PathLookupIncompleteError) throw error;
     return null;
   }
 }

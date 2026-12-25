@@ -1,0 +1,126 @@
+/* @@@ask - every value of the small dialog that asks one thing (Ask.tsx). */
+.gg-askbox {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: hidden;
+  padding: 20px;
+  color: var(--fg);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+}
+.gg-askbox-title {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--font-title);
+  line-height: var(--lh-title);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+/* The negative margin is the room a field's focus ring needs inside the scroller. */
+.gg-askbox-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-block-size: 0;
+  overflow-y: auto;
+  margin: 4px -4px -4px;
+  padding: 4px;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+.gg-askbox-body:has(> :first-child:is(input, textarea, [data-slot='field'])) { margin-block-start: 12px; }
+.gg-askbox-body p { margin: 0; }
+.gg-askbox-text[data-tone='fg'] { color: var(--fg); }
+.gg-askbox-text[data-tone='warn'] { color: var(--warn-fg); }
+.gg-askbox-text[data-tone='danger'] { color: var(--danger-fg); }
+.gg-askbox-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--fg);
+}
+/* The box is centred on the label's first line. */
+.gg-askbox-check > [data-slot='checkbox'] { margin-block-start: calc((var(--lh-body) - 16px) / 2); }
+.gg-askbox-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 8px;
+  margin-block-start: 20px;
+}
+/* Room kept for a two-line failure, so that a failure does not change the size. It stands in for the space above the buttons. */
+.gg-askbox-held {
+  display: flex;
+  flex: none;
+  align-items: center;
+  block-size: 36px;
+  margin-block-start: -8px;
+}
+.gg-askbox-body:has(> .gg-askbox-held) { margin-block-end: -20px; }
+/* The buttons stay together: beside a preference too long for the row, they take the next one. */
+.gg-askbox-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+.gg-askbox-buttons[data-stacked] { flex: 1; flex-direction: column; }
+.gg-askbox-buttons kbd {
+  border-color: color-mix(in srgb, currentcolor 22%, transparent);
+  background: color-mix(in srgb, currentcolor 16%, transparent);
+}
+/* The key caps end as far from the button's edge as they are from its top. */
+.gg-askbox-buttons span:has(> kbd) { margin-inline-end: -4px; }
+.gg-askbox-aside .gg-askbox-check { color: var(--text-secondary); }
+
+/* Phone: the floating card of the signed small sheets (group name, feedback), buttons sharing its width. A label too long
+   for half of it takes a line of its own, the answer on top. */
+:root[data-phone-root] .gg-sheet-content:has(> :is(.gg-askbox, .gg-askbox-card)) {
+  margin-inline: 8px;
+  margin-block-end: max(8px, env(safe-area-inset-bottom));
+  padding-block-end: 0 !important;
+  border-radius: 32px !important;
+}
+:root[data-phone-root] [data-slot='dialog-content']:has(> .gg-askbox) {
+  inset: auto 8px max(8px, env(safe-area-inset-bottom), calc(var(--phone-keyboard-inset, 0px) + 8px));
+  inline-size: auto;
+  max-inline-size: none;
+  translate: none;
+  border: 0;
+  border-radius: 32px;
+  --tw-enter-scale: 1;
+  --tw-exit-scale: 1;
+  --tw-enter-opacity: 1;
+  --tw-exit-opacity: 1;
+  --tw-enter-translate-y: calc(100% + 8px);
+  --tw-exit-translate-y: calc(100% + 8px);
+}
+:root[data-phone-root] .gg-askbox {
+  padding: 24px 20px 20px;
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+}
+:root[data-phone-root] .gg-askbox-check > [data-slot='checkbox'] { margin-block-start: calc((var(--lh-prose-phone) - 16px) / 2); }
+:root[data-phone-root] .gg-askbox-aside { flex: 1 0 100%; }
+:root[data-phone-root] .gg-askbox-buttons {
+  flex: 1 0 100%;
+  flex-wrap: wrap-reverse;
+  gap: 12px;
+}
+:root[data-phone-root] .gg-askbox-buttons[data-stacked] { flex-wrap: nowrap; }
+:root[data-phone-root] .gg-askbox-buttons > [data-slot='button'] {
+  flex: 1 1 calc(50% - 6px);
+  min-inline-size: max-content;
+}
+:root[data-phone-root] .gg-askbox-buttons[data-stacked] > [data-slot='button'] { flex: none; }
+:root[data-phone-root] :is(.gg-askbox-buttons, .gg-askbox-card > div) > [data-slot='button'] {
+  min-block-size: 44px;
+  border-radius: var(--radius-capsule);
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+}

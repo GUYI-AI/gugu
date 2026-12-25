@@ -36,7 +36,7 @@ function timeRoom(root: HTMLElement, lead: number, signed: number) {
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
 for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) {
-  it(`${width}/${theme}: keeps the same phone quote action next to time, not the sender`, async () => {
+  it(`${width}/${theme}: the phone quote is a line at the top of the bubble that goes straight to the source`, async () => {
     await page.viewport(width, 844)
     setLocalePreference('zh-CN')
     writeThemePreference(theme)
@@ -47,40 +47,37 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
     harness.container.setAttribute('data-phone-chat-surface', '')
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
     const jump = vi.fn()
-    await renderWithAppProviders(harness, <ThemeProvider><MessageBubble
-      msg={message({ id: 'answer', is_mine: false, sender_user_id: 'peer', content: 'This reply keeps the same source.', reply_to_message_id: 'source', reply_to_sender_user_id: 'peer', reply_to_content: 'Original question' })}
+    const bubble = (id: string, reply: boolean) => <div id={id}><MessageBubble
+      msg={message({ id, is_mine: false, sender_user_id: 'peer', content: 'This reply keeps the same source.', reply_to_message_id: reply ? 'source' : null, reply_to_sender_user_id: 'peer', reply_to_content: 'Original question' })}
       memberProfile={sender} memberProfiles={{ peer: sender }} compactMobile isGroup
-      onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={jump} /></ThemeProvider>)
-    const root = harness.container
-    const mark = root.querySelector<HTMLElement>('.gg-chat-reply-jump')!
+      onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={jump} /></div>
+    await renderWithAppProviders(harness, <ThemeProvider>{bubble('plain', false)}{bubble('answer', true)}</ThemeProvider>)
+    const root = harness.container.querySelector<HTMLElement>('#answer')!, plain = harness.container.querySelector<HTMLElement>('#plain')!
+    const quote = root.querySelector<HTMLElement>('[data-testid="message-reply-quote"]')!
     const time = root.querySelector<HTMLElement>('[data-message-time]')!
-    expect(time.contains(mark)).toBe(true)
-    expect(getComputedStyle(mark).color).toBe(getComputedStyle(time).color)
-    expect(getComputedStyle(time).color).toBe(theme === 'light' ? 'rgb(104, 105, 107)' : 'rgb(161, 161, 161)')
-    expect(root.querySelector('[data-message-sender-name] .gg-chat-reply-jump')).toBeNull()
-    expect(mark.getAttribute('aria-label')).toBeTruthy()
-    expect(mark.getBoundingClientRect().width).toBe(14)
-    expect(mark.querySelector('svg')!.getBoundingClientRect().width).toBe(14)
-    expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').paddingLeft).toBe('24px')
-    expect(parseFloat(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').width)).toBeCloseTo(timeRoom(root, 24, 56), 1)
-    expect(mark.querySelector('path')!.getAttribute('d')).toBe('M9 17 4 12l5-5')
-    const touch = getComputedStyle(mark, '::after')
-    expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
-    await act(async () => { await userEvent.click(mark) })
-    await until('same quote popover opens', () => !!popup())
-    await until('open control retains the existing foreground state', () => getComputedStyle(mark).color === getComputedStyle(root.querySelector('.gg-md')!).color)
-    expect(popup()!.textContent).toContain('Original question')
-    expect(jump).not.toHaveBeenCalled()
-    await act(async () => { await userEvent.keyboard('{Escape}') })
-    await until('Escape closes quote', () => !popup())
-    await act(async () => { mark.focus(); await userEvent.keyboard('{Enter}') })
-    await until('keyboard opens same quote', () => !!popup())
-    await act(async () => { popup()!.querySelector<HTMLElement>('[title]')!.click() })
-    expect(jump).toHaveBeenCalledWith('source')
+    expect(quote.textContent).toBe('Peer：Original question')
+    expect(time.querySelector('button, svg'), 'the time row is only the time').toBeNull()
+    expect(root.querySelector('[data-message-sender-name] button:not(.msg-sender-link)')).toBeNull()
+    expect(getComputedStyle(quote).color, 'the quote is written in the bubble\'s quiet ink').toBe(getComputedStyle(time).color)
+    // The quote is read, the name and time are glanced at: one step above them (10/14), one below the words (owner's call).
+    expect([getComputedStyle(quote).fontSize, getComputedStyle(quote).lineHeight], 'the quote reads at 12/18').toEqual(['12px', '18px'])
+    expect([getComputedStyle(time).fontSize, getComputedStyle(time).lineHeight], 'above the time\'s 10/14').toEqual(['10px', '14px'])
+    expect(quote.querySelector('.gg-one-line-quote-bar')!.getBoundingClientRect().width).toBe(2)
+    const tail = (el: HTMLElement) => getComputedStyle(el.querySelector('.gg-md p:last-child')!, '::after')
+    expect(tail(root).width, 'the time keeps the room it has in any bubble').toBe(tail(plain).width)
+    expect(tail(root).paddingLeft).toBe(tail(plain).paddingLeft)
+    const open = quote.querySelector<HTMLElement>('button')!
+    expect(open.getAttribute('title')).toBeTruthy()
+    await act(async () => { await userEvent.click(open) })
+    expect(jump.mock.calls).toEqual([['source']])
+    expect(popup()).toBeNull()
+    await act(async () => { open.focus(); await userEvent.keyboard('{Enter}') })
+    expect(jump.mock.calls).toEqual([['source'], ['source']])
+    expect(popup()).toBeNull()
   })
 }
 
-it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop', async stateKey => {
+it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop, and keeps the token action', async stateKey => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -95,10 +92,11 @@ it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone d
   expect(glyph(tokenButton).left).toBeGreaterThan(tokenButton.querySelector('.rtb-nm')!.getBoundingClientRect().right)
   expect(tokenButton.getAttribute('aria-label')).toContain('Agent')
   expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t(`runtime.stateWord.${stateKey}`, { ns: 'agents' }))
+  await act(async () => { await userEvent.click(tokenButton) })
+  expect(clicked).toHaveBeenCalledWith('agent')
 })
 
-// #2715: a running agent's avatar takes the message-list avatar's gestures on the phone.
-it('opens the running agent card on tap and mentions it on long press, with no card from the lift', async () => {
+it('keeps the existing phone running-token long press separate from its mention click', async () => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -108,25 +106,16 @@ it('opens the running agent card on tap and mentions it on long press, with no c
     tokens={[{ id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey: 'running', toolCount: 0, lastActiveAt: null }]}
     previewChatId="test-chat" onTokenClick={clicked} />}><div>Input</div></ChatBottomDock>)
   const button = harness.container.querySelector<HTMLElement>('.rtb-tok')!
-  const card = () => document.querySelector('[data-row-hover-card="running-agent"]')
-  await act(async () => { await userEvent.click(button) })
-  await until('a tap opens the running agent card', () => !!card())
-  expect(card()!.getAttribute('aria-label')).toBe('Agent')
-  expect(clicked).not.toHaveBeenCalled()
-  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-  await until('the card closes', () => !card())
-
   await act(async () => { button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 10, clientY: 10 })) })
-  await until('a long press mentions the agent', () => clicked.mock.calls.length > 0)
-  expect(clicked).toHaveBeenCalledWith('agent')
+  await until('existing running detail opens from long press', () => !!document.querySelector('[data-row-hover-card="running-agent"]'))
+  expect(document.querySelector('[data-row-hover-card="running-agent"]')!.getAttribute('aria-label')).toBe('Agent')
   await act(async () => {
     button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }))
     const release = new Event('touchend', { bubbles: true, cancelable: true })
     button.dispatchEvent(release)
     expect(release.defaultPrevented).toBe(true)
   })
-  expect(clicked).toHaveBeenCalledTimes(1)
-  expect(card()).toBeNull()
+  expect(clicked).not.toHaveBeenCalled()
 })
 
 it('reserves the signed plain timestamp minimum but grows for a larger caption', async () => {
@@ -143,7 +132,7 @@ it('reserves the signed plain timestamp minimum but grows for a larger caption',
   expect(getComputedStyle(end, '::after').paddingLeft).toBe('6px')
   const kept = () => parseFloat(getComputedStyle(end, '::after').width)
   expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
-  harness.container.style.setProperty('--font-caption', '24px')
+  harness.container.querySelector<HTMLElement>('[data-phone-chat-bubble]')!.style.setProperty('--gg-phone-message-meta-size', '24px')
   expect(kept()).toBeGreaterThan(38)
   expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
 })
@@ -162,5 +151,14 @@ for (const theme of ['light', 'dark'] as const) {
     expect(names).toHaveLength(2)
     expect(getComputedStyle(names[0]).getPropertyValue('--member-hue').trim()).toBe('200')
     expect(getComputedStyle(names[1]).getPropertyValue('--member-hue').trim()).toBe(String(memberNameHue(id)))
+    expect(getComputedStyle(names[0]).fontSize).toBe('10px')
+    expect(getComputedStyle(names[0]).lineHeight).toBe('14px')
+    expect(getComputedStyle(names[0]).fontWeight).toBe('400')
+    const phone = names[0].closest('[data-phone-chat-bubble]')!
+    expect(getComputedStyle(phone.querySelector('.gg-md')!).lineHeight).toBe('19px')
+    const time = getComputedStyle(phone.querySelector('.msg-time')!)
+    expect(time.fontSize).toBe('10px')
+    expect(time.lineHeight).toBe('14px')
+    expect(getComputedStyle(names[1]).fontWeight).toBe('600')
   })
 }

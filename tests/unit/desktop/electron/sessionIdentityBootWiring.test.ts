@@ -41,7 +41,7 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
   const end = source.indexOf('    return { bootOwnerWithin, sessionpageIdentityHost', start)
   const ownerStart = source.indexOf('    return emdash.setSessionNameOwner(', end)
   const ownerEnd = source.indexOf('\n  }', ownerStart)
-  const publicationStart = source.indexOf('    const { adoptSessionNames, nativeInbox } =', ownerEnd)
+  const publicationStart = source.indexOf('    const { adoptSessionNames } =', ownerEnd)
   const publicationEnd = source.indexOf('    const ownerConnections =', publicationStart)
   if ([start, end, ownerStart, ownerEnd, publicationStart, publicationEnd].some(offset => offset < 0)) {
     throw new Error('Missing session identity startup wiring')
@@ -51,7 +51,7 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     ${source.slice(start, end)}
     ${publishOwner}
     ${source.slice(publicationStart, publicationEnd)}
-    return { sessionpageIdentityDeps, adoptSessionNames, nativeInbox }
+    return { sessionpageIdentityDeps, adoptSessionNames }
   })()`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-identity-boot.ts', import.meta.url), 'utf8')
   const { outputText: helperJs } = ts.transpileModule(helper, {
@@ -62,13 +62,13 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     ...globals, ...factory, state: globals,
     notifyAgentRenamed: (value: unknown) => globals.sendUiEvent(globals.MAIN_UI_EVENTS.ownedAgentRenamed, value),
   }) as Promise<{
-    sessionpageIdentityDeps: object; adoptSessionNames: () => Promise<void>; nativeInbox: object
+    sessionpageIdentityDeps: object; adoptSessionNames: () => Promise<void>
   }>
   return { ...globals, installed, identityHost, nativeInbox }
 }
 
 describe('session identity startup wiring', () => {
-  it('registers identity and naming before owner readiness, then starts the native inbox', async () => {
+  it('registers identity and naming before owner readiness; the native inbox waits for the boot', async () => {
     let releaseOwner!: () => void
     const f = setup(new Promise<void>(resolve => { releaseOwner = resolve }))
     expect(f.emdash.setSessionIdentityHost).toHaveBeenCalledExactlyOnceWith(f.identityHost)
@@ -79,7 +79,7 @@ describe('session identity startup wiring', () => {
     releaseOwner()
     const boot = await f.installed
     expect(boot.sessionpageIdentityDeps).toBe(f.identityHost.provisionDeps)
-    expect(boot.nativeInbox).toBe(f.nativeInbox)
+    expect(f.emdash.startNativeConversationInboxHost).not.toHaveBeenCalled()
     await boot.adoptSessionNames()
     expect(f.identityHost.adoptCloudNames.mock.invocationCallOrder[0]).toBeLessThan(f.emdash.adoptLegacySessionNames.mock.invocationCallOrder[0])
   })

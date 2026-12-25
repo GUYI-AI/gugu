@@ -6,6 +6,7 @@ import { app } from 'electron';
 import { log } from '@main/lib/logger';
 import { lockLocalFile } from '../../lib/proper-lockfile';
 import { replaceManagedLauncher, withManagedLauncherPublication } from './managed-launcher-publication';
+import { prepareSessionRegistry, SESSION_REGISTRY } from './managed-session-registry';
 import { INSTALL_PHASES, type InstallProgressReport } from '@gugu/session-core/deps';
 import { DOWNLOAD_STAGE, isDownloadStageFailure } from '@gugu/session-core/deps/runtime';
 import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome } from '@gugu/session-core/deps/runtime';
@@ -17,8 +18,7 @@ import { startInstallProgressMeter } from './install-progress-meter';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
-import semver from 'semver';
-import { selectInstallSources, type InstallSourceCandidate } from './install-source-race';
+import { sameRelease, selectInstallSources, type InstallSourceCandidate } from './install-source-race';
 
 const IDLE_MS = 60_000;
 /** 装到一半时多久往日志里记一笔进度:卡住时日志里要看得出停在哪一步(#7199 那次 2.5 分钟一行都没有)。 */
@@ -119,7 +119,7 @@ export function miseToolSlug(tool: string): string {
  * `#!/usr/bin/env node` 的壳,PATH 里没有 node 就直接 `exec: node: not found`(实测),
  * 所以启动器要把咕咕自己那份 node 的 bin 目录前置进去。
  */
-export function managedLauncher(executable: string, pathPrefix?: string, release?: string, args: readonly string[] = []): string {
+export function managedLauncher(executable: string, pathPrefix?: string, release?: string, args: readonly string[] = [], installDirectory?: string): string {
   if (process.platform === 'win32') {
     const relative = path.relative(managedMiseBinDir(), executable);
     // `%~dp0` 相对:整个托管目录被搬走之后这条壳仍然指得对。
@@ -135,8 +135,13 @@ export function managedLauncher(executable: string, pathPrefix?: string, release
   // 程序按自己的位置找到它们 —— 启动器只指路,❌ 不搬文件。
   const marker = release ? '# ' + RELEASE_MARKER + release + '\n' : '';
   const prefix = pathPrefix ? 'PATH=' + shellQuote(pathPrefix) + ':"$PATH"\nexport PATH\n' : '';
+  // @@@session-registry (managed-session-registry.ts): the pid written here is the agent's after exec. A failed write
+  // (a directory published before registries existed) never blocks the agent from starting. `true`, not `:`: a failed
+  // redirection on a special builtin exits a POSIX shell.
+  const register = installDirectory
+    ? '{ true > ' + shellQuote(path.join(installDirectory, SESSION_REGISTRY) + '/') + '"$$"; } 2>/dev/null\n' : '';
   const fixed = args.map((arg) => ' ' + shellQuote(arg)).join('');
-  return '#!/bin/sh\n' + marker + prefix + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
+  return '#!/bin/sh\n' + marker + prefix + register + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
 }
 
 /**
@@ -189,6 +194,13 @@ export function printedVersion(stdout: string): string | undefined {
 function assertInstalledVersion(stdout: string, expected: string): void {
   if (printedVersion(stdout) !== expected) {
     throw new Error('Installed executable version does not match the selected release');
+  }
+}
+
+/** The source resolved a release other than the one this update is for. Thrown before anything is written. */
+class OtherReleaseError extends Error {
+  constructor(readonly registry: string | null, readonly served: string) {
+    super('The source serves ' + served + ', not the release this update is for');
   }
 }
 
@@ -345,11 +357,17 @@ class MiseInstallOperation {
     this.signal = anySignal([this.operationSignal, this.attemptAbort.signal]);
   }
 
-  private requireMinimumVersion(distribution: MiseDistribution): void {
-    if (this.request.minimumVersion && semver.valid(this.request.minimumVersion) && semver.lt(distribution.version, this.request.minimumVersion)) {
+  private requireRelease(distribution: MiseDistribution, registry: string | null): void {
+    if (this.request.version && !sameRelease(distribution.version, this.request.version)) {
       this.downloading = false;
-      throw new Error('The selected source has an older release than the installed version');
+      throw new OtherReleaseError(registry, distribution.version);
     }
+  }
+
+  /** No source serves the release the update check reported. Says what each one serves instead. */
+  private releaseUnavailable(version: string, sources: Array<{ registry: string | null; version: string | null }>): MiseOperationResult {
+    log.warn('[mise-installer] 没有下载源有这个版本', { tool: this.tool, version, sources });
+    return err({ type: 'release-unavailable', message: 'No installation source serves release ' + version + '.', version, sources });
   }
 
   private startMeasurement(distribution: MiseDistribution): void {
@@ -397,10 +415,12 @@ class MiseInstallOperation {
     };
   }
 
-  private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution) {
+  private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution, directory: string) {
     return async (assertOwned: () => void) => {
+      // Before the launcher can start a session there: it registers into this directory.
+      if (process.platform !== 'win32') await prepareSessionRegistry(directory);
       const temporaryLauncher = path.join(this.work, 'launcher.tmp');
-      await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args));
+      await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args, directory));
       await chmod(temporaryLauncher, 0o755);
       this.signal.throwIfAborted();
       assertOwned();
@@ -440,7 +460,10 @@ class MiseInstallOperation {
     } else {
       executable = path.join(directory, distribution.executable);
     }
-    const probeEnv = environmentWithNode(this.env, nodeBin);
+    // 用它真跑起来时那份环境验(与版本探针、会话同一份)。❌ 安装器自己的环境:为 mise 过滤过,
+    // 丢了这一家要钉住的变量 —— Copilot 少了 COPILOT_AUTO_UPDATE=false 就转去跑缓存里更新的那份,
+    // 装旧版必然被判「版本对不上」。
+    const probeEnv = environmentWithNode(this.request.runEnv ?? process.env, nodeBin);
     // Windows 上 npm 装出来的入口是 `.cmd` 壳,Node 拒绝直接 spawn 它(#5719 家族),要经一层 cmd。
     // `execInProcessGroup` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
     // execFile 自带的超时只杀得到壳,真程序留成孤儿。
@@ -462,7 +485,7 @@ class MiseInstallOperation {
       });
       assertInstalledVersion(actual.stdout, distribution.version);
     }
-    return this.launcherPublisher(executable, nodeBin, distribution);
+    return this.launcherPublisher(executable, nodeBin, distribution, directory);
   }
 
   private async verifyExistingInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
@@ -477,7 +500,7 @@ class MiseInstallOperation {
       this.progress({ phase: 'resolving', elapsedMs: Date.now() - this.started });
       this.downloading = true;
       const distribution = selected.distribution ?? await resolveMiseDistribution(this.target, selected.registry, this.signal);
-      this.requireMinimumVersion(distribution);
+      this.requireRelease(distribution, selected.registry ?? null);
       this.candidate = distribution.installVersion;
       const installed = installedVersion(old, this.candidate);
       this.candidateExisted = Boolean(installed);
@@ -503,6 +526,9 @@ class MiseInstallOperation {
       else await withManagedLauncherPublication(publish);
       return ok({ ...(selected.registry ? { registry: selected.registry } : {}) });
     } catch (error) {
+      if (error instanceof OtherReleaseError && this.request.version) {
+        return this.releaseUnavailable(this.request.version, [{ registry: error.registry, version: error.served }]);
+      }
       return this.failure(error);
     } finally {
       clearTimeout(this.timer);
@@ -538,14 +564,21 @@ class MiseInstallOperation {
         }
         return ok();
       }
+      // 更新装的是检查报出来的那一个版本 —— 不知道是哪一个就不装(❌ 退回「各源的 latest 里挑一个」:
+      // 那正是「提示有新版 → 从没同步的镜像重装旧版」的来路)。
+      if (this.operation === 'update' && !this.request.version) throw new Error('An update needs the release the update check reported');
       const old = await this.inventory();
       this.progress({ phase: 'resolving', elapsedMs: 0 });
       const sourceSelection = await selectInstallSources({ target: this.target, source: this.request.source, env: this.baseEnv,
-        signal: this.operationSignal, minimumVersion: this.request.minimumVersion });
+        signal: this.operationSignal, version: this.request.version });
       // Persist the decision before starting a potentially long download, as one structured line.
       log.info('[mise-installer] Installation source selection', {
         ...sourceSelection.report, operation: this.operation, candidates: sourceSelection.attempts.map(({ registry }) => registry ?? null),
       });
+      const otherRelease = sourceSelection.report.sources.filter((fact) => fact.status === 'other-version');
+      if (!sourceSelection.attempts.length && this.request.version && otherRelease.length) {
+        return this.releaseUnavailable(this.request.version, sourceSelection.report.sources.map((fact) => ({ registry: fact.registry, version: fact.version ?? null })));
+      }
       if (!sourceSelection.attempts.length) throw new Error('No compatible platform release is available from the installation sources');
       let result: Result<InstallCommandOutcome, InstallCommandError> = err({ type: 'command-failed', message: 'Managed installation failed.', cause: 'No installation source', output: 'No installation source' });
       for (const selected of sourceSelection.attempts.slice(0, 2)) {

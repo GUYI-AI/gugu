@@ -236,7 +236,7 @@ export const provider = registerPluginBehavior(plugin, {
   subscription: piSubscription,
   acp: {
     // pi 的 ACP 腿由 adapter `pi-acp` 提供(它自己再起 `pi --mode rpc`):咕咕维护的构建 @gugu-acp/pi-acp
-    // (上游 + 源码补丁,shuxueshuxue/gugu-acp),按别名装在 pi-acp 下;入口由宿主解析(#6394),pi 暂不按
+    // (上游 + 源码补丁,GUYI-AI/gugu-acp),按别名装在 pi-acp 下;入口由宿主解析(#6394),pi 暂不按
     // CLI 版本配对。⚠️ 用随包的那一份,❌ 不用 `npx pi-acp` —— 那条 launcher 路径正是这条腿当年被摘掉的原因
     // (每次会话现拉网络、版本不钉、离线即死)。
     bridge: { kind: 'package', alias: 'pi-acp', entry: 'dist/index.js' },

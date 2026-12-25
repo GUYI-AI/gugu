@@ -21,29 +21,31 @@ test('the explicit native debug allowance admits only the emulator host and loop
   }
 })
 
-test('a real preparation fetch records its leaf operation and DNS cause, then retries without exposing credentials', async () => {
+test('a real preparation fetch records its leaf operation and DNS cause without exposing credentials', async () => {
   let issues = 0
   const failures = []
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models'] })
     if (++issues === 1) throw new TypeError('fetch failed', { cause: Object.assign(new Error('private URL and token'), { code: 'ENOTFOUND' }) })
     return response({ session_id: 'issued' })
   }, { onRequestFailure: value => failures.push(value) })
   try {
     await cloud.start()
-    const prepare = createPhonePreparation({ signal: new AbortController().signal, retryDelayMs: 0, run: cloud.prepareRequest })
-    assert.equal((await prepare('model-access.issue', () => cloud.modelAccess({ action: 'issue' }))).session_id, 'issued')
-    assert.equal(issues, 2)
+    const prepare = createPhonePreparation({ signal: new AbortController().signal, run: cloud.prepareRequest })
+    await assert.rejects(prepare(() => cloud.modelAccess({ action: 'issue' })), error => error.category === 'dns')
+    assert.equal(issues, 1)
     assert.deepEqual(failures, [{ operation: 'model-access.issue', phase: 'preparing', category: 'dns', code: 'ENOTFOUND', retryable: true }])
     assert.doesNotMatch(JSON.stringify(failures), /private|https|token/)
   } finally { await cloud.close() }
 })
 
-test('a reset while reading the preparation response body retries the same request', async () => {
+test('a reset while reading the preparation response body is a preparation failure', async () => {
   let issues = 0
   const failures = []
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models'] })
     if (++issues === 1) return new Response(new ReadableStream({ start(controller) {
       controller.error(Object.assign(new Error('private response details'), { code: 'ECONNRESET' }))
     } }))
@@ -51,9 +53,9 @@ test('a reset while reading the preparation response body retries the same reque
   }, { onRequestFailure: value => failures.push(value) })
   try {
     await cloud.start()
-    const prepare = createPhonePreparation({ signal: new AbortController().signal, retryDelayMs: 0, run: cloud.prepareRequest })
-    assert.equal((await prepare('model-access.issue', () => cloud.modelAccess({ action: 'issue' }))).session_id, 'issued')
-    assert.equal(issues, 2)
+    const prepare = createPhonePreparation({ signal: new AbortController().signal, run: cloud.prepareRequest })
+    await assert.rejects(prepare(() => cloud.modelAccess({ action: 'issue' })), error => error.category === 'connection_reset')
+    assert.equal(issues, 1)
     assert.equal(failures[0].operation, 'model-access.issue')
     assert.equal(failures[0].category, 'connection_reset')
   } finally { await cloud.close() }
@@ -64,6 +66,7 @@ test('a model renewal timer does not inherit the expired preparation deadline', 
   let renewSignal
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url, options) => {
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models'] })
     renewSignal = options.signal
     return response({})
   })
@@ -86,6 +89,7 @@ test('one refresh authority accepts a same-second rotation and never reuses the 
   const cloud = createPhoneAgentCloud(config, (session) => { events.push(session) }, async (url, options) => {
     calls.push([String(url), options])
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models'] })
     if (String(url).includes('grant_type=refresh_token')) { await gate; return response(next) }
     throw new Error('unexpected network request')
   })
@@ -117,6 +121,7 @@ test('logout uses the newest token, freezes refresh, and returns the full retire
   const newest = jwt(claims, 'newest')
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url, options) => {
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models'] })
     if (String(url).includes('grant_type')) return response({ access_token: newest, refresh_token: 'rotated', expires_at: claims.exp, user: { id: ownerId } })
     if (String(url).includes('/logout?scope=local')) { logoutBearer = options.headers.Authorization; return response({}) }
     throw new Error('unexpected network request')
@@ -148,6 +153,7 @@ test('a permanent GoTrue refusal preserves its original code and never keeps ret
   let refreshes = 0
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models'] })
     refreshes++
     return response({ error_code: 'refresh_token_already_used', msg: 'Refresh Token has already been used' }, 400)
   })
@@ -163,6 +169,7 @@ test('a temporary auth service failure retains the session and a later refresh c
   let refreshes = 0
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models'] })
     if (++refreshes === 1) return response({ message: 'temporary auth outage' }, 503)
     return response({ access_token: jwt(claims, 'recovered'), refresh_token: 'recovered-refresh', expires_at: claims.exp, user: { id: ownerId } })
   })
@@ -207,5 +214,22 @@ test('only the exact native publication refusal stops ordinary delivery retries'
     await assert.rejects(publish, { code: denial })
     await assert.rejects(publish, error => !error.code)
     await assert.rejects(publish, error => !error.code)
+  } finally { await cloud.close() }
+})
+
+test('model access waits for the installation to offer official models, and asks nothing otherwise', async () => {
+  const asked = []
+  const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
+    asked.push(new URL(String(url)).pathname)
+    if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'community', capabilities: [] })
+    return response({ session_id: 'issued' })
+  })
+  try {
+    await cloud.start()
+    await assert.rejects(cloud.modelAccess({ action: 'catalog' }), error => error.code === 'platform_models_unavailable')
+    await assert.rejects(cloud.modelAccess({ action: 'catalog' }), error => error.code === 'platform_models_unavailable')
+    assert.equal(asked.filter(path => path === '/rest/v1/rpc/capabilities').length, 1)
+    assert.equal(asked.filter(path => path.includes('model-access')).length, 0)
   } finally { await cloud.close() }
 })

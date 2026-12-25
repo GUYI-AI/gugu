@@ -13,12 +13,12 @@ import { headChannel, userChannel } from '../chatChannelNames'
 import type { ChannelState, Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
-import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import { rendererLogger } from '../log'
 import { announceRoomChange } from '../roomChanges'
 import { cacheFate } from './access'
 import type { CellTable, Change } from './cells'
-import { isListed, type Conversation, type NewMessage } from './conversation'
+import { isListed, type Conversation, type NewMessage } from '@gugu/core/shared/chat-list/conversation'
 import { aliasKey, readMyList, readPeople } from './listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent, type ListEvent } from './listEvents'
 
@@ -34,7 +34,7 @@ export type Announced = { id: string; message: NewMessage; first: boolean }
 /** One event as it came, for what is drawn outside the list. `group` null: my own channel. */
 export type ListNotice = { group: string | null; event: string; payload: unknown }
 
-export type ListReadPorts = {
+type ListReadPorts = {
   viewerId: string
   table: CellTable
   connection: Pick<Channels, 'listen' | 'settled' | 'onSettled'>
@@ -50,12 +50,14 @@ export type ListReadPorts = {
   }
   /** People an answer brought, as of `sent`: stored before the rows that name them are drawn. */
   people: (rows: Identity[], sent: PeopleAsk) => Promise<void>
-  /** People an event brought (@@@people-said). */
+  /** People an event brought: stored when not held; one held who looks other is read by id. */
   heard: (rows: Identity[]) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
   whole: (state: 'reading' | 'failed' | { revision: string }) => void
+  /** A read's answer is written, the whole list's or some conversations'. */
+  answered?: () => void
   /** Messages to announce: only what a channel brought, once each. */
   announce: (messages: readonly Announced[]) => void
   /** What an event said besides my rows, after it is written. */
@@ -100,13 +102,11 @@ export function createListRead(at: ListReadPorts) {
   // ── Reads ────────────────────────────────────────────────────────────────
 
   async function read(asked: readonly string[] | null): Promise<void> {
-    const sent = table.send()
-    const { rows, unnamed, aliases, revision } = await askingPeople(async (sentPeople) => {
-      const answer = readMyList(await server.myList(asked))
-      // Without their names the rows are still right, so a store that refuses them does not hold up the list.
-      if (!stopped) await at.people(answer.people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: answer.people.length }, 'the people of my list could not be stored'))
-      return answer
-    })
+    const sent = table.send(), sentPeople = askPeople()
+    const { rows, people, unnamed, aliases, revision } = readMyList(await server.myList(asked))
+    if (stopped) return
+    // Without their names the rows are still right, so a store that refuses them does not hold up the list.
+    await at.people(people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: people.length }, 'the people of my list could not be stored'))
     if (stopped) return
     const first = !asked && startedEmpty && !wholeTaken, before = first ? new Set(heads.keys()) : null
     table.write([{ kind: 'read', asked, rows, sent },
@@ -118,6 +118,7 @@ export function createListRead(at: ListReadPorts) {
     }
     if (!asked) wholeTaken = true
     if (!asked) at.whole({ revision })
+    at.answered?.()
   }
 
   function readWhole(): Promise<void> {

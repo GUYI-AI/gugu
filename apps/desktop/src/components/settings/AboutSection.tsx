@@ -6,13 +6,14 @@ import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { ChevronRight, Star } from '@/lib/icons'
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
-import { GUGU_REPO_URL } from '../../lib/githubStar'
+import { GUGU_REPO_URL } from '../../lib/guguRepo'
 import { platform } from '../../platform'
 import { Button } from '../ui/Button'
 import { SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { Trans, useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { rendererLogger } from '../../lib/log'
+import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 
 const APP_ICON_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 const updateLog = rendererLogger('about-update')
@@ -98,13 +99,14 @@ export function AboutSection() {
         <div className="gg-about-text">{t('about.tagline')}</div>
         <div className="gg-about-version">
           {live.state !== 'error' && <span className="gg-about-text">{t('about.currentVersion')} <span className="whitespace-nowrap">{version ?? <Unknown className="w-12" />}</span></span>}
-          {/* @@@5813 更新说明在官网上那一页:装完新版第一次打开时会自己带他去一次,这里是随时回头再看的入口(product spec)。
-              常驻 —— ❌ 不因为「这次没取到」把入口藏掉,那样用户会以为咕咕没这功能。 */}
-          <Button variant="ghost" size="sm" data-testid="about-release-notes" className="gg-about-link"
+          {/* @@@5813 更新说明在网站上那一页:装完新版第一次打开时会自己带他去一次,这里是随时回头再看的入口(product spec)。
+              常驻 —— ❌ 不因为「这次没取到」把入口藏掉,那样用户会以为咕咕没这功能。没有网站的构建(siteOrigin.ts)没有这一页,
+              入口也就不出。 */}
+          {siteOrigin() && <Button variant="ghost" size="sm" data-testid="about-release-notes" className="gg-about-link"
             onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}>
             {t('about.releaseNotes')}
             <ChevronRight size={14} aria-hidden="true" />
-          </Button>
+          </Button>}
         </div>
         <div className="gg-about-actions">
           {showUpdates && (reading.state === 'unknown' ? (

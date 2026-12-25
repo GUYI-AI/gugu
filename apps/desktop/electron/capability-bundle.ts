@@ -1,5 +1,5 @@
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
-import { platformModelAccessEnv, resolveGuguHome } from '@gugu/core'
+import { platformModelAccessEnv } from '@gugu/core'
 import type {
   CapabilityPackage,
   ExtensionSkill,
@@ -27,6 +27,7 @@ import { pluginRegistry, PRODUCT_CAPABILITY_PACKAGES } from '@gugu/session-plugi
 import {
   buildSocialBridge,
   guguToolsOff,
+  guguHomeEnv,
   providerEnv,
   type AcpMcpServer,
   type AcpEngineRuntimeContext,
@@ -305,7 +306,7 @@ function buildSessionBootstrapBundle(
     mcpDisabled: undefined,
     env: {
       ...providerEnv(deps.runtime.env),
-      GUGU_HOME: resolveGuguHome(deps.runtime.env),
+      ...guguHomeEnv(deps.runtime.env),
       ...deps.additionalEnv,
     },
     model: deps.model ?? null,
@@ -469,10 +470,41 @@ export function setSessionAppBridge(bridge: SessionAppBridge | null): void {
  */
 type SessionLibraryMcpBridge = (sessionId: string, selectionFrom?: string) => Promise<{
   servers: readonly CanonicalMcpServer[]
+  /** The ones signed in on the web: they reach the session through Gugu's forwarder, never with a token of their own. */
+  signedIn: readonly string[]
   settle: (outcome: { delivered: string[]; collided: { name: string; with: string }[] }) => void
 }>
 
 let sessionLibraryMcpBridge: SessionLibraryMcpBridge | null = null
+
+type SessionSignInForwarder = (grantKey: string, subjectId: string, name: string) => Promise<{ url: string; headers: Record<string, string> }>
+let sessionSignInForwarder: SessionSignInForwarder | null = null
+
+export function setSessionSignInForwarder(forwarder: SessionSignInForwarder | null): void {
+  sessionSignInForwarder = forwarder
+}
+
+/** A signed-in entry whose forwarder cannot be had is left out: its own address without a token only answers 401. */
+async function forwardSignedIn(
+  picked: Awaited<ReturnType<SessionLibraryMcpBridge>>,
+  grantKey: string,
+  subjectId: string,
+): Promise<CanonicalMcpServer[]> {
+  const servers: CanonicalMcpServer[] = []
+  for (const server of picked.servers) {
+    if (!picked.signedIn.includes(server.name)) {
+      servers.push(server)
+      continue
+    }
+    try {
+      if (!sessionSignInForwarder) throw new Error('no sign-in forwarder in this process')
+      servers.push({ ...server, ...await sessionSignInForwarder(grantKey, subjectId, server.name) })
+    } catch (error) {
+      createLogger('capability-bundle').warn({ server: server.name, error: (error as Error).message }, 'signed-in connector left out of the session')
+    }
+  }
+  return servers
+}
 
 export function setSessionLibraryMcpBridge(bridge: SessionLibraryMcpBridge | null): void {
   sessionLibraryMcpBridge = bridge
@@ -566,7 +598,9 @@ export async function buildSessionBundle(
   const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...apps.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
   const picked = sessionLibraryMcpBridge && agentId ? await sessionLibraryMcpBridge(agentId, deps.libraryFrom) : null
-  const library = picked ? canonicalMcpServersToSessionServers(picked.servers) : { servers: [], env: {} }
+  const library = picked
+    ? canonicalMcpServersToSessionServers(await forwardSignedIn(picked, deps.socialBridgeDeps.grantKey, deps.agentUserId))
+    : { servers: [], env: {} }
   // 人在资源库里默认启用的,和 App 一样直接摆在模型的工具表上(`alwaysLoad`),❌ 藏在各家自己的延迟加载后面。
   const { kept, collided } = libraryMcpWithoutCollisions(
     library.servers.map((server) => ({ ...server, alwaysLoad: true, owner: 'integration' as const, library: true as const })),

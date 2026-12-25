@@ -3,7 +3,7 @@ import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { REMOTE_WORKSPACE_CHUNK_BYTES, WORKSPACE_CONFLICT_CODE } from '@gugu/session-core/session-record/contract';
 import { AppFileError } from '@shared/extensions/app-files-core';
-import { placeKey, workspaceSession, type AppFileEntry, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
+import { placeKey, type AppFileEntry, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import {
   createWorkspaceUploads, fileRuntime, inWorkspace, log, MACHINE_FILE_STREAM, readWorkspaceChunk, resolveWorkspace,
@@ -123,7 +123,8 @@ export async function listAppFolder(appId: string, place: WorkspacePlace, folder
     const code = listed.error?.code === 'permission_denied' ? 'denied' : listed.error?.code === 'not_found' ? 'not-found' : 'invalid';
     throw new AppFileError(code, listed.error?.message ?? `No folder ${folder} on this computer`);
   }
-  const at = listed.result.path;
+  // The App walks folders by the spelling it went in by (a link stays a link); the listing hands back the canonical one.
+  const at = path.resolve(folder);
   const entries = await Promise.all(listed.result.entries.map(async ({ name }): Promise<AppFileEntry | null> => {
     const absolutePath = path.join(at, name);
     const stat = await fsp.stat(absolutePath).catch(() => null);
@@ -291,26 +292,19 @@ export async function writeWorkingCopyChunk(place: WorkspacePlace, chunk: Worksp
 }
 
 /**
- * `files.onChanged({ workspace, folder? }, fn)`: what changed in the working copy — below `folder` when one is named —
- * by its path there, from the change feed the file panel and the search index hear. Where a whole tree is watched one
- * directory at a time (Linux, `@@@tree-by-directories`) the feed only carries directories someone watches, so the folder
- * named is watched here and what a page has listed is watched by its tree; deeper changes reach a page on Linux only
- * from there. A session's working copy on another machine is heard through the window that holds the session.
+ * `files.onChanged({ workspace, folder? }, fn)` on this computer: what changed in the working copy — below `folder` when
+ * one is named — by its path there. One on another machine is heard through the window (`watchAppFolder`).
  */
 export async function watchWorkingCopy(place: WorkspacePlace, folder: string | undefined, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
-  const session = workspaceSession(place);
-  const { sessionMachine } = await import('./app-programs-elsewhere');
-  const { localRootOf, hearElsewhere } = await import('./app-workspace-location');
-  if (session && await sessionMachine(session).catch(() => null)) return hearElsewhere(session, { folder: folder ?? '' }, hear);
+  const { localRootOf } = await import('./app-workspace-location');
   const { workspaceRoot: root } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);
   const named = folderPath(root, folder) ?? root;
-  const below = placeUnder(root, named) ?? '';
-  return (await fileRuntime()).watchFeed(root, named, (rel) => !below || rel === below || rel.startsWith(`${below}/`), (rel) => rel, hear);
+  return (await fileRuntime()).watchFeed(root, named, undefined, hear);
 }
 
 /** One file, as a call names it, on the machine it is on: from the feed of the working copy it is in, or of its own folder. */
 export async function watchWorkingCopyFile(place: WorkspacePlace, file: string, hear: (change: ExtensionFileChangeBatch) => void, handed: HandedFile): Promise<() => void> {
   const found = await fileRootOf(place, file, handed);
-  return (await fileRuntime()).watchFeed(found.root, path.dirname(path.resolve(found.root, found.path)), (rel) => rel === found.path.split(path.sep).join('/'), () => file, hear);
+  return (await fileRuntime()).watchFeed(found.root, path.resolve(found.root, found.path), file, hear);
 }

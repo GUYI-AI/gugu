@@ -1,6 +1,6 @@
 import { replica } from '@/lib/replica';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
-import { workspaceEvents, workspaceRpc } from './workspace-backend';
+import { watchWorkspacePath } from './watch-directory';
+import { workspaceRpc } from './workspace-backend';
 
 export type WorkspaceImage = { dataUrl: string; mimeType: string; size: number };
 
@@ -31,9 +31,8 @@ export const workspaceImage = replica({
   retry: IMAGE_RETRY_DELAYS_MS.length,
   retryDelay: (attempt) => IMAGE_RETRY_DELAYS_MS[Math.min(attempt, IMAGE_RETRY_DELAYS_MS.length - 1)]!,
   watch: {
-    start: () => workspaceEvents.on(fileChangesChannel, ({ workspaceId, update }) => {
-      if (update.kind === 'resync') { void workspaceImage.refresh(undefined, workspaceId); return; }
-      for (const change of update.changes) void workspaceImage.refresh(undefined, workspaceId, change.path);
-    }),
+    group: (projectId, workspaceId, path) => [projectId, workspaceId, path],
+    start: (_owner, projectId, workspaceId, path) => watchWorkspacePath(projectId, workspaceId, path,
+      () => void workspaceImage.refresh(projectId, workspaceId, path)),
   },
 });

@@ -261,6 +261,17 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
 }
 
 /**
+ * The owner's instructions told with a delivery: a context of its first envelope, beside its group rules. The session reads
+ * them there; a reader of the envelope draws only its message (`readSegment`), so no one sees them as one.
+ */
+export function withOwnerInstructions(text: string, instructions: string): string {
+  const first = envelopesOf(parseXml(text.trim()))?.[0]
+  if (first?.name !== 'gugu_delivery') throw new Error('owner instructions: the delivery is not an envelope')
+  const at = text.indexOf(first.source) + first.openingEnd
+  return `${text.slice(0, at)}\n  <owner_instructions><![CDATA[${toCdata(instructions)}]]></owner_instructions>${text.slice(at)}`
+}
+
+/**
  * 合并段格式(方案 ④-1),单一属主在此 —— ❌ 不在 machine / drain / adapter 各写一份 merge。
  *
  * 一批投递并成**一个** provider 输入时,每条消息保留自己完整的 `<gugu_delivery>` 段
@@ -964,13 +975,14 @@ export function buildExtensionEnvelope(input: {
  * 咕咕系统 adapter（#6593）：咕咕自己要告诉这条会话的一件事。发信方就是咕咕，与聊天里的系统消息同一个
  * 名字与锚（`Gugu` / `system:gugu`）；它不来自任何聊天，所以没有 chat 那几格。
  */
-export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; at: string }): string {
+export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; context?: string; at: string }): string {
   return renderDeliveryEnvelope({
     route: 'system',
     from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
+    ...(input.context ? { messageContext: input.context } : {}),
     content: input.content,
   })
 }
@@ -1092,10 +1104,4 @@ function escapeXmlAttribute(value: string): string {
 
 function toCdata(value: string): string {
   return value.replaceAll(']]>', ']]]]><![CDATA[>')
-}
-
-/** Human DMs use the same manual queue as the project composer; agent communications keep their own admission policy. */
-export function isHumanDmDelivery(text: string): boolean {
-  const parts = readDeliveryEnvelope(text)?.segments
-  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && facts.chatKind === 'dm')
 }

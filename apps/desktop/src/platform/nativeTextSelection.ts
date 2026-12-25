@@ -20,6 +20,8 @@ export interface NativeTextSelectionAppearance {
   fontSize: number
   lineHeight: number
   color: string
+  /** The message's whole bubble: a tap inside it keeps the selection page open. */
+  bubble: { x: number; y: number; width: number; height: number }
 }
 
 export interface NativeTextSelection {

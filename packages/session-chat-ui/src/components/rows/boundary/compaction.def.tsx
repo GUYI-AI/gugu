@@ -40,8 +40,9 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useViewShown } from '@session-chat/view-visibility';
 import { CollapseHeader } from '@session-chat/components/primitives/CollapseHeader';
 import { ConversationTextBody, conversationTextBodyHeight, conversationTextKey } from '../message/ConversationNarration';
+import { runLogType } from '../message/conversation-body';
 import { boundaryAction, boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
-import * as stepStyles from '../conversation-step/conversation-step.css';
+import { turnProcessRow } from '../turn-process/turn-process.css';
 
 /**
  * 行高（px）。与日界行同一个解剖：发丝线居中，标签 16px 行高上下各留 4px。
@@ -139,12 +140,15 @@ export const compactionUnitDef = defineUnit<TranscriptCompaction, { rowH: number
 });
 
 const summaryOf = (data: TranscriptCompaction) => ({ kind: 'message' as const, id: data.id, role: 'assistant' as const, text: data.summary });
+/** Its label is a tally's label; the summary starts where the label's words do (chevron 12 + gap 8). */
+const stepType = (ctx: MeasureCtx | undefined) => { const { stats, rowPadY } = runLogType(ctx?.theme.layout?.phone); return { ...stats, height: stats.lineHeight + 2 * rowPadY, inset: STEP_WORDS_X, padBottom: rowPadY }; };
+const STEP_WORDS_X = 20;
 const hasSummary = (data: TranscriptCompaction) => data.status === 'completed' && !!data.summary.trim();
 
 /** A compaction as a step of the turn's process (conversation layout): its label, and the summary it leaves behind. */
 export const compactionStepUnitDef = defineUnit<TranscriptCompaction, Record<string, never>>({
   kind: 'compaction-step', margin: { top: 0, bottom: 0 }, vars: {},
-  measure: (data, ctx) => 32 + conversationTextBodyHeight(summaryOf(data), ctx, hasSummary(data)),
+  measure: (data, ctx) => stepType(ctx).height + conversationTextBodyHeight(summaryOf(data), ctx, hasSummary(data), stepType(ctx), stepType(ctx).padBottom),
   Render(props) {
     const translate = useChatTranslator();
     const commands = useCommands();
@@ -161,10 +165,11 @@ export const compactionStepUnitDef = defineUnit<TranscriptCompaction, Record<str
     });
     const label = () => compactionStepLabel(props.data, translate, formatElapsed(now() - props.data.startedAt));
     const expanded = () => props.ctx.viewState.isCollapsed(conversationTextKey(props.data.id));
-    return <div class={stepStyles.row} data-slot="compaction-step" data-status={props.data.status}>
-      <CollapseHeader id={conversationTextKey(props.data.id)} anchorId={props.data.id} height={32} wrap labelSize={12} labelLineHeight={18}
+    const type = () => stepType(props.ctx.measureCtx?.());
+    return <div class={turnProcessRow} style={{ 'padding-left': hasSummary(props.data) ? undefined : `${STEP_WORDS_X}px` }} data-slot="compaction-step" data-status={props.data.status}>
+      <CollapseHeader id={conversationTextKey(props.data.id)} anchorId={props.data.id} height={type().height} wrap labelSize={type().size} labelLineHeight={type().lineHeight}
         collapsible={hasSummary(props.data)} expanded={expanded()} active={props.data.status === 'in_progress'}>{label()}</CollapseHeader>
-      <ConversationTextBody data={summaryOf(props.data)} ctx={props.ctx} canExpand={hasSummary(props.data)} />
+      <ConversationTextBody data={summaryOf(props.data)} ctx={props.ctx} canExpand={hasSummary(props.data)} type={type()} padBottom={type().padBottom} />
     </div>;
   },
 });

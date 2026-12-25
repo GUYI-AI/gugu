@@ -1,14 +1,12 @@
-import { act } from 'react';
 /**
  * #7333 IM 气泡的元信息与引用条按母版字阶落到真实计算值:正文仍是 16/24;发送者名、时间、悄悄话标签、AI 代发、
- * 系统消息、发送失败 = 标注 12/18;气泡里的引用条(回复引用,与已发出的 `> [名字]: 原话`)的标题和摘录 = 紧凑界面 14/20。
+ * 系统消息、发送失败 = 标注 12/18;回复引用是气泡顶上的一行,也是标注 12/18;已发出的 `> [名字]: 原话` 的标题和摘录 = 紧凑界面 14/20。
  * 输入框上方的引用预览是另一个元素,判据在 input-area-quote-7333.test.tsx。
  * 渲染的是真 MessageBubble(共享 testHarness 的 providers),判 getComputedStyle,❌ 读内联声明。
  * #1129 的来源预览为标题一行 + Markdown 摘录两行;保留字阶与宽度上限,长摘录要真的被截。
  */
 import { createNode, createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
@@ -22,10 +20,11 @@ vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () 
 const { MessageBubble } = await import('@/components/chat/MessageBubble');
 
 const CAPTION = { size: 12, leading: 18 } as const;
-const PHONE_TIME = { size: 12, leading: 16 } as const;
+// D1.5.2 phone transcript, group bubble: --t-meta/--l-meta and --t-time/--l-time.
+const PHONE_META = { size: 10, leading: 14 } as const;
 const COMPACT = { size: 14, leading: 20 } as const;
 const PROSE = { size: 16, leading: 24 } as const;
-const PHONE_PROSE = { size: 15, leading: 20 } as const;
+const PHONE_PROSE = { size: 15, leading: 19 } as const;
 const px = (value: string) => Number.parseFloat(value) || 0;
 const tier = (element: Element | null | undefined) => {
   if (!element) return null;
@@ -69,7 +68,7 @@ const byText = (root: HTMLElement, text: string) =>
   [...root.querySelectorAll<HTMLElement>('span, div, button')].filter((el) => el.textContent === text).at(-1) ?? null;
 
 describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', () => {
-  it('a group reply: body 16/24; sender name 14/20 inside the bubble, time 12/18; the reply quote\'s title and excerpt 14/20, the long excerpt still cut', async () => {
+  it('a group reply: body 16/24; sender name 14/20 inside the bubble, time 12/18; the quote line at the top 12/18, the long excerpt cut', async () => {
     const root = await renderBubble({
       content: '好的,就按这个办。',
       reply_to_message_id: 'msg-0',
@@ -78,28 +77,13 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     });
     expect(tier(root.querySelector('[data-message-sender-name="true"]'))).toEqual(COMPACT);
     expect(tier(root.querySelector('[data-message-time="true"]'))).toEqual(CAPTION);
-    expect(root.querySelector('.gg-chat-reply-preview')).toBeNull();
-    await act(async () => { await userEvent.hover(document.documentElement); });
-    await act(async () => { await userEvent.hover(root.querySelector<HTMLElement>('.gg-chat-reply-jump')!); });
-    await until('the mark discloses its source before measuring typography', () => document.querySelector('[data-chat-reply-preview-popup]') !== null);
-    const excerpt = document.querySelector<HTMLElement>('[data-chat-reply-preview-popup] [data-conversation-source-markdown]')!;
-    const title = excerpt.previousElementSibling as HTMLElement;
-    expect(title.textContent).toBe('林知夏');
-    expect(tier(title), 'the quote title').toEqual(COMPACT);
-    expect(tier(excerpt), 'the quote excerpt').toEqual(COMPACT);
-    expect(tier(excerpt.querySelector('p')), 'the rendered Markdown keeps the quote tier').toEqual(COMPACT);
-    await until('the long Markdown excerpt is visibly clipped', () => excerpt.hasAttribute('data-source-truncated'));
-    expect(excerpt.scrollHeight, 'the long excerpt was not cut: the ellipsis is untested').toBeGreaterThan(excerpt.clientHeight);
-    expect(getComputedStyle(excerpt).webkitLineClamp).toBe('2');
-    expect(excerpt.getBoundingClientRect().height, 'the excerpt stays within two compact lines').toBeLessThanOrEqual(40);
-    expect(getComputedStyle(title).whiteSpace).toBe('nowrap');
-    expect(title.getBoundingClientRect().height, 'the source title stays within one compact line').toBeLessThanOrEqual(20);
-    const quote = excerpt.parentElement!.getBoundingClientRect();
-    const popup = excerpt.closest('[data-chat-reply-preview-popup]')!.getBoundingClientRect();
-    expect(quote.width, 'a long quote can use space formerly lost to the 180px cap').toBeGreaterThan(180);
-    expect(quote.left).toBeGreaterThanOrEqual(popup.left);
-    expect(quote.right).toBeLessThanOrEqual(popup.right);
-    expect(Math.round(popup.width)).toBeLessThanOrEqual(Math.min(320, window.innerWidth - 16));
+    const quote = root.querySelector<HTMLElement>('[data-testid="message-reply-quote"]')!;
+    const name = quote.querySelector<HTMLElement>('.gg-one-line-quote-name')!, words = quote.querySelector<HTMLElement>('.gg-one-line-quote-words')!;
+    expect(name.textContent).toBe('林知夏');
+    expect(tier(quote), 'the quote line').toEqual(CAPTION);
+    expect(words.scrollWidth, 'the long excerpt is cut where the bubble ends').toBeGreaterThan(words.clientWidth);
+    expect(getComputedStyle(words).textOverflow, 'with an ellipsis').toBe('ellipsis');
+    expect(quote.getBoundingClientRect().height, 'one line').toBeLessThanOrEqual(CAPTION.leading + 6);
     // The reply itself stays the message tier.
     expect(tier(byText(root, '好的,就按这个办。')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);
   });
@@ -114,15 +98,15 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     expect(tier(byText(root, '去爬山吧')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);
   });
 
-  it('on a phone the body is 15/20, the name 14/20 and the time 12/16; a file name moves to the next line whole; an unstarred message keeps no room for the star', async () => {
+  it('on a phone the body is 15/19 and sender and time are 10/14; a file name moves to the next line whole; an unstarred message keeps no room for the star', async () => {
     document.documentElement.toggleAttribute('data-phone-shell', true);
     document.documentElement.toggleAttribute('data-phone-root', true);
     try {
       const root = await renderBubble({ seq: 7, content: '把里面的 config.toml（可能只显示 config）改成 config-old.toml，再看 [a-b](https://example.com/a-b) 和 `c-d`' }, { compactMobile: true });
       root.style.width = '347px';
       expect(tier(root.querySelector('[data-message-bubble] .gg-md'))).toEqual(PHONE_PROSE);
-      expect(tier(root.querySelector('[data-message-sender-name="true"]'))).toEqual(COMPACT);
-      expect(tier(root.querySelector('[data-message-time="true"]'))).toEqual(PHONE_TIME);
+      expect(tier(root.querySelector('[data-message-sender-name="true"]'))).toEqual(PHONE_META);
+      expect(tier(root.querySelector('[data-message-time="true"]'))).toEqual(PHONE_META);
       const names = [...root.querySelectorAll<HTMLElement>('.gg-md-nb')];
       expect(names.map((name) => name.textContent)).toEqual(['config-old.toml']);
       for (let width = 240; width <= 347; width += 7) {
@@ -136,8 +120,20 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     }
   });
 
+  it('a whisper with my agent in it, not to me: the label names its sender and recipient, not "only you"', async () => {
+    const agent = { id: 'agent-9', displayName: '小助手', avatar: null, email: null, type: 'agent', role: 'member' } as MemberProfileCardModel;
+    const root = await renderBubble({ content: '帮我看下预算', is_whisper: true, to_user_ids: ['agent-9'] }, { memberProfiles: { 'sender-1': lin, 'agent-9': agent } });
+    expect(byText(root, '林知夏 给 小助手 的悄悄话')).not.toBeNull();
+    expect(byText(root, i18n.t('message.whisperOnlyYou', { ns: 'messaging' }))).toBeNull();
+  });
+
+  it.each([[['agent-unknown']], [[]]])('such a whisper whose recipient is not known (%j) names only its sender, never an empty recipient', async (to_user_ids) => {
+    const root = await renderBubble({ content: '帮我看下预算', is_whisper: true, to_user_ids });
+    expect(byText(root, '林知夏 发的悄悄话')).not.toBeNull();
+  });
+
   it('the whisper label and the AI-sent badge are 12/18', async () => {
-    const root = await renderBubble({ content: '只给你看', is_whisper: true, sent_by_agent: true });
+    const root = await renderBubble({ content: '只给你看', is_whisper: true, to_user_ids: ['user-1'], sent_by_agent: true });
     expect(tier(byText(root, i18n.t('message.whisperOnlyYou', { ns: 'messaging' })))).toEqual(CAPTION);
     expect(tier(root.querySelector('[data-ai-sent="true"]'))).toEqual(CAPTION);
   });

@@ -32,7 +32,6 @@ import { sessionAgentBindings } from '@renderer/features/sessions/stores/session
 import { pageSessions } from '@renderer/features/sessions/stores/session-selectors';
 import { log } from '@renderer/utils/logger';
 import type { HostConnectionState } from './connection-status';
-import { findHomeProject } from './machine-home';
 import { machineSessionListClient } from './machine-session-list';
 import {
   liveDeviceSessions,
@@ -48,7 +47,6 @@ import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-lis
 import {
   IMPLICIT_SESSION_HOME_PROJECT_ID,
   IMPLICIT_SESSION_HOME_PROJECT_NAME,
-  isImplicitSessionHomeProject,
 } from '@renderer/features/sessions/session-home-project-constants';
 import {
   remoteHostReachable,
@@ -75,7 +73,6 @@ import {
   machineConnectionState,
   machineListMissing,
   pickableMachineIdsOf,
-  projectNameOf,
   wakeFailureOf,
   type CloudWake,
   type RemoteHostState,
@@ -174,6 +171,7 @@ export class RemoteHostsStore {
       session: (deviceId, conversationId) => this.session(deviceId, conversationId),
       isCloudComputer: (deviceId) => this.device(deviceId)?.cloudComputerHost === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
+      listed: () => this.allListedSessions(),
     };
     // 哪个 agent 是哪条会话(这台电脑与连着的每台机器上的):资料卡「发消息」据此打开它的会话。
     reaction(
@@ -409,15 +407,6 @@ export class RemoteHostsStore {
     return { peers, notRead };
   }
 
-  /** 那台机器的主目录:记着就用记着的,没有就问那台机器一次。 */
-  async ensureHomeDir(deviceId: string): Promise<string> {
-    const known = this.homeDir(deviceId);
-    if (known) return known;
-    const home = await rpcOn(deviceId).app.getHomeDirectory();
-    this.rememberHomeDir(deviceId, home);
-    return home;
-  }
-
   private rememberHomeDir(deviceId: string, home: string): void {
     if (!home || this.homeDirs[deviceId] === home) return;
     this.homeDirs = { ...this.homeDirs, [deviceId]: home };
@@ -497,36 +486,15 @@ export class RemoteHostsStore {
   }
 
   /**
-   * 在这台机器上把这个文件夹加成项目(新建时选了那台机器上还不是项目的文件夹),挂上,返回项目 id。
-   * 与本机「打开文件夹」同一步(projectManager.createProject),只是建在那台机器上。
-   * `automatic` = 替人登记的(主目录、助理的目录,#609),❌ 人在新建框里亲手选的文件夹。
-   */
-  async ensureProject(deviceId: string, path: string, automatic = false): Promise<string> {
-    const name = projectNameOf(path);
-    const projectId = await appState.projects.createProject(
-      { type: 'local', machine: deviceId },
-      { mode: 'pick', path, name, initGitRepository: false, createDirectory: false, allowNonGit: true, automatic }
-    );
-    if (!projectId) throw new Error(`could not add ${path} as a project on ${deviceId}`);
-    await appState.projects.ensureMounted(projectId);
-    return projectId;
-  }
-
-  /**
    * #609 那台机器的任务工作区(没选项目时会话落在这里,与本机一样列在「任务」):已有就挂上,没有就在那台机器上建。
    * id 是固定 id 在那台机器上的别名(machine-routing),发过去时换回固定 id,那台机器认它是任务工作区。
    * 同一台机器同时只建一次(新建页与对话页创建框可能同时要)。
    */
-  ensureSessionWorkspace(deviceId: string, required = false): Promise<string> {
-    return this.once(`tasks:${deviceId}:${required}`, async () => {
+  ensureSessionWorkspace(deviceId: string): Promise<string> {
+    return this.once(`tasks:${deviceId}`, async () => {
       const id = aliasFixedId(IMPLICIT_SESSION_HOME_PROJECT_ID, deviceId);
       if (!appState.projects.projects.has(id)) {
-        // 比这一版旧的咕咕 server 不回这一问(device-session-host 的白名单):照旧落在它的主目录项目里。
-        const path = await rpcOn(deviceId).app.getSessionHomeDir().catch(() => null);
-        if (!path) {
-          if (required) throw new Error('TASK_WORKSPACE_UNAVAILABLE');
-          return this.ensureHomeProject(deviceId);
-        }
+        const path = await rpcOn(deviceId).app.getSessionHomeDir();
         const created = await appState.projects.createProject(
           { type: 'local', machine: deviceId },
           { mode: 'pick', path, name: IMPLICIT_SESSION_HOME_PROJECT_NAME, initGitRepository: false, allowNonGit: true },
@@ -536,23 +504,6 @@ export class RemoteHostsStore {
       }
       await appState.projects.ensureMounted(id);
       return id;
-    });
-  }
-
-  /**
-   * 那台机器的主目录项目(云电脑上的家目录):那台机器上已有同路径项目就复用,没有就建一个。
-   * 返回项目 id。同一台机器同时只建一次。
-   */
-  ensureHomeProject(deviceId: string): Promise<string> {
-    return this.once(`home:${deviceId}`, async () => {
-      const home = await this.ensureHomeDir(deviceId);
-      const onMachine = [...appState.projects.projects.values()]
-        .filter((project) => machineRegistry.machineOf(project.id) === deviceId && !isImplicitSessionHomeProject(project))
-        .map((project) => ({ id: project.id, path: project.data?.path }));
-      const existing = findHomeProject(onMachine, home);
-      if (!existing) return this.ensureProject(deviceId, home, true);
-      await appState.projects.ensureMounted(existing.id);
-      return existing.id;
     });
   }
 
@@ -574,7 +525,7 @@ export class RemoteHostsStore {
     this.rosterRead = false;
     if (!bridge) {
       setCloudHostProjects([]);
-      for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId);
+      for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId, 'bridge removed');
       return;
     }
     const offDevices = bridge.subscribeDevices(() => this.reconcile());
@@ -602,7 +553,7 @@ export class RemoteHostsStore {
     let changed = !this.rosterRead && bridge.devicesRead?.() !== false;
     this.reconciling = true;
     for (const device of devices) if (this.reconcileDevice(device)) changed = true;
-    for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId);
+    for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId, 'not in the device list');
     this.reconciling = false;
     if (changed) {
       if (bridge.devicesRead?.() !== false) this.rosterRead = true;
@@ -622,6 +573,8 @@ export class RemoteHostsStore {
       if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
     });
     if (!current) this.watch(device.id);
+    // The projects its listing names are on it, linked or not: a session there resolves to it before its project table is read.
+    machineRegistry.propose(device.id, this.sessionsOf(device.id).sessions.map((session) => session.projectId));
     // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
     if (remoteHostReachable(device)) {
       const client = machineClient(device.id);
@@ -707,7 +660,9 @@ export class RemoteHostsStore {
   }
 
   /** 名下没有这台机器了(被移除 / 换了账号):它的项目、线、缓存一起收掉。 */
-  private forget(deviceId: string): void {
+  private forget(deviceId: string, reason: string): void {
+    // Which of the two took a machine away is otherwise invisible: its client closes and a later one replaces it.
+    log.info('[machines] forgetting machine', { deviceId, reason });
     this.listSyncs.get(deviceId)?.();
     this.listSyncs.delete(deviceId);
     this.waits?.forget(deviceId);

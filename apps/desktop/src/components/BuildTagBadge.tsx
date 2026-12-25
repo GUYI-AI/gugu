@@ -20,8 +20,9 @@ declare const __GUGU_TEST_NOTES__: string
  * 展开的说明向上长、盖在 app 上。
  *
  * @@@phone-top-strip — 手机上没有那段空:composer 贴着底,右下角正好压住发送键(11-16 实测 1.0 字号下也压)。
- * 手机壳里它是顶部居中的一条矮条(固定 12px 高、10px 字,不随系统字号变),落在页头上沿的空白里,
- * 让开状态栏/刘海(safe-area-inset-top),pointer-events: none —— 只给人看,不挡任何点击,也不展开。
+ * 手机壳里它是左上角的一条矮条(固定 12px 高、10px 字,不随系统字号变),让开状态栏/刘海(safe-area-inset-top),
+ * 落在返回键上方的空里。❌ 顶部居中:页头折成两行(标题 + 状态)时标题上沿就在那 12px 里,会被盖住上半截。
+ * pointer-events: none —— 只给人看,不挡任何点击,也不展开。
  */
 const badgeStyle: CSSProperties = {
   position: 'fixed',
@@ -47,12 +48,10 @@ const badgeStyle: CSSProperties = {
 const phoneStripStyle: CSSProperties = {
   position: 'fixed',
   top: 'env(safe-area-inset-top, 0px)',
-  left: '50%',
-  transform: 'translateX(-50%)',
+  left: 'env(safe-area-inset-left, 0px)',
   zIndex: 2147483647,
-  maxWidth: '60vw',
+  maxWidth: '40vw',
   padding: '0 6px',
-  borderBottomLeftRadius: 'var(--radius-sm)',
   borderBottomRightRadius: 'var(--radius-sm)',
   background: 'var(--danger-solid)',
   color: 'var(--color-white)',

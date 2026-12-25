@@ -9,6 +9,7 @@ import { useContactsStore } from '../../../store/contactsContext'
 import { compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { useReadContacts } from '@/hooks/useReadContacts'
+import { useCapability } from '@/lib/installationCapabilities'
 
 /** 自己名下的 agent,按智能体的那一种次序(compareByRecentActivity);聊天渠道只能对接自己的(管家那边也验)。`shown: false` = 没人看:不读,也不登记它们的状态。 */
 export function useOwnedAgents(shown = true): ContactUser[] {
@@ -26,7 +27,9 @@ export function useOwnedAgents(shown = true): ContactUser[] {
 
 /** The account's chat channels for a surface that connects WeChat: the channels client, the reading, its list and `apply`. */
 export function useChatChannels() {
-  const client = useMemo(() => rendererChatChannelsClient(), [])
+  // Built again when the installation's answer arrives: before it no client exists (cloud_computer not yet offered).
+  const cloudComputer = useCapability('cloud_computer')
+  const client = useMemo(() => cloudComputer ? rendererChatChannelsClient() : null, [cloudComputer])
   const reading = useReplica(chatChannels, [])
   // A change answers with the whole list after an await: it goes into the account this render drew (bound now, held across
   // the await by the handler), ❌ whichever account is signed in when it answers.

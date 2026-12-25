@@ -8,7 +8,7 @@ import { supersededBy } from '../../lib/deviceSuperseded'
 import { rendererLogger } from '../../lib/log'
 import { useSshMachines } from '../../hooks/useSshMachines'
 import { useDevicesStore } from '../../store/devicesContext'
-import { Sheet } from '../ui/Sheet'
+import { AskSheet } from '../ui/Ask'
 import { Button } from '../ui/Button'
 import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '../devices/DeviceMachineConfigurations'
 import { DeviceRemoveDialog } from './DeviceRemoveDialog'
@@ -147,23 +147,16 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
   })()
   const dialogs = <>
     {versionsMachine && versionsMachine.configurations.length > 1 && (
-      <Sheet
+      <AskSheet
         onClose={() => setDialog(null)}
-        desktopWidth="400px"
         desktopMaxHeight="80vh"
-        mobileFitContent
-        ariaLabel={t('devices.remove.versions.title', { name: versionsMachine.device.label })}
+        title={t('devices.remove.versions.title', { name: versionsMachine.device.label })}
         testId="settings-device-versions-dialog"
         zIndex="var(--z-settings-modal)"
+        actions={<Button onClick={() => setDialog(null)}>{t('devices.cancel')}</Button>}
       >
-        <div className="flex flex-col gap-3 overflow-y-auto p-[18px]">
-          <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('devices.remove.versions.title', { name: versionsMachine.device.label })}</div>
-          <DeviceMachineConfigurations devices={versionsMachine.configurations} actions={configurationActions} />
-          <div className="flex justify-end">
-            <Button size="sm" onClick={() => setDialog(null)}>{t('devices.cancel')}</Button>
-          </div>
-        </div>
-      </Sheet>
+        <DeviceMachineConfigurations devices={versionsMachine.configurations} actions={configurationActions} />
+      </AskSheet>
     )}
 
     {removing && (

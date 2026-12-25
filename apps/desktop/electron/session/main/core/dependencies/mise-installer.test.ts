@@ -58,7 +58,7 @@ describe('common automatic installation execution', () => {
       if (args[0] === 'install' && attempts++ === 0) throw new Error('source download failed');
       return original(command, args, options);
     });
-    const result = await runMiseOperation({ mise: { target, operation, source: automatic } });
+    const result = await runMiseOperation({ mise: { target, operation, source: automatic, ...(operation === 'update' ? { version: '1.2.3' } : {}) } });
     expect(result).toEqual({ success: true, data: { registry: 'npmmirror' } });
     expect(attempts).toBe(2);
     expect(mocks.run.mock.calls.map((c) => c[1][0])).toContain('uninstall');
@@ -132,9 +132,47 @@ describe('common automatic installation execution', () => {
     expect(result).toMatchObject({ success: false, error: { output: expect.stringContaining('No compatible platform release') } });
     expect(mocks.run.mock.calls.filter((c) => c[1][0] === 'install')).toHaveLength(0);
   });
-  it('single-source and fallback updates cannot downgrade', async () => {
-    const result = await runMiseOperation({ mise: { target, operation: 'update', minimumVersion: '9.0.0' } });
-    expect(result).toMatchObject({ success: false, error: { output: expect.stringContaining('older release') } });
+  const servedBy = (versions: Record<string, string>) => mocks.resolve.mockImplementation(async (_target, registry: string) =>
+    ({ kind: 'platform-archive', tool, version: versions[registry], installVersion: versions[registry] + '-' + registry + '-content', executable: 'bin/agent', config: '[tools]\n', sampleUrl: ARCHIVE }));
+  it('an update installs only the release the check reported: a failed download never falls over to a mirror serving the old one', async () => {
+    // Air 2026-12-16: npmjs had 1.0.128 but its platform tarball still 404'd; npmmirror served 1.0.127 and got reinstalled.
+    servedBy({ official: '1.2.4', npmmirror: '1.2.3', huawei: '1.2.3' });
+    const original = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (command, args, options) => {
+      if (args[0] === 'install') throw new Error('HTTP status client error (404 Not Found)');
+      return original(command, args, options);
+    });
+    const result = await runMiseOperation({ mise: { target, operation: 'update', source: automatic, version: '1.2.4' } });
+    expect(result).toMatchObject({ success: false, error: { type: 'command-failed', cause: expect.stringContaining('404') } });
+    const installs = mocks.run.mock.calls.filter((c) => c[1][0] === 'install');
+    expect(installs).toHaveLength(1);
+    expect(installs[0][1].join(' ')).toContain('1.2.4-official-content');
+    expect(await readFile(launcher(), 'utf8')).toBe('previous launcher');
+  });
+  it('when no source serves the reported release, nothing is downloaded and each source says what it has', async () => {
+    servedBy({ official: '1.2.3', npmmirror: '1.2.3', huawei: '1.2.2' });
+    const result = await runMiseOperation({ mise: { target, operation: 'update', source: automatic, version: '1.2.4' } });
+    expect(result).toEqual({ success: false, error: { type: 'release-unavailable', message: expect.any(String), version: '1.2.4',
+      sources: [{ registry: 'official', version: '1.2.3' }, { registry: 'npmmirror', version: '1.2.3' }, { registry: 'huawei', version: '1.2.2' }] } });
+    expect(mocks.run.mock.calls.filter((c) => c[1][0] === 'install')).toHaveLength(0);
+  });
+  it('an explicitly chosen source that lacks the reported release is named, not installed from', async () => {
+    servedBy({ official: '1.2.4', npmmirror: '1.2.3', huawei: '1.2.4' });
+    const result = await runMiseOperation({ mise: { target, operation: 'update', source: { kind: 'explicit', registry: 'npmmirror' }, version: '1.2.4' } });
+    expect(result).toMatchObject({ success: false, error: { type: 'release-unavailable', version: '1.2.4', sources: [{ registry: 'npmmirror', version: '1.2.3' }] } });
+    expect(mocks.run.mock.calls.filter((c) => c[1][0] === 'install')).toHaveLength(0);
+  });
+  it('a mirror serving the same release stays a candidate, whatever the tag spelling', async () => {
+    servedBy({ official: 'v1.2.3', npmmirror: '1.2.3', huawei: '1.2.2' });
+    const selection = await selectionModule.selectInstallSources({ target, source: automatic, env: {}, version: '1.2.3' }, {
+      resolve: mocks.resolve, transport: () => ({ fetch: async () => { throw new Error('offline'); } }) as never,
+    });
+    expect(selection.attempts.map((a) => a.registry)).toEqual(['official', 'npmmirror']);
+    expect(selection.report.sources.find((f) => f.registry === 'huawei')).toMatchObject({ status: 'other-version', version: '1.2.2' });
+  });
+  it('an update without the reported release refuses instead of picking a latest of its own', async () => {
+    const result = await runMiseOperation({ mise: { target, operation: 'update' } });
+    expect(result).toMatchObject({ success: false, error: { type: 'command-failed', cause: expect.stringContaining('release the update check reported') } });
     expect(mocks.run.mock.calls.filter((c) => c[1][0] === 'install')).toHaveLength(0);
   });
 });
@@ -214,7 +252,7 @@ describe('application-owned mise lifecycle', () => {
     await mkdir(path.join(earlier, 'bin'), { recursive: true });
     await writeFile(path.join(earlier, 'bin/agent'), 'long-running old program');
     entries = [{ version: '0.9.0', install_path: earlier, installed: true }];
-    expect((await runMiseOperation({ mise: { target, operation: 'update' } })).success).toBe(true);
+    expect((await runMiseOperation({ mise: { target, operation: 'update', version: '1.2.3' } })).success).toBe(true);
     expect(mocks.run.mock.calls.some(call => call[1][0] === 'uninstall')).toBe(false);
     expect(await readFile(path.join(earlier, 'bin/agent'), 'utf8')).toBe('long-running old program');
     expect(entries.map(entry => entry.version)).toEqual(['0.9.0', version]);
@@ -328,7 +366,7 @@ describe('application-owned mise lifecycle', () => {
 
   it('retains the old launcher if mise installs bytes reporting the wrong version', async () => {
     mocks.exec.mockResolvedValue({ stdout: 'agent 0.0.0', stderr: '' });
-    const result = await runMiseOperation({ mise: { target, operation: 'update' } });
+    const result = await runMiseOperation({ mise: { target, operation: 'update', version: '1.2.3' } });
     expect(result).toMatchObject({ success: false, error: { type: 'command-failed' } });
     expect(await readFile(launcher(), 'utf8')).toBe('previous launcher');
     expect(entries).toEqual([]);
@@ -445,6 +483,18 @@ describe('application-owned mise lifecycle', () => {
       expect(exe).toContain(path.join('node_modules', '.bin', 'agent'));
       expect(args).toEqual(['--version']);
       expect(options).toMatchObject({ timeout: 15_000 });
+    });
+
+    it('checks the new binary in the environment the agent runs with, not the filtered installer one', async () => {
+      // mac1 2026-12-16: an older Copilot, run without COPILOT_AUTO_UPDATE=false, execs its newest cached copy and
+      // prints that version — so installing an older release was always rejected as the wrong one.
+      const runEnv = { PATH: '/agent/bin', COPILOT_AUTO_UPDATE: 'false', AGENT_SETTING: 'from-settings' };
+      expect((await runMiseOperation({ mise: { target: npmTarget, operation: 'install', runEnv } })).success).toBe(true);
+      const env = mocks.exec.mock.calls.at(-1)![2].env as NodeJS.ProcessEnv;
+      expect(env).toMatchObject({ COPILOT_AUTO_UPDATE: 'false', AGENT_SETTING: 'from-settings' });
+      expect(env.PATH!.startsWith(nodeInstall())).toBe(true);
+      expect(env.PATH!.endsWith(path.delimiter + '/agent/bin')).toBe(true);
+      expect(env.MISE_DATA_DIR).toBeUndefined();
     });
 
     it('mise 没报出那份 node 就判失败 —— ❌ 不发布一个跑不起来的启动器', async () => {
@@ -569,6 +619,11 @@ describe('application-owned mise lifecycle', () => {
     it('平台归档那条不写 PATH 行 —— 归档里就是一个可直接执行的文件', () => {
       const script = managedLauncher(path.join(managedMiseBinDir(), '..', 'x', 'agent'));
       expect(script).not.toContain('PATH');
+    });
+    it.runIf(process.platform !== 'win32')('registers the session pid in the version directory, then execs', () => {
+      const script = managedLauncher('/m/installs/npm-pi/1.10.0/node_modules/.bin/pi', '/m/installs/node/24/bin', '1.10.0', [], '/m/installs/npm-pi/1.10.0');
+      expect(script).toContain("{ true > '/m/installs/npm-pi/1.10.0/.gugu-sessions/'\"$$\"; } 2>/dev/null\nexec '/m/installs/npm-pi/1.10.0/node_modules/.bin/pi' \"$@\"\n");
+      expect(script).not.toContain('GUGU_MANAGED_INSTALL');
     });
     it('注册表给的启动参数排在调用方参数前面', () => {
       const script = managedLauncher('/x/agy_acp_server.par', undefined, '1.2.1', ['--uid=']);

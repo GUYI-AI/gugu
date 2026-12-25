@@ -57,6 +57,11 @@ export class NavigationHistoryStore {
     });
   }
 
+  forgetAccount(): void {
+    this.entries = [];
+    this.index = -1;
+  }
+
   get canGoBack(): boolean {
     return this.index > 0;
   }

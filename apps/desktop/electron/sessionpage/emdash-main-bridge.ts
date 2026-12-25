@@ -16,15 +16,37 @@ export { setSessionIdentityHost } from '../session/main/core/sessions/session-id
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
-export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
+export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
+import { answerPasswordWindowCall } from '../password-vault/beta-host'
+import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
+import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
+export { setNotificationWindow } from '@main/core/apps/app-notification-window'
+import { answerAppLink } from '@main/core/apps/app-link-events'
+export { setAppLinkWindow } from '@main/core/apps/app-link-events'
+import { answerPageLink } from '@main/core/apps/app-page-link'
+export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
+export { syncAppBackgrounds } from '@main/core/apps/app-background'
+import { answerAppWindow } from '@main/core/apps/app-window'
+export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
+export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
+export { setTaskPageWindow } from '@main/core/apps/task-page-window'
+import { answerAppIconCall } from '@main/core/apps/app-icon'
+export { setAppIconHost } from '@main/core/apps/app-icon'
+import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
+import { events } from '@main/lib/events'
+import type { EventDefinition } from '@shared/lib/ipc/events'
 // The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
 bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
+// The agents this computer publishes it has (gugu-dev#2902): what the dependency manager found, and when it first had.
+export { installedOfferedAgents, offeredAgentsInventoried } from '../session/main/core/dependencies/dependency-managers'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
 export { readOwnSessionExecution } from '../session/main/core/sessions/orchestration/rows'
@@ -53,7 +75,7 @@ export {
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a
   // live session-page conversation (inter-agent messaging in the 任务 tab) + reads live-session summaries for
   // a liveness pre-check. Both fail-loud; never a pty write.
-  cancelEmdashTurn,
+  cancelSessionTurn,
   ensureEmdashSession,
   reloadEmdashSession,
   applyEmdashSessionModelSelection,
@@ -218,6 +240,26 @@ export {
 // @@@2374 — <webview> 准入策略。单独导出是为了让宿主在**加载到本模块时**就能装上,
 // 不必等 bootEmdashModule 成功(它可失败,失败后宿主继续跑)。注册幂等。
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
+// @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
+export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
+export { accountAppWorkspace } from '@main/core/session-timeline/app-workspace'
+export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
+// @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
+export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
+// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
+export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
+  if (method === 'appNotification') return answerNotificationWindow(params, account)
+  if (method === 'appLink') return answerAppLink(params, account)
+  if (method === 'appBridge') return answerPageLink(params, account)
+  if (method === 'appPage') return answerAppWindow(params, account)
+  if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
+  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest)
+  if (method === 'appIcon') return answerAppIconCall(params)
+  return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
+}
+export { giveBackAccountPages } from '@main/core/browser/computer-tabs'
+// @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
+export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
 export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。
@@ -226,10 +268,17 @@ export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser
 //  · server 模式:账号进程开本机套接字,设备连接(`gugu-server link`)与 open-url 经它到账号进程;
 //  · 桌面:宿主注入「这台机器怎么直连」(SSH 一步装好时记下的映射),会话页据此开直连终端。
 export { startSessionPtyAttachServer } from '@main/core/pty/attach/start-attach-server'
-export { broadcastDeviceSessionHostEvent, setDeviceSessionHostShellHandlers } from '@main/host-ws/device-session-host'
+export { setDeviceSessionHostShellHandlers } from '@main/host-ws/device-session-host'
+/** A host event to every session view: this window's, other desktops' over the device link, the dev browser's. */
+export function emitSessionHostEvent<T>(event: EventDefinition<T>, data: T): void {
+  events.emit(event, data)
+}
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
-export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
+export { flushViewState } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.
 export { onKeyboardSettingsChanged } from '@main/core/settings/keyboard-settings'
-export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged } from '@main/core/settings/device-preferences'
+export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged, writeDevicePreferences } from '@main/core/settings/device-preferences'
+export { applyWindowSettings } from '@main/core/settings/window-settings'
+
+export { announceAgentVoiceCall } from '../session/main/core/acp/runtime-process/host'

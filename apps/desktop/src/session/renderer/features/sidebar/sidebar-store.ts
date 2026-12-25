@@ -60,6 +60,8 @@ type SidebarMachines = {
   isCloudComputer?(deviceId: string): boolean;
   /** 那台机器此刻连着。 */
   connected?(deviceId: string): boolean;
+  /** Every other machine's listed sessions (its directory, or its heartbeat digest while not linked), with the machine. */
+  listed?(): readonly { deviceId: string; summary: SessionpageSessionSummary }[];
 };
 
 /** 一条别的机器上的会话(侧栏远程行画它)。 */
@@ -116,7 +118,16 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
     entries: readonly SidebarSessionEntry[];
     nodeById: ReadonlyMap<string, SessionTreeNode<SidebarSessionEntry>>;
   } {
-    const forest = buildSessionTree([...this.projectManager.projects.values()].flatMap((project) => this.projectSessionEntries(project)));
+    const projects = this.projectManager.projects;
+    // A machine this computer is not linked to: its projects never enter the project table, so its listing names them.
+    const listedOnly = new Map<string, string>();
+    for (const { deviceId, summary } of this.machines?.listed?.() ?? []) {
+      if (!projects.has(summary.projectId) && this.machines?.machineOf(summary.projectId) === deviceId) listedOnly.set(summary.projectId, deviceId);
+    }
+    const forest = buildSessionTree([
+      ...[...projects.values()].flatMap((project) => this.projectSessionEntries(project)),
+      ...[...listedOnly].flatMap(([projectId, machine]) => this.remoteEntries(projectId, machine)),
+    ]);
     const entries: SidebarSessionEntry[] = [];
     const nodeById = new Map<string, SessionTreeNode<SidebarSessionEntry>>();
     const index = (node: SessionTreeNode<SidebarSessionEntry>) => {
@@ -322,6 +333,13 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
       folds: [...sidebarFolds],
       sessionOrderByProject: { ...this.sessionOrderByProject },
     };
+  }
+
+  forgetAccount(): void {
+    this.expandedSessionIds.clear();
+    this.idleExpandedProjectIds.clear();
+    sidebarFolds.clear();
+    this.sessionOrderByProject = {};
   }
 
   restoreSnapshot(snapshot: Partial<SidebarSnapshot>): void {

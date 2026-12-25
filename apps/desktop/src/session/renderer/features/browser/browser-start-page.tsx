@@ -29,13 +29,14 @@ export function BrowserStartPage({
           {tiles.map((entry) => {
             const label = entry.id === 'browser' ? translate('browser.newPage') : entry.label;
             return <StartTile key={entry.id} icon={entry.icon} label={label} disabled={entry.disabled}
+              disabledReason={entry.disabled ? entry.title : undefined}
               title={shortcutTitle(entry.title ?? label, entry.shortcutSettingsKey)} onClick={entry.onClick} />;
           })}
         </div>}
         {localUrls.length > 0 && (
-          <>
+          <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-medium text-foreground-muted">
+              <h2 className="text-sm font-semibold text-foreground">
                 {translate('browser.localServers')}
               </h2>
               <Server className="size-4 text-foreground-tertiary-muted" />
@@ -65,7 +66,7 @@ export function BrowserStartPage({
                 </button>
               ))}
             </div>
-          </>
+          </section>
         )}
       </div>
     </div>

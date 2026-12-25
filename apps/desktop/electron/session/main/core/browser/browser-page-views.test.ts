@@ -577,6 +577,19 @@ describe('#7274 网页事件报给页签(带着此刻的导航状态)', () => {
   });
 });
 
+describe('a page whose renderer dies', () => {
+  it('is reported as a failed load of its address, which reloading opens again; a clean exit is not', async () => {
+    const { view } = mount('b1');
+    await settled(view);
+    view.webContents.emit('render-process-gone', {}, { reason: 'clean-exit' });
+    expect(state.emitted).toHaveLength(0);
+    view.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+    expect(state.emitted.map((e) => [e.type, e.detail])).toEqual([
+      ['did-fail-load', { errorCode: -2, errorDescription: 'ERR_PAGE_CRASHED', validatedURL: 'https://example.com/' }],
+    ]);
+  });
+});
+
 describe('window layers', () => {
   it('build tag names are unique and recognizable', () => {
     expect(buildTagWindowName()).not.toBe(buildTagWindowName());

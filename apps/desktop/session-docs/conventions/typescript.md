@@ -2,14 +2,13 @@
 
 ## TypeScript
 
-- strict mode is enabled in `apps/desktop/tsconfig.json`
+- The repository root [tsconfig.json](../../../../tsconfig.json) enables strict mode for main, preload, renderer and shared TypeScript sources.
 - always use explicit types, do not use `any`
 - prefer module imports at the top of the file, never use require()
-- single `tsconfig.json` (in `apps/desktop/`) for all app targets (main, preload, renderer, shared)
 
 ## Renderer
 
-Paths are relative to `apps/desktop/`.
+Paths start at the repository root.
 
 - functional React components and hooks
 - app shell and the modal/view registries under `apps/desktop/src/session/renderer/app/`

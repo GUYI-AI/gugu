@@ -317,10 +317,11 @@ module.exports = {
     execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-mise-bundle.mjs'), '--platform', context.electronPlatformName, '--arch', arch], { stdio: 'inherit' })
     execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-frpc-bundle.mjs'), '--platform', context.electronPlatformName, '--arch', arch], { stdio: 'inherit' })
     execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-cc-switch-bundle.mjs'), '--platform', context.electronPlatformName, '--arch', arch], { stdio: 'inherit' })
-    // #7199 这台电脑能做的事:Mac 包要带原生助手(日历 / 提醒 / 通讯录 / 定位 / 文字识别 / 系统授权,从源码编),
+    // #7199 这台电脑能做的事:Mac 包要带原生助手(日历 / 提醒 / 通讯录 / 定位 / 文字识别 / 系统授权 / 钥匙串,从源码编;
+    // 它在系统框里的名字取这一档的 productName,Beta 问「咕咕 Beta」),
     // 按架构放进 mac-native/<arch>,再由下面 mac.extraResources 拷进 Resources/mac-native。缺了它,用户点「连接」才发现。
     if (context.electronPlatformName === 'darwin') {
-      execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-mac-native.mjs'), '--arch', arch], { stdio: 'inherit' })
+      execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-mac-native.mjs'), '--arch', arch, '--bundle-name', t.productName], { stdio: 'inherit' })
     }
     const { createNativeAddonBuildEnv } = require('./scripts/build/native-addon-build-policy.cjs')
     // --build-from-source:@electron/rebuild 默认先走 prebuild 下载/缓存路径——run 29914453877 实证
@@ -482,9 +483,6 @@ module.exports = {
     // ❌ Never as a mac/win/linux `files` list: a platform list of only `!` patterns makes electron-builder
     // add `**/*` and pack the whole checkout (0.3.1 betas shipped the repo and the CD overlay that way).
     '!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**',
-    // classic-level publishes one universal Mac N-API binary. Never ship a local source build or Android binaries.
-    '!**/node_modules/classic-level/build/**',
-    '!**/node_modules/classic-level/prebuilds/android-*/**',
     // SQLite 13 prefers our verified per-arch Release build; do not ship eight unused npm prebuilds.
     '!**/node_modules/better-sqlite3/prebuilds/**',
     '!**/node_modules/@parcel/watcher-!(${platform}-${arch}*)/**',

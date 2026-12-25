@@ -61,7 +61,7 @@ hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
   - [Transports](./api/transports.md): memory, ports, Electron, streams,
     reconnecting, process, and logging transports.
 - Live:
-  - [Live models and protocol](./live/live-state.md): snapshots, updates,
+  - [Live states and protocol](./live/live-model.md): snapshots, updates,
     cursors, `LiveState`, replicas, and `BatchedLiveState`.
   - [Live logs](./live/live-log.md): retained terminal-style logs and client
     callbacks.

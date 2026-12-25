@@ -12,6 +12,8 @@
 `npx shadcn@latest add @assistant-ui/thread` 拉的是**后者**；
 `npx shadcn@latest add @assistant-ui/elements-tool-call` 拉的是**前者**。
 
+表里的名字都指上游 registry 条目，不是本仓文件。本仓曾抄进 `components/assistant-ui/` 的 `follow-up-suggestions.aui.tsx`、`markdown-text.tsx` 等核心组件副本已随无人渲染的 `Thread` 一起删除（#6049）。
+
 > ⚠️ **同一个能力可能在两族里各有一个条目，名字还很像。** 光看官网 `…/elements/<slug>` 这个 URL
 > **分不出族别** —— 官网把两族都挂在 `/elements/` 下，但 registry 里只有 `elements-` 前缀那个是 Elements。
 > 实例（2026-09-06 撞到）：MCP 有 **`mcp-config`**（npm deps `@assistant-ui/react-mcp` +
@@ -137,16 +139,14 @@ scrollTop 写者，症状是「偶尔跳一下」，且难以归因。上游自�
 上游取值与本仓 calm-ui 硬限冲突时**本仓规格赢**（`docs/design/ui-visual-spec.md` §2/§4/§5/§6）
 ——这些差异就是各改动表存在的理由，不要在下次同步 registry 时把它们「改回去」。
 
-⚠️ 抄新元素进来时会撞到的两把尺子（都真实存在，都会红）：
+移植前先看[视觉规范第 10 节](../../../../../../../../docs/design/ui-visual-spec.md#10-本文档的判据)中的检查范围。
+`scripts/checks/check-ui-visual-spec.mts` 按源码文本统计半步间距，基线在
+`scripts/checks/ui-visual-spec-baseline.json`。本目录位于会话页 renderer，
+计入 `halfStepSpacingUtilities.sessionRenderer`。单列的 `assistantUi` 指主应用的
+`apps/desktop/src/components/assistant-ui/`。
 
-- `tests/visual-scale-guard-3334.test.ts` —— 按 **TS 字符串字面量**判 `text-2xl`+ / `rounded-xl`+ /
-  `shadow-md`+ 与非 inset 任意值阴影。注释不算字面量，注释里的取值它看不见。
-- `scripts/checks/check-ui-visual-spec.mts` —— 按 **原始源码文本**给 0.5 步进间距 utility 记双向棘轮
-  （会话页基线 341，只减不增）。**注释算数** —— 在 `.ts`/`.tsx` 的注释里引用一句上游的半步取值
-  （`gap-1.5` 这种），棘轮照样顶破一格（落 `surfaces.tsx` 时实测踩到：342 vs 341）。
-  它只扫 `.css/.js/.jsx/.ts/.tsx`，所以本 README 这类 `.md` 不在它的量程里。
-
-两把尺子扫描面不同，别拿一把的绿去推另一把。
+脚本扫描 `.css`、`.js`、`.jsx`、`.ts` 和 `.tsx`。在这些文件的注释里写
+`gap-1.5` 也会计数。Markdown 不在扫描范围内。字号、圆角和阴影仍按规格逐项核对。
 
 ## 完整对照表
 

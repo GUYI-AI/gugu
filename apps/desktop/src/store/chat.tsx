@@ -4,7 +4,6 @@ import { requests } from '../lib/connection/clock'
 import { useLocalConversationHiding } from './useLocalConversationHiding'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import { topicService } from '../lib/topics'
-import { readableTopic } from '../lib/readableTopic'
 import { noteGroupArchived } from '../lib/archivedGroupsRead'
 import type { ConversationViewport } from './chatWindowCache'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type SetStateAction } from 'react'
@@ -13,7 +12,7 @@ import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
 import { useToast, type ToastType } from '../components/toastContext'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { badgeOf } from '@gugu/core/shared/chat-list/attention'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -27,12 +26,14 @@ import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chat
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
 import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
 import { attachChatLine } from '../lib/chatLineChannel'
+import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatLine, type ChatConversationAccess } from './useChatConversation'
 import { useActiveChatTransitionState } from './activeChatTransition'
 import { fetchChatHistoryPage, restoreChatHistoryAnchor, openConversationWindow, refreshConversationWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
 import { maxMainlineSeq } from './chatMessageWindow'
+import { openingCalls } from '../lib/messages/openingCalls'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { subscribeAgentPresenceChanges, subscribeAgentPresenceRosters } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
@@ -222,7 +223,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   // What may make a conversation read (@@@in-view): its window follows its end again, it is put on screen, the app is back.
   const inView = useCallback((chatId: string) => accountRef.current?.inView(chatId), [])
-  useEffect(() => onChatsSeen(ids => ids.forEach(inView)), [inView])
+  useEffect(() => onChatsSeen(ids => {
+    for (const id of ids) {
+      if (userId) clearUnreadReminder(id, userId)
+      inView(id)
+    }
+  }), [inView, userId])
   const setFollowingTail = useCallback<ChatConversationAccess['setFollowingTail']>((chatId, viewport, following) => {
     cache.setFollowingTail(chatId, viewport, following)
     if (following) inView(chatId)
@@ -310,18 +316,24 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   startConversationRef.current = (chatId) => {
     if (!userId) return () => undefined
     let cancelled = false
-    unreadNavigationRef.current?.beginChatOpen(chatId)
-    cache.patchView(chatId, { openSettled: false, openCovered: false, loading: !cache.get(chatId)?.length })
+    const generation = unreadNavigationRef.current?.beginChatOpen(chatId)
+    // @@@opening-calls-refresh — stored rows let this opening's calls be read before the open answers; a call its first
+    // snapshot absorbs never lands live, so that first publication reads them again. A cold open reads once.
+    let stored = !!cache.get(chatId)?.length
+    cache.patchView(chatId, { openSettled: false, loading: !stored })
     const ready = (error?: Error) => {
       if (cancelled) return
-      cache.patchView(chatId, { openSettled: true, loading: false, ...error ? {} : { openCovered: true } })
+      cache.patchView(chatId, { openSettled: true, loading: false })
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
     const stop = attachChatLine({
-      userId, chatId, ready: getImRepository, noteCommittedMessages: inView,
-      group: () => accountRef.current?.groupOf(chatId) ?? readableTopic.peekValue(chatId)?.source_chat_id ?? null, current: () => inView(chatId), ...memberReadPorts(chatId),
+      userId, chatId, ready: getImRepository, noteCommittedMessages: inView, current: () => inView(chatId), ...memberReadPorts(chatId),
       open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
-        painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready() })),
+        painted: () => cache.patchView(chatId, { loading: false }), ready: () => {
+          if (stored && !cancelled && generation) void openingCalls.refresh(chatId, undefined, generation)
+          stored = false
+          ready()
+        } })),
       failed: (error) => {
         if (!isLifecycleCancellation(error)) console.error('[ChatStore] conversation line error', error)
         ready(error instanceof Error ? error : new Error(String(error)))
@@ -477,7 +489,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const setAlias = useCallback<ChatContextValue['setAlias']>((of, alias) => { accountRef.current?.named(of, alias) }, [])
   const markRead = useCallback(async (chatId: string, seq: number) => (await openAccount()).markRead(chatId, seq), [openAccount])
 
-  const { chats: listedChats, hideConversation } = useLocalConversationHiding(userId, chats)
+  const { chats: visibleChats, hideConversation } = useLocalConversationHiding(userId, chats)
+  const listedChats = useUnreadReminders(userId, visibleChats)
   /** Dissolves a group or deletes a topic, for everybody. A dissolution is told before the row leaves (my agents of it show on their own). */
   const deleteChat = useCallback(async (chatId: string) => {
     const account = await openAccount()
@@ -496,7 +509,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // ── Dock / 托盘角标:与通知同一把尺 —— 群与话题只算叫到你的；列表内仍安静显示全部未读 ──────
   useEffect(() => {
     if (!platform.capabilities.badge) return
-    platform.setBadge(listedChats.reduce((sum, c) => sum + chatAttention(c).askingYou, 0))
+    platform.setBadge(badgeOf(listedChats))
   }, [listedChats])
 
   const conversationActions = useCallback<ChatConversationAccess['actions']>((chatId, viewport = {}) => ({

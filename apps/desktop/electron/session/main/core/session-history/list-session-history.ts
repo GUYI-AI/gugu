@@ -1,6 +1,11 @@
+import { isAbsolute } from 'node:path';
+import { canonicalPathAsync, placeUnder } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
+import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
+import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
+import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -25,7 +30,7 @@ import {
   type SessionHistoryRow,
 } from '@shared/core/session-history/session-history';
 import { sessionParentId } from '@main/core/sessions/utils';
-import { sessionName } from '@main/core/sessions/session-name';
+import { listedSessionRows } from '@main/core/sessions/session-row-readers';
 import { localGroupsOf } from './local-session-group';
 import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
 
@@ -53,10 +58,12 @@ type GuguJoinedRow = {
   projectPath: string;
   projectKind: 'project' | 'workspace';
   workspacePath: string | null;
+  /** Its one name, from the listing source. */
+  name: string;
 };
 
 async function readGuguRows(): Promise<GuguJoinedRow[]> {
-  return db
+  const joined = await db
     .select({
       session: sessions,
       projectName: projects.name,
@@ -67,6 +74,9 @@ async function readGuguRows(): Promise<GuguJoinedRow[]> {
     .from(sessions)
     .innerJoin(projects, eq(projects.id, sessions.projectId))
     .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId));
+  // Through the one listing source: a row this home cannot name is in no list (@@@session-outside-home).
+  const names = new Map(listedSessionRows(joined.map(({ session }) => session)).map(({ row, name }) => [row.id, name]));
+  return joined.flatMap((row) => { const name = names.get(row.session.id); return name === undefined ? [] : [{ ...row, name }]; });
 }
 
 /**
@@ -110,7 +120,7 @@ function toGuguRow(
     key: `gugu:${session.id}`,
     source: 'gugu',
     status: archivedAt === null ? 'active' : 'archived',
-    title: displaySessionTitle(sessionName(session)),
+    title: displaySessionTitle(joined.name),
     providerSessionId: session.providerSessionId ?? null,
     providerId: session.provider ?? null,
     // 独立任务住在用户从没见过的 task-home 项目里(spec session-page 任务分区),它的路径不是用户的目录。
@@ -171,6 +181,15 @@ type Collected = {
   groupOf: (row: SessionHistoryRow) => { key: string | null; projectName: string | null };
 };
 
+/** The section keys that are `folder` or a folder inside it. The disk is asked once a section, ❌ once a session. */
+async function keysUnder(folder: string, keys: ReadonlySet<string | null>): Promise<Set<string | null>> {
+  const root = await canonicalPathAsync(folder);
+  const inside = await Promise.all(
+    [...keys].map(async (key) => key !== null && isAbsolute(key) && placeUnder(root, await canonicalPathAsync(key)) !== null)
+  );
+  return new Set([...keys].filter((_, index) => inside[index]));
+}
+
 /** 两种视图共用的前半段:读库 + 读索引 → 合并去重 → 计数 → 筛选。排序 / 聚合 / 切页由调用方做。 */
 async function collect(params: SessionHistoryParams): Promise<Collected> {
   const [guguJoined, localProjects, localPage] = await Promise.all([
@@ -186,21 +205,32 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       : Promise.resolve<ListLocalSessionsResult | null>(null),
   ]);
 
-  const titles = new Map(guguJoined.map(({ session }) => [session.id, sessionName(session)]));
+  const titles = new Map(guguJoined.map(({ session, name }) => [session.id, name]));
   const descendants = countDescendants(guguJoined);
   const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants));
 
-  // 已经导入过的本机会话不再算「未导入」:它在咕咕这边有一行(活跃或已归档),那一行就是它。
-  // 匹配同 `importLocalSession` 的去重口径(`sessions.provider_session_id`);claude 导入还用原会话 id 当
-  // conversation id,一并认。
+  // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
   const imported = new Set<string>();
   for (const { session } of guguJoined) {
     imported.add(session.id);
-    if (session.providerSessionId) imported.add(session.providerSessionId);
+    if (session.provider !== 'codex' && session.providerSessionId) imported.add(session.providerSessionId);
   }
-  const localRows = (localPage?.rows ?? [])
-    .filter((local) => !imported.has(local.providerSessionId))
-    .map(toLocalRow);
+  const originals = localPage?.rows ?? [];
+  const codex = originals.filter(row => row.engine === 'codex');
+  let codexUnavailable = false;
+  const importedCodex = await codexImportIdentities(codex, appShutdownSignal).catch((error: unknown) => {
+    log.warn('[session-history] Could not check Codex imports', { error });
+    codexUnavailable = true;
+    return null;
+  });
+  let codexPending = 0;
+  const localRows = originals.filter(row => {
+    if (row.engine !== 'codex') return !imported.has(row.providerSessionId);
+    if (!importedCodex) return false;
+    const state = importedCodex.get(row)?.verification;
+    if (state === 'pending') { codexPending++; return false; }
+    return state !== 'verified';
+  }).map(toLocalRow);
 
   const all = [...guguRows, ...localRows];
 
@@ -247,10 +277,12 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     // 全部列出(项目下拉可搜索,❌ 只给条数最多的前 N 个 —— 剩下的就再也选不到)。
     .sort((a, b) => b.count - a.count || (a.directory ?? '').localeCompare(b.directory ?? ''));
 
+  const sectionsWithin = params.within === undefined ? null : await keysUnder(params.within, new Set(all.map((row) => groupOf(row).key)));
   const matching = all.filter(
     (row) =>
       matchesSessionHistoryFilters(row, params) &&
-      (params.directory === undefined ? true : groupOf(row).key === params.directory)
+      (params.directory === undefined ? true : groupOf(row).key === params.directory) &&
+      (sectionsWithin === null || sectionsWithin.has(groupOf(row).key))
   );
 
   return {
@@ -262,8 +294,10 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       ? {
           discovered: localPage.discovered,
           indexed: localPage.indexed,
-          pending: localPage.pending,
+          pending: (localPage.pending ?? 0) + codexPending,
+          ...(codexPending && { codexPending }),
           stale: localPage.stale,
+          ...(codexUnavailable ? { codexUnavailable: true } : {}),
         }
       : null,
     groupOf,

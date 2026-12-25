@@ -45,7 +45,13 @@ it('keeps a completed App delivery out of the sidebar without hiding a pasted ex
   expect(preview(receipt)).toBeUndefined();
   expect(preview(typed('manual', 'My last question'), receipt)).toBe('My last question');
   expect(preview(receipt, { ...reply('done'), at: 2 })).toBe('re done');
-  expect(preview(typed('example', example))).toBe(example.replaceAll('\n', ' '));
+  expect(preview(typed('example', example))).toBe(example);
+});
+
+it('keeps the line breaks of a reply, so a code fence still opens on its own line', () => {
+  const said = personalConversationPreview(turn({ kind: 'owner' }, [user('u', '问', { guguOrigin: 'manual' }),
+    { ...reply('r'), at: 2, text: '查询语句如下。  \n\n\n\n```sql\nSELECT   *' }]));
+  expect(said?.text).toBe('查询语句如下。\n\n```sql\nSELECT *');
 });
 
 it('ends the 180-unit sidebar preview before a split pair without dropping a fitting emoji', () => {

@@ -19,12 +19,7 @@ type ProviderLifecycleError =
   | { type: 'timeout'; message: string; timeout: number }
   | { type: 'error'; message: string };
 
-function toInitError(e: unknown): ProviderLifecycleError {
-  if (e instanceof TimeoutSignal) return { type: 'timeout', message: e.message, timeout: e.ms };
-  return { type: 'error', message: e instanceof Error ? e.message : String(e) };
-}
-
-function toTeardownError(e: unknown): ProviderLifecycleError {
+function toLifecycleError(e: unknown): ProviderLifecycleError {
   if (e instanceof TimeoutSignal) return { type: 'timeout', message: e.message, timeout: e.ms };
   return { type: 'error', message: e instanceof Error ? e.message : String(e) };
 }
@@ -57,7 +52,7 @@ class ProjectSessionManager
         if (!provider.success) return err({ type: 'error', message: provider.error.message });
         return ok(provider.data);
       } catch (e) {
-        const initError = toInitError(e);
+        const initError = toLifecycleError(e);
         log.error('ProjectManager: error during project initialization', {
           projectId: project.id,
           ...initError,
@@ -74,7 +69,7 @@ class ProjectSessionManager
           await withTimeout(provider.dispose(), TEARDOWN_PROVIDER_TIMEOUT_MS);
           return ok();
         } catch (e) {
-          const error = toTeardownError(e);
+          const error = toLifecycleError(e);
           log.error('ProjectManager: error during project teardown', { projectId, ...error });
           return err(error);
         }

@@ -41,6 +41,7 @@ import {
 } from '../../../../apps/desktop/electron/server/tunnel-machines'
 import { sshLinkArgs } from '../../../../apps/desktop/electron/server/ssh-link'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
+import { ensureGuguKey } from '../../../../apps/desktop/electron/server/ssh-key-install'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
 import { buildForwardSshArgs } from '../../../../apps/desktop/electron/server/ssh-install/logic'
 import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/shared/tunnel-machines'
@@ -96,9 +97,9 @@ describe('中转坐标与 tunnel.open 的形状', () => {
   it('心跳只在中转通着时报 tunnel_relay(server 才报;桌面不报)', () => {
     const env = { GUGU_SERVER_MODE: '1', GUGU_SERVER_HOME: os.tmpdir() } as NodeJS.ProcessEnv
     const base = { readText: () => null, platform: () => 'linux', release: () => '6', arch: () => 'x64', uid: () => 1000 }
-    expect(resolveDeviceHostInfo(env, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBe('frp')
-    expect(resolveDeviceHostInfo(env, { ...base, tunnelRelayUp: () => false }).tunnel_relay).toBeUndefined()
-    expect(resolveDeviceHostInfo({} as NodeJS.ProcessEnv, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBeUndefined()
+    expect(resolveDeviceHostInfo('server', env, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBe('frp')
+    expect(resolveDeviceHostInfo('server', env, { ...base, tunnelRelayUp: () => false }).tunnel_relay).toBeUndefined()
+    expect(resolveDeviceHostInfo('desktop', {} as NodeJS.ProcessEnv, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBeUndefined()
     setTunnelRelayUp(true)
     expect(tunnelRelayUp()).toBe(true)
     setTunnelRelayUp(false)
@@ -109,12 +110,12 @@ describe('中转坐标与 tunnel.open 的形状', () => {
     const base = { readText: () => null, platform: () => 'linux', release: () => '6', arch: () => 'x64', uid: () => 1000 }
     resetTunnelActivityForTest()
     expect(tunnelActiveAt()).toBeNull()
-    expect(resolveDeviceHostInfo(env, base)).not.toHaveProperty('tunnel_active_at')
+    expect(resolveDeviceHostInfo('server', env, base)).not.toHaveProperty('tunnel_active_at')
     noteTunnelActivity(Date.parse('2026-10-15T09:00:00.000Z'))
     noteTunnelActivity(Date.parse('2026-10-15T08:00:00.000Z'))
     expect(tunnelActiveAt()).toBe('2026-10-15T09:00:00.000Z')
-    expect(resolveDeviceHostInfo(env, base).tunnel_active_at).toBe('2026-10-15T09:00:00.000Z')
-    expect(resolveDeviceHostInfo({} as NodeJS.ProcessEnv, base)).not.toHaveProperty('tunnel_active_at')
+    expect(resolveDeviceHostInfo('server', env, base).tunnel_active_at).toBe('2026-10-15T09:00:00.000Z')
+    expect(resolveDeviceHostInfo('desktop', {} as NodeJS.ProcessEnv, base)).not.toHaveProperty('tunnel_active_at')
     resetTunnelActivityForTest()
   })
 })
@@ -604,6 +605,28 @@ describe('桌面那一头:状态机', () => {
     expect([frpcSpawnProblem('EPERM'), frpcSpawnProblem('EACCES'), frpcSpawnProblem('ENOENT'), frpcSpawnProblem(null)]).toEqual(['frpcBlocked', 'frpcBlocked', 'local', 'local'])
   })
 
+  it('no ssh on this computer (gugu-dev#2922): sshMissing, whether ssh-keygen or ssh is the first one needed; any other key failure stays local', async () => {
+    const problem = async (overrides: Parameters<typeof deps>[0]) => {
+      const machines = createTunnelMachines(deps(overrides).deps)
+      machines.want([{ deviceId: 'd1', label: 'L' }])
+      await vi.waitFor(() => expect(machines.state().problems.d1).toBeDefined())
+      const { d1 } = machines.state().problems
+      machines.closeAll()
+      return d1
+    }
+    const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tunnel-key-'))
+    vi.stubEnv('PATH', keyDir)
+    try {
+      expect(await problem({ ensureKey: () => ensureGuguKey({ dir: keyDir, comment: 'test' }) })).toBe('sshMissing')
+      expect(await problem({ runSsh: undefined })).toBe('sshMissing')
+      expect(await problem({ ensureKey: async () => { throw new Error('incomplete key') } })).toBe('local')
+      expect(await problem({ runSsh: async () => ({ code: 255, stderr: 'Permission denied' }) })).toBe('sshFailed')
+    } finally {
+      vi.unstubAllEnvs()
+      fs.rmSync(keyDir, { recursive: true, force: true })
+    }
+  })
+
   it('SSH 进不去:记 sshFailed;那台机器登的不是这个人:不连', async () => {
     const failing = createTunnelMachines(deps({ runSsh: async () => ({ code: 255, stderr: 'Permission denied (publickey).' }) }).deps)
     failing.want([{ deviceId: 'd1', label: 'L' }])
@@ -810,7 +833,7 @@ describe('设备连接上的「在用」:白名单,只认终端的输入与输�
       }),
     })
     const sent: unknown[] = []
-    const session = factory((message) => sent.push(message), async () => undefined)
+    const session = factory((message) => sent.push(message), async () => undefined, { v: 1 })
     if (kind === 'request') {
       session.handle(asBroadcast({ type, request_id: 'r1', user_id: 'u-1', payload: { client: 'c1234567', seq: 1, frames, ...payload } }))
     } else {

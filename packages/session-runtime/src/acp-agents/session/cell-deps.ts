@@ -104,7 +104,6 @@ export interface SessionCellDeps {
   revert?: AcpRevert;
   /** 这一家「失败报成正常结束」的识别(插件 `acp.turnFailure`,语义见那里)。 */
   turnFailure?: {
-    fromAgentMessage?: (text: string) => string | null;
     /** 还会从 stderr 报(晚到的那一行要等一下)。 */
     watchesStderr: boolean;
     /** 宿主没发过取消的 `cancelled` 是失败(插件 `acp.turnFailure.cancelledWithoutCancel`)。 */

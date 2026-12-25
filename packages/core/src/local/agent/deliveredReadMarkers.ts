@@ -1,8 +1,10 @@
+// DO NOT WAIT FOR A TOOL CALL OR TURN END TO WRITE A GROUP OR TOPIC READ RECEIPT.
+// FOR HUMAN DMS ON ACP, THE 'accepted' RECEIPT CONFIRMS ADMISSION. THE HOST CALLS `markInboxRowsRead`,
+// WHICH REACHES `markAgentDeliveredMessageRead` THROUGH `advanceCursor` FOR CHAT MESSAGES.
+// `settleInboxRowsOnCursor` ALSO USES THIS WRITE TO PREVENT REDELIVERY AFTER AN UNKNOWN OUTCOME OR DISCARD.
+// A READ RECEIPT ALONE DOES NOT PROVE THE ENGINE RECEIVED THE MESSAGE.
 import { createBearerSupabaseClient } from '../../cloud/bearerSupabaseClient'
 
-/**
- * The identifiers of one delivered message that an agent has just received into its terminal.
- */
 export interface AgentDeliveredMessageRead {
   chatId: string
   messageId: string
@@ -10,14 +12,9 @@ export interface AgentDeliveredMessageRead {
 }
 
 /**
- * @@@delivered-read-eager — an agent has "read" a message the instant it is inserted into its terminal
- * (the deliver handler's `sendText` has resolved). Fires `mark_read_on_deliver` EAGERLY — no deferred
- * pending-file queue, no UserPromptSubmit/Stop hook flush. This is the SINGLE read chain, decoupled
- * from the working-status hook (#800).
- *
- * `mark_read_on_deliver` is gap-safe server-side: it advances the agent's `chat_members.last_read_seq`
- * to this message only if no earlier message from another member is still unread, so it never lies about
- * having read something the agent skipped.
+ * @@@delivered-read-eager — `identity.mark_read_on_deliver` RECORDS THE INDIVIDUAL RECEIPT IN
+ * `chat.message_deliveries` EVEN WHEN THE AGENT'S `chat_members.last_read_seq` CANNOT ADVANCE.
+ * AN EARLIER UNREAD MESSAGE THAT WOKE THE AGENT OR WAS REFUSED FOR IT CAN HOLD THAT WATERMARK BACK.
  *
  * A transient RPC failure throws to the caller, which records the accepted delivery as unsettled while
  * preserving chat order. The caller supplies the same live owner token that pulled the row; reading a

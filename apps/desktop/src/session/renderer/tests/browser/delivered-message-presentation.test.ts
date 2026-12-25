@@ -183,7 +183,11 @@ it.each([true, false])('draws the original annotated message in the recipient ti
 
 it('opens a delivered picture on the same button after its thumbnail read failed once', async () => {
   followRendererSession('SIGNED_IN', 'test');
-  files.resolve.mockRejectedValueOnce(new Error('temporary')).mockResolvedValue({
+  const thumbnailRequested = Promise.withResolvers<void>();
+  files.resolve.mockImplementationOnce(async () => {
+    thumbnailRequested.resolve();
+    throw new Error('temporary');
+  }).mockResolvedValue({
     status: 'ready', revision: { content_type: 'image/png' }, content: async () => new Blob(['thumb']), dispose: async () => {},
   });
   const opened: ImageViewerRequest[] = [];
@@ -203,6 +207,8 @@ it('opens a delivered picture on the same button after its thumbnail read failed
   };
   state.transcript.history.seed([turn]);
   const button = () => host.querySelector<HTMLButtonElement>('[data-attachment-chip]');
+  // The first thumbnail lazily loads the file reader. Start checking the error icon once that read has begun.
+  await thumbnailRequested.promise;
   await expect.poll(() => button()?.querySelector('.gg-file-row-icon')).toBeTruthy();
   expect(files.resolve).toHaveBeenCalledOnce();
   const original = button()!;

@@ -6,14 +6,14 @@
 export const sessionComposerDockBandClassName = 'w-full shrink-0 px-4 pb-2';
 export const sessionComposerDockedWidthClassName = 'mx-auto w-full max-w-3xl xl:max-w-4xl';
 // 框里的几何:会话页、新建会话页、新任务框用的是同一个输入框(packages/session-ui 的 chat-composer),格子里的群框照它画
-// (gugu-dev#181:原型里三处是同一个框)—— 文字离框内缘左右 22、上 14、下 8,桌面编辑区空着 66 高(含内距)、最多 200;
+// (gugu-dev#181:原型里三处是同一个框)—— 文字离框内缘左右 22、上 14、下 8,桌面编辑区空着 66 高(含内距)、最多窗口高的四成(不低于 200、不超过 320);
 // 底排的按钮 32 见方,离框内缘 10,彼此隔 2。这几个数由 tests/browser/composer-empty-height.test.tsx 量真组件钉住。
 export const sessionComposerBox = {
   textInsetPx: 22,
   textTopPx: 14,
   textBottomPx: 8,
   editorMinHeightPx: 66,
-  editorMaxHeightPx: 200,
+  editorMaxHeightPx: (windowHeight: number) => Math.max(200, Math.min(windowHeight * 0.4, 320)),
   toolbarInsetPx: 10,
   toolbarGapPx: 2,
   toolbarControlPx: 32,
@@ -49,6 +49,11 @@ export const sessionComposerEmptyHeightPx =
 // 改任何颜色后都得回真 app 读一次 computed style,别信截图。
 export const sessionComposerTrayClassName =
   'mx-[13px] flex items-center gap-4 [--composer-band-radius:8px] rounded-t-[var(--composer-band-radius)] px-4 pt-1.5 pb-3 text-xs text-[var(--em-foreground-muted)]';
+
+/** The chips above the box of a new-agent page, where nothing is filled behind them: their icons start on the line of the
+ *  box's words (textInsetPx + its 1 px border, less the chip's own 8 px), 4 px above the box once it is lifted 10. */
+export const sessionComposerChipRowClassName =
+  'flex items-center gap-2 px-[15px] pt-[6px] pb-[14px] text-xs text-[var(--em-foreground-muted)]';
 
 /**
  * 托盘填充 —— 走 inline style,不走 Tailwind。

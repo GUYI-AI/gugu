@@ -52,7 +52,7 @@ describe('turn outputs on a mounted ChatView', () => {
       context: ctx,
       state,
       parent: host,
-      commands: { onOpenOutput, onOutputMenu, outputOpenMode: () => '侧边栏' },
+      commands: { onOpenOutput, onOutputMenu, outputOpenMode: () => ({ label: '侧边栏', menu: true }) },
     });
     const cards = () => Array.from(host.querySelectorAll<HTMLElement>('[data-output-id]'));
     try {
@@ -72,21 +72,27 @@ describe('turn outputs on a mounted ChatView', () => {
       expect(cards()[0]!.textContent).toContain('汇报-10-15.html');
 
       await page.screenshot({ element: host, path: '__screenshots__/turn-outputs-cards.png' });
-      expect(cards()[0]!.offsetWidth).toBe(136);
-      expect(cards()[1]!.offsetLeft - cards()[0]!.offsetLeft).toBe(140);
+      expect(cards()[0]!.offsetWidth).toBe(260);
+      expect(cards()[1]!.offsetLeft - cards()[0]!.offsetLeft).toBe(268);
       host.style.width = '390px';
       await untilStable('rows settle at phone width', () => cards().map((card) => card.getBoundingClientRect().width));
       for (const card of cards()) expect(card.getBoundingClientRect().right).toBeLessThanOrEqual(390.5);
       await page.screenshot({ element: host, path: '__screenshots__/turn-outputs-cards-phone.png' });
 
-      const mode = cards()[0]!.querySelector<HTMLElement>('[data-slot="file-change-mode"]')!;
-      expect(mode.textContent).toContain('侧边栏');
+      const mode = cards()[0]!.querySelector<HTMLElement>('[data-slot="file-card-open-with"]')!;
+      expect(mode.title).toBe('侧边栏');
       mode.click();
       expect(onOutputMenu).toHaveBeenCalledWith(expect.objectContaining({ anchor: mode }));
-      // 阴控:点「侧边栏 ▾」只弹菜单,❌ 同时按默认方式打开
+      // 阴控:点「⋯」只弹菜单,❌ 同时按默认方式打开
       expect(onOpenOutput).not.toHaveBeenCalled();
 
-      cards()[0]!.querySelector<HTMLButtonElement>('button[data-pane-opener]')!.click();
+      // The whole card opens, its padding included; the ⋯ stays on top of it.
+      const box = cards()[0]!.getBoundingClientRect(), end = mode.getBoundingClientRect();
+      const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('button');
+      const main = cards()[0]!.querySelector<HTMLButtonElement>('button[data-pane-opener]')!;
+      expect([hit(box.left + 3, box.top + box.height / 2), hit(box.left + 60, box.bottom - 2)]).toEqual([main, main]);
+      expect(hit(end.left + 14, end.top + 14)).toBe(mode);
+      main.click();
       expect(onOpenOutput).toHaveBeenCalledWith(
         expect.objectContaining({ output: { kind: 'file', path: '/Users/me/reports/汇报-10-15.html' } })
       );
@@ -303,6 +309,27 @@ it('draws an opened image from its own bytes and keeps the icon when they cannot
     expect(card('o3')!.querySelector('img')).toBeNull();
     card('o1')!.querySelector('button')!.click();
     expect(onOpenOutput).toHaveBeenCalledOnce();
+  } finally {
+    view.dispose();
+    host.remove();
+  }
+});
+
+it('a file that cannot be opened here says why, to the eye, the pointer and a screen reader', async () => {
+  const ctx = createChatContext({ locale: () => 'en-US' });
+  const state = createChatState(ctx);
+  state.transcript.history.seed([TURN]);
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;width:680px;height:520px;';
+  document.body.appendChild(host);
+  const view = createChatView({ context: ctx, state, parent: host, commands: { onOpenOutput: () => undefined, outputUnavailable: () => 'Opens only on the device' } });
+  const button = () => host.querySelector<HTMLButtonElement>('[data-output-id] > button');
+  try {
+    await until('the card mounts', () => !!button());
+    expect(button()!.disabled).toBe(true);
+    expect(button()!.hasAttribute('aria-label'), 'a label would hide the reason from a screen reader').toBe(false);
+    expect(button()!.textContent).toContain('Opens only on the device');
+    expect(button()!.parentElement!.title).toBe('Opens only on the device');
   } finally {
     view.dispose();
     host.remove();

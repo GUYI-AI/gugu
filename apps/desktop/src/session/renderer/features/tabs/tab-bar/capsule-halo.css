@@ -1,0 +1,41 @@
+.gg-capsule-halo {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.gg-capsule-halo > [data-halo] {
+  position: absolute;
+  inset: 0;
+}
+.gg-capsule-halo > [data-halo='glow'] {
+  --grow: 4px;
+  --band: 4px;
+  filter: blur(3.5px);
+  opacity: .6;
+}
+.gg-capsule-halo > [data-halo='edge'] {
+  --grow: 1px;
+  --band: 1.25px;
+}
+/* A ring: the mask holds the band still and only the gradient inside turns, so a round repaints nothing. */
+.gg-capsule-halo i {
+  position: absolute;
+  inset: calc(-1 * var(--grow));
+  padding: var(--band);
+  border-radius: 999px;
+  overflow: hidden;
+  -webkit-mask: linear-gradient(var(--halo-body) 0 0) content-box, linear-gradient(var(--halo-body) 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.gg-capsule-halo b {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--beam);
+  height: var(--beam);
+  margin: calc(var(--beam) / -2) 0 0 calc(var(--beam) / -2);
+  opacity: 0;
+  will-change: transform, opacity;
+  background: conic-gradient(transparent 0 160deg, var(--halo-tail) 255deg, var(--halo-body) 300deg, var(--halo-core) 322deg, var(--halo-body) 338deg, transparent 360deg);
+}

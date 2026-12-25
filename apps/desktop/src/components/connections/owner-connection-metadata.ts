@@ -6,15 +6,15 @@ import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 
 export const CONNECTIONS_CHANGED = 'gugu:connections-changed'
 
-export async function readOwnerConnectionMetadata(store: ConnectionMetadataStore, locale: string) {
+export async function readOwnerConnectionMetadata(store: ConnectionMetadataStore, locale: string, cloudComputer: boolean) {
   const snapshot = await store.snapshot()
-  return ownerConnectionMetadataView(snapshot,locale)
+  return ownerConnectionMetadataView(snapshot,locale,cloudComputer)
 }
 
-export function ownerConnectionMetadataView(snapshot: ConnectionMetadataSnapshot,locale: string) {
+export function ownerConnectionMetadataView(snapshot: ConnectionMetadataSnapshot,locale: string,cloudComputer: boolean) {
   const rows = connectionMetadataCollection(snapshot)
   const published = parseConnectionIntegrations(rows,snapshot,locale).items
-  const items = new Map(builtinConnectionCatalog(locale).map(item => [item.id,item]))
+  const items = new Map(builtinConnectionCatalog(locale,cloudComputer).map(item => [item.id,item]))
   for (const item of published) {
     const builtin = items.get(item.id)
     if (!builtin) items.set(item.id,item)

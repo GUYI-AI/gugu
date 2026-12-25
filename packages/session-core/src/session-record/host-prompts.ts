@@ -51,6 +51,7 @@ export class HostPrompts {
   /** Message ids the host's copy has no turn for (`byNative`). */
   private readonly unnamed = new Set<string>();
   private readonly joinedCache = new WeakMap<TranscriptTurn, { parts: TranscriptTurn[]; turn: TranscriptTurn }>();
+  private readonly joinedOf = new WeakMap<TranscriptTurn, number>();
 
   constructor(private readonly receipts?: HostPromptReceipts, private readonly turns?: PromptTurnReceipts) {}
 
@@ -148,6 +149,11 @@ export class HostPrompts {
     return this.joined(named);
   }
 
+  /** How many of the turns `restore` was given `turn` stands for: more than one when it joined them. */
+  partsOf(turn: TranscriptTurn): number {
+    return this.joinedOf.get(turn) ?? 1;
+  }
+
   /** `joinedTurns`, the same object for the same parts. */
   private joined(turns: TranscriptTurn[]): TranscriptTurn[] {
     const out: TranscriptTurn[] = [];
@@ -159,7 +165,7 @@ export class HostPrompts {
       else {
         const cached = this.joinedCache.get(parts[0]!);
         if (cached && cached.parts.length === parts.length && cached.parts.every((part, index) => part === parts[index])) out.push(cached.turn);
-        else { const turn = joinedTurn(parts); this.joinedCache.set(parts[0]!, { parts, turn }); out.push(turn); }
+        else { const turn = joinedTurn(parts); this.joinedCache.set(parts[0]!, { parts, turn }); this.joinedOf.set(turn, parts.length); out.push(turn); }
       }
       start = end;
     }

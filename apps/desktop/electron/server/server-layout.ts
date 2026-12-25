@@ -15,6 +15,7 @@ import { parseServerConnectVia, SERVER_CONNECT_VIA_FILE } from '@gugu/core/cloud
 import { SERVER_ACTIVITY_STALE_MS } from '@gugu/core/cloud/serverMachineHealth'
 import type { DeviceConnectVia } from '@gugu/core/shared/types/deviceHost'
 import { readCurrentAccount } from './server-startup'
+import { removeStoredFile } from './stored-path'
 
 export type ServerAccount = {
   userId: string
@@ -57,7 +58,7 @@ export function writeSignedOutMark(dataDir: string, reason: SignedOutMark['reaso
 }
 
 export function clearSignedOutMark(dataDir: string): void {
-  fs.rmSync(path.join(dataDir, SIGNED_OUT_FILE), { force: true })
+  removeStoredFile(path.join(dataDir, SIGNED_OUT_FILE))
 }
 
 export const supervisorDataDir = (): string => path.join(serverHome(), 'data')
@@ -66,6 +67,17 @@ export const accountDataDir = (): string => path.join(accountDir(), 'data')
 const accountHomeDir = (): string => path.join(accountDir(), 'home')
 /** 登录态文件名与 server-auth.ts 的 sessionPath() 一致(那边按当前进程的 userData 拼)。 */
 export const SESSION_FILE = 'server-session.enc'
+
+/**
+ * Removes an account's stored sign-in in `dataDir`: its renewal slot (`.next`, server-auth.ts reserveSessionSlot), which
+ * may hold the newer tokens, then the session file — last, as it is what says the account is signed in, so a removal cut
+ * short still reads as signed in and is done again. Its sessions and data stay.
+ */
+export function removeStoredSession(dataDir: string): void {
+  removeStoredFile(path.join(dataDir, `${SESSION_FILE}.next`))
+  removeStoredFile(path.join(dataDir, SESSION_FILE))
+}
+
 
 export function readServerAccount(): ServerAccount | null {
   const account = readCurrentAccount(serverHome())
@@ -88,9 +100,9 @@ export function writeAccountMeta(userId: string, email: string | null): void {
 }
 
 /** 把一个账号的进程环境指到它自己的目录(在加载主进程之前调用)。 */
-export function applyAccountEnv(userId: string, env: NodeJS.ProcessEnv = process.env, directory = accountDir()): void {
+export function applyAccountEnv(userId: string, env: NodeJS.ProcessEnv = process.env, directory = accountDir(), dataDir = path.join(directory, 'data')): void {
   env.GUGU_SERVER_ACCOUNT = userId
-  env.GUGU_TASK_HOST_USER_DATA = path.join(directory, 'data')
+  env.GUGU_TASK_HOST_USER_DATA = dataDir
   env.GUGU_HOME = path.join(directory, 'home')
   // tmux 按账号分 socket:同一个 Linux 用户下两个账号各有各的 tmux 服务端,
   // 一个账号回收孤儿会话时碰不到另一个账号的终端。

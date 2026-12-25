@@ -10,6 +10,7 @@ import { forkSession } from './fork-session';
 import { getOutline } from './session-outline';
 import { hydrateSession } from './hydrateSession';
 import { markSessionSeen } from './markSessionSeen';
+import { attentionEvents } from './attention-events';
 import { renameSession } from './renameSession';
 import { restartSession } from './restart-session';
 import { setSessionPinned, setSessionPinnedToSidebar } from './session-pin-write';
@@ -24,6 +25,7 @@ import { recordLiveSessionSetting } from './record-live-session-setting';
 import { recordLiveModelSwitch } from './live-model-switch';
 import { getRuntimeUpgradeRequirement, startupFailureForUser } from './spawn-failure';
 import { setSessionsOnScreen } from './sessions-on-screen';
+import { passwordGrantCandidates } from './password-beta-presentation';
 
 /**
  * ❌ 这里**没有** createConversation —— 对外只有一个创建动词 `sessionCreate.createSession`
@@ -55,6 +57,8 @@ export const sessionController = createRPCController({
       throw startupFailureForUser(error);
     }),
   renameSession,
+  // The Agents a password of this computer's vault can be given to: read where the sessions are, the vault is the window's.
+  passwordGrantCandidates: async (ownerId: string) => passwordGrantCandidates(ownerId),
   setSessionPinned,
   setSessionPinnedToSidebar,
   // 人在侧栏把一条会话拖到另一条上 = 挂到它下面:与 agent 的 `session_set_parent` 同一个动作(校验、落库、事件都在
@@ -63,6 +67,8 @@ export const sessionController = createRPCController({
   getUnarchivedSession,
   getSessionsForProject,
   markSessionSeen,
+  // The bell: each failure and wait from this machine's journal, once (attention-events.ts).
+  attentionEvents,
   sendMessage,
   ensurePlatformSessionReady,
   recordLiveSessionSetting,

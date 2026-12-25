@@ -20,6 +20,10 @@ const v1Schema = z.object({
   /** Provider login/username, e.g. "octocat". */
   login: z.string().optional(),
   avatarUrl: z.string().optional(),
+  /** The plan the Codex usage service last reported for this connection; `identity` says for which sign-in. */
+  codexReportedPlan: z.object({
+    identity: z.string().regex(/^[\da-f]{64}$/), plan: z.string(), tierUnknown: z.boolean().optional(), readAt: z.number(),
+  }).optional(),
   /** Provider host the account belongs to, e.g. "github.com". */
   host: z.string().optional(),
   /** The provider's own id for the account, e.g. a numeric GitHub user id. */

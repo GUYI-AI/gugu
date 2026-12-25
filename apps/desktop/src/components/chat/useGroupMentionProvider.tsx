@@ -10,8 +10,7 @@ import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
 import { useAgentActivityMs } from '../../hooks/useAgentActivityMs'
 import { isMentionQueryActive } from '@/lib/mentionMatch'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
-import { contactAliases } from '../../lib/contactsReplicas'
-import { useReplica } from '../../lib/replica'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { useAuth } from '../../store/auth'
 import { useChatStore, useChatStoreSelect } from '../../store/chatContext'
 import { Avatar } from '../Avatar'
@@ -38,20 +37,20 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
   enabled?: boolean
 }) {
   const { t } = useTranslation('messaging')
-  // My names for the members, read at the first @ (`search`): the members are the roster's and do not wait for them.
-  const named = useReplica(contactAliases, currentUserId ? [] : null, { read: false })
-  const aliases = named.state === 'value' ? named.value : undefined
+  // My names for the members, drawn on their rows and searched: the members are the roster's and do not wait for them.
+  const aliases = useContactAliases()
   const groupAvatarUrl = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.avatar ?? null)
   const identitiesById = useChatStoreSelect((store) => store.identitiesById)
   const agentIds = useMemo(() => groupMembers.filter((member) => member.type === 'agent').map((member) => member.id), [groupMembers])
   const activityMs = useAgentActivityMs(agentIds, identitiesById)
   const members = useMemo<MentionCandidate[]>(() => isGroupChat ? [
     { id: '__all__', name: t('composer.mentionAll'), type: 'all' },
-    ...groupMembers.filter((member) => member.id !== currentUserId).map((member) => ({ ...member, alias: aliases?.[member.id] })),
-  ] : [], [isGroupChat, groupMembers, currentUserId, aliases, t])
+    ...groupMembers.filter((member) => member.id !== currentUserId).map((member) => ({ ...member, alias: aliases[member.id],
+      ownerDisplayName: aliases[identitiesById[member.id]?.owner_user_id ?? ''] || member.ownerDisplayName })),
+  ] : [], [isGroupChat, groupMembers, currentUserId, aliases, identitiesById, t])
   const { byEngine, renderMentionIcon: renderSessionMentionIcon } = useSessionAgentCreationTools()
   const renderMentionIcon = useCallback<NonNullable<Parameters<typeof ChatComposer>[0]['renderMentionIcon']>>((attrs) => {
-    if (attrs.id === MENTION_ALL_USER_ID) return <Avatar name={attrs.name ?? attrs.label} size={14} variant="group" seed={chatId ?? undefined} avatarUrl={groupAvatarUrl} />
+    if (attrs.id === MENTION_ALL_USER_ID) return <Avatar name={attrs.name ?? attrs.label} size={attrs.size ?? 14} variant="group" seed={chatId ?? undefined} avatarUrl={groupAvatarUrl} />
     return renderSessionMentionIcon(attrs)
   }, [chatId, groupAvatarUrl, renderSessionMentionIcon])
   const localProvider = useMemo(() => createLocalSessionMentionProvider({ creationToolsByEngine: byEngine }), [byEngine])
@@ -65,14 +64,13 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
     isQueryActive: (query: string) => offered && isMentionQueryActive(query, members),
     async search(query: string) {
       if (!offered || !isMentionQueryActive(query, members)) return []
-      void contactAliases.prefetch()
       return rankMentionCandidates(members, query, { chatId, currentUserId, messages: messages ?? [],
         replyToMessageId, activityMs, now: Date.now() }).map((member): MentionItem => ({
         id: member.type === 'all' ? MENTION_ALL_USER_ID : member.id,
         label: member.name, name: member.name, kind: 'custom', role: member.type === 'all' ? undefined : member.type,
         // A human gets a localized role; the agent row already names its owner.
         ...(member.type === 'human' ? { description: t('composer.mentionRoleHuman') } : {}),
-        optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses)}><AgentMentionOptionLabel member={member} status={agentStatuses[member.id]} /></span>,
+        optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses)}><AgentMentionOptionLabel chatId={chatId} member={member} status={agentStatuses[member.id]} /></span>,
       }))
     },
     resolve(target: string, label: string): MentionItem | null {

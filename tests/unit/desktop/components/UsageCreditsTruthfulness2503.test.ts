@@ -19,6 +19,7 @@ vi.mock('../../../../apps/desktop/src/lib/billing/v2/runtime', () => ({ readCred
 import { readCreditV2Account } from '../../../../apps/desktop/src/lib/billing/v2/runtime'
 import { followConnection } from '../../../../apps/desktop/src/lib/connection'
 import { onPlanChange } from '../../../../apps/desktop/src/lib/billing/useSpendingPower'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { creditDecimal } from '@gugu/core/billing/creditAmount'
 import type { QuotaWindows } from '@gugu/core/billing'
 vi.mock('../../../../apps/desktop/src/lib/usage/cloud', async (importOriginal) => ({
@@ -213,7 +214,7 @@ describe('#2503 用量与订阅积分的诚实性', () => {
       expect(document.body.textContent).not.toContain('page-one-model')
       expect(document.querySelector('[data-testid="usage-pager"]'), '页码器还在,好翻回去').not.toBeNull()
       vi.mocked(fetchLedgerPage).mockResolvedValue({ rows: [row('p3', 'page-three-model')], total: 80 })
-      await act(async () => (document.querySelector('[data-testid="usage-ledger-retry"]') as HTMLButtonElement).click())
+      await act(async () => (document.querySelector('[data-testid="usage-ledger-error"] button') as HTMLButtonElement).click())
       await flush()
       expect(fetchLedgerPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }))
       expect(document.body.textContent).toContain('page-three-model')
@@ -325,7 +326,7 @@ describe('#2503 用量与订阅积分的诚实性', () => {
     else vi.mocked(readCreditV2Account).mockResolvedValue(account({ windowsError: new Error('quota unavailable') }))
     const harness = await renderMembership()
     try {
-      expect(document.querySelector('.gg-settings-note[data-tone="danger"]')?.textContent).toContain(`${source} unavailable`)
+      expect(document.querySelector('[data-testid="subscription-row-gugu"] [role="alert"]')?.textContent).toContain(`${source} unavailable`)
       expect(document.querySelector('[data-testid="subscription-credits-balance"]')?.textContent?.trim()).toBe('—')
       expect(document.querySelector('[data-testid="subscription-wallet-credits"]')?.textContent).toBe('—')
     } finally { harness.cleanup() }
@@ -445,6 +446,32 @@ describe('#2503 用量与订阅积分的诚实性', () => {
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     }
     try {
+      await flush()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ expiresAt: new Date(Date.now() + 30 * 24 * hour) }) }))
+      await comeBack()
+      expect(changed).toHaveBeenCalledTimes(1)
+    } finally { shown.mockRestore(); stop() }
+  })
+
+  it('a plan followed before the installation answers is followed once it offers billing', async () => {
+    resetInstallationCapabilitiesForTest(null)
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ planId: 'default', tier: 'free', expiresAt: null }) }))
+    const changed = vi.fn()
+    const stop = onPlanChange(changed)
+    const shown = vi.spyOn(document, 'visibilityState', 'get')
+    const comeBack = async () => {
+      shown.mockReturnValue('hidden')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      shown.mockReturnValue('visible')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      await flush()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    }
+    try {
+      await flush()
+      expect(readCreditV2Account).not.toHaveBeenCalled()
+      await act(async () => { resetInstallationCapabilitiesForTest({ release: '20261215190000', capabilities: new Set(['billing']) }) })
       await flush()
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
       vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ expiresAt: new Date(Date.now() + 30 * 24 * hour) }) }))

@@ -129,6 +129,7 @@ it('shows the session host’s Codex subscription when the viewing computer has 
   } : []);
   const client = vi.spyOn(clients, 'machineClient').mockImplementation(machine => machine === host
     ? { api: { invoke, eventOn: () => () => {} } } as unknown as ReturnType<typeof clients.machineClient> : null);
+  const events = vi.spyOn(clients, 'machineEventOn').mockImplementation(machine => machine === host ? () => {} : null);
   machineRegistry.register(host, ['auth-hint-own', 'auth-hint-project']);
   try {
     await checkComposer('codex', async () => {
@@ -138,6 +139,7 @@ it('shows the session host’s Codex subscription when the viewing computer has 
     });
   } finally {
     client.mockRestore();
+    events.mockRestore();
     machineRegistry.forgetMachine(host);
   }
 });
@@ -405,9 +407,8 @@ it('clears the upload warning when the last failed annotation attachment is remo
     submit.mockClear();
     await act(async () => draft.send());
     expect(submit).not.toHaveBeenCalled();
-    const warning = 'An attachment did not upload. Remove or retry it, then send.';
-    const liveNotice = () => composerSlot.querySelector('[data-composer-top-band="notice"]');
-    expect(liveNotice()?.textContent).toContain(warning);
+    const liveNotice = () => composerSlot.querySelector('[data-slot="composer-attachment-error"]');
+    expect(liveNotice()?.textContent).toContain('fixture.png');
     const clear = composerSlot.querySelector<HTMLButtonElement>('[data-composer-annotations] button[title]')!;
     expect(clear).not.toBeNull();
     await act(async () => clear.click());

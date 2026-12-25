@@ -1,7 +1,7 @@
 import { app, dialog, type BrowserWindow } from 'electron'
 import { guguLinkScheme } from '@gugu/core/shared/ui/guguLink'
 import { isOAuthCallback } from '../shared/oauth-callback'
-import { isTeamInvitationLink } from '../shared/team-invitation-link'
+import { edition } from '@gugu/edition/shared'
 import { OpenedLinkMailbox } from './opened-link-mailbox'
 import { hostCopy } from './host-locale-store'
 import { hostText } from '../shared/host-localization'
@@ -56,7 +56,7 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
   function handleGuguLink(url: string): void {
     if (!url.startsWith(`${GUGU_LINK_SCHEME}://`)) return
     openedLinks.push(url)
-    if (isOAuthCallback(url) || isTeamInvitationLink(url)) {
+    if (isOAuthCallback(url) || edition.isAccountLink(url)) {
       focusMainWindow()
       return
     }
@@ -94,7 +94,7 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
     guguLinksReady = true
     // Windows / Linux 冷启动:链接是这一次启动的参数。
     const coldStart = process.argv.find((arg) => arg.startsWith(`${GUGU_LINK_SCHEME}://`))
-    if (coldStart && !isOAuthCallback(coldStart) && !isTeamInvitationLink(coldStart)) pendingGuguLinks.push(coldStart)
+    if (coldStart && !isOAuthCallback(coldStart) && !edition.isAccountLink(coldStart)) pendingGuguLinks.push(coldStart)
     for (const url of pendingGuguLinks.splice(0)) handleGuguLink(url)
   }
 

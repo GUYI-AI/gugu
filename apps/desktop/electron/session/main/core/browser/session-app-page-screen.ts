@@ -1,5 +1,4 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@shared/extensions/projection-protocol';
-import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { AppProjections } from '../app-pages/projection-resources';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
@@ -17,8 +16,10 @@ const screens = new AppProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
 const SESSION_APP_PAGE = 'gugu:task-page';
 
-type Open = { id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>; closing?: Promise<void> };
-const open = new Map<string, Promise<Open>>();
+type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>;
+  /** A viewer is about to connect: it has no picture yet, so the next `refresh` paints one at once. */
+  connecting(): void };
+const open = new WeakMap<object, Promise<Open>>();
 
 type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText'; params: Record<string, unknown> };
 const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 } as const;
@@ -77,11 +78,11 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   const held = new Map<string, HeldInput>();
   let sequence = 0;
   let starting: Promise<void> | null = null;
-  let refreshQueued = false, stopped = false;
+  let stopped = false, connecting = false;
   let offFeedback = () => {};
   const start = () => {
     starting = page.startScreen(frame => {
-      if (frame.data.length * 3 / 4 > PROJECTION_FRAME_BYTES || stopped) return;
+      if (stopped) return;
       const number = ++sequence;
       const target = frame.feedback?.target;
       handle.publish({ sequence: number, width: frame.width, height: frame.height, mime: 'image/jpeg', data: frame.data,
@@ -94,29 +95,29 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
     void starting.catch(() => { void handle.close(); });
   };
   const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
+    // A server page's commands are on Chrome's pipe when input() returns and Chrome applies them in that order; a tab
+    // on this computer takes each input only after the one before it (Enter must not overtake the text before it).
+    ordered: page.ordered,
     async input(input, { frame, viewer }) {
       const own = held.get(viewer) ?? { buttons: new Set(), keys: new Set() };
       held.set(viewer, own);
-      for (const command of sessionAppPageInput(input, frame, own)) await page.input(command.method, command.params);
+      await Promise.all(sessionAppPageInput(input, frame, own).map(command => page.input(command.method, command.params)));
     },
     async disconnect(viewer) {
       const own = held.get(viewer);
       held.delete(viewer);
       if (own) for (const command of releaseHeld(own)) await page.input(command.method, command.params).catch(() => {});
     },
-    // A new viewer gets the current picture: starting the screencast again paints it at once.
-    refresh: start,
+    // A new viewer gets the current picture: starting the screencast again paints it at once. After a viewer acknowledges
+    // a picture nothing is captured: Chrome sends the next frame when the page paints (@@@page-frames). Restarting on
+    // every acknowledgement made Chrome repaint a standing page ~25 times a second and held scrolling to ~5 frames.
+    refresh: () => { if (!connecting) return; connecting = false; start(); },
     async close() { stopped = true; offFeedback(); await starting?.catch(() => {}); await page.stopScreen(); },
   });
-  offFeedback = page.feedback?.subscribe(() => {
-    // Reuse the page's existing capture path. A moved cursor never decorates the previous capture.
-    handle.present(null);
-    if (refreshQueued || stopped) return;
-    refreshQueued = true;
-    void Promise.resolve().then(() => { refreshQueued = false; if (!stopped) start(); });
-  }) ?? (() => {});
+  // A moved cursor never decorates the previous picture; the capture paints the page again with it (@@@page-frames).
+  offFeedback = page.feedback?.subscribe(() => handle.present(null)) ?? (() => {});
   page.once('destroyed', () => { void handle.close(); });
-  return { id: handle.id, viewers: 0, page, close: () => handle.close() };
+  return { sessionId, id: handle.id, viewers: 0, page, close: () => handle.close(), connecting: () => { connecting = true; } };
 }
 
 /**
@@ -126,31 +127,28 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
 export async function connectSessionAppPageScreen(sessionId: string, page: () => Promise<SessionAppPageScreenTarget | null>,
   send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
 ): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
-  let entry = open.get(sessionId);
+  // Resolve the authorized page on every connection: a session can move to a different tab.
+  const target = await page();
+  if (!target || target.isDestroyed()) throw Object.assign(new Error('This task has no browser page'), { code: 'not-found' });
+  const surface = target.surface ?? target;
+  let entry = open.get(surface);
   if (!entry) {
-    const target = await page();
-    if (!target) throw Object.assign(new Error('This task has no browser page'), { code: 'not-found' });
-    entry = open.get(sessionId) ?? openScreen(sessionId, target);
-    open.set(sessionId, entry);
-    void entry.catch(() => { if (open.get(sessionId) === entry) open.delete(sessionId); });
+    entry = openScreen(sessionId, target);
+    open.set(surface, entry);
+    void entry.catch(() => { if (open.get(surface) === entry) open.delete(surface); });
   }
   const screen = await entry;
-  // Standalone's capture keeps a stable layout until its previous viewer fully closes.
-  if (screen.closing) {
-    await screen.closing;
-    return connectSessionAppPageScreen(sessionId, page, send, state, presentation);
-  }
   let viewer: ReturnType<AppProjections['connect']>;
   try {
-    viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
+    screen.connecting();
+    viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId: screen.sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
   } catch (error) {
     // The page went away since: the next watch opens it afresh.
-    if (open.get(sessionId) === entry) open.delete(sessionId);
+    if (open.get(surface) === entry) open.delete(surface);
     throw error;
   }
   screen.viewers += 1;
   let closed = false;
-  let closing: Promise<void> | undefined;
   // The toolbar there: where the page is, its title, whether it is loading, whether it can go back or forward.
   const report = () => state(screen.page.state());
   screen.page.on('state', report);
@@ -159,19 +157,13 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     receive: viewer.receive,
     control: (control) => screen.page.control(control),
     close() {
-      if (closed) return closing;
+      if (closed) return;
       closed = true;
       screen.page.off('state', report);
       viewer.close();
       screen.viewers -= 1;
-      if (screen.viewers === 0 && open.get(sessionId) === entry) {
-        if (screen.page.serializedScreenClose) {
-          closing = screen.closing = screen.close().catch(() => {}).finally(() => {
-            if (open.get(sessionId) === entry) open.delete(sessionId);
-          });
-          return closing;
-        }
-        open.delete(sessionId);
+      if (screen.viewers === 0 && open.get(surface) === entry) {
+        open.delete(surface);
         void screen.close().catch(() => {});
       }
     },

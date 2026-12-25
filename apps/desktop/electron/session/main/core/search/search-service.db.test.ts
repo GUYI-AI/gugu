@@ -67,9 +67,10 @@ describe('SearchService · retired SSH projects', () => {
     const { eq } = await import('drizzle-orm');
     const { sessionEvents } = await import('../sessions/session-events');
     const { mapSessionRowToSession } = await import('../sessions/utils');
+    const { sessionName } = await import('../sessions/session-name');
     sqlite.exec("UPDATE projects SET archived_at=NULL WHERE id='proj-local'; UPDATE sessions SET archived_at=NULL WHERE id='session-local';");
     const row = db.select().from(sessions).where(eq(sessions.id, 'session-local')).get()!;
-    sessionEvents._emit('session:created', mapSessionRowToSession(row));
+    sessionEvents._emit('session:created', mapSessionRowToSession(row, false, sessionName(row)));
     expect(searchService.search({ query: 'alpha' }).map(item => item.id)).toContain('proj-local');
   });
 });

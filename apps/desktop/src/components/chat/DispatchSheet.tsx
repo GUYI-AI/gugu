@@ -1,3 +1,5 @@
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useRosters } from '@/lib/rosterChanges'
 import { observer } from 'mobx-react-lite'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -7,6 +9,7 @@ import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '@/session/shared/extensions/hos
 import type { DispatchPicked } from '@/session/shared/extensions/app-dispatch-core'
 import { RESOURCE_TEMPLATES, type ResourceTemplate } from '@/session/shared/resource-actions'
 import { Button } from '../ui/Button'
+import { Expand, Minimize } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { appendToDraft } from '@/store/chatDraftWrites'
 import { useChatStore } from '../../store/chatContext'
@@ -59,6 +62,8 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const [text, setText] = useState('')
   const [visible, setVisible] = useState(false)
   const [spawnDevice, setSpawnDevice] = useState<string | null>(null)
+  // The text, opened over the rows to read or write it whole (the corner button); closed, it is a few lines under them.
+  const [textOpen, setTextOpen] = useState(false)
   const open = useRef<DispatchAsked | null>(null)
   // What goes is written in the composer's own editor (NoteEditor): it starts with the App's words, theirs to change.
   // The editor comes up after the sheet does (and its handle again once TipTap is ready): it is started once per ask, when it can take the words.
@@ -75,6 +80,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const roster = useMemo(() => (asked?.chat?.members ?? []).map((member) => ({ id: uuidOf(member.id), name: member.name, type: member.kind })), [asked])
   const agentIds = useMemo(() => [...roster.filter((member) => member.type === 'agent').map((member) => member.id), ...owned.map((agent) => uuidOf(agent.id))], [roster, owned])
   const activityMs = useAgentActivityMs(agentIds, identitiesById)
+  const aliases = useContactAliases()
   const { mentionProvider, renderMentionIcon } = useGroupMentionProvider({ chatId: asked?.chat?.id, isGroupChat: roster.length > 0, groupMembers: roster,
     currentUserId: user?.id ?? null, messages, enabled: !asked?.pick })
 
@@ -93,6 +99,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
     setText(next.text)
     setVisible(next.visible)
     setSpawnDevice(next.spawnOn ?? null)
+    setTextOpen(false)
   }), [])
   // It waits on a person, as an install's consent does; main's clock (ipc-bridge) is the longer one.
   useEffect(() => {
@@ -108,15 +115,15 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const here = chats.some((chat) => chat.id === activeChatId && (chat.id === asked.chat?.id || chat.source_chat_id === asked.chat?.id))
   const rank = <T extends { id: string; name: string; type: 'human' | 'agent' }>(rows: T[]) => rankMentionCandidates(rows, query, { chatId: here ? activeChatId : asked.chat?.id, currentUserId: user?.id, messages: here ? messages : [],
     participantIds: asked.chat ? rosterIds[asked.chat.id] : undefined, activityMs, now: Date.now() })
-  const memberRows = (kind: 'agent' | 'human'): PickItem[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind })))
-    .map((member) => personPickRow({ id: personId(member.id), name: member.name, avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`))
+  const memberRows = (kind: 'agent' | 'human'): PickItem[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind, alias: aliases[uuidOf(member.id)] })))
+    .map((member) => ({ ...personPickRow({ id: personId(member.id), name: shownAs(member.name, member.alias), avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`), also: [member.name] }))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
   const local = asked.local ? new Set(asked.local) : null
-  const agentRows = !offers.has('my-agent') ? [] : rank(owned
-    .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const }))
-    .filter((agent) => !asked.draft || !local || local.has(personId(agent.id))))
+  const listedAgents = !offers.has('my-agent') ? [] : owned.filter((agent) => !asked.draft || !local || local.has(personId(agent.id)))
+  const agentRows = rank(listedAgents
+    .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const })))
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
-    .map((agent) => personPickRow({ id: personId(agent.id), name: agent.display_name, avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`))
+    .map((agent) => ({ ...personPickRow({ id: personId(agent.id), name: shownAs(agent.display_name, agent.alias), avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`), also: [agent.display_name] }))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
   const conversations = !offers.has('chat') ? [] : sendableConversations(chats, { ownerId: user?.id, empty: needle !== '', displayName: nameOf, identitiesById, profilesById, retiredAssistantId })
     .map((item) => ({ ...item, id: `chat:${item.id}`, parentId: item.parentId && `chat:${item.parentId}` }))
@@ -128,8 +135,15 @@ export const DispatchSheet = observer(function DispatchSheet() {
     { id: 'new', title: t('dispatchPick.new'), items: newRows },
     ...conversationSections(conversations, null, needle !== '', translate),
   ]
-  const [picked] = selected
-  const listHidden = !asked.pick && !!picked && !query.trim()
+  // A preselect the sheet does not list (not the person's, gone, no composer here for a draft) ticks nothing, as without
+  // one — never a hidden row the action would send to.
+  const preselected = asked.preselect !== null && listedAgents.some((agent) => personId(agent.id) === asked.preselect)
+  const shown = preselected ? selected : new Set([...selected].filter((id) => id !== `agent:${asked.preselect}`))
+  const [picked] = shown
+  // Someone picked, or the text opened, the rows give it their room; typing a name brings them back.
+  const listHidden = !asked.pick && !query.trim() && (!!picked || textOpen)
+  // Opened is what shows. A search brings the rows back over an opened text, and hides the button: it could not hide them.
+  const textShownOpen = textOpen && listHidden
   const toMember = picked?.startsWith('member:') === true
   const said = text.trim()
   const pickedTarget = (): NonNullable<DispatchPicked>['to'] | null => {
@@ -149,10 +163,18 @@ export const DispatchSheet = observer(function DispatchSheet() {
       <p className="m-0 mt-1 text-[var(--text-secondary)]">{pick.body}</p>
     </div>
   ) : (
-    <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', listHidden ? 'min-h-0 flex-1' : 'shrink-0')} data-testid="dispatch-preview">
-      <div className={cn('max-h-[60vh] min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] px-2 py-1', listHidden && 'flex-1')} data-testid="dispatch-text">
-        <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
-          placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
+    <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', 'min-h-0', listHidden && 'flex-1')} data-testid="dispatch-preview">
+      <div className={cn('relative flex min-h-0 flex-col', listHidden && 'flex-1')}>
+        {/* Under the rows a few lines; with them hidden (someone picked, or the text opened) it takes their room. */}
+        <div className={cn('min-h-[4.5rem] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] py-1 pl-2 pr-9', listHidden ? 'flex-1' : 'max-h-[7.5rem]')} data-testid="dispatch-text">
+          <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
+            placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
+        </div>
+        {/* Someone picked, the rows are away already; a name typed, the rows stay: no button. */}
+        {!query.trim() && (!listHidden || textOpen) && <Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5" aria-expanded={textShownOpen} data-testid="dispatch-text-open"
+          aria-label={translate(textShownOpen ? 'composer.collapseEditor' : 'composer.expandEditor')} onClick={() => setTextOpen(!textShownOpen)}>
+          {textShownOpen ? <Minimize size={16} /> : <Expand size={16} />}
+        </Button>}
       </div>
       {asked.resource && <div className="flex flex-wrap gap-1" data-testid="dispatch-templates">
         {(RESOURCE_TEMPLATES[asked.resource.kind] as readonly ResourceTemplate[]).filter(template => template.requires?.every(fact => asked.resource?.facts?.includes(fact)) ?? true).map(template => (
@@ -184,7 +206,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
       // Hand to: whom it goes to on top, what goes below in the composer's editor; once picked, the rows give it their room.
       below={pick ? undefined : preview}
       listHidden={listHidden}
-      selected={selected}
+      selected={shown}
       // One at a time: another row replaces the pick, the picked row (or its chip's ×) takes it back.
       onToggle={(id) => setSelected((current) => (current.has(id) ? new Set() : new Set([id])))}
       query={query}

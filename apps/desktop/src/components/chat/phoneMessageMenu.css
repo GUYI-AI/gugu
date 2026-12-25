@@ -4,7 +4,7 @@
   position: fixed;
   inset: 0;
   z-index: var(--z-menu);
-  background: var(--bg-overlay-soft);
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
   -webkit-backdrop-filter: blur(10px) saturate(1.1);
   backdrop-filter: blur(10px) saturate(1.1);
   animation: gg-phone-menu-fade 200ms ease-out both;
@@ -35,8 +35,13 @@
 .gg-phone-menu-preview {
   overflow: hidden;
   box-shadow: var(--shadow-lift);
+  /* Grows away from its own side, so that edge stays in line with the strip above and the panel below. */
+  transform-origin: 0 50%;
   animation: gg-phone-menu-lift 340ms var(--gg-phone-menu-ease) both;
 }
+.gg-phone-menu-preview[data-mine] { transform-origin: 100% 50%; }
+/* A bubble as wide as a task's answer has no room beyond its own edge: it would be cut by the screen's. */
+.gg-phone-menu-preview[data-centred] { transform-origin: 50% 50%; }
 .gg-phone-menu-preview > * { margin-top: var(--clip-top); pointer-events: none; }
 /* 长消息只露手指附近那一截:被裁的那头渐隐,看得出后面还有。遮罩只看不透明度,取哪个实色都一样。 */
 .gg-phone-menu-preview[data-clipped-bottom] { -webkit-mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); }
@@ -46,17 +51,17 @@
 
 .gg-phone-menu-reactions,
 .gg-phone-menu-list {
-  background: var(--menu-bg);
-  color: var(--menu-fg);
+  background: var(--card);
+  color: var(--fg);
   box-shadow: var(--shadow-lift);
   transform-origin: var(--origin);
   animation: gg-phone-menu-pop 340ms var(--gg-phone-menu-ease) both;
 }
-.gg-phone-menu-reactions { border-radius: 24px; padding: 4px; box-sizing: border-box; max-width: calc(100vw - 16px); }
+.gg-phone-menu-reactions { width: min(288px, calc(100vw - 16px)); border-radius: 24px; padding: 4px; box-sizing: border-box; max-width: calc(100vw - 16px); }
 /* Seven touch-size buttons are wider than a 300 px page (a phone at a large system font size): they share the row instead. */
 .gg-phone-menu-reactions [role='group'] > * { width: 100%; max-width: var(--control-h-touch); min-width: 0; }
-.gg-phone-menu-reactions[data-expanded] { width: min(366px, calc(100vw - 16px)); border-radius: var(--radius-surface); padding: 8px; }
-.gg-phone-menu-reactions [role='group'] { padding-bottom: 0; }
+.gg-phone-menu-reactions [role='group'] { width: 100%; gap: 0; padding: 0; }
+.gg-phone-menu-reactions [role='group'] > * { height: 40px; min-height: 40px; flex: 1; padding: 0; }
 .gg-phone-menu-reactions [role='group'] > * { animation: gg-phone-menu-pop 340ms var(--gg-phone-menu-ease) both; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(2) { animation-delay: 22ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(3) { animation-delay: 44ms; }
@@ -66,15 +71,30 @@
 .gg-phone-menu-reactions [role='group'] > :nth-child(7) { animation-delay: 132ms; }
 /* The actions under the bubble: cells of icon over label, at most two rows of four (owner 12-12), so the menu stays short
    and the bubble keeps the height. Full width on a phone; a wide window keeps a phone-sized panel beside the bubble. */
-.gg-phone-menu-list { box-sizing: border-box; width: min(400px, calc(100vw - 16px)); padding: 6px; border-radius: var(--radius-surface); overflow-y: auto; overscroll-behavior: contain; animation-delay: 40ms; }
+.gg-phone-menu-list { box-sizing: border-box; width: min(400px, calc(100vw - 16px)); padding: 6px; border-radius: 20px; overflow-y: auto; overscroll-behavior: contain; animation-delay: 40ms; }
 .gg-phone-menu-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
 .gg-phone-menu-grid[data-one-row] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 /* A cell is a menu row (Menu.tsx MenuItem: highlight, danger, disabled) stood on end. Unlayered, so it beats the row recipe. */
-.gg-phone-menu-cell { flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 60px; padding: 9px 2px 7px; text-align: center; }
+.gg-phone-menu-list > .gg-menu-item {
+  min-height: 44px; padding: 8px 12px; gap: 12px; border-radius: 12px;
+}
+.gg-phone-menu-list .gg-menu-item-icon { color: inherit; }
+.gg-phone-menu-list > .gg-menu-item .gg-menu-item-icon { width: 22px; height: 22px; flex-basis: 22px; }
+.gg-phone-menu-list .gg-menu-item-icon > svg { width: 22px; height: 22px; }
+.gg-phone-menu-back { position: relative; }
+.gg-phone-menu-back::after {
+  content: ''; position: absolute; inset-inline: 1px; inset-block-end: 0; height: 1px;
+  background: var(--border); pointer-events: none;
+}
+.gg-phone-menu-ellipsis > circle { r: 1.25px; fill: currentColor; }
+/* 24 as the panel's icons (22) read; the same drawings as the catalog and the reaction under the bubble. */
+.gg-phone-menu :is(.gg-phone-menu-reactions, .gg-phone-menu-catalog) .gg-reaction-cell { font-size: 24px; }
+.gg-phone-menu-catalog { --reaction-cell: min(var(--control-h-touch), calc((100vw - 32px) / 8)); padding: 4px 2px 2px; }
+.gg-phone-menu-cell { border-radius: 12px; flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 60px; padding: 12px 2px 11px; text-align: center; }
 .gg-phone-menu-cell .gg-menu-item-icon,
 .gg-phone-menu-cell .gg-menu-item-icon > svg { width: 22px; height: 22px; flex: none; }
 /* A label wraps, never cut: a phone has no hover to show the rest. A long one (Open in system browser) makes its row taller. */
-.gg-phone-menu-cell .gg-menu-item-label { flex: none; max-width: 100%; font-size: var(--font-caption); line-height: var(--lh-caption); overflow-wrap: break-word; }
+.gg-phone-menu-cell .gg-menu-item-label { flex: none; max-width: 100%; font-size: .75rem; line-height: 1rem; font-weight: 500; white-space: normal; overflow-wrap: break-word; }
 .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-reactions, .gg-phone-menu-list) { animation: gg-phone-menu-leave 150ms ease-in both; }
 
 @keyframes gg-phone-menu-fade { from { opacity: 0; } }
@@ -89,4 +109,12 @@
   .gg-phone-menu-reactions [role='group'] > *,
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-name: gg-phone-menu-fade; animation-timing-function: linear; animation-direction: normal; }
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-direction: reverse; }
+}
+
+
+/* Move the outgoing quick strip toward the reference's left inset without affecting
+   the menu grid or the incoming strip. Positioning still clamps to viewport. */
+.gg-phone-menu-reactions[data-mine] { width: min(295px, calc(100vw - 16px)); }
+[data-theme='light'] .gg-phone-menu-list > .gg-menu-item[data-variant='danger'] {
+  color: color-mix(in srgb, var(--danger-solid) 75%, color-mix(in srgb, var(--danger) 56%, var(--color-white)));
 }

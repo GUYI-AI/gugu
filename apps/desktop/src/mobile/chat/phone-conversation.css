@@ -1,0 +1,96 @@
+/* Let a short name stay at the centre of the viewport, but lend a long name the
+   space opposite the second action. The minimums protect all three tap targets. */
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header] {
+  --font-title: .9375rem;
+  --lh-title: 1.25rem;
+  --font-weight-semibold: 600;
+  --room-trailing: var(--phone-header-hit-size);
+  block-size: var(--phone-header-height);
+  min-block-size: var(--phone-header-height);
+  padding: var(--phone-header-inset) 12px;
+  border: 0;
+  border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
+  gap: 8px;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+}
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
+  --room-trailing: calc(2 * var(--phone-header-hit-size));
+  --room-chip-gap: 4px;
+  padding-inline: 8px;
+  gap: 4px;
+}
+[data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading { min-width: 0; }
+[data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading-copy { align-items: center; }
+[data-phone-chat-surface] [data-chat-area-header] .gg-pane-title { overflow: visible; max-width: 100%; }
+[data-phone-chat-surface] [data-chat-area-header] > .gg-pane-actions { gap: 0; }
+[data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn,
+[data-phone-chat-surface] [data-chat-area-header] .gg-room-chip { color: var(--fg); }
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-chat-area-header] .gg-icon-btn[data-slot='icon-button'] {
+  justify-self: start;
+}
+.gg-room-chip {
+  position: relative;
+  display: flex;
+  gap: var(--room-chip-gap, 8px);
+  padding: 6px 4px 6px 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-block-size: var(--phone-header-face-size);
+  font-size: var(--font-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+  align-items: center;
+}
+.gg-room-chip > svg { opacity: .74; }
+.gg-room-card, .gg-room-more[data-slot] {
+  overflow-y: auto;
+  max-height: min(var(--available-height, 80dvh), 80dvh);
+  background: var(--card);
+  color: var(--fg);
+  border-radius: 24px;
+  box-shadow: var(--shadow-lift);
+  font-size: .9375rem;
+  line-height: 1.25rem;
+  padding: 16px;
+  width: min(328px, calc(100vw - 24px));
+}
+.gg-room-more[data-slot] { width: min(252px, calc(100vw - 24px)); padding: 8px; }
+.gg-room-apps [data-app-id] .gg-sidebar-launch-icon { width: 20px; height: 20px; }
+.gg-room-more .gg-menu-item, .gg-room-apps [data-app-id] {
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: .9375rem;
+  line-height: 1.25rem;
+}
+.gg-room-more .gg-menu-item-label { white-space: normal; overflow-wrap: anywhere; }
+.gg-room-more .gg-menu-item-icon, .gg-room-more .gg-menu-item-icon svg { width: 20px; height: 20px; }
+.gg-room-shortcuts { display: flex; padding-block: 12px 8px; gap: 8px; margin-top: 12px; border-top: 1px solid var(--border); }
+.gg-room-shortcuts button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 16px; padding: 12px; background: var(--muted); font-size: .75rem; line-height: 1rem; }
+.gg-room-shortcuts button[aria-checked='true'] { background: var(--row-active, var(--border)); font-weight: 600; }
+.gg-room-shortcuts svg { width: 20px; height: 20px; }
+
+[data-phone-shell] .gg-pane-header[data-mobile].gg-phone-file-head {
+  padding-inline: 8px;
+  gap: 8px;
+}
+.gg-phone-file-head .gg-pane-actions { gap: 8px; }
+[data-phone-shell] .gg-pane-header.gg-phone-file-head .gg-pane-title[data-title-level],
+[data-phone-shell] .gg-pane-header.gg-phone-file-head .gg-pane-title {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: 600;
+}
+.gg-phone-folder-head .gg-pane-heading { padding-inline-start: 8px; transform: translateY(-2px); }
+.gg-phone-file-head .gg-pane-meta { font-size: .75rem; line-height: 1rem; }
+[data-phone-shell] .gg-pane-header[data-mobile] [data-testid='group-app-slot-more'][data-phone-header-round] {
+  display: grid;
+  place-items: center;
+  color: var(--fg);
+}
+
+[data-phone-text-preview] [data-file-selection] pre {
+  font-family: inherit;
+  font-size: .9375rem !important;
+  line-height: 1.25rem !important;
+}

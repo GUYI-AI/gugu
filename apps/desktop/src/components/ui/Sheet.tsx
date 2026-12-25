@@ -95,6 +95,8 @@ interface SheetProps {
    * 与 `fullScreenMobile` 互斥(全屏优先)。
    */
   mobileFitContent?: boolean
+  /** Read-only phone sheets use the document viewport, outside any scroll/paint containment of their trigger. */
+  mobileViewportRoot?: boolean
   /** data-testid on the content container (e2e). The container also carries data-sheet-mobile. */
   testId?: string
   /** Accessible label for the dialog. */
@@ -115,8 +117,9 @@ interface SheetProps {
   closeOnBackdrop?: boolean
   /** Keep the scrim and outside dismissal, but let the underlying surface handle the same tap. */
   backgroundInteractive?: boolean
-  /** Add the standard scrim when this sheet opens inside another dialog. */
-  dimNested?: boolean
+  /** Add the standard scrim when this sheet opens inside another dialog. 'soft': a small question's lighter scrim on
+   *  the desktop, nested or not (the registered modals' one). */
+  dimNested?: boolean | 'soft'
   /**
    * Stacking order. Default: just above the sheet it is opened from (each Sheet tells its content its layer), else
    * var(--z-modal) —— a dialog opened inside Settings or a page modal (--z-settings) is never drawn under it.
@@ -131,21 +134,38 @@ function sheetInteraction(backgroundInteractive: boolean) {
     : { modal: true, ariaModal: true, backdropPointerEvents: undefined } as const
 }
 
+function useSheetLayer(mobile: boolean, mobileViewportRoot: boolean, zIndex: number | string) {
+  const measuredViewport = useContext(PhoneViewportContext)
+  const rootedMobile = mobile && mobileViewportRoot
+  const viewport = rootedMobile ? null : measuredViewport
+  const viewportStyle: CSSProperties = {
+    alignItems: mobile ? 'flex-end' : 'center',
+    padding: mobile ? 0 : '16px',
+    zIndex,
+    ...(mobile && viewport && viewport.viewportHeight !== null ? {
+      top: viewport.viewportOffsetTop,
+      bottom: 'auto',
+      height: viewport.viewportHeight,
+    } : {}),
+  }
+  return { viewport, viewportStyle, portalProps: rootedMobile ? { container: document.body } : {} }
+}
+
 export function Sheet({
   open = true, onClosed, onClose, onEscape, children,
   desktopWidth = 'min(420px, 100%)',
   desktopMaxHeight = 'min(560px, calc(100dvh - 32px))',
   desktopHeight,
-  mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false,
+  mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false, mobileViewportRoot = false,
   testId, ariaLabel, finalFocus, focusFrame = false, titleId,
   closeOnBackdrop = true, backgroundInteractive = false, dimNested = false, zIndex: zIndexProp,
 }: SheetProps) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
-  const viewport = useContext(PhoneViewportContext)
   // An explicit layer is the caller's choice; the default follows the surface it is opened from (useUiPopupZIndex).
   const layered = useUiPopupZIndex('var(--z-modal)')
   const zIndex = zIndexProp ?? layered
+  const { viewport, viewportStyle, portalProps } = useSheetLayer(mobile, mobileViewportRoot, zIndex)
   // Back offers the caller an Escape step first. The sheet closes only if it goes unhandled.
   useBackLayer(() => { if (!onEscape?.()) onClose() }, open)
   const [popup, setPopup] = useState<HTMLElement | null>(null)
@@ -166,21 +186,14 @@ export function Sheet({
       maxHeight: viewportHeight === null ? (fullScreenMobile ? undefined : mobileHeight)
         : fullScreenMobile ? viewportHeight : `min(${mobileHeight}, ${viewportHeight}px)`,
       borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
+      // A full-screen page is laid over the shell, outside its status-bar padding (@@@mobile-safe-area-top): it keeps
+      // the status bar clear itself, as the shell does, so no page inside has to.
+      paddingBlockStart: fullScreenMobile ? 'env(safe-area-inset-top)' : undefined,
       paddingBlockEnd: 'env(safe-area-inset-bottom)',
     }
   }
-  const viewportStyle: CSSProperties = {
-    alignItems: mobile ? 'flex-end' : 'center',
-    padding: mobile ? 0 : '16px',
-    zIndex,
-    ...(mobile && viewport && viewport.viewportHeight !== null ? {
-      top: viewport.viewportOffsetTop,
-      bottom: 'auto',
-      height: viewport.viewportHeight,
-    } : {}),
-  }
   const interaction = sheetInteraction(backgroundInteractive)
-  const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }),
+  const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: dimNested === 'soft' && !mobile ? 'var(--bg-overlay-soft)' : 'var(--bg-overlay-modal)' }),
     pointerEvents: interaction.backdropPointerEvents }
   const desktopStyle: CSSProperties = {
     width: desktopWidth, maxWidth: '100%',
@@ -212,7 +225,7 @@ export function Sheet({
         }
       }}
     >
-      {open ? <Dialog.Portal>
+      {open ? <Dialog.Portal {...portalProps}>
         <Dialog.Backdrop
           forceRender
           // A full-screen phone page has no surrounding surface to dim. Keep the input shield, not a scrim that flashes through its exit.

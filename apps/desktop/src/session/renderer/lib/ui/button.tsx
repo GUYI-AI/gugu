@@ -52,19 +52,27 @@ const buttonVariants = cva(
   }
 );
 
-export type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants>;
+export type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & {
+  /**
+   * Why this button is disabled, shown on hover. Only for a sentence that says why (a plain label stays a `title`): a
+   * disabled button otherwise takes no pointer events, so its title never shows (GUYI-AI/gugu-dev#2724).
+   */
+  disabledReason?: string;
+};
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant = 'default', size = 'default', ...props },
+  { className, variant = 'default', size = 'default', disabledReason, ...props },
   ref,
 ) {
+  const explained = props.disabled && disabledReason ? disabledReason : undefined;
   return (
     <ButtonPrimitive
       ref={ref}
       data-slot="button"
       data-variant={variant}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size, className }), explained && 'disabled:pointer-events-auto')}
       {...props}
+      {...(explained ? { title: explained } : {})}
     />
   );
 });

@@ -25,7 +25,7 @@ it('still clears an enabled inventory search and returns focus to the input', as
   const harness = createReactHarness()
   const setQuery = vi.fn()
   try {
-    await harness.render(<InstalledItems items={[]} section="apps" layout="list" setLayout={vi.fn()} query="notes" setQuery={setQuery} />)
+    await harness.render(<InstalledItems items={[]} section="apps" query="notes" setQuery={setQuery} unfolded={new Set()} setUnfolded={vi.fn()} />)
     const input = harness.container.querySelector<HTMLInputElement>('input[type="search"]')!
     await act(async () => input.parentElement!.querySelector('button')!.click())
     expect(setQuery).toHaveBeenCalledExactlyOnceWith('')

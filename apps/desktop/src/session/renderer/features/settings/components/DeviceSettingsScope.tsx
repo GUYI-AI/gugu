@@ -1,7 +1,7 @@
 // 任务里的机器组:选哪台机器,项目目录、git 行为与 tmux 就读写哪台机器。
 import { observer } from 'mobx-react-lite';
 import { useMemo, type ReactNode } from 'react';
-import { DeviceScopeNoticeLine, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
+import { DeviceScopeNoticeLine, MACHINE_LIST_PENDING, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -17,7 +17,8 @@ import { appSettingsModel } from '../app-settings-client';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 
 export const DeviceSettingsScope = observer(function DeviceSettingsScope({ children }: { children: ReactNode }) {
-  const selected = useSelectedRemoteDevice(settingsDeviceStore);
+  const picked = useSelectedRemoteDevice(settingsDeviceStore);
+  const selected = picked === MACHINE_LIST_PENDING ? null : picked;
   const deviceId = selected?.deviceId ?? null;
   const label = selected?.device.label ?? '';
   const online = selected?.device.isOnline ?? false;
@@ -29,6 +30,8 @@ export const DeviceSettingsScope = observer(function DeviceSettingsScope({ child
         : LOCAL_SETTINGS_HOST,
     [deviceId, label, online, lastSeenAt]
   );
+  // The chosen machine is not known yet (machine list not read): no settings are shown, so none are read or changed on this computer.
+  if (picked === MACHINE_LIST_PENDING) return null;
   return (
     // 换机器 = 换一份:上一台没存完的输入不带到下一台。
     <SettingsHostProvider value={host} key={host.key}>

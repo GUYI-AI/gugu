@@ -1,5 +1,6 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { ownServerHeader } from '@/pages/login/ownServerHeader'
 import './pane-header.css'
 
 /**
@@ -61,6 +62,8 @@ export function PaneHeader({ title, subtitle, titleLeading, titleLevel, leading,
   // 标题一行、超出省略号(.gg-pane-title);悬停看全名。
   const fullTitle = typeof title === 'string' ? title : undefined
   const centerTitle = mobile && centered
+  // @@@own-server - a phone page's header says it is on a self-hosted server.
+  const ownMark = ownServerHeader({ mobile, atWindowEdge, centered, title })
   const structuredTitle = centerTitle || titleLevel !== undefined || subtitle !== undefined || titleLeading !== undefined
   return (
     <div
@@ -69,11 +72,13 @@ export function PaneHeader({ title, subtitle, titleLeading, titleLevel, leading,
       data-mobile={mobile || undefined}
       data-divider={divider || undefined}
       data-window-edge={atWindowEdge || undefined}
+      {...ownMark.data}
       data-centered={centerTitle || undefined}
       data-inline={mobile && Boolean(leading) || undefined}
       className={cn('gg-pane-header window-drag-region', className)}
     >
       {leading}
+      {ownMark.before}
       {structuredTitle ? (
         <div className="gg-pane-heading">
           {titleLeading !== undefined ? <div className="gg-pane-heading-leading">{titleLeading}</div> : null}
@@ -83,6 +88,7 @@ export function PaneHeader({ title, subtitle, titleLeading, titleLevel, leading,
           </div>
         </div>
       ) : typeof title === 'string' ? <h2 className="gg-pane-title" title={fullTitle}>{title}</h2> : title}
+      {ownMark.after}
       {children}
       {actions ? <div className="gg-pane-actions window-no-drag-region">{actions}</div> : null}
     </div>

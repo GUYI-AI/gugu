@@ -286,6 +286,19 @@ describe('markdown dialect', () => {
     ]);
   });
 
+  it('keeps the punctuation that closes a formula on the formula\'s line', () => {
+    const formula = () => ({ type: 'element', tagName: 'code', properties: { className: ['language-math', 'math-inline'] }, children: [{ type: 'text', value: 'x^2' }] });
+    const paragraph = (after: string) => {
+      const tree = { type: 'root', children: [{ type: 'element', tagName: 'p', properties: {}, children: [formula(), { type: 'text', value: after }] }] };
+      return (unified().use(markdownRehypePlugins({ trust: 'chat' })).runSync(tree as never) as unknown as HastTree).children![0].children!;
+    };
+    const [bound, rest] = paragraph('。下一句');
+    expect([bound.tagName, bound.children?.[0]?.properties?.className, bound.children?.[1]?.value]).toEqual(['span', ['katex'], '。']);
+    expect(rest.value).toBe('下一句');
+    // Words after a formula are ordinary text: the line may break before them.
+    expect(paragraph(' is the area')[0].properties?.className).toEqual(['katex']);
+  });
+
   it('rewrites LaTeX-native delimiters to the dollar forms', () => {
     expect(normalizeMarkdownSource('area \\(x^2\\)')).toBe('area $x^2$');
     expect(normalizeMarkdownSource('`\\(kept\\)`')).toBe('`\\(kept\\)`');

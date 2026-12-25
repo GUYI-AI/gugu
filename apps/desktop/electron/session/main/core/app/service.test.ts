@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
@@ -39,6 +39,8 @@ vi.mock('node:child_process', () => ({
   exec: mocks.exec,
 }));
 
+vi.mock('./file-handlers', () => ({ revealFile: mocks.showItemInFolder }));
+
 vi.mock('electron', () => ({
   app: {
     getAppPath: vi.fn(() => ''),
@@ -56,7 +58,6 @@ vi.mock('electron', () => ({
   shell: {
     openExternal: mocks.openExternal,
     openPath: mocks.openPath,
-    showItemInFolder: mocks.showItemInFolder,
   },
 }));
 
@@ -114,7 +115,7 @@ const testHome = join(filePathsRoot, 'home');
 await mkdir(testHome);
 vi.mocked(homedir).mockReturnValue(testHome);
 
-const { appService } = await import('./service');
+const { appService, PathNotOnThisComputer } = await import('./service');
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
 
@@ -273,6 +274,43 @@ describe('AppService.openIn', () => {
     }
   });
 
+  it('a path that is not on this computer is said to be missing, and nothing is shown', async () => {
+    const dir = await makeTempDir();
+    try {
+      const error = await appService.openIn({ app: 'finder', path: join(dir, 'gone') }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(PathNotOnThisComputer);
+      expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+      expect(mocks.openPath).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a relative path is refused, never resolved against the app\'s own folder', async () => {
+    await expect(appService.openIn({ app: 'finder', path: 'Applications' })).rejects.toThrow(/absolute/);
+    expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+    expect(mocks.openPath).not.toHaveBeenCalled();
+  });
+
+  it('a macOS app (a folder that runs) is only shown, never opened — also through a link to it', async () => {
+    const dir = await makeTempDir();
+    const bundle = join(dir, 'Tool.app');
+    const renamed = join(dir, 'Renamed');
+    const link = join(dir, 'Shortcut');
+    try {
+      await mkdir(join(bundle, 'Contents'), { recursive: true });
+      await writeFile(join(bundle, 'Contents', 'Info.plist'), '<plist/>');
+      await mkdir(join(renamed, 'Contents'), { recursive: true });
+      await writeFile(join(renamed, 'Contents', 'Info.plist'), '<plist/>');
+      await symlink(bundle, link);
+      for (const target of [bundle, renamed, link]) await appService.openIn({ app: 'finder', path: target });
+      expect(mocks.showItemInFolder.mock.calls).toEqual([[bundle], [renamed], [link]]);
+      expect(mocks.openPath).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('目录打不开时响亮报错,不吞掉 Electron 给的原因', async () => {
     const dir = await makeTempDir();
     try {
@@ -294,7 +332,7 @@ describe('AppService.showItemInFolder', () => {
     vi.clearAllMocks();
   });
 
-  it('reveals the resolved path with Electron shell.showItemInFolder', async () => {
+  it('passes the resolved path to the system file manager', async () => {
     await appService.showItemInFolder(testHome);
 
     expect(mocks.showItemInFolder).toHaveBeenCalledWith(testHome);
@@ -305,6 +343,23 @@ describe('AppService.showItemInFolder', () => {
       'Path must be inside the user home directory'
     );
     expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+  });
+});
+
+// The picture in a message, read by this machine and by other computers showing its sessions: a file named like an image
+// that links to one that is not (a key under ~/.ssh) is refused, never handed out as base64.
+describe('AppService.readUserImageDataUrl', () => {
+  it('reads an image under home, and refuses an image-named link to a file that is not one', async ({ onTestFinished }) => {
+    const dir = await mkdtemp(join(testHome, 'images-'));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await writeFile(join(dir, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    await writeFile(join(dir, 'id_rsa'), '-----BEGIN OPENSSH PRIVATE KEY-----\n');
+    await symlink(join(dir, 'id_rsa'), join(dir, 'a.png'));
+    await symlink(join(dir, 'shot.png'), join(dir, 'b.png'));
+
+    await expect(appService.readUserImageDataUrl(join(dir, 'shot.png'))).resolves.toEqual({ dataUrl: 'data:image/png;base64,iVBORw==' });
+    await expect(appService.readUserImageDataUrl(join(dir, 'b.png'))).resolves.toEqual({ dataUrl: 'data:image/png;base64,iVBORw==' });
+    await expect(appService.readUserImageDataUrl(join(dir, 'a.png'))).rejects.toThrow('Not an image path');
   });
 });
 

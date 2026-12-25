@@ -1,9 +1,94 @@
-/* The native phone shell also runs on wide iPads. Its chrome follows the shell, not a width breakpoint. */
-[data-phone-message-search] [data-testid='global-search'] {
+/* The native phone shell also runs on wide iPads. Its chrome follows the shell, not a width breakpoint.
+   Searching everywhere and searching one conversation look the same. Two lines: faces 16 in, words 68. */
+[data-phone-message-search] [data-global-search-scope] {
+  --search-col: 40px;
+  --search-gap: 12px;
   height: 100%;
   min-height: 0;
   max-height: none;
 }
 
 [data-phone-message-search] [data-search-close] { display: block; }
-[data-phone-message-search] [data-search-keyboard-hints] { display: none; }
+
+[data-phone-message-search] [data-global-search-scope] > :first-child {
+  padding: 4px 8px 4px 16px;
+  height: auto;
+  min-height: 52px;
+  gap: 4px;
+}
+[data-phone-message-search] [data-global-search-scope] > :first-child > div {
+  height: 40px;
+  gap: 8px;
+  padding-inline: 12px;
+  background: var(--muted);
+  border-radius: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-phone-message-search] [data-global-search-scope] [data-search-glyph] { width: 20px; }
+[data-phone-message-search] [data-global-search-scope] [data-search-query] {
+  min-width: 36px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-message-search] [data-global-search-scope] [data-search-close] {
+  margin: 0;
+  padding: 0 12px;
+  min-height: 44px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 500;
+}
+/* The condition chips in the field give way to the words. */
+[data-phone-message-search] [data-global-search-scope] > :first-child > div > span:has(> button[aria-label]) {
+  min-width: 40px;
+  max-width: 46%;
+  flex-shrink: 1;
+  font-weight: 500;
+}
+
+[data-phone-message-search] [data-global-search-scope] > [role='listbox'] {
+  padding: 4px 8px max(32px, env(safe-area-inset-bottom));
+  overflow-x: hidden;
+}
+
+[data-phone-message-search] [data-global-search-scope] .gg-global-search-types {
+  margin: 0;
+  padding: 8px 8px 4px;
+  border: 0;
+  gap: 8px;
+}
+[data-phone-message-search] [data-global-search-scope] [data-quick] {
+  position: relative;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  background: var(--muted);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+}
+/* 44 to the finger around the 36 drawn. */
+[data-phone-message-search] [data-global-search-scope] [data-quick]::after { content: ''; position: absolute; inset: -4px 0; }
+[data-phone-message-search] [data-global-search-scope] [data-quick] > span { width: 16px; height: 16px; color: var(--muted-fg); }
+[data-phone-message-search] [data-global-search-scope] [data-quick] svg { width: 16px; height: 16px; }
+
+[data-phone-message-search] [data-global-search-scope] .gg-global-search-recent { padding: 12px 0 0; }
+[data-phone-message-search] [data-global-search-scope] .gg-global-search-recent-label { height: 32px; }
+[data-phone-message-search] [data-global-search-scope] .gg-global-search-recent-clear {
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted-fg);
+}
+[data-phone-message-search] [data-global-search-scope] .gg-global-search-recent-words {
+  height: 52px;
+  font-size: var(--font-title);
+  line-height: var(--phone-name-line);
+  overflow-wrap: anywhere;
+}
+[data-phone-message-search] [data-global-search-scope] .gg-global-search-recent-words svg { width: 20px; height: 20px; }
+
+[data-phone-message-search] [data-global-search-scope] .gg-section-label.gg-section-label { height: 32px; }
+[data-phone-message-search] [data-global-search-scope] .gg-list-row { min-height: 64px; padding: 8px; }
+/* The star sits on the second line, beside the found words. */
+[data-phone-message-search] .gg-search-star.gg-ghost { bottom: calc(var(--row-pad) + var(--lh-body) / 2 - 12px); }

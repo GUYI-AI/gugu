@@ -1,3 +1,4 @@
+import { formatProviderId as formatIntegrationId } from '../../../shared/core/issues/format-provider-id';
 import type { IntegrationError } from '@gugu/session-plugins/integrations';
 import type { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { IssueProviderType } from '@shared/issue-providers';
@@ -18,14 +19,6 @@ export function isIssueIntegration(
   integration: IntegrationMetadata
 ): integration is IntegrationMetadata & { id: IssueProviderType } {
   return integration.features.includes('issues');
-}
-
-function formatIntegrationId(id: string): string {
-  return id
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
 }
 
 export function getIntegrationName(

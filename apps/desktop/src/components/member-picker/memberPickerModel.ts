@@ -29,10 +29,12 @@ export type PickerSource =
   | { key: 'recent'; kind: 'recent'; entries: PickerEntry[] }
   | { key: 'people'; kind: 'people'; entries: PickerEntry[] }
   | { key: string; kind: 'device'; section: ContactsDeviceSection; entries: PickerEntry[] }
+  | { key: 'external'; kind: 'external'; entries: PickerEntry[] }
 
 export function pickerSourceLabel(source: PickerSource, t: TFunction<'contacts'>): string {
   if (source.kind === 'recent') return t('memberPicker.recent')
   if (source.kind === 'people') return t('panel.contactSectionTitle')
+  if (source.kind === 'external') return t('panel.externalSectionTitle')
   const { scope, displayLabel, key } = source.section
   if (scope === 'local') return displayLabel ? t('memberPicker.localDevice', { name: displayLabel }) : t('panel.localDeviceSectionTitle')
   if (scope === 'cloud') return t('panel.cloudDeviceSectionTitle')
@@ -80,7 +82,12 @@ const folderName = (path: string | null | undefined) => {
 const stamp = (entry: PickerEntry) => ({ id: entry.contact.id, activityMs: entry.lastAt || activityMs(null, entry.contact.created_at) })
 const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(stamp(a), stamp(b))
 
-export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true }: {
+/** gugu-dev#2745 The viewer's group bots: none joins anywhere but its own group, so only `returning` (removed from this one) is listed. */
+export type PickerBots = { mine: ReadonlySet<string>; returning: ReadonlySet<string> }
+
+const NO_BOTS: PickerBots = { mine: new Set(), returning: new Set() }
+
+export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, bots = NO_BOTS }: {
   contacts: ContactUser[]
   currentUserId: string | null
   /** The retired personal assistant never starts again, so it is no one to add to a group (gugu-dev#2318). */
@@ -91,6 +98,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
   now: number
   /** false = 这里不能拉人进来(没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
   withPeople?: boolean
+  bots?: PickerBots
 }): PickerModel {
   const sessions = agentSessions(devices, live)
   const people: PickerEntry[] = []
@@ -102,6 +110,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       continue
     }
     // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。资料还没读到 = 两样都不知道,先不列。
+    if (bots.mine.has(contact.id) && !bots.returning.has(contact.id)) continue
     if (!hasProfile(contact) || isCloudAgentMarked(contact) || contact.id === retiredAssistantId || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
     const session = sessions.get(contact.id)
     agents.push({
@@ -112,13 +121,15 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
     })
   }
   const entryOf = new Map([...people, ...agents].map((entry) => [entry.contact.id, entry]))
-  const sections = partitionContactsByDevice(agents.map((entry) => entry.contact), [], {}, devices, currentUserId).sections.filter((section) => section.agents.length > 0)
+  const external = agents.filter((entry) => bots.returning.has(entry.contact.id))
+  const sections = partitionContactsByDevice(agents.filter((entry) => !bots.returning.has(entry.contact.id)).map((entry) => entry.contact), [], {}, devices, currentUserId).sections.filter((section) => section.agents.length > 0)
   const sectionOf = new Map(sections.flatMap((section) => section.agents.map((agent) => [agent.id, section] as const)))
   const isRecent = (entry: PickerEntry) => entry.lastAt > now - RECENT_WINDOW_MS
   const sources: PickerSource[] = [
     { key: 'recent', kind: 'recent', entries: [...people, ...agents].filter(isRecent).sort(byRecent) },
     { key: 'people', kind: 'people', entries: groupContacts(people.map((entry) => entry.contact)).flatMap((group) => group.items.map((contact) => entryOf.get(contact.id)!)) },
     ...sections.map((section): PickerSource => ({ key: section.key, kind: 'device', section, entries: section.agents.map((agent) => entryOf.get(agent.id)!).sort(byRecent) })),
+    ...(external.length ? [{ key: 'external', kind: 'external', entries: external.sort(byRecent) } as const] : []),
   ]
   return {
     people,
@@ -130,6 +141,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       if (!entry) return []
       const keys = isRecent(entry) ? ['recent'] : []
       const section = sectionOf.get(id)
+      if (bots.returning.has(id)) return [...keys, 'external']
       return entry.contact.type === 'agent' ? (section ? [...keys, section.key] : keys) : [...keys, 'people']
     },
     searchFields: (contact, agentTypeOf) => {
@@ -144,6 +156,12 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       ]
     },
   }
+}
+
+/** The address book and then the organization's other members, each person once. */
+export function withMembers(contacts: ContactUser[], members: readonly ContactUser[]): ContactUser[] {
+  const known = new Set(contacts.map((contact) => contact.id))
+  return [...contacts, ...members.filter((member) => !known.has(member.id))]
 }
 
 /** 一台设备里有不止一个项目时,项目作为这台设备里的一排筛选;一个项目就不出。 */

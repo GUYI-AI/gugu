@@ -2,6 +2,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readOnce } from '@/lib/replica';
 import { Button } from '@/components/ui/Button';
+import { PreviewNotice } from './PreviewNotice';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
 import { HtmlPreviewSurface } from './HtmlPreviewSurface';
@@ -125,10 +126,7 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
 
   if (failed) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[var(--card)] px-6 text-center text-xs text-[var(--text-secondary)]">
-        <p role="alert">{failed}</p>
-        <Button size="sm" variant="secondary" onClick={() => setAttempt(n => n + 1)}>{translateSessionMessage('settings.readAgain')}</Button>
-      </div>
+      <PreviewNotice alert name={fileName} action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>{translateSessionMessage('settings.readAgain')}</Button>}>{failed}</PreviewNotice>
     );
   }
 

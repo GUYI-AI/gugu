@@ -30,6 +30,7 @@ import {
 } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
 import * as create from './create-session';
+import { resolveFolderWorkspace } from './folder-workspace';
 import { createSkills } from '../agents/create-skills';
 import * as service from './service';
 import { markNativeConversationVisible, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
@@ -51,13 +52,15 @@ function ownedBy(sender: number) {
   return entry;
 }
 
-/** 一条线断了:它开的订阅全拆。 */
-export function releaseSubscriptionsOf(sender: number): void {
+/** Transfer ownership before any release callback runs. */
+export function takeTimelineSubscriptions(sender: number): Array<() => void> {
   const entry = owned.get(sender);
-  if (!entry) return;
+  if (!entry) return [];
   owned.delete(sender);
-  for (const id of entry.timeline) service.unsubscribe(id);
-  for (const id of entry.sessions) service.unsubscribeSessions(id);
+  return [
+    ...Array.from(entry.timeline, id => () => service.unsubscribe(id)),
+    ...Array.from(entry.sessions, id => () => service.unsubscribeSessions(id)),
+  ];
 }
 
 /**
@@ -78,6 +81,8 @@ function trimmed<T>(result: service.SessionTimelineResult<T>, trim: boolean | un
 
 export const sessionTimelineController = createRPCController({
   sessionsList: async () => service.listSessions(),
+  // A group folder of this machine, as another machine watches it: the same project and workspace its reads resolve to.
+  resolveFolderWorkspace: (path: string) => resolveFolderWorkspace(path),
   sessionOfAgent: (agentUserId: string) => service.sessionOfAgent(agentUserId),
   sessionNativeAttachment: service.nativeAttachment,
   sessionReadState: (input: { conversationId: string }) => ({ unreadKeys: nativeConversationUnread(input.conversationId), ownerNotificationUnreadKeys: nativeOwnerNotificationUnread(input.conversationId) }),
@@ -121,7 +126,7 @@ export const sessionTimelineController = createRPCController({
   sessionQueue: (input: Parameters<typeof service.changeQueue>[0]) => service.changeQueue(input),
   sessionSend: (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request)),
   sessionRespond: (input: SessionpageSessionRespondRequest) => service.respond(input),
-  sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId),
+  sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId, input.turnId),
   sessionUpdate: (input: SessionpageSessionUpdateRequest) => service.updateSession(input),
   sessionOptions: (input: SessionpageSessionOptionsRequest) => service.sessionOptions(input),
   sessionSetOption: (input: SessionpageSessionSetOptionRequest) => service.setSessionOptionValue(input),

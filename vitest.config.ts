@@ -14,6 +14,7 @@ import { provenance } from './packages/session-chat-ui/src/tests/render-verify/p
 import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
 import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
+import { editionAliases } from './scripts/edition/edition.mjs'
 
 // The Mac Studio CI slots all share one 32-core host, and vitest sizes its worker pool from the
 // core count of the *machine*, not of the slot. Eight slots left uncapped therefore ask for roughly
@@ -93,7 +94,7 @@ const unitModuleCache = process.env.GUGU_CI_SLOT_ID || process.env.GUGU_VITEST_M
 // itself (see there). The browser projects are not in this: they reload their page per file.
 const sharedWorker = (...setupFiles: string[]) => ({
   isolate: false,
-  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), ...setupFiles, resolve(__dirname, 'tests/support/file-start-globals.ts')],
+  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), resolve(__dirname, 'tests/support/no-real-backend.ts'), ...setupFiles, resolve(__dirname, 'tests/support/official-installation.ts'), resolve(__dirname, 'tests/support/file-start-globals.ts')],
 })
 
 // Tests must not depend on a gitignored .env.local. Provide dummy Supabase
@@ -116,6 +117,7 @@ const sessionAliases = emdashAliasEntries.map(([find, replacement]) => ({ find, 
 
 const alias = [
   ...sessionAliases,
+  ...Object.entries(editionAliases()).map(([find, replacement]) => ({ find, replacement })),
   {
     find: '@gugu/core',
     replacement: fileURLToPath(new URL('./packages/core/src', import.meta.url)),
@@ -253,6 +255,8 @@ export default defineConfig({
   define: {
     // Tests render the desktop renderer (the default GUGU_TARGET).
     __GUGU_TARGET__: JSON.stringify('electron'),
+    // The one constant tests take from the environment: `GUGU_REGION=cn pnpm test` runs them as the China edition.
+    __GUGU_REGION__: JSON.stringify(process.env.GUGU_REGION ?? ''),
     __GUGU_MARKET_URL__: JSON.stringify(
       (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
     ),
@@ -331,7 +335,9 @@ export default defineConfig({
         test: {
           name: 'supabase-contract',
           environment: 'jsdom',
-          setupFiles: ['tests/support/setup.ts'],
+          // Contract tests exercise the client against the community schema; which services the installation offers is
+          // the official default here too, so code that asks capabilities() first does not reach for the network.
+          setupFiles: ['tests/support/setup.ts', 'tests/support/official-installation.ts'],
           include: ['tests/contract/**/*.test.ts'],
           env: guguTestEnv,
         },
@@ -545,8 +551,8 @@ export default defineConfig({
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
             ...SCROLLBARS_SHOWN,
           ]),
-          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts'],
-          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
+          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
+          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
       },
       {

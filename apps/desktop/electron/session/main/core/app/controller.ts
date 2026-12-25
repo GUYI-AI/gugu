@@ -1,12 +1,16 @@
 import { mkdir } from 'node:fs/promises';
 import { legacySessionHomeDir, migrateLegacySessionHome, sessionHomeDir } from '@main/core/app/session-home-dir';
 import { homedir } from 'node:os';
+import { ensureWorkFolder } from './work-folder';
+import { prepareExample } from './example-folder';
+import type { ExampleId } from '@shared/core/app/first-screen';
+import type { SupportedLocale } from '@gugu/session-shared/format';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import type { OpenInAppId } from '@shared/openInApps';
+import { isValidOpenInAppId, type OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
 import { fileHandlers, openFileWith } from './file-handlers';
-import { appService } from './service';
+import { appService, PathNotOnThisComputer } from './service';
 
 export const appController = createRPCController({
   openExternal: async (url: string) => {
@@ -47,18 +51,7 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  readUserFile: async (path: string) => {
-    try {
-      const result = await appService.readUserFile(path);
-      return { success: true as const, ...result };
-    } catch (error) {
-      return {
-        success: false as const,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  },
-  /** 消息里那枚缩略图的字节:按绝对路径读一张图,走与 readUserFile 同一道 home jail(#5269)。 */
+  /** 消息里那枚缩略图的字节:按绝对路径读一张图,走 home jail(#5269)。 */
   readUserImageDataUrl: async (path: string) => {
     try {
       const result = await appService.readUserImageDataUrl(path);
@@ -99,9 +92,10 @@ export const appController = createRPCController({
   openIn: async (args: { app: OpenInAppId; path: string }) => {
     try {
       await appService.openIn(args);
-      return { success: true };
+      return { success: true as const };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
+      // `missing`: the path is not on this computer — the renderer says that, not the system's words.
+      return { success: false as const, error: error instanceof Error ? error.message : String(error), missing: error instanceof PathNotOnThisComputer };
     }
   },
   fileHandlers: (args: { path: string }) => fileHandlers(args.path).catch((error: unknown) => {
@@ -118,6 +112,10 @@ export const appController = createRPCController({
   },
   checkInstalledApps: () => appService.checkInstalledApps(),
   openInMenu: () => appService.openInMenu(),
+  rememberOpenIn: async (app: OpenInAppId) => {
+    if (!isValidOpenInAppId(app)) throw new Error('Unknown Open in program');
+    await appService.rememberOpenIn(app);
+  },
   listInstalledFonts: async (args?: { refresh?: boolean }) => {
     const { fonts, cached, error } = await appService.listInstalledFonts(args?.refresh);
     return { success: !error, fonts, cached, ...(error ? { error } : {}) };
@@ -152,6 +150,10 @@ export const appController = createRPCController({
   getHomeDirectory: (): string => homedir(),
   getElectronVersion: () => process.versions.electron,
   getPlatform: () => process.platform,
+  /** The folder an agent works in when the person chose none (`work-folder.ts`), made when it is not there yet. */
+  ensureWorkFolder: () => ensureWorkFolder(homedir()),
+  /** A first-screen example's own folder under it, with its data (`example-folder.ts`). */
+  prepareExample: (id: ExampleId, locale: SupportedLocale) => prepareExample(homedir(), id, locale),
   // The task composer may be used before the user has opened a repository. Keep
   // its internal execution context in app-owned storage rather than mutating the
   // user's home directory or inventing a visible project selection.

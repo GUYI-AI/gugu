@@ -3,15 +3,15 @@ import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityR
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
 import { randomUUID } from 'node:crypto'
-import { registerGuguDevice } from '../../../packages/core/src/cloud/deviceRegistration.ts'
+import { publishDeviceRow } from '../../../packages/core/src/cloud/deviceRegistration.ts'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { processPendingDeviceCommandsOnce, reportRuntimeInstanceHeartbeat, recoverOrphanedDeviceCommands } from '../../../packages/core/src/cloud/deviceCommands.ts'
 import { createAgentRuntimeStateReporter } from '../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
-import { createAgentRuntimeStatePublisher } from '../../../packages/core/src/cloud/deviceRuntimeSweep.ts'
+import { createPhoneAgentReporter, recordPhoneToolStart } from './phone-agent-presence.mjs'
 import { handleAgentCreateDeviceCommand, resolveGuguIds } from '../../../packages/core/src/local/agent/deviceCommandRuntime.ts'
-import { deliveryDisclosureMessage, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
-import { agentFailureNeedsModelChoice, agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
+import { deliveryDisclosureMessage, markInboxRowsRead, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
+import { agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
 import { buildSessionDirectEnvelope, readDeliveryEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { setCoreLoggerFactory } from '../../../packages/core/src/log.ts'
 import { REMOTE_PROTOCOL_VERSION, MIN_CLIENT_PROTOCOL } from '../../../packages/core/src/cloud/serverMachineHealth.ts'
@@ -39,8 +39,11 @@ import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { createPhoneTaskApi } from './phone-agent-task-api.mjs'
 import { createPhoneSkillsRuntime } from './phone-agent-skills.mjs'
 import { createPhonePreparation, phonePreparationFailureText, phoneRequestFailure } from './phone-agent-network.mjs'
-import { deferPhonePreparation, phonePreparationExpired, phonePreparationMayRun, phonePreparationWaitError } from './phone-agent-preparation-queue.mjs'
 import { annotationPromptText } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
+import { personalConversationPreview } from '../../../packages/session-core/src/session-record/personal-conversation.ts'
+import { activityPreviewSources } from '../../../packages/session-chat-ui/src/state/activity-preview.ts'
+import { enterAttention } from './phone-attention.mjs'
+import { createPhoneInstructions } from './phone-agent-instructions.mjs'
 
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
 const parseSession = (value) => {
@@ -50,7 +53,7 @@ const parseSession = (value) => {
 const uniqueProofs = (...sets) => [...new Map(sets.flatMap((entries) => entries ?? []).map((proof) => [JSON.stringify(proof), structuredClone(proof)])).values()]
 
 /** Native Android owns this process. No receive, credential, or execution loop depends on a WebView. */
-export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, emit, nativeCall, cloudFactory = createPhoneAgentCloud, rpcFactory = startPhoneAgentRpc, modelFactory = createPhoneModelAccess, actionFactory = createPhoneActionRuntime, resolveIdentities = resolveGuguIds, preparationOptions = {} }) {
+export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, emit, nativeCall, cloudFactory = createPhoneAgentCloud, rpcFactory = startPhoneAgentRpc, modelFactory = createPhoneModelAccess, actionFactory = createPhoneActionRuntime, resolveIdentities = resolveGuguIds }) {
   const config = { ...initialConfig }
   const ownerId = uuid(config.ownerId, 'ownerId')
   const deviceId = required(config.deviceId, 'deviceId')
@@ -65,12 +68,11 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   const healthErrors = { auth: null, rpc: null, heartbeat: null }
   const abort = new AbortController()
   const store = await openPhoneAgentStore(root, ownerId)
-  const preparationNow = preparationOptions.now ?? Date.now
   const projectId = stableId('phone-project', ownerId, deviceId)
   const project = { id: projectId, name: '手机任务', path: root }
   const host = {
-    runTurn, cancelTurn, emit, nativeCall, resolveIdentities, preparationOptions,
-    ownerId, deviceId, instanceId, root, env, healthErrors, abort, store, preparationNow, projectId, project, inboxScans,
+    runTurn, cancelTurn, emit, nativeCall, resolveIdentities,
+    ownerId, deviceId, instanceId, root, env, healthErrors, abort, store, projectId, project, inboxScans,
     config,
     stopped: false,
     ready: false,
@@ -115,11 +117,13 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   initializePhoneCloud(host, cloudFactory, modelFactory)
   host.retainedAgents = listRetainedPhoneAgents.bind(null, host)
   host.agents = listAvailablePhoneAgents.bind(null, host)
+  host.instructions = createPhoneInstructions({ directory: store.directory, agents: () => host.agents() })
   host.findSession = findPhoneSession.bind(null, host)
   host.retainUnavailableAgent = retainUnavailablePhoneAgent.bind(null, host)
-  host.reporter = createAgentRuntimeStateReporter(host.cloud.identity, { onGoneAgent: host.retainUnavailableAgent })
-  host.publishRuntimeState = createAgentRuntimeStatePublisher()
-  host.report = reportPhoneAgentState.bind(null, host)
+  host.report = createPhoneAgentReporter(
+    createAgentRuntimeStateReporter(host.cloud.identity, { onGoneAgent: host.retainUnavailableAgent }),
+    () => host.config.deviceRow?.label ?? host.config.deviceInfo?.model ?? 'Android',
+  )
   host.verifyAgent = verifyPhoneAgent.bind(null, host)
   host.preview = previewPhoneSession.bind(null, host)
   host.snapshot = snapshotPhoneSession.bind(null, host)
@@ -146,6 +150,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   host.invoke = invokePhoneHost.bind(null, host)
 
   const provider = createPhoneDeviceActionProvider(host)
+  host.publishedDeviceRows = new Map()
   host.heartbeat = heartbeatPhoneHost.bind(null, host)
   host.withdrawHostCapability = withdrawPhoneHostCapability.bind(null, host)
 
@@ -240,7 +245,7 @@ function createPhoneHostTimelines(host) {
     const proof = agent.dataProof ?? { groups: [], permissionRequirements: [] }
     const current = host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null
     const inputs = Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)).map((job) => job.inputDataProof).filter(Boolean)
-    await host.authorizeReply([...new Set([...proof.groups, ...(current?.usedGroups ?? []), ...inputs.flatMap((input) => input.groups)])], { sessionId: agent.sessionId, permissionRequirements: uniqueProofs(proof.permissionRequirements, current?.permissionRequirements, ...inputs.map((input) => input.permissionRequirements)) })
+    await host.authorizeReply([...new Set([...proof.groups, ...(current?.usedGroups ?? []), ...inputs.flatMap((input) => input.groups)])], { sessionId: agent.sessionId, reading: true, permissionRequirements: uniqueProofs(proof.permissionRequirements, current?.permissionRequirements, ...inputs.map((input) => input.permissionRequirements)) })
   } })
 }
 
@@ -481,16 +486,6 @@ async function retainUnavailablePhoneAgent(host, id) {
   await store.save(); host.publish()
 }
 
-function reportPhoneAgentState(host, agent, online = true) {
-  return host.publishRuntimeState(() => agent.removedIdentity || agent.ownershipError ? null : ({
-    agentUserId: agent.agentUserId, runtimeStatus: online ? 'online' : 'offline',
-    activityStatus: agent.status === 'working' ? 'running' : 'idle', agentStatus: agent.status,
-    agentStatusDetail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain',
-    runtimeKind: 'gugu', runtimeLabel: host.config.deviceRow?.label ?? host.config.deviceInfo?.model ?? 'Android',
-    recentActions: agent.recentActions ?? [], lastActionAt: agent.lastActionAt ?? null,
-  }), host.reporter)
-}
-
 async function verifyPhoneAgent(host, agentUserId) {
   const { ownerId, deviceId, store } = host
   const { data, error } = await host.cloud.identity.from('active_users').select('id,type,owner_user_id,device_id,display_name,gugu_number,desired_status').eq('id', uuid(agentUserId)).maybeSingle()
@@ -522,7 +517,9 @@ async function authorizePhoneReply(host, groups, message) {
   const { store } = host
   if (host.stopped || host.signingOut) throw Object.assign(new Error('The phone host has stopped; task data was not delivered'), { code: 'host_not_ready' })
   const currentAgent = store.state.agents[host.activeJob?.agentUserId]
-  const currentTurn = host.activeJob && (!message?.sessionId || message.sessionId === currentAgent?.sessionId)
+  // Stopping a turn stops what it would send, not the owner reading their own record: a page whose read is refused here
+  // is no longer pushed anything, and shows the turn running for as long as it stays open.
+  const currentTurn = !message?.reading && host.activeJob && (!message?.sessionId || message.sessionId === currentAgent?.sessionId)
   if (currentTurn && host.activeJob.cancelRequested) throw Object.assign(new Error('任务已取消'), { cancelled: true, code: 'cancelled' })
   if (!groups.length) return
   if (groups.some((group) => !host.config.grants?.[group])) throw Object.assign(new Error('Phone data permission was revoked; the result was not delivered'), { code: 'revoked' })
@@ -542,7 +539,12 @@ async function summarizePhoneSession(host, agent) {
   const status = agent.ownershipError ? 'error' : agent.status
   const row = { conversationId: agent.sessionId, projectId, title: agent.displayName, harness: 'pi', runtime: 'acp', agentStatus: status, status: { status, detail: status === 'working' ? 'running' : status === 'needs_user' ? 'question' : status === 'error' ? null : 'plain' }, lastInteractedAt: agent.lastActiveAt ?? null, supported: false, agent: { userId: agent.agentUserId }, chatId: agent.chatId, isPinned: false, parentConversationId: agent.caller?.sessionId ?? null, spawnedByConversationId: agent.caller?.sessionId ?? null }
   row.unseen = agent.agentStatusSeen !== 1
-  try { await host.timelines.snapshot(agent, { limit: 1, trim: true }); return { ...row, supported: true } }
+  try {
+    // The list row's words for the owner's own exchange: the desktop host's projection (nativeConversationListActivity), from the newest turn.
+    const turn = (await host.timelines.snapshot(agent, { limit: 1, trim: true })).turns.at(-1)
+    const preview = turn ? personalConversationPreview(turn, activityPreviewSources) : null
+    return { ...row, supported: true, ...(preview ? { nativeLastMessage: { ...preview, at: new Date(preview.at).toISOString() } } : {}) }
+  }
   catch (error) { return { ...row, unsupportedReason: error.message } }
 }
 
@@ -563,8 +565,6 @@ async function admitPhoneInput(host, input, signal) {
   if (proof && !store.state.jobs[input.id]) {
     const agent = target
     // Queued input is already part of the readable record, even if it never reaches Pi.
-    // Bind it before saving; a cancelled first input must not remain a legacy, epochless row.
-    agent.contextEpoch ??= randomUUID()
     agent.dataProof = { groups: [...new Set([...(agent.dataProof?.groups ?? []), ...proof.groups])], permissionRequirements: uniqueProofs(agent.dataProof?.permissionRequirements, proof.permissionRequirements) }
     admitted = { ...input, inputDataProof: structuredClone(proof), usedGroups: [...proof.groups], permissionRequirements: uniqueProofs(proof.permissionRequirements), contextEpoch: agent.contextEpoch }
   }
@@ -583,7 +583,7 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
   const scanGap = host.inboxGap
   await host.verifyAgent(agentUserId)
   const rowsById = new Map()
-  return pullAgentInbox(agentUserId, {
+  const deps = {
     accessToken: await host.cloud.token(), ownerUserId: ownerId, env,
     recipientIsRegistered: (id) => host.agents().some((row) => row.agentUserId === id),
     onScanComplete: () => {
@@ -591,7 +591,6 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       const previous = inboxScans.get(agentUserId)
       inboxScans.set(agentUserId, { nextAt: performance.now() + 300_000, gap: host.rpcConnected && scanGap === host.inboxGap ? scanGap : previous?.gap ?? -1 })
     },
-    deliveryTiming: () => 'idle-only',
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
     inject: async (input) => {
@@ -599,9 +598,14 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       if (!row) throw new Error('inbox admission has no authoritative source row')
       const confirmation = host.actions?.confirmationForMessage(agent, row)
       await host.admit({ id: phoneInboxJobId(store, agentUserId, input.sourceMessageId), agentUserId, prompt: input.text, ...(confirmation ? { kind: 'confirmation', ...confirmation } : {}), route: { kind: 'chat', chatId: row.chatId, sourceMessageId: row.id, senderUserId: row.senderUserId, whisper: row.isWhisper } })
-      return 'accepted'
+      // The job store is this phone's queue: the job (one per source message) is admitted once, however often a pull
+      // hands it over, and its rows are read once it is. A failed read receipt leaves them unread for the next pull,
+      // which finds the same job and only retries the receipt; the delivery itself did not fail.
+      await markInboxRowsRead(agentUserId, input.sources ?? [], deps).catch((error) => host.warn(`inbox read receipt failed: ${error.message}`))
+      return 'enqueued'
     },
-  })
+  }
+  return pullAgentInbox(agentUserId, deps)
 }
 
 async function fetchPhoneUnreadRows(host, agentUserId, rowsById, input) {
@@ -671,7 +675,7 @@ async function cancelPhoneAgent(host, agent, options = {}) {
   // A person's stop (holdsOwnInput) holds their own waiting words, queued for them to send now or delete; nothing starts
   // them on its own. Deliveries are not theirs to send or delete, and every other stop cancels what waits.
   if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') {
-    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) { job.held = true; delete job.networkWait }
+    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) job.held = true
     else { job.status = 'cancelled'; job.finishedAt = new Date().toISOString() }
     cancelled = true
   }
@@ -690,7 +694,7 @@ async function archivePhoneAgent(host, agent, removeSocialIdentity = true) {
   const { store, inboxScans } = host
   if (typeof removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
   if (agent.status === 'archived' && (!removeSocialIdentity || agent.removedIdentity)) return false
-  const settle = removeSocialIdentity && !agent.removedIdentity ? await host.publishRuntimeState.beginRemoval(agent.agentUserId) : null
+  const settle = removeSocialIdentity && !agent.removedIdentity ? await host.report.beginRemoval(agent.agentUserId) : null
   let removed = Boolean(agent.removedIdentity)
   try {
     const receipt = agent.removedIdentity ?? (removeSocialIdentity ? await archiveIdentity(host.cloud.identity, agent.agentUserId) : null)
@@ -712,7 +716,7 @@ async function tickPhoneCommands(host) {
     do {
       host.commandRerun = false
       if (await host.actions?.reconcile?.()) { host.publish(); for (const agent of host.agents()) await host.report(agent) }
-      const result = await processPendingDeviceCommandsOnce(host.cloud.identity, deviceId, host.handlers, { instanceId, signal: abort.signal, createClaimToken: randomUUID, resolveSettleClient: async () => host.cloud.identity, settleRetryDelaysMs: [1_000, 5_000], onCommandFailed: (command, error) => host.warn(`${command.type} 失败: ${error}`) })
+      const result = await processPendingDeviceCommandsOnce(host.cloud.identity, deviceId, host.handlers, { instanceId, signal: abort.signal, createClaimToken: randomUUID, resolveHolding: () => 'held', resolveSettleClient: async () => host.cloud.identity, settleRetryDelaysMs: [1_000, 5_000], onCommandFailed: (command, error) => host.warn(`${command.type} 失败: ${error}`) })
       if (result.some((item) => item.claimed && item.status === 'done')) host.commandRerun = true
     } while (host.commandRerun && !host.stopped && !host.signingOut)
   })().finally(() => { host.commandTick = null })
@@ -760,10 +764,9 @@ async function sendFromPhoneSession(host, agent, ids, content, said, sendId) {
 }
 
 async function runPhoneJob(host, job) {
-  const { store, preparationNow, abort, preparationOptions, cancelTurn } = host
+  const { store, abort, cancelTurn } = host
   const agent = host.agents().find((row) => row.agentUserId === job.agentUserId)
   if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该智能体'; await store.save(); return }
-  const waitExpired = phonePreparationExpired(job, preparationNow())
   job.status = 'running'; job.phase = 'preparing'; job.startedAt ??= new Date().toISOString(); agent.status = 'working'; agent.agentStatusSeen = 1; agent.lastError = null; agent.lastActiveAt = job.startedAt
   await store.save(); host.publish()
   let lease
@@ -775,19 +778,14 @@ async function runPhoneJob(host, job) {
   else abort.signal.addEventListener('abort', stopTurn, { once: true })
   if (job.cancelRequested) controller.abort(Object.assign(new Error('任务已取消'), { cancelled: true }))
   const checkCancelled = checkPhoneJobCancellation.bind(null, host, job, controller)
-  const prepare = createPhonePreparation({ ...preparationOptions, recoveryProbe: Boolean(store.state.preparationBackoff), signal: controller.signal,
-    run: host.cloud.prepareRequest ? (action, scope) => host.cloud.prepareRequest(action, scope) : undefined,
-    record: async (failure) => { host.recordRequestFailure({ phase: 'preparing', ...failure }); await store.save() },
-  })
+  const prepare = createPhonePreparation({ signal: controller.signal,
+    run: host.cloud.prepareRequest ? (action, scope) => host.cloud.prepareRequest(action, scope) : undefined })
   try {
     checkCancelled()
-    if (waitExpired) throw phonePreparationWaitError(job)
     const skillTurn = await preparePhoneJob(host, agent, job, controller, prepare)
     checkCancelled()
-    lease = await prepare('model-access.issue', () => host.models.issue(agent, { onExpired: (error) => { host.warn(error.message); cancelTurn(agent.sessionId) } }))
+    lease = await prepare(() => host.models.issue(agent, { onExpired: (error) => { host.warn(error.message); cancelTurn(agent.sessionId) } }))
     checkCancelled()
-    delete store.state.preparationBackoff; delete job.networkWait
-    await store.save()
     await executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites)
   } catch (error) {
     await failPhoneJob(host, agent, job, error)
@@ -832,11 +830,10 @@ async function preparePhoneJobContext(host, agent, job) {
 
 async function preparePhoneJob(host, agent, job, controller, prepare) {
   const { store } = host
-  const identity = await prepare('agent.verify', () => host.verifyAgent(agent.agentUserId))
+  const identity = await prepare(() => host.verifyAgent(agent.agentUserId))
   agent.displayName = identity.display_name ?? agent.displayName
   agent.guguNumber = identity.gugu_number ?? null
-  await prepare('agent.report', () => host.report(agent))
-  agent.contextEpoch ??= randomUUID()
+  await prepare(() => host.report(agent))
   job.contextEpoch = agent.contextEpoch
   if (job.inputDataProof) await authorizePhoneJobInput(host, agent, job)
   await preparePhoneJobContext(host, agent, job)
@@ -908,68 +905,58 @@ function handlePhoneJobEvent(host, agent, job, personalWrites, event) {
     host.publish(); return
   }
   if (event.type === 'tool_start') {
-    agent.lastActionAt = new Date().toISOString()
-    agent.recentActions = [event.name, ...(agent.recentActions ?? [])].slice(0, 5)
+    recordPhoneToolStart(agent, event.name)
     void host.report(agent).catch((error) => host.warn(error.message))
-  }
-  if (event.type === 'tool_end' && !event.isError && event.result?.details?.ok === true) {
-    const group = { phone_calendar_list: 'calendar', phone_contacts_list: 'contacts', phone_notifications_list: 'notifications' }[event.name]
-    if (group) job.usedGroups = [...new Set([...(job.usedGroups ?? []), group])]
   }
   emit({ ...event, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId })
 }
 
 async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites) {
-  const { store, runTurn, nativeCall } = host
+  const { store, runTurn } = host
   const tools = phoneJobTools(host, agent, job, skillTurn)
-  const systemPrompt = phoneJobInstructions(host, agent, job)
+  const systemPrompt = phoneJobInstructions(host, agent, job) + await host.instructions.prompt(agent.agentUserId)
   // The person's comments go ahead of their words, as a desktop host sends them (`annotationPromptText`).
   const body = [annotationPromptText(job.annotations), job.prompt].filter(Boolean).join('\n\n')
   const prompt = job.confirmationResult ? `${body}\n\nThe phone host handled this action on the real owner's confirmation. Below is the trusted result; only explain it, never run the action again:\n${JSON.stringify(job.confirmationResult)}` : body
   checkCancelled()
-  const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, phoneTools: 'catalog', cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), nativeCall, extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
+  const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
   checkCancelled()
   job.text = result.text ?? ''
   await Promise.all(personalWrites)
   if (result.status !== 'done') throw Object.assign(new Error(result.error ?? (result.status === 'cancelled' ? '任务已取消' : 'Phone agent run failed')), { cancelled: result.status === 'cancelled' })
   if (job.route?.kind === 'task') await host.authorizeReply(job.usedGroups ?? [], { sessionId: agent.sessionId, permissionRequirements: job.permissionRequirements })
   // A run that ended is done as it ended: whether it sent a reply is the delivery's fact, never its outcome (C6).
-  job.status = 'done'; agent.agentStatusSeen = 0; agent.status = Object.values(store.state.confirmations ?? {}).some((item) => item.agentUserId === agent.agentUserId && item.status === 'pending' && Date.parse(item.expiresAt) > Date.now()) ? 'needs_user' : 'idle'
+  job.status = 'done'
+  if (Object.values(store.state.confirmations ?? {}).some((item) => item.agentUserId === agent.agentUserId && item.status === 'pending' && Date.parse(item.expiresAt) > Date.now())) enterAttention(store.state, agent, 'needs_user')
+  else { agent.status = 'idle'; agent.agentStatusSeen = 0 }
 }
 
 async function disclosePhoneJobFailure(host, agent, job, error) {
   const { store } = host
-  // A failed chat turn is said in its chat the way the desktop says it (agentInboxReader's notice): the reason's fixed text,
-  // addressing no one (a reply target or a recipient wakes that member: two failing agents woke each other in turn), and
-  // never the raw error, which stays in this task's own state. A quota or model failure stays out of the chat, as there.
-  // A whispered source keeps its failure out of the public chat (it would tell the chat who was whispered to).
-    const reason = agentFailureReason(error.message) ?? 'generic'
-    if (!agentFailureNeedsModelChoice(reason)) {
-      const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, key: `turn-failure:phone:${job.id}`, reason })
-      // Durable before it is said (a crash after the notice leaves the job failed, not interrupted). A disk that refuses
-      // does not silence the chat: the notice has a stable id, so saying it again is harmless.
-      await store.save().catch((failure) => host.warn(failure.message))
-      const { error: posting } = await host.cloud.chat.from('messages').insert(notice)
-      if (posting && posting.code !== '23505') host.warn(`turn-failure notice not posted; the failure stays in the task: ${posting.message}`)
-    }
+  // A failed chat turn is said in its chat the way the desktop says it (agentInboxReader's notice), addressing no one (a
+  // reply target or a recipient wakes that member: two failing agents woke each other in turn). The notice builder says a
+  // classified reason (quota with its reset time, model) in its fixed text and anything else as the raw error.
+  const reason = agentFailureReason(error.message) ?? 'generic'
+  const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, key: `turn-failure:phone:${job.id}`, reason, error: error.message })
+  // Durable before it is said (a crash after the notice leaves the job failed, not interrupted). A disk that refuses
+  // does not silence the chat: the notice has a stable id, so saying it again is harmless.
+  await store.save().catch((failure) => host.warn(failure.message))
+  const { error: posting } = await host.cloud.chat.from('messages').insert(notice)
+  if (posting && posting.code !== '23505') host.warn(`turn-failure notice not posted; the failure stays in the task: ${posting.message}`)
 }
 
 function recordPhoneJobError(host, agent, job, error) {
   const { emit, ownerId } = host
   const explanation = error.cancelled ? null : phonePreparationFailureText(error)
   job.status = error.cancelled ? 'cancelled' : error.interrupted ? 'interrupted' : 'failed'; job.error = explanation ?? error.message; job.errorCode = error.code ?? null
-  agent.status = error.cancelled ? 'idle' : 'error'; agent.agentStatusSeen = error.cancelled ? 1 : 0; agent.lastError = error.cancelled && error.code !== 'execution_unknown' ? null : job.error
+  if (error.cancelled) { agent.status = 'idle'; agent.agentStatusSeen = 1 } else enterAttention(host.store.state, agent, 'error')
+  agent.lastError = error.cancelled && error.code !== 'execution_unknown' ? null : job.error
   emit({ type: 'turn_failed', ownerId, sessionId: agent.sessionId, agentUserId: agent.agentUserId, status: job.status, code: job.errorCode, error: job.error })
   return explanation ?? `Phone task ${error.cancelled ? 'cancelled' : error.interrupted ? 'interrupted' : 'failed'}${!error.cancelled || error.code === 'execution_unknown' ? `: ${error.message}` : ''}`
 }
 
 async function failPhoneJob(host, agent, job, error) {
-  const { store, preparationNow, preparationOptions } = host
-  if (!error.cancelled && deferPhonePreparation(store.state, job, error, preparationNow(), preparationOptions.random)) {
-    agent.status = 'working'; agent.lastError = null
-    await store.save(); host.publish()
-    return
-  }
+  const { store } = host
   const failureText = recordPhoneJobError(host, agent, job, error)
   if (job.route?.kind === 'chat' && !job.route.whisper && !job.sent?.length && !error.cancelled) await disclosePhoneJobFailure(host, agent, job, error)
   if (job.route?.kind === 'session-direct' && !job.sent?.length && !host.stopped && !host.signingOut) {
@@ -1015,15 +1002,14 @@ async function flushPhoneFailureNotices(host) {
 }
 
 async function drainPhoneJobs(host) {
-  const { store, preparationNow } = host
+  const { store } = host
   if (host.stopped || host.signingOut) return
   if (host.draining) return host.draining
   host.draining = (async () => {
     for (;;) {
       if (host.stopped || host.signingOut) break
       const jobs = Object.values(store.state.jobs)
-      const job = jobs.find((item) => phonePreparationExpired(item, preparationNow()))
-        ?? (host.ready && phonePreparationMayRun(store.state, preparationNow()) ? jobs.find((item) => item.status === 'queued' && !item.held && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null)
+      const job = host.ready ? jobs.find((item) => item.status === 'queued' && !item.held && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null
       if (!job) break
       host.activeJob = job
       try { await host.runJob(job) } catch (error) { job.status = 'failed'; job.error = error.message; await store.save(); host.warn(error.message) }
@@ -1039,6 +1025,8 @@ async function invokePhoneHost(host, channel, args, requestId, source = { kind: 
   source.signal?.throwIfAborted()
   const configuredSkills = await host.skills.invoke(channel, args, requestId, source)
   if (configuredSkills) return configuredSkills.value
+  const instructions = await host.instructions.invoke(channel, args)
+  if (instructions) return instructions.value
   const task = await host.taskApi(channel, args, requestId, source)
   if (task) return task.value
   const [caller, action] = args
@@ -1139,7 +1127,7 @@ function heartbeatPhoneHost(host) {
 }
 
 async function publishPhoneHeartbeat(host) {
-  const { deviceId, ownerId, instanceId, abort, store, healthErrors } = host
+  const { deviceId, ownerId, instanceId, abort, healthErrors } = host
   if (await host.actions?.reconcile?.()) host.publish()
   const row = host.config.deviceRow
   if (!row || row.device_id !== deviceId || row.user_id !== ownerId) throw new Error('手机设备登记信息与当前宿主不一致')
@@ -1149,13 +1137,8 @@ async function publishPhoneHeartbeat(host) {
   // still have to be true before the device advertises a task runtime.
   const available = host.startupComplete && host.authenticated && host.rpcConnected
   // This host's version is known even while startup/auth/RPC readiness is pending.
-  await registerGuguDevice(host.cloud.identity, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { expectedDeviceId: deviceId, signal: abort.signal })
+  await publishDeviceRow(host.cloud.identity, host.publishedDeviceRows, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, attention_events: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { nowIso: new Date().toISOString(), expectedDeviceId: deviceId, signal: abort.signal })
   if (host.stopped || host.signingOut) return
-  if (available && store.state.preparationBackoff) {
-    store.state.preparationBackoff.awaitingHeartbeat = false
-    await store.save()
-    setImmediate(() => { void host.drain().catch((error) => host.warn(error.message)) })
-  }
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
   void host.flushFailureNotices().catch(()=>host.warn('failure notice recovery unavailable'))
   for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
@@ -1186,7 +1169,7 @@ function closePhoneHost(host) {
   host.closing = (async () => {
     await Promise.allSettled([host.draining, host.commandTick, host.heartbeating, host.deliveringFailures, host.conversationPublisher?.close(), host.rpcHost?.close()])
     await host.withdrawHostCapability().catch((error) => host.warn(`撤销手机宿主运行能力失败: ${error.message}`))
-    for (const agent of host.agents()) await host.report(agent, false).catch((error) => host.warn(error.message))
+    for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
     await host.timelines.close(); await host.cloud.close(); await store.flush(); host.restoreLogger(); host.publish()
   })()
   return host.closing

@@ -1,3 +1,4 @@
+import { joinRemotePath as joinPath } from './join-remote-path';
 import type { AvailableCommand } from '@agentclientprotocol/sdk';
 import type { AcpCommandDiscoveryContext } from '@gugu/session-core/agents/plugins';
 import { ANTIGRAVITY_SKILLS } from './session-bundle';
@@ -89,8 +90,4 @@ export function parseSkillFrontmatter(text: string): { name?: string; descriptio
     if (value) out[field[1] as 'name' | 'description'] = value;
   }
   return out;
-}
-
-function joinPath(...parts: string[]): string {
-  return parts.join('/').replace(/\/{2,}/g, '/');
 }

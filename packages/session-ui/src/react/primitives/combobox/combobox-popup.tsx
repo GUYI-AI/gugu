@@ -73,8 +73,13 @@ export interface ComboboxPopupHandle {
 
 interface ComboboxPopupProps {
   items: ComboboxPopupItem[];
-  /** Caret-position anchor. Popup renders nothing when null or empty. */
+  /** Caret-position anchor, or the box it is `docked` to. Popup renders nothing when null or empty. */
   anchorRect: DOMRect | null;
+  /**
+   * `anchorRect` is a box the list is docked to (a phone's composer), not a caret: as wide as it, against its edge, and
+   * its rows are a touch list's (32 high, no ↵ hint: nobody picks with a keyboard there).
+   */
+  docked?: boolean;
   onSelect(item: ComboboxPopupItem, key?: 'Enter' | 'Tab'): void;
   /** Text shown when items is empty but anchorRect is set. Omit to hide popup when empty. */
   emptyLabel?: string;
@@ -124,6 +129,30 @@ interface ComboboxPopupProps {
   className?: string;
 }
 
+// Position above or below the anchor depending on the space the page shows: the window, less what the native keyboard
+// covers (@@@phone-keyboard-inset: in the app it never resizes the WebView) and what a browser keyboard takes off the
+// visual viewport. Measured against the window alone, a phone opened the list under its keyboard.
+function popupPlacement(anchorRect: DOMRect, docked: boolean, doc: Document): React.CSSProperties {
+  const view = doc.defaultView;
+  const viewportHeight = view?.innerHeight ?? 0;
+  const keyboardInset = view ? parseFloat(view.getComputedStyle(doc.documentElement).getPropertyValue('--phone-keyboard-inset')) || 0 : 0;
+  const visual = view?.visualViewport;
+  const pageBottom = Math.min(viewportHeight - keyboardInset, visual ? visual.offsetTop + visual.height : viewportHeight);
+  const spaceBelow = pageBottom - anchorRect.bottom;
+  const spaceAbove = anchorRect.top;
+  const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
+  return {
+    // 4px from the anchor, 8px from the edge of the page.
+    ['--popup-room' as string]: `${Math.max(120, (openAbove ? spaceAbove : spaceBelow) - 12)}px`,
+    position: 'fixed',
+    ...(docked
+      ? { left: anchorRect.left, width: anchorRect.width }
+      // At the caret, or as far left of it as the list needs to end 8px inside the window.
+      : { left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - ${styles.popupWidth + 8}px))` }),
+    ...(openAbove ? { bottom: viewportHeight - anchorRect.top + 4 } : { top: anchorRect.bottom + 4 }),
+  };
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopupProps>(
@@ -131,6 +160,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     {
       items,
       anchorRect,
+      docked = false,
       onSelect,
       emptyLabel,
       header,
@@ -255,19 +285,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     if (!anchorRect) return null;
     if (items.length === 0 && !emptyLabel) return null;
 
-    // Position above or below the caret depending on available space.
-    // The caret and its popup share a document; a detached chat portal has its own viewport.
-    const viewportHeight = portalContainer.ownerDocument.defaultView?.innerHeight ?? 0;
-    const spaceBelow = viewportHeight - anchorRect.bottom;
-    const spaceAbove = anchorRect.top;
-    const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
-
-    const style: React.CSSProperties = {
-      position: 'fixed',
-      // At the caret, or as far left of it as the widest list (340px) needs to end 8px inside the window.
-      left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - 348px))`,
-      ...(openAbove ? { bottom: viewportHeight - anchorRect.top + 4 } : { top: anchorRect.bottom + 4 }),
-    };
+    const style = popupPlacement(anchorRect, docked, portalContainer.ownerDocument);
 
     const popup = (
       <div
@@ -278,8 +296,9 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
         // 这里只有开着才渲染,所以它恒为 true —— 但仍然要写出来:样式与判据按属性选,
         // 不该去猜「这个节点存在就是开着」。
         data-open="true"
+        data-docked={docked || undefined}
         style={zIndex ? { zIndex, ...style } : style}
-        className={cx('surface-elevated', menu.menuSurface, styles.popupRoot, className)}
+        className={cx('surface-elevated', menu.menuSurface, styles.popupRoot, docked && styles.popupDocked, className)}
       >
         {header && <div className={cx(menu.menuGroupLabel, styles.popupHeader)}>{header}</div>}
         {items.length === 0 && emptyLabel ? (
@@ -291,7 +310,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
             className={styles.popupList}
             count={lines.length}
             getKey={(line) => (lines[line]!.section === undefined ? '' : 'section:') + items[lines[line]!.item]!.id}
-            estimateSize={(line) => (lines[line]!.section !== undefined ? 24 : stacked || items[lines[line]!.item]!.stacked ? 52 : 36)}
+            estimateSize={(line) => (lines[line]!.section !== undefined ? 24 : stacked || items[lines[line]!.item]!.stacked ? 52 : docked ? 32 : 36)}
             overscan={6}
             padding={4}
             windowRef={(lineWindow) => { lineWindowRef.current = lineWindow; }}
@@ -351,11 +370,9 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                   onPointerMove={() => {
                     if (!item.disabled) setSelectedIndex(index);
                   }}
-                  className={cx(
-                    menu.menuRow,
-                    itemStacked && styles.popupItemStacked,
-                    !item.disabled && index !== selectedIndex && styles.popupItemHover
-                  )}
+                  // The pointer highlights a row by moving onto it (onPointerMove above), the keyboard by its arrows: one
+                  // highlight, `data-highlighted`. ❌ a CSS :hover of its own: a resting pointer kept a second row lit.
+                  className={cx(menu.menuRow, itemStacked && styles.popupItemStacked)}
                 >
                   {item.avatarLabel ? (
                     <span className={styles.popupItemAvatar} aria-hidden="true">
@@ -393,9 +410,9 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                   )}
                   {/* 上游:高亮那一行右侧给一个 ↵ 提示,告诉用户回车就是选它。
                       `aria-hidden` —— 读屏器已经从 `aria-selected` 知道这一条被选中了。 */}
-                  {index === selectedIndex && !item.disabled && (
-                    <span aria-hidden className={menu.menuRowTrailing}>
-                      ↵
+                  {!docked && (
+                    <span aria-hidden className={cx(menu.menuRowTrailing, styles.popupItemHint)}>
+                      {index === selectedIndex && !item.disabled ? '↵' : null}
                     </span>
                   )}
                 </div>

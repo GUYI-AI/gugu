@@ -21,7 +21,6 @@ type SettingsMeta<K extends AppSettingsKey> = {
 export class SettingsStore implements IInitializable {
   private cache: Partial<AppSettings> = {};
 
-  // better-sqlite3 is synchronous: so is this store's core, which lets the first-frame answer read and write (device-preferences.ts).
   readRaw(key: AppSettingsKey): unknown {
     const [row] = db.select().from(appSettings).where(eq(appSettings.key, key)).all();
     if (!row) return null;

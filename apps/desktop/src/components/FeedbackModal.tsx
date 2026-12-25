@@ -1,3 +1,4 @@
+import { useSupport } from '@/features/support/supportContext'
 import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -5,8 +6,12 @@ import { useAuth } from '../store/auth'
 import { useToast } from './toastContext'
 import { Sheet } from './ui/Sheet'
 import { Button } from './ui/Button'
+import { IconButton } from './ui/IconButton'
 import { Illustration } from './ui/Illustration'
 import { Switch } from './ui/Switch'
+import { useMobileShell } from '../hooks/useMobileShell'
+import { PhoneBottomSheetHeader } from '../mobile/PhoneBottomSheetHeader'
+import { Plus, X } from '@/lib/icons'
 import { platform } from '../platform'
 import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
@@ -36,14 +41,61 @@ import {
 // 草稿文字和附件仅存本地，提交才上传。自动截取的窗口图可移除，也不进入草稿。
 // @@@2062 Do not upload a feedback draft. Keep pasted or selected images in local draft storage; upload to the private bucket only on submit.
 const WINDOW_SHOT = 'window'
+function feedbackFieldPresentation(mobile: boolean): {
+  addSize: React.CSSProperties; description: React.CSSProperties; counter: React.CSSProperties; titleSize: string | undefined;
+  labelType: React.CSSProperties; requiredColor: string
+} {
+  return {
+    addSize: mobile ? {} : { width: 64, height: 64, border: '1.5px dashed var(--border-strong)' },
+    description: mobile ? {} : { minHeight: 88, resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
+    counter: mobile ? {} : { position: 'absolute', right: 10, bottom: 8 },
+    titleSize: mobile ? undefined : 'var(--font-title)',
+    labelType: mobile ? {} : { fontSize: 'var(--font-body)', fontWeight: 600 },
+    requiredColor: mobile ? 'color-mix(in srgb, color-mix(in srgb, var(--danger-fg) 82%, var(--danger)) 90%, var(--bg))' : 'var(--danger)',
+  }
+}
+
+function FeedbackActions({ mobile, submitting, onCancel, onSubmit }: {
+  mobile: boolean
+  submitting: boolean
+  onCancel: () => void
+  onSubmit: () => void
+}) {
+  const { t } = useTranslation('settings')
+  return (
+    <div className={mobile ? "gg-feedback-actions mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? undefined : 8, marginTop: mobile ? undefined : 20 }}>
+      <Button
+        variant={mobile ? 'ghost' : 'secondary'}
+        size={mobile ? 'lg' : 'md'}
+        className="gg-feedback-cancel"
+        onClick={onCancel}
+      >
+        {t('feedback.cancel')}
+      </Button>
+      <Button
+        variant="primary"
+        size={mobile ? 'lg' : 'md'}
+        className={mobile ? "gg-feedback-submit rounded-full" : undefined}
+        onClick={onSubmit}
+        disabled={submitting}
+      >
+        {submitting ? t('feedback.submitting') : t('feedback.submit')}
+      </Button>
+    </div>
+  )
+}
+
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
   /** null: this host gathers none (web, phone). 'failed': gathering failed (logged), said in the form. */
   attachments: FeedbackAttachments | 'failed' | null
   onClose: () => void
 }) {
+  const mobile = useMobileShell()
+  const fields = feedbackFieldPresentation(mobile)
   const { t } = useTranslation('settings')
   const { user } = useAuth()
+  const support = useSupport()
   const { toast } = useToast()
 
   const [content, setContent] = useState('')
@@ -52,7 +104,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     gathered?.screenshot ? [{ id: WINDOW_SHOT, dataUrl: gathered.screenshot, name: 'window.jpg' }] : [])
   const [submitting, setSubmitting] = useState(false)
   const [withoutDiagnostics, setWithoutDiagnostics] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [submitted, setSubmitted] = useState<'standard' | 'support' | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const validationMessage = (code: FeedbackValidationCode): string => ({
     'content-required': t('feedback.validation.contentRequired'),
@@ -159,9 +211,9 @@ export function FeedbackModal({ context, attachments, onClose }: {
       })
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
-      toast(t('feedback.submitted'), 'success')
+      if (!support) toast(t('feedback.submitted'), 'success')
       // 提交成功后停在致谢态：感谢发生在用户已经付出之后，不应立刻关窗。
-      setSubmitted(true)
+      setSubmitted(support ? 'support' : 'standard')
     } catch (err) {
       // 落库/上传失败:清掉本次刚传上去的孤儿(它们已无引用),草稿仍在本地可重试(不清)。fail loud。
       toast(messageForUser(err, { fallback: t('feedback.submitFailed'), scope: 'feedback/submit' }), 'error')
@@ -170,12 +222,12 @@ export function FeedbackModal({ context, attachments, onClose }: {
     }
   }
 
-  const fieldLabel: React.CSSProperties = { fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--fg)', marginBottom: 6 }
-  const required = <span style={{ color: 'var(--danger)' }}> *</span>
+  const fieldLabel: React.CSSProperties = { ...fields.labelType, color: 'var(--fg)', marginBottom: 'var(--feedback-label-gap, 6px)' }
+  const required = <span style={{ color: fields.requiredColor }}>{mobile ? '*' : ' *'}</span>
 
   const screenshots = () => <>
     {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
-    <div style={fieldLabel}>
+    <div className="gg-feedback-shots-label" style={fieldLabel}>
       {t('feedback.screenshots')}
       <span style={{ fontWeight: 400, color: 'var(--muted-fg)' }}>
         {shots.length > 0
@@ -183,7 +235,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           : t('feedback.screenshotsOptional')}
       </span>
     </div>
-    <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+    <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 'var(--feedback-gallery-gap, 12px)' }}>
       {shots.map((s) => (
         <div key={s.id} style={{ position: 'relative', width: 64, height: 64 }}>
           <img src={s.dataUrl} alt={s.name} data-image-viewer-src={s.dataUrl} onClick={(e) => openImageFromThumb(e.currentTarget)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', cursor: 'zoom-in' }} />
@@ -202,11 +254,12 @@ export function FeedbackModal({ context, attachments, onClose }: {
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
+          className="gg-feedback-add-shot"
           title={t('feedback.addScreenshot')}
           aria-label={t('feedback.addScreenshot')}
-          style={{ width: 64, height: 64, borderRadius: 'var(--radius-control)', border: '1.5px dashed var(--border-strong)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+          style={{ ...fields.addSize, borderRadius: 'var(--feedback-control-radius, var(--radius-control))', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
         >
-          +
+          {mobile ? <Plus size={24} /> : '+'}
         </button>
       )}
       <input
@@ -221,7 +274,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   </>
 
   const diagnostics = () => (
-    <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
+    <div data-testid="feedback-attachments" className="max-[719px]:mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
       <div className="mb-1 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
       {attachments === 'failed' && <div className="text-[var(--danger)]">{t('feedback.attachments.failed')}</div>}
       {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
@@ -244,47 +297,42 @@ export function FeedbackModal({ context, attachments, onClose }: {
   )
 
   return (
-    <Sheet onClose={handleClose} desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
-      <div onPaste={handlePaste} style={{ position: 'relative', padding: '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
-        <button
-          type="button"
-          onClick={handleClose}
-          title={t('feedback.close')}
-          aria-label={t('feedback.close')}
-          style={{ position: 'absolute', top: 18, right: 18, border: 'none', background: 'transparent', color: 'var(--faint-fg)', cursor: 'pointer', padding: 0, display: 'grid', placeItems: 'center' }}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>
-        </button>
+    <Sheet onClose={handleClose} focusFrame={mobile} mobileFitContent dimNested="soft" desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
+      {mobile && <PhoneBottomSheetHeader title={t('feedback.title')} closeLabel={t('feedback.close')} onClose={handleClose} disabled={submitting} />}
+      <div className="gg-feedback-form" onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 20px max(20px, env(safe-area-inset-bottom))' : 20, display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
+        {!mobile && <IconButton onClick={handleClose} title={t('feedback.close')} aria-label={t('feedback.close')} className="gg-feedback-close !absolute top-4 right-4"><X size={16} /></IconButton>}
 
         {submitted ? (
-          // 致谢态:表单让位给咕咕(墨线插画,与各处空态同一套 ui/Illustration)。进场沿用 Sheet 那条已调好的
+          // 致谢态:表单让位给咕咕(点阵插画,与各处空态同一套 ui/Illustration)。进场沿用 Sheet 那条已调好的
           // pop-in —— 时长曲线读 token,与 sheetMotion.ts 里桌面卡片那条同源(#4323);reduced-motion 下退化为静止。
           <div
             data-testid="feedback-thanks"
+            role="status"
             className="animate-[gg-sheet-pop-in_var(--dur-med)_var(--ease-spring)] motion-reduce:animate-none"
             style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '18px 6px 4px', gap: 0 }}
           >
-            <Illustration name="feedback-thanks" className="w-[112px]" />
+            <Illustration name="feedback-thanks" />
             <div style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginTop: 16 }}>{t('feedback.thanks.title')}</div>
+            {submitted === 'support' && <p className="mt-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('feedback.thanks.reply')}</p>}
           </div>
         ) : (
         <>
-        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
+        {!mobile && <h3 className="gg-feedback-title" style={{ fontSize: fields.titleSize, lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>}
         {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--muted-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
-          <div style={fieldLabel}>{t('feedback.description')}{required}</div>
-          <div style={{ position: 'relative', marginBottom: 14 }}>
+          <div className="gg-feedback-description-label" style={fieldLabel}>{t('feedback.description')}{required}</div>
+          <div className="gg-feedback-description" style={{ position: 'relative', marginBottom: 'var(--feedback-description-gap, 14px)' }}>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
               maxLength={FEEDBACK_CONTENT_MAX}
               rows={4}
               placeholder={t('feedback.descriptionPlaceholder')}
-              style={{ width: '100%', resize: 'vertical', minHeight: 88, padding: '9px 11px 22px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
+              style={{ ...fields.description, width: '100%', borderRadius: 'var(--feedback-control-radius, var(--radius-control))', background: 'var(--muted)', fontSize: mobile ? 'var(--font-prose-phone)' : 'var(--font-body)', lineHeight: mobile ? 'var(--lh-prose-phone)' : undefined, color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
-            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
+            <span className="gg-feedback-count" style={{ ...fields.counter, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}
             </span>
           </div>
@@ -293,30 +341,13 @@ export function FeedbackModal({ context, attachments, onClose }: {
           {diagnostics()}
         </div>
 
-        {/* 底部:取消 / 提交 */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleCancel}
-          >
-            {t('feedback.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => void handleSubmit()}
-            disabled={submitting}
-          >
-            {submitting ? t('feedback.submitting') : t('feedback.submit')}
-          </Button>
-        </div>
+        <FeedbackActions mobile={mobile} submitting={submitting} onCancel={handleCancel} onSubmit={() => void handleSubmit()} />
         </>
         )}
 
         {submitted && (
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
-            <Button variant="primary" size="sm" onClick={onClose}>
+            <Button variant="primary" onClick={onClose}>
               {t('feedback.thanks.done')}
             </Button>
           </div>

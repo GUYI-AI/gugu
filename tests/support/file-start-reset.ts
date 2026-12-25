@@ -1,5 +1,6 @@
 import { afterAll, vi } from 'vitest'
 import { populateGlobal } from 'vitest/environments'
+import { cancelPendingFromEarlierFiles } from './cancelPendingFromEarlierFiles'
 
 // @@@file-start-reset — test files share a worker (@@@shared-worker in vitest.config.ts) and start here from the state a
 // new worker gave them. Packages under node_modules stay loaded; re-importing them for every file was most of a run's time.
@@ -12,6 +13,8 @@ type WorkerStart = {
   globals?: PropertyDescriptorMap
   /** Undoes what the file before left behind: the timers it scheduled, the listeners its modules added. */
   pending: Set<() => void>
+  /** The `gugu` keys (@@@gugu-globals) on globalThis and process before any repo code ran: the config's, kept. */
+  gugu?: Map<object, Map<PropertyKey, PropertyDescriptor>>
 }
 const start = (globalThis as { __guguWorkerStart?: WorkerStart }).__guguWorkerStart ??= {
   env: process.env,
@@ -23,8 +26,7 @@ const tracked = Symbol.for('gugu.file-start-reset.tracked')
 
 // Timers the files before left pending would fire in this file (a dying worker took them along), and the listeners their
 // modules put on window or document would hear this file's events (both recorded at the end of this file).
-for (const undo of start.pending) undo()
-start.pending.clear()
+cancelPendingFromEarlierFiles()
 
 // Undo what vitest recorded first: its unstubs write back the values they saw, which the restores below then correct.
 vi.unstubAllGlobals()
@@ -60,6 +62,24 @@ if (globals) {
   }
 }
 
+// @@@gugu-globals - Repo modules keep some state on globalThis or process, under `Symbol.for('gugu.…')` or `__GUGU_…__`, so
+// that the app's two bundles share one copy (the bell, persistent notices, …). The modules are evaluated anew per file;
+// what they put there is not, and a file read what the file before left (a delivery failure in the bell, gugu-dev#2939).
+// Removed by prefix, after the restore above (which would put the first file's back), so a key added later is covered.
+// What was there before any repo code ran (vitest.config.ts `define`: __GUGU_TARGET__, __GUGU_MARKET_URL__) is the
+// config's, and is put back as it was. The setup files' own markers sit on functions (fetch, the schedulers) and stay.
+const isGugu = (key: PropertyKey) => typeof key === 'symbol'
+  ? Symbol.for(key.description ?? '') === key && (key.description ?? '').startsWith('gugu.')
+  : typeof key === 'string' && key.startsWith('__GUGU_')
+const hosts = [globalThis, process] as object[]
+const configured = start.gugu ??= new Map(hosts.map(host => [host, new Map(Reflect.ownKeys(host).filter(isGugu)
+  .map(key => [key, Object.getOwnPropertyDescriptor(host, key)!]))]))
+for (const host of hosts) {
+  const kept = configured.get(host)!
+  for (const key of Reflect.ownKeys(host)) if (isGugu(key) && !kept.has(key)) Reflect.deleteProperty(host, key)
+  for (const [key, descriptor] of kept) Reflect.defineProperty(host, key, descriptor)
+}
+
 // The jsdom window (the global itself in a jsdom worker) stays: libraries loaded once hold its objects. vitest's jsdom
 // environment puts its properties on the global as accessors that keep what a file assigns to them (`window.focus = …`)
 // to themselves, out of reach of the restore above; populateGlobal over the same window makes them anew. Accessors it
@@ -85,7 +105,15 @@ if (globals && jsdom) {
 // worker, and a package keeps its own state across files. React's scheduler is one: it captured setImmediate when it
 // loaded, and while a render is in flight it keeps exactly one setImmediate pending and schedules no other. Cancelling that
 // one left it waiting forever, and every React update outside act() in the rest of the worker never rendered.
-const fromNodeModules = () => new Error().stack!.split('\n')[3]?.includes('/node_modules/')
+// The caller is the first frame above the recorder that is not vitest's spy: a call made while a file spies on
+// window.addEventListener (or setTimeout) passes through the spy, and judging the spy's own frame filed the repo listeners
+// as a package's (appBridgeGestureB4 spied while importing a preload, and its keydown listener fired in later files).
+//   ❌ A file that puts its own function in place of a scheduler and calls the real one from it is that first frame for
+//   every call while it stands, a package's included: jsdom's animation-frame timer was cancelled as that file's, with a
+//   package's frame callback still waiting, and no frame ran again in the worker (Q-0167). Watch a scheduler with
+//   vi.spyOn, which passes through.
+const fromNodeModules = () => new Error().stack!.split('\n').slice(3)
+  .find(frame => !frame.includes('/node_modules/@vitest/spy/'))?.includes('/node_modules/')
 
 // Record what this file schedules, for the next file to cancel.
 const schedulers = [['setTimeout', 'clearTimeout'], ['setInterval', 'clearInterval'], ['setImmediate', 'clearImmediate'],
@@ -126,6 +154,12 @@ if (jsdom) {
   const { onlineManager } = await import('@tanstack/react-query')
   afterAll(() => { onlineManager.setOnline(true) })
 }
+
+// sonner keeps its toasts for the worker, and a Toaster mounted later is handed every toast not yet dismissed: the toasts one
+// file raised showed in the next file's notice host (aboutUpdateDownloading drew another file's queued-edit failure).
+// Dismissed by the file that raised them.
+const { toast } = await import('sonner')
+afterAll(() => { toast.dismiss() })
 
 // The file's own module instances and mocks.
 vi.resetModules()

@@ -31,7 +31,7 @@ export function InnerModuleStack({ modules, open = null }: { modules: readonly I
     // The stack holds the column's line (inner-sidebar-head.css @@@inner-modules); its modules scroll and fade inside it. Through
     // a fold the layout moves the line and fades the modules (inner-fold-paint.ts).
     <div className="relative flex min-h-0 flex-col" data-inner-module-stack="">
-      <div className={cn('min-h-0 flex-1 overflow-x-hidden overflow-y-auto', INNER_FOLD_FADES)} data-region="inner-sidebar-scroll">
+      <div className={cn('min-h-0 flex-1 overflow-x-hidden overflow-y-auto', INNER_FOLD_FADES)} data-region="inner-sidebar-scroll" data-growing-list="">
         {shown.map((module) => <Fragment key={module.id}>{module.node}</Fragment>)}
       </div>
       <span aria-hidden className={INNER_FOLD_LINE} data-inner-line="" />

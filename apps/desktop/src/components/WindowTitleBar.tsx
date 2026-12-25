@@ -1,3 +1,5 @@
+import { useCapability } from '@/lib/installationCapabilities'
+import { OwnServerButton } from '@/pages/login/OwnServer'
 import { Menubar } from '@base-ui/react/menubar'
 import { useRef, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +14,7 @@ import type { ShellNavigation } from '../hooks/useShellNavigation'
 import { IconButton } from './ui/IconButton'
 import { DropdownMenu, MenuItem, MenuSeparator } from './ui/Menu'
 import type { DesktopWindowBridge } from './WindowControls'
+import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 import './WindowTitleBar.css'
 
 /**
@@ -49,6 +52,7 @@ interface WindowTitleBarProps {
 
 export function WindowTitleBar({ desktopWindow: dw, controls, navigation, activeTab, onSelectTab, onNewAgent, onOpenSettings }: WindowTitleBarProps) {
   const { t } = useTranslation('main')
+  const feedback = useCapability('feedback')
   const menubarRef = useRef<HTMLDivElement>(null)
   // 菜单关掉后焦点回到打开前的那个元素(Base UI 的 finalFocus),而不是停在菜单按钮上 ——
   // 与原生菜单一致:在输入框里点「编辑 → 粘贴」,粘完光标还在输入框里。
@@ -157,16 +161,20 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
 
         <TitlebarMenu label={t('shell.titlebar.menus.help')} restoreFocusRef={restoreFocusRef} onClosed={flushWindowCommand}>
           {/* 与头像菜单的「问题反馈」开同一个弹窗(同一事件,见 FeedbackHost)。 */}
-          <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))}>
+          {feedback && <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))}>
             {t('shell.titlebar.items.feedback')}
-          </MenuItem>
-          <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}>
+          </MenuItem>}
+          {/* 更新说明在网站上;没有网站的构建(siteOrigin.ts)不出这一项。 */}
+          {siteOrigin() && <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}>
             {t('shell.titlebar.items.releaseNotes')}
-          </MenuItem>
+          </MenuItem>}
           <MenuSeparator />
           <MenuItem onClick={() => onOpenSettings('about')}>{t('shell.titlebar.items.about')}</MenuItem>
         </TitlebarMenu>
       </Menubar>
+
+      {/* This row covers the sidebar's head, so the own-server mark sits here. */}
+      <OwnServerButton side="bottom" />
 
       {/* 余下的整段都是拖拽区(容器自己的 app-region: drag);双击它最大化 / 还原,与原生标题栏一致。 */}
       <div className="gg-titlebar-spacer" />

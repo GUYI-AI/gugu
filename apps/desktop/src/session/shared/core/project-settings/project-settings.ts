@@ -9,13 +9,6 @@ export const LEGACY_PROJECT_CONFIG_FILE = '.emdash.json';
 /** 读取时的候选顺序:新名优先,旧名兜底。 */
 export const PROJECT_CONFIG_FILE_NAMES = [PROJECT_CONFIG_FILE, LEGACY_PROJECT_CONFIG_FILE] as const;
 
-export function isProjectConfigPath(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, '/');
-  return PROJECT_CONFIG_FILE_NAMES.some(
-    (name) => normalized === name || normalized.endsWith(`/${name}`)
-  );
-}
-
 export const DEFAULT_PRESERVE_PATTERNS = [
   '.env',
   '.env.keys',

@@ -72,6 +72,13 @@ final class GuguIOSBackendStore {
             rows[id] = value; state[collection] = rows; return value
         }
     }
+    func remove(_ collection: String, id: String) throws {
+        try collectionAllowed(collection)
+        try transaction { state in
+            var rows = state[collection] as? [String: [String: Any]] ?? [:]
+            rows[id] = nil; state[collection] = rows
+        }
+    }
     func update(_ collection: String, id: String, _ work: (inout [String: Any]) throws -> Void) throws {
         try collectionAllowed(collection)
         try transaction { state in
@@ -80,6 +87,41 @@ final class GuguIOSBackendStore {
             try work(&value); rows[id] = value; state[collection] = rows
         }
     }
+    /// The one way an agent goes into an error or a wait. It is unread until seen again (`agentStatusSeen`, as the Android
+    /// and desktop hosts write it), and one row is appended to the bell's feed, as the desktop activity journal's
+    /// `agent.status` error / needs_user rows (activity/journal.ts `attention`). Rows are never rewritten. `seq` is given when
+    /// it happens, from a counter kept apart from the rows: pruning never sends it back. An archived agent is left as it is.
+    func enterAttention(agentId: String, status: String, _ change: (inout [String: Any]) -> Void = { _ in }) throws {
+        guard ["error", "needs_user"].contains(status) else { throw Self.failure("invalid_args", "Attention is an error or a wait") }
+        try transaction { state in
+            var agents = state["agents"] as? [String: [String: Any]] ?? [:]
+            guard var agent = agents[agentId] else { throw Self.failure("record_unreadable", "Durable operation does not exist") }
+            guard agent["status"] as? String != "archived" else { return }
+            guard let session = agent["sessionId"] as? String else { throw Self.failure("record_unreadable", "Agent has no session") }
+            agent["status"] = status; agent["agentStatusSeen"] = 0; change(&agent); agents[agentId] = agent; state["agents"] = agents
+            let now = Int(Date().timeIntervalSince1970 * 1000), seq = (state["attentionSeq"] as? Int ?? 0) + 1
+            let kept = (state["attention"] as? [[String: Any]] ?? []).filter { ($0["at"] as? Int ?? 0) >= now - Self.attentionKeepMs }
+            state["attentionSeq"] = seq
+            state["attention"] = kept + [["event_id": UUID().uuidString.lowercased(), "seq": seq, "at": now, "session_id": session,
+                                          "status": status, "detail": status == "needs_user" ? "question" : NSNull(), "unseen": true]]
+        }
+    }
+    /// `sessions.attentionEvents(after)`: the page after `after` (nil: the last 7 days), with each session's name and agent now.
+    func attentionEvents(after: Int?) throws -> [String: Any] {
+        let state = try snapshot(), high = state["attentionSeq"] as? Int ?? 0
+        if let after, after > high { throw Self.failure("attention_cursor_ahead", "attention_cursor_ahead: cursor \(after) is beyond this journal (last \(high))") }
+        let since = after == nil ? Int(Date().timeIntervalSince1970 * 1000) - Self.attentionKeepMs : 0
+        let rows = (state["attention"] as? [[String: Any]] ?? []).filter { ($0["seq"] as? Int ?? 0) > (after ?? 0) && ($0["at"] as? Int ?? 0) >= since }
+        let page = Array(rows.prefix(Self.attentionPage)), more = rows.count > Self.attentionPage
+        let agents = Dictionary((state["agents"] as? [String: [String: Any]] ?? [:]).values.compactMap { agent in
+            (agent["sessionId"] as? String).map { ($0, agent) } }, uniquingKeysWith: { first, _ in first })
+        return ["events": page.map { event -> [String: Any] in
+                    var row = event; let agent = agents[event["session_id"] as? String ?? ""]
+                    row["title"] = agent?["displayName"] ?? NSNull(); row["agentUserId"] = agent?["agentUserId"] ?? NSNull(); return row },
+                "cursor": more ? page.last!["seq"]! : high, "more": more]
+    }
+    private static let attentionKeepMs = 7 * 24 * 60 * 60 * 1000
+    private static let attentionPage = 200
     private func collectionAllowed(_ name: String) throws {
         guard ["requests", "agents", "inputs", "leases", "outbox"].contains(name) else { throw Self.failure("invalid_args", "Unknown native record collection") }
     }

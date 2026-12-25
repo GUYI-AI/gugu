@@ -8,6 +8,7 @@ import { Hint } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
 import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
+import pigeonTabArt from '@/assets/illustrations/buddy-24.svg'
 import { pigeonPackItems } from './sticker-library/pigeonPack'
 import { CustomStickerShelf } from './CustomStickerShelf'
 import { usePhoneEmojiRows } from './use-phone-emoji-rows'
@@ -18,8 +19,9 @@ import './sticker-library/stickerPicker.css'
 type Tab = 'stickers' | 'emoji' | 'pigeon'
 type PackReader = (signal: AbortSignal) => Promise<File>
 /**
- * Every composer opens this one picker. A tab shows only when the composer gives its send path:
- * favorites with `shelfUserId` and `onSticker`, the pigeon pack with `onPackSticker`.
+ * Every composer opens this one picker. A tab shows only when the composer says where a picked sticker goes:
+ * favorites with `shelfUserId` and `onSticker`, the pigeon pack with `onPackSticker`. A conversation sends it at once;
+ * an agent's composer puts it into the draft as an attachment. A composer that takes no files has the emoji tab only.
  */
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; onClose: () => void
@@ -28,9 +30,9 @@ type Props = {
   onEmoji: (emoji: string) => void; onSticker?: (id: string, signal: AbortSignal) => Promise<boolean>
   onPackSticker?: (read: PackReader, signal: AbortSignal) => Promise<boolean>
 }
-function pigeonTab(send: Props['onPackSticker']) {
+function pigeonTab(mobile: boolean, send: Props['onPackSticker']) {
   const cover = pigeonPackItems[0]?.thumbnail
-  return send && cover ? { send, cover } : null
+  return send && cover ? { send, cover: mobile ? pigeonTabArt : cover, iconSize: mobile ? 24 : 22 } : null
 }
 
 function expressionIcons(mobile: boolean) {
@@ -42,7 +44,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
   const tr = (k: string) => t('composerExpressions.' + k)
   const { EmojiIcon, FavoritesIcon } = expressionIcons(mobile)
   const favorites = shelfUserId && onSticker ? { userId: shelfUserId, send: onSticker } : null
-  const pack = pigeonTab(onPackSticker)
+  const pack = pigeonTab(mobile, onPackSticker)
   const [tab, setTab] = useState<Tab>('emoji')
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -81,7 +83,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
       })}
     </div>
   </section>
-  const emoji = <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
+  const emoji = <div ref={emojiGrid} data-composer-emoji-grid="" role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
     className={mobile ? undefined : 'max-h-[min(21rem,44dvh)] overflow-y-auto'}>
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
@@ -93,7 +95,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
     <Tabs.Panel value="emoji" className="px-3 pb-2">
       {emoji}
     </Tabs.Panel>
-    {favorites && <Tabs.Panel value="stickers" className="px-3 pb-2">
+    {favorites && <Tabs.Panel value="stickers" className="gg-sticker-favorites-panel px-3 pb-2">
       <div className="gg-sticker-search">
         <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
@@ -115,7 +117,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
       </Hint>}
       {pack && <Hint side="top" label={tr('pigeonPack')}>
         <Tabs.Tab value="pigeon" aria-label={tr('pigeonPack')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><img src={pack.cover} alt="" width={22} height={22} /></Button>} />
+          className="gg-composer-expression-tab"><img src={pack.cover} alt="" width={pack.iconSize} height={pack.iconSize} /></Button>} />
       </Hint>}
     </Tabs.List>
   </Tabs.Root>

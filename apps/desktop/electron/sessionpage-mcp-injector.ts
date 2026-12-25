@@ -7,7 +7,7 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createLogger } from './lib/logger'
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
-import { SESSION_CONTEXT_AT_OPEN } from '@gugu/session-core/agents/plugins/helpers'
+import { SESSION_CONTEXT_BY_HOOK, withSessionContext } from '@gugu/session-core/agents/plugins/helpers'
 import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import {
   mcpService,
@@ -29,10 +29,11 @@ import {
 } from './capability-bundle'
 import { applySessionMaterialization, skillUnmountedNotice } from './session-materialization'
 import { requireRuntimeAuth } from '@gugu/core/cloud/runtimeAuthProvider'
-import { isRetiredAssistantAgent } from './sessionpage/retired-assistant'
+import { isRetiredAssistant } from './sessionpage/retired-assistant'
 import {
   buildAgentIdentityBootstrap,
   buildSessionOnlyBridge,
+  guguHomeEnv,
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
@@ -247,7 +248,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // 而不是和"有人忘了接"长成同一个样子(#5157 的病根就是后者)。
         // 哪天侧边聊天也能开关 MCP,这一行会是一条编译错误,而不是一个静默的空。
         mcpDisabled: undefined,
-        env: { GUGU_HOME: resolveGuguHome(process.env) },
+        env: guguHomeEnv(process.env),
         // 侧边聊天只挂咕咕自己那台桥(已连接的集成也不挂),扩展同此。
         appSkills: [],
         apps: [],
@@ -399,7 +400,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           provisioned.guguAgentUserId,
           provisioned.agentIdentityFacts,
         )),
-        timed('assistant-role', requireRuntimeAuth(authProvider()!, 'retired assistant check').then(auth => isRetiredAssistantAgent(auth, provisioned.guguAgentUserId))),
+        timed('assistant-role', requireRuntimeAuth(authProvider()!, 'retired assistant check').then(auth => isRetiredAssistant(auth, provisioned.guguAgentUserId))),
       ])
       injectMark('platform-model+mcp-list+identity-block')
       // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.
@@ -444,13 +445,16 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         },
       })
       injectMark('session-bundle-built')
-      const guguGrant = SESSION_CONTEXT_AT_OPEN.has(info.providerId)
-        ? bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
-        : undefined
+      // Who the agent is, its owner, its expert and its rooms' rules (`sessionContextOf`): a harness without a
+      // SessionStart hook gets them read here, once, in its system prompt or after its identity block.
+      const guguGrant = SESSION_CONTEXT_BY_HOOK.has(info.providerId)
+        ? undefined
+        : bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
       const sessionContext = guguGrant && guguGrant.transport !== 'stdio'
         ? await primaryGuguMcpHost()!.sessionContextAt(guguGrant.url)
         : undefined
-      const capabilities = loadSessionAcpCapabilities(info.providerId, sessionContext ? { ...bundle, sessionContext } : bundle, {
+      const opened = guguGrant ? withSessionContext(info.providerId, bundle, sessionContext) : bundle
+      const capabilities = loadSessionAcpCapabilities(info.providerId, opened, {
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),

@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
-export { events, tapMainEvents } from '../lib/events';
+export { events } from '../lib/events';
 export { log } from '../lib/logger';
 export { currentAccountAccessToken, forgetAccountFile, publishAccountFile, resolveAccountFile, uploadAccountKeptFile } from './apps/account-token';
 export { sessionHostLocale } from './host-locale';
@@ -29,7 +29,7 @@ type PromptLibrary = typeof import('./prompt-library/service').promptLibraryServ
 export const personalAppPrompts = async (): Promise<Pick<PromptLibrary, 'getPrompts' | 'editPrompts'>> =>
   (await import('./prompt-library/service')).promptLibraryService;
 type DesktopApp = typeof import('./app/service').appService;
-export const desktopOpenIn = async (): Promise<Pick<DesktopApp, 'openIn' | 'openInMenu' | 'rememberOpenIn'>> =>
+export const desktopOpenIn = async (): Promise<Pick<DesktopApp, 'openIn'>> =>
   (await import('./app/service')).appService;
 export const appAgentRoster = async (env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession(env);
 export const appLocalSessionAgent = async (sessionId: string, env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).localAgentForSession(sessionId, env);

@@ -198,7 +198,6 @@ function agentFiles(w: World) {
     sync: { ensureFor: () => undefined, pageFor: () => ({}), grant: () => undefined, revoke: () => undefined, ungrant: () => undefined } as never,
     identities: async () => [],
     faces: async () => ({}),
-    filesUrl: () => 'http://files.invalid',
     warn: (...args: unknown[]) => { warned.push(args) },
   })
   const surface = { pageId: -1, extensionId: 'workspace', itemId: null, asAgent: w.agent }
@@ -313,7 +312,7 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     expect(await files.openTarget(surface, { ref: { chat: w.group, id: doc } })).toMatchObject({ chatId: w.group, itemId: doc })
   })
 
-  it('a folder past 1,000 items reads whole when the database leaves total out (gugu-supabase workspace_list_recent_page): every row, once', async () => {
+  it('a folder past 1,000 items reads whole when the database leaves total out (gugu-backend workspace_list_recent_page): every row, once', async () => {
     const w = await world()
     await join(w)
     const folder = (await db.query<{ id: string }>(
@@ -419,7 +418,7 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     const { files, surface, bytes } = agentFiles(w)
     const message = randomUUID()
 
-    // A document's name is its format: one without a text suffix is refused, never guessed (gugu-supabase workspace_document_type).
+    // A document's name is its format: one without a text suffix is refused, never guessed (gugu-backend workspace_document_type).
     await expect(files.create(w.group, { name: 'Plan', content: 'v1' }, { asAgent: w.agent })).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('「Plan」没有文本文件的后缀') })
     const created = await files.create(w.group, { name: 'Plan.md', content: 'v1', sourceMessageIds: [message] }, { asAgent: w.agent })
     expect(created).toMatchObject({ name: 'Plan.md', contentType: 'text/markdown', type: 'text', createdBy: { id: `user:${w.agent}` }, sourceMessageIds: [message] })

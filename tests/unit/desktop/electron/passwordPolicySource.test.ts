@@ -26,7 +26,8 @@ async function fixture(ownerId = randomUUID()) {
     supabase: { channel, getChannels: () => channels, removeChannel: vi.fn(), realtime: { isConnected: () => true, connect: () => undefined, setAuth: vi.fn() } }, lifetime: lifetime.signal })
   sources.push(source)
   const caller = { ownerId, subjectId: 'agent', sessionId: 'session', installationId: 'install', deviceId: 'device', toolScope: 'gugu' }
-  const status = (value: string) => options.onStatus!(value)
+  // As the channel manager reports it: every status, then a join after SUBSCRIBED.
+  const status = (value: string) => { options.onStatus!(value); if (value === 'SUBSCRIBED') options.onJoined!(false) }
   const event = (scope = 'user') => ({ payload: { op: 'update', setting: { user_id: ownerId, scope,
     updated_at: '2026-11-07T05:21:00.000Z', config: { service_permissions: { malicious: 'never consumed' } } } } })
   const current = () => source.readPolicy(caller, new AbortController().signal)

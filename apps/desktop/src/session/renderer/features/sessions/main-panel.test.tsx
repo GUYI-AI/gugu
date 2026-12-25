@@ -78,8 +78,12 @@ describe('a session whose machine does not answer', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  it('uses a definite sign-in instruction only when the host reports sign-in required', () => {
+  it('asks for SSH when the link needs it, and for Gugu only when the account there is gone', () => {
     state.connection = 'sign-in';
+    render();
+    expect(body()).toContain('connection.signInSsh: Lab Mac');
+    expect(body()).not.toContain('connection.signInOnDevice');
+    state.connection = 'notSignedIn';
     render();
     expect(body()).toContain('connection.signInOnDevice: Lab Mac');
     state.connection = 'connecting';

@@ -1,4 +1,4 @@
-import { messageForUser } from '@/lib/userFacingError';
+import { messageForUser, serverDenial } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
 import { PAGE_MODAL_FRAME, Sheet } from '../components/ui/Sheet'
@@ -25,24 +25,22 @@ import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { useTeamSession } from '@/features/team/context'
-import { TeamPanelHost } from '@/features/team/TeamPanel'
-import { useTeamNavigation } from '@/features/team/navigation'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
+import { edition } from '@gugu/edition/renderer'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
 import { PhoneDeviceRoot } from '@/mobile/phone-device/PhoneDeviceRoot'
+import { PhoneShownSpace } from '@/components/me/PhoneSpaceRows'
 import { useAppShowSession } from '@/mobile/agent-watch/useAppShowSession'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { MobileTabPager } from '@/mobile/MobileTabPager'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import { PhoneLayer } from '@/mobile/PhoneLayer'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
-import { PhoneMeButton } from '@/mobile/PhoneMeButton'
 import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
-import { useAppActive, useReportChatOnScreen } from '@/lib/onScreenChat'
+import { useReportChatOnScreen } from '@/lib/onScreenChat'
 import { useLinkNavigation } from '../hooks/useLinkNavigation'
 import { ChatListPanel } from '../components/ChatListPanel'
-import { ChatAreaPanel } from '../components/ChatAreaPanel'
+import { ActiveChatArea } from '../components/ActiveChatArea'
+import { PhoneChatLayers } from '../mobile/chat/PhoneChatLayers'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -57,13 +55,13 @@ import { AppConsentSheet } from '../components/appBundle/AppConsentSheet'
 import { AppForwardHost } from '../components/appBundle/AppForwardHost'
 import { ChatFileForwardHost } from '../components/chat/ChatFileForwardHost'
 import { GroupAddMembersHost } from '../components/chat/GroupAddMembersSheet'
+import { FriendRequestHost } from '../components/contacts/FriendRequestHost'
 import { MessageForwardHost } from '../components/chat/MessageForwardHost'
 import { useSessionpageReveal } from '../hooks/useSessionpageReveal'
 import { useOwnedAgentConversationEntry } from '../hooks/useOwnedAgentConversationEntry'
 import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
-import { AgentFailureSlotHost } from '../components/AgentTurnFailureBar'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { AgentShareHost } from '../components/AgentShareHost'
 import { AgentSettingsHost } from '../components/AgentSettingsHost'
@@ -76,13 +74,16 @@ import { ShellIdentityHost } from '../components/ShellIdentityHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
+import { AppGivenSlotHost } from '../components/appBundle/AppGivenSlotHost'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
-import { UI_EVENTS } from '../lib/uiEvents'
+import { openFriendRequest, UI_EVENTS } from '../lib/uiEvents'
+import { showOnlyUnreadChats } from '../lib/sidebarChatsBridge'
 import { platform } from '../platform'
+import { desktopIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -93,15 +94,18 @@ import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { chatSlotKey } from '../lib/shellSlots'
 import { resourceChatIdOf } from '../session/shared/extensions/app-files-core'
+import { OPEN_AGENT_FILE_CHANNEL } from '../session/shared/lib/ipc/shell-port'
 import { getRendererAccessToken } from '../lib/sessionPublication'
 import { CameraPermissionSheet } from '../components/CameraPermissionSheet'
 import { useQrScan } from './mainLayout/useQrScan'
+import type { QrScanRoute } from '../lib/qrScanRoute'
 import { RemoteMachinesHost } from '../components/sessionpage/RemoteMachinesHost'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
 import { chatShowingFile, folderChatOf, followLink, openLink, openWithPlace } from '../lib/guguLinks'
+import { notify } from '../lib/notices';
 import { privateChatFolderChat } from '../lib/sessionConversation'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
@@ -131,12 +135,6 @@ interface MainLayoutProps {
 const ignoreShellCommit = () => {}
 
 // ── InnerLayout ────────────────────────────────────────────────────────────────
-
-/** The chat page counts as hidden while the window is not in front: only this reads window activity, not the shell. */
-function ActiveChatArea({ hidden, ...props }: ComponentProps<typeof ChatAreaPanel>) {
-  const active = useAppActive()
-  return <ChatAreaPanel {...props} hidden={hidden || !active} />
-}
 
 type TranslateShell = TFunction<'main'>
 type ShellToast = ReturnType<typeof useToast>['toast']
@@ -310,15 +308,17 @@ type SwitchToChat = ReturnType<typeof useSwitchToChat>
 type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openSender']>
 
 function useShellLinkRoutes({
-  user, readChats, openChatTarget,
-  setOpenedPhoneApp, openSender, openSettings,
+  user, readChats, openChatTarget, closeTopicOntoAgent,
+  setOpenedPhoneApp, openSender, openSettings, openScanRoute,
 }: {
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
   openChatTarget: OpenChatTarget
+  closeTopicOntoAgent: (chatId: string, topic: string) => boolean
   setOpenedPhoneApp: SetState<PhoneApp | null>
   openSender: OpenLinkSender
   openSettings: OpenSettingsSection
+  openScanRoute: (route: QrScanRoute) => void
 }) {
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
@@ -354,14 +354,18 @@ function useShellLinkRoutes({
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
+    closeTopicOntoAgent,
+    openShareRoute: openScanRoute,
   })
   return { appDetail, clearAppDetail }
 }
 
 function useShellNotificationsAndGroupCreation({
   mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry,
-  readChats, t,
+  readChats, t, selectTab,
 }: {
+  /** Shows a top-level tab on its root page. */
+  selectTab: (tab: SidebarTab) => void
   mobile: boolean
   openChatBlock: OpenChatBlock
   setActiveChatId: ShellChatStore['setActiveChatId']
@@ -385,8 +389,15 @@ function useShellNotificationsAndGroupCreation({
     window.addEventListener(UI_EVENTS.notificationClicked, handler)
     return () => window.removeEventListener(UI_EVENTS.notificationClicked, handler)
   }, [openNotification])
+  // Android's message card holding several conversations opens the unread list: the chat list, only its unread rows.
+  const openUnreadList = useCallback(() => {
+    selectTab('chats')
+    showOnlyUnreadChats()
+  }, [selectTab])
+  const openUnreadListRef = useRef(openUnreadList)
+  openUnreadListRef.current = openUnreadList
   // Keep the first native listener alive: the plugin delivers the retained cold-start tap only once.
-  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId }) => openNotificationRef.current(chatId)), [])
+  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId, unread }) => unread ? openUnreadListRef.current() : openNotificationRef.current(chatId)), [])
 
 
   // On phones the visible group handles the creation event in its own sheet.
@@ -402,6 +413,14 @@ function useShellNotificationsAndGroupCreation({
     window.addEventListener(UI_EVENTS.createAgentInGroup, onCreateInGroup)
     return () => window.removeEventListener(UI_EVENTS.createAgentInGroup, onCreateInGroup)
   }, [mobile, openChatBlock, readChats, t])
+}
+
+/** The reason as the notice's title, with 「添加好友」 on it: the same request sheet as the profile card's. */
+function sayFriendshipRequired(error: unknown, peer: ContactUser, currentUserId: string, t: TranslateShell) {
+  notify({ tier: 'error', title: messageForUser(error), action: {
+    label: t('humanDm.addFriend', { ns: 'messaging' }),
+    onClick: () => openFriendRequest({ id: peer.id, name: peer.display_name, avatarUrl: peer.avatar, currentUserId }),
+  } })
 }
 
 function useSwitchToChat({
@@ -461,7 +480,9 @@ function useSwitchToChat({
     } catch (err) {
       // 点了「发消息」却开不了会话(断网、库拒绝…):❌ 留一个没人接的 rejection 让按钮看着像坏了(#6832)。
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
-      toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
+      // Refused for not being friends is no network fault: say the reason, with the way to ask.
+      if (serverDenial(err) === 'dm_friendship_required') sayFriendshipRequired(err, target, user.id, t)
+      else toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
     } finally {
       switchingRef.current = false
     }
@@ -515,13 +536,11 @@ function useShellContactChatHandlers({
     agentUserId: string,
     path: string,
   ): Promise<void> => {
-    const api = (window as unknown as {
-      electronAPI?: { invoke?: (channel: string, ...args: unknown[]) => Promise<unknown> }
-    }).electronAPI
-    if (!api?.invoke) throw new Error(t('shell.errors.taskBridgeUnavailable'))
+    const api = desktopIpc()
+    if (!api) throw new Error(t('shell.errors.taskBridgeUnavailable'))
     // The session opens the one way; then its file there.
     if (!(await openLink({ kind: 'session', agentId: agentUserId }))) throw new Error(t('shell.errors.taskBridgeUnavailable'))
-    await api.invoke('sessionpage:open-agent-file', agentUserId, path)
+    await api.invoke(OPEN_AGENT_FILE_CHANNEL, agentUserId, path)
   }, [t])
   return { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile }
 }
@@ -587,8 +606,10 @@ function openShellChatTarget(
   return viewportKey ?? 'chats'
 }
 
-function leaveShellPhoneChat(shellTab: ShellTabs, setActiveChatId: ShellChatStore['setActiveChatId']): void {
-  const under = shellTab.popChat()
+/** `covered`: another page stands over the chat page, so a search on the way back is passed by. */
+function leaveShellPhoneChat(shellTab: ShellTabs, setActiveChatId: ShellChatStore['setActiveChatId'], covered = false): void {
+  let under = shellTab.popChat()
+  while (covered && under && 'search' in under) under = shellTab.popChat()
   if (under && 'chatId' in under) return setActiveChatId(under.chatId)
   shellTab.setChatFrom(null)
   if (under) reopenGlobalSearch()
@@ -620,12 +641,11 @@ function openAgentDraftFromContacts({
 }
 
 function selectShellTab(tab: SidebarTab, {
-  setSettingsSection, mobile, settingsLinkedRef, setSettingsPane, setActiveTab, setSettingsModalOpen,
+  setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
   shellTab, activeChatId, focusComposerForUserEntry,
 }: {
   setSettingsSection: SetState<ActiveSection>
   mobile: boolean
-  settingsLinkedRef: RefObject<boolean>
   setSettingsPane: SetState<'nav' | 'detail'>
   setActiveTab: ActiveTabSetter
   setSettingsModalOpen: SetState<boolean>
@@ -635,17 +655,8 @@ function selectShellTab(tab: SidebarTab, {
 }): void {
   if (tab === 'settings') {
     setSettingsSection('account')
-    // 手机上「我的」整屏推进来(owner 10-26,页头左上角自己的头像);桌面仍走设置弹窗
-    if (mobile) {
-      settingsLinkedRef.current = false
-      navigateMobile(() => {
-        setSettingsPane('nav')
-        setActiveTab('settings')
-      }, 'push')
-      return
-    }
-    setSettingsModalOpen(true)
-    return
+    if (!mobile) return setSettingsModalOpen(true)
+    setSettingsPane('nav')
   }
   setSettingsModalOpen(false)
   setActiveTab(tab)
@@ -717,7 +728,7 @@ type ShellView = {
   showSessionCreate: boolean
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
-  externalContactId: string | undefined
+  externalContact: { id: string } | undefined
   openContactRequests: () => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
@@ -736,8 +747,6 @@ type ShellView = {
   addCustomModel: boolean
   setAddCustomModel: SetState<boolean>
   setSettingsSection: SetState<ActiveSection>
-  settingsLinkedRef: RefObject<boolean>
-  exitPhoneLayer: () => void
   chooseDmContact: boolean
   setChooseDmContact: SetState<boolean>
   contactsModal: boolean
@@ -752,8 +761,8 @@ type ShellView = {
 } & ReturnType<typeof useEmbeddedSessionPage> & ReturnType<typeof useQrScan> & ReturnType<typeof useShellLinkRoutes> & ReturnType<typeof useShellContactChatHandlers>
 
 function renderPagerChatList({
-  chatsAreBlocks, mobile, activeTab, showCreateSurface, chatListHidden, user,
-  selectTab, setSessionCreateOpen, shellTab, focusComposerForUserEntry, handleScan, openAgentCreateDraftFromContacts,
+  chatsAreBlocks, mobile, activeTab, showCreateSurface, chatListHidden,
+  setSessionCreateOpen, shellTab, focusComposerForUserEntry, handleScan, openAgentCreateDraftFromContacts,
   showSessionCreate, composerSlotRef, t,
 }: ShellView) {
   return (
@@ -768,7 +777,6 @@ function renderPagerChatList({
             <ChatListPanel
               mobile={mobile}
               hidden={chatListHidden}
-              headerLeading={mobile ? <PhoneMeButton user={user} onOpen={() => selectTab('settings')} /> : undefined}
               onChatSelected={() => {
                 // The conversation page brings its own slide (PhoneChatPage); a page transition here was only cancelled by it.
                 setSessionCreateOpen(false)
@@ -793,10 +801,35 @@ function renderPagerChatList({
   )
 }
 
+function renderPhoneSettingsPage({
+  activeTab, appDetail, clearAppDetail, addCustomModel, setAddCustomModel, settingsSection,
+  setSettingsSection, settingsPane, setSettingsPane, shellTab,
+}: ShellView) {
+  return (
+    <div className="flex min-h-0 flex-1" data-testid="mobile-settings-layer" data-open={activeTab === 'settings' || undefined}>
+      <SettingsPanel
+        mobile
+        inline
+        appDetail={appDetail}
+        onHandledAppDetail={clearAppDetail}
+        addCustomModel={addCustomModel}
+        onCustomModelDialogClose={() => setAddCustomModel(false)}
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+        pane={settingsPane}
+        onPaneChange={(next) => navigateMobile(() => {
+          setSettingsPane(next)
+          if (next === 'nav') shellTab.leaveSettingsLink()
+        }, next === 'nav' ? 'pop' : 'push')}
+      />
+    </div>
+  )
+}
+
 function renderPagerPages(view: ShellView) {
   const {
     mobile, activeTab, user, phoneChatShown, phoneRootTab, watchParentTab,
-    externalContactId, scanSeed, selectTab, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
+    externalContact, scanSeed, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
     settingsSection, settingsPane, setSettingsPane,
   } = view
   return {
@@ -811,10 +844,9 @@ function renderPagerPages(view: ShellView) {
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <PhonePartnersPage
             user={user}
-            active={activeTab === 'contacts' || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
-            externalContactId={externalContactId}
+            active={activeTab === 'contacts' || (activeTab === 'settings' && phoneRootTab === 'contacts') || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
+            externalContact={externalContact}
             scanSeed={scanSeed}
-            onOpenMe={() => selectTab('settings')}
             onPushedChange={setPartnersPushed}
             onSwitchToChat={handleSwitchToChat}
             onOpenGroupChat={handleOpenGroupChat}
@@ -822,8 +854,7 @@ function renderPagerPages(view: ShellView) {
         </div>
       </div>
     ),
-    // 桌面上 'settings' 落不到这里(下面那个 effect 改开设置弹窗);手机上「我的」是推进来的一层(见下)。
-    settings: !mobile && activeTab === 'settings' && (
+    settings: mobile ? renderPhoneSettingsPage(view) : activeTab === 'settings' && (
       <div key="settings" style={{ flex: 1, minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex' }}>
           <SettingsPanel
@@ -842,7 +873,7 @@ function renderPagerPages(view: ShellView) {
 function renderShellChatPage({
   chatsAreBlocks, phoneChatPage, mobile, phoneChatShown, showCreateSurface, phoneLayerOpen,
   screenTab, shellTab, activeChatId, leavePhoneChat, shownChatId, chatOpenNonce,
-  handleOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
+  handleOpenProfileChat, slotOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
 }: ShellView) {
   return (
     !chatsAreBlocks && <PhoneChatPage ref={phoneChatPage} mobile={mobile}
@@ -852,10 +883,14 @@ function renderShellChatPage({
       enabled={mobile && !phoneLayerOpen && !showCreateSurface && !shellTab.peekChat()}
       place={activeChatId} onBack={leavePhoneChat}>
       <div className="flex min-h-0 min-w-0 flex-[1_1_auto]" style={showCreateSurface ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
-        <ActiveChatArea imPage chatId={activeChatId} navigationTarget
-          hidden={showCreateSurface || shownChatId !== activeChatId} mobile={mobile} openNonce={chatOpenNonce}
-          onBack={mobile ? pressBack : undefined} onOpenUserChat={handleOpenProfileChat}
-          onOpenSessionpageAgentFile={!mobile && sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />
+        {mobile
+          ? <PhoneChatLayers imPage chatId={activeChatId} onScreen={shownChatId !== null && !phoneLayerOpen}
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onBack={pressBack} onOpenUserChat={slotOpenProfileChat} />
+          : <ActiveChatArea imPage chatId={activeChatId} navigationTarget
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onOpenUserChat={handleOpenProfileChat}
+            onOpenSessionpageAgentFile={sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />}
       </div>
     </PhoneChatPage>
   )
@@ -863,8 +898,7 @@ function renderShellChatPage({
 
 function renderPhoneShellLayers({
   mobile, activeTab, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest,
-  handleReturnToGroup, appDetail, clearAppDetail, addCustomModel, setAddCustomModel, settingsSection,
-  setSettingsSection, settingsPane, settingsLinkedRef, exitPhoneLayer, setSettingsPane,
+  handleReturnToGroup,
 }: ShellView) {
   return (
     mobile && (
@@ -881,25 +915,6 @@ function renderPhoneShellLayers({
               onOpenGroupChat={handleReturnToGroup}
             />
           </div>
-        </PhoneLayer>
-        {/* 「我的」:页头左上角自己的头像点进来;nav 层左上返回回列表首页,detail 再推一层。 */}
-        <PhoneLayer open={activeTab === 'settings'} testId="mobile-settings-layer">
-          <SettingsPanel
-            mobile
-            appDetail={appDetail}
-            onHandledAppDetail={clearAppDetail}
-            addCustomModel={addCustomModel}
-            onCustomModelDialogClose={() => setAddCustomModel(false)}
-            inline
-            section={settingsSection}
-            onSectionChange={setSettingsSection}
-            pane={settingsPane}
-            onPaneChange={(next) => {
-              if (next === 'nav' && settingsLinkedRef.current) { settingsLinkedRef.current = false; return exitPhoneLayer() }
-              navigateMobile(() => setSettingsPane(next), next === 'nav' ? 'pop' : 'push')
-            }}
-            onClose={exitPhoneLayer}
-          />
         </PhoneLayer>
       </>
     )
@@ -972,7 +987,7 @@ function renderShellBody(view: ShellView) {
           including a conversation entered from Partners. Resizing never reparents/remounts it. */}
       {renderShellChatPage(view)}
 
-      {/* 手机上推在「消息 / 伙伴」首页上的三层(owner 10-26,OpenDCAI/gugu#446):整屏、没有底栏,返回回到推它之前那一格。
+      {/* 手机项目页:整屏、没有底栏,返回回到推它之前那一格。
           常驻只藏(PhoneLayer):草稿、滚动位置、各自往下钻的层级都在,同从前它们是分页器里的一页。 */}
       {renderPhoneShellLayers(view)}
 
@@ -990,7 +1005,7 @@ function renderShellBody(view: ShellView) {
       {sessionHostAvailable && (
         <div
           ref={emdashFrameHomeRef}
-          style={{ position: 'fixed', top: 0, left: 0, width: 0, height: 0, overflow: 'hidden', contentVisibility: 'hidden', transform: 'scale(0)', zIndex: 5 }}
+          style={{ position: 'fixed', top: 0, left: 0, width: 0, height: 0, overflow: 'hidden', contentVisibility: 'hidden', transform: 'scale(0)' }}
         >
           <EmdashSessionFrame />
         </div>
@@ -1001,6 +1016,7 @@ function renderShellBody(view: ShellView) {
       <ServerLoginApproveHost active={effectsActive} onScanRoute={openScanRoute} />
       {effectsActive && <PasswordDeviceHost />}
       {mobile && platform.kind === 'capacitor' && <PhoneDeviceRoot />}
+      {mobile && platform.kind === 'capacitor' && <PhoneShownSpace />}
 
 
     </div>
@@ -1024,7 +1040,7 @@ function renderDirectChatPicker({
 }
 
 function renderContactsDialog({
-  contactsModal, selectTab, pageUnderContacts, t, externalContactId, scanSeed,
+  contactsModal, selectTab, pageUnderContacts, t, externalContact, scanSeed,
   contactsSwitchToChat, contactsOpenGroupChat, openAgentCreateDraftFromContacts,
 }: ShellView) {
   return (
@@ -1033,7 +1049,7 @@ function renderContactsDialog({
         {/* The ✕ takes the modal's top-right corner (--pane-corner-reserve): headers at the edge and the drawer's close leave
             it that room (tokens.css, ContactsPageFrame). */}
         <div data-contacts-modal="" className="relative flex min-h-0 flex-1 flex-col [--pane-corner-reserve:calc(var(--control-h-lg)+var(--spacing-lg)+4px-var(--pane-pad-x))]">
-          <ContactsPanel externalContactId={externalContactId} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
+          <ContactsPanel externalContactId={externalContact?.id} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
           <ModalClose floating onClose={() => selectTab(pageUnderContacts.current)} />
         </div>
       </Sheet>
@@ -1050,6 +1066,7 @@ function renderPhoneAppSheet({
         <PaneHeader
           mobile
           divider
+          data-phone-header-row=""
           title={openedPhoneApp.name}
           leading={<RightPanelBackButton onBack={() => setOpenedPhoneApp(null)} />}
           actions={(
@@ -1134,7 +1151,6 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
-      {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
       {mobile && <UpdateBanner />}
       <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
@@ -1143,14 +1159,17 @@ function renderMainShell(view: ShellView) {
       )}
 
       {renderShellBody(view)}
+      {/* @@@search-after-page - Back from a search result reopens search in the commit that shows the page again, and back
+          layers stack in commit order: mounted after the page, search lands above the page's own layers. */}
+      {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
 
-      {!mobile && <TeamPanelHost />}
+      {!mobile && <edition.shell.LayoutPages />}
       <ResourceMonitorHost />
       <CustomModelRouteRepairHost />
       {renderDirectChatPicker(view)}
       {renderContactsDialog(view)}
       {renderShellSettings(view)}
-      <RemoteMachinesHost enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
+      <RemoteMachinesHost key={user.id} enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
       <AgentShareHost />
       <AgentSettingsHost />
@@ -1158,11 +1177,11 @@ function renderMainShell(view: ShellView) {
       <AppForwardHost />
       <ChatFileForwardHost />
       <GroupAddMembersHost />
+      <FriendRequestHost />
       <MessageForwardHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
       <NeedsYouHost onOpenContactRequests={openContactRequests} />
-      <AgentFailureSlotHost />
 
       {/* @@@822 frameless 自绘窗口控制(Windows/Linux 右上角 min/max/close);Mac/web 自渲染为 null。
           ⚠️ **必须挂在整棵壳的最后** —— Electron 把 Blink 收集到的 drag / no-drag 矩形按 **DOM 序**
@@ -1242,7 +1261,7 @@ function useSessionCreateSurface(
 }
 
 function usePhoneShellVisibility({
-  mobile, user, shellRootRef, activeTab, pagerTab, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
+  mobile, user, shellRootRef, activeTab, pagerTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
 }: {
   mobile: boolean
   user: Pick<AuthUser, 'id'>
@@ -1252,17 +1271,19 @@ function usePhoneShellVisibility({
   phoneChatShown: boolean
   phoneLayerOpen: boolean
   partnersPushed: boolean
+  settingsPane: ShellView['settingsPane']
   showCreateSurface: boolean
 }) {
   // 手机上会话列表被打开的会话 / 全屏创建页整页盖住(隐藏不卸载)。
   const chatListHidden = mobile && (phoneChatShown || showCreateSurface)
-  // 底栏只在「消息 / 伙伴」两张列表首页(owner 10-26,#446):打开的对话、全屏创建页、推进来的一层(咕咕 / 项目 / 我的)都没有它,
-  // 返回一步回到有底栏的那层。列表页上键盘弹起时保留原锚点,由键盘盖住,❌ 跟着滚动 / 聚焦另外收放。
+  // 底栏只在消息、伙伴、我的三张首页出现。
+  // 列表页上键盘弹起时保留原锚点,由键盘盖住,❌ 跟着滚动 / 聚焦另外收放。
   // 横滑切 tab 用同一份判据(#6730):tab 栏在,点和滑都能换 tab;钻进全屏子页两样都不行 —— 横滑归子页所有,
   // 全屏创建页的出口只有左上返回箭头(#2525),横滑会把草稿连页一起掀掉。
   // An open conversation covers the list instead of replacing it: the bar stays mounted under it (inert), so it is already
   // there while the conversation slides off on Back, and is not removed mid-way through the slide in (owner 12-06).
   const tabBarMounted = mobile && !showCreateSurface && !phoneLayerOpen && !partnersPushed
+    && !(activeTab === 'settings' && settingsPane === 'detail')
   const tabBarVisible = tabBarMounted && !phoneChatShown
   useMobileShellDiagnostics(mobile, user.id, shellRootRef, { activeTab, pagerTab, mobilePane: phoneChatShown ? 'chat' : 'list', phoneLayerOpen, chatListHidden, tabBarVisible })
   return { chatListHidden, tabBarVisible, tabBarMounted }
@@ -1272,7 +1293,7 @@ function shellPagerState(
   mobile: boolean, activeTab: SidebarTab, phoneChatShown: boolean, phoneRootTab: SidebarTab, screenTab: SidebarTab,
 ) {
   const tabs = mobile ? MOBILE_TABS : SIDEBAR_TABS
-  // 手机上 'assistant' / 'tasks' / 'settings' 是推在列表首页上的一层(PhoneLayer,没有底栏);底下的分页器停在推它之前那一格,返回回到那里。
+  // 手机上 'assistant' / 'tasks' 是推在列表首页上的一层(PhoneLayer,没有底栏);底下的分页器停在推它之前那一格,返回回到那里。
   const phoneLayerOpen = mobile && !MOBILE_TABS.includes(activeTab)
   const pagerTab = phoneChatShown || phoneLayerOpen ? phoneRootTab : screenTab
   return { tabs, phoneLayerOpen, pagerTab }
@@ -1283,7 +1304,7 @@ function backFromShellPhoneChat(phoneChatPage: RefObject<PhoneChatPageHandle | n
 }
 
 function usePersonalUsageSync(user: AuthUser, effectsActive: boolean): void {
-  useBackgroundUsageSync(hasTeamAccountMarker(user) ? null : user?.id ?? null, effectsActive)
+  useBackgroundUsageSync(edition.account.useManaged() ? null : user?.id ?? null, effectsActive)
 }
 
 function usePhoneChatMirroring(mobile: boolean, activeChatId: string | null): void {
@@ -1329,9 +1350,9 @@ function InnerLayout({
   // 手机的根 tab、会话页此刻开没开,都由 shellTab 推导(@@@phone-chat-layer);这里只读。
   const phoneRootTab = useSyncExternalStore(shellTab.subscribe, shellTab.root)
   const phoneChatShown = useSyncExternalStore(shellTab.subscribe, shellTab.chatShown)
-  const [externalContactId, setExternalContactId] = useState<string>()
+  const [externalContact, setExternalContact] = useState<{ id: string }>()
   useEffect(() => {
-    const open = (event: Event) => { setExternalContactId((event as CustomEvent<string>).detail); setActiveTab('contacts') }
+    const open = (event: Event) => { setExternalContact({ id: (event as CustomEvent<string>).detail }); setActiveTab('contacts') }
     window.addEventListener(UI_EVENTS.openContact, open)
     return () => window.removeEventListener(UI_EVENTS.openContact, open)
   }, [setActiveTab])
@@ -1343,8 +1364,6 @@ function InnerLayout({
   usePersonalUsageSync(user, effectsActive)
   // 手机上「我的」是推进来的一层(owner 10-26:页头左上角自己的头像进),nav / detail 两层都没有底栏;桌面走设置弹窗。
   const [settingsPane, setSettingsPane] = useState<'nav' | 'detail'>('nav')
-  // 手机上从别处直达设置的某一格(openSettingsSection):进来的是那一格,返回就退出「我的」,❌ 先落到没进过的设置首页。
-  const settingsLinkedRef = useRef(false)
   const [watchCreateRequest, setWatchCreateRequest] = useState(0)
   const [watchCreateFromCurrentRoute, setWatchCreateFromCurrentRoute] = useState(false)
   // 手机上群输入框的「新任务」:与 watchCreateRequest 一起递进去,null = 不进群。
@@ -1394,14 +1413,20 @@ function InnerLayout({
   const openChatTarget = useCallback((chatId: string, purpose?: 'resource', beside = false): string => openShellChatTarget(
     { setOpenedPhoneApp, openChatBlock, enterChat, setActiveChatId }, chatId, purpose, beside,
   ), [enterChat, openChatBlock, setActiveChatId])
+  // A private chat with an agent of mine is that agent's own page on a phone, which comes over this one. A topic closed onto it
+  // is taken away as that page comes: back does not come to the topic that was closed.
+  const closeTopicOntoAgent = (chatId: string, topic: string) => openOwnedAgent(chatId, undefined, undefined, undefined, undefined, {
+    shown: () => { if (activeChatIdRef.current === topic) leaveShellPhoneChat(shellTab, setActiveChatId, true) },
+  })
+  const { toast } = useToast()
+  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    user, readChats, openChatTarget, setOpenedPhoneApp,
+    user, readChats, openChatTarget, closeTopicOntoAgent, setOpenedPhoneApp, openScanRoute,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
-  // 手机底栏的格子:「消息 / 伙伴」(owner 10-26,#446);桌面壳不变。
+  // 手机底栏的格子:「消息 / 伙伴 / 我的」;桌面壳不变。
   // 引用要稳:分页器按它定位(useLayoutEffect 依赖 tabs),每次渲染换一个新数组就会在滑动 / 吸附途中被未读数一类的更新拽回当前页。
-  const team = useTeamSession()
   const { tabs, phoneLayerOpen, pagerTab } = shellPagerState(mobile, activeTab, phoneChatShown, phoneRootTab, screenTab)
   const phoneChatPage = useRef<PhoneChatPageHandle>(null)
   const exitPhoneLayer = useCallback(() => navigateMobile(() => setActiveTab(phoneRootTab), 'pop'), [setActiveTab, phoneRootTab])
@@ -1427,29 +1452,25 @@ function InnerLayout({
     mobile, shellTab, setActiveTab, setWatchParentTab, setWatchCreateFromCurrentRoute, setWatchCreateRequest,
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
-  const { toast } = useToast()
-  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
 
-  const openSettingsSection = useOpenSettingsSection({ mobile, setActiveTab, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel, settingsLinkedRef })
+  const openSettingsSection = useOpenSettingsSection({ mobile, linkSettings: shellTab.linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
 
   const selectTab = useCallback((tab: SidebarTab) => selectShellTab(tab, {
-    setSettingsSection, mobile, settingsLinkedRef, setSettingsPane, setActiveTab, setSettingsModalOpen,
+    setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
   const openContactRequests = useCallback(() => {
-    setExternalContactId(undefined)
+    setExternalContact(undefined)
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
-  useTeamNavigation(useCallback((section) => {
-    if (mobile && team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
-  }, [mobile, team.status, openSettingsSection]))
+  edition.shell.useNavigation({ mobile, openSettings: openSettingsSection })
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({
-    mobile, user, shellRootRef, activeTab, pagerTab, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
+    mobile, user, shellRootRef, activeTab, pagerTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
   })
-  // 手机上四个 tab 页常驻在分页器里,横滑时相邻页整页可见 ⇒ 离开的 tab 回到它的根上(与从前「切走即卸载、
+  // 手机上三个 tab 页常驻在分页器里,横滑时相邻页整页可见 ⇒ 离开的 tab 回到它的根上(与从前「切走即卸载、
   // 回来是根」同一个结果),拖过去看到的总是那个 tab 的浏览层。会话页随根 tab 收起(lib/shellTab),联系人页按 activeTab 复位。
   // 「我的」连 section 一起复位:手机设置由壳受控,离开时回到 account,
   // 再次直达 account(充值)也能覆盖面板里上次看的页,不依赖不同 section 才换 key。
@@ -1462,7 +1483,7 @@ function InnerLayout({
     }
   }, [mobile, activeTab])
 
-  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t })
+  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t, selectTab })
   useEffect(() => bindShellAppEvents({
     activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
     readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId: () => user.id,
@@ -1511,11 +1532,11 @@ function InnerLayout({
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
-    phoneRootTab, watchParentTab, externalContactId, openContactRequests,
+    phoneRootTab, watchParentTab, externalContact, openContactRequests,
     setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,
     chatOpenNonce, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest, addCustomModel,
-    setAddCustomModel, setSettingsSection, settingsLinkedRef, exitPhoneLayer, chooseDmContact, setChooseDmContact,
+    setAddCustomModel, setSettingsSection, chooseDmContact, setChooseDmContact,
     contactsModal, pageUnderContacts, settingsModalOpen, setSettingsModalOpen, openSettingsSection, openedPhoneApp,
     setOpenedPhoneApp, openChatBlock, setActiveChatId, sessionSlotRef, composerSlotRef, emdashFrameHomeRef,
     scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan, appDetail,
@@ -1547,6 +1568,8 @@ export function MainLayout({
         {/* gugu-dev#181 会话页侧栏「对话」那一格(lib/shellSlots.ts 的 chat-list)和两枚页签上的未读数。
             在 InnerLayout 外面:切 tab 时 InnerLayout 整个重画,这张表不跟着重画。 */}
         {!mobile && platform.capabilities.sessionHost && <ChatListSlotHost />}
+        {/* An App's 「谁可以使用」, drawn into the slot its page leaves, wherever that page is (lib/shellSlots.ts app-given:). */}
+        <AppGivenSlotHost />
       </DevicesProvider>
     </ContactsProvider>
     </ShellTabContext.Provider>

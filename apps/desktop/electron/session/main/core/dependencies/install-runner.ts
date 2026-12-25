@@ -2,6 +2,7 @@ import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome 
 import { err, type Result } from '@gugu/session-shared';
 import { ensureUserBinDirsInPath } from '@main/utils/userEnv';
 import { runMiseOperation } from './mise-installer';
+import { cleanupOldManagedAgentVersions } from './managed-agent-versions';
 
 type InstallCommandRunner<TData = InstallCommandOutcome, TError = InstallCommandError> = (
   command: string,
@@ -27,6 +28,9 @@ export function createLocalInstallCommandRunner(): InstallCommandRunner {
     }
     const result = await runMiseOperation(context);
     ensureUserBinDirsInPath();
+    // @@@auto-clean-old — the launcher now points at the new version: drop the others, for every managed agent.
+    // After the operation has released its per-tool lock, because the cleanup takes the same lock.
+    if (result.success && context.mise.operation !== 'uninstall') await cleanupOldManagedAgentVersions(context.mise.target, 'install');
     return result;
   };
 }

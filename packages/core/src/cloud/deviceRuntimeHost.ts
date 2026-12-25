@@ -1,8 +1,8 @@
 import { serverNow } from '../shared/serverClock'
+import { mapWithConcurrency } from '../shared/mapWithConcurrency'
 import { bindBackendProbe, noteBackendAnswer } from './backendReachability'
 import {
   createAgentRuntimeStateReporter,
-  DeviceCapabilityTimeoutError,
   DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS,
   DEVICE_SUPERVISE_INTERVAL_MS,
   DEVICE_HEARTBEAT_INTERVAL_MS,
@@ -60,6 +60,8 @@ import {
 } from './deviceRuntimeSweep'
 import type { AgentStatusReading } from '../shared/agentStatus'
 import type { AgentRuntimeStateWrite } from './agentRuntimeStateReporter'
+import type { DeviceKind } from './deviceHostInfo'
+import type { PublishedDeviceRows } from './deviceRegistration'
 import { parseAgentPresencePayload } from './agentPresenceProtocol'
 import type { RemovedSessionIdentity } from '../shared/sessionArchival'
 import { isDeviceRemovedError } from './devices'
@@ -70,7 +72,7 @@ import {
 } from './deviceOperationTimeouts'
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { atomicWriteText, stateDir } from '../local/state/paths'
 
@@ -108,20 +110,19 @@ export type SubscribeDeviceRpc = (input: {
 
 export interface DeviceRuntimeHostOptions {
   env?: NodeJS.ProcessEnv
+  /** @@@device-kind (deviceHostInfo.ts): declared by the process's entry. */
+  deviceKind: DeviceKind
   /** 排空跟进的间隔(上一轮取到过命令却没有一条落终态时,隔多久复查)。❌ 不是轮询周期,见 spec device-runtime。 */
   intervalMs?: number
   /** 对账节拍(孤儿恢复闸 / activity 对账闸 / 订阅自检,并取一次命令)。 */
   superviseIntervalMs?: number
   heartbeatIntervalMs?: number
-  capabilityTimeoutMs?: number
   // @@@1676 — 周期性 orphan 恢复间隔(ms);缺省 ORPHAN_RECOVERY_INTERVAL_MS。
   orphanRecoveryIntervalMs?: number
   /** activity 周期对账间隔(@@@activity-reconcile);缺省 ACTIVITY_RECONCILE_INTERVAL_MS。 */
   activityReconcileIntervalMs?: number
   /** @@@5912 legacy / 陈旧设备行清理的周期;缺省 LEGACY_DEVICE_CLEANUP_INTERVAL_MS。 */
   legacyCleanupIntervalMs?: number
-  /** @@@safety-cadence wake 订着时对账 tick 与定时任务重排的间隔;缺省 DEVICE_SAFETY_INTERVAL_MS。 */
-  safetyIntervalMs?: number
   nowMs?: () => number
   authProvider: RuntimeAuthProvider
   /** Native account-closure admission. A false value pauses this owner's work
@@ -129,7 +130,7 @@ export interface DeviceRuntimeHostOptions {
   ownerWorkAllowed?: (ownerId: string) => Promise<boolean>
   makeIdentityClient: (accessToken: string) => DeviceRuntimeIdentityClient
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   /** 会话状态摘要（离线时手机读它）。缺省 = 这台机器不报摘要。 */
   sessionDigest?: DeviceSessionDigestSource
   /** #7199 这台设备能被调用的动作清单(随心跳登记)。缺省 = 不登记。 */
@@ -211,9 +212,11 @@ export interface DeviceRuntimeHost {
    */
   notifyAuthChanged: () => void
   /**
-   * 本机把一条命令放回了 pending(失败条的「重试」)。那是 UPDATE,而广播只挂在 INSERT 上 ⇒ 库那侧没有事件,由发起方说这一声。
+   * 有行变成 pending 而库那侧没有事件(UPDATE 不发广播,广播只挂在 INSERT 上)⇒ 由知道的一方说这一声(账号恢复时)。
    */
   notifyCommandsChanged: () => void
+  /** Recheck the local roster now that the owner's account log has announced a removal. */
+  notifyAgentRemoval: () => void
   /**
    * 心跳里报的事实变了 ⇒ 当场写一次心跳,别的端立刻读到:能被调用的动作(一组授权开 / 关、电脑控制的 App 开 / 关,#7317),
    * 或者这台 server 刚接下一次确认重启(它马上就要退出,❌ 等下一拍,否则它带着「正在重启」走掉,谁也没看见)。
@@ -252,14 +255,14 @@ export async function stopRuntimeHostWithTimeout(
   }
 }
 
+/** Agents asked in one `get_agent_presence_batch` call. */
+const PRESENCE_BATCH_SIZE = 200
 // @@@1676 — 周期性 orphan 恢复的默认间隔(可注入覆盖,便于测试)。见下方使用处说明。
 const ORPHAN_RECOVERY_INTERVAL_MS = 60_000
 // @@@activity-reconcile — activity 周期对账间隔:响应性(卡死 running 最多存活约一个周期)与写放大
 // (N 个本机 agent × 幂等 upsert)的折中。
 const ACTIVITY_RECONCILE_INTERVAL_MS = 120_000
-// @@@safety-cadence — wake 订着时,新命令由事件送来,对账 tick(取命令 + 孤儿恢复)与定时任务重排只是兜底:5 分钟一次。
-// 没订着(从没订上 / 掉线在重连)照旧每个监督节拍一次 —— 那时它们是唯一的来源。
-const DEVICE_SAFETY_INTERVAL_MS = 5 * 60_000
+const SCHEDULED_TASKS_REFRESH_INTERVAL_MS = 5 * 60_000
 // @@@5912 legacy / 陈旧设备行清理的周期。它此前挂在每一拍心跳上(空闲时每 30 秒一个请求),
 // 而它清的是历史垃圾:一行多留半小时没有任何人会注意到。但也**不能只跑一次** —— 判据带时间,
 // 同一个 owner 下答案会改口(见使用处)。
@@ -269,12 +272,13 @@ function deviceRuntimeOwnerFile(env: NodeJS.ProcessEnv): string {
   return join(stateDir(env), 'device-runtime-owner.json')
 }
 
-/** The account this machine's device runtime last ran for; null before it ever ran. */
-export async function readDeviceRuntimeOwner(env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+/** The account this machine's device runtime last ran for; null before it ever ran. Synchronous: the desktop
+ *  session host picks that account's data directory with it before anything opens (session-data-dir.ts). */
+export function readDeviceRuntimeOwner(env: NodeJS.ProcessEnv = process.env): string | null {
   const path = deviceRuntimeOwnerFile(env)
   let raw: string
   try {
-    raw = await readFile(path, 'utf8')
+    raw = readFileSync(path, 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
@@ -318,7 +322,6 @@ class DeviceRuntimeLoop {
   private readonly heartbeatIntervalMs: number
   private readonly orphanRecoveryIntervalMs: number
   private readonly activityReconcileIntervalMs: number
-  private readonly safetyIntervalMs: number
   private readonly legacyCleanupIntervalMs: number
   private readonly nowMs: () => number
   private readonly instanceId: string
@@ -333,7 +336,7 @@ class DeviceRuntimeLoop {
   private scheduledTasksPlanned = false
   // 本机刚改了任务、而重排正在飞:飞完再排一次(在飞那一轮读表的时刻早于这次改动)。
   private scheduledTasksAgain = false
-  private lastSafetyAt: number | null = null
+  private lastScheduleRefreshAt: number | null = null
   private workFailureStreak = 0
   private drainFollowUpDueAt = 0
   // wake 此刻是不是真的订着(由订阅实现的 onSubscribed / onSubscribeFailure 写,❌ 不由「subscribe() 调用返回了」推断)。
@@ -354,9 +357,6 @@ class DeviceRuntimeLoop {
   private unbindBackendProbe: (() => void) | null = null
   private activeHeartbeat: Promise<void> | null = null
   private activeLeaseRenewal: Promise<void> | null = null
-  // Suppress immediate retry storms after a capability timeout; the next explicit work tick
-  // clears this latch and starts a fresh probe.
-  private heartbeatCapabilityTimedOut = false
   // #4008 —— activity 的发布有自己的节律与单飞,**不挂在 work tick 上**:work tick 会被它要描述的那件事
   // 本身占满(一条 ACP 的 agent.deliver 是被 tick await 的,而它底下等的是整轮 sendPrompt)⇒ 挂在 tick 上
   // 的发布器在整个回合里一次也轮不到,权威于是整轮停在 idle,群聊(纯 presence 驱动)全程显示空闲。
@@ -368,7 +368,7 @@ class DeviceRuntimeLoop {
   private activeTick: Promise<DeviceRuntimeHostTickResult> | null = null
   private activeTickAbortController: AbortController | null = null
   private readonly heartbeatFlights = new Map<string, Promise<void>>()
-  private readonly publishedCapabilities = new Map<string, string>()
+  private readonly publishedDeviceRows: PublishedDeviceRows = new Map()
   private lastHeartbeatAt: number | null = null
   // 心跳诊断(只记日志,不改行为):上一次心跳**成功落库**的时刻,和心跳定时器下一拍该在何时触发。
   // 用来区分「进程卡住(定时器晚到)」「心跳没发出 / 没写成(两次落库间隔过长)」「写被吞(0 行,见 syncDeviceHeartbeat)」。
@@ -423,7 +423,6 @@ class DeviceRuntimeLoop {
     this.orphanRecoveryIntervalMs = options.orphanRecoveryIntervalMs ?? ORPHAN_RECOVERY_INTERVAL_MS
     // @@@activity-reconcile — 周期收敛遗漏的 idle 上报，仍以本机会话状态为准。
     this.activityReconcileIntervalMs = options.activityReconcileIntervalMs ?? ACTIVITY_RECONCILE_INTERVAL_MS
-    this.safetyIntervalMs = options.safetyIntervalMs ?? DEVICE_SAFETY_INTERVAL_MS
     this.legacyCleanupIntervalMs = options.legacyCleanupIntervalMs ?? LEGACY_DEVICE_CLEANUP_INTERVAL_MS
     this.nowMs = options.nowMs ?? (() => Date.now())
     // @@@1676 — 本 runtime 进程的实例 id,host loop 生命周期内固定一次。一台 device 可并发多进程(deviceId
@@ -519,7 +518,7 @@ class DeviceRuntimeLoop {
 
   private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
     if (this.persistedOwnerUserId === undefined) {
-      this.persistedOwnerUserId = await readDeviceRuntimeOwner(this.env)
+      this.persistedOwnerUserId = readDeviceRuntimeOwner(this.env)
     }
     const previousOwnerUserId = this.activeOwnerUserId ?? this.persistedOwnerUserId
     if (previousOwnerUserId !== null && previousOwnerUserId !== ownerUserId) {
@@ -546,7 +545,7 @@ class DeviceRuntimeLoop {
       this.lastLeaseRenewAt = null
       this.lastLegacyCleanupAt = null
       this.lastDeviceId = null
-      this.publishedCapabilities.clear()
+      this.publishedDeviceRows.clear()
       // #3961 —— 上一个身份「已发布过什么」不属于下一个人:留着会让新 owner 的第一轮对账把旧账当成现状
       // (该写的不写、不该写的写)。与上面那批 latch 同一处重置。
       this.publishedActivity.clear()
@@ -631,16 +630,16 @@ class DeviceRuntimeLoop {
   }
 
   private heartbeatOptions(userId: string, deviceId: string | undefined): DeviceHeartbeatOptions {
-    const { nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+    const { deviceKind, nowIso, capabilities, sessionDigest, deviceActions, label,
       machineIdentifier, deviceIdCacheWriter, operationTimeouts } = this.options
-    return { userId, deviceId, nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+    return { userId, deviceKind, deviceId, nowIso, capabilities, sessionDigest, deviceActions, label,
       machineIdentifier, deviceIdCacheWriter, operationTimeouts }
   }
 
   private writeHeartbeatSingleFlight(client: DeviceHeartbeatTableClient, heartbeatOptions: DeviceHeartbeatOptions): Promise<void> {
     const active = this.heartbeatFlights.get(heartbeatOptions.userId)
     if (active) return active
-    const flight = syncDeviceHeartbeat(client, heartbeatOptions, this.env, this.publishedCapabilities).then(this.noteHeartbeatLanded).catch((error: unknown) => {
+    const flight = syncDeviceHeartbeat(client, heartbeatOptions, this.env, this.publishedDeviceRows).then(this.noteHeartbeatLanded).catch((error: unknown) => {
       this.noteDeviceRegistrationFailure(error)
       throw error
     }).finally(() => {
@@ -720,7 +719,6 @@ class DeviceRuntimeLoop {
     if (this.ticking) return this.activeTick!
     // 本轮接替旧的跟进请求;本轮期间新挂的 wake 重试必须保留,不能在取空时一起清掉(#5979)。
     this.clearDrainFollowUp()
-    this.heartbeatCapabilityTimedOut = false
     this.ticking = true
     const generation = this.lifecycleGeneration
     const abortController = new AbortController()
@@ -808,7 +806,7 @@ class DeviceRuntimeLoop {
           await this.writeHeartbeatSingleFlight(client, this.heartbeatOptions(auth.userId, deviceId))
           heartbeatSynced = true
         } catch (error) {
-          if (error instanceof DeviceOperationTimeoutError || error instanceof DeviceCapabilityTimeoutError) throw error
+          if (error instanceof DeviceOperationTimeoutError) throw error
           this.options.warn?.(`[device-runtime] ${(error as Error).message}`)
         }
       }
@@ -980,7 +978,7 @@ class DeviceRuntimeLoop {
   }
 
   // @@@drain-follow-up — 取到的行非空就再跑一轮,直到取空。留在 pending 的行(held / unheld / holding-unknown /
-  // 超出公平配额的余量)没有任何事件会替它们叫醒宿主,只能由这条跟进复查;取空 = 静默,不再为命令发请求。
+  // 超出公平配额的余量)没有事件再叫醒宿主。取空后停止跟进,等下一次事件或监督节拍。
   // 有行落了终态或转入 deferred = 有进展 ⇒ 立刻接着排;一条都没动 ⇒ 隔 intervalMs,免得对着 held 的行空转。
   private armDrainFollowUp(commands: readonly ProcessDeviceCommandResult[], generation: number): void {
     if (commands.length === 0) return
@@ -1093,8 +1091,7 @@ class DeviceRuntimeLoop {
   }
 
   // @@@independent-lease — 租约(90 s 过期)❌ 不能做 tick 的人质:一条 deliver 被 tick await 着跑几分钟,期间单飞的 tick
-  // 一轮都进不来,租约一过期兄弟实例就会把这台**正在跑**的命令当孤儿收走再跑一遍。也 ❌ 不与设备心跳共用 flight ——
-  // 心跳的能力探测超时会落一个只有新 tick 才能清的闩,而此刻恰恰没有新 tick。续租只是一条 RPC,不依赖能力探测。
+  // 一轮都进不来,租约一过期兄弟实例就会把这台**正在跑**的命令当孤儿收走再跑一遍。也 ❌ 不与设备心跳共用 flight。
   private async renewInstanceLeaseOnce(): Promise<void> {
     if (this.stopped || !this.lastDeviceId) return
     const generation = this.lifecycleGeneration
@@ -1156,9 +1153,7 @@ class DeviceRuntimeLoop {
       // The independent heartbeat is where stale-online would otherwise hide: surface a permanent
       // auth loss here too (once), so the device can't keep heartbeating-then-failing in silence.
       if (this.handleAuthExpired(error)) return
-      if (error instanceof DeviceCapabilityTimeoutError) this.heartbeatCapabilityTimedOut = true
-      // A local capability read that timed out says nothing about the backend; any other failure is a failed reading.
-      else noteBackendAnswer(false)
+      noteBackendAnswer(false)
       this.options.warn?.(`[device-runtime] heartbeat: ${(error as Error).message}`)
     }
   }
@@ -1205,7 +1200,7 @@ class DeviceRuntimeLoop {
   }
 
   private readonly scheduleHeartbeat = (): void => {
-    if (this.activeHeartbeat || this.heartbeatCapabilityTimedOut) return
+    if (this.activeHeartbeat) return
     const heartbeat = this.heartbeatOnce().finally(() => {
       if (this.activeHeartbeat === heartbeat) this.activeHeartbeat = null
     })
@@ -1264,12 +1259,12 @@ class DeviceRuntimeLoop {
       if (synced) this.runtimeSessionsAccessToken = auth.accessToken
       else this.runtimeSessionsRetryAt = this.readNowMs() + this.superviseIntervalMs
     }
-    // @@@activity-reconcile — 开机与每 activityReconcileIntervalMs 一次,拿云端的行对一遍账;没对成按对账节拍重试。
+    // @@@activity-reconcile — 开机、收到身份移除通知和每 activityReconcileIntervalMs 核对云端记录。
     const reconcileEveryMs = this.cloudReconciled ? this.activityReconcileIntervalMs : this.superviseIntervalMs
     if (!this.gateOpen(this.lastActivityReconcileAt, reconcileEveryMs, this.readNowMs())) return
     this.lastActivityReconcileAt = this.readNowMs()
     await pruneStaleGuestRecords({ env: this.env })
-    // lastAuth 是上一轮 tick 拿的:队列空着时 tick 几分钟才一轮,它会过期(#1760)。对账很少跑,现取一份。
+    // lastAuth 是上一轮 tick 拿的,对账时可能已过期(#1760)。现取一份。
     const current = await this.readWorkAuth()
     if (!current?.accessToken || current.userId !== this.activeOwnerUserId) return
     this.cloudReconciled = await this.reconcileWithCloud(current, generation)
@@ -1292,23 +1287,22 @@ class DeviceRuntimeLoop {
   private readonly start = (): void => {
     if (this.superviseTimer !== null) return
     if (!this.options.subscribeCommandWake) {
-      // 宿主不轮询命令。没有事件源 = 启动之后再也收不到任何新命令,而且一声不响 —— 当场拒绝比静默变聋好。
-      throw new Error(
-        'device runtime host cannot start without subscribeCommandWake: commands are event-driven, ' +
-          'a host with no wake source would never receive a new command',
-      )
+      // 周期对账只能补漏。缺少即时唤醒的事件源时拒绝启动。
+      throw new Error('device runtime host cannot start without subscribeCommandWake for immediate command delivery')
     }
     this.stopped = false
     this.unbindBackendProbe = bindBackendProbe(this.scheduleHeartbeat)
     // ⚠️ 先装监督节拍再发首轮:首轮 tick 结尾的排空跟进以「监督节拍已装上」判定宿主在长跑。
     this.superviseTimer = setInterval(() => {
-      // @@@safety-cadence — wake 订着时这一拍只是兜底,每 safetyIntervalMs 一次;没订着照旧每拍。
-      const at = this.readNowMs()
-      if (this.wakeSubscribed && !this.gateOpen(this.lastSafetyAt, this.safetyIntervalMs, at)) return
-      this.lastSafetyAt = at
+      // Broadcast can stop while the channel still reports SUBSCRIBED. Check the durable queue on every beat.
       this.scheduleReconcileTick()
-      // 定时任务的周期重排:本机改的任务当场通知(notifyScheduledTasksChanged);别的设备改的,最迟一个兜底周期内生效。
-      if (this.scheduledTasksPlanned) this.scheduleScheduledTasksRun()
+      // Keep the slower refresh for changes to scheduled tasks made on other devices.
+      if (!this.scheduledTasksPlanned) return
+      const at = this.readNowMs()
+      if (!this.wakeSubscribed || this.gateOpen(this.lastScheduleRefreshAt, SCHEDULED_TASKS_REFRESH_INTERVAL_MS, at)) {
+        this.lastScheduleRefreshAt = at
+        this.scheduleScheduledTasksRun()
+      }
     }, this.superviseIntervalMs)
     this.scheduleWorkTick()
     this.heartbeatTimerDueAt = this.readNowMs() + this.heartbeatIntervalMs
@@ -1339,12 +1333,18 @@ class DeviceRuntimeLoop {
       const owned = await this.localOwnedAgents(auth.userId)
       const pending = new Set(owned.filter(agentCloudIdentityPending).map((agent) => agent.gugu_user_id))
       const agentUserIds = owned.map((agent) => agent.gugu_user_id)
-      for (let i = 0; i < agentUserIds.length; i += 200) {
-        const chunk = agentUserIds.slice(i, i + 200)
+      const chunks: string[][] = []
+      for (let i = 0; i < agentUserIds.length; i += PRESENCE_BATCH_SIZE) chunks.push(agentUserIds.slice(i, i + PRESENCE_BATCH_SIZE))
+      // The batches are read side by side; their rows are applied in order once all have answered (a failed batch
+      // applies none: the reconcile is retried as a whole).
+      const replies = await mapWithConcurrency(chunks, async (chunk) => {
         const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
         if (error) throw new Error(error.message)
-        if (!this.isRunningGeneration(generation)) return false
-        const results = (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+        return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+      })
+      if (!this.isRunningGeneration(generation)) return false
+      for (const [index, chunk] of chunks.entries()) {
+        const results = replies[index]!
         for (const agentUserId of chunk) {
           const row = results[agentUserId]
           if (!row) throw new Error(`presence batch omitted ${agentUserId}`)
@@ -1492,8 +1492,6 @@ class DeviceRuntimeLoop {
 
   private readonly stop = async (): Promise<void> => {
     const runningTick = this.activeTick
-    const ownerAtStop = this.activeOwnerUserId
-    const deviceAtStop = this.lastDeviceId
     this.stopped = true
     const unbindBackendProbe = this.unbindBackendProbe
     unbindBackendProbe?.()
@@ -1529,16 +1527,28 @@ class DeviceRuntimeLoop {
     if (this.activeActivityPublish) await this.activeActivityPublish.catch(() => undefined)
     // 在路上的心跳先落地:它写的是「在线」,落在下面那一句之后就又把这台标回在线了。
     await Promise.all([...this.heartbeatFlights.values()].map((flight) => flight.catch(() => undefined)))
+    // 谁、哪台设备,等上面在路上的那一轮落地之后再读:首登后产品自己重启时,停机正赶上第一轮还在登记设备,
+    // 那一轮会在这里落地(登记设备、写实例心跳);停机开头读的是空的,于是不退休实例、不标离线(Q-0166)。
+    const ownerAtStop = this.activeOwnerUserId
+    const deviceAtStop = this.lastDeviceId
     // 这台机器要走了:设备行当场标离线(#156),名下别的设备马上看见,❌ 等两分钟租约过期、看起来和崩溃一样。
     // 停机**不**逐个把本机 agent 标 offline:读方看的在线 / 离线只来自设备行与 desired(#5912),这一行就够了;
     // 逐个写只换来退出要等 N 个请求(owner 178 个 agent 时撞满 5 秒上限)。
     if (ownerAtStop && deviceAtStop) await this.announceOffline(ownerAtStop, deviceAtStop)
+    else this.options.warn?.(`[device-runtime] not marking this device offline on stop: ${ownerAtStop ? 'no device published' : deviceAtStop ? 'no owner' : 'no owner and no device published'}`)
   }
 
   private async announceOffline(ownerUserId: string, deviceId: string): Promise<void> {
     try {
       const auth = await this.options.authProvider.getAuth()
-      if (!auth?.accessToken || auth.userId !== ownerUserId) return
+      if (!auth?.accessToken) {
+        this.options.warn?.('[device-runtime] could not mark this device offline on stop: no access token')
+        return
+      }
+      if (auth.userId !== ownerUserId) {
+        this.options.warn?.('[device-runtime] could not mark this device offline on stop: signed in as another account than the one this host ran for')
+        return
+      }
       const client = this.options.makeIdentityClient(auth.accessToken)
       // 先注销自己这个实例,再看兄弟:两个一起停(关机)时,后看的那个一定看得见先走的已经走了,至少有一个说离线。
       await retireRuntimeInstance(client, this.instanceId, this.options.operationTimeouts)
@@ -1547,7 +1557,10 @@ class DeviceRuntimeLoop {
       // `last_heartbeat_at` is the database's clock (`@@@server-clock`).
       const live = await readLiveDeviceRuntimeInstanceIds(client, deviceId, serverNow(), this.options.operationTimeouts)
       live.delete(this.instanceId)
-      if (live.size > 0) return
+      if (live.size > 0) {
+        this.options.warn?.(`[device-runtime] not marking this device offline on stop: ${live.size} other runtime instance(s) of it still live (${[...live].join(', ')})`)
+        return
+      }
       await markDeviceOffline(client, deviceId, {
         nowIso: this.options.nowIso,
         operationTimeouts: this.options.operationTimeouts,
@@ -1594,6 +1607,12 @@ class DeviceRuntimeLoop {
       notifyCommandsChanged: () => {
         this.noteCommandAnnouncement()
         this.notifyWork()
+      },
+      notifyAgentRemoval: () => {
+        if (this.stopped || !this.activeOwnerUserId) return
+        // Share the periodic reconcile, including its owner checks and one trailing pass during an active read.
+        this.lastActivityReconcileAt = null
+        this.scheduleActivityPublish()
       },
       notifyHostInfoChanged: this.notifyHostInfoChanged,
       notifyScheduledTasksChanged: () => {

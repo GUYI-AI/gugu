@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isBrowserPartition, isPreviewPageUrl, validateBrowserPageMount } from './webview-security';
+import { isPreviewPageUrl } from '@shared/preview/preview-url';
+import { isBrowserPartition, validateBrowserPageMount } from './webview-security';
 
 describe('#7274 browser page mount checks', () => {
   it('recognizes only session-page browser partitions', () => {

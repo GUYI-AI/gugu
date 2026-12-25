@@ -1,4 +1,4 @@
-import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
+import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { platform } from '@/platform';
 import { AppIcon } from '@renderer/lib/components/app-icon';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
@@ -21,7 +21,7 @@ import { customModelApiUrl, numberSharedLabels, type CustomModelConnection } fro
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import { vendorName } from '@/i18n/vendorName';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
-import { useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
+import { MACHINE_LIST_PENDING, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store';
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { modelImportSource, modelImportOrigin } from './model-import-source';
@@ -30,6 +30,7 @@ import { RowMoreMenu } from './RowMoreMenu';
 import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const MODEL_GROUPS = [
   { id: 'coding-plan', testId: 'settings-coding-plans', addId: 'coding-plan-add', title: 'customModels.coding', add: 'customModels.signInAccount' },
@@ -55,9 +56,12 @@ function withLatestCatalog(connection: CustomModelConnection, connections: Custo
 
 const AvailableCustomModelsGroup = observer(function AvailableCustomModelsGroup({ addRequested, onAddClose, providedModels }: AddRequest) {
   const { theme } = useTheme();
-  const selected = useSelectedRemoteDevice(settingsDeviceStore);
+  const picked = useSelectedRemoteDevice(settingsDeviceStore);
+  const selected = picked === MACHINE_LIST_PENDING ? null : picked;
   const machine = selected?.deviceId ?? null;
   const host = useMemo(() => machineLibraryHost(selected ? { deviceId: selected.deviceId, deviceLabel: selected.device.label, online: selected.device.isOnline, lastSeenAt: selected.device.lastSeenAt, hostKind: selected.device.hostKind } : null), [selected]);
+  // The chosen machine is not known yet (machine list not read): its models are not shown as this computer's.
+  if (picked === MACHINE_LIST_PENDING) return null;
   return <SessionUiTheme theme={theme} skin>
     <LibraryHostProvider value={host} key={host.key}><CustomModels machine={machine} addRequested={addRequested} onAddClose={onAddClose} providedModels={providedModels} /></LibraryHostProvider>
   </SessionUiTheme>;
@@ -105,10 +109,12 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
     setBusy(connection.id); setFeedback(null);
     try {
       const client = await getAgentConfigRuntimeClient(machine);
-      const result = await client.testCustomModel({ connectionId: connection.id, modelId: connection.models[0]?.id });
+      const modelId = connection.models[0]?.id;
+      const result = await client.testCustomModel({ connectionId: connection.id, modelId });
       if (!result.success) throw new Error(errorText(result.error));
       const text = result.data.kind === 'listed' ? translate('customModels.connected', { count: result.data.models.length })
         : result.data.kind === 'connected' ? translate('customModels.connectedNoList')
+        : result.data.kind === 'model-refused' ? translate(modelRefusedMessages[result.data.reason], { model: modelId ?? '' })
         : translate(connectionProbeMessageKey(result.data.reason, providerPresets.some(preset => preset.id === connection.preset)));
       setFeedback({ group: 'custom', text });
     } catch (error) { setFeedback({ group: 'custom', text: errorText(error) }); }
@@ -151,7 +157,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       ))}
       {group === 'coding-plan' && planAgents.map(agent => <DetectedCodingPlan key={agent.id} agent={agent} machine={machine} enabled={accountsRead} />)}
       {group === 'custom' && providedModels}
-      {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={errorText(reading.error)} control={<Button onClick={refresh}>{translate('common.retry')}</Button>} /> : null)
+      {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={<ReadFailed kind="block" message={errorText(reading.error)} onRetry={refresh} />} /> : null)
         : reading.state === 'unknown' ? <SettingsRow control={<Unknown className="w-32" />} /> : <>
           {group === 'custom' && <RefreshFailed reading={reading} />}
           {group === 'custom' && providerPresets.filter(preset => preset.group === 'coding-plan').map(preset => {

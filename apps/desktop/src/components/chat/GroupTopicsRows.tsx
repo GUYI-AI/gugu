@@ -1,14 +1,15 @@
-import type { ReactNode } from 'react'
-import { CallBadge } from './CallBadge'
+import { Fragment, type ComponentType, type ReactNode } from 'react'
+import { UnreadMark } from '../AvatarUnread'
 import { useTranslation } from 'react-i18next'
 import { MessageSquare } from '@/lib/icons'
-import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { Chip } from '../ui/Chip'
 import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'
+import { PinnedMark } from '../ui/PinnedMark'
 import { openTopicChat } from '@/hooks/useTopicSurface'
 import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
+import { markChatUnread } from '@/lib/messages/unreadReminder'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { useLongPress } from '../../hooks/useLongPress'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -24,11 +25,9 @@ import { useChatPreviewHover } from '../chatPreviewHover'
  * over the topic list should not pull at the reader, owner 11-30). */
 const topicMenuPreviewCard = new RowHoverCardController('topic-menu', undefined, { modifier: true })
 
-/** A topic's mark wherever it is drawn: the calls on you as a red @count, else a grey dot for news that does not call you. */
-export function TopicAttention({ calls, unread, latest }: { calls: number; unread: boolean; latest?: ChatItem['latest_call'] }) {
-  const { t } = useTranslation('messaging')
-  if (calls > 0) return <CallBadge count={calls} latest={latest} at />
-  return unread ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
+/** Only a real call in a topic carries the @ prefix. */
+export function TopicAttention({ calls, unread, marked, latest }: { calls: number; unread: boolean; marked?: boolean; latest?: ChatItem['latest_call'] }) {
+  return <UnreadMark calls={calls} news={unread} marked={marked} latest={latest} at />
 }
 
 /** A topic in the menu: its chat-list row when the reader has one (`chat`), else only what the group lists of it. */
@@ -39,22 +38,30 @@ export type TopicMenuRowModel = { id: string; name: string; chat: ChatItem | nul
  * draw these same rows. The caller gives the rows (the desktop its chat-list topics, the phone every topic the group
  * lists) and their order.
  */
-export function GroupTopicsRows({ topics, currentId, lead, onOpen = openTopicChat }: {
+export function GroupTopicsRows({ topics, currentId, lead, onOpen = openTopicChat, list: List = Fragment, empty }: {
   topics: readonly TopicMenuRowModel[]
   /** The topic the reader is in: its row carries the menu's trailing check. */
   currentId?: string
   /** Rows above the topics (the phone's way back to the group); they go while a search is typed. */
   lead?: ReactNode
   onOpen?: (topicId: string) => void
+  /** Holds the rows apart from the search over them (the phone's drawer scrolls only the rows). */
+  list?: ComponentType<{ children: ReactNode }>
+  /** What stands in for the rows when there are no topics; the menu's own disabled row without it. */
+  empty?: ReactNode
 }) {
   const { t } = useTranslation('messaging')
   const { search, shown } = useMenuSearch(topics, topic => topic.name)
+  const mobile = useMobileShell()
   const chats = topics.flatMap(topic => topic.chat ? [topic.chat] : [])
+  if (topics.length === 0 && !lead && empty) return <>{empty}</>
   return <>
-    {search && <MenuSearch {...search} />}
-    {!search?.value && lead}
-    {shown.map(topic => <TopicMenuRow key={topic.id} topic={topic} chats={chats} checked={currentId === undefined ? undefined : topic.id === currentId} onOpen={onOpen} />)}
-    {topics.length === 0 && <MenuItem disabled><span className="flex flex-col gap-1">{t('history.empty.topics')}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('topic.menu.emptyHint')}</small></span></MenuItem>}
+    {search && <MenuSearch {...search} clearLabel={mobile ? t('chatList.clearSearch') : undefined} />}
+    <List>
+      {!search?.value && lead}
+      {shown.map(topic => <TopicMenuRow key={topic.id} topic={topic} chats={chats} checked={currentId === undefined ? undefined : topic.id === currentId} onOpen={onOpen} />)}
+      {topics.length === 0 && <MenuItem disabled><span className="flex flex-col gap-1">{t('history.empty.topics')}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('topic.menu.emptyHint')}</small></span></MenuItem>}
+    </List>
   </>
 }
 
@@ -86,10 +93,10 @@ function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatIt
   return <>
     {menu.menuPos && <ConversationRowContextMenu {...menu.menuPos} onClose={menu.closeMenu} entry="topic-popup"
       state={{ kind: 'topic', hasUnread: hasUnreadInRows([chat]), hasTopicsUnread: hasUnreadInRows(chats), pinned }}
-      run={{ 'mark-read': () => markRead(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
+      run={{ 'mark-read': () => markRead(chat.id), 'mark-unread': () => markChatUnread(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
     <TopicMenuItem {...row}
       row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
-      mark={<TopicAttention calls={chatAttention(chat).askingYou} unread={chatHasUnread(chat)} latest={chat.latest_call} />} />
+      mark={<><TopicAttention calls={chatAttention(chat).askingYou} unread={hasUnreadInRows([chat])} marked={chat.marked_unread} latest={chat.latest_call} />{mobile && pinned && <PinnedMark />}</>} />
     {preview.card}
   </>
 }

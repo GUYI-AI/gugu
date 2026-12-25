@@ -10,34 +10,36 @@ import {
 } from '@gugu/core'
 import { getAgent, listAgents } from '@gugu/core/local/state/agents'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
+import { awaitPending } from '../../../support/awaitFact'
 import { createTestLocalAgent, isolatedGuguEnv, MemoryRuntimeIdentityClient, TEST_AGENT_USER_ID } from '../../../support/deviceRuntimeHarness'
 
 const MACHINE_ID = 'stuck-minting-machine'
 const USER_ID = 'user-1'
 const OWNER_KEY = 'sessionpage_owner_user_id'
 
-function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, warn = vi.fn()) {
+function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, warn = vi.fn(), activityReconcileIntervalMs = 0) {
   const onAgentRosterRemoved = vi.fn()
   const host = createDeviceRuntimeHostLoop({
     env,
+    deviceKind: 'desktop',
     intervalMs: 15,
     superviseIntervalMs: 40,
-    safetyIntervalMs: 40,
-    activityReconcileIntervalMs: 0,
+    activityReconcileIntervalMs,
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
-    capabilities: { terminals: [], runtimes: [] },
+    capabilities: { runtimes: [] },
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
     resolveDeviceId: createLocalDeviceIdResolver({
+      deviceKind: 'desktop',
       getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
       heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
-      capabilities: async () => ({ terminals: [], runtimes: [] }),
+      capabilities: () => ({ runtimes: [] }),
       machineIdentifier: () => MACHINE_ID,
       env,
       warn: () => undefined,
     }),
-    runtimeBridge: { create: async () => {}, injectAgentInbox: async () => 'accepted' as const, stop: async () => {} },
+    runtimeBridge: { create: async () => {}, injectAgentInbox: async () => 'enqueued' as const, stop: async () => {} },
     subscribeCommandWake: ({ onSubscribed }) => { onSubscribed?.(); return () => undefined },
     onAgentRosterRemoved,
     warn,
@@ -67,6 +69,37 @@ describe('presence reconcile and a row still marked as minting', () => {
       await reconciled(client, async () => (await cloudState(env)) === 'ready')
       expect((await getAgent({ guguUserId: TEST_AGENT_USER_ID }, env))?.cache)
         .toMatchObject({ [AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY]: 'ready', keep: 'kept', [OWNER_KEY]: USER_ID })
+    } finally {
+      await host.stop()
+    }
+  })
+
+  test('a removal hint advances the next presence check but cannot archive a live identity', async () => {
+    const env = await isolatedGuguEnv('gugu-archive-wake-')
+    await stuckMintingAgent(env)
+    const client = new MemoryRuntimeIdentityClient([], { insertError: 'insert is not used here', singleError: 'single is not used here' })
+    const { host, onAgentRosterRemoved } = hostFor(env, client, vi.fn(), 120_000)
+    try {
+      host.start()
+      await reconciled(client, async () => (await cloudState(env)) === 'ready')
+      const before = client.presenceBatchCalls
+      host.notifyAgentRemoval()
+      await vi.waitFor(() => expect(client.presenceBatchCalls).toBeGreaterThan(before))
+      expect(onAgentRosterRemoved).not.toHaveBeenCalled()
+      client.presence.set(TEST_AGENT_USER_ID, {
+        status: 'presence',
+        presence: {
+          agent_user_id: TEST_AGENT_USER_ID, account_status: 'removed', desired_status: 'offline', runtime_status: 'offline',
+          activity_status: 'idle', agent_status: null, agent_status_detail: null, recent_actions: [], last_action_at: null,
+          updated_at: '2026-12-13T13:50:00.000Z',
+        },
+      })
+      host.notifyAgentRemoval()
+      await vi.waitFor(() => expect(onAgentRosterRemoved).toHaveBeenCalledWith(
+        expect.objectContaining({ gugu_user_id: TEST_AGENT_USER_ID }), 'cloud-removed',
+        { userId: TEST_AGENT_USER_ID, removedAt: '2026-12-13T13:50:00.000Z' },
+      ))
+      expect(onAgentRosterRemoved).toHaveBeenCalledTimes(1)
     } finally {
       await host.stop()
     }
@@ -182,6 +215,47 @@ test('a pending row disappearing during presence read does not block the sibling
   } finally {
     reply.resolve()
     after.resolve()
+    await host.stop()
+  }
+})
+
+test('more than one presence batch: the batches are asked side by side, one call each', async () => {
+  const env = await isolatedGuguEnv('gugu-presence-batches-')
+  // 201 agents = two batches of `get_agent_presence_batch` (200 a call).
+  for (let i = 0; i <= 200; i++) {
+    await createTestLocalAgent(env, { gugu_user_id: `batch-agent-${i}`, name: `Batch ${i}` }, { cache: { [OWNER_KEY]: USER_ID } })
+  }
+  const client = new MemoryRuntimeIdentityClient([], { insertError: 'insert is not used here', singleError: 'single is not used here' })
+  const original = client.rpc.bind(client)
+  let inFlight = 0, maxInFlight = 0
+  const sizes: number[] = []
+  // Two separately timed facts: when the first batch is asked (start-up, as slow as the machine makes it), and
+  // whether the second is asked while the first is still unanswered. Batches read side by side are all asked in
+  // the pass that asks the first, so one event-loop turn later both are in flight. Read one after the other, the
+  // second waits for the first: the first is then released unanswered by the other, and the count stays 1.
+  const firstAsked = Promise.withResolvers<void>(), sideBySide = Promise.withResolvers<void>()
+  vi.spyOn(client, 'rpc').mockImplementation(async (name, args) => {
+    if (name !== 'get_agent_presence_batch') return original(name, args)
+    sizes.push((args.p_agent_user_ids as string[]).length)
+    inFlight += 1
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    if (sizes.length === 1) {
+      firstAsked.resolve()
+      setImmediate(() => sideBySide.resolve())
+    }
+    await sideBySide.promise
+    inFlight -= 1
+    return original(name, args)
+  })
+  const { host } = hostFor(env, client)
+  try {
+    host.start()
+    await awaitPending('the first presence batch is asked', firstAsked.promise)
+    await sideBySide.promise
+    expect(maxInFlight).toBe(2)
+    expect(sizes.slice(0, 2)).toEqual([200, 1])
+  } finally {
+    sideBySide.resolve()
     await host.stop()
   }
 })

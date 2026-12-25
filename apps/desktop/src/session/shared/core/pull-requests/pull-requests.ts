@@ -107,6 +107,10 @@ export type PrSyncProgress = {
   synced?: number;
   total?: number;
   error?: string;
+  /** The account whose saved sign-in is gone, when that is why it failed. */
+  signedOutLogin?: string;
+  /** It failed because the account chosen earlier is no longer connected. */
+  accountRemoved?: boolean;
 };
 
 type RemoteNotReadyPullRequestError = { type: 'remote_not_ready'; status: string };
@@ -124,7 +128,7 @@ export type PullRequestAuthError =
       accountHost: string;
       host: string;
     }
-  | { type: 'github_token_missing'; message: string; accountId: string; host: string }
+  | { type: 'github_token_missing'; message: string; accountId: string; login: string; host: string }
   | { type: 'github_not_found_or_no_access'; host: string; message: string }
   | { type: 'github_sso_required'; host: string; message: string; ssoUrl?: string }
   | { type: 'github_rate_limited'; host: string; message: string; resetAt?: string }

@@ -12,7 +12,7 @@ import { leaveSessionView } from '@renderer/features/sessions/leave-session-view
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
-import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
+import { readWorkspace } from '@/lib/workspace/workspace';
 import {
   sessionChangedChannel,
   sessionCreatedChannel,
@@ -104,9 +104,9 @@ function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailu
 
 const sessionLog = rendererLogger('session-manager');
 
-/** provision 时要恢复的视图状态(聚合快照 `session:<id>`);页签布局 `session:<id>:tabs` 由 paneLayout.hydrate 同步读同一份缓存。 */
+/** provision 时要恢复的视图状态(会话工作区节点的 `view`);页签布局(同一节点的 `tabs`)由 paneLayout.hydrate 同步读。 */
 function loadSavedSessionView(sessionId: string): SessionViewSnapshot | undefined {
-  return viewStateCache.read(`session:${sessionId}`) as SessionViewSnapshot | undefined;
+  return readWorkspace<SessionViewSnapshot>(['sessions', sessionId], 'view');
 }
 
 function formatErrorMessage(error: unknown): string {
@@ -611,6 +611,12 @@ export class ProjectSessionsStore {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     await session.setPinned(isPinned);
+  }
+
+  /** Every session store goes, with what the registries hold for it, and this project stops listening to its host. */
+  forgetSessions(): void {
+    for (const sessionId of [...this.sessions.keys()]) this._removeSessionLocally(sessionId);
+    this.dispose();
   }
 
   dispose(): void {

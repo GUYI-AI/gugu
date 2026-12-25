@@ -10,7 +10,7 @@ const item = (id: string, name: string): PasswordItem => ({
   reference: { id, version: 1, epoch: 'e' }, name, origin: `https://${id}.example`, maskedAccount: '', accountSecret: false,
   hasPassword: true, fields: [], grants: [], sites: [],
 })
-const snapshotOf = (...items: PasswordItem[]): PasswordSnapshot => ({ items, approvals: [], saves: [], candidates: [] })
+const snapshotOf = (...items: PasswordItem[]): PasswordSnapshot => ({ items, approvals: [], saves: [] })
 
 /** This device's vault as the renderer sees it: answers commands, pushes "changed" to its listeners. */
 function fakeVault(answer: (command: PasswordUiCommand) => Promise<PasswordUiReply>) {
@@ -76,6 +76,39 @@ describe('Settings → 密码 reads the vault as a reading fed by its push', () 
     await waitForCondition(() => text().includes('GitHub') && harness.container.querySelector('[data-testid="count"]')?.textContent === '1', 'not drawn')
     expect(snapshotReads(vault.invoke)).toBe(1)
     expect(vault.listeners.size).toBe(1)
+  })
+})
+
+describe('the Agents a password can be given to come from the process that holds the sessions', () => {
+  const openGrants = async () => {
+    await waitForCondition(() => text().includes('GitHub'), 'list not drawn')
+    const row = (words: string) => [...harness.container.querySelectorAll<HTMLElement>('*')].filter((node) => node.childElementCount === 0 && node.textContent === words).at(-1)!
+    await clickElement(row('GitHub'))
+    await clickElement(row('已授权的智能体'))
+  }
+  const answer = (read: () => Promise<unknown>) => {
+    vi.stubGlobal('__GUGU_TASK_HOST_BRIDGE__', { invoke: vi.fn((channel: string) => channel === 'sessions.passwordGrantCandidates' ? read() : new Promise(() => {})), eventOn: () => () => {}, eventSend: () => {} })
+  }
+  afterEach(() => { vi.unstubAllGlobals() })
+  const granted = { ...item('a', 'GitHub'), grants: [{ subject: 'agent:1', level: 'read' as const }] }
+
+  it('names a granted Agent once they are read, never "removed" before', async () => {
+    let reply!: (value: unknown) => void
+    answer(() => new Promise((resolve) => { reply = resolve }))
+    fakeVault(async () => ({ ok: true, snapshot: snapshotOf(granted) }))
+    await render(); await openGrants()
+    expect(text()).not.toContain('已移除')
+    await act(async () => { reply([{ subject: 'agent:1', name: 'Codex 5' }]) })
+    await waitForCondition(() => text().includes('Codex 5'), 'the Agent is not named')
+  })
+
+  it('says a list that could not be read, not "no options"', async () => {
+    answer(() => Promise.reject(new Error('unreadable')))
+    fakeVault(async () => ({ ok: true, snapshot: snapshotOf(granted) }))
+    await render(); await openGrants()
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-grants"] button') !== null && !harness.container.querySelector('[data-testid="password-grants"] [data-unknown]'), 'failure not said')
+    expect(text()).not.toContain('已移除')
+    expect(text()).not.toContain('授权智能体')
   })
 })
 
