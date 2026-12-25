@@ -419,6 +419,8 @@ export default {
     "attach": "添加",
     "attachmentsMenu": "附件",
     "cancelQuote": "取消回复",
+    "putBack": "放回输入框",
+    "putBackBlocked": "输入框现在发给别人，先发出或取消那边，再放回",
     "disabled": "当前对话不可发送",
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",

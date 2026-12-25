@@ -4,9 +4,11 @@ import { SubscriptionConnections } from '@renderer/features/settings/subscriptio
 import { observer } from 'mobx-react-lite';
 import { composerDrafts } from '../composer-drafts';
 import { useCreateSessionCallback } from '../create-session-modal/use-create-session-callback';
+import { draftPermissionMode } from './initial-session-derive';
 import { NewSessionComposer } from '../new-session-composer';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { GuguPermissionMode } from '@gugu/session-core/acp';
+import type { AgentCapabilities } from '@shared/core/agents/agent-payload';
 import type { CreateSessionState } from '../create-session-modal/use-create-session-state';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
@@ -3257,7 +3259,7 @@ describe('the permission picked in the box is the one the agent starts with', ()
     settingsStore.reset();
     settingsStore.set('sessions', { autoGenerateName: false, autoApproveByDefault: true, includeIssueContextByDefault: false });
     // The engines' own declarations, not the fixtures above: what a tier becomes for each is read from them.
-    agentFixtureRef.current = (['codex', 'claude'] as const).map((id) => ({
+    agentFixtureRef.current = (['codex', 'claude', 'pi', 'hermes', 'mimocode'] as const).map((id) => ({
       id, name: id, installOptions: [], status: 'available', reading: 'installed', capabilities: pluginRegistry.get(id)!.capabilities,
     }));
     const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost' });
@@ -3289,7 +3291,7 @@ describe('the permission picked in the box is the one the agent starts with', ()
   };
   const send = () => act(async () => chatComposerProps().onSubmit('touch a file'));
   /** The engine's own name of the tier the session was created with. */
-  const startedAs = (engine: Engine) => {
+  const startedAs = (engine: Engine | 'pi' | 'hermes' | 'mimocode') => {
     expect(mocks.createSession).toHaveBeenCalledOnce();
     const { permissionMode } = (mocks.createSession.mock.calls[0]![0] as { sessionConfig: { initialSession: { permissionMode: GuguPermissionMode } } }).sessionConfig.initialSession;
     const { autoApprove } = pluginRegistry.get(engine)!.capabilities;
@@ -3387,5 +3389,47 @@ describe('the permission picked in the box is the one the agent starts with', ()
     expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
     await render({ projectId: 'project-2' });
     expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+  });
+
+  describe('after changing the agent', () => {
+    const change = (id: string) => act(async () => chatComposerProps().onAgentChange?.(id));
+    const codexAsk = async () => {
+      composerDrafts.set('box', 'touch a file');
+      remember({ provider: 'codex' });
+      await render({ projectId: 'project-1', preferredProvider: undefined });
+      await pickAsk();
+    };
+
+    it.each([
+      ['pi', 'read-only', 'approval-required'],
+      // These two have no tier that asks before everything: the box says which one it is instead.
+      ['hermes', 'edit', 'default'],
+      ['mimocode', 'edit', 'build'],
+    ] as const)('%s shows the tier it starts with: %s', async (id, tier, native) => {
+      await codexAsk();
+      await change(id);
+      expect(chatComposerProps().selectedPermissionMode).toBe(tier);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toContain(tier);
+      await send();
+      expect(startedAs(id)).toBe(native);
+    });
+
+    it('the pick comes back with an agent that has it', async () => {
+      await codexAsk();
+      await change('hermes');
+      await change('codex');
+      expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+      await send();
+      expect(startedAs('codex')).toBe(ASK.codex);
+    });
+  });
+
+  it('a tier only the chat panel can hold is not used in the terminal', () => {
+    const draft = (id: 'pi' | 'antigravity', sessionpageSurface: 'acp' | 'tui') => draftPermissionMode({
+      capabilities: pluginRegistry.get(id)!.capabilities as unknown as AgentCapabilities, providerId: id, unattended: false,
+      autoApproveByDefault: true, lastStartedConfiguration: null, permissionModeOverride: 'read-only', sessionpageSurface,
+    }).permissionMode;
+    expect([draft('pi', 'acp'), draft('antigravity', 'acp')]).toEqual(['read-only', 'read-only']);
+    expect([draft('pi', 'tui'), draft('antigravity', 'tui')]).toEqual(['full-access', 'edit']);
   });
 });

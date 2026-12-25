@@ -952,6 +952,7 @@ export default {
     "spaceSignInAgain": "Sign in again",
     "spaceSignInClose": "Close",
     "spaceSwitchFailed": "Could not switch accounts",
+    "spaceKept": "You are still on the same account. The one you just signed in to is in the account menu: switch to it once your tasks are done.",
     "spaceList": "Accounts signed in on this computer",
     "back": "Back",
     "chats": "Chats",

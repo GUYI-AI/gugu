@@ -56,23 +56,21 @@ const EMPTY_MESSAGES: NonNullable<ChatMessageComposerProps['messages']> = []
 /** Chat-specific delivery and context around the same editor used by ACP tasks. */
 export const ChatMessageComposer = observer(function ChatMessageComposer(props: ChatMessageComposerProps) {
   const { chatId, isGroupChat, groupMembers = EMPTY_MEMBERS, currentUserId, agentStatuses = EMPTY_STATUSES,
-    placeholder, mentionToInsert, onMentionInserted, quoteContent, onExitWhisper: exitWhisper,
+    placeholder, mentionToInsert, onMentionInserted, quoteContent,
     messages = EMPTY_MESSAGES, hidden = false } = props
-  const [publicQuote, setPublicQuote] = useState<typeof quoteContent>(null)
   const replySource = quoteContent?.source
   const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
-  const whisperTo = props.whisperTarget?.userId ?? (chatId ? draftWhispers[chatId] : undefined)
   const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
-  const delivery = resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
-    ownsAgent: (id) => isOwnedAgent(identitiesById[id], currentUserId),
-    toUserIds: whisperTo ? [whisperTo] : [],
-    whisper: whisperTo ? true : quoteContent && publicQuote === quoteContent ? false : undefined })
-  const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
+  const privatePeer = chatId ? draftWhispers[chatId] : undefined
+  // The draft alone says whom the words go to; a quoted whisper with nobody of mine to answer cannot be answered.
+  const delivery = replySource?.is_whisper && !resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
+    ownsAgent: (id) => isOwnedAgent(identitiesById[id], currentUserId) })
+    ? null : { toUserIds: privatePeer ? [privatePeer] : [], isWhisper: !!privatePeer }
   const aliases = useContactAliases()
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : identitiesById[privatePeer]?.display_name ?? privatePeer), aliases[privatePeer]) } : null,
-  [privatePeer, groupMembers, props.whisperTarget, identitiesById, aliases])
-  const onExitWhisper = useCallback(() => { setPublicQuote(quoteContent); if (chatId) setDraftWhisper(chatId, null); exitWhisper?.() }, [quoteContent, chatId, setDraftWhisper, exitWhisper])
+    ?? identitiesById[privatePeer]?.display_name ?? privatePeer, aliases[privatePeer]) } : null,
+  [privatePeer, groupMembers, identitiesById, aliases])
+  const onExitWhisper = useCallback(() => { if (chatId) setDraftWhisper(chatId, null) }, [chatId, setDraftWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)
@@ -158,9 +156,16 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     editorApiRef.current?.insertMention({ id: mentionToInsert.id, label: mentionToInsert.name, name: mentionToInsert.name, kind: 'custom' }, { keepSelection: mentionToInsert.keepSelection })
     onMentionInserted?.()
   }, [mentionToInsert, onMentionInserted])
+  // The focus follows the person picking a quote, not one that comes with a chat's draft, is read again, or comes back
+  // from a failed send (the same quote as before).
+  const quoted = useRef({ chatId, quote: quoteContent, seen: new WeakSet<object>() })
   useEffect(() => {
-    if (quoteContent) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
-  }, [quoteContent])
+    const before = quoted.current
+    quoted.current = { ...before, chatId, quote: quoteContent }
+    if (!quoteContent) return
+    if (!quoteContent.stored && before.chatId === chatId && before.quote !== quoteContent && !before.seen.has(quoteContent)) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
+    before.seen.add(quoteContent)
+  }, [chatId, quoteContent])
   useEffect(() => {
     const attach = (event: Event) => {
       const files = (event as CustomEvent<{ files?: unknown }>).detail?.files

@@ -421,6 +421,8 @@ export default {
     "attach": "Add",
     "attachmentsMenu": "Attachments",
     "cancelQuote": "Cancel reply",
+    "putBack": "Put back",
+    "putBackBlocked": "The box is addressed to someone else. Send or cancel that first, then put this back.",
     "disabled": "You cannot send messages in this chat",
     "exitWhisper": "Send publicly",
     "replyUnavailable": "The original message is unavailable. Cancel the reply to send a new message.",
