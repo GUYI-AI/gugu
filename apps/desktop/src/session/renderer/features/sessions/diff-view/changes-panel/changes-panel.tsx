@@ -3,6 +3,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
 import { useSessionViewContext, useWorkspace, useWorkspaceId, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
+import { getPrSyncStore } from '@renderer/features/projects/stores/project-selectors';
 import { nudgeWorkspace } from '@renderer/features/sessions/stores/workspace-nudges';
 import { Button } from '@renderer/lib/ui/button';
 import { EmptyState } from '@renderer/lib/ui/empty-state';
@@ -12,7 +13,7 @@ import type { ExpandedSections } from '@renderer/features/sessions/diff-view/sto
 import { BranchSection } from './branch-section';
 import { GitStatusSection } from './git-status-section';
 import { useLocalBranches } from './local-branch';
-import { PullRequestsSection } from './pr-section';
+import { PullRequestsSection, useNeedsGitHubAccount } from './pr-section';
 import { SessionEditedFiles } from './session-edited-files';
 import { StagedSection } from './staged-section';
 import { UnstagedSection } from './unstaged-section';
@@ -37,16 +38,20 @@ const Section = ({ children }: { children: React.ReactNode }) => <div className=
 /** Local work is always the same three; a pull request is one more, only where the project already lives on GitHub. */
 function usePageSections() {
   const { prStore } = useWorkspaceSurface();
+  const { projectId } = useSessionViewContext();
   const { gitWorktree, gitRepository } = useWorkspace();
   const branches = useLocalBranches();
   const pullRequests = prStore?.pullRequests ?? [];
-  const byPullRequest = pullRequests.some((pr) => pr.status === 'open');
+  const repositoryUrl = gitRepository?.pullRequestRepositoryUrl;
+  const needsAccount = useNeedsGitHubAccount(repositoryUrl ? getPrSyncStore(projectId)?.getState(repositoryUrl) : undefined);
+  // Where a pull request can be opened it is the one way to main; without a GitHub account, the local merge is.
+  const byPullRequest = Boolean(repositoryUrl) && !needsAccount;
   // Merged on GitHub and nothing committed since: the branch is done, even where a squash left its commits "ahead".
   const finished = pullRequests.some((pr) => pr.status === 'merged' && pr.headRefOid === gitWorktree.headOid);
   const onBranch = Boolean(branches?.base && branches.current && branches.current !== branches.base) && !finished;
   const sections: SectionId[] = ['unstaged', 'staged'];
   if (onBranch) sections.push('branch');
-  if (gitRepository?.pullRequestRepositoryUrl) sections.push('pullRequests');
+  if (repositoryUrl) sections.push('pullRequests');
   return { branches, byPullRequest, branchHasCommits: Boolean(branches?.ahead) && onBranch && !byPullRequest, sections };
 }
 

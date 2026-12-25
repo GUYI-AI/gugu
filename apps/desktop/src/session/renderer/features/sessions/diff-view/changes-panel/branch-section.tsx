@@ -21,7 +21,7 @@ export const BranchSection = observer(function BranchSection({
   onToggleCollapsed,
 }: {
   branches: LocalBranches;
-  /** A pull request brings this branch to main: one way to finish, not two. */
+  /** Pull requests are how this branch gets to main: one way to finish, not two. */
   byPullRequest: boolean;
   collapsed: boolean;
   onToggleCollapsed: () => void;

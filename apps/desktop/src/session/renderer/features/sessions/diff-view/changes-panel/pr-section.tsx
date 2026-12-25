@@ -5,6 +5,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { observer } from 'mobx-react-lite';
 import { getPrSyncStore } from '@renderer/features/projects/stores/project-selectors';
 import { useToast } from '@renderer/lib/hooks/use-toast';
+import { useGitHubAccounts } from '@renderer/lib/hooks/useGithubAccounts';
 import { rpc } from '@renderer/lib/ipc';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
@@ -12,7 +13,7 @@ import { EmptyState } from '@renderer/lib/ui/empty-state';
 import { SplitButton, type SplitButtonAction } from '@renderer/lib/ui/split-button';
 import { PrNumberBadge } from '@renderer/lib/components/pr-number-badge';
 import { StatusIcon } from '@renderer/lib/components/pr-status-icon';
-import { getPrNumber } from '@shared/core/pull-requests/pull-requests';
+import { getPrNumber, type PrSyncProgress } from '@shared/core/pull-requests/pull-requests';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import {
   useSessionViewContext,
@@ -26,6 +27,13 @@ import { useLocalBranches } from './local-branch';
 import { SectionHeader } from './components/section-header';
 import { useChangesViewMode } from './hooks/use-changes-view-mode';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+
+/** No GitHub account connected, or the last reading of pull requests found none it could use; until either says so, there is one. */
+export function useNeedsGitHubAccount(state: PrSyncProgress | undefined): boolean {
+  const accounts = useGitHubAccounts();
+  if (accounts.state === 'value' && accounts.value.length === 0) return true;
+  return state?.status === 'error' && Boolean(state.noAccount || state.accountRemoved || state.signedOutLogin);
+}
 
 export const PullRequestsSection = observer(function PullRequestsSection({
   collapsed,
@@ -60,7 +68,8 @@ export const PullRequestsSection = observer(function PullRequestsSection({
     : syncState.noAccount ? translate('pr.noAccount')
     : (syncState.error ?? translate('pr.syncFailed'));
 
-  const needsAccount = syncState?.status === 'error' && Boolean(syncState.noAccount || syncState.accountRemoved || syncState.signedOutLogin);
+  const needsAccount = useNeedsGitHubAccount(syncState);
+  const noAccount = (syncState?.status === 'error' && syncState.noAccount) || (needsAccount && !syncError);
 
   const onCreatePr =
     sessionBranch && repositoryUrl
@@ -170,8 +179,8 @@ export const PullRequestsSection = observer(function PullRequestsSection({
           <PullRequestEntry key={currentPr.url} pr={currentPr} />
         ) : pullRequests.length === 0 ? (
           <EmptyState
-            label={translate(syncState?.status === 'error' && syncState.noAccount ? 'pr.noAccount' : syncError ? 'pr.loadFailed' : 'pr.none')}
-            description={syncState?.status === 'error' && syncState.noAccount ? translate('pr.noAccountHint') : syncError ?? translate(onBase ? 'git.createBranchFirst' : 'pr.noneHint')}
+            label={translate(noAccount ? 'pr.noAccount' : syncError ? 'pr.loadFailed' : 'pr.none')}
+            description={noAccount ? translate('pr.noAccountHint') : syncError ?? translate(onBase ? 'git.createBranchFirst' : 'pr.noneHint')}
             action={needsAccount && <Button size="xs" variant="outline" onClick={() => showConnectGitHub({})}>{translate('pr.connectGitHub')}</Button>}
           />
         ) : null}
