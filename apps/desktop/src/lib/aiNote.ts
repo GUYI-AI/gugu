@@ -19,9 +19,6 @@ function codeOnly(text: string): string | null {
   let fence: { mark: string; indent: number; quoted: number } | null = null
   // Under a list item, an indented line is that item's text, not an indented block.
   let listed = false
-  // Blank lines belong to an indented block only when more of it follows them.
-  let indented = false
-  let blank = 0
   for (const raw of text.split('\n')) {
     // Inside a fence only the quote levels it opened in are markers: a further `>` is the code's own.
     let line = raw
@@ -38,24 +35,15 @@ function codeOnly(text: string): string | null {
     }
     const opened = FENCE.exec(line)
     if (opened) {
-      indented = false
-      blank = 0
       fence = { indent: opened[1]!.length, mark: opened[2]!, quoted }
       continue
     }
-    if (!line.trim()) {
-      if (indented) blank += 1
-      continue
-    }
+    if (!line.trim()) continue
     listed ||= ITEM.test(line)
     if (!listed && /^(?: {4}|\t)/.test(line)) {
-      code.push(...Array<string>(blank).fill(''), line.replace(/^(?: {4}|\t)/, ''))
-      indented = true
-      blank = 0
+      code.push(line.replace(/^(?: {4}|\t)/, ''))
       continue
     }
-    indented = false
-    blank = 0
     const words = line.replace(ITEM, '')
     if (words.replace(SPANS, '').trim()) return null
     code.push(...[...words.matchAll(SPANS)].map((span) => span[0].slice(1, -1)))
