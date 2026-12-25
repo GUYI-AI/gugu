@@ -174,10 +174,11 @@ export function failureText(message: string, translate: Translate, modelName?: s
 /**
  * What a session that could not start says: a Gugu-side reason or a repairable assistant file the same as failureText;
  * anything else is the error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc).
- * `device`: the other computer the session runs on, whose key it is; null = this one.
+ * `device`: the other computer the session runs on, whose key it is; null = this one. While it is `offline`, its key can
+ * be neither entered nor tried again: the line says so.
  */
-export function startFailureText(message: string, translate: Translate, device: string | null = null): string {
-  if (device && failureReason(message) === 'key-unreadable') return translate('guguCatalog.reason.key-unreadable-on', { device });
+export function startFailureText(message: string, translate: Translate, device: string | null = null, offline = false): string {
+  if (device && failureReason(message) === 'key-unreadable') return translate(offline ? 'guguCatalog.reason.key-unreadable-offline' : 'guguCatalog.reason.key-unreadable-on', { device });
   if (failureReason(message) || assistantFileFailure(message)) return failureText(message, translate);
   return message.trim() || guguReasonText('service-unavailable', translate);
 }

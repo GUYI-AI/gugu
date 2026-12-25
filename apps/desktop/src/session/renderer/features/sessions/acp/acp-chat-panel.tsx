@@ -99,6 +99,7 @@ import {
 import {
   refreshPlatformModelCatalogs,
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions, startFailureText } from '@renderer/features/sessions/gugu-reason';
 import { askPlatformAgain } from '@renderer/features/sessions/platform-retry';
 import { guguReasonOf, type SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
@@ -321,6 +322,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // The line to the machine this session is on, said as the page before it and the sidebar dot say it: while it is not
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
+  const machineOffline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
   const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
   useEffect(() => {
@@ -526,7 +528,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const text = reason === 'key-unreadable' ? startFailureText(error.message, translate, machine && machineLabel(machine))
+          const text = reason === 'key-unreadable' ? startFailureText(error.message, translate, machine && machineLabel(machine), machineOffline)
             : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
@@ -540,7 +542,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             code: membership ? 'membership-required' : 'start-failed',
             label: text,
             detail: `gugu-models:${reason}`,
-            actions: reasonActions(reason, {
+            actions: reason === 'key-unreadable' && machineOffline ? [] : reasonActions(reason, {
               // 人点的:先让宿主清掉签咕咕额度的退避,真去问一次;会员可能是在别处开的,先重取目录。
               retry: () => {
                 refreshPlatformModelCatalogs();
@@ -555,7 +557,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];
