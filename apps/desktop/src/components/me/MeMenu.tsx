@@ -15,7 +15,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, MessageSquare, Plus, Settings, UserRound, Users } from '@/lib/icons'
+import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, MessageSquare, Plus, Settings, UserRound } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
@@ -25,6 +25,7 @@ import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/Lin
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { followLink } from '../../lib/guguLinks'
 import { Hint } from '../ui/Tooltip'
+import { IconButton } from '../ui/IconButton'
 import { useTranslation } from 'react-i18next'
 import { useHotkeyText } from '@renderer/lib/ui/shortcut'
 import { useToast } from '../toastContext'
@@ -337,7 +338,6 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
     {billing && <><MeUsage signedIn={!!user} balance={balance} managed={managed}
       onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />
     <div className={menuSeparatorClassName} role="separator" /></>}
-    {managed && <MeRow icon={<Users size={22} />} label={managed.entry.label} onClick={() => { close(); managed.entry.open() }} />}
     <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
       testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
     <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
@@ -401,6 +401,12 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
+    {/* The organization's page opens from its own icon at the foot, in the row when open and above my avatar on the rail. */}
+    {managed && <Hint label={managed.entry.label} side={rail ? 'right' : 'top'}>
+      <IconButton size="md" tone="strong" className="!size-7" aria-label={managed.entry.label} onClick={managed.entry.open} data-testid="sidebar-organization">
+        <Buildings />
+      </IconButton>
+    </Hint>}
     <UpdateBanner placement="rail" />
     {dialog && <MeSpaceDialogs dialog={dialog} onClose={() => setDialog(null)} />}
   </>)
