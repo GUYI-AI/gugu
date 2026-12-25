@@ -13,14 +13,13 @@ import {
   useWorkspaceId,
   useWorkspaceSurface,
 } from '@renderer/features/sessions/session-view-context';
-import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { Input } from '@renderer/lib/ui/input';
 import { SplitButton, type SplitButtonAction } from '@renderer/lib/ui/split-button';
 import { Textarea } from '@renderer/lib/ui/textarea';
 import { formatPushErrorDetail } from '../../../utils';
 import { vcsFailureText } from '../../../vcs-failure';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { useNeedsGitHubAccount } from '../hooks/use-github-account';
+import { useOpenablePullRequest } from '../hooks/use-openable-pull-request';
 import { isImeComposing } from '@/lib/ime';
 
 type CommitPhase =
@@ -29,8 +28,7 @@ type CommitPhase =
   | 'commit-only-done'
   | 'committed'
   | 'pushing'
-  | 'pushed'
-  | 'opening-pr';
+  | 'pushed';
 
 interface CommitCardProps {
   autoStage?: boolean;
@@ -38,7 +36,7 @@ interface CommitCardProps {
 
 export const CommitCard = observer(function CommitCard({ autoStage = false }: CommitCardProps) {
   const { translate } = useSessionMessages();
-  const { projectId, sessionId } = useSessionViewContext();
+  const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
   const sessionView = useWorkspaceSurface();
   const workspace = useWorkspace();
@@ -55,19 +53,15 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
   const backend = workspaceBackend(projectId);
   const [identity, setIdentity] = useState<IdentityDraft | null>(null);
 
-  const showCreatePrModal = useShowModal('createPrModal');
-  const needsAccount = useNeedsGitHubAccount();
-  const repositoryUrl = workspace.gitRepository?.pullRequestRepositoryUrl ?? null;
+  const openable = useOpenablePullRequest();
+  const canCreatePr = openable !== null;
 
   if (!diffView || !changesView) return null;
 
   const branchName = workspace.gitWorktree.branchName;
-  const hasOpenPr = sessionView.prStore?.pullRequests.some((p) => p.status === 'open') ?? false;
   const repository = workspace.gitRepository;
   // A machine that reports no repository pushes by its own upstream; a folder without a remote only commits.
   const canPush = repository ? repository.remotes.length > 0 : true;
-  const onBase = repository?.defaultBranch?.branch === branchName;
-  const canCreatePr = Boolean(repositoryUrl) && !needsAccount && Boolean(branchName) && !onBase && !hasOpenPr;
 
   const stageAllIfNeeded = async (): Promise<boolean> => {
     if (!autoStage) return true;
@@ -119,6 +113,12 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     await (identity.push ? doCommitAndPush() : doCommit());
   };
 
+  /** What was just committed is what a pull request would carry: where the form shows, its section opens on it. */
+  const showPullRequestForm = () => {
+    const hasPr = Boolean(sessionView.prStore?.currentPr);
+    if (openable && changesView.prComposerFor(openable.branch).shows({ hasPr, ownCommits: 1 })) changesView.showPrComposer();
+  };
+
   const doCommit = async () => {
     setPhase('committing');
     if (!(await stageAllIfNeeded())) return;
@@ -137,6 +137,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
     }
     setPhase('commit-only-done');
+    showPullRequestForm();
     setTimeout(() => setPhase('idle'), 3000);
   };
 
@@ -167,6 +168,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       return;
     }
     setPhase('pushed');
+    showPullRequestForm();
     setTimeout(() => setPhase('idle'), 3000);
   };
 
@@ -186,19 +188,9 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!autoStage) {
       changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
     }
-    setPhase('opening-pr');
-    await new Promise((r) => setTimeout(r, 500));
     setPhase('idle');
-    showCreatePrModal({
-      projectId,
-      sessionId,
-      repositoryUrl: repositoryUrl ?? '',
-      branchName: branchName ?? '',
-      draft: false,
-      workspaceId,
-      suggestedTitle: commitMessage,
-      onSuccess: () => {},
-    });
+    changesView.prComposerFor(branchName ?? '').requestDraft();
+    changesView.showPrComposer();
   };
 
   /** However it ends, the page goes back to showing what git says. */
@@ -265,9 +257,6 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       )}
       {phase === 'committing' && (
         <StatusRow icon={<LoadingIndicator size="inline" />} label={translate('changes.committing')} />
-      )}
-      {phase === 'opening-pr' && (
-        <StatusRow icon={<LoadingIndicator size="inline" />} label={translate('changes.openingPr')} />
       )}
       {(phase === 'commit-only-done' || phase === 'committed') && (
         <StatusRow

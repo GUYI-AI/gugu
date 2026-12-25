@@ -11,7 +11,6 @@ import { AgentSignInModal } from '@renderer/features/settings/agents-page/AgentS
 import { GithubConnectModal } from '@renderer/features/settings/components/github-connect-modal'
 import { PermanentDeleteDialog } from '@renderer/features/session-history/permanent-delete-dialog'
 import { HarnessLoginRequiredModal } from '@renderer/features/sessions/session-config/harness-login-required-modal'
-import { CreatePrModal } from '@renderer/features/sessions/diff-view/changes-panel/components/pr-entry/create-pr-modal'
 import { ConfirmActionDialog } from '@renderer/lib/components/confirm-action-dialog'
 import { OpenWithChooser } from '@renderer/features/apps/open-with-chooser'
 import { AppCredentialDialog } from '@renderer/features/apps/panel/app-credential-dialog'
@@ -32,7 +31,6 @@ export const modalRegistry = {
   promptModal: createModal(PromptModal, { size: 'lg' }),
   themeImportModal: createModal(ThemeImportModal, { size: 'sm' }),
   mcpServerModal: createModal(McpServerModal, { size: 'lg' }),
-  createPrModal: createModal(CreatePrModal, { size: 'md' }),
   renameSessionModal: createModal(RenameSessionModal, { size: 'xs' }),
   // 已归档会话的永久删除(两条以上才问):只有取消 / 永久删除,没有默认按钮。
   permanentDeleteSessionsModal: createModal(PermanentDeleteDialog, { size: 'xs' }),
