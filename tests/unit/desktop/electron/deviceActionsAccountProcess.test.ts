@@ -6,11 +6,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEVICE_ACTION_RESULT_EVENT, DEVICE_ACTION_RPC_TYPE, type DeviceActionResult } from '@gugu/core/shared/deviceActions'
+import { DEVICE_ACTION_RESULT_EVENT, DEVICE_ACTION_RPC_TYPE, type DeviceActionResult, type DeviceActionsCapability } from '@gugu/core/shared/deviceActions'
 import type { DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponder'
 import { createAccountDeviceActionsRuntime, createDeviceActionsRuntime, type DeviceActionsRuntime, type WindowDeviceActionsRuntime } from '../../../../apps/desktop/electron/device-actions/runtime'
 import { createClipboardFamily } from '../../../../apps/desktop/electron/device-actions/families/clipboard'
 import { createPerfFamily } from '../../../../apps/desktop/electron/device-actions/families/perf'
+import { createWindowActions } from '../../../../apps/desktop/electron/device-actions/window-actions'
 import type { ActionFamily, FamilyContext, Outcome } from '../../../../apps/desktop/electron/device-actions/catalog'
 import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
 import { ACCOUNT, accountProcess, DEVICE, TIMEOUT, windowOf } from './accountWindowRig'
@@ -80,7 +81,8 @@ async function use(action: string, args?: Record<string, unknown>, timeoutMs?: n
     return done
   }, { timeout: TIMEOUT, interval: 5 })
 }
-const available = (name: string) => account.capability()?.actions.find((action) => action.name === name)?.available
+const entry = (name: string) => (account.capability() as DeviceActionsCapability).actions.find((action) => action.name === name)
+const available = (name: string) => entry(name)?.available
 
 describe('an account process uses the computer through the window', () => {
   it('reads and writes the window\'s clipboard once the group is connected, and says why not before', async () => {
@@ -113,7 +115,7 @@ describe('an account process uses the computer through the window', () => {
     await vi.waitFor(() => expect(slow).not.toBeNull())
     slow!.finish({ ok: false, code: 'os_permission', message: 'Screen Recording is off' })
     expect(await asked).toMatchObject({ ok: false, code: 'os_permission' })
-    await vi.waitFor(() => expect(account.capability()?.actions.find(({ name }) => name === 'slow.do')).toMatchObject({ available: false, unavailable_reason: 'os_permission' }))
+    await vi.waitFor(() => expect(entry('slow.do')).toMatchObject({ available: false, unavailable_reason: 'os_permission' }))
   }, TIMEOUT)
 
   it('shows its calls among the window\'s recent ones while the window shows that account', async () => {
@@ -144,7 +146,7 @@ describe('an account process uses the computer through the window', () => {
 })
 
 describe('an action still running and a window that does not answer are not the same', () => {
-  it('waits for a slow action and for a person far longer than for an answer, passing on what it says', async () => {
+  it('waits for a slow action and for a person far longer than for an answer', async () => {
     const quick = createAccountDeviceActionsRuntime({
       deviceId: async () => DEVICE, call: (question) => callWindow('deviceActions', question), onAttached: onWindowAttached, nativeDir: null, isPackaged: false, log, answerMs: 40,
     })
@@ -159,11 +161,29 @@ describe('an action still running and a window that does not answer are not the 
     const call = request('slow.do')
     expect(await quick.callLocal(DEVICE_ACTION_RPC_TYPE, call)).toMatchObject({ result: { state: 'accepted' } })
     await vi.waitFor(() => expect(slow).not.toBeNull())
-    slow!.ctx.note('halfway')
     await new Promise((resolve) => setTimeout(resolve, 120))
     slow!.finish({ ok: true, data: 'done' })
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ result: { ok: true, data: 'done' } }))
     quick.dispose()
+  }, TIMEOUT)
+
+  it('passes on what the action says while it runs, and tells no other account', async () => {
+    await window.connect('slow')
+    await attach()
+    const actions = createWindowActions({ call: (question) => callWindow('deviceActions', question), onAttached: onWindowAttached, log })
+    const note = vi.fn()
+    const running = actions.provider.run('slow.do', {}, { callId: 'c', signal: new AbortController().signal, note })
+    await vi.waitFor(() => expect(slow).not.toBeNull())
+    slow!.ctx.note('halfway')
+    await vi.waitFor(() => expect(note).toHaveBeenCalledWith('halfway'))
+    slow!.finish({ ok: true, data: 1 })
+    expect(await running).toEqual({ ok: true, data: 1 })
+    actions.dispose()
+
+    await window.accounts.answer({ op: 'run', run: 'r-1', action: 'slow.do', args: {}, callId: 'c' }, ACCOUNT)
+    await expect(window.accounts.answer({ op: 'next', run: 'r-1' }, 'account-b')).rejects.toThrow('No such device action')
+    slow!.finish({ ok: true, data: 2 })
+    await expect(window.accounts.answer({ op: 'next', run: 'r-1' }, ACCOUNT)).resolves.toEqual({ outcome: { ok: true, data: 2 } })
   }, TIMEOUT)
 
   it('a call that runs out of its own time stops the action in the window', async () => {
@@ -176,7 +196,7 @@ describe('an action still running and a window that does not answer are not the 
   }, TIMEOUT)
 
   it('with no window it says so at once, and never that the computer has no such action', async () => {
-    expect(() => account.capability()).toThrow('did not answer')
+    expect(account.capability()).toEqual({ v: 1, read_error: expect.stringContaining('did not answer') })
     const started = Date.now()
     expect(await use('clipboard.read')).toMatchObject({ ok: false, code: 'no_answer', message: expect.stringMatching(/did not answer.*Nothing was done/) })
     expect(Date.now() - started).toBeLessThan(1_000)

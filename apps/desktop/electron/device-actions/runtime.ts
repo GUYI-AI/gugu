@@ -14,6 +14,7 @@ import {
   crossDeviceAction,
   deviceScopeError,
   type DeviceActionsCapability,
+  type DeviceActionsReadFailure,
 } from '@gugu/core/shared/deviceActions'
 import { createDeviceActionHost, type DeviceActionHost } from '@gugu/core/cloud/deviceActionHost'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
@@ -37,7 +38,7 @@ type Log = { info(fields: Record<string, unknown>, msg: string): void; warn(fiel
 type ElectronDeviceDeps = Pick<FamilyDeps, 'clipboardRead' | 'clipboardWrite' | 'clipboardReadImage' | 'notify' | 'openExternal' | 'trashItem' | 'shrinkImage' | 'perf'>
 
 export interface DeviceActionsRuntime {
-  capability(): DeviceActionsCapability | null
+  capability(): DeviceActionsCapability | DeviceActionsReadFailure | null
   /** 挂进这台设备的设备 RPC 处理器(主账号那条频道)。 */
   rpcHandlers(): DeviceRpcHandlers
   /** 本机自己调本机(agent 跑在这台电脑上):不经频道(频道 self:false,自己发的收不到),直接交给同一个 host。 */

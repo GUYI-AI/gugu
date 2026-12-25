@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { DeviceActionCallRecord, DeviceActionPermit, DeviceActionProvider, DeviceActionRunContext } from '@gugu/core/cloud/deviceActionHost'
-import type { DeviceActionsCapability } from '@gugu/core/shared/deviceActions'
+import { DEVICE_ACTION_PROTOCOL_VERSION, type DeviceActionsCapability, type DeviceActionsReadFailure } from '@gugu/core/shared/deviceActions'
 import type { DeviceActionsConnectResult } from '../../shared/device-actions-ipc'
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
 import type { Outcome } from './catalog'
@@ -22,7 +22,8 @@ export type UngrantedGroup = { group: string; groupTitle: Record<'zh-CN' | 'en-U
 /** What a call needs of this computer, wherever it is done: here, or in the window. */
 export interface ComputerActions {
   provider: DeviceActionProvider
-  capability(): DeviceActionsCapability | null
+  /** A read failure: what it can do is not known, which is never "nothing". */
+  capability(): DeviceActionsCapability | DeviceActionsReadFailure | null
   ungrantedGroup(action: string): Promise<UngrantedGroup | null> | UngrantedGroup | null
   connect(group: string): Promise<DeviceActionsConnectResult>
 }
@@ -196,11 +197,8 @@ export function createWindowActions(deps: {
   }
   return {
     provider,
-    // Thrown, the device's row says its actions could not be read, not that it has none (deviceRuntime.ts resolveDeviceActions).
-    capability() {
-      if (!known) throw new Error(`${NOT_ANSWERING} yet`)
-      return known.capability
-    },
+    // The window links up right after this process starts, and says it then.
+    capability: () => known ? known.capability : { v: DEVICE_ACTION_PROTOCOL_VERSION, read_error: `${NOT_ANSWERING} yet` },
     // The window not answering is said by `permit`, which every call asks next.
     ungrantedGroup: (action) => ask<UngrantedGroup | null>({ op: 'ungrantedGroup', action }).catch(() => null),
     async connect(group) {
