@@ -4,8 +4,6 @@
 // preload exposes. It is chosen once per process: changing it relaunches the app.
 // A phone has no preload, and the bundle may build the sign-in client before any module of ours could publish a copy, so
 // its choice is read from the WebView's storage by whoever asks first; changing it reloads the page.
-import { CN_BUILD } from '../shared/region'
-
 export interface OwnServer {
   url: string
   anonKey: string
@@ -30,8 +28,6 @@ export function parseOwnServer(text: string | null | undefined): OwnServer | nul
 }
 
 export function ownServer(): OwnServer | null {
-  // The China build has one backend: a typed one would bring its own models.
-  if (CN_BUILD) return null
   const host = globalThis as Host
   if (host.guguOwnServer !== undefined) return host.guguOwnServer
   if (host.Capacitor?.isNativePlatform?.()) return (host.guguOwnServer = parseOwnServer(host.localStorage?.getItem(PHONE_OWN_SERVER_KEY)))

@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { enUSVoiceMessages, zhCNVoiceMessages } from './messages-voice';
 import { enUSCustomModelMessages, zhCNCustomModelMessages } from './messages-custom-models';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from './messages-annotations';
@@ -1365,7 +1364,7 @@ const enUSCoreMessages = {
   'transcript.condition.machineAttention': 'This agent’s machine needs attention',
   'transcript.condition.machineLinkLost': 'Lost the connection to {device}. The agent reopens once it reconnects.',
   'transcript.condition.turnAwaitsLink': 'Connection lost. This reply completes once it reconnects.',
-  'transcript.condition.membershipRequired': CN_BUILD ? 'This Gugu model is not available' : 'This Gugu model needs a membership',
+  'transcript.condition.membershipRequired': 'This Gugu model needs a membership',
   'transcript.condition.groupJoinFailed': 'This agent could not join the group chat it was started from',
   'transcript.condition.turnInterruptedUpdate': 'Gugu updated on this machine and interrupted the reply in progress',
   'transcript.condition.turnInterruptedRestart': 'Gugu restarted and interrupted the reply in progress',
@@ -1509,7 +1508,7 @@ const enUSCoreMessages = {
   'composer.platformModelUpgrade': 'Upgrade to unlock more models',
   'composer.platformModelUpgradeTitle': 'Available with a membership',
   'composer.platformModelUpgradeList': 'Available with a membership: {models}',
-  'composer.manageModels': CN_BUILD ? 'Manage models' : 'Configure custom models',
+  'composer.manageModels': 'Configure custom models',
   'composer.modelDetailContext': 'Context',
   'composer.modelDetailRate': 'Consumption rate',
   'composer.modelDetailRateValue': '{rate} rate',
@@ -2877,7 +2876,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.condition.machineAttention': '智能体所在的机器需要处理',
   'transcript.condition.machineLinkLost': '与「{device}」的连接已断开，重新连接后将自动重新打开智能体。',
   'transcript.condition.turnAwaitsLink': '连接已断开，重新连接后将完成本轮回复。',
-  'transcript.condition.membershipRequired': CN_BUILD ? '此咕咕模型当前不可用' : '此咕咕模型需要开通会员',
+  'transcript.condition.membershipRequired': '此咕咕模型需要开通会员',
   'transcript.condition.turnInterruptedUpdate': '这台机器上的咕咕已更新，中断了正在进行的回复',
   'transcript.condition.turnInterruptedRestart': '咕咕已重启，中断了正在进行的回复',
   'transcript.condition.turnInterruptedUnclean': '咕咕上次未正常退出（崩溃或机器重启），中断了正在进行的回复',
@@ -3015,7 +3014,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'composer.platformModelUpgrade': '升级解锁更多模型',
   'composer.platformModelUpgradeTitle': '开通会员后可用',
   'composer.platformModelUpgradeList': '开通会员后可用：{models}',
-  'composer.manageModels': CN_BUILD ? '管理模型' : '配置自定义模型',
+  'composer.manageModels': '配置自定义模型',
   'composer.modelDetailContext': '上下文',
   'composer.modelDetailRate': '消耗速度',
   'composer.modelDetailRateValue': '{rate} 倍率',
