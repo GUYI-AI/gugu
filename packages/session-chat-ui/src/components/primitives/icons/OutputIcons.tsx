@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 /**
- * 附件卡片的网页字形(#7193;文件画 `FileTile`)和行尾两枚箭头。
+ * 附件卡片的网页字形(#7193)和行尾两枚箭头。
  *
  * 字形取自 Solar(与产品其余地方同一套,`packages/session-ui/src/icon-bodies.ts` 的 `Globe`,原样抄过来)。这个包不能引 `@gugu/session-ui`(那边依赖这边,引过去就成环),所以像这里其它字形一样留一份。
  * 改字形时两边一起改。

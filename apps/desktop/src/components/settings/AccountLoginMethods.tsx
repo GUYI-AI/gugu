@@ -96,6 +96,9 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`) : userVisibleAuthError(reason)
   const alert = error
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
+  // A method's own action: a phone gives it a line of its own, pressable across its whole width.
+  const methodAction = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm"
+    className={mobile ? 'gg-phone-settings-action' : undefined} disabled={busy || disabled} onClick={onClick}>{label}</Button>
 
   const verificationRow = (methods: LoginMethodsView) => {
     const prefersGoogle = methodChoice === 'google' || methodChoice === null && methods.provider === 'google'
@@ -121,11 +124,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const emailMethod = (current: LoginMethodsView) => {
     const label = t('loginMethods.email')
     const actionLabel = t('loginMethods.changeEmail')
-    if (!mobile) return <SettingsRow title={label} description={current.email} control={button(actionLabel, () => begin('email'), stage !== 'idle')} />
-    return <>
-      <LoginMethodValue label={label} value={current.email} mobile />
-      <Button className="gg-phone-settings-action" variant="ghost" size="sm" disabled={busy || stage !== 'idle'} onClick={() => begin('email')}>{actionLabel}</Button>
-    </>
+    return <LoginMethodValue label={label} value={current.email} mobile={mobile} action={methodAction(actionLabel, () => begin('email'), stage !== 'idle')} />
   }
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
@@ -133,8 +132,8 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     return <>
       {emailMethod(current)}
       <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
-        action={current.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
-          : accountGoogleAvailable() ? button(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
+        action={current.google ? methodAction(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
+          : accountGoogleAvailable() ? methodAction(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">

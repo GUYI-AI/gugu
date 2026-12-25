@@ -14,6 +14,7 @@ import { sessionDataDirFor } from '../../shared/session-layout'
 import type { WindowAppearance } from '../foundation/window-appearance'
 import type { VoiceCallAnnouncement } from '../account-ready'
 import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -27,7 +28,7 @@ import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sle
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, appearance }`,
  * then `{ op: 'grant', grant }` when the process asks for one, `{ op: 'appearance', appearance }` whenever what the
  * window is drawn in changes (foundation/window-appearance.ts), and `{ op, id }` for what the window asks of it (a page
- * sign-in, a voice call, the computer's sleep and wake), answered by id on its report channel; its end stops the process. A sign-out is a process of its
+ * sign-in, a voice call, the computer's sleep and wake, what leaving the account needs), answered by id on its report channel; its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
@@ -95,9 +96,9 @@ type Proc = {
  */
 type PageSignInTokens = { accessToken: string; refreshToken: string }
 /** What the window asks of a serving process, and what it answers: the report of the same event and id. */
-const QUESTIONS = ['page-sign-in', 'voice-call', 'device-slept', 'host-resumed'] as const
+const QUESTIONS = ['page-sign-in', 'voice-call', 'device-slept', 'host-resumed', 'busy-sessions', 'stop-terminals'] as const
 type Question = (typeof QUESTIONS)[number]
-type Answer = { accessToken?: unknown; refreshToken?: unknown; delivered?: unknown; error?: unknown }
+type Answer = { accessToken?: unknown; refreshToken?: unknown; delivered?: unknown; sessions?: unknown; running?: unknown; error?: unknown }
 type Entry = Proc & {
   ready: Promise<RunningAccount>
   device: string | null
@@ -148,6 +149,8 @@ export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
 const VOICE_CALL_ANSWER_MS = 5_000
 /** A computer just woken is busy: its processes get this long to take what happened. */
 const NOTICE_ANSWER_MS = 30_000
+/** The person has pressed a button and waits to hear what is running. */
+const BUSY_ANSWER_MS = 10_000
 
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
@@ -159,7 +162,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
   /** The account's process, its first line written; `ended` settles once, however it ends. Its directory is made. */
   function spawnAccount(accountId: string, first: object): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
-    const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
+    const logFile = dataPath(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)
     let child: ChildProcess
@@ -168,7 +171,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         '--require', path.join(deps.distDir, 'server-boot.cjs'), path.join(deps.distDir, 'server.js'), 'desktop-account',
       ], {
         env: {
-          ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes'),
+          ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: dataPath(deps.userData, 'account-processes'),
           // Its own home is in its directory (applyAccountEnv); its harnesses stay in the window's (config-root.ts @@@agent-homes-shared).
           GUGU_MACHINE_HOME: resolveGuguHome(deps.env),
           GUGU_TASK_HOST_APP_PATH: deps.app.path, GUGU_TASK_HOST_VERSION: deps.app.version, GUGU_TASK_HOST_PACKAGED: deps.app.packaged ? '1' : '0',
@@ -181,7 +184,11 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     const ended = new Promise<Ended>((resolve) => {
       child.once('exit', (code, signal) => resolve({ code, signal }))
-      child.once('error', (error) => resolve({ spawnError: error }))
+      // Also said of a process that runs and could not be killed: that one has not ended.
+      child.on('error', (error) => {
+        if (child.pid === undefined) resolve({ spawnError: error })
+        else deps.log.error('account process could not be killed', { accountId, pid: child.pid, error: error.message })
+      })
     })
     void ended.then((outcome) => deps.log.info('account process ended', { accountId, pid: child.pid, ...('spawnError' in outcome ? { spawnError: outcome.spawnError.message } : outcome) }))
     child.stdin!.on('error', noop)
@@ -189,13 +196,15 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     return { child, ended, logFile }
   }
 
-  /** Waits for `ended` within `ms`, killing the child if it outstays. */
+  /** Waits for `ended` within `ms`, killing the child if it outstays: again every `ms` until it has ended. */
   async function endWithin(accountId: string, child: ChildProcess, ended: Promise<Ended>, ms: number, why: string): Promise<{ outcome: Ended; killed: boolean }> {
     const outcome = await Promise.race([ended, delay(ms).then(() => null)])
     if (outcome) return { outcome, killed: false }
     deps.log.error(`account process ${why}; killing it`, { accountId, pid: child.pid })
     child.kill('SIGKILL')
-    return { outcome: await ended, killed: true }
+    const again = setInterval(() => child.kill('SIGKILL'), ms)
+    again.unref()
+    return { outcome: await ended.finally(() => clearInterval(again)), killed: true }
   }
 
   /**
@@ -314,6 +323,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     if (!entry || entry.stopping) throw new Error(`The process of ${accountId} is stopping`)
     return entry
   }
+
+  /** As `serving`, null when none runs or its start fails: a process that never served started nothing. */
+  const servingIfAny = (accountId: string): Promise<Entry | null> => liveRun(accountId) ? serving(accountId).catch(() => null) : Promise.resolve(null)
 
   /**
    * Tells every running process what happened to the computer, one still coming up once it serves. One that did not take
@@ -477,6 +489,24 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       const { delivered, error } = await ask(await serving(accountId), 'voice-call', VOICE_CALL_ANSWER_MS, call)
       if (typeof delivered !== 'boolean') throw new Error(`The account process did not take the voice call: ${String(error)}`)
       return delivered
+    },
+
+    /** The account's working sessions, which its process's end would interrupt. One that does not serve runs none. */
+    async busySessions(accountId: string): Promise<string[]> {
+      const entry = await servingIfAny(accountId)
+      if (!entry) return []
+      const { sessions, error } = await ask(entry, 'busy-sessions', BUSY_ANSWER_MS)
+      if (!Array.isArray(sessions)) throw new Error(`The account process could not count its sessions: ${String(error)}`)
+      return sessions as string[]
+    },
+
+    /** Before the account is left: its Claude terminals, which would outlive its process, stop. The name of one that would not, or null. */
+    async stopTerminals(accountId: string): Promise<string | null> {
+      const entry = await servingIfAny(accountId)
+      if (!entry) return null
+      const { running, error } = await ask(entry, 'stop-terminals', NOTICE_ANSWER_MS)
+      if (error !== undefined) throw new Error(`The account process could not stop its terminals: ${String(error)}`)
+      return typeof running === 'string' ? running : null
     },
 
     /** The computer was asleep: each account's process records it in its own activity, and stops counting it as idle. */

@@ -6,13 +6,14 @@ import type {
 } from '@gugu/core/local/session-life/types';
 import { isAgentActive } from '@gugu/core/shared/agentStatus';
 import { persistedWorkspacePath, resolveSession } from '@main/core/projects/utils';
-import { provisionStartIdentity, readSessionInjectionFacts } from '@main/core/acp/runtime-process/host';
+import { provisionStartIdentity } from '@main/core/acp/runtime-process/host';
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { hasStatusSource } from '@shared/core/sessions/initial-agent-status';
 import { getSessions } from './getSessions';
-import { spawnPtySession } from './hydrateSession';
+import { sessionAgentDisplayName } from './agent-display-name';
+import { releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 import { claimPtyEngine, onPtyEngineExit, releasePtyEngine } from './pty-engine-life';
 import { isDeliveryRejectedBeforeAdmission } from './delivery-rejection';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
@@ -48,15 +49,18 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
   let row: Row | null = null;
   // The terminal's working/idle, from the status writer: a waiting row is written only to an idle terminal.
   let agentBusy = false;
+  /** A first start whose channel has not come up yet. */
+  let opening = false;
   const known = () => { if (!row) throw new Error('terminal leg stage ran before identity'); return row; };
   const stages: { [K in StageName]: (have: Have<K>, signal: AbortSignal, gen: Gen) => Promise<StageOut[K]> } = {
     async identity(): Promise<BoundIdentity> {
       const current = row = await sessionRow(sessionId);
       const cwd = current.workspaceId ? persistedWorkspacePath(current.workspaceId) : null;
       if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
+      opening = !current.providerSessionId;
       const identity = await provisionStartIdentity(
-        { sessionId, sourceSessionId: current.forkedFrom?.sessionId, providerId: current.providerId, projectId: current.projectId, cwd, surface: 'tui' },
-        current.providerSessionId ? 'resume' : 'fresh', await readSessionInjectionFacts({ sessionId }));
+        { sessionId, providerId: current.providerId, projectId: current.projectId, cwd, surface: 'tui' },
+        current.providerSessionId ? 'resume' : 'fresh', { agentDisplayName: await sessionAgentDisplayName(sessionId) });
       return identity ? { kind: 'bound', agentUserId: identity.guguAgentUserId } : { kind: 'private' };
     },
     async workspace(): Promise<WorkspaceLease> {
@@ -78,6 +82,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
     async channel(_have, signal, gen): Promise<AdmittedChannel> {
       // A harness without a message transport never comes up for delivery and is never handed a row (sendMessage refuses).
       if (transportOf(known()).messageTransport !== 'none') await untilDeliveryLive(sessionId, signal);
+      opening = false;
       // A harness without status hooks never says when it is idle (the status writer publishes nothing for it).
       const signalsIdle = hasStatusSource({ runtime: 'pty', hooksKind: getPlugin(known().providerId).capabilities.hooks.kind });
       return lease({ gen, timing: declaredInjectionTiming(transportOf(known())), nativeSession: null, ...(signalsIdle ? {} : { noIdleSignal: true }) }) as AdmittedChannel;
@@ -109,6 +114,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
         if (mount?.sessions.ownsSession(sessionId)) await mount.sessions.stopSession(sessionId);
       } finally {
         releasePtyEngine(sessionId);
+        if (opening) await releaseUnusedClaim(sessionId);
       }
     },
     onExit: (_have, cb) => onPtyEngineExit(sessionId, (exit): void => {

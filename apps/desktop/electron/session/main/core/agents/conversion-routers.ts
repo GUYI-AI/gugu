@@ -1,9 +1,9 @@
 import { app } from 'electron';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { log } from '@main/lib/logger';
 import { ConversionRouterPool, ConversionRouterStartError, ccSwitchCandidates, harnessBaseUrl, isConversionHarness } from './conversion-router';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 // Routers stay up while the app runs: sessions hold their base URL for their whole life, and a pool entry is keyed by
 // (harness, record), so a second session on the same record reuses it. They stop when the app quits.
@@ -22,7 +22,7 @@ function routerPool(): Promise<ConversionRouterPool> {
         appPath: app.getAppPath(),
       }).find((file) => existsSync(file));
       if (!executable) throw new Error('This installation has no local conversion component for this model');
-      const scratchRoot = join(app.getPath('userData'), 'conversion-routers');
+      const scratchRoot = dataPath(app.getPath('userData'), 'conversion-routers');
       // A previous run that was killed leaves its routers' private directories behind; only this app writes here.
       await rm(scratchRoot, { recursive: true, force: true });
       return new ConversionRouterPool({ executable, scratchRoot }, idleMs, (error) => {

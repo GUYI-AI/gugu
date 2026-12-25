@@ -686,6 +686,26 @@ export const appsController = createRPCController({
     }
   },
 
+  /** The market's experts (market-experts.ts), and one of them whole. */
+  marketExperts: async () => {
+    try {
+      const { experts, invalid } = await cloudAppMarket().experts();
+      for (const reason of invalid) log.warn(`expert market: ${reason}`);
+      return { success: true as const, data: experts };
+    } catch (error) {
+      log.warn(`Expert market unreachable: ${error instanceof Error ? error.message : String(error)}`);
+      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+  marketExpert: async (args: { id: string }) => {
+    try {
+      return { success: true as const, data: await cloudAppMarket().expert(args.id) };
+    } catch (error) {
+      log.warn(`Market expert not read: ${error instanceof Error ? error.message : String(error)}`);
+      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+
   /**
    * 装着的扩展有什么要告诉用户的:有新版 / 装的这版被撤回了 / 扩展已弃用。
    * 启动时查一次(脱离关键路径)、打开设置页时查一次;❌ 轮询、❌ 下载、❌ 安装。

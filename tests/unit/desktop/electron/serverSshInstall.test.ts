@@ -589,7 +589,7 @@ function fakePackage(root: string, version: string): { tarball: string; sha256: 
       'case "$1" in',
       '  help) echo prepare-install ;;',
       `  service) [ -n "$FAKE_SERVICE_FAIL" ] && exit 1; echo "咕咕 server ${version} 已在运行(进程 4242)。" ;;`,
-      '  status) echo "登录的账号:无(执行 gugu-server login)" ;;',
+      `  status) echo '{"version":"${version}","accounts":[]}' ;;`,
       'esac',
       '',
     ].join('\n'),

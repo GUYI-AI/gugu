@@ -27,6 +27,9 @@ export type DesktopControlAnswers = {
   'device-slept': (command: object) => Promise<object>
   /** The computer woke up. */
   'host-resumed': () => Promise<object>
+  /** The account is about to be left (account-ready.ts AccountWindowCalls). */
+  'busy-sessions': () => Promise<{ sessions: string[] }>
+  'stop-terminals': () => Promise<{ running: string | null }>
 }
 
 /**

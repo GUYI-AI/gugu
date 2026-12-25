@@ -17,10 +17,10 @@ function fixture() {
   let reads = 0, current = true
   let target: PasswordPermissionTarget | CredentialUseBinding = { ...binding }
   const policy = defaultPermissionPolicy()
-  const native: BetaPasswordContext = { context: { kind: 'session-only', expectedOwnerUserId: owner, subjectId: 'agent', grantKey: 'taskpage:foreign' },
-    sessionId: 'raw-session', installationId: 'installation', deviceId: 'device', signal: grant.signal,
+  const identity = { ownerId: owner, subjectId: 'agent', sessionId: 'raw-session', toolScope: 'session-only' }
+  const native: BetaPasswordContext = { identity: () => identity, installationId: 'installation', deviceId: 'device', signal: grant.signal,
     assertCurrent() { if (!current) throw new Error('changed native context') } }
-  const host: BetaPasswordHost = { signal: account.signal, toolScope: () => 'session-only',
+  const host: BetaPasswordHost = { signal: account.signal,
     async readPolicy() { reads++; return policy } }
   const adapter = createBetaPasswordAccess(host)
   const input = (stage: PasswordPermissionCheck['stage']): PasswordPermissionCheck => {
@@ -29,7 +29,7 @@ function fixture() {
   }
   return { account, grant, native, host, adapter, input, policy,
     target: () => target, replaceTarget(value: typeof target) { target = value }, reads: () => reads,
-    abortAccount() { account.abort() }, switchAccount() { native.context.expectedOwnerUserId = 'another-owner' }, invalidate() { current = false } }
+    abortAccount() { account.abort() }, switchAccount() { identity.ownerId = 'another-owner' }, invalidate() { current = false } }
 }
 const unavailable = { code: 'password_permission_unavailable', message: 'password_permission_unavailable' }
 
@@ -49,7 +49,6 @@ describe('build-channel password Beta access', () => {
     expect(Object.keys(guard).sort()).toEqual(['assertCurrent', 'requiresPersonConfirmation', 'signal'])
     guard.assertCurrent()
     expect(f.reads()).toBe(1)
-    // grantKey deliberately differs: actor identity comes from raw native sessionId.
   })
 
   it('checks locked owner denial on a new stage after a previous eligible result', async () => {
