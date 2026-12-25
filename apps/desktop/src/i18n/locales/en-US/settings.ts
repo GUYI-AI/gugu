@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -1135,7 +1134,7 @@ export default {
     "invalidTier": "Could not read membership information. Update the app and try again."
   },
   "model": {
-    "membersOnly": CN_BUILD ? 'Not available to this account' : "Available with a membership",
+    "membersOnly": "Available with a membership",
     "noMatch": "No matching models",
     "providerName": "Gugu",
     "providedDescription": "Included with your Gugu account",

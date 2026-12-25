@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { SUPPORTED_LOCALES, type SupportedLocale } from './locale'
 
 // @@@host-system-languages — 宿主真实系统语言列表的同步取值通道(sendSync)。renderer 在首帧之前
@@ -43,7 +42,7 @@ const HOST_CATALOG = {
       agentRuntimeNotConnected: '智能体运行时尚未连接。',
       engineWithoutGuguModels: '这个智能体的引擎不支持咕咕提供的模型。',
       guguModelNotOpen: '这个咕咕模型尚未对当前智能体开放（{model} / {protocol}）。',
-      membershipRequired: CN_BUILD ? '咕咕 {model} 当前不可用，请换一个模型。' : '咕咕 {model} 需要开通会员。',
+      membershipRequired: '咕咕 {model} 需要开通会员。',
       sessionRuntimeUnavailable: '任务页运行时不可用。',
       linkedSessionMissing: '映射的任务或会话已不存在。',
       updateFilesMissing: '没有可用的更新文件信息，请先检查更新。',
@@ -232,7 +231,7 @@ const HOST_CATALOG = {
       credentialUnavailable: {
         signedOut: '咕咕:登录已失效。请在咕咕中重新登录后重新发送',
         modelUnavailable: '咕咕:该模型当前不可用。请切换模型后重新发送',
-        membership: CN_BUILD ? '咕咕:当前使用的咕咕模型不可用。请切换模型后重新发送' : '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
+        membership: '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
         serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
       },
@@ -265,7 +264,7 @@ const HOST_CATALOG = {
       agentRuntimeNotConnected: 'The agent runtime is not connected yet.',
       engineWithoutGuguModels: "This agent's engine does not support Gugu models.",
       guguModelNotOpen: 'This Gugu model is not available to this agent ({model} / {protocol}).',
-      membershipRequired: CN_BUILD ? 'Gugu {model} is not available. Switch to another model.' : 'Gugu {model} requires a membership.',
+      membershipRequired: 'Gugu {model} requires a membership.',
       sessionRuntimeUnavailable: 'The task runtime is not available.',
       linkedSessionMissing: 'The linked task or session no longer exists.',
       updateFilesMissing: 'No update file information is available. Check for updates first.',
@@ -427,7 +426,7 @@ const HOST_CATALOG = {
       credentialUnavailable: {
         signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
         modelUnavailable: 'Gugu: this model is currently unavailable. Switch to another model, then resend',
-        membership: CN_BUILD ? 'Gugu: the Gugu model you are using is not available. Switch models, then resend' : 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
+        membership: 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
         serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
       },

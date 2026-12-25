@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -1135,7 +1134,7 @@ export default {
     "invalidTier": "无法读取会员信息，请更新应用后重试"
   },
   "model": {
-    "membersOnly": CN_BUILD ? '当前账号无法使用以下模型' : "开通会员后可用",
+    "membersOnly": "开通会员后可用",
     "noMatch": "没有匹配的模型",
     "providerName": "咕咕",
     "providedDescription": "咕咕账号自带",
