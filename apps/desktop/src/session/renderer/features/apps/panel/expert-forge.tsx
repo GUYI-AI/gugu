@@ -13,7 +13,7 @@ import { ArrowRight, BookOpen, Check, X } from '@/lib/icons';
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { ownedAgents } from '@/lib/ownedAgents';
 import { useReplica, valueOf } from '@/lib/replica';
-import { hasMarket, openAppsLocation } from '@renderer/features/apps/apps-location';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { useSkillLibrary } from '@renderer/features/apps/installed/use-skill-library';
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket';
 import { Button } from '@renderer/lib/ui/button';
@@ -157,9 +157,9 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
         {!words && shelf === 'skills' && skillsRead && (
           <div className="mk-forge-more">
             {!shown[0]?.materials.length && <span>{translate('forge.noSkills')}</span>}
-            {hasMarket('skills') && <Button type="button" variant="ghost" size="sm" data-testid="expert-forge-skill-market" onClick={() => openAppsLocation({ tab: 'skills' })}>
+            <Button type="button" variant="ghost" size="sm" data-testid="expert-forge-skill-market" onClick={() => openAppsLocation({ tab: 'skills' })}>
               {translate('forge.skillMarket')}<ArrowRight className="size-3.5" aria-hidden />
-            </Button>}
+            </Button>
           </div>
         )}
         {!shown.length && words && <div className="mk-empty">{translate('expert.noResults', { query: query.trim() })}</div>}
