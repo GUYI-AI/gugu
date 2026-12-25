@@ -21,6 +21,7 @@ vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () 
   },
 }))
 
+const { link } = await import('../../../../apps/desktop/src/lib/connection/link')
 const { FirstRunGate } = await import('../../../../apps/desktop/src/components/firstRun/FirstRunGate')
 
 const user = { id: 'u1', email: 'neo@example.com', nickname: 'neo' }
@@ -117,6 +118,23 @@ describe('first run gate (#7348)', () => {
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product after retry')
     } finally {
       harness.cleanup()
+    }
+  })
+
+  it('opened with no network, it reads again by itself when the link is back, once', async () => {
+    link.os(false)
+    io.enterFirstRun.mockRejectedValueOnce(new Error('Failed to fetch'))
+    const harness = await renderGate()
+    try {
+      await waitForCondition(() => !!byTestId(harness.container, 'first-run-unreadable'), 'said that it could not be read')
+      await act(async () => { link.os(true) })
+      await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'read again without a press')
+      expect(io.enterFirstRun).toHaveBeenCalledTimes(2)
+      await act(async () => { link.os(false); link.os(true) })
+      expect(io.enterFirstRun).toHaveBeenCalledTimes(2)
+    } finally {
+      harness.cleanup()
+      link.os(true)
     }
   })
 
