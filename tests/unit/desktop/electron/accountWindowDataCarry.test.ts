@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DATA } from '@gugu/core/local/state/localData'
-import { carryMachineHome } from '../../../../apps/desktop/electron/account-process/account-home-carry'
-import { carryWindowData, endWindowTerminals, keepAccountsBefore } from '../../../../apps/desktop/electron/account-process/window-data-carry'
+import { carryMachineHome, CarryStoppedError } from '../../../../apps/desktop/electron/account-process/account-home-carry'
+import { carryWindowData, endWindowTerminals, keepAccountsBefore, usedBefore } from '../../../../apps/desktop/electron/account-process/window-data-carry'
 import { makeTmuxSessionName } from '../../../../apps/desktop/electron/session/main/core/pty/tmux-session-name'
 import { claudeKeychainService, createClaudeCredentialStore } from '../../../../apps/desktop/electron/session/main/core/agents/claude-credential-store'
 
@@ -60,7 +60,7 @@ const claudeOf = (id: string, connection: string) => {
 const linux = createClaudeCredentialStore({ platform: 'linux' })
 /** One start of an account: both halves of its data. */
 const start = async (id = A, more: Partial<Parameters<typeof carryWindowData>[0]> = {}) => {
-  await carryMachineHome(machine, path.join(account(id), 'home'), id)
+  await carryMachineHome(machine, path.join(account(id), 'home'), id, () => usedBefore(root, machine, id))
   return carryWindowData({ windowData: root, accountData: account(id), machineHome: machine, accountId: id, claude: linux, warn: (_message, detail) => { warned.push(detail.name) }, ...more })
 }
 /** What Beta made in an account's folder at its first start, with none of the above. */
@@ -101,7 +101,11 @@ beforeEach(() => {
   write([{ text: 'theirs, queued' }], root, 'acp-attachments', 'prompt-queues', 'theirs.json')
   keepAccountsBefore(root, A)
 })
-afterEach(() => { rmSync(root, { recursive: true, force: true }) })
+afterEach(() => {
+  // A case that failed leaves its folder locked, and the next run could not clear it.
+  for (const folder of ['app-sources', 'apps', path.join('harness-connections', 'claude')]) chmodSync(path.join(root, folder), 0o700)
+  rmSync(root, { recursive: true, force: true })
+})
 const asRoot = process.platform === 'win32' || process.getuid?.() === 0
 
 describe('bringing what the window kept into an account', () => {
@@ -226,25 +230,82 @@ describe('bringing what the window kept into an account', () => {
     startedInBeta(A)
     const broken = path.join(root, 'apps', 'data-lens', 'manifest.json')
     chmodSync(broken, 0)
-    expect(await start()).toMatchObject({ left: ['app data-lens'] })
-    expect(warned).toEqual(['app data-lens'])
+    expect(await start()).toMatchObject({ left: ['apps/data-lens'] })
+    expect(warned).toEqual(['apps/data-lens'])
     expect(apps(A)).toEqual(['computer-use', 'office', 'prompts', 'workspace'])
     expect(existsSync(path.join(account(A), '.window-data-carrying'))).toBe(false)
     // Removed meanwhile: that one does not come back with it.
     rmSync(path.join(account(A), 'apps', 'prompts'), { recursive: true })
-    expect(await start()).toMatchObject({ left: ['app data-lens'] })
-    expect(warned).toEqual(['app data-lens', 'app data-lens'])
+    expect(await start()).toMatchObject({ left: ['apps/data-lens'] })
+    expect(warned).toEqual(['apps/data-lens', 'apps/data-lens'])
     chmodSync(broken, 0o600)
-    expect(await start()).toMatchObject({ carried: ['app data-lens'], left: [] })
+    expect(await start()).toMatchObject({ carried: ['apps/data-lens'], left: [] })
     expect(apps(A)).toEqual(['computer-use', 'data-lens', 'office', 'workspace'])
     expect(await start()).toBeNull()
+  })
+
+  it.skipIf(asRoot).each(['app-sources', 'apps', path.join('harness-connections', 'claude')])('goes on past a folder it cannot list (%s), and brings only that at the next start', async (folder) => {
+    const at = path.join(root, folder), name = folder.replaceAll(path.sep, '/')
+    chmodSync(at, 0)
+    expect(await start()).toMatchObject({ left: [name] })
+    expect(readdirSync(path.join(account(A), 'acp-attachments', 'objects'))).toEqual([PICTURE])
+    expect(existsSync(path.join(account(A), 'home', 'file-store', 'hash', 'report.pdf'))).toBe(true)
+    // Removed meanwhile, and sent meanwhile.
+    rmSync(path.join(account(A), 'extension-data'), { recursive: true, force: true })
+    rmSync(path.join(account(A), 'acp-attachments', 'prompt-queues', 'mine.json'))
+    chmodSync(at, 0o700)
+    expect(await start()).toMatchObject({ left: [] })
+    expect(apps(A)).toHaveLength(5)
+    expect(text(account(A), 'app-sources', 'mine', 'index.html')).toBe('source')
+    expect(claudeOf(A, WORK)).toBe('ann-5')
+    expect(existsSync(path.join(account(A), 'extension-data'))).toBe(folder === 'apps')
+    expect(existsSync(path.join(account(A), 'acp-attachments', 'prompt-queues', 'mine.json'))).toBe(false)
+  })
+
+  it.skipIf(asRoot)('that folder still not to be listed, leaves what the last start left and no more', async () => {
+    const broken = path.join(root, 'apps', 'data-lens', 'manifest.json')
+    chmodSync(broken, 0)
+    await start()
+    rmSync(path.join(account(A), 'apps', 'prompts'), { recursive: true })
+    chmodSync(path.join(root, 'apps'), 0)
+    expect(await start()).toMatchObject({ left: ['apps/data-lens'] })
+    chmodSync(path.join(root, 'apps'), 0o700); chmodSync(broken, 0o600)
+    expect(await start()).toMatchObject({ left: [] })
+    expect(apps(A)).toEqual(['computer-use', 'data-lens', 'office', 'workspace'])
+  })
+
+  it.skipIf(asRoot)('does not bring back a removed default App with a folder that could not be listed at first', async () => {
+    startedInBeta(A, ['computer-use', 'workspace'])
+    chmodSync(path.join(root, 'apps'), 0)
+    await start()
+    chmodSync(path.join(root, 'apps'), 0o700)
+    expect(await start()).toMatchObject({ left: [] })
+    expect(apps(A)).toEqual(['computer-use', 'data-lens', 'prompts', 'workspace'])
+  })
+
+  it('a damaged marker brings nothing the person removed back', async () => {
+    await start()
+    rmSync(path.join(account(A), 'apps', 'prompts'), { recursive: true })
+    write('{"at":', account(A), '.window-data-carried')
+    expect(await start()).toBeNull()
+    expect(apps(A)).not.toContain('prompts')
+  })
+
+  it('cut short in a connection\'s sign-in, finishes it at the next start', async () => {
+    // The account had opened without it: Claude's own settings are there, with nobody in them.
+    write({ theme: 'dark' }, account(A), 'harness-connections', 'claude', WORK, '.claude', '.claude.json')
+    const cut = { ...linux, write: async (...args: Parameters<typeof linux.write>) => { await linux.write(...args); throw new CarryStoppedError() } }
+    await expect(start(A, { claude: cut })).rejects.toThrow()
+    await start()
+    expect(claudeOf(A, WORK)).toBe('ann-5')
+    expect(json(account(A), 'harness-connections', 'claude', WORK, '.claude', '.claude.json')).toEqual({ theme: 'dark', oauthAccount: { accountUuid: 'ann' } })
   })
 
   it('leaves Apps out rather than bring them without their records', async () => {
     write('', root, 'apps', '.granted-permissions.json')
     const result = await start()
-    expect([...result!.left].sort()).toEqual(['computer-use', 'data-lens', 'office', 'prompts', 'workspace'].map(id => `app ${id}`))
-    expect(result!.carried).toContain('codex c1')
+    expect([...result!.left].sort()).toEqual(['computer-use', 'data-lens', 'office', 'prompts', 'workspace'].map(id => `apps/${id}`))
+    expect(result!.carried).toContain('harness-connections/codex/c1')
     expect(apps(A)).toEqual([])
     // Not taken for a new account: the default Apps are not put in from the market.
     expect(existsSync(path.join(account(A), 'first-run-apps.json'))).toBe(true)
@@ -280,7 +341,7 @@ describe('bringing what the window kept into an account', () => {
   it('leaves out what is being written to, and brings it at the next start', async () => {
     const notes = path.join(root, 'extension-data', 'data-lens', 'notes.json')
     disk.onCopy = (from) => { if (from === notes) appendFileSync(notes, '+') }
-    expect(await start()).toMatchObject({ left: ['app data-lens'] })
+    expect(await start()).toMatchObject({ left: ['apps/data-lens'] })
     expect(existsSync(path.join(account(A), 'extension-data', 'data-lens'))).toBe(false)
     expect(readdirSync(account(A)).filter(name => name.startsWith('.window-data-carrying'))).toEqual([])
     disk.onCopy = null
@@ -321,6 +382,21 @@ describe('bringing what the window kept into an account', () => {
       })
     })
 
+    it.each(['', '{"accounts":['])('with the kept list damaged (%j), it is made again at the next launch, and a new account still gets nothing', async (damaged) => {
+      const C = '9967eb6a-0000-4000-8000-000000000000'
+      write(damaged, root, 'accounts-before.json')
+      keepAccountsBefore(root, A)
+      await start(A)
+      write(damaged, root, 'accounts-before.json')
+      store(C, [])
+      // Not made again yet: the account opens all the same, without the others' things.
+      expect(await start(C)).toMatchObject({ carried: [], left: [] })
+      rmSync(path.join(account(C), '.window-data-carried'))
+      keepAccountsBefore(root, C)
+      await start(C)
+      expect([apps(A).length, apps(C).length]).toEqual([5, 0])
+    })
+
     it('an account whose folder was made before any had a process, whatever is in it', async () => {
       const [OLD, NEW] = ['b967eb6a-0000-4000-8000-000000000000', 'c967eb6a-0000-4000-8000-000000000000']
       store(OLD, []); store(NEW, [])
@@ -358,7 +434,7 @@ describe('bringing what the window kept into an account', () => {
       write([...index, ...[QUEUED, LATE].map(id => ({ ref: { id }, source: { kind: 'copy', storedPath: path.join(root, 'acp-attachments', 'objects', id) } }))], root, 'acp-attachments', 'index.json')
       for (const id of [QUEUED, LATE]) write(id, root, 'acp-attachments', 'objects', id)
       for (const [session, id] of [['mine', QUEUED], ['theirs', LATE]] as const) write([{ text: 'look', attachments: [{ id }] }], root, 'acp-attachments', 'prompt-queues', `${session}.json`)
-      await carryMachineHome(machine, path.join(account(B), 'home'), B)
+      await carryMachineHome(machine, path.join(account(B), 'home'), B, () => usedBefore(root, machine, B))
       write(new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(), account(B), 'home', '.machine-home-carried')
       await start(A); await start(B)
       const brought = (id: string) => (json(account(id), 'acp-attachments', 'index.json') as { ref: { id: string } }[]).map(one => one.ref.id)
@@ -372,8 +448,22 @@ describe('bringing what the window kept into an account', () => {
       expect((json(account(A), 'acp-attachments', 'index.json') as { ref: { id: string } }[]).map(one => one.ref.id)).toEqual(['new', PICTURE])
     })
 
+    it.skipIf(asRoot)('are each brought by themselves: what was sent since is not queued again with one that failed', async () => {
+      store(A, [{ id: 'second' }])
+      write([{ text: 'second, queued' }], root, 'acp-attachments', 'prompt-queues', 'second.json')
+      const second = path.join(root, 'acp-attachments', 'prompt-queues', 'second.json'), queued = path.join(account(A), 'acp-attachments', 'prompt-queues')
+      // Readable for what it names, gone bad for the copy.
+      disk.onCopy = (from) => { if (from === second) throw new Error('EIO') }
+      expect(await start()).toMatchObject({ left: ['acp-attachments/second.json'] })
+      expect(readdirSync(queued)).toEqual(['mine.json'])
+      rmSync(path.join(queued, 'mine.json'))
+      disk.onCopy = null
+      expect(await start()).toMatchObject({ carried: ['acp-attachments/second.json'], left: [] })
+      expect(readdirSync(queued)).toEqual(['second.json'])
+    })
+
     it('leaves what was queued days before where it is', async () => {
-      await carryMachineHome(machine, path.join(account(A), 'home'), A)
+      await carryMachineHome(machine, path.join(account(A), 'home'), A, () => usedBefore(root, machine, A))
       write(new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(), account(A), 'home', '.machine-home-carried')
       await start()
       expect(existsSync(path.join(account(A), 'acp-attachments', 'prompt-queues'))).toBe(false)
@@ -407,7 +497,7 @@ describe('bringing what the window kept into an account', () => {
       writeFileSync(path.join(root, 'extension-data', 'data-lens', 'big'), Buffer.alloc(11 * 1024 * 1024))
       write('x', machine, 'file-store', 'big', 'film.mp4')
       writeFileSync(path.join(machine, 'file-store', 'big', 'film.mp4'), Buffer.alloc(11 * 1024 * 1024))
-      expect(await start()).toMatchObject({ left: ['app data-lens', 'file-store'] })
+      expect(await start()).toMatchObject({ left: ['apps/data-lens', 'file-store'] })
       expect(readdirSync(path.join(account(A), 'home', 'file-store'))).toEqual([])
       expect(apps(A)).toContain('prompts')
       // What is small still comes: a full disk is no reason to sign in again.

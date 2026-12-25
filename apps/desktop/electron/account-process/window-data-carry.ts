@@ -18,8 +18,9 @@ import { ACCOUNT_ID, carriedAt, carry, carryEntry, CarryStoppedError, flush, MAC
  * connections), and the machine's files store. An account's process reads only `accounts/<id>`. Whatever the account has
  * stays; what it lacks is copied; the window's stays as it was.
  * - Only an account that used this computer before its accounts had processes gets any (`usedBefore`).
- * - Nothing here keeps the account from starting. What could not be brought (an unreadable file, a full disk) is named in
- *   the marker, and only those names are tried again at the next starts: nothing the person removes later comes back.
+ * - Nothing here keeps the account from starting, or one thing from the next. What could not be brought (an unreadable file
+ *   or folder, a full disk) is named in the marker by its path, and only that is tried again at the next starts: nothing
+ *   the person removes later comes back.
  * - Apps and the files store were everyone's on the computer: each account gets them. A connection's sign-in goes to the
  *   account whose sessions list it, and the terminal's to the one the window last ran for: of two copies, the first one
  *   renewed ends the other.
@@ -38,6 +39,9 @@ async function namesIn(directory: string): Promise<string[]> {
 
 const accountsIn = async (windowData: string) => (await namesIn(dataPath(windowData, 'accounts'))).filter(name => ACCOUNT_ID.test(name))
 
+/** A record of the carry's own, or null: none yet, or damaged. */
+const recordAt = <T>(file: string): T | null => { try { return readJson(file) as T } catch { return null } }
+
 /** When a folder was made; null where the disk does not say. */
 const madeAt = (folder: string): number | null => statSync(folder, { throwIfNoEntry: false })?.birthtimeMs || null
 
@@ -47,7 +51,7 @@ const madeAt = (folder: string): number | null => statSync(folder, { throwIfNoEn
  */
 export function keepAccountsBefore(windowData: string, signedIn: string): void {
   const file = dataPath(windowData, BEFORE)
-  if (existsSync(file)) return
+  if (recordAt(file)) return
   const folder = dataPath(windowData, 'accounts')
   const accounts = existsSync(folder) ? readdirSync(folder).filter(name => ACCOUNT_ID.test(name)) : []
   const homes = accounts.map(id => dataPath(windowData, 'accounts', id, 'home')).filter(home => existsSync(path.join(home, MARKER)))
@@ -64,21 +68,24 @@ function readDatabase<T>(accountData: string, read: (db: Database.Database, has:
   } finally { db.close() }
 }
 
-/** Whether the account used this computer while its accounts' sessions ran in the window. */
-function usedBefore(windowData: string, machineHome: string, accountId: string): boolean {
-  const { accounts, since } = readJson(dataPath(windowData, BEFORE)) as { accounts: string[], since: number | null }
-  // The shared sessions were split only now: whoever they were found to belong to.
-  const split = path.join(windowData, 'legacy-session-data', 'summary.json')
-  if (existsSync(split) && (readJson(split) as { found?: string[] }).found?.includes(accountId)) return true
-  if (since === null) return accounts.includes(accountId)
-  // Any one of three says so. Its folder was there before the first process (made with it, the two are moments apart); a
-  // folder restored or copied from another disk is as new as the copy, so an agent or a session from before also does.
-  const made = madeAt(dataPath(windowData, 'accounts', accountId))
-  if (made !== null && made < since - 60_000) return true
-  if (readRoster(homePath(machineHome, 'agents.json'))?.agents.some(agent => agentOwnerUserId(agent) === accountId)) return true
-  // Messages do not tell: a new account's older ones come from the server.
-  return readDatabase(dataPath(windowData, 'accounts', accountId), (db, has) => has('sessions')
-    && db.prepare("SELECT 1 FROM sessions WHERE datetime(created_at) < datetime(?, 'unixepoch')").get(since / 1000) !== undefined) ?? false
+/** Whether the account used this computer while its accounts' sessions ran in the window. Any one sign says so; one that
+ * cannot be read says nothing. */
+export function usedBefore(windowData: string, machineHome: string, accountId: string): boolean {
+  const { accounts, since } = recordAt<{ accounts: string[], since: number | null }>(dataPath(windowData, BEFORE)) ?? { accounts: [], since: null }
+  const signs = [
+    // The shared sessions were split only now: whoever they were found to belong to.
+    () => recordAt<{ found?: string[] }>(path.join(windowData, 'legacy-session-data', 'summary.json'))?.found?.includes(accountId),
+    () => readRoster(homePath(machineHome, 'agents.json'))?.agents.some(agent => agentOwnerUserId(agent) === accountId),
+    ...since === null ? [() => accounts.includes(accountId)] : [
+      // Its folder was there before the first process (made with it, the two are moments apart). A folder restored or copied
+      // from another disk is as new as the copy: then an agent, above, or a session from before says it.
+      () => (madeAt(dataPath(windowData, 'accounts', accountId)) ?? Infinity) < since - 60_000,
+      // Messages do not tell: a new account's older ones come from the server.
+      () => readDatabase(dataPath(windowData, 'accounts', accountId), (db, has) => has('sessions')
+        && db.prepare("SELECT 1 FROM sessions WHERE datetime(created_at) < datetime(?, 'unixepoch')").get(since / 1000) !== undefined),
+    ],
+  ]
+  return signs.some(sign => { try { return sign() } catch { return false } })
 }
 
 type Reading = { bytes: number, stamps: Map<string, string>, largest: { file: string, size: number } }
@@ -133,13 +140,14 @@ export async function endWindowTerminals(accountData: string, tmux = defaultTmux
 /** What it brought and what it could not, or null when there was nothing to do. */
 export async function carryWindowData(from: From): Promise<{ carried: string[], left: string[], ms: number } | null> {
   const started = Date.now(), { windowData, accountData, machineHome, accountId } = from, marker = path.join(accountData, CARRIED)
-  const before = existsSync(marker) ? (readJson(marker) as { left: string[] }).left : null
+  // A damaged marker says it was done, not what was left: nothing is, or what the person removed would come back.
+  const before = existsSync(marker) ? recordAt<{ left: string[] }>(marker)?.left ?? [] : null
   if (before?.length === 0) return null
   const by = carrier(from, before)
   if (before || usedBefore(windowData, machineHome, accountId)) {
     await bringConnections(by)
     await bringApps(by)
-    await by.attempt('attachments', () => bringAttachments(by))
+    await bringAttachments(by)
     await by.attempt('file-store', () => bringFiles(by))
     await by.attempt('vault', () => dropOthersVaultSync(by))
   }
@@ -148,7 +156,7 @@ export async function carryWindowData(from: From): Promise<{ carried: string[], 
 }
 
 type Carrier = ReturnType<typeof carrier>
-/** `before`: what earlier starts could not bring; only that is tried. */
+/** `before`: what earlier starts could not bring, by its path; only that, and what is under it, is tried. */
 function carrier({ windowData, accountData, machineHome, accountId, warn, stopped, claude = createClaudeCredentialStore() }: From, before: string[] | null) {
   const accountHome = path.join(accountData, 'home'), partial = path.join(accountData, CARRYING)
   const moved = new Set<string>(['apps', 'app-sources', 'extension-data', 'harness-connections'] satisfies DataName[])
@@ -157,6 +165,12 @@ function carrier({ windowData, accountData, machineHome, accountId, warn, stoppe
     { from: machineHome, to: accountHome, carried: name => !MACHINE.has(name) },
   ] }
   const carried: string[] = [], left: string[] = []
+  const wanted = (name: string) => !before || before.some(one => one === name || name.startsWith(`${one}/`))
+  function leave(names: string[], error: unknown): void {
+    if (error instanceof CarryStoppedError) throw error
+    left.push(...names)
+    warn('could not bring this from the window; it is tried again at the next start', { name: names.join(', '), error: String(error) })
+  }
   /** Known before copying, so that what does not fit fails at once and leaves the disk to the sessions. */
   async function roomFor({ bytes, largest }: Reading): Promise<void> {
     const { bavail, bsize } = await statfs(accountData)
@@ -181,15 +195,18 @@ function carrier({ windowData, accountData, machineHome, accountId, warn, stoppe
     inAccount: (name: DataName, ...rest: string[]) => dataPath(accountData, name, ...rest),
     /** One thing brought or left for the next start; it never keeps the others back. */
     async attempt(name: string, bring: () => Promise<boolean>): Promise<void> {
-      if (before && !before.includes(name)) return
+      if (!wanted(name)) return
       try {
         if (await bring()) carried.push(name)
       } catch (error) {
-        if (error instanceof CarryStoppedError) throw error
-        left.push(name)
-        warn('could not bring this from the window; it is tried again at the next start', { name, error: String(error) })
+        leave([name], error)
       }
       for (const rest of [partial, copy.partial]) await rm(rest, { recursive: true, force: true }).catch(() => undefined)
+    },
+    /** What there is under `name`, each to be attempted by itself. When that cannot be read, `name` is left, or what was of it. */
+    async listed(name: string, list: () => string[] | Promise<string[]>): Promise<string[]> {
+      const names = wanted(name) ? [name] : before!.filter(one => one.startsWith(`${name}/`))
+      try { return names.length ? await list() : [] } catch (error) { leave(names, error); return [] }
     },
     /** Whole or not at all: copied aside, then renamed over nothing, or an empty folder. */
     async whole(from: string, to: string, how: Partial<Copy> = {}): Promise<boolean> {
@@ -223,8 +240,9 @@ async function terminalIsAnothers({ windowData, machineHome, accountId }: Carrie
 }
 
 async function bringConnections(by: Carrier): Promise<void> {
-  const added = readDatabase(by.accountData, (db, has) => has('provider_accounts')
-    ? db.prepare('SELECT account_id FROM provider_accounts').pluck().all() as string[] : []) ?? []
+  const added = await by.listed('harness-connections', () => readDatabase(by.accountData, (db, has) => has('provider_accounts')
+    ? db.prepare('SELECT account_id FROM provider_accounts').pluck().all() as string[] : []) ?? [])
+  if (by.left.includes('harness-connections')) return
   const signIns = {
     claude: async (source: string, target: string, id: string) => {
       if (!await bringClaude(by.claude, path.join(source, '.claude'), path.join(target, '.claude'))) return false
@@ -241,15 +259,15 @@ async function bringConnections(by: Carrier): Promise<void> {
   const ours = async (provider: string, id: string) => id === TERMINAL || id === 'native'
     ? by.lastAccount && !(provider === 'claude' && await terminalIsAnothers(by)) : added.includes(id)
   for (const [provider, bringSignIn] of Object.entries(signIns)) {
-    for (const id of await namesIn(by.inWindow('harness-connections', provider))) {
+    for (const id of await by.listed(`harness-connections/${provider}`, () => namesIn(by.inWindow('harness-connections', provider)))) {
       const source = by.inWindow('harness-connections', provider, id), target = by.inAccount('harness-connections', provider, id)
       if (id === 'managed-live-account.json' && provider === 'codex') {
         // Which connection the sign-in in the shared Codex home is of. Claude's is read where it is (claude-auth-slot.ts).
-        await by.attempt(`${provider} ${id}`, async () => await ours(provider, String((readJson(source) as { connectionId?: unknown }).connectionId)) && by.whole(source, target))
+        await by.attempt(`harness-connections/${provider}/${id}`, async () => await ours(provider, String((readJson(source) as { connectionId?: unknown }).connectionId)) && by.whole(source, target))
       }
-      if (!(await lstat(source)).isDirectory() || id === 'unrecognized-sign-ins') continue
-      await by.attempt(`${provider} ${id}`, async () => {
-        if (!await ours(provider, id)) return false
+      if (id.endsWith('.json') || id === 'unrecognized-sign-ins') continue
+      await by.attempt(`harness-connections/${provider}/${id}`, async () => {
+        if (!(await lstat(source)).isDirectory() || !await ours(provider, id)) return false
         // The sign-in by itself, then the rest of the folder: a Claude connection's older sessions are in it.
         const brought = await bringSignIn(source, target, id)
         await by.roomFor(await reading(source, undefined))
@@ -262,14 +280,14 @@ async function bringConnections(by: Carrier): Promise<void> {
 
 async function bringApps(by: Carrier): Promise<void> {
   const firstRun = by.inAccount('first-run-apps.json')
-  const own = existsSync(firstRun) ? readJson(firstRun) as { state: string, installed?: string[] } : null
+  const own = recordAt<{ state: string, installed?: string[] }>(firstRun)
   const appsIn = (data: string) => path.join(data, APP_INSTALL_DIRECTORIES.findLast(name => existsSync(path.join(data, name))) ?? APP_INSTALL_DIRECTORY)
   const from = appsIn(by.windowData), to = appsIn(by.accountData)
-  const entries = await namesIn(from), records = entries.filter(name => /^\..+\.json$/.test(name))
+  const entries = await by.listed('apps', () => namesIn(from)), records = entries.filter(name => /^\..+\.json$/.test(name))
   // A default App that went in and is not there now was removed by the person; one left out before was not.
-  const removed = (name: string) => !by.before && (own?.state === 'done' ? FIRST_RUN_APPS : own?.installed ?? []).includes(name) && !existsSync(path.join(to, name))
+  const removed = (name: string) => !by.before?.includes(`apps/${name}`) && (own?.state === 'done' ? FIRST_RUN_APPS : own?.installed ?? []).includes(name) && !existsSync(path.join(to, name))
   for (const id of entries.filter(name => !name.startsWith('.') && !removed(name))) {
-    await by.attempt(`app ${id}`, async () => {
+    await by.attempt(`apps/${id}`, async () => {
       // The App itself last: until it is there, a carry cut short does all of this again.
       const data = await by.whole(by.inWindow('extension-data', id), by.inAccount('extension-data', id))
       if (await present(path.join(to, id))) return data
@@ -281,26 +299,37 @@ async function bringApps(by: Carrier): Promise<void> {
   // After the Apps, or a carry cut short would take those still to come for removed. Without it, the account's process
   // takes the account for a new one and puts the default Apps in.
   if (!own && existsSync(from)) {
-    const kept = await by.whole(by.inWindow('first-run-apps.json'), firstRun).catch((error: unknown) => {
-      by.warn('the record of the default Apps could not be brought', { error: String(error) })
-      return false
+    await by.attempt('first-run-apps.json', async () => {
+      // The window's says which Apps are there: not while they are still to come.
+      if (by.left.includes('apps') || !await by.whole(by.inWindow('first-run-apps.json'), firstRun).catch(() => false)) writeWhole(firstRun, JSON.stringify({ state: 'existing' }))
+      return true
     })
-    if (!kept) writeWhole(firstRun, JSON.stringify({ state: 'existing' }))
   }
-  for (const id of await namesIn(by.inWindow('app-sources'))) {
-    await by.attempt(`app source ${id}`, () => by.whole(by.inWindow('app-sources', id), by.inAccount('app-sources', id), { durable: false }))
+  for (const id of await by.listed('app-sources', () => namesIn(by.inWindow('app-sources')))) {
+    await by.attempt(`app-sources/${id}`, () => by.whole(by.inWindow('app-sources', id), by.inAccount('app-sources', id), { durable: false }))
   }
   await by.attempt('app-inbox-sources.json', () => by.whole(by.inWindow('app-inbox-sources.json'), by.inAccount('app-inbox-sources.json')))
 }
 
 type Attachment = { ref: { id: string }, source: { kind: string, storedPath: string } }
 /** Its sessions' attachments and what was queued in them: the store is one, so its sessions say which are its. */
-async function bringAttachments(by: Carrier): Promise<boolean> {
+async function bringAttachments(by: Carrier): Promise<void> {
   const root = by.inWindow('acp-attachments'), target = by.inAccount('acp-attachments')
-  if (!await present(root)) return false
+  if (!existsSync(root)) return
+  const queues = await by.listed('acp-attachments', () => queuesOf(by, root))
+  await by.attempt('acp-attachments', () => bringNamed(by, root, target, queues))
+  // After what they name, and each by itself: one that came and was sent since does not come again with another.
+  if (by.left.includes('acp-attachments')) return
+  for (const file of queues) await by.attempt(`acp-attachments/${path.basename(file)}`, async () => {
+    await mkdir(path.join(target, 'prompt-queues'), { recursive: true, mode: 0o700 })
+    await carry(by.copy, path.join(root, file), path.join(target, file))
+    return true
+  })
+}
+
+async function bringNamed(by: Carrier, root: string, target: string, queues: string[]): Promise<boolean> {
   const indexOf = (folder: string) => existsSync(path.join(folder, 'index.json')) ? readJson(path.join(folder, 'index.json')) as Attachment[] : []
   const has = indexOf(target), known = new Set(has.map(one => one.ref.id))
-  const queues = queuesOf(by, root)
   const named = (await accountsIn(by.windowData)).length === 1 ? null : await idsNamedIn(by.accountData, queues.map(file => path.join(root, file)))
   const added: Attachment[] = []
   await mkdir(path.join(target, 'objects'), { recursive: true, mode: 0o700 })
@@ -310,10 +339,7 @@ async function bringAttachments(by: Carrier): Promise<boolean> {
     if (await present(storedPath)) added.push({ ...one, source: { ...one.source, storedPath } })
   }
   if (added.length) writeWhole(path.join(target, 'index.json'), JSON.stringify([...has, ...added], null, 2))
-  // After what they name.
-  if (queues.length) await mkdir(path.join(target, 'prompt-queues'), { recursive: true, mode: 0o700 })
-  for (const file of queues) await carry(by.copy, path.join(root, file), path.join(target, file))
-  return queues.length + added.length > 0
+  return added.length > 0
 }
 
 /** What was queued waits in its session and goes out ahead of the next message: right after the upgrade, not days after it. */
@@ -400,8 +426,9 @@ async function bringClaude(store: ClaudeCredentialStore, from: string, to: strin
   if (!oauth || !account) return false
   const own = await store.read(vaultAt(to)), ownOauth = oauthOf(own)
   if (ownOauth && (await claudeIdentityAt(to) !== account.identity || !oauthIsOlder(ownOauth, oauth))) return false
-  await store.write(vaultAt(to), own === null ? text! : withOauth(own, oauth))
+  // The sign-in last: cut short before it, the account still has none, or its older one, and this is done again.
   await mergeAccount(path.join(to, '.claude.json'), account.fields)
+  await store.write(vaultAt(to), own === null ? text! : withOauth(own, oauth))
   return true
 }
 

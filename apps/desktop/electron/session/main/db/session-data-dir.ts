@@ -173,7 +173,7 @@ function prepare(root: string, staging: string, current: string): Omit<Plan, 'fi
   if (names.length > 1) throw new Error('Both legacy session databases exist. Keep both until the conflict is resolved.');
   const source = names.length ? new Database(join(root, names[0]), { readonly: true }) : undefined;
   try {
-    const { accounts, found, single, ownerOf } = ownership(root, current, source), last = readDeviceRuntimeOwner() ?? current;
+    const { accounts, found, single, ownerOf } = ownership(root, current, source), last = readDeviceRuntimeOwner();
     const targets = accounts.map(account => sessionDataDirFor(root, account));
     // Every target is judged before any is made, then each is made and held before anything is copied or moved.
     for (const target of targets) if (holdsSessions(target)) throw new Error(`Session upgrade target already contains data: ${target}`);
@@ -183,6 +183,8 @@ function prepare(root: string, staging: string, current: string): Omit<Plan, 'fi
     const plan = { accounts, found, single, unassigned: 0 };
     // A single recorded account keeps the whole store, including sessions that predate roster bindings.
     if (single) return plan;
+    // Connections and keys name no account: with nobody known to have run last (a data folder copied without the home), they stay in the backup.
+    if (last === null) log.warn('Session upgrade left the connections and keys in the backup: which account ran last is not known');
     if (source) {
       const ids = source.prepare('SELECT id FROM sessions').pluck().all() as string[];
       plan.unassigned = ids.filter(id => !ownerOf(id)).length;

@@ -132,8 +132,9 @@ export async function carryEntry(copy: Copy, from: string, to: string): Promise<
 
 export type HomeCarry = { agents: number, bytes: number, ms: number }
 
-/** What it carried, or null when the account's home was carried before. */
-export async function carryMachineHome(machineHome: string, accountHome: string, accountId: string, stopped?: () => boolean): Promise<HomeCarry | null> {
+/** What it carried, or null when the account's home was carried before. An account that never ran in the window (not
+ * `older`) has nothing here but the computer's own id: it starts as on a new computer, and connects its own tools. */
+export async function carryMachineHome(machineHome: string, accountHome: string, accountId: string, older: () => boolean, stopped?: () => boolean): Promise<HomeCarry | null> {
   if (existsSync(path.join(accountHome, MARKER))) return null
   const started = Date.now()
   let agents = 0, bytes = 0
@@ -160,8 +161,9 @@ export async function carryMachineHome(machineHome: string, accountHome: string,
         await carry(copy, path.join(machineHome, signIn), path.join(accountHome, signIn))
       }
     }
+    const carried = older() ? (name: string) => !MACHINE.has(name) : (name: string) => name === 'machine-id'
     for (const name of await readdir(machineHome)) {
-      if (!MACHINE.has(name)) bytes += await carry(copy, path.join(machineHome, name), path.join(accountHome, name))
+      if (carried(name)) bytes += await carry(copy, path.join(machineHome, name), path.join(accountHome, name))
     }
   }
   writeFileSync(path.join(accountHome, MARKER), `${new Date().toISOString()}\n`)
