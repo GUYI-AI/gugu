@@ -107,6 +107,31 @@ describe('MessageBubble touch menu', () => {
     expect(nativeWrite).toHaveBeenCalledExactlyOnceWith('Counter result')
   })
 
+  const file = '[附件] list.docx (application/octet-stream)\n[URL] https://example.com/list.docx\n[Size] 3516\n[Kind] file'
+  it.each([true, false].flatMap(compactMobile => [
+    ['a file sent with words', `${file}\n[Caption]\nrelease checklist`, 'release checklist', compactMobile],
+    ['a voice message', '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=2100\n[转写] see you at three', 'see you at three', compactMobile],
+    ['a file without words', file, null, compactMobile],
+  ] as const))('copies what was said, never how the row is stored: %s (case %#)', async (_, content, words, compactMobile) => {
+    const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
+    await renderMessage(vi.fn(), compactMobile, vi.fn(), { contentType: 'attachment', content })
+    if (compactMobile) await longPress()
+    else await contextMenu()
+    expect(actionKeys()).toContain('forward')
+    if (words === null) return expect(actionKeys()).not.toContain('copy')
+    await clickElement(document.querySelector('[data-testid="message-action-copy"]')!)
+    expect(nativeWrite).toHaveBeenCalledExactlyOnceWith(words)
+  })
+
+  it('copies the words picked inside a file bubble sent without words', async () => {
+    const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
+    await renderMessage(vi.fn(), false, vi.fn(), { contentType: 'attachment', content: file })
+    selectTextIn(messageBubble(), 'list')
+    await contextMenu()
+    await clickElement(menuItem('复制'))
+    expect(nativeWrite).toHaveBeenCalledExactlyOnceWith('list')
+  })
+
   it.each(['text', 'link', 'selection'] as const)('copies %s through the native shell instead of the denied WebView clipboard (#938)', async (kind) => {
     platform.kind = 'capacitor'
     const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
@@ -665,7 +690,7 @@ async function renderMessage(
   onReaction = vi.fn(),
   options: {
     content?: string
-    contentType?: 'widget'
+    contentType?: 'widget' | 'attachment'
     file?: { id: string }
     isMine?: boolean
     isAgent?: boolean

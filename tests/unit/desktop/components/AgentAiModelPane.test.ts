@@ -78,7 +78,6 @@ const agent = {
   display_name: 'Model Test',
   avatar: null,
   bio: null,
-  agent_public: null,
   desired_status: null,
   type: 'agent',
   device_id: 'device-1',

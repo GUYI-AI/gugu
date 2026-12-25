@@ -16,18 +16,15 @@ import { AgentHarnessModelChips } from '../AgentHarnessModelChips'
 import { CopyValue } from '../CopyValue'
 import { Button } from '../ui/Button'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { cn } from '@/lib/cn'
-import { MessageCircle, Pencil, Settings, Share, Trash, UserPlus } from '@/lib/icons'
+import { MessageCircle, Pencil, Settings, Trash } from '@/lib/icons'
 import { useContactsStore } from '../../store/contactsContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import type { AgentRequestState } from './agentContactRequest'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 import { AliasInput } from './AliasInput'
 import { CN_BUILD } from '@gugu/core/shared/region'
 import { useAuth } from '../../store/auth'
-import { useIsBlocked } from '@/lib/safety'
 import { ProfileSafetyActions } from '../safety/SafetyActions'
 import { useIpRegionField } from '../safety/useSafety'
 
@@ -54,26 +51,6 @@ export function RemovedAgentContactBadge() {
   )
 }
 
-function sharedAgentRequestAction(
-  t: TFunction<'contacts'>,
-  requestState: AgentRequestState | null | undefined,
-  onRequest?: () => void,
-  onOpenGroup?: () => void,
-) {
-  const label = requestState === 'joined'
-    ? onOpenGroup ? t('commonGroups.open') : t('commonGroups.joined')
-    : requestState === 'requested'
-      ? t('commonGroups.requested')
-      : requestState === 'requesting'
-        ? t('commonGroups.requesting')
-        : t('commonGroups.requestJoin')
-  return {
-    label,
-    disabled: requestState === 'joined' ? !onOpenGroup : requestState !== 'available' || !onRequest,
-    onClick: requestState === 'joined' ? onOpenGroup : requestState === 'available' ? onRequest : undefined,
-  }
-}
-
 /** gugu-dev#2745 The viewer's own group bot opens as a bot (BotContactCard); every other agent as below. */
 export function AgentContactProfileCard(props: Parameters<typeof AgentProfileCard>[0]) {
   const bot = useMyBot(props.contact.id)
@@ -83,20 +60,14 @@ export function AgentContactProfileCard(props: Parameters<typeof AgentProfileCar
 function AgentProfileCard({
   contact,
   onSwitchToChat,
-  onShare,
   onSettings,
   onDelete,
-  requestState,
-  onRequest,
   onOpenGroup,
 }: {
   contact: ContactUser
   onSwitchToChat?: () => void
-  onShare?: () => void
   onSettings?: () => void
   onDelete?: () => void
-  requestState?: AgentRequestState | null
-  onRequest?: () => void
   onOpenGroup?: () => void
 }) {
   const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
@@ -105,8 +76,7 @@ function AgentProfileCard({
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { allowsLiveActions } = agentContactPresentation(status)
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
-  const requestAction = sharedAgentRequestAction(t, requestState, onRequest, onOpenGroup)
-  const hasOwnedActions = Boolean(onSwitchToChat || onShare || onSettings)
+  const hasOwnedActions = Boolean(onSwitchToChat || onSettings)
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
@@ -128,11 +98,7 @@ function AgentProfileCard({
           {allowsLiveActions && onSwitchToChat ? (
             <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />
           ) : null}
-          {/* @@@1990 owner 门控与「删除」同款:handler 缺席即不渲染——分享 RPC(share_agent)与
-              Agent 设置都是 owner-only,非 owner 渲染出来就是必撞 not-owned 的死按钮(无权就不给入口)。 */}
-          {onShare ? (
-            <ProfileCardAction icon={Share} label={t('common.share')} onClick={onShare} />
-          ) : null}
+          {/* @@@1990 handler 缺席即不渲染——Agent 设置是 owner-only,无权就不给入口。 */}
           {onSettings ? (
             <ProfileCardAction icon={Settings} label={t('common.settings')} onClick={onSettings} />
           ) : null}
@@ -141,19 +107,18 @@ function AgentProfileCard({
       {CN_BUILD && user && user.id !== contact.owner_user_id ? <div className={styles.actions}>
         <ProfileSafetyActions person={{ id: contact.id, name: shownName }} isAgent />
       </div> : null}
-      {requestState ? (
+      {onOpenGroup ? (
         <div className={styles.actions}>
           <Button
             type="button"
-            variant={requestState === 'available' ? 'primary' : 'ghost'}
+            variant="ghost"
             size="sm"
             className="min-w-[130px]"
             data-testid="contact-shared-agent-primary-action"
-            disabled={requestAction.disabled}
-            onClick={requestAction.onClick}
+            onClick={onOpenGroup}
           >
-            {requestState === 'joined' ? <MessageCircle size={19} /> : <UserPlus size={19} />}
-            {requestAction.label}
+            <MessageCircle size={19} />
+            {t('commonGroups.open')}
           </Button>
         </div>
       ) : null}
@@ -198,7 +163,6 @@ export function PersonContactProfileCard({
 }) {
   const { t } = useTranslation('contacts')
   const hasAlias = Boolean(contact.alias?.trim())
-  const blocked = useIsBlocked(contact.id)
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
@@ -222,7 +186,7 @@ export function PersonContactProfileCard({
       {CN_BUILD ? <IpRegionLine userId={contact.id} /> : null}
       <PersonAliasField contact={contact} />
       <div className={styles.actions}>
-        {blocked ? null : <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />}
+        <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />
         {CN_BUILD ? <ProfileSafetyActions person={{ id: contact.id, name: displayName(contact) }} isAgent={false} /> : null}
       </div>
     </div>

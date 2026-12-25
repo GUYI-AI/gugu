@@ -77,13 +77,12 @@ type TopicAnchorCardProps = {
   isMine: boolean
   /** 来源消息的正文 —— 只用来判「话题名是不是还没被改过」,改过才值得再写一遍。 */
   sourceContent: string | null | undefined
-  sourceHidden?: boolean
   onOpen: (topicChatId: string) => void
   /** 用来把 creator_user_id 换成人看得懂的名字。取不到名字就那半句不画,❌ 不摆「未知用户」。 */
   memberProfiles?: Record<string, { displayName?: string | null }>
 }
 
-export function TopicAnchorCard({ topics, mobile = false, isMine, sourceContent, sourceHidden, onOpen, memberProfiles }: TopicAnchorCardProps) {
+export function TopicAnchorCard({ topics, mobile = false, isMine, sourceContent, onOpen, memberProfiles }: TopicAnchorCardProps) {
   if (topics.length === 0) return null
   return (
     <div
@@ -99,7 +98,6 @@ export function TopicAnchorCard({ topics, mobile = false, isMine, sourceContent,
           mobile={mobile}
           side={isMine ? 'mine' : 'theirs'}
           sourceContent={sourceContent}
-          sourceHidden={sourceHidden}
           disambiguate={topics.length > 1}
           onOpen={onOpen}
           memberProfiles={memberProfiles}
@@ -112,12 +110,11 @@ export function TopicAnchorCard({ topics, mobile = false, isMine, sourceContent,
 // gap 走常量不走 class:6px 是半档,check-ui-visual-spec 在数源码里的半档间距工具类。
 const TOPIC_ANCHOR_BUTTON_STYLE: React.CSSProperties = { maxWidth: `min(${TOPIC_ANCHOR_MAX_WIDTH}px, 100%)`, gap: 6 }
 
-function TopicAnchorRow({ topic, mobile, side, sourceContent, sourceHidden, disambiguate, onOpen, memberProfiles }: {
+function TopicAnchorRow({ topic, mobile, side, sourceContent, disambiguate, onOpen, memberProfiles }: {
   topic: TopicSummary
   mobile: boolean
   side: 'mine' | 'theirs'
   sourceContent: string | null | undefined
-  sourceHidden?: boolean
   disambiguate: boolean
   onOpen: (topicChatId: string) => void
   memberProfiles?: Record<string, { displayName?: string | null; alias?: string | null }>
@@ -128,7 +125,6 @@ function TopicAnchorRow({ topic, mobile, side, sourceContent, sourceHidden, disa
   const activeAt = topic.last_message_at ? formatCalendarDay(topic.last_message_at, { withTime: true }) : null
   const line = topicAnchorLine(topic, {
     sourceContent,
-    sourceHidden,
     genericLead: t('topic.anchor.lead'),
     disambiguate,
     openedBy,
