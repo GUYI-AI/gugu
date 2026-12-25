@@ -62,7 +62,7 @@ describe('install.sh', () => {
     const run = (env: NodeJS.ProcessEnv, ...args: string[]) => spawnSync('sh', [INSTALL_SH, ...args], {
       env: { PATH: process.env.PATH, HOME: path.join(__dirname, 'no-such-home'), LANG: 'en_US.UTF-8', ...env }, encoding: 'utf8' })
     expect(run({}, '--nonsense')).toMatchObject({ status: 2, stderr: '不认识的参数:--nonsense\n' })
-    expect(run({ GUGU_SERVER_REGION: 'nowhere' })).toMatchObject({ status: 1, stderr: '安装失败:不认识的地区:nowhere\n' })
+    expect(run({ GUGU_SERVER_HOME: '/dev/null/server' })).toMatchObject({ status: 1, stderr: expect.stringContaining('安装失败:建不了 /dev/null/server\n') })
     // The sentences those apps look for.
     const chineseOnly = source.replace(/" "[^\n]*/g, '"')
     for (const sentence of chineseOnly.match(/die "(?:查不到版本信息|下载失败:)[^"]*/g)!) expect(isNoInternet({ code: 1, stdout: '', stderr: `安装失败:${sentence.slice(5)}` })).toBe(true)

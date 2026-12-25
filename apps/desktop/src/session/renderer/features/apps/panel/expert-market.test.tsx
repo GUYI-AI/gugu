@@ -49,12 +49,13 @@ vi.mock('@/lib/supabase', async (original) => {
 
 let root: Root;
 let host: HTMLDivElement;
+let reducedMotion: boolean;
 const used: { expert: string; prompt?: string }[] = [];
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // What jsdom has not: the beads are drawn by the browser alone.
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  // Reduced motion unless a test says otherwise: jsdom has no `Element.animate`.
+  reducedMotion = true;
+  vi.stubGlobal('matchMedia', () => ({ matches: reducedMotion, addEventListener: () => {}, removeEventListener: () => {} }));
   queryClient.clear();
   used.length = 0;
   db.experts = [
@@ -230,10 +231,35 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   await click(copy);
   expect(clipboard.write).toHaveBeenCalledWith(prompt());
   expect(copy.textContent).toBe(t('forge.copied'));
-  // Taking a material off its bead changes the prompt, so what was copied is no longer what is shown.
-  await click(host.querySelector('[data-bead="skill:s1"] button'));
+  expect(host.querySelectorAll('[data-testid=expert-forge-collage] > *')).toHaveLength(3);
+  // One face of all three; changing the prompt takes it apart, since what was copied is no longer what is shown.
+  await click(material('expert:reviewer'));
+  expect(host.querySelector('[data-testid=expert-forge-collage]')).toBeNull();
+  await click(host.querySelector('[data-material="skill:s1"] button'));
   expect(prompt()).not.toContain('release-notes');
   expect(copy.textContent).toBe(t('forge.copy'));
+});
+
+it('the picked faces fly into one, a strip and its picture each; a goal alone makes no face', async () => {
+  reducedMotion = false;
+  const animate = vi.fn();
+  Object.assign(Element.prototype, { animate });
+  try {
+    await render();
+    await until('the experts are listed', () => cards().length > 0);
+    await click(host.querySelector('[data-testid=expert-market-forge]'));
+    const copy = host.querySelector('[data-testid=expert-forge-copy]')!;
+    await type(host.querySelector('[data-testid=expert-forge-goal]')!, 'release notes');
+    await click(copy);
+    expect(copy.textContent).toBe(t('forge.copied'));
+    expect(host.querySelector('[data-testid=expert-forge-collage]')).toBeNull();
+    await click(shelf('experts'));
+    await click(material('expert:reviewer'));
+    await click(material('expert:designer'));
+    await click(copy);
+    expect(host.querySelectorAll('[data-testid=expert-forge-collage] > *')).toHaveLength(2);
+    expect(animate).toHaveBeenCalledTimes(4);
+  } finally { Reflect.deleteProperty(Element.prototype, 'animate'); }
 });
 
 it('the forge leads to the skill market, also with no skill yet, and a search looks through every shelf', async () => {

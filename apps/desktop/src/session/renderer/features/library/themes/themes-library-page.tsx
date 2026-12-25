@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { useMemo, useSyncExternalStore, type CSSProperties } from 'react';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { Check, Plus, Trash2 } from '@/lib/icons';
@@ -205,7 +204,7 @@ export function ThemePackSettings() {
         role="heading"
         aria-level={2}
         trailing={
-          CN_BUILD ? undefined : <Button variant="ghost" size="xs" className="text-foreground-muted" onClick={() => showImport({})}>
+          <Button variant="ghost" size="xs" className="text-foreground-muted" onClick={() => showImport({})}>
             <Plus className="size-3" />
             {translate('themes.import')}
           </Button>

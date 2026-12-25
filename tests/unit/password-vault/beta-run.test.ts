@@ -245,7 +245,10 @@ describe('password_run', () => {
   })
   it('starts nothing when the vault closed while the values were released', async () => {
     const abort = new AbortController(); abort.abort()
-    await expect(runPasswordCommand('true', tmpdir(), {}, abort.signal, () => {})).rejects.toThrow('stopped')
+    await expect(runPasswordCommand('true', tmpdir(), {}, abort.signal, () => {})).rejects.toThrow('The command was not started: the vault was locked')
+    // Locked once it runs: stopped, not never started.
+    const running = new AbortController()
+    await expect(runPasswordCommand('sleep 30', tmpdir(), {}, running.signal, () => running.abort())).rejects.toThrow('The command was stopped: the vault was locked')
   })
   it('gives the command the PATH the app has', async () => {
     await expect(runPasswordCommand('printf %s "$PATH"', tmpdir(), {}, new AbortController().signal, () => {})).resolves.toMatchObject({ stdout: process.env.PATH })

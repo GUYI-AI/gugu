@@ -1,8 +1,5 @@
-import { messageReport } from '@/lib/safety'
 import { EyeOff } from '@/lib/icons'
 import { notifyCopied } from '@/lib/copyFeedback'
-import { aiCopyText, writtenByAgent } from '@/lib/aiNote'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -30,7 +27,7 @@ import { memberShownName, type MemberProfileOpener } from '../memberProfileModel
 import { readReceiptLabel } from './chatPresentation'
 import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
-import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
+import { chatMenuFile, messageFileActions, useMessageFileHandlers, firstPictureCopy } from './messageFileActions'
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { messageExpression } from './messageStickerPresentation'
@@ -183,14 +180,13 @@ export const MessageBubble = memo(function MessageBubble({
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
       ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
       onCopy: menuCopy(about, said, words, { picture: copyAttachment,
-        ownPicture: () => mediaAttachment ? messageFileActions(chatMenuFile([msg], msg.id, streaming), { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }).copyAttachment : undefined,
-        paste: (content) => { void handleCopyText(aiCopyText(content, writtenByAgent(msg, memberProfile?.type, isAgent), t('message.aiNote'), target.kind === 'selection' ? target.at : undefined)); close() } }),
+        ownPicture: () => mediaAttachment ? firstPictureCopy(album ?? [msg], streaming, { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }, t('message.copiedFirstImage')) : undefined,
+        paste: (content) => { void handleCopyText(content); close() } }),
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
       ...messageLinkActions(target.kind === 'link' ? target.link : null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), closingAfter(close)),
       onForward: () => { onForward(msg); close() },
       star: msg.seq > 0 ? msg : undefined,
       ...fileActions,
-      onReport: messageReport(msg, () => ({ name: avatarName, quote: stored || undefined }), close),
       onDelete: () => { onDelete(msg.id); close() },
       onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
       onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
@@ -332,7 +328,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* @@@2017 元指示行 — 定向兜底徽标(仅旧数据:路由有、正文缺 @) + 转发指示;抽到 MessageMetaRow。 */}
         <MessageMetaRow
           targetingLabels={failure ? [] : mentionRender.fallbackLabels}
-          sentByAgent={CN_BUILD ? writtenByAgent(msg, memberProfile?.type, isAgent) : msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : memberShownName({ displayName: avatarName, alias: memberProfile?.alias })}
+          sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : memberShownName({ displayName: avatarName, alias: memberProfile?.alias })}
         />
         {/* 气泡 + 表情回应这一块(整列宽)。按钮条不长在这一层的边上:短气泡的按钮条会离气泡半屏远(owner 2a)。 */}
         <div style={{ width: '100%', minWidth: 0 }}>
@@ -387,7 +383,7 @@ export const MessageBubble = memo(function MessageBubble({
               <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>{placeholder}</span>
             ) : (
               <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: bubbleless && msg.is_mine ? 'flex-end' : 'flex-start', gap: '4px', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>
-                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody byAgent={writtenByAgent(msg, memberProfile?.type, isAgent)} message={msg} singleEmoji={emoji ?? null} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
+                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} singleEmoji={emoji ?? null} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
               </div>
             )}
             {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} hideTime={hideTime} star={timestamp.star} />}

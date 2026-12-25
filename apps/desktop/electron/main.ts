@@ -1,4 +1,5 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
+import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
@@ -12,7 +13,6 @@ import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } fro
 import { createClosureAuthChange } from './account-closure/auth-change'
 import type { createDesktopClosureService } from './account-closure/service'
 import './browser-user-agent-bootstrap'
-import './offshore-services'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
 import './server/usage-sync' // load order only: used by ./server/desktop-server-boot
@@ -780,6 +780,7 @@ const {
 const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
   () => state.mainWindow?.webContents, accountId,
   async (...args) => await state.emdashBridge?.announceAgentVoiceCall(...args) ?? false,
+  createVoiceCallGateway(() => state.authProvider),
 )
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({

@@ -21,14 +21,14 @@ export function sessionForwardPieces(input: {
     // A chat message the agent sent goes as itself; what it handed its owner in the task has no chat message behind it:
     // its words go as words, and a file kept in the task's folder cannot go (its bytes are not readable here).
     if (carried.chat_id && !carried.session_file) return [{ kind: 'message', message: carried, sender: input.sender ?? undefined }];
-    return carried.content_type === 'text' && carried.content?.trim() ? [{ kind: 'text', sender: input.sender, text: carried.content, ai: true }] : null;
+    return carried.content_type === 'text' && carried.content?.trim() ? [{ kind: 'text', sender: input.sender, text: carried.content }] : null;
   }
   if (input.message.role !== 'assistant') {
     // A prompt is the forwarder's own unless it was delivered from someone; the timeline's label for one's own is not a name.
     const facts = input.message.guguDelivery?.segments[0]?.facts;
-    return [facts ? { kind: 'text', sender: input.sender, senderId: userIdOf(facts.fromId), text: input.text, ai: fromSession(facts.fromId) } : { kind: 'text', sender: null, text: input.text }];
+    return [facts ? { kind: 'text', sender: input.sender, senderId: userIdOf(facts.fromId), text: input.text } : { kind: 'text', sender: null, text: input.text }];
   }
-  const said: ForwardPiece = { kind: 'text', sender: input.sender, text: input.text, ai: true };
+  const said: ForwardPiece = { kind: 'text', sender: input.sender, text: input.text };
   const turn = input.turns.find(turn => turn.items.some(item => item.id === input.itemId));
   const prompt = turn?.items.find(item => item.kind === 'message' && item.role === 'user');
   if (!prompt || prompt.kind !== 'message') return [said];
@@ -36,21 +36,11 @@ export function sessionForwardPieces(input: {
   const text = envelope ? envelope.body : sessionPromptBody(prompt.text);
   if (!text.trim()) return [said];
   const facts = envelope?.segments[0]?.facts;
-  return [{ kind: 'text', sender: facts?.from ?? null, senderId: userIdOf(facts?.fromId), text: clip(text.trim(), FORWARD_PROMPT_MAX), ai: fromSession(facts?.fromId) }, said];
+  return [{ kind: 'text', sender: facts?.from ?? null, senderId: userIdOf(facts?.fromId), text: clip(text.trim(), FORWARD_PROMPT_MAX) }, said];
 }
 
 function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-/** Another agent session wrote this delivery. */
-function fromSession(fromId: string | null | undefined): boolean {
-  return !!fromId?.startsWith('session:');
-}
-
-/** A delivery an agent wrote: another agent session, or an agent\u2019s message in a chat. */
-export function fromAgent(facts: { fromId?: string | null; fromType?: string | null } | null | undefined): boolean {
-  return facts?.fromType === 'agent' || fromSession(facts?.fromId);
 }
 
 /** The user a delivery's `from_id` names (`user:<id>`), if it names one. */

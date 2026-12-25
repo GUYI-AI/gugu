@@ -12,6 +12,7 @@ import { chatDb } from '@/lib/supabase'
 import { rpc } from '@renderer/lib/ipc'
 import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPickMatches } from '@/lib/pick/rankMatches'
@@ -170,8 +171,9 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
   return { query, scopes, unresolved, inChat, inSession, from, kinds, runnable }
 }
 
-/** What a message says, as a person reads it: a file's name, or the text without its markup. */
-const messageText = (row: MessageRow, fileName: string | null) => fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? '')))
+/** What a message says, as a person reads it: a file's name, a voice message's words, or the text without its markup. */
+const messageText = (row: MessageRow, fileName: string | null) => fileName ?? parseVoiceAttachmentContent(row.content)?.transcript
+  ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? '')))
 
 function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind: 'message' }> {
   const fileName = parseAttachmentContent(row.content)?.fileName ?? null

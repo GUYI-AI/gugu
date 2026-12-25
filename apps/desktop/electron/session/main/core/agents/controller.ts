@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import type { InstallMethod } from '@gugu/session-core/deps';
 import type {
   DependencyId,
@@ -164,8 +163,6 @@ export const agentsController = createRPCController({
   ): Promise<void> => {
     // undefined = no-op; null = explicit auto (clear override)
     if (selection === undefined) return;
-    // China build: a program of the person's own would run with whatever that program brings.
-    if (CN_BUILD && (selection?.kind === 'path' || selection?.kind === 'cli' || selection?.kind === 'pinned')) throw new Error('This edition runs its own command line tools');
     await hostDependencyStore.setSelection('local', id, selection);
     // ❌ 这里**不再**挨个通知各份派生缓存作废(#5605)。从前是三行 clear,漏掉第四份(模型目录)
     //    就让「换了一份拷贝」必须重启 app 才生效 —— 而那张「谁改了要记得通知谁」的表是
