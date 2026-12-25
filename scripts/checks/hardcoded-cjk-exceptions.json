@@ -3,7 +3,6 @@
     { "text": "简体中文", "reason": "A language's own name, shown in the language picker in every UI language." },
     { "text": "繁體中文", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
     { "text": "日本語", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
-    { "text": "for 咕咕", "reason": "The installed phone app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "find 咕咕", "reason": "The installed app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "Apps → 咕咕 →", "reason": "Android settings path; the installed app is labelled 咕咕." },
     { "text": "drag 咕咕 into Applications", "reason": "The macOS app bundle in the .dmg is named 咕咕." },

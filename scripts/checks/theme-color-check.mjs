@@ -47,6 +47,7 @@ export const ALLOWED_FILES = [
   { re: /\/assets\/expert-faces\/colors\.ts$/, why: '市场专家头像的底色和身体色:身份色,明暗各一套写在表里,和 identityFace 一样不取主题变量' },
   { re: /\/notionistsBlend\.ts$/, why: '头像插画的混色' },
   { re: /\/lib\/files\/compressImage\.ts$/, why: '压图时透明像素铺的底色:写进 JPEG 的像素,不是界面颜色,不随主题变' },
+  { re: /\/local-agent\/notification-picture\.css$/, why: '画的是手机系统设置页的示意图:系统自己的蓝、开关白钮和投影,照系统的样子画,不是咕咕界面的颜色' },
   { re: /\/sharePosterCanvas\.ts$/, why: '分享海报/二维码画在 canvas 上,导出的图必须固定黑白' },
   { re: /\/ChannelBrandIcon\.tsx$/, why: '微信 / 飞书 / 钉钉的品牌色' },
   { re: /apps\/desktop\/src\/pages\/login\/GoogleMark\.tsx$/, why: 'Google 官方四色标识；品牌色不随宿主明暗主题改变' },
