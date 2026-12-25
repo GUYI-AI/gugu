@@ -1066,11 +1066,11 @@ export default {
   "feedback": {
     "addScreenshot": "Add screenshot",
     "attachments": {
-      "title": "Sent with your report (uploaded only when you submit)",
-      "contents": "The report may include what was on your screen and in your conversations.",
+      "title": "Sent with your report only on submit",
+      "contents": "May show screen, chats; common secrets removed.",
       "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
-      "logs": "Local logs (from 10 minutes before, common secret formats removed)",
+      "logs": "Local logs (from 10 minutes before)",
       "environment": "Version {{version}}",
       "device": "Device and window info, recent errors",
       "notSent": "Not sent",
