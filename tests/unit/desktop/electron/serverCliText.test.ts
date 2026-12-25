@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { cliText } from '../../../../apps/desktop/electron/server/cli-text'
-import { classifyInstallFailure, isCloudUnreachable, isNoInternet, serviceWarnings } from '../../../../apps/desktop/electron/server/ssh-install/logic'
+import { isCloudUnreachable, serviceWarnings } from '../../../../apps/desktop/electron/server/ssh-install/logic'
 
 const HAN = /\p{Script=Han}/u
 const INSTALL_SH = path.resolve(__dirname, '../../../../scripts/gugu-server/install.sh')
@@ -32,6 +32,13 @@ describe('gugu-server command line text', () => {
     }
   })
 
+  it('follows the desktop that runs it over SSH, and only for en and zh', () => {
+    expect(cliText({ GUGU_LANG: 'en', LANG: 'zh_CN.UTF-8' })).toBe(english)
+    expect(cliText({ GUGU_LANG: 'zh', LANG: 'en_US.UTF-8' })).toBe(chinese)
+    expect(cliText({ GUGU_LANG: 'fr', LANG: 'zh_CN.UTF-8' })).toBe(chinese)
+    expect(cliText({ GUGU_LANG: '', LANG: 'en_US.UTF-8' })).toBe(english)
+  })
+
   it('has no Chinese character in English', () => {
     expect(sentences(english).filter((text) => HAN.test(text))).toEqual([])
     expect(sentences(english)).toHaveLength(sentences(chinese).length)
@@ -49,6 +56,12 @@ describe('gugu-server command line text', () => {
 describe('install.sh', () => {
   const source = readFileSync(INSTALL_SH, 'utf8')
 
+  it('marks a failure for the desktop that set GUGU_LANG', () => {
+    const run = (lang: string) => spawnSync('sh', [INSTALL_SH], { env: { PATH: process.env.PATH, HOME: '/', GUGU_SERVER_HOME: '/dev/null/server', GUGU_LANG: lang }, encoding: 'utf8' })
+    expect(run('en')).toMatchObject({ status: 1, stderr: expect.stringMatching(/^__GUGU_INSTALL_ERROR__ other\nInstallation failed: could not create \/dev\/null\/server\n$/m) })
+    expect(run('zh')).toMatchObject({ status: 1, stderr: expect.stringMatching(/^__GUGU_INSTALL_ERROR__ other\n安装失败:建不了 \/dev\/null\/server\n$/m) })
+  })
+
   it('says everything in both languages', () => {
     const calls = [...source.matchAll(/(?:^|[;|& ])(?:say|die) "((?:[^"$]|\$\([^)]*\)|\$)*)"(?: "((?:[^"$]|\$\([^)]*\)|\$)*)")?/gm)].filter(([, zh]) => HAN.test(zh!))
     expect(calls.length).toBeGreaterThan(40)
@@ -63,10 +76,13 @@ describe('install.sh', () => {
       env: { PATH: process.env.PATH, HOME: path.join(__dirname, 'no-such-home'), LANG: 'en_US.UTF-8', ...env }, encoding: 'utf8' })
     expect(run({}, '--nonsense')).toMatchObject({ status: 2, stderr: '不认识的参数:--nonsense\n' })
     expect(run({ GUGU_SERVER_HOME: '/dev/null/server' })).toMatchObject({ status: 1, stderr: expect.stringContaining('安装失败:建不了 /dev/null/server\n') })
-    // The sentences those apps look for.
-    const chineseOnly = source.replace(/" "[^\n]*/g, '"')
-    for (const sentence of chineseOnly.match(/die "(?:查不到版本信息|下载失败:)[^"]*/g)!) expect(isNoInternet({ code: 1, stdout: '', stderr: `安装失败:${sentence.slice(5)}` })).toBe(true)
-    expect(chineseOnly.match(/die "这个包(?:连的是另一个后端|没有后端标识)[^"]*/g)!.map(classifyInstallFailure)).toEqual(['otherBackend', 'otherBackend'])
-    expect(chineseOnly.match(/die "这个包在本机跑不起来[^"]*/g)!.map(classifyInstallFailure)).toEqual(['noExec', 'noExec'])
+    expect(run({ GUGU_LANG: 'fr', GUGU_SERVER_HOME: '/dev/null/server' }).stderr).not.toContain('__GUGU_')
+    // The patterns those apps look for, copied from the released code: 0.3.31 knows no other way.
+    const said = [...source.matchAll(/die "([^"]*)" "[^"]*"(?: (\w+))?/g)].map(([, zh, code]) => ({ zh: `安装失败:${zh}`, code }))
+    const matching = (pattern: RegExp) => said.filter(({ zh }) => pattern.test(zh)).map(({ code }) => code)
+    expect(matching(/查不到版本信息|下载失败:/)).toEqual(['download', 'download'])
+    expect(matching(/这个包连的是另一个后端|这个包没有后端标识/)).toEqual(['other_backend', 'other_backend'])
+    expect(matching(/在本机跑不起来/)).toEqual(['cannot_run', 'cannot_run'])
+    expect(said.filter(({ code }) => code)).toHaveLength(6)
   })
 })

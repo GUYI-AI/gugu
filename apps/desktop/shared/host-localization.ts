@@ -260,6 +260,26 @@ const HOST_CATALOG = {
       unreachable: '咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。',
       modelNoAnswer: '模型请求未获得响应，请查看任务日志。',
     },
+    /** 经 SSH 装咕咕 server 时「查看详情」里的步骤行和失败原话(electron/server/ssh-install)。 */
+    sshInstall: {
+      logConnect: '── 连接 {machine} ──',
+      logDownload: '── 在 {machine} 上下载 ──',
+      logDesktopDownload: '── 该设备无法连接下载站,改由本机下载后传输 ──',
+      logService: '── 注册常驻服务 ──',
+      logLogin: '── 登录 ──',
+      needsFetcher: '安装失败:需要 curl 或 wget 其中之一',
+      noTempFile: '安装失败:建不了临时文件',
+      scriptDownloadFailed: '安装失败:下载安装脚本失败({url})',
+      versionMissing: '下载站上没有 {version} 这一版:{url}',
+      badManifest: '版本清单格式不对:{manifest}',
+      notAScript: '安装脚本内容不对',
+      emptyDownload: '下载站没有返回内容',
+      checksumMismatch: '包校验不通过(期望 {expected},实际 {actual})',
+      badVersion: '版本号格式不对',
+      badChecksum: '校验值格式不对',
+      badScript: '安装脚本里含有分隔行',
+      badCredential: '登录凭证格式不对',
+    },
     sessionPlatform: {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
@@ -493,6 +513,25 @@ const HOST_CATALOG = {
       proxy: 'Gugu could not connect to your proxy. Check your proxy app and system proxy settings, then try again.',
       unreachable: 'Gugu could not reach the server, so this request got no answer. Check your network or proxy settings, then try again.',
       modelNoAnswer: 'The model request got no answer. See the task log for details.',
+    },
+    sshInstall: {
+      logConnect: '── Connecting to {machine} ──',
+      logDownload: '── Downloading on {machine} ──',
+      logDesktopDownload: '── The device cannot reach the download site. Downloading here and sending it over ──',
+      logService: '── Registering the background service ──',
+      logLogin: '── Signing in ──',
+      needsFetcher: 'Installation failed: curl or wget is needed',
+      noTempFile: 'Installation failed: could not create a temporary file',
+      scriptDownloadFailed: 'Installation failed: could not download the install script ({url})',
+      versionMissing: 'The download site has no version {version}: {url}',
+      badManifest: 'Could not read the version information: {manifest}',
+      notAScript: 'The install script on the download site is not a script',
+      emptyDownload: 'The download site returned nothing',
+      checksumMismatch: 'The package does not match its checksum (expected {expected}, got {actual})',
+      badVersion: 'The version number is not valid',
+      badChecksum: 'The checksum is not valid',
+      badScript: 'The install script contains a reserved line',
+      badCredential: 'The sign-in credentials are not valid',
     },
     sessionPlatform: {
       credentialUnavailable: {
