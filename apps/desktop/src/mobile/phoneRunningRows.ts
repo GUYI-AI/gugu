@@ -5,9 +5,16 @@ import { useRosterCells } from '@/lib/rosterChanges'
 
 type Row = Pick<ChatItem, 'id' | 'kind' | 'peer_user_id'>
 
-/** The agents seated in each of these groups, as its running bar counts them (@@@roster-cell); a room not read yet is absent. */
-export function useGroupAgentSeats(groupIds: readonly string[]): Readonly<Record<string, readonly string[]>> {
-  const rooms = useRosterCells(groupIds)
+/** A group quiet longer than this is not followed, so an agent still working there goes uncounted. */
+const FOLLOW_GROUP_MS = 24 * 3600_000
+
+/**
+ * The agents seated in each group with activity in the last day, as its running bar counts them (@@@roster-cell);
+ * a room not read yet is absent.
+ */
+export function useGroupAgentSeats<T extends Pick<ChatItem, 'id' | 'kind'>>(chats: readonly T[], activityOf: (chat: T) => number): Readonly<Record<string, readonly string[]>> {
+  const since = Date.now() - FOLLOW_GROUP_MS
+  const rooms = useRosterCells(chats.filter(chat => chat.kind === 'group' && activityOf(chat) > since).map(chat => chat.id))
   return useMemo(() => Object.fromEntries(Object.entries(rooms).flatMap(([id, room]) =>
     room && room !== 'error' ? [[id, room.seats.filter(seat => seat.type === 'agent').map(seat => seat.user_id)]] : [])), [rooms])
 }

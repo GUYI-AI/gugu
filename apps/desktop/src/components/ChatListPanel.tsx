@@ -191,12 +191,6 @@ export function ChatListPanel({
   }
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)
-  // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
-  // the peers of the private chats. A group row draws none; only the phone's running count follows group members.
-  const groupSeats = useGroupAgentSeats(useMemo(() => mobile ? chats.filter((chat) => chat.kind === 'group').map((chat) => chat.id) : [], [mobile, chats]))
-  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat()), [groupSeats, membership.agentIds])
-  const agentStatuses = useAgentDisplayStatuses(followed)
-  const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   const [showGroupModal, setShowGroupModal] = useState<boolean | string>(false)
   const [showAddFriendModal, setShowAddFriendModal] = useState(false)
   // gugu-dev#181 会话页的新建群聊、添加联系人(侧栏「对话」页那两行、⌘K 面板)开的是侧栏那一份的这两个弹窗:
@@ -234,6 +228,12 @@ export function ChatListPanel({
   const living = useMemo(() => livingActivity(chats, roomAgentActivity), [chats, roomAgentActivity])
   const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
+  // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
+  // the peers of the private chats. A group row draws none; only the phone's running count follows group members.
+  const groupSeats = useGroupAgentSeats(mobile ? chats : [], activityOf)
+  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat()), [groupSeats, membership.agentIds])
+  const agentStatuses = useAgentDisplayStatuses(followed)
+  const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
   const listQuery = searchQuery
   // 高亮哪一行:侧栏那一份认会话页正看着的那块对话,对话页那一份认它自己打开的那条。
