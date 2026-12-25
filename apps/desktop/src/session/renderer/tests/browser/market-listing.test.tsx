@@ -177,7 +177,8 @@ describe('the skill market', () => {
     await doing(() => open('none')); await doing(() => open('skills'))
     await until('the new answer', () => names()[0] === 'new-0'); await settle()
     expect(names()).toEqual(['new-0', ...Array.from({ length: FOUND }, (_, i) => `pdf-${i}`)])
-    expect(asked).toEqual(['pdf:0'])
+    // `all` for the categories' numbers.
+    expect(asked.toSorted()).toEqual(['all:0', 'pdf:0'])
   })
 
   it('draws the last first page after a restart, kept for this account and server only', async () => {
