@@ -464,7 +464,8 @@ export type TimelineInsert = {
 export type InsertDelivery =
   | { state: 'receiving' }
   | { state: 'accepted' }
-  | { state: 'awaiting-choice' }
+  /** returnable: only words, so cancelling it puts all of it back in the composer. */
+  | { state: 'awaiting-choice'; returnable?: true }
   | { state: 'failed'; resendable: boolean; discardable?: true; failure: string }
   | { state: 'unknown'; resendable: boolean; discardable?: true; failure: string | null };
 
@@ -1217,6 +1218,8 @@ export type GuguCatalogReason =
   | 'key-rejected'
   /** The provider says the selected route has no API key. */
   | 'key-missing'
+  /** The computer that runs the session holds a key for this model and cannot decrypt it: enter it again. */
+  | 'key-unreadable'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1240,7 +1243,7 @@ const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */
