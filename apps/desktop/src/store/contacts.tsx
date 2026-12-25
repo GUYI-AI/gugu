@@ -49,7 +49,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const visibleContact = useContactVisibility()
   const userId = active ? authenticatedUser?.id ?? null : null
   const { t: requestCopy } = useTranslation('contacts')
-  const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed')
+  const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed, chatsRead } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed', 'chatsRead')
   // The lists are replicas (lib/contactsReplicas.ts): a reading each; the account boundary is theirs.
   // @@@contacts-read-on-show - read here: what waits for an answer, which the badge counts. The rest is what is held: a
   // surface that lists the contacts reads them (`useReadContacts`), and they stay for the run.
@@ -328,17 +328,17 @@ export function ContactsProvider({ children, active = true }: { children: React.
 
   // The bell lists what 「新的请求」 holds for me to decide (lib/notification-center.ts): the outcomes of those answered
   // too. A list that is unknown or failed shows none of its own there and keeps its read marks. An account that manages
-  // no group has no join requests.
+  // no group has no join requests; until the group list has been read, which groups it manages is unknown.
   useEffect(() => {
     if (!userId) return
     const valid = (reading: Reading<unknown>) => reading.state === 'value' && !reading.error
     const unread: RequestSource[] = [
       ...(valid(requestsReading) ? [] : ['friend-request', 'group-invitation'] as const),
-      ...(!managedGroupKey || valid(joinRequestsReading) ? [] : ['group-join-request'] as const),
+      ...(chatsRead && (!managedGroupKey || valid(joinRequestsReading)) ? [] : ['group-join-request'] as const),
       ...(editionRequests.status === 'ready' ? [] : ['edition-request'] as const),
     ]
     setRequestNotifications(userId, requestNotifications(requests.filter((item) => !unread.includes(item.source))), unread)
-  }, [userId, requestsReading, joinRequestsReading, managedGroupKey, editionRequests.status, requests])
+  }, [userId, requestsReading, joinRequestsReading, chatsRead, managedGroupKey, editionRequests.status, requests])
 
   // 值只在它自己的输入变了时才换:从前每次渲染新建一份(连同按身份投影的几百个联系人),每个读通讯录的组件跟着重渲染。
   const value = useMemo(() => {

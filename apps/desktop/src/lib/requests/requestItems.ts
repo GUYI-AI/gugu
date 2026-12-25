@@ -16,7 +16,8 @@ import { messageForUser } from '../userFacingError'
 
 /**
  * @@@request-items - everything 「新的请求」 holds is one kind of item: the page, its count, the bell and the bell's buttons
- * read only this. A new source of requests is one more mapping here; no surface asks which source an item came from.
+ * read only this, and no surface asks which source an item came from. A new source is one mapping here, plus its entry
+ * in the store's two lists of what could not be read (store/contacts.tsx: `requestFailures` and the bell's `unread`).
  */
 export type RequestSource = 'friend-request' | 'group-join-request' | 'group-invitation' | 'edition-request'
 
