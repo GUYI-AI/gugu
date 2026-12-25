@@ -64,6 +64,6 @@ it('platform routes do not contact the native authority or replace provider cred
 
 it('a missing native login fails before loading a stale managed OAuth file', async () => {
   const rpc = vi.fn();
-  await expect(initializeNativeCodexSession({ [CODEX_NATIVE_AUTH_ROOT]: '/missing/native' }, rpc)).rejects.toThrow('codex login');
+  await expect(initializeNativeCodexSession({ [CODEX_NATIVE_AUTH_ROOT]: '/missing/native' }, rpc)).rejects.toMatchObject({ code: -32000, data: { signIn: 'gone' } });
   expect(rpc).not.toHaveBeenCalled();
 });

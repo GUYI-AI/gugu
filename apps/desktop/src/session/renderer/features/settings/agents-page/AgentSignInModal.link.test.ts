@@ -298,11 +298,14 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
   });
 });
 
+const fill = (text: string, values: object = {}) => Object.entries(values).reduce((filled, [name, value]) => filled.replace(`{${name}}`, String(value)), text);
+
 it.each([
   ['spawn-failed', 'Could not start the sign-in process.', '无法启动登录进程。'],
   ['exited-before-completion', 'The sign-in process closed before finishing.', '登录进程在完成前退出。'],
   ['browser-timeout', 'Browser authorization did not finish in time.', '未能在规定时间内完成浏览器授权。'],
   ['native-login-refused', 'Add a separate account connection to sign in. Your existing CLI sign-in will stay unchanged.', '请添加独立账号连接来登录，原有的 CLI 登录不会改变。'],
+  ['not-installed', 'Test Agent is not installed. Install it, then sign in.', '尚未安装 Test Agent，装好后再登录。'],
   ['already-signed-in', 'This connection is already signed in. Add a separate account connection to use another account.', '这个连接已经登录。如需使用其他账号，请添加独立账号连接。'],
 ] as const)('keeps %s through the wire parser and renders both real language catalogs', (reason, english, chinese) => {
   const message = 'private raw diagnostic';
@@ -311,6 +314,6 @@ it.each([
     ? { message: refusal.data.message, reason: refusal.data.loginReason }
     : authLoginOutcomeSchema.parse({ kind: 'failed', reason, message });
   if (!('message' in failure)) throw new Error('Expected sign-in failure');
-  expect(loginFailureText(failure, (key) => (enUSCapabilityMessages as Record<string, string>)[key])).toBe(english);
-  expect(loginFailureText(failure, (key) => (zhCNCapabilityMessages as Record<string, string>)[key])).toBe(chinese);
+  expect(loginFailureText(failure, (key, values) => fill((enUSCapabilityMessages as Record<string, string>)[key], values), 'Test Agent')).toBe(english);
+  expect(loginFailureText(failure, (key, values) => fill((zhCNCapabilityMessages as Record<string, string>)[key], values), 'Test Agent')).toBe(chinese);
 });

@@ -138,13 +138,17 @@ export function nativeCodexSessionArgs(env) {
   return env[CODEX_NATIVE_AUTH_ROOT] ? ['-c', 'cli_auth_credentials_store="ephemeral"'] : []
 }
 
+/** The sign-in this conversation ran on is no longer there: ACP's `auth_required`, which the page words by `signIn`. */
+const signInGone = () => Object.assign(new Error('Authentication required: run codex login to sign in to the native Codex account'),
+  { code: -32000, data: { signIn: 'gone' } })
+
 /** One implementation for both app-server surfaces. Platform/API routes do not install native OAuth. */
 export async function initializeNativeCodexSession(env, request, { platform = false, setRefresh } = {}) {
   setRefresh?.(null)
-  if (env[CODEX_NATIVE_AUTH_ROOT] && !env[CODEX_NATIVE_AUTH_ENDPOINT] && !platform) throw new Error('Authentication required: run codex login to sign in to the native Codex account')
+  if (env[CODEX_NATIVE_AUTH_ROOT] && !env[CODEX_NATIVE_AUTH_ENDPOINT] && !platform) throw signInGone()
   if (!env[CODEX_NATIVE_AUTH_ENDPOINT] || platform) return null
   let current = await requestNativeCodexAccess(env, { useToken: true })
-  if (!current) throw new Error('Authentication required: run codex login to sign in to the native Codex account')
+  if (!current) throw signInGone()
   const payload = value => ({
     accessToken: value.accessToken, chatgptAccountId: value.chatgptAccountId,
     ...(value.chatgptPlanType ? { chatgptPlanType: value.chatgptPlanType } : {}),

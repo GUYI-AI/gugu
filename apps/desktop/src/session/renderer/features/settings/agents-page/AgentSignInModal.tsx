@@ -386,7 +386,7 @@ export function LinkSignIn({
     if (failed) stopInline.current?.();
   }, [failed]);
   // 登录命令自己打出来的最后几行是给人看的原话(厂商写给用户的);起不来时是宿主说的原因。
-  const failure = signInFailureDetail(translate, startFailure, login?.outcome, failed ? exit?.tail : undefined);
+  const failure = signInFailureDetail(translate, providerName, startFailure, login?.outcome, failed ? exit?.tail : undefined);
   const signInPhase = (): SignInLinkPhase => {
     if (failed) return 'failed';
     if (confirming || exit || login?.outcome?.kind === 'succeeded' || (submittedAt !== null && !askingAgain)) return 'verifying';
