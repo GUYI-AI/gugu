@@ -1,5 +1,5 @@
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications'
-import type { AppPlatform } from './types'
+import type { AppPlatform, NotificationTap } from './types'
 
 let notificationSeq = Math.floor(Date.now() / 1000) % 1_000_000_000
 
@@ -12,7 +12,14 @@ export async function schedulePhoneNotification(
   await LocalNotifications.schedule({ notifications: [{
     id: notificationSeq, title: payload.title, body: payload.body ?? '',
     ...options,
-    extra: payload.chatId ? { chatId: payload.chatId } : undefined,
+    extra: payload.chatId ? { chatId: payload.chatId, messageId: payload.messageId } : undefined,
   }] })
   return { success: true, displayed: true }
+}
+
+/** What a tap on one of these says (`extra` above, as the system hands it back). */
+export function localNotificationTap(extra: unknown): NotificationTap {
+  const { chatId, messageId } = (extra ?? {}) as { chatId?: unknown; messageId?: unknown }
+  if (typeof chatId !== 'string' || chatId.length === 0) return { chatId: null }
+  return { chatId, ...(typeof messageId === 'string' && messageId.length > 0 ? { messageId } : {}) }
 }

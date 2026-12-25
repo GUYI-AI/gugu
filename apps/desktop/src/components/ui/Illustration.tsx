@@ -24,10 +24,11 @@ const BOX = 'relative -mb-2.5 aspect-[160/104] min-h-0 w-[160px]'
 
 /** An empty page's picture: ours, the organization's in the same box, or none. `plain`: ours whatever the brand (a preview of it). */
 export function Illustration({ name, className, plain }: IllustrationProps) {
-  const stored = useBrand(), own = plain ? null : stored, { EmptyPicture } = brandViews()
-  if (own?.emptyBare) return null
+  const { emptyBare } = useBrand(), { EmptyPicture } = brandViews()
   const drawing = <Drawing name={name} className={className} />
-  return own && EmptyPicture ? <EmptyPicture className={cn(BOX, className)} fallback={drawing} /> : drawing
+  if (plain) return drawing
+  if (emptyBare) return null
+  return EmptyPicture ? <EmptyPicture className={cn(BOX, className)} fallback={drawing} /> : drawing
 }
 
 /**

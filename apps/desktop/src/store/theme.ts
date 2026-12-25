@@ -19,8 +19,8 @@ import { platform } from '../platform'
 if (platform.kind === 'electron') setUnchosenThemePack(DEFAULT_THEME_PACK_ID)
 
 // An organization's colour applies on every platform, and follows the brand when it changes.
-setUnchosenAccent(brand()?.accent ?? null)
-subscribeBrand(() => { setUnchosenAccent(brand()?.accent ?? null); applyThemePackSlots() })
+setUnchosenAccent(brand().accent)
+subscribeBrand(() => { setUnchosenAccent(brand().accent); applyThemePackSlots() })
 
 /** 真值:当下到底是浅还是深。❌ 不含「跟随系统」——那是偏好,不是真值。 */
 export type Theme = HostTheme

@@ -15,7 +15,7 @@ export function createUnsupportedPlatform(
     accountClosure: unsupportedAccountClosure,
     accountClosureV2: unsupportedAccountClosureV2,
     kind,
-    documentTitle: '咕咕',
+    documentTitleSuffix: '',
     systemPermissions: [],
     capabilities: {
       directoryPicker: false,

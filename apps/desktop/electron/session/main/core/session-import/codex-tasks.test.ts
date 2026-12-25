@@ -3,6 +3,8 @@ const mocks = vi.hoisted(() => ({
   scan: vi.fn(), verify: vi.fn(), append: vi.fn(), plan: vi.fn(), prepare: vi.fn(), bind: vi.fn(),
   journal: vi.fn(), ensure: vi.fn(), root: vi.fn(), write: vi.fn(), existing: vi.fn(), plugin: vi.fn(), home: vi.fn(), warn: vi.fn(),
 }));
+const region = vi.hoisted(() => ({ cn: false }));
+vi.mock('@gugu/core/shared/region', () => ({ get CN_BUILD() { return region.cn; } }));
 vi.mock('./codex-task-process', () => ({ readCodexTasks: mocks.scan, verifyCodexTaskFiles: mocks.verify }));
 vi.mock('./bind-local-session', () => ({ bindLocalSession: mocks.bind }));
 vi.mock('@gugu/session-plugins/agents', () => ({ pluginRegistry: { get: mocks.plugin } }));
@@ -206,4 +208,13 @@ it('hides the imported original after a provider fork only while the logged bind
   mocks.existing.mockResolvedValue([{ id: 'fork', sessionId: 'same', projectId: 'project' }]);
   mocks.scan.mockImplementation(async root => root === '/managed' ? { ...scan, rows: [] } : scan);
   expect((await scanCodexTaskImport()).rows).toEqual([{ ...row, manualOnly: true }]);
+});
+
+it('imports no task in the China build', async () => {
+  region.cn = true;
+  try {
+    await expect(importCodexTasks([{ id: 'one', revision: 'r1' }])).rejects.toThrow('does not import');
+    expect(mocks.append).not.toHaveBeenCalled();
+    expect(mocks.bind).not.toHaveBeenCalled();
+  } finally { region.cn = false; }
 });

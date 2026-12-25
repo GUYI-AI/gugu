@@ -1,6 +1,6 @@
 import { startBrandStartup } from '@gugu/edition/boot'
 import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility'
-import { brandWord, wordWidth } from '../brand'
+import { brand, wordWidth } from '../brand'
 import motionDocument from '../startup-motion.html?raw'
 import { rendererLogger } from './log'
 import { mountStartupSlogan } from './startup-slogan'
@@ -149,10 +149,10 @@ function reportPictureReady(state: StartupState): void {
   else painted()
 }
 function mountDotLetters(state: StartupState, options: StartupMotionOptions, palette: { background: string; foregroundRgb: string }): void {
-  const word = brandWord()
+  const { word } = brand()
   const frame = document.createElement('iframe')
   state.frame = frame
-  Object.assign(frame, { title: word ?? 'gugu', tabIndex: -1, name: 'gugu-startup-' + state.attemptId })
+  Object.assign(frame, { title: word, tabIndex: -1, name: 'gugu-startup-' + state.attemptId })
   frame.setAttribute('sandbox', 'allow-scripts')
   // Keep the source's 640px viewport (592px wordmark) intact. Shrinking that
   // viewport before applying .6 would scale a phone's wordmark twice.
@@ -171,7 +171,7 @@ function mountDotLetters(state: StartupState, options: StartupMotionOptions, pal
     .replaceAll('__STARTUP_ATTEMPT__', state.attemptId)
     // Typed by a team admin and placed inside a script: as a JSON string, with no way to close the tag.
     .replace('__STARTUP_WORD__', () => JSON.stringify(word).replaceAll('<', '\\u003c'))
-    .replace('__STARTUP_WIDE__', String(word !== null && wordWidth(word) > Array.from(word).length))
+    .replace('__STARTUP_WIDE__', String(wordWidth(word) > Array.from(word).length))
   const onMessage = (event: MessageEvent<Partial<Record<'attemptId' | 'type' | 'message', unknown>> | null>) => {
     if (event.source !== frame.contentWindow || event.data?.attemptId !== state.attemptId || state.discarded || !state.host.isConnected) return
     if (event.data.type === 'gugu-startup-error') {

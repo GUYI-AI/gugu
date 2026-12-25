@@ -1,70 +1,149 @@
-// What an organization put in place of the app own look. No React here: the startup entry reads it too.
-// The edition layer writes it with setBrand(); the first frame reads the stored copy before any module runs.
+// The brand the app wears. Its own look is a brand like any other (DEFAULT_BRAND); an organization's is laid over it
+// field by field, here and nowhere else. No React: the startup entry reads it too.
+import { publicAssetPath } from "@gugu/core/shared/ui/publicAssets"
+import phoneArt from "@/assets/illustrations/buddy-48.svg"
+import { GUGU_REPO_URL } from "./guguRepo"
 
-/** Both #rrggbb: they are written into a stylesheet, and the share poster adds two alpha digits to the fill. */
+/** Both #rrggbb: they are written into a stylesheet and into the share poster. */
 export interface BrandColors { fill: string; ink: string }
+export type BrandAccent = { light: BrandColors; dark: BrandColors }
+export type Localized = Readonly<{ "zh-CN": string; "en-US": string }>
+export type Themed = Readonly<{ light: string; dark: string }>
 
-/** An empty string or null keeps the app own. */
 export interface Brand {
+  name: Localized
+  /** Set large on the share poster: one spelling in every language. */
+  wordmark: string
+  /** The sign-in page lines. A newline breaks the first; an empty second one is not drawn. */
+  slogan: Localized
+  subtitle: Localized
+  /** The dot letters at startup. */
+  word: string
+  /** The app mark, and the small drawing of it for compact places. */
+  icon: Themed
+  iconSmall: Themed
+  /** The phone sign-in picture; null shows the icon instead. */
+  phoneArt: string | null
+  /** The main colour for people who never chose a theme; null leaves it to the theme pack. */
+  accent: BrandAccent | null
+  /** The share poster: its colour, the mark before the wordmark, and the dot after it. */
+  highlight: string
+  posterMark: string | null
+  posterDot: boolean
+  /** The project that people who like the app are sent to; null asks nothing of them. */
+  repo: string | null
+  /** Empty pages show their words without a picture. */
+  emptyBare: boolean
+}
+
+/** What an organization sets. An empty string or null keeps the app own. */
+export interface OrganizationBrand {
   name: string
   /** The line on the sign-in page and under the startup wordmark. */
   slogan: string
-  /** The dot letters at startup, as typed; see brandWord(). */
+  /** The dot letters at startup, as typed; see spell(). */
   word: string
   /** Small data URLs, so the first frame and the poster need no file. */
   logo: string | null
   logoDark: string | null
-  accent: { light: BrandColors; dark: BrandColors } | null
-  /** Empty pages show their words without a picture. */
+  accent: BrandAccent | null
   emptyBare: boolean
+}
+
+const ICON = publicAssetPath("/assets/app/gugu-icon-512.png")
+const SMALL_ICON = publicAssetPath("/assets/app/gugu-icon-small.png")
+
+/** The second line beside the slogan speaks of whoever the brand names. */
+const offer = (name: Localized): Localized => ({
+  "zh-CN": `你想做的，${name["zh-CN"]}帮你做到。`, "en-US": `What you want to do, ${name["en-US"]} helps you get done.`,
+})
+const NAME: Localized = { "zh-CN": "咕咕", "en-US": "Gugu" }
+
+export const DEFAULT_BRAND: Brand = {
+  name: NAME,
+  wordmark: "咕咕",
+  slogan: { "zh-CN": "别自己做，\n让 AI 来。", "en-US": "Don't do it yourself.\nLet AI." },
+  subtitle: offer(NAME),
+  word: "gugu",
+  icon: { light: ICON, dark: ICON },
+  iconSmall: { light: SMALL_ICON, dark: SMALL_ICON },
+  phoneArt,
+  accent: null,
+  highlight: "#ff6040",
+  posterMark: null,
+  posterDot: true,
+  repo: GUGU_REPO_URL,
+  emptyBare: false,
 }
 
 export const BRAND_KEY = "gugu.brand"
 /** A still first frame of the startup picture (data URL), written by the edition layer. */
 export const BRAND_POSTER_KEY = "gugu.brand.poster"
 
-const HEX = /^#[0-9a-f]{6}$/i
-const text = (value: unknown): string => typeof value === "string" ? value : ""
-const picture = (value: unknown): string | null => typeof value === "string" && value ? value : null
-function colors(value: unknown): BrandColors | null {
-  const { fill, ink } = (value ?? {}) as Partial<BrandColors>
-  return HEX.test(text(fill)) && HEX.test(text(ink)) ? { fill: fill!, ink: ink! } : null
+const WIDE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60\u{20000}-\u{3ffff}]/u
+export const WORD_MAX = 8
+/** A wide character (Chinese, Japanese, Korean) takes the room of two. */
+export const wordWidth = (word: string): number => Array.from(word).reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0)
+
+/** What the dots spell for an organization: the typed word, else the short form of the name; "" keeps the app own. */
+export function spell({ word, name }: Pick<OrganizationBrand, "word" | "name">): string {
+  // A stored copy may miss a field, and this runs while the app loads: a throw here is a blank window on every launch.
+  if (word?.trim()) return word.trim()
+  const first = name?.trim().split(/\s+/)[0] ?? ""
+  if (wordWidth(first) <= WORD_MAX) return first
+  return Array.from(first).slice(0, WIDE.test(first) ? 2 : WORD_MAX).join("")
 }
 
-// A stored copy or a caller can miss fields or hold the wrong type. The first frame reads this before anything can
-// repair it, so every field gets a usable value here: ❌ cast what was parsed to Brand.
-function readBrand(value: unknown): Brand | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null
-  const given = value as Partial<Record<keyof Brand, unknown>>
-  const pair = (given.accent ?? {}) as { light?: unknown; dark?: unknown }
-  const light = colors(pair.light), dark = colors(pair.dark)
+const everywhere = (text: string): Localized => ({ "zh-CN": text, "en-US": text })
+
+/** The whole brand an organization's choices make, stored or still a draft: what is left empty stays the app's own. */
+export function dressBrand(own: OrganizationBrand | null): Brand {
+  if (!own) return DEFAULT_BRAND
+  const base = DEFAULT_BRAND
+  const name = own.name ? everywhere(own.name) : base.name
+  // One uploaded mark serves both themes.
+  const light = own.logo ?? own.logoDark, dark = own.logoDark ?? own.logo
+  const mark = light && dark ? { light, dark } : null
   return {
-    name: text(given.name), slogan: text(given.slogan), word: text(given.word),
-    logo: picture(given.logo), logoDark: picture(given.logoDark),
-    // Any other spelling of a colour keeps the app own, instead of breaking what builds on the six digits.
-    accent: light && dark ? { light, dark } : null,
-    emptyBare: given.emptyBare === true,
+    name,
+    wordmark: own.name || base.wordmark,
+    slogan: own.slogan ? everywhere(own.slogan) : base.slogan,
+    subtitle: own.slogan ? everywhere("") : offer(name),
+    word: spell(own) || base.word,
+    icon: mark ?? base.icon,
+    iconSmall: mark ?? base.iconSmall,
+    phoneArt: mark ? null : base.phoneArt,
+    accent: own.accent,
+    highlight: own.accent?.dark.fill ?? base.highlight,
+    posterMark: mark?.dark ?? base.posterMark,
+    posterDot: !own.name,
+    repo: null,
+    emptyBare: own.emptyBare,
   }
 }
 
-function stored(): Brand | null {
+/** What the edition set on this device, for its own bookkeeping; what to draw is brand(). */
+export function organizationBrand(): OrganizationBrand | null {
   if (typeof localStorage === "undefined") return null
-  try { return readBrand(JSON.parse(localStorage.getItem(BRAND_KEY) ?? "null")) }
+  try { return JSON.parse(localStorage.getItem(BRAND_KEY) ?? "null") as OrganizationBrand | null }
   catch { return null }
 }
 
-let current: Brand | null | undefined
+let current: Brand | undefined
 const listeners = new Set<() => void>()
 
-/** null = the app own look. */
-export function brand(): Brand | null {
-  if (current === undefined) current = stored()
-  return current
+export function brand(): Brand {
+  return current ??= dressBrand(organizationBrand())
 }
 
-export function setBrand(given: Brand | null): void {
-  const next = readBrand(given)
-  current = next
+const HEX = /^#[0-9a-f]{6}$/i
+const usable = (colors: BrandColors): boolean => HEX.test(colors.fill) && HEX.test(colors.ink)
+
+/** null takes the organization's look off this device. */
+export function setBrand(given: OrganizationBrand | null): void {
+  // Any other spelling of a colour keeps the app own, instead of breaking what builds on the six digits.
+  const next = given?.accent && !(usable(given.accent.light) && usable(given.accent.dark)) ? { ...given, accent: null } : given
+  current = dressBrand(next)
   if (next) localStorage.setItem(BRAND_KEY, JSON.stringify(next))
   else {
     localStorage.removeItem(BRAND_KEY)
@@ -78,24 +157,8 @@ export function subscribeBrand(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** The mark for the theme in use; null keeps the app own. */
-export function brandLogo(own: Brand | null = brand()): string | null {
-  if (!own) return null
-  const dark = document.documentElement.dataset.theme === "dark"
-  return dark ? own.logoDark ?? own.logo : own.logo ?? own.logoDark
-}
+/** The drawing for the theme in use. */
+export const inTheme = (mark: Themed): string => mark[document.documentElement.dataset.theme === "dark" ? "dark" : "light"]
 
-const WIDE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60\u{20000}-\u{3ffff}]/u
-export const WORD_MAX = 8
-/** A wide character (Chinese, Japanese, Korean) takes the room of two. */
-export const wordWidth = (word: string): number => Array.from(word).reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0)
-
-/** What the dots spell: the typed word, else the short form of the name; null = the app own letters. */
-export function brandWord(own: Pick<Brand, "word" | "name"> | null = brand()): string | null {
-  if (!own) return null
-  if (own.word.trim()) return own.word.trim()
-  const first = own.name.trim().split(/\s+/)[0] ?? ""
-  if (!first) return null
-  if (wordWidth(first) <= WORD_MAX) return first
-  return Array.from(first).slice(0, WIDE.test(first) ? 2 : WORD_MAX).join("")
-}
+/** The words in the reader's language. */
+export const inLanguage = (text: Localized, language: string | undefined): string => text[language?.startsWith("zh") ? "zh-CN" : "en-US"]

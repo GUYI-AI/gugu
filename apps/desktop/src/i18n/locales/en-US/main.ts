@@ -4,7 +4,6 @@ export default {
     "reload": "Reload"
   },
   "firstInstallImport": {
-    "descriptionWithoutModels": "Import rules, skills, and MCP servers from this computer",
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
     "description": "Import rules, skills, MCP servers, and model configurations from this computer"
@@ -221,7 +220,7 @@ export default {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",
     "guguChanged": "Changed in Gugu",
-    "bothChanged": "Both changed · select to replace with the terminal copy",
+    "bothChanged": "Both changed, select to replace with the terminal copy",
     "userAdded": "Added in terminal",
     "userDeleted": "Deleted in terminal · kept in Gugu"
   }
@@ -239,7 +238,7 @@ export default {
   },
   "referralPreview": {
     "contactCaption": "Scan to add me as a contact",
-    "contactFooter": "Connect your AI collaboration network with Gugu",
+    "contactFooter": "Connect your AI collaboration network with {{name}}",
     "noNumber": "A contact card is unavailable until a Gugu number is assigned.",
     "invite": "Invite friends",
     "code": "My invitation code",
@@ -561,10 +560,8 @@ export default {
     "emailPlaceholder": "Email address",
     "emailRequired": "Enter your email address",
     "failed": "The operation failed. Try again later.",
-    "headline": "Don't do it yourself.<break />Let AI.",
     "welcome": "Welcome to Gugu",
     "subtitle": "Sign in and start working with AI",
-    "brandSubtitle": "What you want to do, Gugu helps you get done.",
     "emailLabel": "Email",
     "signup": {
       "start": "Create an account",
@@ -600,6 +597,12 @@ export default {
     "emailMissingAt": "An email address needs an @.",
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
     "cnAgree": "I am 18 or older and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
+    "cnConsent": {
+      "title": "Terms and privacy",
+      "agree": "Agree and continue",
+      "signOut": "Sign out",
+      "failed": "Could not save. Try again."
+    },
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
@@ -619,9 +622,6 @@ export default {
     "resendCountdown": "Resend code ({{seconds}}s)",
     "retry": "Retry",
     "verifyFailed": "Could not verify the code. Try again."
-  },
-  "brand": {
-    "name": "Gugu"
   },
   "buildArtifact": {
     "expand": "Expand build tag and test notes",

@@ -2,14 +2,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cdp, page } from 'vitest/browser'
 import indexDocument from '../../../../../index.html?raw'
 import poster from '../../../../lib/startup-motion-poster.svg?raw'
-import { setBrand, type Brand } from '../../../../lib/brand'
+import { LOCALE_CHANGED_EVENT } from '../../../../../shared/locale'
+import { setBrand, type OrganizationBrand } from '../../../../lib/brand'
 import { startStartupMotion, claimStartupBrand, commitStartupContent, discardStartupMotion, hasStartupMotion } from '../../../../lib/startup-motion'
 
 // The edition's own picture: the personal edition has none, so one is stood in for the closed edition here.
 const edition = vi.hoisted(() => ({ startBrandStartup: vi.fn((_host: HTMLElement) => false) }))
 vi.mock('@gugu/edition/boot', () => edition)
 
-const team: Brand = { name: '青澜工作台', slogan: '让每一件事，都有人在做。', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }
+const team: OrganizationBrand = { name: '青澜工作台', slogan: '让每一件事，都有人在做。', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }
 const still = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#1f8a9e"/></svg>')
 const firstFrameScript = [...indexDocument.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]!).find(text => text.includes('guguStartupBrand'))!
 const added: Element[] = []
@@ -80,6 +81,13 @@ it('paints nothing rather than gugu when the team has no still picture', () => {
   expect(boot.childElementCount).toBe(0)
 })
 
+it.each([['zh-CN', '别自己做，让 AI 来。'], ['en-US', "Don't do it yourself. Let AI."]])('sets the app own startup line on one line in %s', (locale, line) => {
+  const boot = mount()
+  startStartupMotion()
+  window.dispatchEvent(new CustomEvent(LOCALE_CHANGED_EVENT, { detail: { resolvedLocale: locale } }))
+  expect(boot.querySelector('[data-startup-slogan]')!.textContent).toBe(line)
+})
+
 for (const [word, label] of [['', '青澜'], ['ACME Apps', 'ACME Apps'], ['Qygj', 'Qygj'], ['</script><b>', '</script><b>']] as const)
   it(`spells the team word in dots with the team slogan: ${label}`, async () => {
     await page.viewport(1280, 840); await reducedMotion(true)
@@ -122,7 +130,7 @@ it('shows the edition picture in place of the dot letters until content is ready
 })
 
 it('starts with the dot letters when what is stored misses fields', async () => {
-  setBrand({ name: '青澜', slogan: null } as unknown as Brand)
+  setBrand({ name: '青澜', slogan: null } as unknown as OrganizationBrand)
   await reducedMotion(true)
   mount()
   const handle = startStartupMotion({ initialPhase: 'settled' })!

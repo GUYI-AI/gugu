@@ -11,6 +11,7 @@ import {
 
 // @@@button-variants - 按钮样式的唯一真相。Base UI Button 只提供 data-disabled，
 // 普通按钮的 hover/press 仍是 native :hover/:active；两者都显式排除 disabled。
+// hover 一律用 `hover:` 变体（自带 `(hover: hover)`）：手指点过的按钮会一直停在 :hover 上。
 const buttonVariants = cva(
   cn(
     // @@@state-ladder-mix ❌ 别把 .gg-pressable 加回来：每个 variant 自己已经给了按下态
@@ -37,23 +38,23 @@ const buttonVariants = cva(
       variant: {
         primary: cn(
           'bg-[var(--primary)] text-[var(--primary-fg)]',
-          '[&:hover:not([data-disabled])]:opacity-[0.88]',
+          'hover:not-data-disabled:opacity-[0.88]',
           pressedSolidState,
         ),
         secondary: cn(
           'border-[var(--border-strong)] bg-transparent text-[var(--fg)]',
-          '[&:hover:not([data-disabled])]:bg-[var(--hover)]',
+          'hover:not-data-disabled:bg-[var(--hover)]',
           pressedSurfaceState,
         ),
         ghost: cn(
           'bg-transparent text-[var(--text-secondary)]',
-          '[&:hover:not([data-disabled])]:bg-[var(--hover)]',
+          'hover:not-data-disabled:bg-[var(--hover)]',
           pressedSurfaceState,
         ),
         danger: cn(
           // 实底危险按钮那一对(tokens.css --danger-solid):白字 6.47;❌ --danger 当底(白字 3.76),❌ --primary-fg(暗色下是深灰)。
           'bg-[var(--danger-solid)] text-[var(--color-white)]',
-          '[&:hover:not([data-disabled])]:opacity-[0.88]',
+          'hover:not-data-disabled:opacity-[0.88]',
           pressedSolidState,
         ),
         // 单选项。一组里同时摆若干个、每次只有一个选中(档位、购买周期、支付方式、金额)。
@@ -62,7 +63,7 @@ const buttonVariants = cva(
         // 因为这些控件本来就该是 role=radio。
         option: cn(
           'border-[var(--border)] bg-transparent text-[var(--fg)]',
-          '[&:hover:not([data-disabled])]:bg-[var(--hover)]',
+          'hover:not-data-disabled:bg-[var(--hover)]',
           pressedSurfaceState,
           // #7333 选中 = 中性实底(--muted)+ 加深一档的边,❌ 墨色粗边。
           '[&[aria-checked="true"]]:border-[var(--border-strong)] [&[aria-checked="true"]]:bg-[var(--muted)]',

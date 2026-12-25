@@ -78,7 +78,7 @@ function ProvidedModels() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="gg-model-dialog gg-provided-model-dialog sm:max-w-[480px]" data-testid="settings-model-provided-dialog">
         <DialogHeader><DialogTitle>{t('model.provided')}</DialogTitle></DialogHeader>
-        <DialogContentArea><ProvidedModelCatalog /></DialogContentArea>
+        <DialogContentArea className="gap-2 p-6 pt-0"><ProvidedModelCatalog /></DialogContentArea>
       </DialogContent>
     </Dialog>
   </>

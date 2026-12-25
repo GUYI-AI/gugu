@@ -13,6 +13,7 @@ import { rpc } from '@renderer/lib/ipc'
 import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
+import { useHiddenSenders } from '@/lib/safety'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { relevance, type RankFacts } from './search-rank'
@@ -211,7 +212,8 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
   const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query] : null, options)
-  const shownRow = (row: MessageRow) => row.content_type !== 'system'
+  const hidden = useHiddenSenders()
+  const shownRow = (row: MessageRow) => row.content_type !== 'system' && !(row.sender_user_id && hidden.has(row.sender_user_id))
   const shownTurn = (hit: SessionTurnHit) => !inSession || hit.sessionId === inSession.taskId
   const hiddenHits = () => {
     if (!runnable || !query || !inChat) return null

@@ -4,7 +4,7 @@ import type { SessionHistoryDirectoryRow } from '@shared/core/session-history/se
 import type { LocalSessionRow, LocalSessionTurn } from '@shared/core/session-import/session-import';
 
 vi.mock('./list-session-history', () => ({ listSessionHistoryDirectories: vi.fn() }));
-vi.mock('@main/core/session-import/host-source', () => ({ hasLocalSessionSource: () => false, getLocalSessionSource: vi.fn() }));
+vi.mock('@main/core/session-import/host-source', () => ({ offersLocalSessions: () => false, getLocalSessionSource: vi.fn() }));
 vi.mock('@main/core/session-import/codex-task-process', () => ({ readCodexTasks: vi.fn() }));
 vi.mock('@main/app/app-shutdown', () => ({ appShutdownSignal: new AbortController().signal }));
 vi.mock('@main/core/projects/app-kept-directory', () => ({ isAppKeptDirectory: () => false }));
