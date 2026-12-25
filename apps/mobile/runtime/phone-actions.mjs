@@ -125,12 +125,10 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     tools({ agent, job }) { return [
       { name: 'phone_actions', label: 'View phone capabilities', description: 'Lists the controlled actions this phone offers, their parameters and current permission status. Phone and system permissions are checked on this phone at execution time.', parameters: { type: 'object', properties: { group: { type: 'string' } } },
         execute: async (_callId, args) => result({ actions: PHONE_ACTIONS.filter((action) => !args.group || action.group === args.group).flatMap((action) => {
-          // The registered manifest leaves out what this install does not declare; before the first registration it is empty.
-          const manifest = getManifest()
-          const registered = manifest.find((entry) => entry.name === action.name)
-          if (!registered && manifest.length) return []
+          const registered = getManifest().find((entry) => entry.name === action.name)
+          if (!registered) return [] // this install does not declare it
           const inputSchema = { ...action.input_schema, properties: Object.fromEntries(Object.entries(action.input_schema.properties ?? {}).filter(([name]) => name !== 'confirmed')) }
-          return { name: action.name, group: action.group, title: action.title, description: phoneFileDescriptions[action.name] ?? action.description({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, utcOffset: utcOffsetOf(new Date()) }), input_schema: inputSchema, confirm: action.confirm, available: registered?.available ?? false, unavailable_detail: registered?.unavailable_detail ?? null }
+          return { name: action.name, group: action.group, title: action.title, description: phoneFileDescriptions[action.name] ?? action.description({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, utcOffset: utcOffsetOf(new Date()) }), input_schema: inputSchema, confirm: action.confirm, available: registered.available, unavailable_detail: registered.unavailable_detail ?? null }
         }) }) },
       { name: 'phone_call', label: 'Use phone capability', description: "Runs a controlled phone action listed by phone_actions. name is the action name; fill args per that action's parameters. For actions that need confirmation, the host asks the real owner to approve in the task timeline; you cannot confirm them yourself or fill in confirmed/approval. Media files are saved in this session's private directory and can be sent with message_send (file_path).", parameters: { type: 'object', required: ['name', 'args'], properties: { name: { type: 'string' }, args: { type: 'object', additionalProperties: true } } },
         execute: async (callId, raw, signal) => {

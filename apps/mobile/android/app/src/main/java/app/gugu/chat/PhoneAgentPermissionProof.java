@@ -12,8 +12,10 @@ import android.os.Build;
 import android.provider.MediaStore;
 import androidx.core.content.ContextCompat;
 import androidx.core.location.LocationManagerCompat;
+import com.getcapacitor.util.PermissionHelper;
 import org.json.JSONArray;
 import org.json.JSONObject;
+
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -38,7 +40,9 @@ final class PhoneAgentPermissionProof {
         else if ("locationCurrent".equals(method)) {
             permissions.add(has(context, Manifest.permission.ACCESS_FINE_LOCATION) ? Manifest.permission.ACCESS_FINE_LOCATION : Manifest.permission.ACCESS_COARSE_LOCATION);
             permissions.add("@location_enabled");
-            if (GuguAgentPlugin.foregroundActivity() == null && Build.VERSION.SDK_INT >= 29) permissions.add(Manifest.permission.ACCESS_BACKGROUND_LOCATION);
+            // 国内版不声明后台定位:不能当成「被撤销」,交给取定位那一步说「打开手机上的咕咕后再试」。
+            if (GuguAgentPlugin.foregroundActivity() == null && Build.VERSION.SDK_INT >= 29
+                && PermissionHelper.hasDefinedPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) permissions.add(Manifest.permission.ACCESS_BACKGROUND_LOCATION);
         } else if (method.startsWith("health") && !"healthStatus".equals(method)) {
             permissions.add("@health_connect");
             if ("healthSleep".equals(method)) permissions.add(HealthTypes.PERMISSIONS.get("sleep"));

@@ -78,7 +78,7 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
         })} />
     })}
     </SettingsGroup><SettingsGroup title={t('phonePermissions.agentGroup')} presentation="navigation">
-    {PHONE_PERMISSION_ROWS.filter(row => !os || requirementDeclared(row.requirement, os)).map(row => {
+    {PHONE_PERMISSION_ROWS.filter(row => osReading.state !== 'value' || requirementDeclared(row.requirement, osReading.value)).map(row => {
       const title = t(`phonePermissions.rows.${row.id}.title`)
       const label = status(row)
       const disabled = busy !== null || (!!os && unsupported(row.group, os))

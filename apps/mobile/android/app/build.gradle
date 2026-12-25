@@ -32,7 +32,7 @@ def guguLinkScheme = providers.exec {
     commandLine guguNode, "--input-type=module", "-e", "import { guguLinkScheme } from './packages/core/src/shared/ui/linkScheme.mjs'; console.log(guguLinkScheme({tier: process.env.GUGU_TIER, devLaunch: false, region: process.env.GUGU_REGION?.trim() ?? ''}))"
 }.standardOutput.asText.get().trim()
 // @@@region-android — 国内版(GUGU_REGION=cn)是另一个应用:包名、名字、更新清单和市场根来自 regions.json,
-// 与桌面读同一份。第一版只出正式版,不带 FCM,手机当设备的权限由 src/cn 的清单拿掉。不设 = 现在这个包,一字不变。
+// 与桌面读同一份。第一版只出正式版,不带 FCM,短信、后台定位、读通知这三样由 src/cn 的清单拿掉。不设 = 现在这个包,一字不变。
 def guguRegion = (System.getenv("GUGU_REGION")?.trim()) ?: ""
 if (!(guguRegion in ["", "cn"])) {
     throw new GradleException("Unknown GUGU_REGION '${guguRegion}' — expected cn or unset")

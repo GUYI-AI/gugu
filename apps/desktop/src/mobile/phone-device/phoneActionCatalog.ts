@@ -676,25 +676,9 @@ function locationGranted(os: PhoneOsState): boolean {
   return os.runtime.location === 'granted' || os.runtime.coarseLocation === 'granted'
 }
 
-/** The manifest permissions a requirement can be granted through: declaring any one of them is enough. */
-const DECLARED_BY: Record<Exclude<PhoneRequirement, 'notification_listener' | 'health_connect'>, readonly string[]> = {
-  calendar: ['android.permission.READ_CALENDAR'],
-  contacts: ['android.permission.READ_CONTACTS'],
-  location: ['android.permission.ACCESS_COARSE_LOCATION'],
-  dnd_access: ['android.permission.ACCESS_NOTIFICATION_POLICY'],
-  alarm_app: ['com.android.alarm.permission.SET_ALARM'],
-  sms: ['android.permission.READ_SMS'],
-  recordings: ['android.permission.READ_MEDIA_AUDIO', 'android.permission.READ_EXTERNAL_STORAGE'],
-  photos: ['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE'],
-}
-
-/** Whether this install can ever be granted the requirement. A shell that does not report its manifest counts as yes. */
+/** Whether this install's manifest lets the system ever grant the requirement. A shell that does not say counts as yes. */
 export function requirementDeclared(requirement: PhoneRequirement, os: PhoneOsState): boolean {
-  const declared = os.special.declared_permissions
-  if (!declared) return true
-  if (requirement === 'notification_listener') return os.special.notification_listener_declared !== false
-  if (requirement === 'health_connect') return declared.some((name) => name.startsWith('android.permission.health.READ_'))
-  return DECLARED_BY[requirement].some((name) => declared.includes(name))
+  return !os.special.undeclared?.includes(requirement)
 }
 
 export function requirementGranted(requirement: PhoneRequirement, os: PhoneOsState): boolean {
@@ -723,7 +707,7 @@ export function requirementGranted(requirement: PhoneRequirement, os: PhoneOsSta
 export function missingRequirements(group: PhoneActionGroup, os: PhoneOsState | null): PhoneRequirement[] {
   if (!os) return []
   return requirementsOfGroup(group).filter(
-    (requirement) => requirementDeclared(requirement, os) && !(['sms', 'recordings', 'photos'].includes(requirement) && !os.data?.supported) && requirement !== 'alarm_app' && !(requirement === 'health_connect' && !os.health.supported) && !requirementGranted(requirement, os),
+    (requirement) => !(['sms', 'recordings', 'photos'].includes(requirement) && !os.data?.supported) && requirement !== 'alarm_app' && !(requirement === 'health_connect' && !os.health.supported) && !requirementGranted(requirement, os),
   )
 }
 

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+import { PHONE_ACTIONS } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
 
 async function fixture(nativeOverride, manifest = []) {
   const ownerId = randomUUID()
@@ -75,7 +76,7 @@ test('bad dates are rejected before asking for confirmation', async () => {
 })
 
 test('the real action catalog renders local time and leaves confirmation authority with the host', async () => {
-  const f = await fixture()
+  const f = await fixture(undefined, PHONE_ACTIONS.map(({ name }) => ({ name, available: true })))
   const catalog = f.api.tools(f).find((tool) => tool.name === 'phone_actions')
   const all = (await catalog.execute('catalog', {})).details.actions
   assert.ok(all.length >= 21)
