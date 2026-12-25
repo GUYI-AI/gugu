@@ -12,7 +12,7 @@ import type { FillInput } from './beta-runtime-port'
 /** Polled while the person may still answer the card on their desktop. */
 const POLL_MS = 3_000
 const POLL_FOR_MS = 31 * 60_000
-type Selection = { form: string; account: string; password: string; submitter?: string }
+type Selection = { account: string; password: string }
 export interface ServerPasswordHost {
   ownerId(): Promise<string | null>
   thisDevice(): Promise<string>
@@ -25,7 +25,7 @@ export interface ServerPasswordHost {
   /** This server's private home: the delivery key lives there. */
   home(): string
   privateLogin(sessionId: string, input: { url: string; origin: string; selection: Selection; account: string; password: string; signal: AbortSignal }):
-    Promise<{ status: string; cookies: number }>
+    Promise<{ status: string; error?: string }>
 }
 const unavailable = () => new Error('password_server_unavailable')
 
@@ -96,9 +96,9 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
       // A server's browser takes a login for now: 账号 and 密码 into one form, from the credential of that website.
       const account = input.fill.filter(entry => !entry.code && ['账号', 'account', 'username', '用户名'].includes(entry.field.trim().toLowerCase()))
       const password = input.fill.filter(entry => !entry.code && ['密码', 'password'].includes(entry.field.trim().toLowerCase()))
-      if (!input.credentialId || !input.form || input.fill.length !== 2 || account.length !== 1 || password.length !== 1)
-        return { status: 'invalid_request', retry: false, error: 'On a Gugu server, password_fill fills a login: credentialId, form, and fill with 账号 and 密码.' }
-      const selection: Selection = { form: input.form, account: account[0]!.into, password: password[0]!.into, ...(input.submit ? { submitter: input.submit } : {}) }
+      if (!input.credentialId || input.fill.length !== 2 || account.length !== 1 || password.length !== 1)
+        return { status: 'invalid_request', retry: false, error: 'On a Gugu server, password_fill signs in: credentialId, and fill with exactly 账号 and 密码.' }
+      const selection: Selection = { account: account[0]!.into, password: password[0]!.into }
       const who = await caller(context)
       let origin: string
       try { origin = httpsOrigin(new URL(input.url).origin) } catch { throw unavailable() }
@@ -131,8 +131,8 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
       let secrets: { account: string; password: string }
       try { secrets = releasedSchema.parse(JSON.parse(opened.toString('utf8'))) } finally { opened.fill(0); key.secretKey.fill(0) }
       const outcome = await host.privateLogin(who.sessionId, { url: login.url, origin: login.origin, selection: login.selection,
-        account: secrets.account, password: secrets.password, signal: AbortSignal.timeout(120_000) }).catch(() => ({ status: 'unavailable', cookies: 0 }))
-      return { status: outcome.status }
+        account: secrets.account, password: secrets.password, signal: AbortSignal.timeout(120_000) }).catch(() => ({ status: 'unavailable', error: undefined }))
+      return { status: outcome.status, ...(outcome.error ? { error: outcome.error } : {}) }
     },
     async save(context: GuguMcpContext, input: SaveProposal & { origin: string; credentialId?: string }) {
       const who = await caller(context)
