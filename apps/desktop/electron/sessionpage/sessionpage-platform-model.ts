@@ -82,6 +82,7 @@ import {
 import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
@@ -186,8 +187,8 @@ export function configurePlatformRelayPersistence(input: { dataDir: string; log:
   relayPersistence = {
     dataDir: input.dataDir,
     ports: new EndpointPorts(input.dataDir),
-    secret: new PrivateJsonFile(join(input.dataDir, 'platform-relay-secret.json')),
-    sessions: new PersistedRecords<PersistedRelaySession>(join(input.dataDir, RELAY_SESSIONS_FILE)),
+    secret: new PrivateJsonFile(dataPath(input.dataDir, 'platform-relay-secret.json')),
+    sessions: new PersistedRecords<PersistedRelaySession>(dataPath(input.dataDir, RELAY_SESSIONS_FILE)),
     log: input.log,
   }
   relayRestore = new Promise<RelayRestoreInput>((resolve) => { beginRelayRestore = resolve }).then(restoreRelaySessions)
@@ -261,13 +262,13 @@ async function sweepOwnership(dataDir: string | undefined): Promise<{ keep: Set<
 /** 本安装任何一份台账记着的文件:那些 agent 还在 tmux 里用,开机收尸不能收。读不出账号目录就抛(整轮不收)。 */
 async function persistedRelayFiles(dataDir: string): Promise<Set<string>> {
   const root = installationRoot(dataDir)
-  const accounts = await readdir(join(root, 'accounts')).catch((error: NodeJS.ErrnoException) => {
+  const accounts = await readdir(dataPath(root, 'accounts')).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []
     throw error
   })
   const files = new Set<string>()
-  for (const dir of [root, ...accounts.map((id) => join(root, 'accounts', id))]) {
-    for (const record of new PersistedRecords<PersistedRelaySession>(join(dir, RELAY_SESSIONS_FILE)).list()) {
+  for (const dir of [root, ...accounts.map((id) => dataPath(root, 'accounts', id))]) {
+    for (const record of new PersistedRecords<PersistedRelaySession>(dataPath(dir, RELAY_SESSIONS_FILE)).list()) {
       for (const file of [record.settingsPath, record.credentialConfigPath, record.helperPath]) if (file) files.add(file)
     }
   }

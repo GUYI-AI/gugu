@@ -1,6 +1,5 @@
 import { acpFailureReason } from '@gugu/session-core/acp';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { join } from 'node:path';
 import {
   acpApiContract,
   acpErr,
@@ -74,6 +73,7 @@ import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/a
 
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 const ACP_WIRE_CHANNEL = 'acp-wire';
 
@@ -236,7 +236,7 @@ const acpWorker = lazyWorker(
       scope: acpRuntimeScope,
       env: {
         ...process.env,
-        GUGU_ACP_ATTACHMENTS_DIR: join(app.getPath('userData'), 'acp-attachments'),
+        GUGU_ACP_ATTACHMENTS_DIR: dataPath(app.getPath('userData'), 'acp-attachments'),
         // 桥的入口不走 env:宿主按插件的 `acp.bridge` 声明解析好,随每次 start/resume 的
         // `AgentRunContext.acpAdapterEntry` 递进来(#6394;从前的 GUGU_CODEX_APP_SERVER_ACP_ENTRY 已删)。
       },

@@ -16,6 +16,7 @@ import type { DeviceHostInfo, DeviceServerDisk, DeviceServerRollback, DeviceServ
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION, SERVER_ACTIVITY_STALE_MS, serverUpdateStaleMs } from './serverMachineHealth'
 import { readServerConnectVia } from './serverConnectVia'
 import { tunnelActiveAt, tunnelRelayUp } from './remoteTunnel'
+import { dataPath } from '../local/state/localData'
 
 /**
  * 咕咕 server 的守护进程把「升级走到哪了」写在这里(`<GUGU_SERVER_HOME>/data/` 下,
@@ -206,7 +207,7 @@ export function resolveDeviceHostInfo(kind: DeviceKind, env: NodeJS.ProcessEnv =
     // The account directory holds session diagnostics, never an independent update state.
     const accountDir = env.GUGU_TASK_HOST_USER_DATA?.trim()
     const text = readText(join(home, 'data', SERVER_UPDATE_STATE_FILE))
-    const activityText = accountDir ? readText(join(accountDir, 'activity.json')) : null
+    const activityText = accountDir ? readText(dataPath(accountDir, 'activity.json')) : null
     const update = text ? parseServerUpdateState(text, nowMs, activityText) : null
     if (update && !(update.state === 'ready' && update.version === env.GUGU_APP_VERSION)) info.server_update = update
     try {

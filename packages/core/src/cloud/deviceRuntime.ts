@@ -233,6 +233,7 @@ export {
   type AgentRuntimeStateRpcClient,
   type AgentRuntimeStateWrite,
 } from './agentRuntimeStateReporter'
+import { homePath } from '../local/state/localData'
 
 /**
  * 排空跟进的间隔:上一轮取到过命令、却没有一条落终态(全是 held / unheld 这类留在 pending 的行)时,
@@ -266,7 +267,7 @@ export function deviceFile(env: NodeJS.ProcessEnv = process.env, userId?: string
   const scope = createHash('sha256')
     .update(`gugu-device-cache-v1:${owner}:${resolveTier(env)}`)
     .digest('hex')
-  return join(stateDir(env), 'devices', scope, 'device.json')
+  return homePath(stateDir(env), 'devices', scope, 'device.json')
 }
 
 // @@@ device-identity-contract — see git history for full context.
@@ -483,7 +484,7 @@ function cachedMachineHardwareIdentifier(): Promise<string> {
 // 这条只管桌面;咕咕 server 根本不读硬件标识(见 @@@server-install-machine-id)。
 // 独占发布(link):两个进程同时首跑时只有一个写成,另一个读它写下的值,不会一台机器两个身份。
 async function persistedFallbackMachineId(signal: AbortSignal): Promise<string> {
-  return readOrCreateRandomId(join(stateDir(process.env), 'machine-id'), signal)
+  return readOrCreateRandomId(homePath(stateDir(process.env), 'machine-id'), signal)
 }
 
 /**

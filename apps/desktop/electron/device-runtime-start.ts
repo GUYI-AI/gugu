@@ -26,6 +26,7 @@ import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
 import { deviceKind } from '../shared/device-kind'
+import type { StableMcpHost } from './stable-mcp-persistence'
 
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -44,7 +45,7 @@ interface DeviceRuntimeStartDeps {
   /** main.ts `let primaryGuguMcpHost`: created here when still empty. */
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   setPrimaryGuguMcpHost: (host: DesktopGuguMcpHost) => void
-  stableMcpPersistence: (name: string) => GuguMcpHostPersistence
+  stableMcpPersistence: (name: StableMcpHost) => GuguMcpHostPersistence
   integrationMcpServersFor: (grantKey: string, subjectId: string) => Promise<AcpMcpServer[]>
   signedInMcpServerFor: (grantKey: string, subjectId: string, name: string) => Promise<{ url: string; headers: Record<string, string> }>
   /** main.ts `const integrationMcpLogger`. */

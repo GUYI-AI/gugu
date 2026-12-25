@@ -10,6 +10,7 @@ import { pinDesktopPointerMedia } from './linux-pointer-media'
 import { getArgValue } from './process-args'
 import { configureOwnServer } from './own-server-host'
 import { enterUserDataDirectory } from './working-directory'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export function configureDesktopUserData(
   serverMode: boolean,
@@ -41,7 +42,7 @@ export function configureDesktopRuntimeEnvironment(
   const env = process.env
   // @@@home-unify Desktop, CLI and runtime share the default account home. Test profiles keep a private home.
   if (!env.GUGU_HOME) {
-    const legacy = join(app.getPath('userData'), 'gugu-home')
+    const legacy = dataPath(app.getPath('userData'), 'gugu-home')
     let home = legacy
     if (!userDataDir) {
       home = tier === 'production' ? resolveGuguHome(env) : join(homedir(), `.gugu${tierSuffix(tier)}`)
