@@ -82,7 +82,7 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
-import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { failedTurnText, isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
 import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
 import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
@@ -533,7 +533,7 @@ export class SessionCell {
    * message is read for it.
    */
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
-    this.lastTurnError = outcome?.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome?.kind === 'error' ? failedTurnText(outcome) : null;
     this.foldingReplay = true;
     try {
       for (const event of this.replayedEvents.splice(0)) this.push(event);
@@ -1706,6 +1706,8 @@ export class SessionCell {
 
   private openTurnCompletion(): void {
     if (this.activeTurnCompletion) return;
+    // Cleared as a turn opens: a replay, or the tail of the last turn, also passes through the transcript.
+    this.turnHadAgentOutput = false;
     this.activeTurnCompletion = new Promise<Result<SessionPromptResult, AcpSendPromptError>>((resolve) => {
       this.resolveActiveTurnCompletion = resolve;
     });
@@ -1717,7 +1719,6 @@ export class SessionCell {
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
-    this.turnHadAgentOutput = false;
     const resolve = this.resolveActiveTurnCompletion;
     this.dequeueAfterFailure = true;
     this.requeuedAfterTokenBoundary = false;
@@ -1778,7 +1779,7 @@ export class SessionCell {
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.settleTurn(outcome, Date.now(), opts?.foreground);
     this.lastWorkEndedAt = Date.now();
-    this.lastTurnError = outcome.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome.kind === 'error' ? failedTurnText(outcome) : null;
     this.settleRequests();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.emitTranscriptChanged();
@@ -1815,7 +1816,7 @@ export class SessionCell {
 
   private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
     return outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: failedTurnText(outcome) ?? 'Foreground failed' })
       : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
@@ -1891,7 +1892,7 @@ export class SessionCell {
       const reason = event.stopReason;
       this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
         || reason === 'max_tokens' || reason === 'max_turn_requests'
-        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+        ? this.settledOutcome(reason, event.usage) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
     }
   }
 
@@ -2189,7 +2190,7 @@ export class SessionCell {
   }
 
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
-  private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
+  private settledOutcome(stopReason: StopReason, usage: IdleAgentState['usage']): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
     // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
     // A harness that reports a turn it gave up on as cancelled (`turnFailure.cancelledWithoutCancel`): when the host
@@ -2211,6 +2212,12 @@ export class SessionCell {
         detail: stderrFailure,
         ...(this.providerTurnSignIn ? { signInRequired: true } : {}),
       };
+    }
+    // @@@empty-reply - a model gateway that loses its upstream can answer with a well-formed reply that has nothing in
+    // it, and the engine ends the turn `end_turn` (claude asks once more first). Its own count tells this from a turn that
+    // never called a model (a slash command): tokens were spent and none were written.
+    if (stopReason === 'end_turn' && !this.turnHadAgentOutput && usage?.outputTokens === 0 && Number(usage.totalTokens) > 0) {
+      return { kind: 'error', reason: 'empty_reply' };
     }
     return outcomeFromStopReason(stopReason);
   }

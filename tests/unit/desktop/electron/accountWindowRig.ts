@@ -4,23 +4,18 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, vi } from 'vitest'
+import { afterEach } from 'vitest'
 import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
 import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
-import { callWindow } from '../../../../apps/desktop/electron/server/window-calls'
 import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
 import type { DeviceRpcHandlers } from '../../../../packages/core/src/cloud/deviceRpcResponder'
 
 export const DEVICE = 'account-device'
 // vitest.config.ts runs with no test timeout: a call that is never answered must fail its own case, not hang the job.
 export const TIMEOUT = 5000
-export const cleanups: (() => void)[] = []
+export const cleanups: (() => unknown)[] = []
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) cleanup()
-  // The account process hears the window's link go on its socket's close, however long this machine takes.
-  await vi.waitFor(() => callWindow('act', {}).then(() => { throw new Error('a window link is still open') }, (error: { code?: string }) => {
-    if (error.code !== 'window_absent') throw error
-  }), { timeout: TIMEOUT })
+  await Promise.all(cleanups.splice(0).map(cleanup => cleanup()))
 })
 
 export async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp?: Parameters<typeof createDeviceLinkHost>[0]['answerApp']) {
@@ -33,7 +28,12 @@ export async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp
     serveAttachConnection(socket, { warn: () => undefined, link })
   })
   await new Promise<void>((resolve) => server.listen(socketPath, resolve))
-  cleanups.push(() => { for (const socket of sockets) socket.destroy(); server.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  cleanups.push(async () => {
+    server.close()
+    // The account process hears the window's link go on its socket's close.
+    await Promise.all([...sockets].map(socket => socket.closed || new Promise((resolve) => socket.once('close', resolve).destroy())))
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
   return { socketPath, dropLinks: () => { for (const socket of sockets) socket.destroy() } }
 }
 

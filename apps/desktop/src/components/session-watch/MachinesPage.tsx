@@ -2,23 +2,22 @@ import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { Button } from '@/components/ui/Button'
 import { ListRowContent } from '@/components/ui/ListRow'
-import { ChevronRight, Monitor, MonitorSmartphone } from '@/lib/icons'
+import { Monitor, MonitorSmartphone } from '@/lib/icons'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
 import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { formatRelativeTime } from '@/i18n/format'
-import { AgentWatchNote, AgentWatchScreen } from './AgentWatchChrome'
+import { AgentWatchEmpty, AgentWatchLoading, AgentWatchScreen } from './AgentWatchChrome'
 import { LiveGlyph } from './StatusGlyph'
 import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-list-sync'
 import { useMachineLabel } from './useMachineLabel'
 import { visibleMachines, workspaceDevices } from './machine-list'
-import { DeviceDirectoryRetry } from './DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from './PhoneHostSetupEntry'
 import { platform } from '@/platform'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 import { Unknown } from '@/components/ui/Unknown'
 import './session-flow-catalog'
-import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 /**
  * 选机器页:群里派任务选「在哪台电脑上」(DispatchMachine)。新建任务不再先选机器(DESIGN 点击路径 4a,机器是新建页上的一行)。
@@ -38,7 +37,7 @@ export function MachinesPage({
 }) {
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
-  const { devices: allDevices, phones = [], loading, error } = useDevicesStore()
+  const { devices: allDevices, phones = [], loading, error, refresh } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
   // #7199 个人助理住的那台不列(规定「它住在哪」):那台不接人开的任务。
   const phoneAgents = usePhoneAgentsOffered()
@@ -46,7 +45,7 @@ export function MachinesPage({
   const devices = visibleMachines(workspaceDevices(candidates), isHome)
 
   return (
-    <AgentWatchScreen
+    <div className="contents gg-phone-machines"><AgentWatchScreen
       title={t('agentWatch.create.pickMachine')}
       onBack={onBack}
       testId="agent-watch-pick-machine"
@@ -58,24 +57,17 @@ export function MachinesPage({
         * 屏幕上那份仍然是真的，只是没更新；红框该留给「什么都没有、也读不出来」。
         */}
       {error && devices.length === 0 ? (
-        <AgentWatchNote
-          title={t('agentWatch.machines.loadFailed')}
-          tone="danger"
-          testId="agent-watch-machines-error"
-        >
-          <DeviceDirectoryRetry />
-        </AgentWatchNote>
+        <ReadFailed kind="page" data-testid="agent-watch-machines-error" message={t('agentWatch.machines.loadFailed')} onRetry={refresh} />
       ) : null}
 
       {devices.length === 0 && loading ? (
-        <div className="gg-aw-placeholder"><AwaitingNetwork>{t('agentWatch.machines.loading')}</AwaitingNetwork></div>
+        <AgentWatchLoading label={t('agentWatch.machines.loading')} />
       ) : null}
 
       {devices.length === 0 && !loading && !error ? (
-        <div className="gg-aw-placeholder">
-          <div>{platform.capabilities.phoneAgentHost && phoneAgents ? tFlow('noHost') : t('agentWatch.machines.empty')}</div>
-          <PhoneHostSetupEntry />
-        </div>
+        <AgentWatchEmpty title={t('agentWatch.machines.emptyTitle')}
+          hint={platform.capabilities.phoneAgentHost && phoneAgents ? tFlow('noHost') : t('agentWatch.machines.empty')}
+          action={<PhoneHostSetupEntry />} />
       ) : null}
 
       <div className="gg-aw-list">
@@ -89,7 +81,7 @@ export function MachinesPage({
           />
         ))}
       </div>
-    </AgentWatchScreen>
+    </AgentWatchScreen></div>
   )
 }
 
@@ -136,13 +128,10 @@ function MachineCard({
           <LiveGlyph state={online ? 'online' : waking ? 'busy' : 'offline'} />
           <span>{online ? t('agentWatch.machines.online') : connectable ? tFlow(waking ? 'connecting' : 'readyToConnect') : t('agentWatch.machines.offline')}</span>
           {!online && !connectable && seen ? (
-            <>
-              <span>{seen}</span>
-            </>
+            <span>{seen}</span>
           ) : null}
         </span>
       } />
-      <span className="gg-aw-machine-trailing"><ChevronRight /></span>
     </Button>
   )
 }

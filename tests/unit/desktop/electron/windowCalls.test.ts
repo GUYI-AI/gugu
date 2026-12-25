@@ -114,9 +114,11 @@ describe('the account process asks the window of this computer', () => {
     cleanups.push(() => remote.destroy())
     const frames: number[] = []
     const decoder = new FrameDecoder()
-    remote.on('data', (chunk: Buffer) => { for (const frame of decoder.push(chunk)) frames.push(frame.type) })
+    const answered = Promise.withResolvers<void>()
+    remote.on('data', (chunk: Buffer) => { for (const frame of decoder.push(chunk)) { frames.push(frame.type); answered.resolve() } })
     remote.write(encodeJsonFrame(FRAME.link, { v: 1 }))
-    await vi.waitFor(() => expect(frames).toEqual([FRAME.link]), { timeout: TIMEOUT })
+    await answered.promise
+    expect(frames).toEqual([FRAME.link])
     await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
     expect(frames).toEqual([FRAME.link])
   }, TIMEOUT)
@@ -173,7 +175,7 @@ describe('the account process asks the window of this computer', () => {
     account = null
     const pending = callWindow('act', { origin: null, action: { kind: 'openApp', extensionId: 'notes' } })
     const settled = pending.then(() => 'answered', (error: { code?: string }) => error.code)
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await vi.waitUntil(() => forwarded.length > 0, { timeout: TIMEOUT })
     expect(asked).toEqual([])
     expect(forwarded).toEqual([expect.objectContaining({ deviceId: DEVICE, message: expect.objectContaining({ payload: expect.objectContaining({ type: 'window.call', method: 'act' }) }) })])
     links.closeAll()
