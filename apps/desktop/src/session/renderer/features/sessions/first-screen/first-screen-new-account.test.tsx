@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Who is shown the first screen: an account that never had an agent, once every list is read. Nobody else.
+// Who is shown the first screen: an account of the last 30 days that never had an agent, once every list is read. Nobody else.
 import { observer } from 'mobx-react-lite';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -30,7 +30,8 @@ vi.mock('./resume-projects-replica', async () => {
   return { resumeProjectsOfThisComputer: replica({ name: 'test-projects', scope: 'device', read: async () => ({ projects: [], pending: 0 }) }) };
 });
 
-const { followRendererSession, queryClient, readToldAgain } = await import('@/lib/replica');
+const { queryClient, readToldAgain } = await import('@/lib/replica');
+const { publishRendererSession } = await import('@/lib/sessionPublication');
 const { placeOwnedAgents } = await import('@/lib/ownedAgents');
 const { useFirstScreen } = await import('./use-first-screen');
 
@@ -47,6 +48,7 @@ const shows = async (expected: ReturnType<typeof face>) => {
   await vi.waitFor(async () => { await turn(); expect(queryClient.isFetching()).toBe(0); expect(face()).toBe(expected); });
 };
 
+const signIn = (days: number | null) => publishRendererSession('SIGNED_IN', { user: { id: 'me', created_at: days === null ? undefined : new Date(Date.now() - days * 24 * 3600_000).toISOString() } } as never);
 const device = (id: string, more: Partial<Row> = {}): Row => ({ device_id: id, is_online: true, capabilities: {}, session_digest: [], ...more });
 const list = (more: Partial<DeviceSessions> = {}) => ({ projects: [], sessions: [], cached: false, loading: false, error: null, ...more });
 const task = (agent: { userId: string } | null) => ({ conversationId: 'task', agent }) as unknown as DeviceSessions['sessions'][number];
@@ -55,9 +57,9 @@ beforeEach(() => {
   state.devices = [device('here')];
   state.live = { here: list() };
   state.ever.mockReset().mockResolvedValue(false);
-  followRendererSession('SIGNED_IN', 'me');
+  signIn(1);
 });
-afterEach(async () => { await leave(); followRendererSession('SIGNED_OUT', null); });
+afterEach(async () => { await leave(); publishRendererSession('SIGNED_OUT', null); });
 
 it('a new account: the cards', async () => {
   await open();
@@ -77,6 +79,21 @@ it('an agent made, then archived, since the account was found new: the usual fac
   await open();
   await shows('usual');
   expect(state.ever).toHaveBeenCalledTimes(1);
+});
+
+it.each([['signed up 31 days ago', 31], ['whose sign-up time is not known', null]])('no agent ever, but %s: the usual face, and nothing is asked', async (_who, days) => {
+  signIn(days);
+  await open();
+  await shows('usual');
+  expect(state.ever).not.toHaveBeenCalled();
+});
+
+it('an agent made and removed while this device slept, of which only the removal is told: the usual face', async () => {
+  await open();
+  await shows('cards');
+  state.ever.mockResolvedValue(true);
+  placeOwnedAgents('me', ['a'], []);
+  await shows('usual');
 });
 
 it('only imported tasks, which have no agent: the usual face, and nothing is asked', async () => {
