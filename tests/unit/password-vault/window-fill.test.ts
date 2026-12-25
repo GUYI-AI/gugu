@@ -43,7 +43,7 @@ vi.mock('../../../apps/desktop/electron/password-vault/credential/vault-agent-pa
 vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: PasswordRequestView, reject: () => unknown) => { h.asks.push({ view, reject }) } }))
 import * as window from '../../../apps/desktop/electron/password-vault/beta-host'
 import { createServerPasswordAgent } from '../../../apps/desktop/electron/password-vault/server-agent'
-import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { passwordWindowRelayHandlers } from '../../../apps/desktop/electron/password-vault/window-relay'
 
 const a = randomUUID(), b = randomUUID(), device = randomUUID(), agentId = randomUUID(), sessionId = randomUUID()
@@ -61,6 +61,8 @@ function openTab(session = sessionId, at = url) {
 const callWindow = async (method: string, payload: unknown) => {
   expect(method).toBe(PASSWORD_WINDOW_CALL)
   if (!linked) throw Object.assign(new Error('No window of this computer is connected'), { code: 'window_absent' })
+  // The link's own refusal (server/ssh-link-ipc.ts): the window shows another account.
+  if (shown && shown !== a) throw new PasswordAccountNotShownError()
   return JSON.parse(JSON.stringify(await window.answerPasswordWindowCall(JSON.parse(JSON.stringify(payload)), a))) as { result?: unknown }
 }
 /** The Agent in its account's process, whose only way to the window is that link. */
@@ -151,6 +153,16 @@ describe('password_fill of an Agent whose account has its own process: the windo
     await poll()
     expect(told).toEqual([`${first.requestId}:rejected`, `${second.requestId}:rejected`])
     expect(h.filled).toEqual([])
+  })
+
+  it('says that another request is waiting, not whose or for which website, and takes the next one after it', async () => {
+    openTab()
+    const process = agent(), first = await ask(process), second = await ask(process) as unknown
+    expect(second).toEqual({ status: 'busy', retry: true, error: expect.stringContaining('try again when it is done') })
+    expect(JSON.stringify(second)).not.toMatch(new RegExp(`研究助理|登录|${new URL(site).hostname}|${first.requestId}`))
+    expect(h.asks).toHaveLength(1)
+    await person({ type: 'decide', requestId: first.requestId, decision: 'reject' })
+    expect(await ask(process)).toMatchObject({ status: 'pending' })
   })
 
   it('fills in at once, without asking, for an Agent always allowed', async () => {

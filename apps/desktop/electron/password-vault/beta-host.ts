@@ -24,7 +24,7 @@ import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
 import { BetaPasswordRuns, type BetaRunHost, type RunInput } from './beta-run'
-import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, passwordVaultUnavailable, windowFillSchema, windowHostSchema, windowRelaySchema, windowRunSchema, type RemoteCaller, type RemoteOp, type WindowHost, type WindowRun } from './server-delivery'
+import { PASSWORD_AGENT_RPC, remoteOpSchema, passwordVaultUnavailable, windowFillSchema, windowHostSchema, windowRelaySchema, windowRunSchema, type RemoteCaller, type RemoteOp, type WindowHost, type WindowRun } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
 import { PasswordAccountLifetime } from './account-lifetime'
@@ -307,15 +307,11 @@ export const passwordBetaAgent = Object.freeze({
 
 /**
  * The account process of this computer asks the vault for one of its Agents (`password` over the window's own link,
- * server/window-calls.ts; `account` is that link's): answered as the device RPC above, and only for the account this
- * window shows. Another account's request is refused before any vault is opened: never answered from the shown
- * account's vault. Filling in is asked only here (server-delivery.ts windowFillSchema): the Agent's tab is this window's.
+ * server/window-calls.ts; `account` is that link's): answered as the device RPC above, and only from that account's
+ * vault (accounts.use). The link has already refused an account this window does not show (server/ssh-link-ipc.ts).
+ * Filling in is asked only here (server-delivery.ts windowFillSchema): the Agent's tab is this window's.
  */
 export async function answerPasswordWindowCall(payload: unknown, account: string): Promise<{ result?: unknown; error?: unknown }> {
-  if (!native) throw unavailable()
-  const shown = await native.account()
-  if (!shown) throw unavailable()
-  if (account !== shown) throw new PasswordAccountNotShownError()
   const relayed = windowRelaySchema.safeParse(payload)
   // Another machine of the account: only what its device RPC takes, and only for the account whose process passed it on.
   if (relayed.success) return relayed.data.user !== account ? passwordVaultUnavailable()

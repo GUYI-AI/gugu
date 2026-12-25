@@ -124,6 +124,7 @@ export default {
     "add": "Add",
     "alreadyFriend": "Already connected",
     "clearSearch": "Clear search",
+    "colleague": "Colleague",
     "emptyHint": "Type a name, Gugu ID or email. Results appear as you type.",
     "emptyTitle": "Find people",
     "guguNumberUnassigned": "Gugu ID not assigned",
