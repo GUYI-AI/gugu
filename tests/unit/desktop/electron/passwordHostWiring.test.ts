@@ -15,10 +15,13 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
       thisDevice: () => Promise<string>
       call: (device: string, payload: object, signal: AbortSignal) => Promise<unknown>
       privateLogin: unknown
+      runs: { refusal: (sessionId: string) => Promise<string | null> } | null
     }) => 'server-agent'),
     installPasswordBetaHost: vi.fn(),
+    bindHostPasswordVault: vi.fn(),
     passwordBetaAgent: 'desktop-agent',
     serverSessionPrivateLogin: vi.fn(),
+    passwordRunRefusal: vi.fn(async (sessionId: string) => `asked ${sessionId}`), deliverPasswordRunResult: vi.fn(), onSessionGone: vi.fn(),
     passwordRequestPresentation: () => ({ agentName: 'Agent', sessionTitle: 'Session' }),
   }
   const getSessionpageAuth = vi.fn<() => Promise<{ userId: string; accessToken: string } | null>>()
@@ -47,7 +50,7 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
     notifyPasswordVault: vi.fn(),
     emdash, getSessionpageAuth, localDeviceId, bindPasswordBetaAgent, crossMachine,
     crossMachineRequester: { call }, PASSWORD_AGENT_RPC: 'password-agent',
-    deviceKind: () => kind, callWindow, PASSWORD_WINDOW_CALL: 'password-window', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
+    deviceKind: () => kind, callWindow, PASSWORD_WINDOW_CALL: 'password-window', passwordVaultOfWindow: 'window-vault', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
     process: { env: { ...(serverMode ? { GUGU_SERVER_MODE: '1' } : {}), ...(accountProcesses ? { GUGU_ACCOUNT_PROCESS_MODE: '1' } : {}) } },
     mainWindow: null, SERVER_MODE: serverMode, desktopClosureBootReady: closureReady,
     desktopClosureHost: () => ({ isSealed }),
@@ -117,6 +120,10 @@ describe('password vault host wiring', () => {
     const f = install(serverMode, true, kind, accountProcesses)
     const host = f.emdash.createServerPasswordAgent.mock.calls[0]?.[0]
     expect(host?.privateLogin ? 'its own browser' : 'the open tab').toBe(where)
+    // The same line decides who runs a command with saved secrets: a server runs none.
+    expect(!!host?.runs).toBe(serverMode && kind === 'desktop')
+    // Connectors and Apps use the window's vault from an account's own process; a server has none.
+    expect(f.emdash.bindHostPasswordVault.mock.calls).toEqual(serverMode && kind === 'desktop' ? [['window-vault']] : [])
     expect(f.bindPasswordBetaAgent).toHaveBeenCalledExactlyOnceWith(host ? 'server-agent' : 'desktop-agent')
   })
 
@@ -124,6 +131,7 @@ describe('password vault host wiring', () => {
     const f = install(true, true, 'desktop', true)
     const requestId = '44444444-4444-4444-8444-444444444447'
     f.callWindow.mockResolvedValue({ result: { requestId, status: 'filled' } })
+    expect(await f.emdash.createServerPasswordAgent.mock.calls[0]![0].runs!.refusal('session')).toBe('asked session')
     const agent = createServerPasswordAgent(f.emdash.createServerPasswordAgent.mock.calls[0]![0] as unknown as ServerPasswordHost)
     const context = { kind: 'social', expectedOwnerUserId: 'owner', subjectId: 'agent', nativeSessionId: 'session' } as unknown as GuguMcpContext
     expect(await agent.request(context, new AbortController().signal, { credentialId: 'saved', url: 'https://site.example/login',

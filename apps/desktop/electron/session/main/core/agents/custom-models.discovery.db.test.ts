@@ -24,7 +24,7 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 // The host injects the login-shell snapshot; the user's own shell must not decide what these tests find.
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
-const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, customModelArmedEffort } = await import('./custom-models');
+const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, customModelArmedEffort, resolveCustomModelLaunch } = await import('./custom-models');
 
 const KEY = 'sk-live-0123456789abcdefWXYZ';
 const ROTATED = 'sk-live-ffffffffffffffffQRST';
@@ -493,4 +493,17 @@ it('passes on a level the custom model offers to the installed CLI, never one it
   expect(await armed('relay', 'persistent')).toBe('high');
   expect(await armed('chosen', 'persistent')).toBe('high');
   expect(await armed('only', 'persistent')).toBeNull();
+});
+
+it('starts Pi with the readable models while another saved key cannot be read', async () => {
+  const locked = await saveCustomModel({ name: 'Locked', apiKey: KEY, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [{ id: 'm' }] });
+  const open = await saveCustomModel({ name: 'Open', apiKey: ROTATED, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://open.example.test/v1' }], models: [{ id: 'n' }] });
+  session('pi-s', 'pi', customModelOptionId({ connectionId: open.id, modelId: 'n' }));
+  const offered = async () => {
+    const launch = await resolveCustomModelLaunch('pi', 'pi-s');
+    return launch && 'piProviders' in launch ? launch.piProviders.flatMap((provider) => provider.models.map((model) => model.id)).sort() : null;
+  };
+  expect(await offered()).toEqual(['m', 'n']);
+  refuseKeyOf(locked.credentialRef);
+  expect(await offered()).toEqual(['n']);
 });

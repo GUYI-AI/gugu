@@ -66,8 +66,8 @@ const { agentStatusWriter } = await import('./agent-status-writer');
 const { setSessionHostCopy } = await import('../host-copy');
 const { hostCatalog } = await import('../../../../../shared/host-localization');
 const { setSystemNotificationsUsable } = await import('../agent-hooks/system-notifications');
-const { setAgentNotificationOpener } = await import('../agent-hooks/notification');
-await import('../apps/app-notification-window');
+const { setAgentNotificationPorts } = await import('../agent-hooks/notification');
+const { agentBannerClicked } = await import('../apps/app-notification-window');
 
 let clock = 1_000;
 let cid = 'c0';
@@ -101,6 +101,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
     mocks.banners.length = 0;
     notifications.instances.length = 0;
     mocks.settings.enabled = true; mocks.settings.sound = true;
+    setAgentNotificationPorts({ bannerClicked: agentBannerClicked, open: async () => {} });
     cid = `c${clock}`;
     fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo')`).run();
     fixture.sqlite
@@ -109,7 +110,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
   });
   afterEach(() => {
     for (const notification of notifications.instances) notification.emit('close', {});
-    setAgentNotificationOpener(undefined);
+    setAgentNotificationPorts(undefined);
     fixture.close();
     mocks.db = undefined;
   });
@@ -134,7 +135,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
     const open = vi.fn(async () => {
       expect(notifications.window.focus).toHaveBeenCalledOnce();
     });
-    setAgentNotificationOpener(open);
+    setAgentNotificationPorts({ bannerClicked: agentBannerClicked, open });
     await deliver(event('start'));
     await deliver(event('wait', { waitKind: 'approval', waitId: 'w1' }));
     notifications.instances[0].emit('click');

@@ -50,8 +50,9 @@ export type AccountProcessesDeps = {
   log: AccountProcessLog
   /** Before an account's process starts: its directory made, under the root's lock, after the desktop's shared session
    * data was split per account (session-data-dir.ts `makeAccountDirectory`), and what of the machine's home is the
-   * account's carried into its own (account-home-carry.ts). The process starts once this is done; it never makes it. */
-  makeDirectory: (accountId: string) => void | Promise<void>
+   * account's carried into its own (account-home-carry.ts), until the account is `left`; a sign-out needs only what is
+   * there. The process starts once this is done; it never makes it. */
+  makeDirectory: (accountId: string, left?: () => boolean) => void | Promise<void>
   /** What the window is drawn in now (`appearanceChanged` says it moved). */
   appearance: () => WindowAppearance
   env?: NodeJS.ProcessEnv
@@ -415,7 +416,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       // A sign-out the window recorded and did not finish: done first, or this run fails (never runs on the old sign-in).
       await clearSignIn(accountId)
       if (intent.cancelled) throw stopped()
-      await deps.makeDirectory(accountId)
+      await Promise.resolve(deps.makeDirectory(accountId, () => intent.cancelled)).catch((error: unknown) => { throw intent.cancelled ? stopped() : error })
       if (intent.cancelled) throw stopped()
       const entry = start(accountId, mint, over)
       entries.set(accountId, entry)

@@ -1,7 +1,7 @@
-import { Capacitor } from '@capacitor/core';
 import type { ServedPage } from '@gugu/session-chat-ui/markdown-figures';
 import { platform } from '@/platform';
 import { rpc } from '@/session/renderer/lib/ipc';
+import { phonePreviewOrigins } from './phone-preview-origins';
 
 /**
  * Where an html-render page in a message is served, so it has an origin of its own (figures.ts `servePage`): the
@@ -13,9 +13,6 @@ export function htmlRenderPageServer(): (() => ServedPage) | undefined {
   if (platform.kind === 'electron') return desktopPage;
   return undefined;
 }
-
-/** Whether this phone's WebView answers preview addresses: Android's does (GuguPreviewOrigins.java), an iPhone's does not. */
-export const phonePreviewOrigins = () => platform.kind === 'capacitor' && Capacitor.isPluginAvailable('GuguPreviewOrigins');
 
 function phonePage(): ServedPage {
   const served = import('./chat-folder-preview-registration').then((module) => module.phonePage());
