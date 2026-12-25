@@ -176,8 +176,14 @@ function allDayOverlaps(event: NativeCalendarEvent, start: number, end: number):
   return utcDate(event.start_ms) <= lastDay && utcDate(event.end_ms) > firstDay
 }
 
+/** Someone else's words inside a question: on one line, without direction marks, and with quotes that cannot end ours. */
+function quotable(value: string, { quotes: [ours, nested] }: PhoneQuestions): string {
+  return [...value.replace(/[\p{Cc}\s]+/gu, ' ').replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')]
+    .map((character) => nested[ours.indexOf(character)] ?? character).join('')
+}
+
 function describeWhen(args: Record<string, unknown>, text: PhoneQuestions): string {
-  if (args.all_day === true) return typeof args.start === 'string' ? hostText(text.allDayOn, { date: args.start }) : text.allDay
+  if (args.all_day === true) return hostText(text.allDayOn, { date: utcDate(utcDayStart(args.start, 'start')) })
   const start = parseInstant(args.start, 'start')
   const end = args.end === undefined || args.end === null ? null : parseInstant(args.end, 'end')
   return end === null ? localIso(start) : `${localIso(start)} – ${localIso(end)}`
@@ -262,7 +268,7 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
     },
     confirmQuestion: (args, text) => {
       const title = requiredText(args, 'title')
-      return { question: hostText(text.eventCreate, { title, when: describeWhen(args, text) }) }
+      return { question: hostText(text.eventCreate, { title: quotable(title, text), when: describeWhen(args, text) }) }
     },
     run: async (args) => {
       const title = requiredText(args, 'title')
@@ -314,10 +320,10 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
     confirmQuestion: (args, text) => {
       requiredText(args, 'event_id')
       const changes: string[] = []
-      if (typeof args.title === 'string') changes.push(hostText(text.changeTitle, { value: args.title }))
+      if (typeof args.title === 'string') changes.push(hostText(text.changeTitle, { value: quotable(args.title, text) }))
       if (args.start !== undefined) changes.push(hostText(text.changeStart, { value: localIso(parseInstant(args.start, 'start')) }))
       if (args.end !== undefined) changes.push(hostText(text.changeEnd, { value: localIso(parseInstant(args.end, 'end')) }))
-      if (typeof args.location === 'string') changes.push(hostText(text.changeLocation, { value: args.location }))
+      if (typeof args.location === 'string') changes.push(hostText(text.changeLocation, { value: quotable(args.location, text) }))
       if (typeof args.description === 'string') changes.push(text.changeNotes)
       if (changes.length === 0) invalid('没有要改的字段')
       return { question: hostText(text.eventUpdate, { changes: changes.join(text.changeSeparator) }), details: { event_id: args.event_id } }

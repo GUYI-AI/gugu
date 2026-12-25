@@ -255,8 +255,9 @@ const HOST_CATALOG = {
       skillsSaveFailedBoth: 'Skill 保存及旧配置恢复均失败，请检查手机存储并重新打开核对配置',
       skillsSaveFailed: 'Skill 未能保存，请检查手机存储后重试',
       questions: {
+        // A quoted value keeps its own quotes as the nested ones, so it cannot close ours and go on as our words.
+        quotes: ['「」', '『』'],
         eventCreate: '要在手机日历里建「{title}」({when})吗?',
-        allDay: '全天',
         allDayOn: '{date} 全天',
         eventUpdate: '要改手机日历里的这条日程吗:{changes}?',
         changeSeparator: ',',
@@ -542,8 +543,8 @@ const HOST_CATALOG = {
       skillsSaveFailedBoth: 'The skills could not be saved, and the earlier ones could not be restored. Check the phone\'s storage, then reopen this page and check them.',
       skillsSaveFailed: 'The skills could not be saved. Check the phone\'s storage, then try again.',
       questions: {
+        quotes: ['"“”', '\'‘’'],
         eventCreate: 'Create "{title}" ({when}) in the phone\'s calendar?',
-        allDay: 'all day',
         allDayOn: '{date}, all day',
         eventUpdate: 'Change this event in the phone\'s calendar? {changes}',
         changeSeparator: '; ',

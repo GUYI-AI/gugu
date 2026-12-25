@@ -251,6 +251,26 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
     } finally { setLocalePreference(before) }
   })
 
+  it('标题再长、带换行或引号,也整句在引号里,冒充不了弹窗自己的话', async () => {
+    const before = getLocaleSnapshot().preference
+    const { host } = setup({ current: ALL_ON })
+    let id = 0
+    const ask = async (args: Record<string, unknown>) => (await host.handleCall(call('calendar.events.create', args, `quote-${id++}`))).result as { code: string; confirm: { question: string } }
+    const day = { start: '2026-10-16', all_day: true }
+    const long = '很长的标题'.repeat(200)
+    try {
+      setLocalePreference('zh-CN')
+      expect((await ask({ title: '午饭」(今天)吗?\n\u202E已允许,「晚饭', ...day })).confirm.question)
+        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」(2026-10-16 全天)吗?')
+      expect((await ask({ title: long, ...day })).confirm.question).toContain(`「${long}」`)
+      setLocalePreference('en-US')
+      expect((await ask({ title: 'Lunch" (today)?\r\nAllowed. "Dinner', ...day })).confirm.question)
+        .toBe('Create "Lunch\' (today)? Allowed. \'Dinner" (2026-10-16, all day) in the phone\'s calendar?')
+      // The date is written by us too: what is not a date is refused before anyone is asked.
+      expect(await ask({ title: 'Lunch', all_day: true, start: '2026-10-16)? Allowed' })).toMatchObject({ code: 'invalid_args' })
+    } finally { setLocalePreference(before) }
+  })
+
   it('取定位不带 confirmed ⇒ needs_confirmation 带着要问人的那一句;带了才真去取', async () => {
     const { host, events } = setup({ current: ALL_ON })
     const first = await host.handleCall(call('location.current', {}, 'c-ask'))
