@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
 import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
 import { callAccountApp } from '../../../../apps/desktop/electron/server/account-app-calls'
@@ -19,11 +19,9 @@ import type { DeviceRpcHandlers } from '../../../../packages/core/src/cloud/devi
 const DEVICE = 'account-device'
 // vitest.config.ts runs with no test timeout: a call that is never answered must fail its own case, not hang the job.
 const TIMEOUT = 5000
-const cleanups: (() => void)[] = []
+const cleanups: (() => unknown)[] = []
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) cleanup()
-  // The account process hears the window's link go on its socket's close.
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await Promise.all(cleanups.splice(0).map(cleanup => cleanup()))
 })
 
 async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp?: Parameters<typeof createDeviceLinkHost>[0]['answerApp']) {
@@ -36,7 +34,12 @@ async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp?: Para
     serveAttachConnection(socket, { warn: () => undefined, link })
   })
   await new Promise<void>((resolve) => server.listen(socketPath, resolve))
-  cleanups.push(() => { for (const socket of sockets) socket.destroy(); server.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  cleanups.push(async () => {
+    server.close()
+    // The account process hears the window's link go on its socket's close.
+    await Promise.all([...sockets].map(socket => socket.closed || new Promise((resolve) => socket.once('close', resolve).destroy())))
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
   return { socketPath, dropLinks: () => { for (const socket of sockets) socket.destroy() } }
 }
 
@@ -163,9 +166,10 @@ describe('the account process asks the window of this computer', () => {
     cleanups.push(() => remote.destroy())
     const frames: number[] = []
     const decoder = new FrameDecoder()
-    remote.on('data', (chunk: Buffer) => { for (const frame of decoder.push(chunk)) frames.push(frame.type) })
+    const answered = Promise.withResolvers<void>()
+    remote.on('data', (chunk: Buffer) => { for (const frame of decoder.push(chunk)) { frames.push(frame.type); answered.resolve() } })
     remote.write(encodeJsonFrame(FRAME.link, { v: 1 }))
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await answered.promise
     expect(frames).toEqual([FRAME.link])
     await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
     expect(frames).toEqual([FRAME.link])
@@ -196,7 +200,7 @@ describe('the account process asks the window of this computer', () => {
     account = null
     const pending = callWindow('act', { origin: null, action: { kind: 'openApp', extensionId: 'notes' } })
     const settled = pending.then(() => 'answered', (error: { code?: string }) => error.code)
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await vi.waitUntil(() => forwarded.length > 0, { timeout: TIMEOUT })
     expect(asked).toEqual([])
     expect(forwarded).toEqual([expect.objectContaining({ deviceId: DEVICE, message: expect.objectContaining({ payload: expect.objectContaining({ type: 'window.call', method: 'act' }) }) })])
     links.closeAll()
