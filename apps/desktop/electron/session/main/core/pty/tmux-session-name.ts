@@ -14,6 +14,8 @@ type TmuxShellOptions = {
   /** Socket label used to isolate local app sessions from the user's default server. */
   socketLabel?: string;
   attachOnly?: boolean;
+  /** Whoever watches is shown how the command ended (@@@terminal-end). Without it the terminal closes and says nothing. */
+  showEnd?: boolean;
 };
 
 /** tmux 自己管的、按终端算的变量:❌ 从客户端拷(`update-environment` 里不列它们)。 */
@@ -50,14 +52,17 @@ function tmuxTakeClientEnvironment(tmux: string): string {
  * account can. An app started since has cleared that folder, so it is made again.
  *
  * A shell reports a signal as 128 + its number: those that end any program are passed on as the signal; 130 (Ctrl+C) and
- * the rest stay a code, as a shell the person left would give.
+ * the rest stay a code.
+ *
+ * An update may have removed this tmux while the program ran: then nobody can be told, and the terminal closes at once.
  */
-function tmuxRunAndShowEnd(tmux: string, quotedName: string, startFile: string): string {
+function tmuxRunAndShowEnd(quotedBinary: string, tmux: string, quotedName: string, startFile: string): string {
   // The program keeps its own error output; only this script's is off, or its shell would write "Killed" over the last lines.
   return `trap : INT QUIT
 exec 3>&2 2>/dev/null
 (exec "$SHELL" -c "$(cat "$0"; rm -f "$0")" 2>&3 3>&-)
 code=$?
+command -v ${quotedBinary} >/dev/null || exit $code
 trap '' HUP
 tries=0
 while [ -z "$(${tmux} display-message -p -t "$TMUX_PANE" '#{session_last_attached}')" ] && [ $tries -lt 50 ]; do tries=$((tries + 1)); sleep 0.1; done
@@ -153,7 +158,10 @@ export function buildTmuxShellLine(
     // (d22 实测,#6264)。只关咕咕自己这个会话的状态栏,用户自己的 tmux 会话不受影响。
     `set-option -t ${quotedName} status off`,
   ].join(' \\; ');
-  const newSession = startFile && `${tmux} -u ${takeClientEnv}new-session -d -s ${quotedName} /bin/sh -c ${quoteShellArg(tmuxRunAndShowEnd(tmux, quotedName, startFile))} ${startFile}`;
+  const run = startFile && options.showEnd
+    ? tmuxRunAndShowEnd(quotedBinary, tmux, quotedName, startFile)
+    : 'exec "$SHELL" -c "$(cat "$0"; rm -f "$0")"';
+  const newSession = `${tmux} -u ${takeClientEnv}new-session -d -s ${quotedName} /bin/sh -c ${quoteShellArg(run)} ${startFile}`;
   // An attach prepared no new settings. Never start a replacement if the target just vanished.
   const open = startFile
     ? `if ${checkExists}; then ${dropStart}else ${newSession} || { ${dropStart}exit 1; }; fi`

@@ -1,7 +1,7 @@
-// A terminal in tmux ends for whoever watches it the way its program ended: same code or signal, last lines still there.
+// An agent's terminal in tmux ends for whoever watches it the way its program ended: same code or signal, last lines still there.
 // Real tmux, real terminals; each ending is compared with the same program without tmux.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as nodePty from 'node-pty';
@@ -27,7 +27,8 @@ afterEach(() => {
 const env = () => ({ PATH: process.env.PATH!, HOME: dir, LANG: 'C.UTF-8', TERM: 'xterm-256color', SHELL: '/bin/sh', TMUX_TMPDIR: dir });
 const tmux = (...args: string[]) => spawnSync(binary, ['-L', label, ...args], { env: env(), encoding: 'utf8' }).stdout.trim();
 const listed = () => tmux('list-sessions', '-F', '#{session_name}').split('\n').filter(Boolean);
-const inTmux = (name: string, command: string, attachOnly = false) => buildTmuxShellLine(`gugu-${name}`, command, { binary, socketLabel: label, attachOnly });
+const inTmux = (name: string, command: string, attachOnly = false, options: { binary?: string; showEnd?: boolean } = {}) =>
+  buildTmuxShellLine(`gugu-${name}`, command, { binary, socketLabel: label, attachOnly, showEnd: true, ...options });
 function watch(line: string) {
   let output = '';
   const pty = nodePty.spawn('/bin/sh', ['-c', line], { name: 'xterm-256color', cols: 100, rows: 30, cwd: dir, env: env() });
@@ -55,16 +56,32 @@ it.runIf(available).each([
   expect(listed()).toEqual([]);
 });
 
-it.runIf(available)('a shell left after a failed command, as without tmux', async () => {
-  const leave = async (line: string, keys: string) => {
-    const shell = watch(line);
+it.runIf(available)("except a person's own shell: left after a failed command or Ctrl+C, it closes and says nothing", async () => {
+  for (const [before, keys] of [['false\r', 'exit\r'], ['false\r', '\x04'], ['sleep 9\r', '\x03exit\r']]) {
+    const shell = watch(inTmux('shell', 'echo open; exec /bin/sh -i', false, { showEnd: false }));
     await shell.shows('open');
-    shell.pty.write('echo rea""dy; false\r');
+    shell.pty.write('echo rea""dy\r');
     await shell.shows('ready');
+    shell.pty.write(before);
+    await new Promise((resolve) => setTimeout(resolve, 200));
     shell.pty.write(keys);
-    return (await shell.end).exitCode;
-  };
-  for (const keys of ['exit\r', '\x04']) expect(await leave(inTmux('shell', 'echo open; exec /bin/sh -i'), keys)).toBe(await leave('echo open; exec /bin/sh -i', keys));
+    const seen = await shell.end;
+    expect(seen).toMatchObject({ exitCode: 0, after: expect.not.stringContaining('ready') });
+    expect(listed()).toEqual([]);
+  }
+});
+
+it.runIf(available)('and closes at once when an update removed its tmux while it ran', async () => {
+  const removed = join(dir, 'old-tmux');
+  symlinkSync(spawnSync('/bin/sh', ['-c', `command -v ${binary}`], { encoding: 'utf8' }).stdout.trim(), removed);
+  const viewer = watch(inTmux('a', `echo started; while [ ! -e ${dir}/go ]; do sleep 0.05; done; exit 7`, false, { binary: removed }));
+  await viewer.shows('started');
+  rmSync(removed);
+  const asked = Date.now();
+  writeFileSync(join(dir, 'go'), '');
+  await viewer.end;
+  expect(Date.now() - asked).toBeLessThan(3_000);
+  expect(listed()).toEqual([]);
 });
 
 it.runIf(available)('for everyone watching, each with its last lines', async () => {
