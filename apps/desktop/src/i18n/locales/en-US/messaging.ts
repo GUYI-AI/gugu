@@ -382,7 +382,6 @@ export default {
       "mentions": "Only notify the {{count}} mentioned",
       "directed": "Only notify these {{count}}",
       "everyone": "Notify everyone",
-      "passive": "No agents notified. Mention one to notify them.",
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
