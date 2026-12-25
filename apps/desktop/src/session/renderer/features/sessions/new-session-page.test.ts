@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { runInAction } from 'mobx';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -1134,8 +1134,9 @@ describe('NewSessionPage', () => {
     await renderPage();
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     });
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/first');
     const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]')).map(row => row.firstElementChild?.textContent);
     expect(rows).toEqual(['first', 'second']);
@@ -1152,17 +1153,40 @@ describe('NewSessionPage', () => {
       await renderPage();
       expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-      // While the remembered folder opens the trigger holds the unknown slot, ❌ 「选择文件夹」 replaced a moment later.
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"] [data-unknown]')).not.toBeNull();
+      // The trigger names the folder while it opens (another computer takes seconds): only the send waits.
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
       await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
+        expect(mocks.createSessionCallbackProjectId).toBe('project-1');
       });
-      expect(mocks.createSessionCallbackProjectId).toBe('project-1');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
       expect(mocks.createSessionStateWorkspaceId).toBe('ws-project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
+      folderMemory.value = undefined;
+    }
+  });
+
+  it('a folder on this computer opens with the backend link down', async () => {
+    myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-1', created_at: '2026-12-03T09:00:00Z' }];
+    folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
+    mocks.prompt = 'Explain the folder';
+    try {
+      // The mounts are read first: with the link down they would wait for it (a real window keeps them across restarts).
+      await renderPage();
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      vi.mocked(openFolderProject).mockClear();
+      onlineManager.setOnline(false);
+      await renderPage();
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+      });
+      expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
+    } finally {
+      onlineManager.setOnline(true);
       folderMemory.value = undefined;
     }
   });
