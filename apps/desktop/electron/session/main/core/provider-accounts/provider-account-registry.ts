@@ -50,9 +50,9 @@ export type ProviderAccountSecretStore = {
   getSecret(key: string, site: string): Promise<string | null>;
   setSecret(key: string, value: string): Promise<void>;
   deleteSecret(key: string): Promise<void>;
-  /** Stores that can read a secret with its sealed bytes and replace exactly those
-   * bytes inside a database transaction (the app's encrypted store). */
-  atomicSecretSnapshot?(db: AppDb | DrizzleTx, key: string): { sealed: string; secret: string } | null;
+  /** Stores that can replace exactly the sealed bytes they read, inside a database transaction (the app's encrypted store). */
+  sealedSecret?(db: AppDb | DrizzleTx, key: string): string | null;
+  openSealed?(sealed: string): Promise<string>;
   atomicSecretCompareAndSwap?(db: AppDb, key: string, expectedSealed: string, replacement: string): Promise<(tx: DrizzleTx) => boolean>;
 };
 
@@ -305,7 +305,7 @@ export class ProviderAccountRegistry {
    * replacement. Null for a missing or platform-kept account. Stores without
    * transactional snapshots answer null, so their callers never replace blindly. */
   async resolveSecretGeneration(providerId: string, accountId: string): Promise<{ secret: string; generation: string } | null> {
-    if (!this.secretStore.atomicSecretSnapshot) return null;
+    if (!this.secretStore.sealedSecret) return null;
     return readProviderSecretGeneration(this.db, this.secretStore, providerId, accountId);
   }
 

@@ -1,7 +1,7 @@
 import { accessTokenExpiresSoon, mcpOAuthCredentialsSchema, type McpOAuthCredentials } from '@gugu/session-plugins/integrations';
 import { refreshMcpCredentials, McpReauthorizationRequiredError } from '@main/core/integrations/mcp-oauth-flow';
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store';
-import { unreadableAsNone } from '@main/core/secrets/secret-unreadable';
+import { unreadableAsNone } from '../../../../foundation/secrets/secret-unreadable';
 
 // The tokens of the connectors signed in on the web, one record per library entry, sealed like every app secret.
 

@@ -30,7 +30,7 @@ import {
   refreshMcpCredentials,
 } from './mcp-oauth-flow';
 import { platformCredentials } from './platform-credentials-instance';
-import { SecureStorageUnavailableError } from '@main/core/secrets/secure-storage-unavailable';
+import { SecureStorageUnavailableError } from '../../../../foundation/secrets/secure-storage-unavailable';
 import { sessionHostCopy } from '@main/core/host-copy';
 
 /** 改了服务器 / 地址、授权码却留空:要重新填(界面按 `secret_required` 说,❌ 当成格式不对)。 */
