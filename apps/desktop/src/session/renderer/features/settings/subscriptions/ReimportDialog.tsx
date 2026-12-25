@@ -35,6 +35,8 @@ export function ReimportDialog({ providerId, machine, diff, titleId, onClose, on
     } catch (error) { setError(messageForUser(error)) }
     finally { setBusy(false) }
   }
+  // Files that are the same on both sides ask nothing; listing them buries the ones that do.
+  const listed = diff.entries.filter((entry) => entry.state !== 'unchanged')
   const own = (group: string) => diff.entries.filter((entry) => entry.group === group && SELECTABLE.includes(entry.state))
   const pickAll = (ids: string[], on: boolean) => setPicked((current) => {
     const next = new Set(current)
@@ -45,18 +47,19 @@ export function ReimportDialog({ providerId, machine, diff, titleId, onClose, on
   return <div className="flex min-h-0 flex-col" data-testid="agent-home-reimport-dialog">
       <DialogHeader><DialogTitle id={titleId}>{t('agentHome.reimportTitle')}</DialogTitle></DialogHeader>
       <DialogContentArea className="gap-4">
-        {[...new Set(diff.entries.map((entry) => entry.group))].map((group) => {
+        {!listed.length && <p>{t('agentHome.states.unchanged')}</p>}
+        {[...new Set(listed.map((entry) => entry.group))].map((group) => {
           const entries = own(group), on = entries.filter((entry) => picked.has(entry.id)).length
           return <fieldset key={group}>
             <legend className="font-medium"><label className="flex items-center gap-2">
               <Checkbox className={entries.length ? undefined : OFF_BOX} disabled={busy || !entries.length} checked={entries.length > 0 && on === entries.length} indeterminate={on > 0 && on < entries.length}
                 onCheckedChange={(checked) => pickAll(entries.map((entry) => entry.id), checked)} />
               <span className={entries.length ? undefined : 'opacity-50'}>{t(`agentHome.groups.${group}`)}</span></label></legend>
-            {diff.entries.filter((entry) => entry.group === group).map((entry) =>
+            {listed.filter((entry) => entry.group === group).map((entry) =>
               <label key={entry.id} className="ms-6 mt-2 flex items-start gap-2">
                 <Checkbox className={`mt-0.5 ${SELECTABLE.includes(entry.state) ? '' : OFF_BOX}`} disabled={busy || !SELECTABLE.includes(entry.state)} checked={picked.has(entry.id)}
                   onCheckedChange={(checked) => pickAll([entry.id], checked)} />
-                <span className={entry.state === 'unchanged' ? 'opacity-50' : undefined}><span className="block break-all">{entry.path}</span><span data-slot="field-description" className="block text-xs text-foreground-muted">
+                <span><span className="block break-all">{entry.path}</span><span data-slot="field-description" className="block text-xs text-foreground-muted">
                   {entry.uncertain ? t('agentHome.uncertain') : t(`agentHome.states.${entry.state}`)}
                 </span></span>
               </label>)}

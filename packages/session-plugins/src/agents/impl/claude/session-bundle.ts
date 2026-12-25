@@ -103,8 +103,8 @@ export const claudeSessionBundleDescriptor = {
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
       { id: 'agents', paths: ['agents/', 'commands/',
-        // Of a marketplace clone Claude needs only the listing to load what is installed from it.
-        { path: 'plugins/', skip: /^plugins\/marketplaces\/[^/]+\/(?!\.claude-plugin(\/marketplace\.json)?$)/ },
+        // Of a marketplace clone Claude needs only the listing to load what is installed from it; .in_use names running processes.
+        { path: 'plugins/', skip: /^plugins\/(?:marketplaces\/[^/]+\/(?!\.claude-plugin(\/marketplace\.json)?$)|cache\/.*\/\.in_use$)/ },
         // Claude rewrites these times on a marketplace refresh or a second install of the same plugin.
         { path: 'plugins/installed_plugins.json', repoint: true, writeTimes: ['installedAt', 'lastUpdated'] },
         { path: 'plugins/known_marketplaces.json', repoint: true, writeTimes: ['lastUpdated'] },

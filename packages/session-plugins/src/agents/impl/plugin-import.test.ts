@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,6 +46,28 @@ describe('plugins are imported as ordinary files', () => {
     await expect(read('plugins/marketplaces/market/tool/commands/run.md')).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(read('plugins/marketplaces/market/.git/HEAD')).rejects.toMatchObject({ code: 'ENOENT' });
     expect(Object.values(await states()).every((state) => state === 'unchanged')).toBe(true);
+  });
+
+  it('leaves behind the files that name the processes using a plugin', async () => {
+    const { home, read, source } = await fixture('claude');
+    await source('plugins/cache/market/tool/1.0.0/commands/run.md', 'run');
+    await source('plugins/cache/market/tool/1.0.0/.in_use/4242', '{"pid":4242}');
+
+    await importAgentHome(home, { groups: new Set(['agents']) });
+
+    expect(await read('plugins/cache/market/tool/1.0.0/commands/run.md')).toBe('run');
+    await expect(read('plugins/cache/market/tool/1.0.0/.in_use/4242')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('reports no failure for the registries inside a plugins folder that is a link', async () => {
+    const { home, source } = await fixture('claude');
+    await source('kept/installed_plugins.json', '{}');
+    await source('kept/known_marketplaces.json', '{}');
+    await symlink(join(home.userConfigRoot, 'kept'), join(home.userConfigRoot, 'plugins'), 'dir');
+
+    await importAgentHome(home, { groups: new Set(['agents']) });
+
+    expect((await diffAgentHome(home)).issues).toEqual([]);
   });
 
   it('follows a terminal change to a marketplace registry that both sides refreshed since', async () => {

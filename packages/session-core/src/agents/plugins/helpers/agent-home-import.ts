@@ -252,9 +252,14 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
   for (const path of paths) await visit(path, path.startsWith('../') ? parent : root, 0);
   return { items, directories, issues, newestMtime, mcpSecrets: [...mcpSecrets], mcpNames: [...mcpNames], projectMcpCount };
 
+  /** Already walked, or declared inside a folder that came along as a link: what is inside came with it. */
+  function covered(path: string, depth: number): boolean {
+    return seen.has(path) || (depth === 0 && items.some((item) => path.startsWith(`${item.path}/`)));
+  }
+
   async function visit(path: string, boundary: string, depth: number): Promise<void> {
     options.signal?.throwIfAborted();
-    if (seen.has(path)) return;
+    if (covered(path, depth)) return;
     seen.add(path);
     const full = resolve(boundary, path.startsWith('../') ? basename(path) : path);
     if (excluded(path, home.credentialPaths)) {
