@@ -19,7 +19,8 @@ export const IconKey = () => <svg width="16" height="16" viewBox="0 0 24 24" ari
 // what wraps from it goes on under ↪ and no number, so a wrapped line never looks like a new one, nor a new one like a
 // wrapped one.
 const PAD = 16, GAP = 12, FOOT = 32, FOOT_PAD = 12, TILE = 28, LINE = 20, TITLE_LINE = 24, FACT_LINE = 18, CODE_LINES = 10, BOX = 12, BOX_GAP = 8
-/** The line numbers' column, and the indent of what wraps (the width of `↪ `), in the code font. */
+/** The line numbers' column, and the indent of what wraps (the width of `↪ `), in the code font. The folder keeps the
+ * same room free at the end of its lines, for the mark of a hung space. */
 const GUTTER = 30, INDENT = 16
 export const RUN_WIDTH = 600
 const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.mono.join(', ')
@@ -55,15 +56,19 @@ function runShown(request: PasswordRunShown, t: ChatTranslator) {
   ]
   return { name, description, command, cwd, secrets, entries, warnings }
 }
-/** The command as its box draws it: each of its lines, numbered, as the visual lines it wraps into, each in pieces: a code
- * `passwordRunVisible` wrote is red, where it is easy to miss, also when it wraps. */
-function codeRows(command: string, width: number) {
-  return command.split('\n').map((text, index) => {
-    const parts: { text: string; code: boolean }[][] = [[]]
-    applySoftWraps(text, measureSoftWrap(text, width - GUTTER - INDENT, CODE_FONT).softWrapOffsets).split(PASSWORD_RUN_CODE).forEach((piece, place) =>
-      piece.split('\n').forEach((text, line) => { if (line) parts.push([]); parts.at(-1)!.push({ text, code: place % 2 === 1 }) }))
-    return { number: index + 1, parts }
+/** A text as the lines it wraps into, each in pieces: a code `passwordRunVisible` wrote is red, where it is easy to miss,
+ * also when it wraps. `hung`: the spaces a line broke at, past `from`. They take no room at its end, so a mark says they
+ * are there: `client/ old` must not look like `client/old`. */
+function brokenLines(text: string, width: number, font: string, from = 0) {
+  const { softWrapOffsets } = measureSoftWrap(text, width, font)
+  const lines: { pieces: { text: string; code: boolean }[]; hung: string }[] = [{ pieces: [], hung: '' }]
+  applySoftWraps(text, softWrapOffsets).split(PASSWORD_RUN_CODE).forEach((piece, place) =>
+    piece.split('\n').forEach((text, line) => { if (line) lines.push({ pieces: [], hung: '' }); lines.at(-1)!.pieces.push({ text, code: place % 2 === 1 }) }))
+  softWrapOffsets.forEach((offset, at) => {
+    const last = lines[at]!.pieces.at(-1)!, shown = last.text.replace(/ +$/, '')
+    if (offset > from && shown !== last.text) { lines[at]!.hung = last.text.slice(shown.length); last.text = shown }
   })
+  return lines
 }
 function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
   const inner = width - PAD * 2 - 2, scale = textScale()
@@ -74,15 +79,15 @@ function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, 
   let height = 2 + PAD * 2 + head + GAP + linesOf(shown.description, inner, sayFont) * line + GAP + line + GAP + FOOT_PAD + line
   for (const warning of shown.warnings) height += linesOf(warning, inner, sayFont) * line + GAP
   if (!open) return { ...shown, more: null, height }
-  const facts = [...shown.secrets, t('transcript.password.runCwd', { cwd: shown.cwd })]
+  const runsIn = t('transcript.password.runCwd', { cwd: shown.cwd }), where = brokenLines(runsIn, inner - BOX * 2 - INDENT, FACT_FONT, runsIn.indexOf(shown.cwd))
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
-  const rows = codeRows(shown.command, inner - BOX * 2 - 8)
-  const code = { rows, lines: rows.reduce((sum, row) => sum + row.parts.length, 0) }
+  const rows = shown.command.split('\n').map(text => brokenLines(text, inner - BOX * 2 - 8 - GUTTER - INDENT, CODE_FONT))
+  const code = { rows, lines: rows.reduce((sum, row) => sum + row.length, 0) }
   const codeHeight = Math.min(code.lines, CODE_LINES) * LINE
   const long = code.lines > CODE_LINES
-  const factLines = facts.reduce((sum, fact) => sum + linesOf(fact, inner - BOX * 2, FACT_FONT), 0) + (long ? 1 : 0)
+  const factLines = shown.secrets.reduce((sum, fact) => sum + linesOf(fact, inner - BOX * 2, FACT_FONT), where.length) + (long ? 1 : 0)
   height += GAP + BOX * 2 + factLines * FACT_LINE + BOX_GAP + codeHeight
-  return { ...shown, more: { where: facts.at(-1)!, code, codeHeight, long }, height }
+  return { ...shown, more: { where, code, codeHeight, long }, height }
 }
 export const passwordRunCardHeight = (request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) => runLayout(request, width, t, open).height
 
@@ -94,6 +99,13 @@ const readingOrder = { direction: 'ltr', 'unicode-bidi': 'bidi-override' } as co
 /** One drawn line of the command: at least as tall as the layout counts it, never cut. Nothing in a command can be
  * drawn over another line (`passwordRunVisible` shows such characters as codes), so nothing needs clipping. */
 const codeLine = { 'min-height': `${LINE}px`, 'line-height': `${LINE}px` } as const
+/** Drawn beside a text, not part of it: not read out, not copied. */
+const aside = { color: 'var(--muted-fg)', 'user-select': 'none' } as const
+/** One of `brokenLines`. The mark of a hung space takes no room, as the space takes none. */
+const BrokenLine = (props: { line: ReturnType<typeof brokenLines>[number] }) => <>
+  <For each={props.line.pieces}>{piece => piece.code ? <span data-code-escape style={{ color: 'var(--danger-fg)' }}>{piece.text}</span> : piece.text}</For>
+  <Show when={props.line.hung}><span aria-hidden="true" data-hung-space style={{ ...aside, position: 'absolute' }}>␣</span>{props.line.hung}</Show>
+</>
 /** Marks stacked on a letter may draw past their lines; that ink is clipped. The box is as tall as its text, so the text
  * itself never is. */
 const words = { ...wraps, 'text-wrap': 'wrap', overflow: 'hidden', 'flex-shrink': 0 } as const
@@ -194,15 +206,15 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0 }}>
       <div style={{ color: 'var(--muted-fg)', font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
         <For each={layout().secrets}>{secret => <div style={wraps}>{secret}</div>}</For>
-        <div style={{ ...wraps, ...readingOrder }}>{more().where}</div>
+        <div data-run-folder style={{ ...wraps, ...readingOrder }}><For each={more().where}>{line => <div style={{ position: 'relative' }}><BrokenLine line={line} /></div>}</For></div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
       <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
         'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>
-        <For each={more().code.rows}>{row => <div data-code-line={row.number} style={{ display: 'flex' }}>
-          <span aria-hidden="true" style={{ flex: 'none', width: `${GUTTER}px`, color: 'var(--muted-fg)', 'user-select': 'none' }}>{row.number}</span>
-          <span style={{ 'min-width': 0 }}><For each={row.parts}>{(part, index) => <div data-code-wrap={index() > 0 || undefined} style={codeLine}>
-            <Show when={index() > 0}><span aria-hidden="true" style={{ color: 'var(--muted-fg)', 'user-select': 'none' }}>↪ </span></Show><For each={part}>{piece => piece.code ? <span data-code-escape style={{ color: 'var(--danger-fg)' }}>{piece.text}</span> : piece.text}</For></div>}</For></span>
+        <For each={more().code.rows}>{(row, at) => <div data-code-line={at() + 1} style={{ display: 'flex' }}>
+          <span aria-hidden="true" style={{ ...aside, flex: 'none', width: `${GUTTER}px` }}>{at() + 1}</span>
+          <span style={{ 'min-width': 0 }}><For each={row}>{(part, index) => <div data-code-wrap={index() > 0 || undefined} style={{ ...codeLine, position: 'relative' }}>
+            <Show when={index() > 0}><span aria-hidden="true" style={aside}>↪ </span></Show><BrokenLine line={part} /></div>}</For></span>
         </div>}</For>
       </pre>
     </div>}</Show>

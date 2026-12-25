@@ -31,6 +31,10 @@ describe('what a run card draws', () => {
     expect(passwordRunVisible(stacked, 'words')).toEqual({ text: 'ก' + '\u0e38'.repeat(3) + '‹U+0E38›'.repeat(32), codes: ['‹U+0E38›'] })
     expect(passwordRunVisible('echo 字\u302a', 'code')).toEqual({ text: 'echo 字‹U+302A›', codes: ['‹U+302A›'] })
   })
+  it('draws at most fifteen spaces in a row: what follows a longer run must not be missed', () => {
+    expect(passwordRunVisible('if x:\n' + ' '.repeat(15) + 'y', 'code').codes).toEqual([])
+    expect(passwordRunVisible('curl a' + ' '.repeat(17) + '; curl b', 'code')).toEqual({ text: 'curl a' + ' '.repeat(15) + '‹U+0020›‹U+0020›; curl b', codes: ['‹U+0020›'] })
+  })
   it('draws a space in a folder only alone between two characters of a name', () => {
     expect(passwordRunVisible('/Users/me/My Documents/项目', 'folder')).toEqual({ text: '/Users/me/My Documents/项目', codes: [] })
     for (const [folder, shown] of [['/w/app ', '/w/app‹U+0020›'], ['/w/app /x', '/w/app‹U+0020›/x'], ['/w/ app', '/w/‹U+0020›app'], ['/w/my  app', '/w/my‹U+0020›‹U+0020›app'], ['/w/app\n', '/w/app‹U+000A›']])

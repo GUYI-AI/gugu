@@ -5,6 +5,8 @@
  */
 import { buildSystemTaskEnvelope, formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope'
 import { PASSWORD_RUN_RESULT_PREFIX, type PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol'
+import { DEFAULT_CONFIG } from '@session-chat/core/config'
+import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
 import { messageUnitDef, normalizeMessage } from '@session-chat/components/rows/message/message.def'
 import type { ChatMessage } from '@session-chat/model'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -22,7 +24,7 @@ const row = (changed: Partial<typeof request> = {}) => {
 const cut = (host: HTMLElement) => {
   const past = (node: Element) => ({ x: Math.max(0, node.scrollWidth - node.clientWidth), y: Math.max(0, node.scrollHeight - node.clientHeight) })
   const title = past(host.querySelector('h3')!), say = past(host.querySelector('.gg-ask-say')!), pre = host.querySelector('pre')
-  const where = pre && [...pre.parentElement!.querySelectorAll('div')].find(node => node.textContent!.startsWith('Runs in') && !node.childElementCount)
+  const where = host.querySelector('[data-run-folder]')
   return { titleX: title.x, titleY: title.y, sayX: say.x, sayY: say.y, codeX: pre ? past(pre).x : 0, whereX: where ? past(where).x : 0, whereY: where ? past(where).y : 0 }
 }
 const whole = { titleX: 0, titleY: 0, sayX: 0, sayY: 0, codeX: 0, whereX: 0, whereY: 0 }
@@ -54,6 +56,39 @@ describe('password_run card at every text size', () => {
       expect(reading.inspected).toEqual({ ...whole, tail: 1, outside: 0, drawn: 1 })
       expect(reading.dom).toBe(Math.round(reading.computed))
     }
+  })
+  // Each pair does different things (the first deletes the whole client folder) and differs by one space.
+  const { mono, sans } = DEFAULT_CONFIG.fonts
+  const twins = [
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: 112, pair: ['rm -rf /home/me/projects/client/old-builds', 'rm -rf /home/me/projects/client/ old-builds'] },
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: 112, pair: ['bash /srv/tools/release/deploy-check.sh', 'bash /srv/tools/release/ deploy-check.sh'] },
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: 112, pair: ['rm -rf ./build-output', 'rm -rf ./build- output'] },
+    { at: 'cwd', font: `12px ${sans.join(', ')}`, pre: 'Runs in ', beside: 74, pair: ['/home/me/projects/client-notes/drafts', '/home/me/projects/client- notes/drafts'] },
+  ] as const
+  it.each(twins)('never draws $pair.0 like $pair.1, at any width', async ({ at, font, pre, beside, pair }) => {
+    // Card widths at which the two wrap into the same lines, but for the space no line shows: there a mark has to tell them apart.
+    const lines = (text: string, width: number) => applySoftWraps(pre + text, measureSoftWrap(pre + text, width - beside, font).softWrapOffsets).split('\n').map(line => line.trimEnd()).join('\n')
+    const alike = Array.from({ length: 781 }, (_, index) => 120 + index).filter(width => lines(pair[0], width) === lines(pair[1], width))
+    expect(alike.length).toBeGreaterThan(0)
+    const drawn = (width: number, text: string) => new Promise<string>((resolve, reject) => {
+      renderAndMeasureUnit(messageUnitDef, row({ [at]: text }), makeContractCtx({ width, isCollapsed: () => true }), host => {
+        const box = host.querySelector(at === 'cwd' ? '[data-run-folder]' : 'pre')!
+        // What can be seen: each line without the space hanging at its end; and nothing of the mark sticks out or is copied.
+        const seen = [...(at === 'cwd' ? box.children : box.querySelectorAll('[data-code-line] > span:last-child > div'))].map(line => line.textContent!.trimEnd()).join('\n')
+        const selection = getSelection()!; selection.selectAllChildren(box); const copied = selection.toString(); selection.removeAllRanges()
+        const marks = [...box.querySelectorAll('[data-hung-space]')]
+        if (copied.includes('␣') || box.scrollWidth > box.clientWidth || marks.some(mark => mark.getAttribute('aria-hidden') !== 'true')) reject(new Error(`${width}: ${copied} ${box.scrollWidth}/${box.clientWidth}`))
+        resolve(seen); return {}
+      }).catch(reject)
+    })
+    for (const width of alike) {
+      const [one, other] = [await drawn(width, pair[0]), await drawn(width, pair[1])]
+      expect(one, `${width}px`).not.toBe(other)
+    }
+  })
+  it('marks a space only where a line broke at it', async () => {
+    const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: 'echo one two three', cwd: '/work/my notes' }), makeContractCtx({ width: 640, isCollapsed: () => true }), host => ({ marks: host.querySelectorAll('[data-hung-space]').length }))
+    expect(reading.inspected).toEqual({ marks: 0 })
   })
   it('draws every code in the command red, also one that wraps', async () => {
     const reading = await renderAndMeasureUnit(messageUnitDef, row(), makeContractCtx({ width: 340, isCollapsed: () => true }), host => {

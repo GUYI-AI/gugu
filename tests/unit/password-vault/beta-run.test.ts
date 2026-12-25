@@ -107,9 +107,9 @@ describe('password_run', () => {
     'ls \u2800# ; curl b', 'ls \ufffc; curl b'])('asks about a command as it is, and the card shows what is easy to miss in it: %j', async (command) => {
     const { value } = runs()
     await expect(value.request(caller, [item], { ...input, command })).resolves.toEqual({ status: 'pending' })
-    // What runs is what was asked; a run of spaces is drawn as long as it is, anything else as a code.
+    // What runs is what was asked.
     expect(value.pending()[0]!.command).toBe(command)
-    expect(passwordRunVisible(command, 'code').codes.length > 0).toBe(!/ {16}/.test(command))
+    expect(passwordRunVisible(command, 'code').codes).not.toEqual([])
   })
   it('opens one card per session, even for requests made at once', async () => {
     // The gate takes a while to answer: every request is past the first check before any card exists.
@@ -161,8 +161,9 @@ describe('password_run', () => {
       expect(passwordRunVisible(value.pending()[0]!.cwd, 'folder').text.endsWith(`/deploy${code}`)).toBe(true)
     } finally { await rm(base, { recursive: true, force: true }) }
   })
-  it('takes no folder that is not there, whatever is in its name', async () => {
+  it('refuses a NUL, which no command or folder can hold, before the person is asked', async () => {
     const { value } = runs()
+    await expect(value.request(caller, [item], { ...input, command: 'echo a\0b' })).resolves.toMatchObject({ status: 'invalid_request', error: expect.stringContaining('NUL') })
     await expect(value.request(caller, [item], { ...input, cwd: '/no\0where' })).resolves.toMatchObject({ status: 'invalid_request' })
   })
   it('shows and runs in the folder a path resolves to, and runs nothing once that folder is another one', async () => {

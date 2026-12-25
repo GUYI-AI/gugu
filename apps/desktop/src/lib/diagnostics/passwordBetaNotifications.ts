@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { PasswordGrantCandidate, PasswordRequestView, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordRunVisible, type PasswordGrantCandidate, type PasswordRequestView, type PasswordSaveDraft, type PasswordSnapshot, type PasswordUiCommand, type PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordErrorText } from '../passwordErrorText'
 import { followLink } from '../guguLinks'
 import { replica, useReplica, type Retry } from '../replica'
@@ -54,6 +54,12 @@ export function usePasswordVault(): { snapshot: PasswordSnapshot | undefined; fa
   return reading.state === 'value' ? { snapshot: reading.value, failure: reading.error, retry: reading.retry } : { snapshot: undefined, failure: null }
 }
 
+/** What a request asks, as the notification list says it: a run by its name, drawn as its card draws it; else the site,
+ * without the secure scheme every one of them has. */
+export function passwordRequestDetail(request: PasswordRequestView, t: (key: 'passwords.bellRun' | 'passwords.bellSave' | 'passwords.bellUse', values: Record<string, string>) => string): string {
+  if (request.kind === 'run') return t('passwords.bellRun', { name: passwordRunVisible(request.name, 'words').text })
+  return t(request.kind === 'save' ? 'passwords.bellSave' : 'passwords.bellUse', { site: request.origin.replace(/^https:\/\//, '') })
+}
 export const passwordNotifications = (snapshot: PasswordSnapshot | undefined): PasswordRequestView[] =>
   snapshot ? [...snapshot.approvals, ...snapshot.saves, ...snapshot.runs ?? []] : []
 

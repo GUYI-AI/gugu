@@ -52,9 +52,10 @@ export function maskValues(text: string, values: readonly string[]): string {
 }
 
 const DENIED = "The owner's password permission rules do not let this Agent use saved values."
-/** What is wrong with a request as given, before any saved entry is looked at. No character is: the card shows each as it
- * is or as a code (`passwordRunVisible`). */
+/** What is wrong with a request as given, before any saved entry is looked at. Characters are not: the card shows
+ * each as it is or as a code (`passwordRunVisible`). A NUL cannot reach a command at all. */
 function inputProblem(input: RunInput): string | undefined {
+  if (input.command.includes('\0')) return 'A command cannot hold a NUL character.'
   const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
   if (reserved) return `${reserved.env} changes what the command runs; use another env name and refer to it in the command.`
   if (!isAbsolute(input.cwd) || !folder(input.cwd)) return 'cwd must be an existing absolute directory.'
