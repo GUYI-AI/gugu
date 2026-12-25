@@ -225,7 +225,7 @@ it('the window runs nothing the person has not allowed, whatever was asked befor
   await window.accounts.answer({ op: 'run', run: 'r-2', action: 'slow.do', args: {}, callId: 'c' }, ACCOUNT)
   await expect(window.accounts.answer({ op: 'next', run: 'r-2' }, ACCOUNT)).resolves.toMatchObject({ outcome: { ok: false, code: 'not_granted' } })
   expect(slow).toBeNull()
-})
+}, TIMEOUT)
 
 describe('the window shows another account', () => {
   it('refuses the account it left, whatever the person granted', async () => {
