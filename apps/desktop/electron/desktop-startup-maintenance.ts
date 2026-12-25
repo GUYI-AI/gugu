@@ -52,13 +52,17 @@ function keepLastAccountForClaude(warn: (message: string, fields?: object) => vo
   const home = join(agentHomesHome(process.env), AGENT_HOMES_DIRNAME, 'claude')
   const file = join(home, 'live-account.json'), signedIn = humanAuthSessionFile()
   if (!existsSync(home) || existsSync(file)) return
-  let lastAccount: unknown = ''
   try {
-    if (existsSync(signedIn)) lastAccount = (JSON.parse(readFileSync(signedIn, 'utf8')) as { user_id?: unknown }).user_id
+    let lastAccount: unknown = ''
+    try {
+      if (existsSync(signedIn)) lastAccount = (JSON.parse(readFileSync(signedIn, 'utf8')) as { user_id?: unknown }).user_id
+    } catch (error) {
+      warn('The account signed in last could not be read', { error: String(error) })
+    }
+    writeFileSync(file, JSON.stringify({ lastAccount }), { mode: 0o600 })
   } catch (error) {
-    warn('The account signed in last could not be read', { error: String(error) })
+    warn('The account signed in last could not be kept', { error: String(error) })
   }
-  writeFileSync(file, JSON.stringify({ lastAccount }), { mode: 0o600 })
 }
 
 export function acquireDesktopInstance(serverMode: boolean): boolean {

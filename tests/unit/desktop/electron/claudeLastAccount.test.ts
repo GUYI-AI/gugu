@@ -1,6 +1,6 @@
 // Before the page signs anyone in, the window's first start keeps which account this computer was used by, once, for the
 // account that later claims Claude's sign-in in use (desktop-startup-maintenance.ts @@@claude-last-account).
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -37,4 +37,13 @@ it('leaves the record of whose sign-in is in use as it is', async () => {
   signedIn('B')
   await start()
   expect(readFileSync(kept(), 'utf8')).toContain('"account":"A"')
+})
+
+it('starts all the same when it cannot be kept', async () => {
+  mkdirSync(path.dirname(kept()), { recursive: true })
+  // A link to where nothing can be written: the write fails, for root too.
+  symlinkSync(path.join(home, 'missing', 'live-account.json'), kept())
+  signedIn('A')
+  expect(await start()).toBe(true)
+  expect(existsSync(kept())).toBe(false)
 })
