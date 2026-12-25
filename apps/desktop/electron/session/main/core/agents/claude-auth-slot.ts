@@ -496,7 +496,8 @@ async function recordOwner(paths: ClaudeAuthSlotPaths, live: Account | null, own
 /**
  * 从前每个存放目录里各有一条记录,不写咕咕账号。只在新记录还没有时认一次:
  * - 和活动根里的 Claude 账号对得上的那条就是主人,几条都对得上取最新的。
- * - 各账号有自己的目录、而且不止一个账号时:一条都对不上,活动根里的归升级前最后在用的账号(它用的本来就是这份);
+ * - 各账号有自己的目录、而且不止一个账号时:只认写着账号自己添加的连接的记录,写着原生的说不出是谁登的;
+ *   一条都对不上,活动根里的归升级前最后在用的账号(它用的本来就是这份);
  *   不知道是谁,就另存副本、活动根留成没登录。保管着的原生登录说不出是谁的,也另存副本,要用就重新登录。
  * - 账号共用一个目录时照旧共用原生登录,只有与另一个咕咕账号的连接是同一个 Claude 账号的不再用。
  */
@@ -510,7 +511,8 @@ async function adoptEarlierRecords(paths: ClaudeAuthSlotPaths, connectionIds: re
   const records = await earlierRecords(paths, own ? [...list, { account: '', root: homes.shared }] : list, accountOf, live);
   const last = await lastAccountBefore(paths);
   const several = own && new Set([...list.map((entry) => entry.account), last || paths.account]).size > 1;
-  const held = several && live && records[0]?.state.identity !== live.identity ? undefined : records[0];
+  const held = several
+    ? records.find(({ state }) => state.connectionId !== NATIVE && (!live || state.identity === live.identity)) : records[0];
   // 只有一个账号又没有记录 = 从没换过,活动根里就是它的原生登录。
   if (!held && !several) return;
   const elsewhere = async (home: ClaudeSignInHome | undefined, identity: string) => {

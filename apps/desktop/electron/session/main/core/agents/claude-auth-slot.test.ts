@@ -195,6 +195,16 @@ describe('records kept by earlier builds', () => {
     expect(await at(live())).toBe('ann a3');
   });
 
+  it.each(['A', 'B'])('leaves one another account only recorded as from the terminal with the account used last, %s opening first', async (first) => {
+    await put(live(), 'ann', 'a3', 8);
+    await earlier(homeOf('B', true), { connectionId: 'native', identity: 'ann' }, 1000);
+    await lastUsedBy('A');
+    for (const account of first === 'A' ? ['A', 'B', 'A'] : ['B', 'A', 'B']) {
+      await native(account);
+      expect(await at(live())).toBe(account === 'A' ? 'ann a3' : 'signed out');
+    }
+  });
+
   it.each(['A', 'B'])('leaves one that is no record\'s with the account used last, and each recorded one with its own, %s opening first', async (first) => {
     await put(live(), 'ann', 'a3', 8);
     await put(vaultOf('B', 'b-work'), 'bob', 'b1');
