@@ -31,6 +31,8 @@ type SessionpageLeg = 'acp' | 'tui';
 
 type EffectiveProvider = {
   providerId: AgentProviderId | null;
+  /** This box's own pick, known without any read. */
+  providerOverride: AgentProviderId | null;
   setProviderOverride: (id: AgentProviderId | null) => void;
   createDisabled: boolean;
   error: string | null;
@@ -96,7 +98,7 @@ export function useEffectiveProvider(
 
   if (!known || !knownProviderIds || !sessionpageProviderIds) {
     const errorMessage = agentsReading.state === 'error' ? translate('composer.agentsLoadFailed') : null;
-    return { providerId: null, setProviderOverride, createDisabled: true, error: errorMessage, chosenByUser: false, known: false };
+    return { providerId: null, providerOverride, setProviderOverride, createDisabled: true, error: errorMessage, chosenByUser: false, known: false };
   }
 
   const { providerId, createDisabled, error, chosenByUser } = resolveSessionProviderSelection({
@@ -123,5 +125,5 @@ export function useEffectiveProvider(
   // Nothing picked while the installed agents are still being read is not an answer yet: a home card waiting to send
   // would take it for "no agent here" and stop.
   const settled = providerId !== null || statusesReading.state !== 'unknown';
-  return { providerId, setProviderOverride, createDisabled, error: errorMessage, chosenByUser, known: settled };
+  return { providerId, providerOverride, setProviderOverride, createDisabled, error: errorMessage, chosenByUser, known: settled };
 }
