@@ -27,8 +27,10 @@ const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.m
 const FACT_FONT = `12px ${SANS}`, CODE_FONT = `12px ${MONO}`
 /** The person's text size, the one number `ask-card.css` scales by (the phone's system size; 1 elsewhere). */
 const textScale = () => typeof document === 'undefined' ? 1 : Number(document.documentElement.style.getPropertyValue('--text-scale')) || 1
-/** How many lines a text takes; the browser wraps it by the same rule. */
-const linesOf = (value: string, width: number, font: string) => measureSoftWrap(value, width, font).visualLineCount
+/** A text with the line breaks it was measured with, which are the ones drawn: a browser breaks CJK punctuation and
+ * quotes elsewhere, and the card would be taller than its place in the transcript. */
+const broken = (value: string, width: number, font: string) => applySoftWraps(value, measureSoftWrap(value, width, font).softWrapOffsets)
+const linesIn = (text: string) => text.split('\n').length
 /** Which entry, and which of its values, a variable takes: whole on the card, however long, so it wraps. */
 function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslator, seen: (text: string) => string) {
   const env = `$${secret.env}`, credential = seen(secret.credential)
@@ -37,7 +39,7 @@ function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslat
   return t('transcript.password.runSecretField', { env, credential, field })
 }
 /** Every text of the request as the card draws it (`passwordRunVisible`), and what the card warns about: characters shown
- * as codes (named), a command of more than one line, and URL hosts written with non-ASCII letters. */
+ * as codes (named), a command of more than one line, lines that end with spaces, and URL hosts written with non-ASCII letters. */
 function runShown(request: PasswordRunShown, t: ChatTranslator) {
   const codes = new Set<string>()
   const visible = (text: string, kind: Parameters<typeof passwordRunVisible>[1]) => { const shown = passwordRunVisible(text, kind); for (const code of shown.codes) codes.add(code); return shown.text }
@@ -48,46 +50,59 @@ function runShown(request: PasswordRunShown, t: ChatTranslator) {
   const secrets = request.secrets.map(secret => secretText(secret, t, seen))
   const entries = [...new Map(request.secrets.map(secret => [secret.credentialId, { credentialId: secret.credentialId, credential: seen(secret.credential) }])).values()]
   const lines = request.command.split('\n').length
+  // After a backslash such a space starts a second command, where the line's end alone would not: said also while folded.
+  const endSpaces = / (\n|$)/.test(request.command)
   const notice = passwordRunCodesNotice([...codes], t)
   const warnings = [
     ...notice ? [notice] : [],
     ...lines > 1 ? [t('transcript.password.runCommandLines', { count: lines })] : [],
+    ...endSpaces ? [t('transcript.password.runEndSpaces')] : [],
     ...passwordRunForeignHosts(request.command).map(host => t('transcript.password.runForeignHost', { host })),
   ]
   return { name, description, command, cwd, secrets, entries, warnings }
 }
+/** Marks of hung spaces that fit beside a full line, in the room of `INDENT`. */
+const MARKS_BESIDE = 2
+type Line = { pieces: { text: string; code: boolean }[]; hung: string; marks: string }
 /** A text as the lines it wraps into, each in pieces: a code `passwordRunVisible` wrote is red, where it is easy to miss,
- * also when it wraps. `hung`: the spaces a line broke at, past `from`. They take no room at its end, so a mark says they
- * are there: `client/ old` must not look like `client/old`. */
-function brokenLines(text: string, width: number, font: string, from = 0) {
+ * also when it wraps. `hung`: the spaces at a line's end, wrapped there or ended there, past `from`. Nothing shows them,
+ * and each can change what runs, so each has a mark: beside the line, or on the next ones when they are many. */
+function brokenLines(text: string, width: number, font: string, from = 0): Line[] {
   const { softWrapOffsets } = measureSoftWrap(text, width, font)
-  const lines: { pieces: { text: string; code: boolean }[]; hung: string }[] = [{ pieces: [], hung: '' }]
+  const lines: Line[] = [{ pieces: [], hung: '', marks: '' }]
   applySoftWraps(text, softWrapOffsets).split(PASSWORD_RUN_CODE).forEach((piece, place) =>
-    piece.split('\n').forEach((text, line) => { if (line) lines.push({ pieces: [], hung: '' }); lines.at(-1)!.pieces.push({ text, code: place % 2 === 1 }) }))
-  softWrapOffsets.forEach((offset, at) => {
-    const last = lines[at]!.pieces.at(-1)!, shown = last.text.replace(/ +$/, '')
-    if (offset > from && shown !== last.text) { lines[at]!.hung = last.text.slice(shown.length); last.text = shown }
+    piece.split('\n').forEach((text, line) => { if (line) lines.push({ pieces: [], hung: '', marks: '' }); lines.at(-1)!.pieces.push({ text, code: place % 2 === 1 }) }))
+  return lines.flatMap((line, at) => {
+    const last = line.pieces.at(-1)!, shown = last.text.replace(/ +$/, '')
+    if ((softWrapOffsets[at] ?? text.length) <= from || shown === last.text) return [line]
+    line.hung = last.text.slice(shown.length)
+    last.text = shown
+    const marks = '␣'.repeat(line.hung.length)
+    if (marks.length <= MARKS_BESIDE) return [{ ...line, marks }]
+    return [line, ...broken(marks, width, font).split('\n').map(marks => ({ pieces: [], hung: '', marks }))]
   })
-  return lines
 }
 function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
   const inner = width - PAD * 2 - 2, scale = textScale()
   const shown = runShown(request, t)
   const sayFont = `${14 * scale}px ${SANS}`, line = LINE * scale
   // The title's own 2px above and below.
-  const head = Math.max(TILE, linesOf(shown.name, inner - TILE - GAP, `600 ${16 * scale}px ${SANS}`) * TITLE_LINE * scale + 4)
-  let height = 2 + PAD * 2 + head + GAP + linesOf(shown.description, inner, sayFont) * line + GAP + line + GAP + FOOT_PAD + line
-  for (const warning of shown.warnings) height += linesOf(warning, inner, sayFont) * line + GAP
-  if (!open) return { ...shown, more: null, height }
+  const title = broken(shown.name, inner - TILE - GAP, `600 ${16 * scale}px ${SANS}`), description = broken(shown.description, inner, sayFont)
+  const warnings = shown.warnings.map(warning => broken(warning, inner, sayFont)), secrets = shown.secrets.map(secret => broken(secret, inner - BOX * 2, FACT_FONT))
+  const drawn = { ...shown, title, description, warnings, secrets }
+  const head = Math.max(TILE, linesIn(title) * TITLE_LINE * scale + 4)
+  let height = 2 + PAD * 2 + head + GAP + linesIn(description) * line + GAP + line + GAP + FOOT_PAD + line
+  for (const warning of warnings) height += linesIn(warning) * line + GAP
+  if (!open) return { ...drawn, more: null, height }
   const runsIn = t('transcript.password.runCwd', { cwd: shown.cwd }), where = brokenLines(runsIn, inner - BOX * 2 - INDENT, FACT_FONT, runsIn.indexOf(shown.cwd))
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
   const rows = shown.command.split('\n').map(text => brokenLines(text, inner - BOX * 2 - 8 - GUTTER - INDENT, CODE_FONT))
   const code = { rows, lines: rows.reduce((sum, row) => sum + row.length, 0) }
   const codeHeight = Math.min(code.lines, CODE_LINES) * LINE
   const long = code.lines > CODE_LINES
-  const factLines = shown.secrets.reduce((sum, fact) => sum + linesOf(fact, inner - BOX * 2, FACT_FONT), where.length) + (long ? 1 : 0)
+  const factLines = secrets.reduce((sum, secret) => sum + linesIn(secret), where.length) + (long ? 1 : 0)
   height += GAP + BOX * 2 + factLines * FACT_LINE + BOX_GAP + codeHeight
-  return { ...shown, more: { where, code, codeHeight, long }, height }
+  return { ...drawn, more: { where, code, codeHeight, long }, height }
 }
 export const passwordRunCardHeight = (request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) => runLayout(request, width, t, open).height
 
@@ -101,10 +116,10 @@ const readingOrder = { direction: 'ltr', 'unicode-bidi': 'bidi-override' } as co
 const codeLine = { 'min-height': `${LINE}px`, 'line-height': `${LINE}px` } as const
 /** Drawn beside a text, not part of it: not read out, not copied. */
 const aside = { color: 'var(--muted-fg)', 'user-select': 'none' } as const
-/** One of `brokenLines`. The mark of a hung space takes no room, as the space takes none. */
-const BrokenLine = (props: { line: ReturnType<typeof brokenLines>[number] }) => <>
+/** One of `brokenLines`. The marks of hung spaces take no room, as the spaces take none. */
+const BrokenLine = (props: { line: Line }) => <>
   <For each={props.line.pieces}>{piece => piece.code ? <span data-code-escape style={{ color: 'var(--danger-fg)' }}>{piece.text}</span> : piece.text}</For>
-  <Show when={props.line.hung}><span aria-hidden="true" data-hung-space style={{ ...aside, position: 'absolute' }}>␣</span>{props.line.hung}</Show>
+  <Show when={props.line.marks}><span aria-hidden="true" data-hung-space style={{ ...aside, position: 'absolute' }}>{props.line.marks}</span></Show>{props.line.hung}
 </>
 /** Marks stacked on a letter may draw past their lines; that ink is clipped. The box is as tall as its text, so the text
  * itself never is. */
@@ -189,7 +204,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     style={{ 'min-height': `${layout().height}px`, 'font-family': vars.fontSans }}>
     <div class="gg-ask-head" style={{ 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
-      <h3 class="gg-ask-title" style={{ ...words, 'flex-shrink': 1 }}>{layout().name}</h3>
+      <h3 class="gg-ask-title" style={{ ...words, 'flex-shrink': 1 }}>{layout().title}</h3>
     </div>
     <p class="gg-ask-say" style={words}>{layout().description}</p>
     <For each={layout().warnings}>{warning => <p role="alert" style={{ ...words, margin: 0, color: 'var(--danger-fg)' }}>{warning}</p>}</For>

@@ -10,6 +10,7 @@ import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft
 import { messageUnitDef, normalizeMessage } from '@session-chat/components/rows/message/message.def'
 import type { ChatMessage } from '@session-chat/model'
 import { afterEach, describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
 import { makeContractCtx, renderAndMeasureUnit } from './contract'
 
 const request: PasswordRunResult['request'] = { kind: 'run', agentName: 'Agent', name: 'Check that the saved demo key works', cwd: '/work/some/rather/long/folder/name/that/wraps/on/a/phone',
@@ -57,34 +58,65 @@ describe('password_run card at every text size', () => {
       expect(reading.dom).toBe(Math.round(reading.computed))
     }
   })
-  // Each pair does different things (the first deletes the whole client folder) and differs by one space.
+  /** The picture of the whole card, as it is before any scrolling. The harness takes the card down again, so a copy of
+   * it sits for the picture. */
+  const picture = async (width: number, changed: Partial<typeof request>, open = true) => {
+    let copy!: HTMLElement
+    const reading = await renderAndMeasureUnit(messageUnitDef, row(changed), makeContractCtx({ width, isCollapsed: () => open }), host => {
+      copy = host.cloneNode(true) as HTMLElement
+      const box = host.querySelector('pre')?.parentElement, selection = getSelection()!
+      if (box) selection.selectAllChildren(box)
+      const copied = selection.toString(); selection.removeAllRanges()
+      const marks = [...host.querySelectorAll('[data-hung-space]')]
+      return { ...cut(host), copied: copied.includes('\u2423') ? 1 : 0, readOut: marks.filter(mark => mark.getAttribute('aria-hidden') !== 'true').length }
+    })
+    expect(reading.inspected, `${width}px`).toEqual({ ...whole, copied: 0, readOut: 0 })
+    document.body.append(copy)
+    try { return await page.screenshot({ element: copy, save: false }) } finally { copy.remove() }
+  }
+  // Each pair does different things (the first deletes the whole client folder) and differs only in spaces.
   const { mono, sans } = DEFAULT_CONFIG.fonts
   const twins = [
-    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: 112, pair: ['rm -rf /home/me/projects/client/old-builds', 'rm -rf /home/me/projects/client/ old-builds'] },
-    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: 112, pair: ['bash /srv/tools/release/deploy-check.sh', 'bash /srv/tools/release/ deploy-check.sh'] },
-    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: 112, pair: ['rm -rf ./build-output', 'rm -rf ./build- output'] },
-    { at: 'cwd', font: `12px ${sans.join(', ')}`, pre: 'Runs in ', beside: 74, pair: ['/home/me/projects/client-notes/drafts', '/home/me/projects/client- notes/drafts'] },
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: [112], pair: ['rm -rf /home/me/projects/client/old-builds', 'rm -rf /home/me/projects/client/ old-builds'] },
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: [112], pair: ['bash /srv/tools/release/deploy-check.sh', 'bash /srv/tools/release/ deploy-check.sh'] },
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: [112], pair: ['rm -rf ./build-output', 'rm -rf ./build- output'] },
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: [112], pair: ['rm -rf /srv/projects/customer/archive/client\\ old-builds', 'rm -rf /srv/projects/customer/archive/client\\  old-builds'] },
+    { at: 'command', font: `12px ${mono.join(', ')}`, pre: '', beside: [112], pair: ['rm -rf /srv/projects/customer/archive/client\\  old-builds', `rm -rf /srv/projects/customer/archive/client\\${' '.repeat(12)}old-builds`] },
+    { at: 'cwd', font: `12px ${sans.join(', ')}`, pre: 'Runs in ', beside: [74, 58], pair: ['/home/me/projects/client-notes/drafts', '/home/me/projects/client- notes/drafts'] },
   ] as const
   it.each(twins)('never draws $pair.0 like $pair.1, at any width', async ({ at, font, pre, beside, pair }) => {
-    // Card widths at which the two wrap into the same lines, but for the space no line shows: there a mark has to tell them apart.
-    const lines = (text: string, width: number) => applySoftWraps(pre + text, measureSoftWrap(pre + text, width - beside, font).softWrapOffsets).split('\n').map(line => line.trimEnd()).join('\n')
-    const alike = Array.from({ length: 781 }, (_, index) => 120 + index).filter(width => lines(pair[0], width) === lines(pair[1], width))
+    // Card widths at which the two wrap into the same lines, but for the space no line shows. `beside`: what the box keeps
+    // free next to the text, for the folder with and without the mark's own room. From 184px, the narrowest card there is:
+    // a split pane is 220px at least, less 16px at each side and 4px for the scrollbar. A 320px phone has 296px.
+    const lines = (text: string, room: number) => applySoftWraps(pre + text, measureSoftWrap(pre + text, room, font).softWrapOffsets).split('\n').map(line => line.trimEnd()).join('\n')
+    const alike = Array.from({ length: 717 }, (_, index) => 184 + index).filter(width => beside.some(taken => lines(pair[0], width - taken) === lines(pair[1], width - taken)))
     expect(alike.length).toBeGreaterThan(0)
-    const drawn = (width: number, text: string) => new Promise<string>((resolve, reject) => {
-      renderAndMeasureUnit(messageUnitDef, row({ [at]: text }), makeContractCtx({ width, isCollapsed: () => true }), host => {
-        const box = host.querySelector(at === 'cwd' ? '[data-run-folder]' : 'pre')!
-        // What can be seen: each line without the space hanging at its end; and nothing of the mark sticks out or is copied.
-        const seen = [...(at === 'cwd' ? box.children : box.querySelectorAll('[data-code-line] > span:last-child > div'))].map(line => line.textContent!.trimEnd()).join('\n')
-        const selection = getSelection()!; selection.selectAllChildren(box); const copied = selection.toString(); selection.removeAllRanges()
-        const marks = [...box.querySelectorAll('[data-hung-space]')]
-        if (copied.includes('␣') || box.scrollWidth > box.clientWidth || marks.some(mark => mark.getAttribute('aria-hidden') !== 'true')) reject(new Error(`${width}: ${copied} ${box.scrollWidth}/${box.clientWidth}`))
-        resolve(seen); return {}
-      }).catch(reject)
-    })
-    for (const width of alike) {
-      const [one, other] = [await drawn(width, pair[0]), await drawn(width, pair[1])]
-      expect(one, `${width}px`).not.toBe(other)
+    expect(await picture(alike[0]!, { [at]: pair[0] }) === await picture(alike[0]!, { [at]: pair[0] }), 'one card, drawn twice').toBe(true)
+    // Widths next to each other that wrap the same way differ in nothing but width: both ends of such a stretch are drawn.
+    const wrapped = (width: number) => beside.map(taken => lines(pair[0], width - taken)).join('\n\n')
+    const ends = alike.filter(width => [width - 1, width + 1].some(next => !alike.includes(next) || wrapped(next) !== wrapped(width)))
+    const same: number[] = []
+    for (const width of ends) if (await picture(width, { [at]: pair[0] }) === await picture(width, { [at]: pair[1] })) same.push(width)
+    expect(same, 'widths at which both look the same').toEqual([])
+  }, 60_000)
+  // With one space, bash ends the first command there and runs the second line by itself. Folded, the card says there are some.
+  it.each([{ open: true, ends: ['', ' ', '  ', '   ', ' '.repeat(15)] }, { open: false, ends: ['', ' '] }])('draws every number of spaces before a line ends its own way (command shown: $open)', async ({ open, ends }) => {
+    for (const width of [184, 296, 340, 478, 600, 640, 896]) {
+      const seen = new Set<string>()
+      for (const end of ends) seen.add(await picture(width, { command: `true \\${end}\necho second` }, open))
+      expect(seen.size, `${width}px`).toBe(ends.length)
     }
+  })
+  it.each([1, 1.25, 2])('keeps the height it is drawn with, for CJK punctuation next to quotes (%sx)', async (scale) => {
+    document.documentElement.style.setProperty('--text-scale', String(scale))
+    const text = '检查“演示密钥”，能用吗？“能”，就列出模型（“只读”）；“不能”，就说明原因。'.repeat(4), off: string[] = []
+    for (let width = 184; width <= 640; width += 12) {
+      const secrets = [{ ...request.secrets[0]!, credential: text }]
+      const reading = await renderAndMeasureUnit(messageUnitDef, row({ name: text, description: text, secrets }), makeContractCtx({ width, isCollapsed: () => true }), cut)
+      if (reading.dom !== Math.round(reading.computed)) off.push(`${width}px: ${reading.dom - reading.computed}`)
+      expect(reading.inspected, `${width}px`).toEqual(whole)
+    }
+    expect(off).toEqual([])
   })
   it('marks a space only where a line broke at it', async () => {
     const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: 'echo one two three', cwd: '/work/my notes' }), makeContractCtx({ width: 640, isCollapsed: () => true }), host => ({ marks: host.querySelectorAll('[data-hung-space]').length }))
