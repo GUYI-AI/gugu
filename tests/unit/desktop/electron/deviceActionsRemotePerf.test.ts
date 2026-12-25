@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createDeviceActionsRuntime } from '../../../../apps/desktop/electron/device-actions/runtime'
+import { DEVICE_ACTIONS_CHANNELS } from '../../../../apps/desktop/shared/device-actions-ipc'
 import { createClipboardFamily } from '../../../../apps/desktop/electron/device-actions/families/clipboard'
 import { createPerfFamily } from '../../../../apps/desktop/electron/device-actions/families/perf'
 import { DEVICE_ACTION_RESULT_ACK_RPC_TYPE, DEVICE_ACTION_RESULT_EVENT, DEVICE_ACTION_RPC_TYPE } from '@gugu/core/shared/deviceActions'
@@ -76,12 +77,14 @@ it('says why perf is not allowed in English only when the App is in English, on 
   expect(notConnected).not.toMatch(/\p{Script=Han}/u)
 
   await runtime.connect('perf')
+  const ipc = new Map<string, (event: unknown, group: string) => unknown>()
+  runtime.registerIpc({ handle: (channel: string, handler: never) => ipc.set(channel, handler) } as never, () => [])
   let release = () => {}
   capture.mockImplementationOnce((seconds: number) => new Promise((done) => { release = () => done({ seconds, mainThreadBusyMs: 1, longTasks: 0, longTaskMs: 0, sessions: [] }) }))
   const ctx = remote()
-  await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE](call('perf.capture', 'e2'), ctx)
-  await vi.waitFor(() => expect(capture).toHaveBeenCalled())
-  runtime.disconnect('perf')
+  await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE]({ ...call('perf.capture', 'e2'), args: { seconds: 9 } }, ctx)
+  await vi.waitFor(() => expect(capture).toHaveBeenLastCalledWith(9))
+  ipc.get(DEVICE_ACTIONS_CHANNELS.disconnect)!(null, 'perf')
   release()
   await vi.waitFor(() => expect(ctx.publishEvent).toHaveBeenCalledWith(expect.objectContaining({ type: DEVICE_ACTION_RESULT_EVENT, result: expect.objectContaining({ code: 'revoked' }) })))
   const withheld = JSON.stringify(ctx.publishEvent.mock.calls)
