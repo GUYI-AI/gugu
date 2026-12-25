@@ -1,4 +1,3 @@
-import { messageReport } from '@/lib/safety'
 import { EyeOff } from '@/lib/icons'
 import { notifyCopied } from '@/lib/copyFeedback'
 import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
@@ -188,7 +187,6 @@ export const MessageBubble = memo(function MessageBubble({
       onForward: () => { onForward(msg); close() },
       star: msg.seq > 0 ? msg : undefined,
       ...fileActions,
-      onReport: messageReport(msg, () => ({ name: avatarName, quote: stored || undefined }), close),
       onDelete: () => { onDelete(msg.id); close() },
       onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
       onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
@@ -227,7 +225,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const isRetracted = !!msg.retracted_at
   // A retracted message and one whose row could not be read both say so in place of their body.
-  const placeholder = msg.blocked ? t('safety.hidden') : isRetracted ? t('message.retracted') : msg.unreadable ? t('message.unreadable') : null
+  const placeholder = isRetracted ? t('message.retracted') : msg.unreadable ? t('message.unreadable') : null
 
   // @@@whisper (#820) — resolve recipient name for whisper label (my side shows name, their side generic)
   const whisperRecipientName = msg.is_whisper && msg.is_mine && msg.to_user_ids?.[0]

@@ -30,10 +30,6 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { AliasInput } from './contacts/AliasInput'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { useIsBlocked } from '@/lib/safety'
-import { MemberSafetyActions } from './safety/SafetyActions'
-import { useIpRegionField } from './safety/useSafety'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -50,8 +46,6 @@ const profileActionsClass = 'gg-pop-pacts flex flex-col gap-2 px-4 pb-3 pt-3'
 const profilePrimaryActionClass = 'w-full gap-2'
 // 固定三格:某一项不出现(智能体没有「分享」)时其余项留在原位,❌ 撑宽占掉它的位置。
 const profileSecondaryRowClass = 'grid grid-cols-3 gap-1'
-// A card of one person alone has find, share, block and report: one row of four.
-const singleSafetyRowClass = CN_BUILD ? 'grid-cols-4' : ''
 const profileFieldsClass = 'gg-pop-fields gap-x-2 gap-y-1.5 px-4 pb-3.5'
 const profileFieldRowClass = 'gg-pop-field-row col-span-2 grid grid-cols-subgrid items-start text-[length:var(--font-caption)] leading-[var(--lh-caption)]'
 const profileFieldLabelClass = 'gg-pop-field-label whitespace-nowrap text-[var(--text-secondary)]'
@@ -200,11 +194,6 @@ type MemberProfileCardProps = {
   onOpenBotSettings?: () => void
 }
 
-function IpRegionRow({ userId }: { userId: string }) {
-  const field = useIpRegionField(userId)
-  return field ? <DataRow field="ip" label={field.label} value={field.value} /> : null
-}
-
 function profileAvatarSize(phone: boolean, isSingle: boolean) {
   if (!phone) return 56
   return isSingle ? 64 : 44
@@ -222,8 +211,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
   const { user } = useAuth()
   const phone = useMobileShell()
   const session = useAgentSessionEntry(isAgent ? member.id : null)
-  // @@@safety: someone this person blocked cannot be written to from here.
-  const permissions = profilePermissions(props, isAgent, user?.id, session, t, useIsBlocked(member.id))
+  const permissions = profilePermissions(props, isAgent, user?.id, session, t)
   const { isSingle } = permissions
   const share = useProfileShare(member, isAgent, user?.id)
   const { showShare, setShowShare, shareQrValue, SelfOrContactShare } = share
@@ -276,7 +264,7 @@ type ProfileTranslate = TFunction<['contacts', 'messaging']>
 
 function profilePermissions(
   { member, onOpenChat, editControls, bot }: MemberProfileCardProps,
-  isAgent: boolean, userId: string | undefined, session: AgentSession | undefined, t: ProfileTranslate, blocked: boolean,
+  isAgent: boolean, userId: string | undefined, session: AgentSession | undefined, t: ProfileTranslate,
 ) {
   // single = direct scope (not in a group) → matches prototype .pop.single
   const isSingle = member.profileScope !== 'group'
@@ -284,7 +272,7 @@ function profilePermissions(
   // 别人的 agent 不能私聊(#509):不画能点的「发消息」(#6832)。通讯录那边同一条规则见 ContactsPanel 的 isOwnedAgent。
   // An agent's「发消息」opens its session and nothing else (#622): no session found → no button, ❌ a DM fallback. The DM
   // itself stays reachable where the product offers it; only this entry is closed.
-  const canOpenChat = !!onOpenChat && !bot && !blocked && (!isAgent || (member.ownerUserId === userId && !!session))
+  const canOpenChat = !!onOpenChat && !bot && (!isAgent || (member.ownerUserId === userId && !!session))
   const editBusy = !!editControls?.busy
   const rosterUnknown = member.membership === 'unknown'
   const showEdits = isGroupProfile && !rosterUnknown && (editControls?.canChangeRole || editControls?.canRemove || editControls?.transferOwner)
@@ -298,7 +286,7 @@ function profilePermissions(
   // @@@1208 (#857 收尾) 仅当父级(agent 的主人)接了 onChangeListenMode 才让分段控件可交互;否则只读镜像。
   const canEditListenMode = showListenMode && !!editControls?.onChangeListenMode
 
-  return { isAgent, isSingle, isGroupProfile, canWhisper: isGroupProfile && member.id !== userId && !bot && !blocked, blocked, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
+  return { isAgent, isSingle, isGroupProfile, canWhisper: isGroupProfile && member.id !== userId && !bot, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
 }
 
 function profileRoleLabel(rosterUnknown: boolean, role: MemberProfileCardModel['role'], t: ProfileTranslate) {
@@ -386,11 +374,11 @@ function profileActions(
               <span className="truncate">{t('common.sendMessage')}</span>
             </Button>
           ) : null}
-          {!bot && !member.removedAt && !blocked ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
+          {!bot && !member.removedAt ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
         </div>
       )}
 
-      <div className={cn(profileSecondaryRowClass, isSingle && singleSafetyRowClass)}>
+      <div className={profileSecondaryRowClass}>
         {/* 悄悄话 — 群聊里查看他人且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
         {canWhisper && onWhisper ? (
           <ProfileCardAction
@@ -435,8 +423,6 @@ function profileActions(
             onClick={() => { if (shareQrValue) setShowShare(true) }}
           />
         ) : null}
-
-        <MemberSafetyActions member={member} userId={userId} bot={!!bot} />
       </div>
     </div>
   )
@@ -463,7 +449,6 @@ function profileDataFields(
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
-          {CN_BUILD && !isAgent && !bot ? <IpRegionRow userId={member.id} /> : null}
         </>
       ) : null}
     </FieldList>
