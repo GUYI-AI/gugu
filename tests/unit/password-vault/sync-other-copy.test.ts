@@ -1,18 +1,31 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cp, mkdtemp, readFile, realpath, rename as move, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
 import { VaultError, type CredentialInput } from '../../../apps/desktop/electron/password-vault/contracts'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { hash } from '../../../apps/desktop/electron/password-vault/schema'
-import { VaultSync, syncDirectory } from '../../../apps/desktop/electron/password-vault/sync'
 import { passwordCloud } from './passwordCloud'
+
+/** No file is written in this folder while it is named here, as on a full disk. */
+const full = vi.hoisted(() => ({ folder: '' }))
+vi.mock('node:fs/promises', async original => {
+  const fs = await original<typeof import('node:fs/promises')>()
+  return { ...fs, writeFile: async (...args: Parameters<typeof fs.writeFile>) => {
+    if (full.folder && String(args[0]).startsWith(full.folder)) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' })
+    return fs.writeFile(...args)
+  } }
+})
+const { LocalPasswordVault } = await import('../../../apps/desktop/electron/password-vault/service')
+const { VaultSync, syncDirectory } = await import('../../../apps/desktop/electron/password-vault/sync')
+type LocalPasswordVault = InstanceType<typeof LocalPasswordVault>
+type VaultSync = InstanceType<typeof VaultSync>
 
 // The files of a synced vault are swapped for an older copy or for another vault: nothing old goes over the cloud.
 const owner = randomUUID(), person = {}, roots: string[] = [], running: { stop(): Promise<void> }[] = []
 afterEach(async () => {
+  full.folder = ''
   for (const app of running.splice(0)) await app.stop().catch(() => undefined)
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
@@ -148,10 +161,9 @@ describe('a synced vault whose files are swapped', () => {
       const { here, start, cloud, cloudHolds } = await computer(), state = syncDirectory(here, owner)
       let broken = true
       const app: App = start(here, async () => { if (broken && what !== 'the sync state') app.storage.ready = async () => { throw new VaultError(what === 'the vault' ? 'STORAGE_FAILED' : 'UNAVAILABLE') } }); await app.sync.refresh()
-      cloud.net.written = async () => { cloud.net.offline = true; if (what === 'the sync state') { await move(state, `${state}-away`); await writeFile(state, 'x') } }
+      cloud.net.written = async () => { cloud.net.offline = true; if (what === 'the sync state') full.folder = state }
       expect(await acts[act](app)).toMatch(/STORAGE_FAILED|UNAVAILABLE/)
-      cloud.net.written = async () => {}; broken = false; app.storage.ready = async () => {}
-      if (what === 'the sync state') { await rm(state); await move(`${state}-away`, state) }
+      cloud.net.written = async () => {}; broken = false; app.storage.ready = async () => {}; full.folder = ''
       // At once, on the older copy that is open here.
       expect(await rename(app, 'a')).toBe('SYNCING')
       cloud.net.offline = false; await app.sync.refresh()
