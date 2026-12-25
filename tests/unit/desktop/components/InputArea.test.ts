@@ -3,6 +3,8 @@ import { act, createElement, Fragment, Profiler, useCallback, useMemo, useState,
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
+import { useMessageQuote } from '../../../../apps/desktop/src/hooks/useMessageQuote'
+import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { ChatStoreProvider, useDraftStore, type DraftAttachment, type DraftMention } from '../../../../apps/desktop/src/store/chatContext'
 import { chatStore, createReactHarness, holdContacts, message } from '../../../support/testHarness'
@@ -288,8 +290,8 @@ describe('ChatMessageComposer', () => {
       ...p,
       [id]: typeof update === 'function' ? update(p[id] ?? '') : update,
     })), [])
-    const setDraftMentions = useCallback((id: string, m: DraftMention[]) => setDM((p) => ({ ...p, [id]: m })), [])
-    const setDraftAttachments = useCallback((id: string, a: DraftAttachment[]) => setDA((p) => ({ ...p, [id]: a })), [])
+    const setDraftMentions = useCallback((id: string, m: SetStateAction<DraftMention[]>) => setDM((p) => ({ ...p, [id]: typeof m === 'function' ? m(p[id] ?? []) : m })), [])
+    const setDraftAttachments = useCallback((id: string, a: SetStateAction<DraftAttachment[]>) => setDA((p) => ({ ...p, [id]: typeof a === 'function' ? a(p[id] ?? []) : a })), [])
     const value = useMemo(() => ({
       ...chatStore(),
       drafts,
@@ -494,16 +496,29 @@ describe('ChatMessageComposer', () => {
     expect(onSend).toHaveBeenCalledWith('你好', expect.objectContaining({ beforeDeliver: beforeSend }))
     expect(beforeSend, '文字消息的就绪由 outbox 在投递前 await,composer 不自己挡').not.toHaveBeenCalled()
   })
+  /** The composer as the panel draws it: the app's own draft store, and replies picked the way the panel picks them. */
+  async function renderReplying(onSend: () => Promise<void>, source: ReturnType<typeof message>) {
+    let reply!: () => void
+    const Composer = () => {
+      const { quote, setQuote, onQuote } = useMessageQuote('group-1', () => 'Ada', [])
+      reply = () => onQuote(source)
+      return createElement(ChatMessageComposer, {
+        onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me', groupMembers: [rosterMember('ada', 'Ada')],
+        quoteContent: quote, onQuoteConsumed: () => setQuote(null),
+      })
+    }
+    const Host = () => createElement(ChatStoreProvider, { value: { ...chatStore(), ...useDraftStore() } }, createElement(Composer))
+    await harness.render(createElement(AuthContext.Provider, { value: { user: { id: 'me' }, status: 'authenticated' } as never }, createElement(Host)))
+    const pick = async () => { await act(async () => reply()) }
+    await pick()
+    return pick
+  }
   it.each([
     { sender_user_id: 'ada', to_user_ids: ['me'] },
     { sender_user_id: 'me', to_user_ids: ['ada'] },
   ])('replies privately to the original peer for $sender_user_id → $to_user_ids', async (pair) => {
     const onSend = vi.fn(async () => {})
-    const quoteContent = { messageId: 'private-source', senderName: 'Ada', content: 'private', source: message({ ...pair, is_whisper: true }) }
-    await harness.render(createElement(ChatMessageComposer, {
-      onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me', quoteContent,
-      groupMembers: [rosterMember('ada', 'Ada')],
-    }))
+    await renderReplying(onSend, message({ ...pair, id: 'private-source', is_whisper: true }))
     expect(container.textContent).toContain('悄悄话给 Ada')
     await typeInComposer('private reply')
     await clickSend()
@@ -514,19 +529,7 @@ describe('ChatMessageComposer', () => {
   it('requires Send publicly to publish a private reply and defaults a new reply back to private', async () => {
     const onSend = vi.fn(async () => {})
     const source = message({ sender_user_id: 'ada', to_user_ids: ['me'], is_whisper: true })
-    // The store is the app's own: the choice to go public lives in the chat's draft, and ends with the quote it was made for.
-    let reply!: () => void
-    const Host = () => {
-      const drafts = useDraftStore()
-      reply = () => drafts.setDraftQuote('group-1', { messageId: source.id, senderName: 'Ada', content: 'private', source })
-      return createElement(ChatStoreProvider, { value: { ...chatStore(), ...drafts } }, createElement(ChatMessageComposer, {
-        onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me',
-        quoteContent: drafts.draftQuotes['group-1'], onQuoteConsumed: () => drafts.setDraftQuote('group-1', null),
-      }))
-    }
-    const renderQuote = async () => { await act(async () => reply()) }
-    await harness.render(createElement(Host))
-    await renderQuote()
+    const renderQuote = await renderReplying(onSend, source)
     await act(async () => { (container.querySelector('button[aria-label="改为公开发送"]') as HTMLButtonElement).click() })
     await typeInComposer('public reply')
     await clickSend()
@@ -564,7 +567,7 @@ describe('ChatMessageComposer', () => {
   it('sends a draft kept private to a peer as a whisper without any reply, and drops that audience after sending', async () => {
     const onSend = vi.fn(async () => {})
     let draftWhispers: Record<string, string> = { 'group-1': 'ada' }
-    const setDraftWhisper = vi.fn((chatId: string, userId: string | false | null) => { draftWhispers = { ...draftWhispers }; if (userId) draftWhispers[chatId] = userId; else delete draftWhispers[chatId] })
+    const setDraftWhisper = vi.fn((chatId: string, userId: string | null) => { draftWhispers = { ...draftWhispers }; if (userId) draftWhispers[chatId] = userId; else delete draftWhispers[chatId] })
     const takeDraftAudience = vi.fn((chatId: string) => { const whisper = draftWhispers[chatId]; setDraftWhisper(chatId, null); return { whisper } })
     const renderComposer = () => harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers, setDraftWhisper, takeDraftAudience } },
       createElement(ChatMessageComposer, { onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me', groupMembers: [rosterMember('ada', 'Ada')] })))

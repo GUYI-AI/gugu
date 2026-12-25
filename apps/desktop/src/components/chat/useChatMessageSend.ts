@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
 import { activeMentionPicks, firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
@@ -43,6 +43,11 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
   const draftChatId = chatId ?? null
   const activeChatIdRef = useRef(draftChatId)
   activeChatIdRef.current = draftChatId
+  const composing = useRef(true)
+  useEffect(() => {
+    composing.current = true
+    return () => { composing.current = false }
+  }, [])
   const rosterNameIndex = useMemo(() => buildRosterNameIndex(groupMembers ?? []), [groupMembers])
   const annotations = annotationDraft?.items ?? EMPTY_COMMENTS
   const planFor = useCallback((text: string) => {
@@ -123,25 +128,32 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
         // Conversation-owned files retry there. Restore only unsent files into the original chat.
         const unsent = filesOwned ? [] : attachments
         const mentions = sendOptions.toUserIds.length ? targets : []
+        const files = unsent.map(attachment => attachment.file)
         // Words go back only to whom they were written for: a box given another audience meanwhile keeps its own.
-        const joins = !chatId || returnDraftAudience(chatId, audience, isWhisper)
-        if (!joins) {
-          revokeAttachmentPreviewUrls(attachments)
-          attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t, typed))
-          return
+        const putBack = () => {
+          if (chatId && !returnDraftAudience(chatId, audience, isWhisper)) return false
+          if (composing.current && activeChatIdRef.current === draftChatId) {
+            // Preserve edits made while sending; the restored draft reacquires the same files' previews.
+            writeDraft(chatId, { at: 'start', text: typed })
+            draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
+            draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
+          } else if (chatId) {
+            draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
+          }
+          return true
         }
-        if (activeChatIdRef.current === draftChatId) {
-          // Preserve edits made while sending; the restored draft reacquires the same files' previews.
-          writeDraft(chatId, { at: 'start', text: typed })
-          draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
-          draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
-        } else if (chatId) {
-          draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
-        }
+        const back = putBack()
         // The restored draft now owns its preview. Release the submission's holder.
         revokeAttachmentPreviewUrls(attachments)
-        if (unchanged) submission.revision = draft.revisionOf(draftChatId)
-        attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t))
+        if (back && unchanged) submission.revision = draft.revisionOf(draftChatId)
+        if (back || (!typed && !files.length)) return attempt.failed(chatSendFailureNotice(files, error, t))
+        // What could not go back is kept in the notice until the person puts it back or closes it.
+        attempt.failed({ ...chatSendFailureNotice(files, error, t, typed), duration: Infinity, action: { label: t('composer.putBack'),
+          onClick: (event?: { preventDefault: () => void }) => {
+            if (putBack()) return
+            event?.preventDefault()
+            toast(t('composer.putBackBlocked'), 'info')
+          } } })
       }
 
       try {

@@ -309,7 +309,10 @@ it('never keeps a stored copy for another audience than the draft’s', () => {
   expect(onDisk(main)).toBe('')
 })
 
-it.each([false, true])('files that fail after the box was given another audience leave it that one (phone: %s)', async (mobile) => {
+const failureNotice = () => [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].find(one => one.textContent!.includes('放回输入框'))
+const putBack = () => userEvent.click([...failureNotice()!.querySelectorAll<HTMLElement>('button')].find(one => one.textContent!.trim() === '放回输入框')!)
+
+it.each([false, true])('files that fail after the box was given another audience wait in the notice until put back (phone: %s)', async (mobile) => {
   const main = `moved-${++cases}`
   let fail!: (error: Error) => void
   sendAttachments.mockImplementationOnce(() => new Promise<string | undefined>((_, reject) => { fail = reject }))
@@ -325,12 +328,78 @@ it.each([false, true])('files that fail after the box was given another audience
   await whisperFromTheMemberCard(1)
   await write('给另一个人')
   await act(async () => fail(new Error('upload refused')))
-  await until('the failed words are shown', () => [...document.querySelectorAll('[data-sonner-toast]')].some(one => one.textContent!.includes('留着')))
+  await until('the failed words are shown', () => !!failureNotice()?.textContent!.includes('留着'))
+  // It does not go away by itself, and cannot be put into a box that is for someone else.
+  await new Promise(done => setTimeout(done, 7_000))
+  await putBack()
+  await new Promise(done => setTimeout(done, 400))
+  expect(failureNotice()?.textContent).toContain('留着')
   expect(editor()!.textContent).toBe('给另一个人')
   expect(whisperBar()).toContain('悄悄话给 Cy')
   await send(mobile)
   await until('the new words are sent', () => sendMessage.mock.calls.length === 1)
   expect(sendMessage).toHaveBeenCalledWith('给另一个人', expect.objectContaining({ isWhisper: true, toUserIds: ['cy'] }))
+  // Put back from another chat: it goes to the chat it came from.
+  await act(async () => open(`${main}-other`))
+  await until('the other chat is shown', () => !whisperBar() && !quoteBar())
+  await putBack()
+  expect(editor()!.textContent).toBe('')
+  await act(async () => open(main))
+  await until('the words are back', () => editor()?.textContent?.includes('留着') === true)
+  expect(whisperBar()).toContain('悄悄话给 Bo')
+  expect(quoteBar()).toContain('for you only')
+  await send(mobile)
+  await until('the files are sent again', () => sendAttachments.mock.calls.length === 2)
+  expect(sendAttachments.mock.calls[1]).toEqual([[expect.objectContaining({ name: 'numbers.txt' })], expect.objectContaining({ isWhisper: true, toUserIds: ['peer'], replyToMessageId: `${main}-from-bo` })])
+}, 30_000)
+
+it.each([false, true])('a failed send gives the quote back without taking focus (phone: %s)', async (mobile) => {
+  const main = `quiet-${++cases}`
+  let fail!: (error: Error) => void
+  sendAttachments.mockImplementationOnce(() => new Promise<string | undefined>((_, reject) => { fail = reject }))
+  await mount(mobile, main)
+  await replyToTheWhisper()
+  await userEvent.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, new File(['numbers'], 'numbers.txt', { type: 'text/plain' }))
+  await write('留着')
+  await send(mobile)
+  await until('the files are on their way', () => sendAttachments.mock.calls.length === 1)
+  await new Promise(done => setTimeout(done, 400))
+  ;(document.activeElement as HTMLElement).blur()
+  await act(async () => fail(new Error('upload refused')))
+  await until('the quote is back', () => !!quoteBar())
+  await new Promise(done => setTimeout(done, 400))
+  expect(document.activeElement).not.toBe(editor())
+})
+
+it.each([false, true])('a reply to one person’s whisper is dropped when another is picked (phone: %s)', async (mobile) => {
+  const main = `repick-${++cases}`
+  await mount(mobile, main)
+  await replyToTheWhisper()
+  await whisperFromTheMemberCard(0)
+  // The same person has read it: the reply stays.
+  expect(quoteBar()).toContain('for you only')
+  await whisperFromTheMemberCard(1)
+  await until('the box says Cy', () => whisperBar().includes('Cy'))
+  expect(quoteBar()).toBe('')
+  await write('留着')
+  await send(mobile)
+  await until('it is sent', () => sendMessage.mock.calls.length === 1)
+  expect(sendMessage).toHaveBeenCalledWith('留着', expect.objectContaining({ isWhisper: true, toUserIds: ['cy'] }))
+  expect((sendMessage.mock.calls[0] as unknown as [string, { replyToMessageId?: string }])[1].replyToMessageId).toBeFalsy()
+})
+
+it.each([false, true])('cancelling a reply to a whisper keeps whom the words are for (phone: %s)', async (mobile) => {
+  const main = `kept-${++cases}`
+  await mount(mobile, main)
+  await replyToTheWhisper()
+  await write('留着')
+  await cancelQuote()
+  expect(quoteBar()).toBe('')
+  expect(whisperBar()).toContain('悄悄话给 Bo')
+  await send(mobile)
+  await until('it is sent', () => sendMessage.mock.calls.length === 1)
+  expect(sendMessage).toHaveBeenCalledWith('留着', expect.objectContaining({ isWhisper: true, toUserIds: ['peer'] }))
+  expect((sendMessage.mock.calls[0] as unknown as [string, { replyToMessageId?: string }])[1].replyToMessageId).toBeFalsy()
 })
 
 it('a whisper that arrives leaves no audience behind for what was typed while it travelled', async () => {

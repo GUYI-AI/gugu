@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useRef, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
+import { isOwnedAgent } from '../lib/agents/ownedAgentConversation'
+import { useAuth } from '../store/auth'
 import { composerCardCopy } from '../lib/composerCardCopy'
 import { quoteLineText } from '../components/chat/quoteLineText'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
@@ -14,12 +17,17 @@ type Quote = NonNullable<ChatMessageComposerProps['quoteContent']>
 /** Every conversation surface preserves the same selection intent, source and cancellation token. */
 export function useMessageQuote(chatId: string | null, senderNameOf: (id: string | null) => string, messages: readonly MessageItem[]) {
   const { t } = useTranslation('messaging')
-  const { draftQuotes, setDraftQuote } = useChatStore('draftQuotes', 'setDraftQuote')
+  const { draftQuotes, setDraftQuote, identitiesById } = useChatStore('draftQuotes', 'setDraftQuote', 'identitiesById')
+  const userId = useAuth().user?.id ?? null
   const held = chatId ? draftQuotes[chatId] ?? null : null
-  const latest = useRef({ senderNameOf, t })
-  latest.current = { senderNameOf, t }
+  const latest = useRef({ senderNameOf, t, userId, identitiesById })
+  latest.current = { senderNameOf, t, userId, identitiesById }
   const setQuote = useCallback((next: SetStateAction<Quote | null | undefined>) => {
-    if (chatId) setDraftQuote(chatId, next)
+    // A quoted whisper is answered privately: its other side goes into the draft with it.
+    if (chatId) setDraftQuote(chatId, next, ({ source }) => {
+      const { userId: me, identitiesById: identities } = latest.current
+      return resolveReplyDelivery({ senderUserId: me, source, ownsAgent: (id) => isOwnedAgent(identities[id], me) })?.toUserIds[0]
+    })
   }, [chatId, setDraftQuote])
   const quoteOf = useCallback((msg: MessageItem, selection?: QuoteSelection): Quote => {
     // Words picked are the excerpt, whatever else the message holds (a picture's caption too), and travel with the reply.

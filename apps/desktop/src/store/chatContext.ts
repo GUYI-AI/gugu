@@ -41,7 +41,7 @@ export type DraftPhoto = { original: File; compressing: Promise<File>; compresse
 /** `readOnly`: sent as a file nobody can change (the chip's 「只读」 toggle; decided only when it is sent). */
 export type DraftAttachment = { id: string; file: File; kind: AttachmentKind; recentPhotoId?: string; photo?: DraftPhoto; readOnly?: boolean }
 export type DraftQuote = NonNullable<ChatMessageComposerProps['quoteContent']>
-export type DraftAudience = { quote?: DraftQuote; whisper?: string | false }
+export type DraftAudience = { quote?: DraftQuote; whisper?: string }
 
 export type SendMessageOptions = {
   submittedAt?: number
@@ -115,11 +115,10 @@ export interface ChatContextValue {
   // @@@draft-attachment (#1872) - per-chat persisted queued attachments, parallel to `drafts`.
   draftAttachments: Record<string, DraftAttachment[]>
   draftQuotes: Record<string, DraftQuote>
-  setDraftQuote: (chatId: string, quote: SetStateAction<DraftQuote | null | undefined>) => void
-  // The peer a draft stays private to without a quote (an annotated whisper image); cleared on send or Send publicly.
-  /** Whom a chat's next message is whispered to; `false` = a reply to a whisper, made public. */
-  draftWhispers: Record<string, string | false>
-  setDraftWhisper: (chatId: string, userId: string | false | null) => void
+  setDraftQuote: (chatId: string, quote: SetStateAction<DraftQuote | null | undefined>, peerOf?: (quote: DraftQuote) => string | undefined) => void
+  /** Whom a chat's next message is whispered to; cleared on send or Send publicly. */
+  draftWhispers: Record<string, string>
+  setDraftWhisper: (chatId: string, userId: string | null) => void
   /** A message leaves the box: who it was for leaves with its words, as the draft held it. */
   takeDraftAudience: (chatId: string) => DraftAudience
   /** It failed to send: who it was for goes back. False: the box was given another audience, so its words must not join it. */
@@ -176,9 +175,9 @@ export interface ChatContextValue {
   /** The editor's words and @ picks to the disk at every edit, ahead of setDraft's debounced store copy: a quit right after keeps them. */
   keepDraft: (chatId: string, draft: { text?: string; mentions?: DraftMention[] }) => void
   // @@@at-mention-draft (#4304/#951)
-  setDraftMentions: (chatId: string, mentions: DraftMention[]) => void
+  setDraftMentions: (chatId: string, mentions: SetStateAction<DraftMention[]>) => void
   // @@@draft-attachment (#1872)
-  setDraftAttachments: (chatId: string, attachments: DraftAttachment[]) => void
+  setDraftAttachments: (chatId: string, attachments: SetStateAction<DraftAttachment[]>) => void
 }
 
 const EMPTY_CHAT_STORE: ChatContextValue = {
@@ -390,40 +389,46 @@ export function useDraftStore(accountId: string | null = null) {
     write(chatId, (draft) => ({ ...draft, ...(text !== undefined && { text }), ...(mentions && { mentions }) }), false), [write])
   const setDraft = useCallback((chatId: string, content: SetStateAction<string>) =>
     write(chatId, (draft) => ({ ...draft, text: typeof content === 'function' ? content(draft.text ?? '') : content })), [write])
-  const setDraftMentions = useCallback((chatId: string, mentions: DraftMention[]) =>
-    write(chatId, (draft) => ({ ...draft, mentions })), [write])
-  const setDraftQuote = useCallback((chatId: string, update: SetStateAction<DraftQuote | null | undefined>) =>
+  const setDraftMentions = useCallback((chatId: string, mentions: SetStateAction<DraftMention[]>) =>
+    write(chatId, (draft) => ({ ...draft, mentions: typeof mentions === 'function' ? mentions(draft.mentions ?? []) : mentions })), [write])
+  // `whisper` alone says whom the draft goes to: quoting a whisper writes its other side (`peerOf`) into it.
+  const setDraftQuote = useCallback((chatId: string, update: SetStateAction<DraftQuote | null | undefined>, peerOf?: (quote: DraftQuote) => string | undefined) =>
     write(chatId, (draft) => {
       const quote = (typeof update === 'function' ? update(draft.quote ?? null) : update) ?? undefined
-      // Going public was a choice about that one reply: another quote starts private again.
-      return quote === draft.quote ? draft : { ...draft, quote, whisper: draft.whisper || undefined }
+      if (quote === draft.quote) return draft
+      const peer = quote && peerOf?.(quote)
+      return { ...draft, quote, ...(peer && { whisper: peer }) }
     }), [write])
-  const setDraftWhisper = useCallback((chatId: string, to: string | false | null) =>
+  const setDraftWhisper = useCallback((chatId: string, to: string | null) =>
     write(chatId, (draft) => {
-      const whisper = to === false && !draft.quote ? undefined : to ?? undefined
-      return whisper === draft.whisper ? draft : { ...draft, whisper }
+      const whisper = to ?? undefined
+      // A quoted whisper stays only for someone who has read it: its words do not go to another person.
+      const source = draft.quote?.source
+      const unread = !!to && !!source?.is_whisper && source.sender_user_id !== to && !source.to_user_ids?.includes(to)
+      return whisper === draft.whisper && !unread ? draft : { ...draft, whisper, ...(unread && { quote: undefined }) }
     }), [write])
   const takeDraftAudience = useCallback((chatId: string): DraftAudience => {
     let taken: DraftAudience = {}
     write(chatId, (draft) => {
       taken = { quote: draft.quote, whisper: draft.whisper }
-      return draft.quote || draft.whisper !== undefined ? { ...draft, quote: undefined, whisper: undefined } : draft
+      return draft.quote || draft.whisper ? { ...draft, quote: undefined, whisper: undefined } : draft
     })
     return taken
   }, [write])
   const returnDraftAudience = useCallback((chatId: string, sent: DraftAudience, isPrivate: boolean) => {
+    if (active.current !== generation) return false
     // Public words are never exposed by joining another audience; private ones join only their own.
     let joins = !isPrivate
     write(chatId, (draft) => {
-      if (!draft.quote && draft.whisper === undefined) {
+      if (!draft.quote && !draft.whisper) {
         joins = true
-        return sent.quote || sent.whisper !== undefined ? { ...draft, ...sent } : draft
+        return sent.quote || sent.whisper ? { ...draft, ...sent } : draft
       }
       joins ||= draft.quote?.messageId === sent.quote?.messageId && draft.whisper === sent.whisper
       return draft
     })
     return joins
-  }, [write])
+  }, [write, generation])
   // The chat was left or deleted: its draft goes, and with it everything else kept for it (reading position, tabs, panels).
   const dropTextDraft = useCallback((chatId: string) => {
     forgetConversation(chatId)
@@ -445,12 +450,12 @@ export function useDraftStore(accountId: string | null = null) {
 // Mirrors the drafts/draftMentions shape: a per-chat record + set/get, plus a drop for delete/leave cleanup.
 export function useDraftAttachmentsStore(): {
   draftAttachments: Record<string, DraftAttachment[]>
-  setDraftAttachments: (chatId: string, attachments: DraftAttachment[]) => void
+  setDraftAttachments: (chatId: string, attachments: SetStateAction<DraftAttachment[]>) => void
   dropDraftAttachments: (chatId: string) => void
 } {
   const [draftAttachments, setState] = useState<Record<string, DraftAttachment[]>>({})
-  const setDraftAttachments = useCallback((chatId: string, attachments: DraftAttachment[]) => {
-    setState((prev) => ({ ...prev, [chatId]: attachments }))
+  const setDraftAttachments = useCallback((chatId: string, attachments: SetStateAction<DraftAttachment[]>) => {
+    setState((prev) => ({ ...prev, [chatId]: typeof attachments === 'function' ? attachments(prev[chatId] ?? []) : attachments }))
   }, [])
   const dropDraftAttachments = useCallback((chatId: string) => {
     dropChatKey(setState, chatId)

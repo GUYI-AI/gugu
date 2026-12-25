@@ -11,12 +11,9 @@ const log = rendererLogger('chat/draft-storage')
 type StoredDraftMention = { userId: string; displayName: string }
 /** The message a draft answers: which one, and who may read the answer. */
 export type StoredDraftQuote = { messageId?: string; source?: ReplySource }
-/**
- * One chat's draft, kept and written whole. `whisper`: the member to whisper to, or `false` once a reply to a
- * whisper was made public.
- */
+/** One chat's draft, kept and written whole. `whisper`: the member it goes to privately; absent = everyone in the chat. */
 export type DraftRecord<Quote extends StoredDraftQuote = StoredDraftQuote, Mention extends StoredDraftMention = StoredDraftMention> = {
-  text?: string; mentions?: Mention[]; quote?: Quote; whisper?: string | false
+  text?: string; mentions?: Mention[]; quote?: Quote; whisper?: string
 }
 type Entry = DraftRecord & { text: string; mentions: StoredDraftMention[] }
 const draftOf = (accountId: string, chatId: string): ViewPanel => ({ conversation: chatId, panel: 'draft', account: accountId })
@@ -60,7 +57,7 @@ export function readChatDrafts(accountId: string | null): Record<string, DraftRe
       // @ picks without words mean nothing to restore (the composer drops them too).
       ...(text ? { text, ...(mentions?.length ? { mentions } : {}) } : {}),
       ...(quote ? { quote } : {}),
-      ...(whisper !== undefined ? { whisper } : {}),
+      ...(whisper ? { whisper } : {}),
     }
   }
   return drafts
@@ -72,7 +69,7 @@ const audienceOf = ({ quote, whisper }: Partial<Entry>) => JSON.stringify([quote
 export function writeChatDraft(accountId: string | null, chatId: string, { text = '', mentions = [], quote, whisper }: DraftRecord): void {
   if (!accountId) return
   const draft = draftOf(accountId, chatId)
-  if (!text && !mentions.length && !quote && whisper === undefined) return clearViewState(draft)
+  if (!text && !mentions.length && !quote && !whisper) return clearViewState(draft)
   const next: Entry = {
     text,
     mentions: mentions.map(({ userId, displayName }) => ({ userId, displayName })),

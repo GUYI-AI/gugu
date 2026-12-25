@@ -177,17 +177,16 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
   }, [scheduleFlush, edited])
 
   // 合并进那条会话的草稿槽,❌ 整段覆盖:发送在途时用户可能已切回那条会话打了新草稿(与同会话回滚同一规矩)。
-  // 读的是**结算那一刻**的槽位(ref):persistTo 被发送时的闭包捕获,闭包里的值早就旧了。
-  const storedRef = useRef({ draftMentions, draftAttachments })
-  storedRef.current = { draftMentions, draftAttachments }
+  // 合并用的是**写入那一刻**的槽位(函数式更新):persistTo 被发送时的闭包捕获,调用它时这个输入框可能早已卸掉。
   const persistTo = useCallback<ChatDraft['persistTo']>((targetChatId, snapshot) => {
     edited(targetChatId)
-    const stored = storedRef.current
-    const existingMentions = stored.draftMentions[targetChatId] ?? []
     writeDraft(targetChatId, { at: 'start', text: snapshot.text })
-    setDraftMentions(targetChatId, [...snapshot.mentions, ...existingMentions.filter((m) => !snapshot.mentions.some((r) => r.userId === m.userId))])
-    setDraftAttachments(targetChatId, [...toDraftAttachments(snapshot.attachments), ...(stored.draftAttachments[targetChatId] ?? [])])
+    setDraftMentions(targetChatId, (existing) => [...snapshot.mentions, ...existing.filter((m) => !snapshot.mentions.some((r) => r.userId === m.userId))])
+    setDraftAttachments(targetChatId, (existing) => [...toDraftAttachments(snapshot.attachments), ...existing])
   }, [writeDraft, setDraftMentions, setDraftAttachments, edited])
+  // 读的是**结算那一刻**的槽位(ref),不是发起发送那次渲染里的值。
+  const storedRef = useRef({ draftMentions, draftAttachments })
+  storedRef.current = { draftMentions, draftAttachments }
 
   const flush = useCallback(() => {
     if (!flushTimer.current) return

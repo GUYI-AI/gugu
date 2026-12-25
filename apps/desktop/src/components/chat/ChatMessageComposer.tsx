@@ -61,18 +61,16 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const replySource = quoteContent?.source
   const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
   const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
-  const chosen = chatId ? draftWhispers[chatId] : undefined
-  const whisperTo = chosen || undefined
-  const delivery = resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
-    ownsAgent: (id) => isOwnedAgent(identitiesById[id], currentUserId),
-    toUserIds: whisperTo ? [whisperTo] : [],
-    whisper: whisperTo ? true : chosen === false ? false : undefined })
-  const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
+  const privatePeer = chatId ? draftWhispers[chatId] : undefined
+  // The draft alone says whom the words go to; a quoted whisper with nobody of mine to answer cannot be answered.
+  const delivery = replySource?.is_whisper && !resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
+    ownsAgent: (id) => isOwnedAgent(identitiesById[id], currentUserId) })
+    ? null : { toUserIds: privatePeer ? [privatePeer] : [], isWhisper: !!privatePeer }
   const aliases = useContactAliases()
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
     ?? identitiesById[privatePeer]?.display_name ?? privatePeer, aliases[privatePeer]) } : null,
   [privatePeer, groupMembers, identitiesById, aliases])
-  const onExitWhisper = useCallback(() => { if (chatId) setDraftWhisper(chatId, quoteContent ? false : null) }, [quoteContent, chatId, setDraftWhisper])
+  const onExitWhisper = useCallback(() => { if (chatId) setDraftWhisper(chatId, null) }, [chatId, setDraftWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)
@@ -158,12 +156,15 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     editorApiRef.current?.insertMention({ id: mentionToInsert.id, label: mentionToInsert.name, name: mentionToInsert.name, kind: 'custom' }, { keepSelection: mentionToInsert.keepSelection })
     onMentionInserted?.()
   }, [mentionToInsert, onMentionInserted])
-  // The focus follows the person picking a quote, not one that comes with a chat's draft or is read again.
-  const quoted = useRef({ chatId, quote: quoteContent })
+  // The focus follows the person picking a quote, not one that comes with a chat's draft, is read again, or comes back
+  // from a failed send (the same quote as before).
+  const quoted = useRef({ chatId, quote: quoteContent, seen: new WeakSet<object>() })
   useEffect(() => {
     const before = quoted.current
-    quoted.current = { chatId, quote: quoteContent }
-    if (quoteContent && !quoteContent.stored && before.chatId === chatId && before.quote !== quoteContent) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
+    quoted.current = { ...before, chatId, quote: quoteContent }
+    if (!quoteContent) return
+    if (!quoteContent.stored && before.chatId === chatId && before.quote !== quoteContent && !before.seen.has(quoteContent)) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
+    before.seen.add(quoteContent)
   }, [chatId, quoteContent])
   useEffect(() => {
     const attach = (event: Event) => {
