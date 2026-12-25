@@ -138,6 +138,8 @@ vi.mock('@gugu/session-ui/react/components', () => ({
   // 底排渐进披露:这些用例验的是完整形态,所以这里恒回「还有地方」。
   // 收起形态另有真机取证;❌ 别在这里让它随档位变 —— 那会把两种形态混进同一批断言。
   useToolbarOutOfRoom: () => false,
+  composerModelTriggerLabel: (label: string) => label,
+  composerTriggerEffort: () => undefined,
   ChatComposer: (props: unknown) => {
     mocks.lastChatComposerProps = props;
     const { editorApiRef } = props as { editorApiRef?: React.Ref<PromptEditorRef> };
