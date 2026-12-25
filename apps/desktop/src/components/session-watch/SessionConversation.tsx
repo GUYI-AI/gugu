@@ -29,6 +29,7 @@ import { useMobileSlashMenu } from './useMobileSlashMenu'
 import { matchesAdvertisedCommand, workSlashCommand } from './mobile-slash-menu'
 import { useTheme } from '@/store/theme'
 import { useSessionConversationDraft } from './use-session-conversation-draft'
+import { cancelWaitingInput } from '@/lib/agents/cancelWaitingInput'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useConversationQueue } from '@/components/chat/useConversationQueue'
 import { phoneManualHostPrompts, phoneWaitingReceipts } from './phone-input-queue'
@@ -209,7 +210,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     timeline, { sessionId, phoneHost }, { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs, emitsInserts })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
+    { hostReachable, giveBack: composerDraft.restoreNote, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
@@ -584,7 +585,9 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError }: {
+  { hostReachable, giveBack, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError }: {
+    hostReachable: boolean | undefined
+    giveBack: ConversationDraft['restoreNote']
     received: ReceivedInputs['received']
     lifeView: ReceivedInputs['lifeView']
     openFile: SessionOutputs['openFile']
@@ -596,6 +599,8 @@ function useSessionTranscriptCommands(
   },
 ) {
   const rejectedInputCommands = useRejectedSessionInputCommands(sessionId)
+  const giveBackNow = useRef(giveBack)
+  giveBackNow.current = giveBack
   const phoneRetryCommands = usePhoneInterruptedRetry(phoneHost, deviceId, sessionId)
   const userAttachments = useSessionUserAttachments(deviceId, local, openFile)
   // Publishing new commands remeasures every Solid transcript row. Editing a
@@ -613,6 +618,10 @@ function useSessionTranscriptCommands(
       if (rejectedInputCommands.canDiscardSend?.(id)) return rejectedInputCommands.onDiscardSend?.(id)
       void runNativeInputAction(sessionId, id, local ? null : deviceId, () => machineRpc(deviceId, local).sessions.lifeDiscard(sessionId, id))
     },
+    ...(hostReachable === false ? {} : { onCancelSend: (id: string) => {
+      const row = lifeView.current?.pending.items.find(item => item.messageId === id)
+      if (row) void cancelWaitingInput({ id, text: row.text, discard: () => machineRpc(deviceId, local).sessions.lifeDiscard(sessionId, id), giveBack: giveBackNow.current })
+    } }),
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
     classifyLink: classifyFileLink,
     onOpenWebLink: href => refuseUnopenableLink(href),
@@ -634,7 +643,7 @@ function useSessionTranscriptCommands(
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError])
+  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError, hostReachable])
   return commands
 }
 

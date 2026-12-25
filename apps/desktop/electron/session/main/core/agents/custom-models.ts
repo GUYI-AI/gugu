@@ -6,9 +6,11 @@ import {
   FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
+import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import type { ConnectionModelList, CustomModelProtocolProbe, DetectCustomModelProtocols, SaveCustomModel, TestCustomModel } from '@gugu/session-core/workspace-server/agent-config';
 import { providerAccountRegistry as registry } from '@main/core/provider-accounts/provider-account-registry-instance';
+import { SecretUnreadableError } from '@main/core/secrets/secret-unreadable';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
@@ -180,6 +182,7 @@ function isActive(row: StoredRow): boolean {
   return Boolean(meta && !meta.removed && !meta.mergedInto);
 }
 
+/** A key that cannot be decrypted says so by reason code; the sentence beside it is what an app that does not know the code shows. */
 async function readConnectionSecret(id: string): Promise<string | null> {
   const visited = new Set<string>();
   let current = id;
@@ -187,7 +190,12 @@ async function readConnectionSecret(id: string): Promise<string | null> {
     visited.add(current);
     const meta = (await registry.getAccount(namespace, current))?.meta?.customModel;
     if (!meta || meta.removed) return null;
-    if (!meta.mergedInto) return registry.resolveSecret(namespace, current);
+    if (!meta.mergedInto) {
+      return registry.resolveSecret(namespace, current).catch((error: unknown) => {
+        if (!(error instanceof SecretUnreadableError)) throw error;
+        throw new Error(`This computer cannot read the saved model key. Enter it again in Settings > Models. (${guguCatalogReasonCode('key-unreadable')})`, { cause: error });
+      });
+    }
     current = meta.mergedInto;
   }
   return null;

@@ -180,6 +180,7 @@ const fallbackMessages = {
   'transcript.waitingAcknowledgement': 'Awaiting acknowledgement',
   'transcript.sendFailed': 'Failed to send',
   'transcript.waitingForEngineChoice': 'Waiting to send · see below',
+  'transcript.cancelSend': 'Cancel',
   'transcript.retrySend': 'Resend',
   'transcript.processStepsOne': '{count} step',
   'transcript.processSteps': '{count} steps',

@@ -99,7 +99,7 @@ import {
 import {
   refreshPlatformModelCatalogs,
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
-import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions } from '@renderer/features/sessions/gugu-reason';
+import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions, startFailureText } from '@renderer/features/sessions/gugu-reason';
 import { askPlatformAgain } from '@renderer/features/sessions/platform-retry';
 import { guguReasonOf, type SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -526,7 +526,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
+          const text = reason === 'key-unreadable' ? startFailureText(error.message, translate, machine && machineLabel(machine))
+            : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation
@@ -547,6 +548,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
               },
               switchModel: () => setModelMenuRequest((value) => value + 1),
               joinMembership: openMembershipPage,
+              openModelSettings: () => openShellSettings('model', undefined, machine),
             }, translate),
           };
         }
@@ -658,6 +660,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       canRevertMessage: (itemId) => (store?.isRejectedInput(itemId) ?? false) || (historyActionsEnabled && (store?.canRevertMessage(itemId) ?? false)),
       canDiscardSend: (itemId) => store?.canDiscardSend(itemId) ?? false,
       onDiscardSend: (itemId) => store?.discardRejectedInput(itemId),
+      ...(machineLinkLabel ? {} : { onCancelSend: (itemId: string) => store?.cancelWaitingSend(itemId) }),
       onEditMessage: ({ itemId }) => store?.beginMessageEdit(itemId),
       onRetrySend: (itemId) => store?.retryPendingInput(itemId),
       editingMessage: messageEdit ? {
@@ -799,7 +802,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       });
     },
-    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, conversationAgentUserId, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
+    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, conversationAgentUserId, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine, machineLinkLabel]
   );
 
   // A freshly-created task can publish its tab before the resource manager has finished attaching

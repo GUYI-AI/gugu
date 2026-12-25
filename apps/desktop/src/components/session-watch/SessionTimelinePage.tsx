@@ -128,7 +128,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   const conversation = timeline
   const recovery = useSessionRestart({ deviceId: device.device_id, projectId: session.projectId, sessionId: session.conversationId,
-    missing: errorCode === 'record_not_found', online, local,
+    missing: errorCode === 'record_not_found', online, local, machine: local ? null : machineLabel(device),
     onReady: () => { reload() } })
   useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery,
     errorCode === 'journal_unreachable' && error ? { link: error, device: local ? null : machineLabel(device), reload } : null)

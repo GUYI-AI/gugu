@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { enUSMessages, zhCNMessages } from '@renderer/localization/messages';
-import { reasonActions } from '../gugu-reason';
+import { reasonActions, startFailureText } from '../gugu-reason';
 import { initialAuthAction, toLoadError } from './acp-load-error';
 
 function spawnFailed(data: Record<string, string>) {
@@ -65,6 +65,18 @@ it.each([
   for (const messages of [enUSMessages, zhCNMessages]) {
     const actions = reasonActions(reason, { openModelSettings }, (key) => messages[key]);
     expect(actions).toEqual([{ kind: 'model-settings', label: messages[messageKey], run: openModelSettings }]);
+  }
+});
+
+it('says whose key cannot be read, and offers the settings and another try', () => {
+  const message = 'This computer cannot read the saved model key. (gugu-models:key-unreadable)';
+  const openModelSettings = () => {}, retry = () => {};
+  for (const messages of [enUSMessages, zhCNMessages]) {
+    const say = (key: keyof typeof messages, values?: Record<string, string>) => messages[key].replace('{device}', values?.device ?? '');
+    expect(startFailureText(message, say)).toBe(messages['guguCatalog.reason.key-unreadable']);
+    expect(startFailureText(message, say, 'Study PC')).toContain('Study PC');
+    expect(reasonActions('key-unreadable', { openModelSettings, retry }, say).map(({ label, run }) => [label, run]))
+      .toEqual([[messages['chat.openModelSettings'], openModelSettings], [messages['sessionError.sessionStartRetry'], retry]]);
   }
 });
 
