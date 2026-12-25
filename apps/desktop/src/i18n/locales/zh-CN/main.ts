@@ -209,7 +209,7 @@ export default {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
     "guguChanged": "咕咕已修改",
-    "bothChanged": "两处均已修改 · 勾选以本机版本覆盖",
+    "bothChanged": "两处均已修改，勾选以本机版本覆盖",
     "userAdded": "本机新增",
     "userDeleted": "本机已删除 · 咕咕中保留"
   }

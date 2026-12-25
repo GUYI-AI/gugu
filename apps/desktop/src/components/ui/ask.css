@@ -41,8 +41,8 @@
   gap: 8px;
   color: var(--fg);
 }
-/* The box is centred on the label's first line. */
-.gg-askbox-check > [data-slot='checkbox'] { margin-block-start: calc((var(--lh-body) - 16px) / 2); }
+/* The box is centred on the label's first line. A theme wrapper may stand between them. */
+.gg-askbox-check [data-slot='checkbox'] { margin-block-start: calc((var(--lh-body) - 16px) / 2); }
 .gg-askbox-actions {
   display: flex;
   flex: none;
@@ -70,13 +70,22 @@
   margin-inline-start: auto;
 }
 .gg-askbox-buttons[data-stacked] { flex: 1; flex-direction: column; }
-.gg-askbox-buttons kbd {
+:is(.gg-askbox-buttons, [data-slot='dialog-footer']) kbd {
   border-color: color-mix(in srgb, currentcolor 22%, transparent);
   background: color-mix(in srgb, currentcolor 16%, transparent);
 }
 /* The key caps end as far from the button's edge as they are from its top. */
-.gg-askbox-buttons span:has(> kbd) { margin-inline-end: -4px; }
+:is(.gg-askbox-buttons, [data-slot='dialog-footer']) span:has(> kbd) { margin-inline-end: -4px; }
 .gg-askbox-aside .gg-askbox-check { color: var(--text-secondary); }
+
+/* The larger dialogs (session lib/ui/dialog.tsx): title, a body that scrolls, buttons. A field starts further below the title
+   than a line of text does. */
+[data-slot='dialog-body']:not(.gg-model-dialog-body):has(> :first-child:is(input, textarea, fieldset, [data-slot^='field'], [data-slot='toggle-group'], [data-slot='choice'], [role='radiogroup']), > form > label:first-child) { padding-block-start: 16px; }
+/* The ✕ is a 28 square round a 16 icon whose strokes stop 3 short of it: the strokes end where the fields do, and the square
+   adds nothing to the title's line. The model dialogs keep the place they were signed with. */
+:where([data-slot='dialog-header']) > [data-slot='dialog-close'] { margin: -2px -9px -2px 0; }
+/* A hairline over the buttons while there is more of the body below. */
+[data-slot='dialog-body']:not(.gg-model-dialog-body)[data-more-below] { box-shadow: inset 0 -1px 0 var(--border); }
 
 /* Phone: the floating card of the signed small sheets (group name, feedback), buttons sharing its width. A label too long
    for half of it takes a line of its own, the answer on top. */
@@ -86,7 +95,7 @@
   padding-block-end: 0 !important;
   border-radius: 32px !important;
 }
-:root[data-phone-root] [data-slot='dialog-content']:has(> .gg-askbox) {
+:root[data-phone-root] [data-slot='dialog-content']:is(:has(> .gg-askbox), :has([data-slot='dialog-body']):not(.gg-model-dialog)) {
   inset: auto 8px max(8px, env(safe-area-inset-bottom), calc(var(--phone-keyboard-inset, 0px) + 8px));
   inline-size: auto;
   max-inline-size: none;
@@ -105,7 +114,7 @@
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
-:root[data-phone-root] .gg-askbox-check > [data-slot='checkbox'] { margin-block-start: calc((var(--lh-prose-phone) - 16px) / 2); }
+:root[data-phone-root] .gg-askbox-check [data-slot='checkbox'] { margin-block-start: calc((var(--lh-prose-phone) - 16px) / 2); }
 :root[data-phone-root] .gg-askbox-aside { flex: 1 0 100%; }
 :root[data-phone-root] .gg-askbox-buttons {
   flex: 1 0 100%;
@@ -123,4 +132,36 @@
   border-radius: var(--radius-capsule);
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
+}
+
+/* Phone: the larger dialogs are the same card, up to the top of the screen, with fields a finger can hit. */
+:root[data-phone-root] [data-slot='dialog-content']:has([data-slot='dialog-body']):not(.gg-model-dialog) {
+  --dialog-pad-top: 24px;
+  max-block-size: calc(100dvh - max(8px, env(safe-area-inset-bottom), calc(var(--phone-keyboard-inset, 0px) + 8px)) - env(safe-area-inset-top) - 16px);
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+}
+:root[data-phone-root] [data-slot='dialog-content']:not(.gg-model-dialog) [data-slot='dialog-body'] :is(input:not([type='checkbox'], [type='radio']), textarea, label, [data-slot='select-trigger'], [data-slot='toggle-group-item']) {
+  font-size: var(--font-prose-phone);
+}
+:root[data-phone-root] [data-slot='dialog-content']:not(.gg-model-dialog) [data-slot='dialog-body'] [data-slot='field-description'] {
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+}
+:root[data-phone-root] [data-slot='dialog-content']:not(.gg-model-dialog) [data-slot='dialog-body'] :is([data-slot='input'], [data-slot='select-trigger'], [data-slot='toggle-group'], [data-slot='field'] > button[aria-haspopup], :is([data-slot='input'], [data-slot='select-trigger']) ~ [data-slot='button']) { block-size: 44px; }
+:root[data-phone-root] [data-slot='dialog-content']:not(.gg-model-dialog) [data-slot='dialog-footer']:not(.gg-askbox-actions) {
+  gap: 12px;
+  flex-wrap: wrap-reverse;
+  & :is([data-slot='button'], [data-slot='split-button']) {
+    flex: 1 1 calc(50% - 6px);
+    min-inline-size: max-content;
+  }
+  & [data-slot='button'] {
+    min-block-size: 44px;
+    border-radius: var(--radius-capsule);
+    font-size: var(--font-prose-phone);
+    line-height: var(--lh-prose-phone);
+  }
+  & [data-slot='split-button'] > [data-slot='button']:first-child { min-inline-size: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
+  & [data-slot='split-button'] > :last-child { min-block-size: 44px; border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0; padding-inline: 12px 16px; }
 }
