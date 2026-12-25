@@ -470,6 +470,15 @@ describe('following a timeline, step by step', () => {
     expect(looked.state).toMatchObject({ attempt: 0, stream: { error: null } })
   })
 
+  it('a read that lands after the last try takes the subscription again: the page never stays without one', () => {
+    let at = drop(following())
+    for (const _ of LOAD_RETRY_DELAYS_MS) at = drop(run(at.state, { kind: 'retry', run: 1 }, { kind: 'subscribed', run: 1, current: false }).state)
+    expect(at.state).toMatchObject({ reading: true, stream: { error: 'no network' } })
+    const landed = step(at.state, { kind: 'after', run: 1, asked: cursor(1), result: batch(1, 2) })
+    expect(landed.effects.at(-1)).toMatchObject({ kind: 'subscribe', run: 2, cursor: cursor(2) })
+    expect(landed.state).toMatchObject({ attempt: 0, stream: { error: null } })
+  })
+
   it('says it waits for the agent while it holds the stand-in of a record not written yet', () => {
     const waiting = run(opened().state, { kind: 'hydrated', run: 1, stored: null }, { kind: 'snapshot', run: 1, snapshot: snapshot(0, 'stand-in:S') }).state
     expect(waiting.stream.waitingForRecord).toBe(true)

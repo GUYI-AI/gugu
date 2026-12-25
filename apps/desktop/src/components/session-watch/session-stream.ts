@@ -6,7 +6,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { createHeldTurnReader } from './folded-pages'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import { forgetSessionStream, hydrateCachedTimeline, initialSessionStream, sessionStreamKey, sessionStreams, updateSessionStream, writeCachedTimeline, type SessionStreamState } from './timeline-cache'
-import { initialFollow, interrupted, step, type Effect, type Failure, type Follow, type FollowEvent } from './timeline-follow'
+import { initialFollow, step, type Effect, type Failure, type Follow, type FollowEvent } from './timeline-follow'
 import { recoverTimelineRead } from './timeline-read-recovery'
 import type { SessionpageTimelineClient } from './use-timeline-session'
 
@@ -195,8 +195,8 @@ function createFollow(first: FollowParams): SessionFollow {
 
   // 窗口断了:标断开;又通了:那台机器已经拆了这条订阅(订阅跟着窗口生灭),整个重来 —— 手里有游标就只重订 + 补差量。
   const stopLink = first.client.onLinkChange(deviceId, (open) => follow.dispatch({ kind: 'link', open }))
-  // The network is back: a subscription the host dropped meanwhile is taken again.
-  const stopBack = link.onReadAgain(() => { if (interrupted(state)) void follow.catchUp() })
+  // The network is back: a subscription the host dropped meanwhile is taken again, and a read that failed is asked again.
+  const stopBack = link.onReadAgain(() => { if (state.dropped || state.catchUpFailed) void follow.catchUp() })
   const onVisible = () => { if (document.visibilityState === 'visible') void follow.catchUp() }
   document.addEventListener('visibilitychange', onVisible)
   return follow

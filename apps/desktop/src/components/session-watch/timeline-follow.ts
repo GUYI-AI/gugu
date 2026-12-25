@@ -32,7 +32,9 @@ export type Follow = {
   fresh: boolean
   /** The copy held was reconciled with the host in this run: only then is a row not in it known to be new. */
   synced: boolean
-  /** Failures of this run to be subscribed, or to stay so, since something was last read. */
+  /** The subscription failed or was dropped, and was not taken again since. */
+  dropped: boolean
+  /** Failures of this run to be subscribed, or to stay so, since a read landed with the subscription standing. */
   attempt: number
   /** A catch-up is in flight. */
   reading: boolean
@@ -95,18 +97,13 @@ const ENDED_FOR_GOOD: ReadonlySet<string | null> = new Set(['record_not_found', 
 export function initialFollow(id: string, stream: SessionStreamState, options: { reconcileOnSubscribe?: boolean } = {}): Follow {
   return {
     id, reconcileOnSubscribe: options.reconcileOnSubscribe === true, run: 0, live: false, closed: false, stream,
-    fresh: false, synced: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
+    fresh: false, synced: false, dropped: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
   }
 }
 
 /** The copy held can be continued from its cursor. */
 export function ready(state: Follow): boolean {
   return state.live && !state.fresh && state.stream.timeline.cursor !== null
-}
-
-/** The copy held can be continued, but its subscription failed or was dropped, and nothing was read since. */
-export function interrupted(state: Follow): boolean {
-  return ready(state) && state.attempt > 0
 }
 
 /**
@@ -148,7 +145,7 @@ function start(state: Follow, live: boolean, fresh: boolean): Step {
   const cold = state.run === 0 && !holds(state.stream.timeline)
   const ended = end(state)
   const next: Follow = {
-    ...state, run: state.run + 1, live, fresh: state.fresh || fresh, synced: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
+    ...state, run: state.run + 1, live, fresh: state.fresh || fresh, synced: false, dropped: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
   }
   if (!live) {
     return { state: show(next, { error: null, errorCode: null, link: 'lost' }), effects: [...ended, ...(cold ? [{ kind: 'hydrate', run: next.run, budgetMs: null } as const] : [])] }
@@ -159,9 +156,9 @@ function start(state: Follow, live: boolean, fresh: boolean): Step {
   return { state: loading.state, effects: [...ended, ...loading.effects] }
 }
 
-/** Looked at again. A subscription not known to stand is taken again, ❌ only read once. */
+/** Looked at again. A dropped subscription is taken again, ❌ only read once. */
 function catchUp(state: Follow): Step {
-  return interrupted(state) ? start(state, true, false) : readOn(state)
+  return ready(state) && state.dropped ? start(state, true, false) : readOn(state)
 }
 
 function readOn(state: Follow): Step {
@@ -193,13 +190,13 @@ function take(state: Follow, result: TimelineAfterResult): Step & { applied: boo
 
 /** A result landed: the copy is reconciled, and a catch-up failure shown before it is taken back. */
 function reconciled(state: Follow): Follow {
-  const synced = { ...state, attempt: 0, synced: true, catchUpFailed: false }
+  const synced = { ...state, attempt: state.dropped ? state.attempt : 0, synced: true, catchUpFailed: false }
   return state.catchUpFailed ? show(synced, { link: 'ok', error: null, errorCode: null }) : synced
 }
 
 function loadFailed(state: Follow, failure: Failure): Step {
   const attempt = state.attempt + 1
-  const counted = { ...state, attempt }
+  const counted = { ...state, dropped: true, attempt }
   // A copy that can be continued is still true on screen: every failure is tried again before it is said.
   const delay = ready(state) ? LOAD_RETRY_DELAYS_MS.at(attempt - 1) ?? null : readRetryDelay({ code: failure.code, attempt })
   if (delay !== null) {
@@ -220,16 +217,16 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
     return state.live ? load(stored) : still(stored)
   },
   snapshot: (state, event) => ({
-    state: show({ ...state, fresh: false, synced: true, attempt: 0 }, {
+    state: show({ ...state, fresh: false, synced: true, dropped: false, attempt: 0 }, {
       timeline: applySnapshot(state.stream.timeline, event.snapshot), error: null, errorCode: null, phase: 'ready',
     }),
     effects: [{ kind: 'subscribe', run: state.run, subscriptionId: subscriptionOf(state), cursor: event.snapshot.cursor }],
   }),
   subscribed: (state, event) => {
-    const subscribed = { ...state, synced: state.synced || (ready(state) && event.current) }
+    const subscribed = { ...state, dropped: false, synced: state.synced || (ready(state) && event.current) }
     const shown = state.catchUpFailed ? subscribed : show(subscribed, { error: null, errorCode: null, link: 'ok' })
     // Taken again after a failure: a phone answers before it reads, so only a read that lands says it stands (`attempt`).
-    return interrupted(shown) ? readOn(shown) : still(shown)
+    return shown.attempt > 0 ? readOn(shown) : still(shown)
   },
   loadFailed: (state, event) => loadFailed(state, event.failure),
   retry: (state) => load(state),
@@ -243,7 +240,9 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
     const idle = { ...state, reading: false }
     if (!ready(state) || state.stream.timeline.cursor?.epoch !== event.asked.epoch) return still(idle)
     const taken = take(idle, event.result)
-    return taken.applied ? { state: show(reconciled(taken.state), { link: 'ok' }), effects: taken.effects } : taken
+    // The tries ran out while this was read, and the machine answers again: the subscription is taken again.
+    if (taken.applied && state.attempt > LOAD_RETRY_DELAYS_MS.length) return start(taken.state, true, false)
+    return taken.applied ? { state: show(reconciled(taken.state), { link: state.dropped ? 'lost' : 'ok' }), effects: taken.effects } : taken
   },
   // What is on screen is still true, only not current: it stays, and the failure is said beside it.
   afterFailed: (state, event) => still(show({ ...state, reading: false, catchUpFailed: true }, { link: 'lost', error: event.failure.message, errorCode: event.failure.code })),
