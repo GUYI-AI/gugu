@@ -676,6 +676,27 @@ function locationGranted(os: PhoneOsState): boolean {
   return os.runtime.location === 'granted' || os.runtime.coarseLocation === 'granted'
 }
 
+/** The manifest permissions a requirement can be granted through: declaring any one of them is enough. */
+const DECLARED_BY: Record<Exclude<PhoneRequirement, 'notification_listener' | 'health_connect'>, readonly string[]> = {
+  calendar: ['android.permission.READ_CALENDAR'],
+  contacts: ['android.permission.READ_CONTACTS'],
+  location: ['android.permission.ACCESS_COARSE_LOCATION'],
+  dnd_access: ['android.permission.ACCESS_NOTIFICATION_POLICY'],
+  alarm_app: ['com.android.alarm.permission.SET_ALARM'],
+  sms: ['android.permission.READ_SMS'],
+  recordings: ['android.permission.READ_MEDIA_AUDIO', 'android.permission.READ_EXTERNAL_STORAGE'],
+  photos: ['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE'],
+}
+
+/** Whether this install can ever be granted the requirement. A shell that does not report its manifest counts as yes. */
+export function requirementDeclared(requirement: PhoneRequirement, os: PhoneOsState): boolean {
+  const declared = os.special.declared_permissions
+  if (!declared) return true
+  if (requirement === 'notification_listener') return os.special.notification_listener_declared !== false
+  if (requirement === 'health_connect') return declared.some((name) => name.startsWith('android.permission.health.READ_'))
+  return DECLARED_BY[requirement].some((name) => declared.includes(name))
+}
+
 export function requirementGranted(requirement: PhoneRequirement, os: PhoneOsState): boolean {
   switch (requirement) {
     case 'sms':
@@ -702,7 +723,7 @@ export function requirementGranted(requirement: PhoneRequirement, os: PhoneOsSta
 export function missingRequirements(group: PhoneActionGroup, os: PhoneOsState | null): PhoneRequirement[] {
   if (!os) return []
   return requirementsOfGroup(group).filter(
-    (requirement) => !(['sms', 'recordings', 'photos'].includes(requirement) && !os.data?.supported) && requirement !== 'alarm_app' && !(requirement === 'health_connect' && !os.health.supported) && !requirementGranted(requirement, os),
+    (requirement) => requirementDeclared(requirement, os) && !(['sms', 'recordings', 'photos'].includes(requirement) && !os.data?.supported) && requirement !== 'alarm_app' && !(requirement === 'health_connect' && !os.health.supported) && !requirementGranted(requirement, os),
   )
 }
 
@@ -753,10 +774,10 @@ function catalogContext(now: Date = new Date()): PhoneCatalogContext {
   return { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown', utcOffset: utcOffsetOf(now) }
 }
 
-/** 这台手机此刻的登记清单(写进设备行 capabilities.actions):没授权的也登记、标不可用并说清为什么。 */
+/** 这台手机此刻的登记清单(写进设备行 capabilities.actions):没授权的也登记、标不可用并说清为什么;安装包没声明的不登记。 */
 export function buildPhoneActionsCapability(grants: PhoneGroupGrants, os: PhoneOsState, now: Date = new Date()): DeviceActionsCapability {
   const ctx = catalogContext(now)
-  const actions: DeviceActionManifestEntry[] = PHONE_ACTIONS.map((action) => {
+  const actions: DeviceActionManifestEntry[] = PHONE_ACTIONS.filter((action) => requirementDeclared(action.requires, os)).map((action) => {
     const base = {
       name: action.name,
       group: action.group,

@@ -118,6 +118,18 @@ describe('登记清单', () => {
     expect(capability.actions.find((a) => a.name === 'location.current')).toMatchObject({ available: false, unavailable_reason: 'os_permission' })
   })
 
+  it('安装包没声明的能力不登记、也不去要(国内版:短信、后台定位、读通知),其余照旧', () => {
+    const os = osState({
+      notification_listener: false, notification_listener_declared: false, dnd_access: false,
+      declared_permissions: ['READ_CALENDAR', 'READ_CONTACTS', 'ACCESS_COARSE_LOCATION', 'ACCESS_NOTIFICATION_POLICY', 'READ_MEDIA_AUDIO', 'READ_MEDIA_IMAGES', 'health.READ_STEPS']
+        .map((name) => `android.permission.${name}`).concat('com.android.alarm.permission.SET_ALARM'),
+    })
+    const names = buildPhoneActionsCapability(ALL_ON, os).actions.map((a) => a.name)
+    expect(names).toEqual(PHONE_ACTIONS.map((a) => a.name).filter((name) => !['notifications.list', 'sms.list', 'sms.get'].includes(name)))
+    expect(missingRequirements('sms', { ...os, data: { ...os.data!, sms: false } })).toEqual([])
+    expect(missingRequirements('notifications', os)).toEqual(['dnd_access'])
+  })
+
   it('日历动作的说明里写着手机的时区(助理在云电脑上,时区未必一样)', () => {
     const capability = buildPhoneActionsCapability(ALL_ON, osState())
     expect(capability.actions[0]?.description).toContain(capability.timezone)

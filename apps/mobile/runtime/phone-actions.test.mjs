@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
 
-async function fixture(nativeOverride) {
+async function fixture(nativeOverride, manifest = []) {
   const ownerId = randomUUID()
   const agent = { agentUserId: randomUUID(), sessionId: randomUUID(), contextEpoch: randomUUID(), chatId: randomUUID() }
   const job = { id: randomUUID(), agentUserId: agent.agentUserId, route: { kind: 'chat', chatId: agent.chatId, sourceMessageId: randomUUID(), senderUserId: ownerId } }
@@ -12,7 +12,7 @@ async function fixture(nativeOverride) {
   const writes = []
   let revoked = false
   const api = await createPhoneActionRuntime({ ownerId, store,
-    cloud: { rpc: async (_schema, _name, args) => [{ id: args.p_message_id }] }, emit: () => {}, sendSession: async () => {}, getManifest: () => [],
+    cloud: { rpc: async (_schema, _name, args) => [{ id: args.p_message_id }] }, emit: () => {}, sendSession: async () => {}, getManifest: () => manifest,
     nativeCall: async (name, args, _signal, metadata) => {
       if (nativeOverride) return nativeOverride(name, args, _signal, metadata)
       if (name === 'permissions.check' || name === 'permissions.preflight') return revoked ? { ok: false, code: 'not_granted', message: '撤权' } : { ok: true }
@@ -88,6 +88,12 @@ test('the real action catalog renders local time and leaves confirmation authori
     assert.doesNotMatch(description, /automatically.*computer|for you to view/)
   }
   for (const action of all) assert.equal('confirmed' in action.input_schema.properties, false)
+})
+
+test('an ability this install does not declare is not listed', async () => {
+  const f = await fixture(undefined, [{ name: 'calendar.events.list', available: true }])
+  const catalog = f.api.tools(f).find((tool) => tool.name === 'phone_actions')
+  assert.deepEqual((await catalog.execute('catalog', {})).details.actions.map((action) => action.name), ['calendar.events.list'])
 })
 
 test('only a trusted native owner response claims a task approval; duplicates and mutated args cannot execute twice', async () => {

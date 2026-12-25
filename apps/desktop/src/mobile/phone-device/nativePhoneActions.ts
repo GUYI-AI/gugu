@@ -33,6 +33,9 @@ export interface PhoneSpecialStatus {
   background_location: boolean
   alarm_app: boolean
   foreground: boolean
+  /** What this install's manifest declares: the system never grants an undeclared one, so its ability is not listed. */
+  declared_permissions?: string[]
+  notification_listener_declared?: boolean
 }
 
 export type PhoneSettingsTarget = 'app' | 'notification_listener' | 'dnd' | 'location' | 'health'

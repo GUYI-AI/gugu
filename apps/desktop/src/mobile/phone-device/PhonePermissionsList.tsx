@@ -6,7 +6,7 @@ import { ChevronRight } from '@/lib/icons'
 import { changeSystemPermission, systemPermissionRows, useSystemPermissionStates } from '@/lib/systemPermissions'
 import { messageForUser } from '@/lib/userFacingError'
 import { platform } from '@/platform'
-import { requirementGranted, type PhoneActionGroup, type PhoneOsState } from './phoneActionCatalog'
+import { requirementDeclared, requirementGranted, type PhoneActionGroup, type PhoneOsState } from './phoneActionCatalog'
 import { HEALTH_TYPES } from './nativePhoneActions'
 import { connectPhoneActionGroupChoice, setPhoneActionGroup, usePhoneDeviceSettings } from './phoneDeviceSettings'
 import { resumePhoneAfterAccountClosure } from './phoneAccountClosureResume'
@@ -78,7 +78,7 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
         })} />
     })}
     </SettingsGroup><SettingsGroup title={t('phonePermissions.agentGroup')} presentation="navigation">
-    {PHONE_PERMISSION_ROWS.map(row => {
+    {PHONE_PERMISSION_ROWS.filter(row => !os || requirementDeclared(row.requirement, os)).map(row => {
       const title = t(`phonePermissions.rows.${row.id}.title`)
       const label = status(row)
       const disabled = busy !== null || (!!os && unsupported(row.group, os))

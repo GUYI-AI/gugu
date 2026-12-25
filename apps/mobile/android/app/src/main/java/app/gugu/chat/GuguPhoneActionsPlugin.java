@@ -39,6 +39,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -201,7 +202,29 @@ public class GuguPhoneActionsPlugin extends Plugin {
             || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED);
         out.put("alarm_app", resolves(new Intent(AlarmClock.ACTION_SET_ALARM)));
         out.put("foreground", foreground);
+        out.put("declared_permissions", new JSArray(declaredPermissions(context)));
+        out.put("notification_listener_declared", declaresNotificationListener(context));
         call.resolve(out);
+    }
+
+    /** 安装包里声明了的权限:没声明的系统永远不会给,网页那侧就不列那样能力(国内版不声明短信和后台定位)。 */
+    private static List<String> declaredPermissions(Context context) {
+        try {
+            String[] declared = context.getPackageManager()
+                .getPackageInfo(context.getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions;
+            return declared == null ? new ArrayList<>() : Arrays.asList(declared);
+        } catch (PackageManager.NameNotFoundException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static boolean declaresNotificationListener(Context context) {
+        try {
+            context.getPackageManager().getServiceInfo(new ComponentName(context, GuguNotificationListener.class), 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException error) {
+            return false;
+        }
     }
 
     /** 网页侧「通知与勿扰」这一组连上 / 断开时调:只在连着时记下新通知,断开当场清空(GuguNotificationListener.setCollecting)。 */
@@ -433,7 +456,9 @@ public class GuguPhoneActionsPlugin extends Plugin {
         // 安卓 10 起:咕咕在后台(「后台守着」那条常驻通知的服务类型不是定位)时,只有「始终允许」才拿得到位置。
         if (!foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            call.reject("咕咕在后台时取不到定位:要在系统设置里把咕咕的定位权限改成「始终允许」", "os_permission");
+            call.reject(declaredPermissions(context).contains(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                ? "咕咕在后台时取不到定位:要在系统设置里把咕咕的定位权限改成「始终允许」"
+                : "咕咕在后台时取不到定位:打开手机上的咕咕后再试", "os_permission");
             return;
         }
         int timeoutMs = clamp(call.getInt("timeout_ms", 15000), 2000, 60000);

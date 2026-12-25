@@ -124,8 +124,11 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     reconcile,
     tools({ agent, job }) { return [
       { name: 'phone_actions', label: 'View phone capabilities', description: 'Lists the controlled actions this phone offers, their parameters and current permission status. Phone and system permissions are checked on this phone at execution time.', parameters: { type: 'object', properties: { group: { type: 'string' } } },
-        execute: async (_callId, args) => result({ actions: PHONE_ACTIONS.filter((action) => !args.group || action.group === args.group).map((action) => {
-          const registered = getManifest().find((entry) => entry.name === action.name)
+        execute: async (_callId, args) => result({ actions: PHONE_ACTIONS.filter((action) => !args.group || action.group === args.group).flatMap((action) => {
+          // The registered manifest leaves out what this install does not declare; before the first registration it is empty.
+          const manifest = getManifest()
+          const registered = manifest.find((entry) => entry.name === action.name)
+          if (!registered && manifest.length) return []
           const inputSchema = { ...action.input_schema, properties: Object.fromEntries(Object.entries(action.input_schema.properties ?? {}).filter(([name]) => name !== 'confirmed')) }
           return { name: action.name, group: action.group, title: action.title, description: phoneFileDescriptions[action.name] ?? action.description({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, utcOffset: utcOffsetOf(new Date()) }), input_schema: inputSchema, confirm: action.confirm, available: registered?.available ?? false, unavailable_detail: registered?.unavailable_detail ?? null }
         }) }) },
