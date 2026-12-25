@@ -1,6 +1,4 @@
 import { isUserFacingModelId } from '@gugu/session-core/acp/client'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { REGION_MODELS } from '@gugu/core/shared/regionModels'
 import { customModelEffortResultSchema, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model'
 import { egress } from '@gugu/core/shared/egress'
 import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
@@ -212,6 +210,15 @@ export function invokeAccountToolsTicket(
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
   return invokeModelAccessAs(auth, { purpose: 'account_tools', ...body }, signal)
+}
+
+/** The Agent voice call's ticket actions (gugu-dev#2826; `agent-voice-call/gateway.ts` holds the ticket). */
+export function invokeVoiceCallTicket(
+  auth: RuntimeAuth,
+  body: { action: 'capabilities' } | { action: 'issue' | 'renew' | 'revoke'; session_id: string },
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, { purpose: 'voice_call', ...body }, signal)
 }
 
 /** The catalog's models that make `outputModality` (images or videos), with one call's price; text stays the composer's. */
@@ -802,17 +809,10 @@ export async function resolveAgentModelLaunch(input: {
   access: IssuedModelAccess | null
 }> {
   // 同上:存下来的协议可能是旧的,签令牌前按引擎重新算 —— 白名单与计费那一栏都看它。
-  const protocol = platformProtocolForEngine(input.engineId)
-  let selection = agentModelSelectionForProtocol(
+  const selection = agentModelSelectionForProtocol(
     input.selection ?? await agentLevelModelSelection(input.agentUserId, input.env),
-    protocol,
+    platformProtocolForEngine(input.engineId),
   )
-  // China build: an agent left on the harness's own model, or on its own key, runs the default platform model.
-  if (CN_BUILD && selection.source !== 'platform') {
-    if (!protocol) throw new Error(`${input.engineId} is not available in this edition`)
-    const modelId = REGION_MODELS.defaultModel[input.engineId] ?? REGION_MODELS.freeModel
-    selection = { source: 'platform', modelId, protocol }
-  }
   if (selection.source === 'default') return { selection, model: null, env: {}, access: null }
   if (selection.source === 'byok') return { selection, model: selection.modelId, env: {}, access: null }
 

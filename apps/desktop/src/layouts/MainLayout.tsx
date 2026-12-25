@@ -65,7 +65,6 @@ import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
-import { AgentShareHost } from '../components/AgentShareHost'
 import { AgentSettingsHost } from '../components/AgentSettingsHost'
 import { ContactsProvider } from '../store/contacts'
 import { DevicesProvider } from '../store/devices'
@@ -821,7 +820,7 @@ function renderPhoneSettingsPage({
         pane={settingsPane}
         onPaneChange={(next) => navigateMobile(() => {
           setSettingsPane(next)
-          if (next === 'nav') shellTab.leaveSettingsLink()
+          if (next === 'nav') shellTab.leaveLink()
         }, next === 'nav' ? 'pop' : 'push')}
       />
     </div>
@@ -829,14 +828,14 @@ function renderPhoneSettingsPage({
 }
 
 /** The edition's page for the organization, a page of the pager beside the others. */
-function renderPhoneTeamPage({ mobile, tabs, activeTab, phoneRootTab, phoneChatShown, watchParentTab, setTeamPushed }: ShellView) {
+function renderPhoneTeamPage({ mobile, tabs, activeTab, phoneRootTab, phoneChatShown, watchParentTab, setTeamPushed, shellTab }: ShellView) {
   const Page = edition.shell.phoneTab?.Page
   if (!mobile || !Page || !tabs.includes('team')) return null
   // Still in view while settings, a conversation or a project opened from it lies over it.
   const active = activeTab === 'team' || ((activeTab === 'settings' || phoneChatShown) && phoneRootTab === 'team') || (activeTab === 'tasks' && watchParentTab === 'team')
   return (
     <div key="team" className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <Page active={active} onPushedChange={setTeamPushed} />
+      <Page active={active} onPushedChange={setTeamPushed} leaveLink={shellTab.leaveLink} />
     </div>
   )
 }
@@ -1189,7 +1188,6 @@ function renderMainShell(view: ShellView) {
       {renderShellSettings(view)}
       <RemoteMachinesHost key={user.id} enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
-      <AgentShareHost />
       <AgentSettingsHost />
       {renderPhoneAppSheet(view)}
       <AppForwardHost />
@@ -1475,7 +1473,7 @@ function InnerLayout({
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
 
-  const openSettingsSection = useOpenSettingsSection({ mobile, linkSettings: shellTab.linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
+  const openSettingsSection = useOpenSettingsSection({ mobile, linkPage: shellTab.linkPage, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
 
   const selectTab = useCallback((tab: SidebarTab) => selectShellTab(tab, {
     setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
@@ -1486,7 +1484,12 @@ function InnerLayout({
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
-  edition.shell.useNavigation({ mobile, openSettings: openSettingsSection, openPhoneTab: useCallback(() => selectTab('team'), [selectTab]) })
+  edition.shell.useNavigation({ mobile, openPhoneTab: useCallback((linked?: boolean) => {
+    // Already on that tab: choosing it again would drop the link that opened the page on screen.
+    if (shellTab.get() === 'team') return
+    if (linked) navigateMobile(() => shellTab.linkPage('team'), 'push')
+    else selectTab('team')
+  }, [selectTab, shellTab]) })
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({

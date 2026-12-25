@@ -310,8 +310,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
 
   it('uses the member device and groups as search fields without adding recipients or duplicating a DM', async () => {
     const contacts: ContactUser[] = ['agent-a', 'agent-b'].map(id => ({
-      // Their profiles are read (agent_public): an agent whose profile is not read yet is no one to pick (hasProfile).
-      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', agent_public: false,
+      // Their profiles are read (desired_status): an agent whose profile is not read yet is no one to pick (hasProfile).
+      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', desired_status: null,
     }))
     heldRosters.set('src', ['agent-a', 'agent-b'])
     const chats = [chat({ id: 'src', kind: 'group', name: 'Launch' }),
@@ -338,8 +338,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   // From the merge review (Q871): the roster arrives while the sheet is open; the group hint follows it.
   it('Q871 late roster: uses the member device and groups as search fields without adding recipients or duplicating a DM', async () => {
     const contacts: ContactUser[] = ['agent-a', 'agent-b'].map(id => ({
-      // Their profiles are read (agent_public): an agent whose profile is not read yet is no one to pick (hasProfile).
-      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', agent_public: false,
+      // Their profiles are read (desired_status): an agent whose profile is not read yet is no one to pick (hasProfile).
+      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', desired_status: null,
     }))
     const chats = [chat({ id: 'src', kind: 'group', name: 'Launch' }),
       chat({ id: 'talk', peer_user_id: 'agent-a', peer_alias: 'Assistant', last_message_at: '2026-10-01T00:00:00Z' })]

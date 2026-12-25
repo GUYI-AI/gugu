@@ -26,17 +26,10 @@ import { FacemaskCircle, MessageCircle, Pencil, Search, Settings, Share } from '
 import { Chip } from './ui/Chip'
 import { groupBotPollLine, type GroupBot } from '../lib/groups/groupBots'
 import { ProfileCardAction } from './contacts/ProfileCardAction'
-import { useContact } from '../hooks/useContact'
-import { ShareAgentModal } from './contacts/ShareAgentModal'
-import { peopleContacts } from './contacts/contactSelectors'
-import { useContactsStore } from '../store/contactsContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { AliasInput } from './contacts/AliasInput'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { MemberSafetyActions } from './safety/SafetyActions'
-import { useIpRegionField } from './safety/useSafety'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -51,7 +44,7 @@ const profileNameClass = 'gg-pop-pn min-w-0 line-clamp-2 [overflow-wrap:anywhere
 // 人的「发消息」保持原样，智能体是 @ 和「打开会话」两个等宽按钮；悄悄话 / 查找 / 分享仍共用 ProfileCardAction。
 const profileActionsClass = 'gg-pop-pacts flex flex-col gap-2 px-4 pb-3 pt-3'
 const profilePrimaryActionClass = 'w-full gap-2'
-// 固定三格:某一项不出现(非主人看 agent 没有「分享」)时其余项留在原位,❌ 撑宽占掉它的位置。
+// 固定三格:某一项不出现(智能体没有「分享」)时其余项留在原位,❌ 撑宽占掉它的位置。
 const profileSecondaryRowClass = 'grid grid-cols-3 gap-1'
 const profileFieldsClass = 'gg-pop-fields gap-x-2 gap-y-1.5 px-4 pb-3.5'
 const profileFieldRowClass = 'gg-pop-field-row col-span-2 grid grid-cols-subgrid items-start text-[length:var(--font-caption)] leading-[var(--lh-caption)]'
@@ -201,11 +194,6 @@ type MemberProfileCardProps = {
   onOpenBotSettings?: () => void
 }
 
-function IpRegionRow({ userId }: { userId: string }) {
-  const field = useIpRegionField(userId)
-  return field ? <DataRow field="ip" label={field.label} value={field.value} /> : null
-}
-
 function profileAvatarSize(phone: boolean, isSingle: boolean) {
   if (!phone) return 56
   return isSingle ? 64 : 44
@@ -226,7 +214,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
   const permissions = profilePermissions(props, isAgent, user?.id, session, t)
   const { isSingle } = permissions
   const share = useProfileShare(member, isAgent, user?.id)
-  const { showShare, setShowShare, shareQrValue, ownedAgentContact, SelfOrContactShare, contacts } = share
+  const { showShare, setShowShare, shareQrValue, SelfOrContactShare } = share
 
   const handleOpenChat = () => {
     if (!onOpenChat) return
@@ -267,9 +255,6 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
         qrValue={shareQrValue}
         onClose={() => { setShowShare(false) }}
       />
-    ) : null}
-    {showShare && ownedAgentContact ? (
-      <ShareAgentModal agent={ownedAgentContact} contacts={peopleContacts(contacts)} onClose={() => { setShowShare(false) }} />
     ) : null}
     </>
   )
@@ -312,21 +297,14 @@ function profileRoleLabel(rosterUnknown: boolean, role: MemberProfileCardModel['
 type ProfilePermissions = ReturnType<typeof profilePermissions>
 
 function useProfileShare(member: MemberProfileCardModel, isAgent: boolean, userId: string | undefined) {
-  // @@@share — 同一个「分享」,各自用已有的那条路:
-  // 人 (#1111) 复用 contact QR 分享卡(SharePosterDialog),由咕咕号生成 add-me QR;无咕咕号 → 按钮禁用并说明原因。
-  // agent 走通讯录名片同一个 ShareAgentModal(share_agent:选好友 → 发入群邀请)。它是 owner-only,非主人不给入口
-  // (与 ContactsPanel 的 isOwnedAgent 同一条规则);❌ 给 agent 出咕咕号海报(agent 的号是懒分配的,群里那张卡常常没有号)。
+  // @@@share — 只分享人 (#1111):复用 contact QR 分享卡,由咕咕号生成 add-me QR;无咕咕号 → 按钮禁用并说明原因。
   const [showShare, setShowShare] = useState(false)
-  const { contacts } = useContactsStore()
-  const ownedAgentContact = useContact(isAgent && member.ownerUserId === userId ? member.id : null)
   const shareQrValue =
     !isAgent && typeof member.guguNumber === 'number' && Number.isInteger(member.guguNumber) && member.guguNumber > 0
       ? createGuguQrUrl(createContactQrPayload(member.guguNumber))
       : null
-  const showShareAction = !isAgent || !!ownedAgentContact
-  const canShare = isAgent ? !!ownedAgentContact : shareQrValue !== null
   const SelfOrContactShare = member.id === userId ? PersonalSharePreview : SharePosterDialog
-  return { showShare, setShowShare, shareQrValue, ownedAgentContact, SelfOrContactShare, contacts, showShareAction, canShare }
+  return { showShare, setShowShare, shareQrValue, SelfOrContactShare }
 }
 
 function profileHeader(
@@ -375,7 +353,7 @@ function profileHeader(
 function profileActions(
   { member, onWhisper, onFindMessages, onMentionAgent, bot, onOpenBotSettings }: MemberProfileCardProps,
   { isAgent, canOpenChat, canWhisper }: ProfilePermissions,
-  { showShareAction, canShare, setShowShare }: ReturnType<typeof useProfileShare>,
+  { shareQrValue, setShowShare }: ReturnType<typeof useProfileShare>,
   handleOpenChat: () => void,
   t: ProfileTranslate,
   userId: string | undefined,
@@ -435,18 +413,16 @@ function profileActions(
           <ProfileCardAction stacked icon={Settings} label={t('group.bots.settings', { ns: 'messaging' })} testId="member-profile-bot-settings" onClick={onOpenBotSettings} />
         ) : null}
 
-        {showShareAction && !bot ? (
+        {!isAgent && !bot ? (
           <ProfileCardAction
             stacked
             icon={Share}
             label={t('common.share')}
-            disabled={!canShare}
-            title={canShare ? undefined : t('profile.shareUnavailable')}
-            onClick={() => { if (canShare) setShowShare(true) }}
+            disabled={!shareQrValue}
+            title={shareQrValue ? undefined : t('profile.shareUnavailable')}
+            onClick={() => { if (shareQrValue) setShowShare(true) }}
           />
         ) : null}
-
-        <MemberSafetyActions member={member} userId={userId} bot={!!bot} />
       </div>
     </div>
   )
@@ -473,7 +449,6 @@ function profileDataFields(
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
-          {CN_BUILD && !isAgent && !bot ? <IpRegionRow userId={member.id} /> : null}
         </>
       ) : null}
     </FieldList>

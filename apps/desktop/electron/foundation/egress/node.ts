@@ -10,6 +10,7 @@ interface NodeBackendOptions {
   /** Bound on opening a connection (proxy, SOCKS handshake and TLS included). Default 10 s. */
   connectTimeoutMs?: number
   log?: EgressBackend['log']
+  explain?: EgressBackend['explain']
   ca?: string[]
 }
 
@@ -90,6 +91,7 @@ export function nodeEgressBackend(options: NodeBackendOptions): EgressBackend & 
   return {
     name: options.name,
     classify: classifyNodeError,
+    explain: options.explain,
     log: options.log,
     async closeConnections() {
       const active = [...dispatchers.values()]

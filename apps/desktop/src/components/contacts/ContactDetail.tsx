@@ -6,7 +6,7 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 // 联系人详情(人 / Agent)和它用到的几块:原样从 ContactsPanel.tsx 搬出(那个文件行数冻结、只减不增),
 // 手机「伙伴」点一个朋友也开这一页(#446)。
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
 import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
@@ -18,7 +18,7 @@ import { ListRow } from '../ui/ListRow'
 import { IconButton as UiIconButton } from '../ui/IconButton'
 import { useBackLayer } from '../ui/sheetStack'
 import { Chip } from '../ui/Chip'
-import { BellOff, ChevronLeft, ChevronRight, Eye, EyeOff, Mail, MessageCircle, Power, SquareTerminal, UserPlus } from '@/lib/icons'
+import { BellOff, ChevronLeft, ChevronRight, Mail, MessageCircle, Power, SquareTerminal } from '@/lib/icons'
 import { useAuth } from '../../store/auth'
 import { ActionButton, AgentContactStatusChip, FieldList, FieldRow } from '../contactsDetailControls'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
@@ -33,13 +33,9 @@ import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { ContactSafetyActions } from '../safety/SafetyActions'
-import { useIpRegionField } from '../safety/useSafety'
-import { useGroupMemberships, requestStateForAgent, type AgentRequestState } from './agentContactRequest'
+import { useGroupMemberships } from './groupMemberships'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
-import { ShareAgentModal } from './ShareAgentModal'
 import { cn } from '@/lib/cn'
 import { chatPublicId, displayName, userPublicId } from '../../lib/contactsListSort'
 import {
@@ -107,7 +103,6 @@ function HumanDetail({
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
   const hasFields = Boolean(contact.email || bio)
-  const ip = useIpRegionField(contact.id)
 
   return (
     <>
@@ -141,7 +136,6 @@ function HumanDetail({
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
         />
-        {CN_BUILD ? <ContactSafetyActions person={{ id: contact.id, name }} isAgent={false} phone={phoneDirectory} /> : null}
       </div>
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
@@ -155,7 +149,6 @@ function HumanDetail({
             )
           }
         />
-        {ip ? <FieldRow label={ip.label} value={ip.value} /> : null}
         {phoneDirectory ? <PersonAliasField contact={contact} /> : null}
         {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
@@ -179,32 +172,22 @@ function AgentDetail(props: Parameters<typeof AgentDetailPage>[0]) {
 function AgentDetailPage({
   contact,
   phoneDirectory,
-  humanContacts,
   onSwitchToChat,
   onOpenGroupChat,
-  onSetAgentPublic,
   onSetAgentDesiredStatus,
-  requestState,
-  onRequest,
   commonGroup,
 }: {
   contact: ContactUser
   phoneDirectory: boolean
-  humanContacts: ContactUser[]
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
-  onSetAgentPublic: (agentId: string, agentPublic: boolean) => Promise<void>
   onSetAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
-  requestState: AgentRequestState | null
-  onRequest?: () => void
   commonGroup: ContactGroupChat | null
 }) {
   const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
 
   const { user } = useAuth()
   const { t: tAgents } = useTranslation('agents')
-  const [showShareModal, setShowShareModal] = useState(false)
-  const [visibilitySaving, setVisibilitySaving] = useState(false)
   const { status, presence, opening, openRuntime: handleOpenRuntime } = useAgentDisplayStatus(contact.id)
   const { tone: statusTone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199
   // Not read yet = null: what it would say is left out, and so are the two switches that write its opposite.
@@ -215,25 +198,7 @@ function AgentDetailPage({
   const [desiredStatusSaving, setDesiredStatusSaving] = useState(false)
   const [desiredStatusFailed, setDesiredStatusFailed] = useState(false)
   const { allowsLiveActions } = agentContactPresentation(status)
-  const requestLabel = requestState === 'requested'
-    ? ct('commonGroups.requested')
-    : requestState === 'requesting'
-      ? ct('commonGroups.requesting')
-      : ct('commonGroups.requestJoin')
   const canOpenCommonGroup = Boolean(!isOwned && commonGroup && onOpenGroupChat)
-  useEffect(() => {
-    if (allowsLiveActions) return
-    setShowShareModal(false)
-  }, [allowsLiveActions])
-  const togglePublic = async () => {
-    if (!profile || !isOwned || !allowsLiveActions || visibilitySaving) return
-    setVisibilitySaving(true)
-    try {
-      await onSetAgentPublic(contact.id, !profile.agent_public)
-    } finally {
-      setVisibilitySaving(false)
-    }
-  }
   const toggleDesiredStatus = async () => {
     if (!profile || !isOwned || !allowsLiveActions || desiredStatusSaving) return
     setDesiredStatusSaving(true)
@@ -253,12 +218,6 @@ function AgentDetailPage({
   const action = (props: { icon: ReactNode; label: string; disabled?: boolean; onClick: () => void; testId?: string }) =>
     phoneDirectory ? <DetailsTile {...props} /> : <ActionButton {...props} />
   const secondary = isOwned ? <>
-    {action({ icon: <UserPlus size={15} />, label: ct('profile.inviteToAgent'), onClick: () => setShowShareModal(true) })}
-    {profile ? action({
-      icon: profile.agent_public ? <EyeOff size={15} /> : <Eye size={15} />,
-      label: visibilitySaving ? ct('profile.saving') : profile.agent_public ? ct('profile.setPrivate') : ct('profile.setPublic'),
-      disabled: visibilitySaving, onClick: togglePublic,
-    }) : null}
     {profile ? action({
       icon: <Power size={15} />,
       label: desiredStatusSaving ? ct('profile.saving') : desiredStatus === 'offline' ? ct('profile.setOnline') : ct('profile.setOffline'),
@@ -299,7 +258,7 @@ function AgentDetailPage({
         </div>
       </div>}
 
-      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (!commonGroup && requestState) || (CN_BUILD && !isOwned) ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
+      {(allowsLiveActions && isOwned) || canOpenCommonGroup ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         {allowsLiveActions && isOwned ? <ActionButton
           primary
           icon={primaryIcon(<MessageCircle size={15} />)}
@@ -314,17 +273,7 @@ function AgentDetailPage({
             onClick={() => onOpenGroupChat?.(commonGroup)}
           />
         ) : null}
-        {!isOwned && !commonGroup && requestState ? (
-          <ActionButton
-            primary={requestState === 'available'}
-            icon={primaryIcon(<UserPlus size={15} />)}
-            label={requestLabel}
-            disabled={requestState !== 'available'}
-            onClick={requestState === 'available' ? onRequest : undefined}
-          />
-        ) : null}
         {phoneDirectory && secondary ? <div className="grid w-full auto-cols-fr grid-flow-col gap-2">{secondary}</div> : secondary}
-        {CN_BUILD && !isOwned ? <ContactSafetyActions person={{ id: contact.id, name: shownName }} isAgent phone={phoneDirectory} /> : null}
       </div> : null}
 
       {desiredStatusFailed && <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>
@@ -346,12 +295,6 @@ function AgentDetailPage({
         {allowsLiveActions && profile ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
         <FieldRow label={ct('profile.source')} value={sourceText} />
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />
-        {allowsLiveActions && profile ? (
-          <FieldRow
-            label={ct('profile.publicStatus')}
-            value={profile.agent_public ? ct('profile.publicValue') : ct('profile.privateValue')}
-          />
-        ) : null}
         {profile ? <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(profile) ?? ct('profile.unconfigured')} /> : null}
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {profile?.bio && !phoneDirectory ? <FieldRow label={ct('profile.bio')} value={profile.bio} /> : null}
@@ -361,14 +304,6 @@ function AgentDetailPage({
         phoneDirectory={phoneDirectory}
         onOpenGroupChat={onOpenGroupChat}
       />
-      {showShareModal ? (
-        <ShareAgentModal
-          agent={contact}
-          contacts={humanContacts}
-          onClose={() => setShowShareModal(false)}
-          onOpenGroupChat={onOpenGroupChat}
-        />
-      ) : null}
     </>
   )
 }
@@ -381,31 +316,21 @@ function headerTitle(contact: ContactUser | null, phoneDirectory: boolean | unde
 
 export function ContactDetail({
   contact,
-  humanContacts,
-  sentRequestIds,
-  requestingAgentId,
   groupChats,
   mobile = false,
   phoneDirectory = false,
   onBack,
   onSwitchToChat,
   onOpenGroupChat,
-  onRequestAgent,
-  onSetAgentPublic,
   onSetAgentDesiredStatus,
 }: {
   contact: ContactUser | null
-  humanContacts: ContactUser[]
-  sentRequestIds: Set<string>
-  requestingAgentId: string | null
   groupChats: ContactGroupChat[]
   mobile?: boolean
   phoneDirectory?: boolean
   onBack?: () => void
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
-  onRequestAgent: (agent: ContactUser) => Promise<void>
-  onSetAgentPublic: (agentId: string, agentPublic: boolean) => Promise<void>
   onSetAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
 }) {
   const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
@@ -419,15 +344,6 @@ export function ContactDetail({
   // and the bots of a group we share say whether it is a bot (gugu-dev#2745: a bot draws no presence).
   useReadShownProfiles(othersAgent ? [contact.id] : [])
   useGroupBot(othersAgent ? commonAgentGroup?.id : null, contact?.id)
-  const agentRequestState = contact?.type === 'agent'
-    ? requestStateForAgent({
-        agent: contact,
-        currentUserId: user?.id,
-        commonGroup: commonAgentGroup,
-        sentRequestIds,
-        requestingAgentId,
-      })
-    : null
   return (
     <Pane paneRole="detail" mobile={mobile} data-phone-directory-profile={phoneDirectory ? '' : undefined}>
       {/* @@@1238-top 详情列头与会话头同高同线(--pane-header-h + divider),标题走 PaneHeader 的字阶。 */}
@@ -445,13 +361,9 @@ export function ContactDetail({
             <AgentDetail
               contact={contact}
               phoneDirectory={phoneDirectory}
-              humanContacts={humanContacts}
               onSwitchToChat={onSwitchToChat}
               onOpenGroupChat={onOpenGroupChat}
-              onSetAgentPublic={onSetAgentPublic}
               onSetAgentDesiredStatus={onSetAgentDesiredStatus}
-              requestState={agentRequestState}
-              onRequest={() => onRequestAgent(contact)}
               commonGroup={commonAgentGroup ?? null}
             />
           ) : (

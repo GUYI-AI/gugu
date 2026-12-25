@@ -4,7 +4,7 @@ import { htmlRenderPageServer } from '@/components/preview/html-render-page';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatTranscript, type ChatTranscriptProps } from './chat-transcript';
 import { ConversationCreditNotice } from '@/components/chat/ConversationCreditNotice';
@@ -12,7 +12,6 @@ import type { ChatView } from '@gugu/session-chat-ui';
 import { ThreadScrollToBottom } from '@renderer/lib/ui/assistant-ui/thread-scroll-to-bottom';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useLocale } from '@/i18n';
-import { pendingPasswordReveal, passwordRevealCompleted, watchPasswordReveal } from '@/lib/passwordBetaNotifications';
 
 /** Every agent conversation uses the project page's transcript and composer. Hosts own data and navigation. */
 type AgentConversationViewProps = ChatTranscriptProps & {
@@ -28,28 +27,6 @@ type AgentConversationViewProps = ChatTranscriptProps & {
 
 type TranscriptCommands = NonNullable<ChatTranscriptProps['commands']>;
 type VisibleItems = NonNullable<AgentConversationViewProps['onVisibleItems']>;
-
-const REVEAL_RETRY_MS = 150;
-const REVEAL_ATTEMPTS = 40;
-
-function usePasswordReveal(view: RefObject<ChatView | null>, state: ChatTranscriptProps['state'], commands: ChatTranscriptProps['commands']) {
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let tries = 0;
-    const reveal = () => {
-      const target = pendingPasswordReveal();
-      if (!target || ++tries > REVEAL_ATTEMPTS) { if (timer) clearInterval(timer); timer = undefined; return; }
-      if (commands?.conversationAgentSession?.() !== target.sessionId || !view.current) return;
-      const items = state.transcript.state.committedTurns.flatMap(turn => turn.items);
-      const item = items.find(item => item.kind === 'message' && item.ownerNotification?.requestId === target.requestId);
-      if (item && view.current.revealItem(item.id)) { view.current.scrollToItem(item.id, { behavior: 'smooth' }); passwordRevealCompleted(target.requestId); }
-    };
-    const start = () => { if (timer) clearInterval(timer); tries = 0; reveal(); if (pendingPasswordReveal()) timer = setInterval(reveal, REVEAL_RETRY_MS); };
-    const close = watchPasswordReveal(start);
-    start();
-    return () => { close(); if (timer) clearInterval(timer); };
-  }, [state, commands, view]);
-}
 
 function conversationCommands(hostCommands: ChatTranscriptProps['commands']): TranscriptCommands {
   const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
@@ -190,7 +167,6 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
   const view = useRef<ChatView | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  usePasswordReveal(view, props.state, props.commands);
   const hostCommands = props.commands;
   // Composer-only renders must not republish commands and remeasure history.
   const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);
@@ -222,6 +198,5 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
 }
 
 export function AgentConversationComposer(props: ComponentProps<typeof ChatComposer>) {
-  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} />
-  </>;
+  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} /></>;
 }

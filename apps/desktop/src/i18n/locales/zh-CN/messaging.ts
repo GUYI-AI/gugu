@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
@@ -922,6 +921,7 @@ export default {
     },
     "attachment": "[附件]",
     "copied": "已复制",
+    "copiedFirstImage": "已复制第 1 张图",
     "selectTextFailed": "无法打开选择文本",
     "selectionClose": "返回",
     "forwarded": "↪ 转发",
@@ -993,9 +993,8 @@ export default {
       "questionInSession": "到智能体里回答"
     },
     "unread": "未读",
-    "aiSent": CN_BUILD ? "AI 生成" : "AI 发送",
-    "aiNote": "（内容由 AI 生成）",
-    "agentSentForYou": CN_BUILD ? "由 {{agent}} 代你发送 · AI 生成" : "由 {{agent}} 代你发送",
+    "aiSent": "AI 发送",
+    "agentSentForYou": "由 {{agent}} 代你发送",
     "openSendingAgent": "打开 {{agent}} 的对话",
     "sendingAgentRemoved": "代发智能体已移除",
     "openSendingAgentFailed": "无法打开代发智能体的对话",
@@ -1039,36 +1038,6 @@ export default {
     },
     "searchChats": "搜索对话",
     "title": "发送到"
-  },
-  "safety": {
-    "report": "举报",
-    "ipRegion": "IP 属地",
-    "reportMessage": "举报消息",
-    "reportUser": "举报用户",
-    "reportAgent": "举报智能体",
-    "reportGroup": "举报群聊",
-    "reason": "举报原因",
-    "reasonsFailed": "举报原因没加载出来，请重试",
-    "note": "补充说明",
-    "notePlaceholder": "补充说明（选填）",
-    "submit": "提交",
-    "submitted": "举报已提交",
-    "submitFailed": "举报没提交成功，请重试",
-    "rejectedLabel": "未通过审核",
-    "albumImagesRejected": "{{count}} 张未通过审核",
-    "albumFilesRejected": "{{count}} 个未通过审核",
-    "refused": {
-      "content_rejected": "内容不符合规定，这条消息没有发出。请修改后重新发送。",
-      "account_restricted": "账号已被限制，暂时不能操作。",
-      "friendship_unavailable": "无法给对方发消息。",
-      "group_unavailable": "这个群已停用。"
-    },
-    "denied": {
-      "content_rejected": "内容不符合规定，请修改后重试。",
-      "account_restricted": "账号已被限制，暂时不能操作。",
-      "friendship_unavailable": "无法添加对方。",
-      "group_unavailable": "这个群已停用。"
-    }
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>：",

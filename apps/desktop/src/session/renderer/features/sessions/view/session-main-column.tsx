@@ -31,6 +31,7 @@ import { keepBlockFilled } from './keep-block-filled';
 import { ChatWorkspaceNewTab } from '@renderer/features/tabs/chat-workspace-new-tab';
 import { SplitPaneHotkey, TabBarAddMenu } from '../tab-bar-actions';
 import { useSessionViewContext, useWorkspaceViewModel } from '../session-view-context';
+import { VoiceCallSlot } from '../voice-call/voice-call-slot';
 import { SessionActionsProvider, SessionReadyGate } from './session-actions';
 import { activeChatSessionId, CHAT_TAB_KINDS } from './session-pane-policy';
 import { TerminalModelMenu } from './terminal-model-menu';
@@ -223,6 +224,7 @@ const SessionBlockActions = observer(function SessionBlockActions() {
   const startupFailure = useSessionStartupFailure(sessionId ?? null);
   return (
     <BlockEdgeActions>
+      {sessionId ? <VoiceCallSlot sessionId={sessionId} /> : null}
       <SessionMachineStatus />
       <DesktopLiveWindowHeader projectId={projectId} sessionId={sessionId} paneLayout={paneLayout} iconless />
       {/* spec session-terminal-model-switch:终端会话看不到输入框,换模型的入口在这里;通用模式的输入框里已经有一颗。

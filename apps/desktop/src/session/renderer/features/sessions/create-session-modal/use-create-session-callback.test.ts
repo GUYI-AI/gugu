@@ -931,6 +931,21 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['ready', { result: 'ok' }],
+    ['provision-error', { result: 'failed', reason: 'workspace-not-ready' }],
+  ])('tells an agent as created only once its folder is ready: %s', async (kind, told) => {
+    const eventSend = vi.fn();
+    window.electronAPI = { eventSend } as never;
+    try {
+      mocks.viewKind.mockReturnValue(kind);
+      await act(async () => root.render(React.createElement(Probe)));
+      await act(async () => { await latest!.handleCreateSession(); });
+      await settleInstallEvents();
+      expect(eventSend.mock.calls.map(([, sent]) => sent.event)).toEqual([{ event: 'agent_create', engine: 'codex', ...told, duration_ms: expect.any(Number) }]);
+    } finally { delete (window as { electronAPI?: unknown }).electronAPI; }
+  });
+
   it('a successful PTY attachment delivery consumes the raw caption rather than the expanded prompt', async () => {
     attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });

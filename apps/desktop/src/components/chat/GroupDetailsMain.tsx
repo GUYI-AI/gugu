@@ -1,6 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { openReport } from '@/lib/safety'
-import { ShieldAlert } from '@/lib/icons'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, GroupChatSettings, NotificationLevel } from '@gugu/core/shared/types/chat'
@@ -70,8 +67,6 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions activeChat={chat} appearance="details"
         onSetNotificationLevel={props.onSetNotificationLevel} onTogglePinned={props.onTogglePinned} />
-      {CN_BUILD && settings && settings.my_role !== 'owner' ? <DetailsRow icon={<ShieldAlert />} label={t('safety.reportGroup')} testId="group-settings-report"
-        onClick={() => openReport({ kind: 'group', id: chat.id, name: name ?? '' })} /> : null}
       {exit ? exit.confirming ? (
         <div className="mt-2">
           <p className="mb-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{exit.owner ? t('group.settings.dissolveConfirm') : t('group.settings.leaveConfirm')}</p>

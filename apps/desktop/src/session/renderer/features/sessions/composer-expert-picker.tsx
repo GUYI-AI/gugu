@@ -36,9 +36,9 @@ export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
 }
 
 /**
- * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (the market page's
- * team head drawn small; `memberSize` overrides that, as in the chip, where a small face would vanish). `ring` is the
- * surface it sits on: each member's face is cut from the one before by it.
+ * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (`memberSize` sets
+ * how small, as in the chip, where a small face would vanish). `ring` is the surface it sits on: each member's face is
+ * cut from the one before by it.
  */
 export function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
   catalog: ExpertCatalog; expert: Expert; size: number; members?: number; memberSize?: number; ring?: string;

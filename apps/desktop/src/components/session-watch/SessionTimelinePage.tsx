@@ -22,6 +22,7 @@ import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
+import { VoiceCallSlot } from '@renderer/features/sessions/voice-call/voice-call-slot'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
@@ -129,7 +130,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const recovery = useSessionRestart({ deviceId: device.device_id, projectId: session.projectId, sessionId: session.conversationId,
     missing: errorCode === 'record_not_found', online, local,
     onReady: () => { reload() } })
-  useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery)
+  useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery,
+    errorCode === 'journal_unreachable' && error ? { link: error, device: local ? null : machineLabel(device), reload } : null)
   // The directory says a crashed / unplugged machine is online until its lease runs out (about two minutes): its not
   // answering is the earlier fact: the header says 「连接中」 (❌ 「设备离线」); the reads keep trying and the page comes back by itself.
   const hostSilent = !local && online && link === 'lost'
@@ -249,6 +251,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // The centered phone header puts App navigation in the same overflow as session actions.
   const headerActions = (
     <>
+      <VoiceCallSlot sessionId={session.conversationId} />
       <CloudWakeAction credit={wakeCredit} lost={wakeIssue?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
       {canManage || appItems || settingsAgentId ? (
