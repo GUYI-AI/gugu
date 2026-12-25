@@ -47,16 +47,26 @@ export interface PasswordRunResult { request: PasswordRunShown; decision: Passwo
 /** What the card draws of a run request. The Agent reads it too, so no request, session or device id is in it. */
 export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>
 export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
-/** What a run card draws as it is: in a command or folder, printable ASCII and the Chinese, Japanese and Korean scripts
- * with their punctuation; in words (the Agent's, an entry's name), any letter with its marks, digit, punctuation or
- * symbol, on one line. Never a code point a font may
- * draw as nothing (blank braille, the object replacement character, fillers), nor marks stacked past three on one
- * character or the ideographic tone marks: they paint over the lines around them. */
-const CODE_SHOWN = /^(?![^\S \n])[\x20-\x7e\n\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}、-〿！-～]$/u
+/** What a run card draws as it is. In a command or folder (`codeShown`): printable ASCII and the full-width Chinese,
+ * Japanese and Korean characters that are each a glyph of their own; nothing that combines with or lays over its
+ * neighbours, so nothing there can paint over another line. In words (the Agent's, an entry's name): any letter with its
+ * marks, digit, punctuation or symbol, on one line. Never a code point a font may draw as nothing (blank braille, the
+ * object replacement character, fillers), nor marks stacked past three on one character. */
+function codeShown(char: string): boolean {
+  const point = char.codePointAt(0)!
+  if (point === 0x0a || point >= 0x20 && point <= 0x7e) return true
+  if (/^\p{M}$/u.test(char)) return false
+  // Ideographs, hiragana and full-width katakana (not the half-width forms, U+FF66 on).
+  if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(char)) return /^[\p{L}\p{Nl}]$/u.test(char) && point < 0xff00
+  return CODE_RANGES.some(([from, to]) => point >= from && point <= to)
+}
+/** The rest drawn as it is in a command: the kana marks ・ ー, Hangul syllables (each one glyph, not the conjoining
+ * letters they are built from), CJK punctuation (not the space, nor the tone marks U+302A–U+302F) and the full-width
+ * punctuation. */
+const CODE_RANGES: readonly (readonly [number, number])[] = [[0x30fb, 0x30fc], [0xac00, 0xd7a3], [0x3001, 0x3029], [0x3030, 0x303f],
+  [0xff01, 0xff0f], [0xff1a, 0xff20], [0xff3b, 0xff40], [0xff5b, 0xff5e]]
 const WORDS_SHOWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} \u3000]$/u
 const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}\u2800\ufffc]$/u
-/** The ideographic tone marks (U+302A–U+302F), by code point: a regex class cannot hold combining marks. */
-const toneMark = (char: string) => char.codePointAt(0)! >= 0x302a && char.codePointAt(0)! <= 0x302f
 /** Combining marks drawn on one character, at most: more stack up or down over the rest of the card. */
 const MARKS_SHOWN = 3
 /** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
@@ -66,7 +76,7 @@ export function passwordRunVisible(text: string, kind: 'code' | 'words'): { text
   let marks = 0
   const shown = [...text].map(char => {
     marks = /^\p{M}$/u.test(char) ? marks + 1 : 0
-    if ((kind === 'code' ? CODE_SHOWN : WORDS_SHOWN).test(char) && !NEVER_SHOWN.test(char) && !toneMark(char) && marks <= MARKS_SHOWN) return char
+    if ((kind === 'code' ? codeShown(char) : WORDS_SHOWN.test(char)) && !NEVER_SHOWN.test(char) && marks <= MARKS_SHOWN) return char
     const code = `‹U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`
     codes.add(code)
     return code

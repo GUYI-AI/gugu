@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { passwordRunCodesNotice, passwordRunForeignHosts, passwordRunVisible, requestPasswordItem, type PasswordBetaUi, type PasswordRunResult, type PasswordRunShown } from '@gugu/core/shared/passwordBetaProtocol'
 import '@gugu/session-shared/ask-card.css'
 import { DEFAULT_CONFIG } from '@session-chat/core/config'
@@ -69,7 +69,8 @@ function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, 
   const head = Math.max(TILE, title.lines * TITLE_LINE + 4)
   let height = 2 + PAD * 2 + head + GAP + say.lines * LINE + GAP + LINE + GAP + FOOT
   for (const warning of warnings) height += warning.lines * LINE + GAP
-  if (!open) return { title, say, warnings, entries: shown.entries, head, more: null, height }
+  const words = { name: shown.name, description: shown.description }
+  if (!open) return { title, say, warnings, words, entries: shown.entries, head, more: null, height }
   const where = wrapped(t('transcript.password.runCwd', { cwd: shown.cwd }), inner - BOX * 2, FACT_FONT)
   const secrets = shown.secrets.map(text => wrapped(text, inner - BOX * 2, FACT_FONT))
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
@@ -80,7 +81,7 @@ function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, 
   const factLines = secrets.reduce((sum, secret) => sum + secret.lines, 0) + where.lines + (long ? 1 : 0)
   const boxHeight = BOX * 2 + factLines * FACT_LINE + BOX_GAP + codeHeight
   height += GAP + boxHeight
-  return { title, say, warnings, entries: shown.entries, head, more: { secrets, where, code, codeHeight, boxHeight, long }, height }
+  return { title, say, warnings, words, entries: shown.entries, head, more: { secrets, where, code, codeHeight, boxHeight, long }, height }
 }
 export const passwordRunCardHeight = (request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) => runLayout(request, width, t, open).height
 
@@ -91,8 +92,11 @@ const wraps = { 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'overflo
 const readingOrder = { direction: 'ltr', 'unicode-bidi': 'bidi-override' } as const
 /** A code `passwordRunVisible` wrote, red in the command, where it is easy to miss. */
 const codeSpans = (text: string) => text.split(/(‹U\+[0-9A-F]+›)/).map(piece => /^‹U\+[0-9A-F]+›$/.test(piece) ? <span data-code-escape style={{ color: 'var(--danger-fg)' }}>{piece}</span> : piece)
-/** One drawn line of the command: as tall as the layout counts it, and nothing of it painted outside. */
-const codeLine = { height: `${LINE}px`, 'line-height': `${LINE}px`, overflow: 'hidden' } as const
+/** One drawn line of the command: at least as tall as the layout counts it, never cut. Nothing in a command can be
+ * drawn over another line (`passwordRunVisible` shows such characters as codes), so nothing needs clipping. */
+const codeLine = { 'min-height': `${LINE}px`, 'line-height': `${LINE}px` } as const
+/** A height laid out in px at the default text size, following the person's text scale. */
+const scaled = (px: number) => `calc(${px}px * var(--text-scale, 1))`
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
 /**
@@ -114,8 +118,14 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   const [width, setWidth] = createSignal(RUN_WIDTH)
   const layout = createMemo(() => runLayout(props.request, width(), t, open()))
   const [elsewhere, setElsewhere] = createSignal(false)
+  // The name and description, in any script with its marks, are clipped to their lines; when that cuts something off
+  // (marks stacked high, a larger text size), the card says so and the whole text is in their tooltip.
+  let titleText!: HTMLHeadingElement, sayText!: HTMLParagraphElement
+  const [cut, setCut] = createSignal(false)
+  const measureCut = () => setCut(titleText.scrollHeight > titleText.clientHeight + 1 || sayText.scrollHeight > sayText.clientHeight + 1)
+  createEffect(() => { layout(); requestAnimationFrame(measureCut) })
   onMount(() => {
-    const seen = () => { if (card.offsetWidth) setWidth(card.offsetWidth) }
+    const seen = () => { if (card.offsetWidth) setWidth(card.offsetWidth); measureCut() }
     seen()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(seen)
@@ -168,14 +178,16 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     return read() ? t('transcript.password.ended') : ''
   }
   return <div ref={card} class="gg-ask" role="group" aria-label={props.request.name} data-password-request={props.request.requestId} data-password-run
-    style={{ height: `${layout().height}px`, overflow: 'hidden', 'font-family': vars.fontSans }}>
-    <div class="gg-ask-head" style={{ height: `${layout().head}px`, 'flex-shrink': 0 }}>
+    style={{ 'min-height': `${layout().height}px`, 'font-family': vars.fontSans }}>
+    <div class="gg-ask-head" style={{ 'min-height': `${layout().head}px`, 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
-      <h3 class="gg-ask-title" style={{ 'white-space': 'pre', 'overflow-wrap': 'normal', height: `${layout().title.lines * TITLE_LINE}px`, overflow: 'hidden' }}>{layout().title.value}</h3>
+      <h3 ref={titleText} class="gg-ask-title" title={layout().words.name} style={{ 'white-space': 'pre', 'overflow-wrap': 'normal', height: scaled(layout().title.lines * TITLE_LINE), overflow: 'hidden' }}>{layout().title.value}</h3>
     </div>
-    <p class="gg-ask-say" style={{ height: `${layout().say.lines * LINE}px`, overflow: 'hidden', 'flex-shrink': 0, 'white-space': 'pre', 'overflow-wrap': 'normal' }}>{layout().say.value}</p>
-    <For each={layout().warnings}>{warning => <p role="alert" style={{ margin: 0, height: `${warning.lines * LINE}px`, 'flex-shrink': 0, 'font-size': '14px', 'line-height': `${LINE}px`,
-      color: 'var(--danger-fg)', ...wraps, 'overflow-y': 'hidden' }}>{warning.value}</p>}</For>
+    <p ref={sayText} class="gg-ask-say" title={layout().words.description} style={{ height: scaled(layout().say.lines * LINE), overflow: 'hidden', 'flex-shrink': 0, 'white-space': 'pre', 'overflow-wrap': 'normal' }}>{layout().say.value}</p>
+    <For each={layout().warnings}>{warning => <p role="alert" style={{ margin: 0, 'min-height': scaled(warning.lines * LINE), 'flex-shrink': 0, 'font-size': scaled(14), 'line-height': scaled(LINE),
+      color: 'var(--danger-fg)', ...wraps }}>{warning.value}</p>}</For>
+    <Show when={cut()}><p role="alert" style={{ margin: 0, 'flex-shrink': 0, 'font-size': scaled(14), 'line-height': scaled(LINE), color: 'var(--danger-fg)', ...wraps }}>
+      {t('transcript.password.runCut')}</p></Show>
     <div style={{ height: `${LINE}px`, display: 'flex', 'justify-content': 'space-between', gap: '12px', 'flex-shrink': 0, 'font-size': '13px', color: 'var(--muted-fg)' }}>
       <span style={line}>{t('transcript.password.runUses')} <For each={layout().entries}>{(secret, index) => <>
         {index() ? t('transcript.password.listSeparator') : ''}<Show when={ui()} fallback={secret.credential}>
@@ -186,13 +198,14 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
         onClick={() => { if (!props.toggle) setShownHere(value => !value) }}>
         {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>
     </div>
-    <Show when={layout().more}>{more => <div style={{ height: `${more().boxHeight}px`, padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0, overflow: 'hidden' }}>
+    <Show when={layout().more}>{more => <div style={{ 'min-height': `${more().boxHeight}px`, padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0 }}>
       <div style={{ color: 'var(--muted-fg)', font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
-        <For each={more().secrets}>{secret => <div style={{ ...wraps, height: `${secret.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{secret.value}</div>}</For>
-        <div style={{ ...wraps, ...readingOrder, height: `${more().where.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{more().where.value}</div>
+        <For each={more().secrets}>{secret => <div style={{ ...wraps, 'min-height': `${secret.lines * FACT_LINE}px` }}>{secret.value}</div>}</For>
+        <div style={{ ...wraps, ...readingOrder, 'min-height': `${more().where.lines * FACT_LINE}px` }}>{more().where.value}</div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
-      <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>
+      <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
+        'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>
         <For each={more().code.rows}>{row => <div data-code-line={row.number} style={{ display: 'flex' }}>
           <span aria-hidden="true" style={{ flex: 'none', width: `${GUTTER}px`, color: 'var(--muted-fg)', 'user-select': 'none' }}>{row.number}</span>
           <span style={{ 'min-width': 0 }}><For each={row.parts}>{(part, index) => <div data-code-wrap={index() > 0 || undefined} style={codeLine}>
