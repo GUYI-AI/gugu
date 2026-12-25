@@ -15,6 +15,8 @@
 import { CODEX_EFFORT_OPTIONS } from './efforts';
 
 export const GUGU_PLATFORM_MODELS_ENV = 'GUGU_PLATFORM_MODELS';
+/** 这条连接经内置格式转换器:启动方据此给 codex 一份转换器带得动的模型描述(`codex-model-catalog.mjs`)。 */
+export const GUGU_CODEX_CONVERTED_CONNECTION_ENV = 'GUGU_CODEX_CONVERTED_CONNECTION';
 
 type PlatformModelFact = {
   id: string;

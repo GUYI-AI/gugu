@@ -655,6 +655,7 @@ describe('session orchestration', () => {
       } finally {
         scheduler.stop();
         await after?.signOut();
+        await before.signOut(); // Its failed start still waits to retry, after this case's database is gone.
         mocks.readAcceptedMessage.mockReset();
         vi.useRealTimers();
       }

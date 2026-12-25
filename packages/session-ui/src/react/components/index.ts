@@ -6,6 +6,8 @@ export {
   ComposerModelMenu,
   modelMatchesSearch,
   resolveComposerModelPanel,
+  composerModelTriggerLabel,
+  composerTriggerEffort,
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   attachmentPreviewKind,
   formatAttachmentSize,
