@@ -545,11 +545,12 @@ function DeviceRow({
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
   const bootNotice = useDeviceBootNotice(device)
-  // The row has one status. A failed start, a replacement, an update under way and a broken link come first; then the
-  // machine's own problem is named there. This computer being too old is not that machine's to fix: only "needs attention".
+  // The row has one status. A failed start, a replacement, anything the machine says of its update and a broken link come
+  // first; then the machine's own problem is named there. This computer being too old is not that machine's to fix: only "needs attention".
   // An SSH machine that is still being retried counts as online for routing: only its heartbeat or its link says it is there.
   const heardNow = isDeviceOnline(device.status) || (ssh ? recovery === 'connected' : device.is_online)
-  const steady = device.is_online && !failedUpdate && !restarting && (!ssh || recovery === 'connected')
+  const reportedStatus = describeUpdateStatus()
+  const steady = device.is_online && !reportedStatus && (!ssh || recovery === 'connected')
   const problem = steady && !bootNotice && !replacedBy ? model.notices.find(notice => notice.kind === 'disk-low' || notice.kind === 'server-too-old') ?? null : null
   const outdatedHere = steady && model.notices.some(notice => notice.kind === 'desktop-too-old')
   const closeDetails = () => {
@@ -701,7 +702,7 @@ function DeviceRow({
     }}>{t('devices.loginState.retryUpdate')}</Button>
   }
 
-  const describeUpdateStatus = () => {
+  function describeUpdateStatus() {
     if (restarting) return t('devices.update.restarting')
     if (!device.is_online) return null
     switch (update?.state) {
@@ -713,13 +714,12 @@ function DeviceRow({
     }
   }
   const renderSummaryStatus = () => {
-    const reportedStatus = describeUpdateStatus()
     const attention = bootNotice !== null || !!replacedBy || problem !== null || outdatedHere
     if (ssh && recovery !== 'connected') return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
     if (signInPending && !attention && !reportedStatus) return <Unknown className="w-24" />
     // Connected over SSH is online, before its heartbeat says so: the word every other row and the filter above use.
     const availability = device.is_online || ssh ? 'connected' : 'offline'
-    const rowStatus = (problem ? t(NOTICE_TEXT[problem.kind]) : null) ?? reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention')
+    const rowStatus = reportedStatus ?? (problem ? t(NOTICE_TEXT[problem.kind]) : null) ?? signedOutText ?? (attention ? t('devices.facts.attention')
       : availability === 'connected' ? t('devices.online') : lastSeen ? t('devices.lastSeen', { time: lastSeen }) : t('devices.offline'))
     return <span role="status" className="gg-recovery-status"
       data-state={attention || signedOutText || failedUpdate ? 'attention' : availability}>

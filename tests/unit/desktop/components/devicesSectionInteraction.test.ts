@@ -452,6 +452,16 @@ describe('DevicesSection interaction', () => {
     })
     expect(container.querySelector('[data-device-id="srv"] [role="status"]')!.textContent).toContain('更新失败')
     expect(container.querySelector('[data-device-id="srv"] [data-testid="settings-device-notice"]')!.textContent).toBe('磁盘空间不足只剩 401 MB，更新和保存可能失败。')
+    // 那台机器在更新时,行上写更新;磁盘不足退到展开后,连名字一起写。更新就是在解决「太旧」,那一条不再提。
+    const old = { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server' as const, remote_protocol: 1, server_disk: { free_bytes: 420e6, total_bytes: 40e9 } }
+    for (const [state, said] of [['downloading', '正在更新'], ['switching', '正在更新'], ['ready', '新版本已就绪']] as const) {
+      const updating = store({ devices: [device({ device_id: 'srv', label: 'Linux 1', platform: 'linux', capabilities: { ...old, server_update: { state, version: '0.3.1' } } }), device({ device_id: 'mac', label: 'Mac', platform: 'darwin' })] })
+      await act(async () => { root.render(createElement(DevicesContext.Provider, { value: updating }, createElement(DevicesSection))) })
+      const updatingStatus = container.querySelector<HTMLElement>('[data-device-id="srv"] [role="status"]')!
+      expect(updatingStatus.textContent).toContain(said)
+      expect(updatingStatus.dataset.state).toBe('connected')
+      expect([...container.querySelectorAll('[data-device-id="srv"] [data-testid="settings-device-notice"]')].map(notice => notice.textContent)).toEqual(['磁盘空间不足只剩 401 MB，更新和保存可能失败。'])
+    }
     // 在线的机器不写「上次在线」;不是经 SSH、隧道连着的,不写「连接」。
     const mac = container.querySelector<HTMLElement>('[data-device-id="mac"]')!
     await act(async () => { mac.querySelector<HTMLElement>('[data-testid="settings-device-summary"]')!.click() })
