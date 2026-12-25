@@ -1,3 +1,4 @@
+import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveSessionRuntimeCompatible } from '@gugu/session-core/agents/plugins';
 import { ensureHooksInstalled } from '@main/core/agent-hooks/hook-config-service';
@@ -39,6 +40,13 @@ vi.mock('@main/worker-manifest', async (importOriginal) => ({
   ...await importOriginal<typeof import('@main/worker-manifest')>(),
   guguMcpStdioRelayEntryPath: () => '/fixtures/mcp-relay.cjs',
 }));
+
+const region = vi.hoisted(() => ({ china: false }));
+vi.mock('@gugu/core/region', async () => {
+  const overseas = await import('../../../../../../../../packages/core/src/region-global');
+  const china = await import('../../../../../../../../packages/core/src/region-cn');
+  return { ...overseas, get modelRoute() { return region.china ? china.modelRoute : overseas.modelRoute; } };
+});
 
 const executable = '/fixtures/kimi';
 const session: Session = {
@@ -91,6 +99,7 @@ function provider(tmux = false) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  region.china = false;
   vi.stubEnv('GUGU_MCP_STDIO_RELAY_ENTRY', '/fixtures/mcp-relay.cjs');
   vi.mocked(resolveLocalAgentRunContext).mockResolvedValue({
     cli: { kind: 'resolved', path: executable },
@@ -122,6 +131,17 @@ describe('local session startup through the terminal provider', () => {
     ]);
     expect(spawnLocalPty).not.toHaveBeenCalled();
   });
+
+  it.each([[false, true], [true, false]])(
+    'China edition %s: a terminal session left on the harness model runs on the person’s own account %s',
+    async (china, ownAccount) => {
+      region.china = china;
+      const boundary = new Error('Stop before fixture PTY spawn');
+      setEmdashPtySessionpageHook(async () => { throw boundary; });
+      const build = vi.spyOn(pluginRegistry.get('claude')!.behavior.prompt!, 'buildCommand');
+      await expect(provider().startSession({ ...session, providerId: 'claude' })).rejects.toBe(boundary);
+      expect(build).toHaveBeenCalledWith(expect.objectContaining({ ownAccount }));
+    });
 
   it('clears the checking stage and allows a second attempt after a failed version probe', async () => {
     const runner = provider();
