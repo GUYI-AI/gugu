@@ -361,15 +361,6 @@ export const contactsService = {
     return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')))
   },
 
-  async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
-    const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_public', {
-      p_agent_user_id: agentUserId,
-      p_agent_public: agentPublic,
-    })
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return data as ContactUser
-  },
-
   /** Whether the agent answers the people it cannot reply to (its host reads the same column). */
   async readAgentFailureAutoReply(agentUserId: string, signal: AbortSignal): Promise<boolean> {
     const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').abortSignal(signal).single()

@@ -39,7 +39,6 @@ export interface ContactsContextValue {
   renameGroup: (groupId: string, name: string) => Promise<void>
   deleteGroup: (groupId: string) => Promise<void>
   updateContactAlias: (contactId: string, alias: string) => Promise<void>
-  setAgentPublic: (agentId: string, agentPublic: boolean) => Promise<void>
   setAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
   updateAgentProfile: (agentId: string, fields: { name?: string; bio?: string; avatar?: string | null }) => Promise<void>
   uploadAgentAvatar: (agentId: string, file: File, profile?: { name?: string; bio?: string }) => Promise<void>
@@ -75,7 +74,6 @@ const EMPTY_CONTACTS: ContactsContextValue = {
   renameGroup: async () => {},
   deleteGroup: async () => {},
   updateContactAlias: async () => {},
-  setAgentPublic: async () => {},
   setAgentDesiredStatus: async () => {},
   updateAgentProfile: async () => {},
   uploadAgentAvatar: async () => {},

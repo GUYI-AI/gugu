@@ -124,7 +124,8 @@ export const userSearch = replica({
     const sent = askPeople()
     const found = await contactsService.searchUsers(query)
     await (await openedImRepository(owner)).putIdentities(found, sent)
-    return found
+    // Contacts are added between people: an agent is reached through its owner.
+    return found.filter((user) => user.type !== 'agent')
   },
 })
 

@@ -51,10 +51,10 @@ it('uses the same Add contact label in an English direct chat', async () => {
 // 发出好友申请后:这一行留在原地,按钮变成「已发送申请」,下面说清对方在哪里看到 —— ❌ 不清空、不离开这一页
 // (owner 11-22:发完整页变空只剩一个 toast,是「打击积极性」的那一下)。附言在行内展开,不再弹 Dialog。
 describe('AddFriendSearch after a request is sent', () => {
-  it('shows the real default name in fresh agent lookup results', async () => {
+  it('shows the real default name in fresh lookup results', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
-    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'fresh', display_name: 'Codex 5', type: 'agent', created_at: '2026-11-02T08:00:00.000Z' })])
+    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'fresh', display_name: 'Codex 5', created_at: '2026-11-02T08:00:00.000Z' })])
     await renderWithAppProviders(harness, createNode(AddFriendSearch, { onBack: vi.fn() }), {
       contacts: { contacts: [], sentRequests: [] },
     })
@@ -64,6 +64,16 @@ describe('AddFriendSearch after a request is sent', () => {
     await waitForCondition(() => harness.container.querySelector('.gg-row') !== null, 'no result row')
     expect(harness.container.querySelector('.gg-row')?.textContent).toContain('Codex 5')
     expect(harness.container.querySelector('.gg-row')?.textContent).not.toContain('正在生成名称…')
+  })
+
+  it('lists people only, even when the server still returns an agent', async () => {
+    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'bot', display_name: 'Bob agent', type: 'agent' }), contact({ id: 'bob', display_name: 'Bob' })])
+    await renderWithAppProviders(harness, createNode(AddFriendSearch, {}), { contacts: { contacts: [], sentRequests: [] } })
+    const input = harness.container.querySelector('input')!
+    await typeInto(input, 'Bob')
+    await submit(input)
+    await waitForCondition(() => harness.container.querySelector('.gg-row') !== null, 'no result row')
+    expect([...harness.container.querySelectorAll('[data-testid="friend-search-result"]')].map((row) => row.getAttribute('data-user-id'))).toEqual(['bob'])
   })
 
   it('keeps the row where it was, marks it sent, and stays on the page', async () => {
