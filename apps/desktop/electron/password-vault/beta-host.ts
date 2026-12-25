@@ -24,7 +24,7 @@ import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
 import { BetaPasswordRuns, type BetaRunHost, type RunInput } from './beta-run'
-import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, passwordVaultUnavailable, windowFillSchema, windowRelaySchema, windowRunSchema, type RemoteCaller, type RemoteOp, type WindowRun } from './server-delivery'
+import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, passwordVaultUnavailable, windowFillSchema, windowHostSchema, windowRelaySchema, windowRunSchema, type RemoteCaller, type RemoteOp, type WindowHost, type WindowRun } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
 import { PasswordAccountLifetime } from './account-lifetime'
@@ -322,6 +322,8 @@ export async function answerPasswordWindowCall(payload: unknown, account: string
     : passwordBetaRemoteHandlers()[relayed.data.rpc](relayed.data.payload, { request: { user_id: account } })
   const run = windowRunSchema.safeParse(payload)
   if (run.success) try { return { result: await answerWindowRun(run.data, account) } } catch { return passwordVaultUnavailable() }
+  const host = windowHostSchema.safeParse(payload)
+  if (host.success) return answerWindowHost(host.data, account)
   const asked = windowFillSchema.safeParse(payload)
   if (!asked.success) return passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](payload, { request: { user_id: account } })
   const { op: _op, caller: { agentId, sessionId, agentName, sessionTitle }, toolScope, ...input } = asked.data
@@ -426,12 +428,13 @@ interface HostCredential { id: string; name: string; origin: string; sites: read
 const credentialServes = (item: { origin: string; sites: readonly string[] }, site: string) =>
   [item.origin, ...item.sites].some(origin => { const host = new URL(origin).hostname; return host === site || host.endsWith(`.${site}`) })
 
-// Native host consumers use the person's access; only the host receives secret values.
-export const passwordVaultForHost = Object.freeze({
+// Native host consumers use the person's access; only the host receives secret values. `owner`: the account whose process
+// asks (answerPasswordWindowCall); without it, the account shown.
+const vaultForHost = (owner?: string) => Object.freeze({
   async list(site?: string): Promise<HostCredential[]> {
     return accounts.use(async value => (await value.vault.list(person))
       .filter(item => site === undefined || credentialServes(item, site))
-      .map(item => ({ id: item.reference.id, name: item.name, origin: item.origin, sites: item.sites, ...(item.account !== undefined ? { account: item.account } : {}), maskedAccount: item.maskedAccount })))
+      .map(item => ({ id: item.reference.id, name: item.name, origin: item.origin, sites: item.sites, ...(item.account !== undefined ? { account: item.account } : {}), maskedAccount: item.maskedAccount })), owner)
   },
   async save(input: { origin: string; name: string; account: string; password: string }, credentialId?: string): Promise<string> {
     return accounts.use(async value => {
@@ -439,13 +442,31 @@ export const passwordVaultForHost = Object.freeze({
       const saved = await value.vault.save(person, randomUUID(), { ...input, fields: previous?.fields.map(field => ({ id: field.id, name: field.name, value: '', secret: field.secret })) ?? [] }, previous?.reference)
       changed()
       return saved.reference.id
-    })
+    }, owner)
   },
-  secret: (credentialId: string) => accounts.use(value => value.vault.hostSecret(person, credentialId)),
+  /** The secret value of a credential the person keeps for `site`, by the websites saved with it; null when there is none. */
+  secret: (credentialId: string, site: string): Promise<string | null> => accounts.use(async value => {
+    const item = await findCredential(value, credentialId)
+    return item && credentialServes(item, new URL(`https://${site}`).hostname) ? value.vault.hostSecret(person, credentialId) : null
+  }, owner),
   async remove(credentialId: string): Promise<void> {
     await accounts.use(async value => {
       const item = await findCredential(value, credentialId)
       if (item) { await value.vault.delete(person, randomUUID(), item.reference); changed() }
-    })
+    }, owner)
   },
 })
+export const passwordVaultForHost = vaultForHost()
+
+/** The same calls for the app in the account's own process: a refusal goes back as its code alone. */
+async function answerWindowHost(asked: WindowHost, account: string): Promise<{ result?: unknown; error?: { code: string } }> {
+  const vault = vaultForHost(account)
+  try {
+    switch (asked.op) {
+      case 'hostList': return { result: await vault.list(asked.site) }
+      case 'hostSecret': return { result: await vault.secret(asked.credentialId, asked.site) }
+      case 'hostSave': return { result: await vault.save(asked.input, asked.credentialId) }
+      case 'hostRemove': await vault.remove(asked.credentialId); return { result: null }
+    }
+  } catch (error) { return { error: { code: error instanceof VaultError ? error.code : 'UNAVAILABLE' } } }
+}

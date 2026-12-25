@@ -52,7 +52,9 @@ import { events } from '@main/lib/events'
 import { sessionEvents } from '@main/core/sessions/session-events'
 import type { EventDefinition } from '@shared/lib/ipc/events'
 // The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
+// In an account's own process the host binds the window's instead (password-vault/desktop-host-wiring.ts).
 bindHostPasswordVault(passwordVaultForHost)
+export { bindHostPasswordVault }
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
