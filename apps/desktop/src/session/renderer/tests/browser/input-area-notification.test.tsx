@@ -452,7 +452,8 @@ const draftCases: ReadonlyArray<{
     rect: { x: 0, y: 0, width: 32, height: 32 }, viewport: { width: 65, height: 48, scrollX: 0, scrollY: 0 },
     text: '', annotation: 'Check this button', screenshot: await sampleImage(),
   }) },
-  // A comment, on a file or on someone's words, addresses no one: the message goes to the group as typed.
+  // A comment, on a file or on someone's words, names no one: the send carries no names and the preview asks with no
+  // list. Whom the server then picks for a comment on a folder file is input-area-default-recipients' case.
   { id: 'file comment only', comment: true, edit: addFileComment },
   { id: 'message comment only', comment: true, edit: draft => draft.add({
     kind: 'message', messageId: 'quoted-2', authorId: members[2].id, authorName: members[2].name, text: 'Earlier note', annotation: 'Review this',

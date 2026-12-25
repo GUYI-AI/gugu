@@ -17,7 +17,7 @@ import { sessionAnnotations } from '@renderer/features/sessions/annotations/sess
 
 // Whom a draft that names no one goes to. A cited link or a comment on someone's words addresses no one: the only RPC
 // the composer calls here is the audience preview. A comment on a chat folder file goes to the server's default, and the
-// preview sends the annotations the send carries so the server reads the same files.
+// preview tells the server which files the comments are on.
 const rpcs = vi.hoisted(() => [] as string[])
 const previews = vi.hoisted(() => [] as Record<string, unknown>[])
 vi.mock('@/lib/supabase', async (original) => {
@@ -162,7 +162,7 @@ it('a comment on a chat folder file with no @ goes to the server default, and th
   const send = page.getByRole('button', { name: 'Send message', exact: true })
   const audience = page.getByTestId('composer-notification')
   await until('the comment can be sent alone', () => send.elements().length === 1 && !(send.element() as HTMLButtonElement).disabled)
-  // The preview carries the comment as sent, file included, and shows whom the server's default notifies, not "no agents".
+  // The preview asks with the comment's file, and shows whom the server's default notifies, not "no agents".
   await until('the default audience is shown', () => audience.elements().length === 1 && audience.element().getAttribute('data-kind') === 'directed')
   expect(previews.at(-1)).toMatchObject({ p_chat_id: 'file-comment-room', p_to_user_ids: null, p_annotations: [{ fileItemId: item }] })
   // The files are all the preview asks about, so new words in a comment ask nothing again.

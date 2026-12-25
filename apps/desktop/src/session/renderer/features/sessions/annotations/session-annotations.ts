@@ -151,7 +151,7 @@ export function annotationPlace(item: AnnotationSelection): string {
 }
 
 /** The chat folder file a comment is on (a computer's path is none). */
-function annotationFileItemId(item: AnnotationSelection): string | undefined {
+export function annotationFileItemId(item: AnnotationSelection): string | undefined {
   return item.kind === 'file' ? parseGroupFileLink(item.file.target)?.itemId : undefined;
 }
 
