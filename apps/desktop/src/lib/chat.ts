@@ -17,7 +17,7 @@ import {
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
 import { chatDb, identityDb, getCurrentAuthUserId } from './supabase'
-import { decimal } from './sync/wire'
+import { decimal } from '@gugu/core/shared/chat-list/wire'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
 } from '@gugu/core/shared/ui/attachmentModels'

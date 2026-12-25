@@ -1,0 +1,30 @@
+/* @@@multi-select (#988) */
+.gg-message-select-slot { flex-shrink: 0; }
+.gg-message-select-slot[data-phone] { padding: 8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom))); }
+.gg-message-select-bar { min-height: 48px; box-sizing: border-box; }
+.gg-message-select-count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.gg-message-select-bar .gg-message-select-delete { color: var(--danger-fg); }
+/* A phone: the count is never cut. The line before ✕ goes first, then, on the narrowest pages, the icons. */
+[data-phone] > .gg-message-select-bar { padding-inline-start: 12px; }
+[data-phone] .gg-selection-divider { display: none; }
+[data-phone] .gg-message-select-bar > button { padding-inline: 8px; }
+@media (max-width: 359px) { [data-phone] .gg-message-select-bar > button:not(:last-child) svg { display: none; } }
+
+/* Entering selection moves nothing it does not have to: my messages stay where they are, the others step aside by the
+   tick's column at their own width (no line breaks again). The clip keeps that step from widening the page. */
+[data-message-select-row] { position: relative; overflow-x: clip; cursor: pointer; }
+[data-message-select-row] > [data-select-body] { pointer-events: none; }
+/* An unread message's empty circle reads as an unticked box: it steps out while picking, and keeps its place. */
+[data-message-select-row] [data-testid='message-read-receipt'] { visibility: hidden; }
+[data-message-select-row]:not([data-mine]) > [data-select-body] { margin-inline: var(--message-select-w) calc(-1 * var(--message-select-w)); }
+[data-message-select-row] { --message-select-w: 32px; }
+.gg-message-select-tick { position: absolute; inset-block: 0; inset-inline-start: 14px; z-index: 1; }
+:where(:root[data-phone-root]) .gg-message-select-tick { inset-inline-start: 12px; --message-select-line: 16px; }
+/* On the message's first line, ❌ its middle: a long message's middle is off the screen. While the message is taller than
+   what shows of it, the tick keeps to the top edge. */
+.gg-message-select-tick > * { position: sticky; top: 12px; margin: var(--message-select-line, 14px) 0 14px !important; }
+/* As dark as a to-do's empty circle in the text beside it, or the tick to press is the fainter of the two. */
+.gg-message-select-tick[aria-checked='false'] > * { border-color: color-mix(in oklab, var(--fg) 45%, transparent) !important; }
+/* A reaction chip is 24 high; a finger gets some room above and below it. */
+.gg-reaction-chip { position: relative; }
+@media (pointer: coarse) { .gg-reaction-chip::after { content: ''; position: absolute; inset: -6px -2px; } }

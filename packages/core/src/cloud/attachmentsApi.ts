@@ -1,4 +1,4 @@
-// The attachments function (gugu-supabase supabase/functions/attachments), one client for every host: the renderer, main,
+// The attachments function (gugu-backend supabase/functions/attachments), one client for every host: the renderer, main,
 // the agent inbox and the session MCP server all call these (#7290 gugu-3; 统筹 10-17: one copy, in core). Where the
 // server is and whose token comes in, every time: the MCP server has its own (its context), the others read this
 // build's config (`configuredEndpoint`).
@@ -9,6 +9,7 @@
 //   urls   → signed links for items or whisper messages.
 import { EgressError, egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
+import { TRANSFER_NOT_CONFIGURED } from './transferBudget'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
@@ -95,9 +96,16 @@ export class AttachmentsError extends Error {
    */
   /** `retryAfter`: only on upload_in_progress — when the other permit writing these bytes ends (server clock, ms). */
   /** `currentUpdatedAt`: only on version_conflict — the file's updated_at now, an opaque stamp (gugu-dev#1865). */
+  /** `limitBytes`: only on a server's too_large — the size limit it hit, as the server names it (`limit_bytes`). */
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
-    readonly currentUpdatedAt?: string) {
+    readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
     super(`attachments/${route}: ${reason}`)
+    // Older functions also returned not_configured for temporary storage failures. Only the database's
+    // exact missing-row message is unambiguous on those versions. Newer ones preserve its hint.
+    if (status === 503 && code === 'not_configured' &&
+      (details === TRANSFER_NOT_CONFIGURED || (details === undefined && reason === 'File transfer is not configured'))) {
+      this.code = TRANSFER_NOT_CONFIGURED
+    }
   }
 }
 
@@ -127,12 +135,13 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     let json: unknown = null
     try { json = JSON.parse(text) } catch { /* not json: said below as it is */ }
     if (!response.ok) {
-      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown; current_updated_at?: unknown }
+      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown; current_updated_at?: unknown; limit_bytes?: unknown }
       const retryAfter = typeof said.retry_after === 'string' ? Date.parse(said.retry_after) : NaN
       throw new AttachmentsError(route, response.status, typeof said.error === 'string' ? said.error : 'failed',
         typeof said.message === 'string' ? said.message : `HTTP ${response.status} ${text.slice(0, 200)}`,
         typeof said.details === 'string' ? said.details : undefined, Number.isFinite(retryAfter) ? retryAfter : undefined,
-        typeof said.current_updated_at === 'string' ? said.current_updated_at : undefined)
+        typeof said.current_updated_at === 'string' ? said.current_updated_at : undefined,
+        Number.isSafeInteger(said.limit_bytes) && (said.limit_bytes as number) > 0 ? said.limit_bytes as number : undefined)
     }
     return json
   }
@@ -492,8 +501,19 @@ export type AttachmentUploadPlan = { expires_at?: string; url: string; fields: R
 /** A permit for the final object (asked with sha256), as opposed to a legacy staging copy. */
 const isDirectKey = (key: string | undefined) => !!key?.startsWith('direct/')
 
+// No limitBytes: a plan's max_bytes is the declared size (a direct permit) or a storage ceiling, not the product's limit.
 function requireUploadSize(size: number, maximum: number, name = 'file'): void {
   if (size > maximum) throw new AttachmentsError('upload', 413, 'too_large', `${name} is ${size} bytes; a file is at most ${maximum}`)
+}
+
+/**
+ * The size limit a too-large refusal hit, for people (`256 MB`, `1.5 GB`): the server's own number, never one the client
+ * assumes. Rounded down to one decimal, so the limit is never said to be larger than it is.
+ */
+export function attachmentSizeLimit(error: unknown): string | null {
+  if (!(error instanceof AttachmentsError) || error.limitBytes === undefined) return null
+  const [unit, size] = error.limitBytes >= 1024 ** 3 ? ['GB', 1024 ** 3] : error.limitBytes >= 1024 ** 2 ? ['MB', 1024 ** 2] : ['KB', 1024]
+  return `${Math.floor(error.limitBytes / size * 10) / 10} ${unit}`
 }
 
 /** One upload under a plan the server already gave; signing remains server-side. */
@@ -928,9 +948,11 @@ export async function placeAttachment(endpoint: AttachmentsEndpoint, args: Place
 }
 
 /**
- * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and is a
- * stored file from now on, the same content (its stamp and read-only unchanged). Only the account of the device that
- * keeps the file settles it, with the bytes it published; settled again, it answers the file as it is.
+ * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and from now on
+ * is what any upload of them makes it, by the one upload classifier (`workspaceUpload`): text within the live-text limit a
+ * live document, anything else a stored file; the same content either way (its stamp and read-only unchanged). Only the
+ * account of the device that keeps the file settles it, with the bytes it published; settled again, it answers the file
+ * as it is.
  */
 export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { item_id: string; staging_key: string }): Promise<{ status: 'stored'; item_id: string; updated_at: string }> {
   const answer = await call(endpoint, 'file-upload-settle', { ...args }) as { status?: string; item_id?: string; updated_at?: string }

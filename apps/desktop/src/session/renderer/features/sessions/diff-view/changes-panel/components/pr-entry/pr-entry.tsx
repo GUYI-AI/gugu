@@ -2,7 +2,7 @@ import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
 import { ExternalLink } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   useSessionViewContext,
   useWorkspaceSurface,
@@ -22,6 +22,7 @@ import { CommitRangeCommitsList } from './commits-list';
 import { PrFilesList } from './files-list';
 import { MergeFooter } from './merge-footer';
 import { computeMergeUiState } from './merge-ui-state';
+import { useKeepPullRequestFresh } from './use-keep-pr-fresh';
 import { commitRangeForPullRequest } from './use-commits';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -36,6 +37,8 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   const [isMerging, setIsMerging] = useState(false);
   const [isMarkingReady, setIsMarkingReady] = useState(false);
   const [bypassRequirements, setBypassRequirements] = useState(false);
+  const refreshPr = useCallback((url: string) => prStore.refresh(url), [prStore]);
+  const freshWhileShown = useKeepPullRequestFresh(refreshPr, pr.url, pr.status === 'open');
   if (!diffView) return null;
   const tab = diffView.effectivePrTab;
   const isOpen = pr.status === 'open';
@@ -81,48 +84,53 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   );
 
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
-      <div className="flex w-full flex-col gap-2 p-2.5">
-        <div className="group/header flex items-center justify-between gap-2">
+    <div ref={freshWhileShown} className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
+      <div className="flex w-full flex-col gap-2 px-4 py-3">
+        <div className="group/header relative flex items-center">
           <button
             className="group relative flex min-w-0 flex-1 items-center gap-2"
             onClick={() => rpc.app.openExternal(pr.url)}
           >
             <StatusIcon pr={pr} />
-            <span className="min-w-0 flex-1 truncate text-sm font-normal">{pr.title}</span>
-            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover:opacity-0">
+            <span className="min-w-0 flex-1 truncate text-left text-sm font-normal">{pr.title}</span>
+            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-0 group-header-kbd-focus:opacity-0">
               <PrNumberBadge number={getPrNumber(pr) ?? 0} />
             </div>
-            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent to-background pr-0.5 pl-4 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover:opacity-100">
+            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent via-background via-25% to-background pl-20 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-100 group-header-kbd-focus:opacity-100">
               <ExternalLink className="size-3.5 text-foreground-muted" />
             </span>
           </button>
-          <PrUrlCopyButton url={pr.url} />
+          {/* Left of the open mark, over the title's end: the number keeps the page's right edge, and still opens the PR. */}
+          <span className="absolute right-8 flex">
+            <PrUrlCopyButton url={pr.url} />
+          </span>
         </div>
         <PrMergeLine pr={pr} />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col px-2.5">
+      <div className="flex min-h-0 flex-1 flex-col">
         <ToggleGroup
           value={[tab]}
           size={'xs'}
-          className="w-full"
+          className="mx-4 w-auto shrink-0"
           onValueChange={([value]) => {
             if (value) {
               diffView.setPrTab(value as 'files' | 'commits' | 'checks');
             }
           }}
         >
-          <ToggleGroupItem className="flex-1" value="files" disabled={!isOpen}>
+          <ToggleGroupItem className="flex-1 data-pressed:bg-row-selected" value="files" disabled={!isOpen}>
             {translate('pr.files')}
           </ToggleGroupItem>
-          <ToggleGroupItem className="flex-1" value="commits">
+          <ToggleGroupItem className="flex-1 data-pressed:bg-row-selected" value="commits">
             {translate('pr.commits')}
           </ToggleGroupItem>
-          <ToggleGroupItem className="flex-1" value="checks">
+          <ToggleGroupItem className="flex-1 data-pressed:bg-row-selected" value="checks">
             {translate('pr.checks')}
           </ToggleGroupItem>
         </ToggleGroup>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* Its rows hang their hover band 8 outside the page's edges, as the lists above do. */}
+        {/* The files and commits tabs scroll inside their lists; checks scroll here. */}
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-1', tab === 'checks' && '[scrollbar-gutter:stable] pointer-fine:pr-0')}>
           {tab === 'files' && <PrFilesList pr={pr} />}
           {tab === 'commits' && <CommitRangeCommitsList range={commitRangeForPullRequest(pr)} />}
           {tab === 'checks' && <PrChecksList projectId={projectId} pr={pr} />}

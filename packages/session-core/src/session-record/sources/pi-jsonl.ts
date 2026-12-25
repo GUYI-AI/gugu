@@ -1,5 +1,4 @@
 import { isAbsolute, join } from 'node:path';
-import { teamCreditReason } from '../team-credits';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import type { RecordContentBlock as ContentBlock } from './shared';
@@ -99,7 +98,9 @@ function decode(entry: TreeNode): RecordEntry[] {
     if (event) out.push({ key: key(index), ...stamp, event });
   });
   const boundary = boundaryOf(message.stopReason, blocks.some((block: unknown) => asRecord(block)?.type === 'toolCall'));
-  if (boundary) out.push(boundaryEntry(`pi:${entry.id}`, at, assistantBoundary(boundary, message)));
+  // pi-ai stamps `message.timestamp` before the request goes out; the record line is written once the reply is whole,
+  // so the turn ends at the line's time, not at the start of its last model call.
+  if (boundary) out.push(boundaryEntry(`pi:${entry.id}`, parseTimestamp(entry.raw.timestamp), assistantBoundary(boundary, message)));
   return out;
 }
 
@@ -113,24 +114,8 @@ function decodeCompaction(entry: TreeNode): RecordEntry[] {
 }
 
 function assistantBoundary(boundary: RecordBoundary, message: Record<string, unknown>): RecordBoundary {
-  // A Gugu credit refusal is said by its typed card; any other failure keeps what Pi recorded the provider saying.
-  const failed = boundary.kind === 'turn_failed' ? failedBoundary(message.errorMessage) : null;
-  if (failed) {
-    const team = teamCreditReason(message.errorMessage);
-    if (team) { failed.creditExhausted = true; failed.teamCreditReason = team; }
-    else if (guguCreditExhausted(message.errorMessage)) failed.creditExhausted = true;
-  }
-  return failed ?? boundary;
-}
-
-function guguCreditExhausted(error: unknown): boolean {
-  if (typeof error !== 'string') return false;
-  try {
-    const payload = asRecord(JSON.parse(error.slice(error.indexOf('{'))));
-    const refusal = asRecord(payload?.error) ?? payload;
-    return refusal?.code === 'credits_exhausted'
-      && typeof refusal.message === 'string' && /咕咕积分|Gugu credits/i.test(refusal.message);
-  } catch { return false; }
+  // A failure keeps what Pi recorded the provider saying, a Gugu credit refusal included.
+  return (boundary.kind === 'turn_failed' ? failedBoundary(message.errorMessage) : null) ?? boundary;
 }
 
 function assistantBlock(block: Record<string, unknown> | null, messageId: string): NormalizedEvent | null {

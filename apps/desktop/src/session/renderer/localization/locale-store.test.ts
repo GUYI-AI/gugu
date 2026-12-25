@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/i18n';
 import { enUSMessages, type SessionMessageLookupKey, zhCNMessages } from './messages';
 import { enUSProjectMessages } from './messages-projects';
@@ -332,5 +332,25 @@ describe('task locale resources', () => {
 
   it('fails loudly for a missing task key', () => {
     expect(() => translateSessionMessage('task.missing')).toThrow('Missing session translation');
+  });
+
+  it('resolves a message once per language: a label redrawn on every render is not looked up again', async () => {
+    await i18n.changeLanguage('en-US');
+    const t = vi.spyOn(i18n, 't');
+    const exists = vi.spyOn(i18n, 'exists');
+    try {
+      const first = translateSessionMessage('voice.offline');
+      expect(translateSessionMessage('voice.offline')).toBe(first);
+      expect([t.mock.calls.length, exists.mock.calls.length]).toEqual([1, 0]);
+      await i18n.changeLanguage('zh-CN');
+      expect(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在本机，恢复连接后继续转写');
+      // Values make a new message each time: read every time, still once.
+      translateSessionMessage('chat.modelUnavailableTitle', { agentName: 'Codex' });
+      translateSessionMessage('chat.modelUnavailableTitle', { agentName: 'Codex' });
+      expect(t.mock.calls.length).toBe(4);
+    } finally {
+      t.mockRestore();
+      exists.mockRestore();
+    }
   });
 });

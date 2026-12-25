@@ -47,6 +47,33 @@ it('installs on only the computers selected in the sheet and retries only failed
   expect(close).toHaveBeenCalledTimes(1)
 })
 
+it('puts a cancelled computer back as it was, without a failure or a retry', async () => {
+  const cancelled = vi.fn<() => Promise<boolean | 'cancelled'>>()
+    .mockResolvedValueOnce(false).mockResolvedValueOnce('cancelled').mockResolvedValueOnce(true)
+  const close = vi.fn()
+  await harness.render(<PhoneMarketInstallSheet onClose={close} rows={[
+    { id: 'one', name: 'First', install: cancelled },
+    { id: 'present', name: 'Installed', status: 'installed' },
+  ]} />)
+  const submit = button('phone-market-install-confirm')
+  const row = button('phone-market-install-device-one')
+  const label = (key: string) => i18n.t(`phoneMarket.${key}`, { ns: 'main' })
+  await clickElement(row)
+  await clickElement(submit)
+  expect(row.querySelector('.phone-market-status')?.textContent).toBe(label('deviceState.failed'))
+  expect(submit.textContent).toBe(label('retry'))
+  await clickElement(submit)
+  expect(row.querySelector('.phone-market-status')).toBeNull()
+  expect(row.getAttribute('aria-checked')).toBe('true')
+  expect(submit.textContent).toBe(label('install'))
+  expect(submit.disabled).toBe(false)
+  expect(close).not.toHaveBeenCalled()
+  expect(button('phone-market-install-device-present').querySelector('.phone-market-status')?.textContent).toBe(label('deviceState.installed'))
+  await clickElement(submit)
+  expect(cancelled).toHaveBeenCalledTimes(3)
+  expect(close).toHaveBeenCalledTimes(1)
+})
+
 it('logs the remote update cause and the stage the host reached, and shows a sentence instead of it', async () => {
   const stop = vi.fn()
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

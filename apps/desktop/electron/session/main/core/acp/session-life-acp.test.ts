@@ -89,7 +89,7 @@ import { setEmdashPlatformRelease } from './emdash-platform-injector';
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
 const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
-const processLease = async () => (await acpWorkerLease()) as unknown as ProcessLease;
+const processLease = async () => (await acpWorkerLease('s')) as unknown as ProcessLease;
 const goalCatalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
 const agentCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
 function agentCardCapabilities() {
@@ -406,7 +406,7 @@ describe('session-life ACP leg', () => {
   ] as const)('uses the %s source from a %s for admission and dispatch', async (chatKind, senderType, origin, eager) => {
     const adapter = await boundAdapter();
     const pending = { ...(row as object), kind: 'inbox-batch', state: 'queued', sources: [{ row: { chatKind, senderType, senderUserId: 'u' } }] } as never;
-    expect(pendingView([pending]).eager).toEqual(eager);
+    expect(pendingView([pending], 'acp').eager).toEqual(eager);
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
     await adapter.dispatch({} as StageOut, pending, ctx());
     expect(h.inject).toHaveBeenCalledWith('s', 'hi', expect.objectContaining({ origin }));

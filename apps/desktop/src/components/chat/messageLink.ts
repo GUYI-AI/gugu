@@ -1,4 +1,5 @@
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
+import { localFileUrlPath, showLocalPath } from '@/lib/messages/followMessageLink'
 import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
 import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
@@ -56,12 +57,13 @@ export function senderFilePlace(senderId: string | null | undefined): LinkFilePl
   return { local: read && tasks.length > 0 && tasks.every(row => row.deviceId === here) }
 }
 
-type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
+type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'fileSource' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
 
 /**
  * The link rows of a message's menu (@@@link-menu) for the link under the pointer, in group and task messages alike: what
- * its click cannot do (its click opens it). A web link: the system browser, copy. A file named by its path: — only when it
- * is on this computer — its default app and Finder, then copy the path. Any other link: copy.
+ * its click cannot do (its click opens it). A web link: the system browser, copy. A `file:` link: Finder, copy the path. A
+ * file named by its path: — only when it is on this computer — its default app and Finder, then copy the path. Any other
+ * link: copy.
  * `placeOf` is asked only for a path. `act` wraps each row's work (closing the menu, checking the page is still there). No link ⇒ no rows.
  */
 export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () => LinkFilePlace | null, copy: (text: string) => void,
@@ -69,7 +71,13 @@ export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () =
   const href = link?.getAttribute('href')
   if (!link || !href) return {}
   if (isWebLink(href)) return { linkKind: 'web', onOpenLinkSystem: act(() => openWebLink(href, 'system')), onCopyLink: act(() => copy(href)) }
+  // A `file:` link is this computer's path, whoever sent it (`@@@local-file-url`): its file manager, and the path to copy.
+  const localPath = localFileUrlPath(href)
+  if (localPath) return { linkKind: 'path', onRevealLink: act(() => showLocalPath(localPath)), onCopyLink: act(() => copy(localPath)) }
   const file = classifyFileLink(href)
+  if (file.kind === 'group-file') return {
+    linkKind: 'other', fileSource: { kind: 'item', itemId: file.itemId }, onCopyLink: act(() => copy(href)),
+  }
   if (file.kind !== 'workspace-file') return { linkKind: 'other', onCopyLink: act(() => copy(href)) }
   const place = placeOf()
   const { path, reveal, openWithApp } = placedFile(place, file.path)

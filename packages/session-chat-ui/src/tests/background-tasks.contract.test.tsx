@@ -446,7 +446,7 @@ it('summarizes a single live command, discloses semantic details and keeps the o
   step.querySelector<HTMLButtonElement>('[data-collapse-id]')!.click()
   await until('the semantic command detail appears', () => host.querySelector('[data-conversation-step="single"]') !== null)
   expect(host.textContent).not.toContain('Bash')
-  expect(host.querySelector('[data-conversation-step="single"]')!.textContent).toContain('1 command')
+  expect(host.querySelector('[data-conversation-step="single"]')!.textContent).toContain('Rancat workflow.yml')
   expect(host.querySelector<HTMLElement>('[data-slot="tool-run"]')!.offsetHeight).toBeGreaterThan(0)
   const process = host.querySelector<HTMLElement>('[data-conversation-process="origin:process@owner-steer"]')!
   expect(process.textContent).not.toContain('background task')

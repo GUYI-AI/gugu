@@ -216,14 +216,14 @@ async function openMcpPanel() {
   await userEvent.keyboard('/mcp');
   await until('the /mcp command is offered', () => visibleRows().some(row => /\/mcp/.test(row.textContent ?? '')));
   await userEvent.click(visibleRows().find(row => /\/mcp/.test(row.textContent ?? ''))!);
-  await until('the MCP panel opens', () => document.querySelector('[data-testid=mcp-session-switch-github]') !== null);
+  await until('the MCP panel opens', () => document.querySelector('[data-testid=mcp-session-check-github]') !== null);
 }
 
 it('an MCP toggle still asks before restarting', async () => {
   await mountRunningSession('mcp-still-asks-3992');
   await openMcpPanel();
   expect(active.live).not.toHaveBeenCalled();
-  await page.getByTestId('mcp-session-switch-github').click();
+  await page.getByTestId('mcp-session-check-github').click();
   await page.getByTestId('mcp-session-apply').click();
   await until('the restart confirm opens', () => confirmDialog() !== null);
   expect(active.reload).not.toHaveBeenCalled();
@@ -247,13 +247,13 @@ it('opens Codex MCP before the live reply and keeps the draft and source rows wh
   await openMcpPanel();
   expect(panel().textContent).toContain('正在读取连接状态');
   expect(panel().textContent).not.toContain('始终连接');
-  await page.getByTestId('mcp-session-switch-github').click();
+  await page.getByTestId('mcp-session-check-github').click();
   read.resolve(liveServers);
   await until('server status arrives', () => !!note('github')?.includes('连接失败'));
   expect(note('github')).toContain('未登录');
   expect(note('gugu')).toContain('已连接');
   expect(panel().querySelectorAll('[data-testid=mcp-session-row-gugu]')[1].textContent).not.toContain('已连接');
-  expect(note('docs')).toBe('未启用');
+  expect(note('docs')).toBe('docs未启用');
   expect(note('team-notes')).toContain('启动中');
   expect(active.live).toHaveBeenCalledExactlyOnceWith('mcp-live');
   await page.getByTestId('mcp-session-apply').click();
@@ -273,7 +273,7 @@ it('does not replace an empty new reading with a late reply from the last openin
   expect(panel().textContent).toContain('没有可显示的连接状态');
   read.resolve(liveServers);
   await read.promise;
-  await page.getByTestId('mcp-session-switch-github').click();
+  await page.getByTestId('mcp-session-check-github').click();
   expect(active.live).toHaveBeenCalledTimes(2);
   expect(panel().textContent).toContain('没有可显示的连接状态');
   expect(note('github')).not.toContain('连接失败');
@@ -309,7 +309,7 @@ it('does not request a machine update when a remote host lacks the optional live
     expect(active.outdated).not.toHaveBeenCalled();
     expect(active.remote).not.toHaveBeenCalledWith('mcp.sessionMcpStatus', id);
     expect(panel().textContent).toContain('不支持读取连接状态');
-    await page.getByTestId('mcp-session-switch-github').click();
+    await page.getByTestId('mcp-session-check-github').click();
     await page.getByTestId('mcp-session-apply').click();
     await until('the old host can still apply configuration', () => confirmDialog() !== null);
   } finally {
@@ -325,7 +325,7 @@ it('a host advertising live support can still show and change MCP settings after
   await openMcpPanel();
   expect(panel().textContent).toContain('无法读取连接状态');
   expect(panel().textContent).not.toContain('No handler');
-  await page.getByTestId('mcp-session-switch-github').click();
+  await page.getByTestId('mcp-session-check-github').click();
   await page.getByTestId('mcp-session-apply').click();
   await until('draft still applies', () => confirmDialog() !== null);
 });

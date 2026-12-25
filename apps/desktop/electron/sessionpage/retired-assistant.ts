@@ -17,7 +17,12 @@ async function boundAssistantId(auth: { accessToken: string }): Promise<string |
   try { return pickAssistant(data)?.agentId ?? null; } catch { throw new Error('ASSISTANT_ROLE_UNAVAILABLE'); }
 }
 
-/** Whether this agent is the retired assistant, for every delivery: one binding read per account a minute (a failed read is not kept). */
+/**
+ * Whether this agent is the retired assistant, for every delivery and every session start: one binding read per account a
+ * minute, shared by every caller while it is in flight (a failed read is not kept). @@@one-binding-read A start used to read
+ * the binding afresh each time: an @all woke a dozen sessions on one host at once, the dozen reads queued behind each
+ * other past the 2 s deadline and every start failed ASSISTANT_ROLE_UNAVAILABLE (12-19).
+ */
 let retired: { userId: string; until: number; id: Promise<string | null> } | null = null
 export async function isRetiredAssistant(auth: { userId: string; accessToken: string }, agentId: string): Promise<boolean> {
   if (!retired || retired.userId !== auth.userId || retired.until <= Date.now()) {
@@ -27,11 +32,6 @@ export async function isRetiredAssistant(auth: { userId: string; accessToken: st
     id.catch(() => { if (retired === entry) retired = null })
   }
   return (await retired.id) === agentId
-}
-
-/** The same question read fresh, before starting a session: a failed read fails the start. */
-export async function isRetiredAssistantAgent(auth: { accessToken: string }, agentId: string): Promise<boolean> {
-  return (await boundAssistantId(auth)) === agentId;
 }
 
 /** Resolve restored local bindings by the same binding, including directories outside app-owned paths. */

@@ -39,7 +39,8 @@ export function useGroupFolderMemory(chatId: string, mounted = false) {
   const args: [string] | null = mounted && userId ? [chatId] : null;
   const saved = useReplica(lastSuccessfulMount, args);
   const reading = useReplicaFetching(lastSuccessfulMount, args);
-  return { userId, memory: !mounted ? legacy : reading ? { state: 'unknown' as const } : saved };
+  // A reread keeps the folder already read on screen; only a first read (or a retry after a failed one) is unknown.
+  return { userId, memory: !mounted ? legacy : reading && saved.state !== 'value' ? { state: 'unknown' as const } : saved };
 }
 
 export function rememberGroupFolder(userId: string, chatId: string, choice: GroupFolderPreference) {

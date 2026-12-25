@@ -1,3 +1,5 @@
+import { shownAs } from '../../lib/contactDisplayName'
+import type { PeerControls } from '@/lib/messages/conversationPeer'
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -18,8 +20,9 @@ import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions'
 import { SettingsPageHead } from './groupSettingsUi'
-import { settingsDangerRowStyle } from './groupSettingsStyles'
+import { settingsDangerRowStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { useCloseTopic } from './useCloseTopic'
+import { useFocusedFieldAboveKeyboard } from './useFocusedFieldAboveKeyboard'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { AgentDmWebhookPages } from './AgentDmWebhookPages'
 import { DmWebhookEntry } from './DmWebhookEntry'
@@ -32,9 +35,9 @@ import { useRoomCollab } from '../../hooks/useRoomCollab'
 // 从 ChatAreaPanel 拆出来的(那份文件行数冻结,#7199 给它加「吃一个会话 id」时腾的位置)。
 // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签(chat-info),桌面在对话旁边、手机是整页。
 // 页签本身就是标题和 ×:桌面上一级页不画页头,手机左上返回 = 关掉这一页。
-type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visible?: boolean }
+type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visible?: boolean; peerControls?: PeerControls }
 
-export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: ChatSettingsPanelProps) {
+export function ChatSettingsPanel({ mobile = false, visible = true, peerControls, ...body }: ChatSettingsPanelProps) {
   const { activeChat, onClose, currentUserId, onSetNotificationLevel, onTogglePinned } = body
   useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
   const { t } = useTranslation('messaging')
@@ -57,11 +60,11 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
       onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} membersPage={members} />
     return mobile ? <SettingsPanelFrame>{details}</SettingsPanelFrame> : details
   }
-  const panel = <ChatRightPanelBody {...body} mobile={mobile} />
+  const panel = peerControls?.openProfile !== false && <ChatRightPanelBody {...body} mobile={mobile} />
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
-      <ChatDetailsQuickActions chatId={activeChat.id} kind={activeChat.kind} />
+      <ChatDetailsQuickActions hideApps={peerControls?.apps === false} chatId={activeChat.id} kind={activeChat.kind} />
       {panel}
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions {...actions} appearance="details" />
@@ -80,7 +83,8 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
 }
 
 function SettingsPanelFrame({ children }: { children: ReactNode }) {
-  return <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
+  const frame = useFocusedFieldAboveKeyboard<HTMLDivElement>()
+  return <div ref={frame} data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
 }
 
 function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper, onOpenUserChat }: Pick<ChatRightPanelBodyProps, 'onWhisper' | 'onOpenUserChat'> & { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean }) {
@@ -96,6 +100,8 @@ function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper, onOpenU
     {settings.settings?.can_archive_topic ? <div className="px-3 pb-4"><div role="button" data-testid="topic-settings-delete" style={settingsDangerRowStyle} onClick={() => closeTopic(topic.id, topic.name ?? '', onClose)}>{t('chatList.deleteTopic')}</div></div> : null}
   </SettingsPanelFrame>
 }
+
+const PHONE_FIRST_HEADING = { ...settingsSectionLabelStyle, marginTop: 12 }
 
 interface ChatRightPanelBodyProps {
   activeChat: ChatItem
@@ -163,29 +169,29 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
         />
       ) : (
         <>
-          <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>
-          <div className={mobile ? 'gg-room-faces' : undefined} style={mobile ? undefined : { display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 4px 16px' }}>
+          {mobile ? <div className="gg-room-section-heading" style={PHONE_FIRST_HEADING}>{t('chatArea.settings.members')}</div> : <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>}
+          <div className="gg-room-faces">
             {shownMembers.map((m, index) => (
-              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: mobile ? '4px' : '3px' }}>
+              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: mobile ? 'flex-start' : 'center', gap: 4 }}>
                 <MemberProfileAvatarButton
                   member={m}
                   testId={AUTOMATION_TEST_IDS.chatDrawerProfileButton}
                   avatarSize="sm"
-                  buttonSize={mobile ? 32 : 38}
+                  buttonSize={32}
                   profile={{ handle: profileCard, payload: { member: m, preferredSide: 'left' } }}
                 />
-                <span style={{ fontSize: mobile ? '.75rem' : '10px', color: mobile ? 'var(--fg)' : COLOR_MUTED, maxWidth: mobile ? '76px' : '36px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {names[index]}
+                <span style={{ fontSize: 'var(--font-caption)', color: mobile ? 'var(--fg)' : COLOR_MUTED, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {shownAs(names[index]!, m.alias)}
                 </span>
               </div>
             ))}
             {overflow > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: mobile ? '4px' : '3px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: mobile ? 'flex-start' : 'center', gap: 4 }}>
                 <div
                   style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: 'var(--radius-document)',
+                    width: 32,
+                    height: 32,
+                    borderRadius: 'var(--radius-circle)',
                     background: 'var(--card)',
                     display: 'flex',
                     alignItems: 'center',
@@ -199,7 +205,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
               </div>
             )}
           </div>
-          <div className="px-1"><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
+          <div className="mb-4"><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
         </>
       )}
       <MemberProfileRoot handle={profileCard}>

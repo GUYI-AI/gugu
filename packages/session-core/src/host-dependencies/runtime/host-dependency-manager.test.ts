@@ -1,6 +1,7 @@
 import { err, ok } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { IExecutionContext } from '../../exec/execution-context';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import { HostDependencyManager } from './host-dependency-manager';
 import { createReplicaLedger, EMPTY_MANAGED_INSTALL_DIRS } from './ledger';
 import type { InstallMethodDetector } from './method-detection';
@@ -257,6 +258,43 @@ describe('Windows installer registrations', () => {
     if (pathHit) expect(ctx.findWindowsRegisteredPaths).not.toHaveBeenCalled();
     else expect(ctx.findWindowsRegisteredPaths).toHaveBeenCalledWith('example-installer', 'resources\\cli.cjs', undefined);
     expect(ctx.exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Windows PATH lookup that could not finish', () => {
+  it('reads as an error naming the share that did not answer, never as missing, and never falls back to where', async () => {
+    const ctx = makeCtx(async () => { throw new Error('the lookup must not run a command'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) => {
+      throw new PathLookupIncompleteError(command, ['\\\\10.255.255.1\\tools\\bin'], 5_000);
+    });
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [{ id: 'codex', name: 'Codex', category: 'agent', commands: ['codex'], skipVersionProbe: true }],
+      installMethodDetector: unknownDetector,
+    });
+
+    await manager.probeAll();
+
+    expect(manager.get('codex')).toMatchObject({ status: 'error', error: expect.stringContaining('\\\\10.255.255.1\\tools\\bin') });
+    expect(ctx.exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('an unfinished PATH lookup does not hide a copy at a known path', () => {
+  it('finds the vendor-location install when the bare name lookup could not finish', async () => {
+    const known = 'C:\\Users\\test\\AppData\\Local\\Programs\\ZCode\\resources\\glm\\zcode.cjs';
+    const ctx = makeCtx(async () => { throw new Error('discovery must not execute the CLI'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) => {
+      if (command === 'zcode') throw new PathLookupIncompleteError(command, ['\\\\10.255.255.1\\tools\\bin'], 5_000);
+      return command === known ? [known] : [];
+    });
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [{ id: 'zcode', name: 'ZCode', category: 'agent', commands: ['zcode'], skipVersionProbe: true, knownPaths: { windows: [known] } }],
+      installMethodDetector: unknownDetector,
+    });
+
+    await expect(manager.probe('zcode', { waitForInstallations: true })).resolves.toMatchObject({ status: 'available', path: known });
   });
 });
 

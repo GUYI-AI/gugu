@@ -56,6 +56,9 @@ export type ServerSshInstallFailureReason =
   | 'diskFull'
   | 'noPermission'
   | 'noExec'
+  /** 下载站给的 server 包连的是另一个后端(自建后端的桌面没有指到自己的 server 包);重试不会变。 */
+  | 'otherBackend'
+  | 'noDownloadSite'
   | 'desktopDownloadFailed'
   | 'uploadFailed'
   | 'installFailed'
@@ -188,11 +191,14 @@ export type ServerSshInstallState = {
   log: string[]
 }
 
-export type ServerSshInstallInfo = {
+/** null when the desktop needs a self-hosted server download site. */
+export type ServerSshInstallInfo = null | {
   /** curl 版的一行命令。 */
   installCommand: string
   /** 没有 curl 的机器用的 wget 版。 */
   installCommandWget: string
+  /** Server packages come from the operator's own site: the browser approval page does not work on such a backend. */
+  selfHosted: boolean
 }
 /**
  * target = 人填的地址 / 整条 ssh 命令;deviceId = #6264「重新登录」:这台桌面记着怎么 SSH 过去的那台机器

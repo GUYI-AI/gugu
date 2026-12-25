@@ -2,7 +2,7 @@
 .gg-device-summary[data-slot] {
   display: grid; grid-template-columns: 20px minmax(0,1fr) auto 14px; align-items: center; gap: 12px;
   width: 100%; min-height: 56px; height: auto; padding: 9px 16px; border: 0;
-  text-align: start; color: var(--fg);
+  text-align: start; color: var(--fg); line-height: var(--lh-body);
 }
 .gg-device-summary[data-slot][aria-expanded='true']:hover { background-color: transparent; }
 .gg-device-summary > svg { color: var(--muted-fg); }
@@ -10,6 +10,7 @@
 .gg-device-identity strong, .gg-device-identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-device-identity strong { font-size: var(--font-body); font-weight: var(--font-weight-medium); }
 .gg-device-identity small, .gg-recovery-status { font-size: var(--font-caption); font-weight: normal; color: var(--muted-fg); }
+.gg-device-identity small[role='alert'] { color: var(--danger-fg); }
 .gg-recovery-status { display: inline-flex; align-items: center; gap: 6px; }
 .gg-recovery-status i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--muted-fg); }
 .gg-recovery-status[data-state='connected'] i { background: var(--live); }
@@ -18,7 +19,7 @@
 .gg-recovery-status[data-state='hostKeyChanged'] i { background: var(--danger-fg); }
 .gg-device-summary .gg-recovery-status:is([data-state='attention'],[data-state='notRunning'],[data-state='signInRequired'],[data-state='hostKeyChanged'],[data-state='notSignedIn'],[data-state='updateFailed']) { color: var(--fg); }
 .gg-device-chevron { color: var(--faint-fg); flex: none; }
-.gg-device-summary[aria-expanded='true'] .gg-device-chevron, .gg-recovery-details[open] > summary svg { transform: rotate(90deg); }
+.gg-device-summary:is([aria-expanded='true'], [data-open]) .gg-device-chevron, .gg-recovery-details[open] > summary svg { transform: rotate(90deg); }
 .gg-device-expanded { display: grid; gap: 14px; padding: 2px 16px 14px 48px; color: var(--fg); font-size: var(--font-caption); }
 .gg-device-foot, .gg-device-update { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .gg-device-foot { margin-inline-start: -8px; }

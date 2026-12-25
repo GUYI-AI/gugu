@@ -12,6 +12,35 @@ import { isExternalHttpUrl } from './browser-window-open';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 import { appPresentation } from '../app-pages/bridge-host';
 
+function sendPointer(page: WebContents, params: Record<string, unknown>): void {
+  const zoom = page.getZoomFactor();
+  const types = { mouseMoved: 'mouseMove', mousePressed: 'mouseDown', mouseReleased: 'mouseUp', mouseWheel: 'mouseWheel' } as const;
+  const type = types[params.type as keyof typeof types];
+  if (!type) throw new Error('Unsupported page pointer input');
+  // @@@wheel-sign - CDP and DOM wheel deltas are positive toward the page's end; Electron's mouseWheel event takes the
+  // wheel's own direction (positive scrolls toward the start), so the sign flips here, where one becomes the other.
+  page.sendInputEvent({ type, x: Math.round(Number(params.x) * zoom), y: Math.round(Number(params.y) * zoom),
+    button: params.button === 'right' ? 'right' : params.button === 'middle' ? 'middle' : 'left', clickCount: Number(params.clickCount ?? 1),
+    ...(type === 'mouseWheel' ? { deltaX: -Number(params.deltaX ?? 0), deltaY: -Number(params.deltaY ?? 0), canScroll: true } : {}) });
+}
+
+function sendKey(page: WebContents, params: Record<string, unknown>): void {
+  page.sendInputEvent({ type: params.type === 'keyUp' ? 'keyUp' : 'keyDown', keyCode: String(params.key),
+    modifiers: [...(Number(params.modifiers) & 1 ? ['alt' as const] : []), ...(Number(params.modifiers) & 2 ? ['control' as const] : []),
+      ...(Number(params.modifiers) & 4 ? ['meta' as const] : []), ...(Number(params.modifiers) & 8 ? ['shift' as const] : [])] });
+  if (params.type !== 'keyUp' && typeof params.text === 'string') page.sendInputEvent({ type: 'char', keyCode: params.text });
+}
+
+// @@@key-before-text - sendInputEvent returns before the page has the key, and insertText reaches the page another way, so
+// text typed right after Enter or Backspace could land before it. A round trip through the page's main thread puts the key
+// ahead. The frame's, not the contents': that one waits out a page load. Bounded for a page that does not answer.
+async function keyTaken(page: WebContents): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([page.mainFrame.executeJavaScript('0'), new Promise<void>(resolve => { timer = setTimeout(resolve, 500); })])
+    .catch(() => {});
+  clearTimeout(timer);
+}
+
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
 class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {
   readonly feedback: BrowserPageFeedback;
@@ -22,6 +51,8 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   private readonly destroyed = () => this.emit('destroyed');
 
   constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page, () => appPresentation().locale); }
+
+  get surface(): WebContents { return this.page; }
 
   async startScreen(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
     await this.stopScreen();
@@ -80,23 +111,10 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   async input(method: string, params: Record<string, unknown>): Promise<void> {
     if (this.page.isDestroyed()) throw new Error('The task browser tab was closed');
     if (method === 'Input.insertText') { await this.page.insertText(String(params.text ?? '')); return; }
-    if (method === 'Input.dispatchMouseEvent') {
-      const zoom = this.page.getZoomFactor();
-      const types = { mouseMoved: 'mouseMove', mousePressed: 'mouseDown', mouseReleased: 'mouseUp', mouseWheel: 'mouseWheel' } as const;
-      const type = types[params.type as keyof typeof types];
-      if (!type) throw new Error('Unsupported page pointer input');
-      // @@@wheel-sign - CDP and DOM wheel deltas are positive toward the page's end; Electron's mouseWheel event takes the
-      // wheel's own direction (positive scrolls toward the start), so the sign flips here, where one becomes the other.
-      this.page.sendInputEvent({ type, x: Math.round(Number(params.x) * zoom), y: Math.round(Number(params.y) * zoom),
-        button: params.button === 'right' ? 'right' : params.button === 'middle' ? 'middle' : 'left', clickCount: Number(params.clickCount ?? 1),
-        ...(type === 'mouseWheel' ? { deltaX: -Number(params.deltaX ?? 0), deltaY: -Number(params.deltaY ?? 0), canScroll: true } : {}) });
-      return;
-    }
+    if (method === 'Input.dispatchMouseEvent') { sendPointer(this.page, params); return; }
     if (method === 'Input.dispatchKeyEvent') {
-      this.page.sendInputEvent({ type: params.type === 'keyUp' ? 'keyUp' : 'keyDown', keyCode: String(params.key),
-        modifiers: [...(Number(params.modifiers) & 1 ? ['alt' as const] : []), ...(Number(params.modifiers) & 2 ? ['control' as const] : []),
-          ...(Number(params.modifiers) & 4 ? ['meta' as const] : []), ...(Number(params.modifiers) & 8 ? ['shift' as const] : [])] });
-      if (params.type !== 'keyUp' && typeof params.text === 'string') this.page.sendInputEvent({ type: 'char', keyCode: params.text });
+      sendKey(this.page, params);
+      if (params.type !== 'keyUp') await keyTaken(this.page);
       return;
     }
     throw new Error('Unsupported page input');

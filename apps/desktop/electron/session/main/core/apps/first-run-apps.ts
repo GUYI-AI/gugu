@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { app } from 'electron';
 import { firstRunRunner, type FirstRunDeps, type FirstRunRecord } from '@shared/extensions/first-run';
 import { log } from '@main/lib/logger';
@@ -29,7 +30,6 @@ function deviceDeps(): FirstRunDeps {
         manifest: entry.manifest,
         version: entry.version,
         firstRun: entry.firstRun && !RETIRED.includes(entry.manifest.id),
-        source: entry.source,
       })),
     // An App whose files landed but whose record did not (the start ended in between) is not whole: put in again.
     here: async () => {
@@ -58,6 +58,8 @@ let runner: ReturnType<typeof firstRunRunner> | null = null;
 
 /** A go at the first-run set: at the start of every start, and again when a file of an App still on its way is opened. */
 export function runFirstRunApps(): Promise<void> {
+  // The China build has no App market to take the first-run set from.
+  if (CN_BUILD) return Promise.resolve();
   runner ??= firstRunRunner(deviceDeps());
   return runner.run();
 }

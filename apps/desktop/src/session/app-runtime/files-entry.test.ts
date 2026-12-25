@@ -51,6 +51,23 @@ describe('chunked App files', () => {
     parentId: null, systemRole: null, suffix: '.bin', claimedBy: null, appState: false,
     readOnly: true, createdAt: null, createdBy: null, updatedBy: null, sourceMessageIds: [],
   } satisfies AppFileEntry;
+  it.each(['# 计划\n\n- [ ] check', ''])('opens a read-only Markdown snapshot with no live file for %j', async text => {
+    const markdown = { ...entry, type: 'text' as const, contentType: 'text/markdown', name: 'plan.md', readOnly: false };
+    const host = hostWith({});
+    const file = await openFile(host, Promise.resolve({ entry: markdown, docName: '', access: 'ro',
+      documentText: text, self: { userId: 'reader', name: 'Reader' } })) as {
+        text: string; readOnly: boolean; readOnlyReason: string; insert(offset: number, added: string): void;
+        bytes(): Promise<Uint8Array>; close(): void;
+      };
+    try {
+      expect(file.readOnly).toBe(true);
+      expect(file.readOnlyReason).toBe('no-live-documents');
+      expect(file.text).toBe(text);
+      expect(new TextDecoder().decode(await file.bytes())).toBe(text);
+      expect(() => file.insert(0, 'x')).toThrow(expect.objectContaining({ code: 'read-only' }));
+    } finally { file.close(); }
+  });
+
   const chunkSize = 512 * 1024;
 
   it('reads successive pieces at the opened revision and releases a handle only once', async () => {

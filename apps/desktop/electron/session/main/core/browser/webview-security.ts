@@ -4,7 +4,7 @@ import {
   BROWSER_TAB_URL_OPTIONS,
   normalizeBrowserUrl,
 } from '@shared/browser';
-import { PREVIEW_SCHEME } from '@shared/preview/preview-url';
+import { isPreviewPageUrl } from '@shared/preview/preview-url';
 
 const BROWSER_PARTITION_INSTANCE_PREFIX = `${BROWSER_PARTITION_PREFIX}-`;
 
@@ -64,14 +64,4 @@ export function validateBrowserPageMount(
   }
 
   return { ok: true, partition, url: normalized.url };
-}
-
-/** `gugu-preview://<id>/…`:咕咕自己的预览协议地址(有 id、能解析)。 */
-export function isPreviewPageUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === `${PREVIEW_SCHEME}:` && parsed.hostname.length > 0;
-  } catch {
-    return false;
-  }
 }

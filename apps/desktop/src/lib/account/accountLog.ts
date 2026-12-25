@@ -18,8 +18,8 @@ import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
 import { readToldAgain } from '../replica'
-import { compareVersion } from '../sync/conversation'
-import { list, record, text } from '../sync/wire'
+import { compareVersion } from '@gugu/core/shared/chat-list/conversation'
+import { list, record, text } from '@gugu/core/shared/chat-list/wire'
 import { ACCOUNT_REVISION_EVENTS, type AccountRevisionEvent, type AccountRevisionOperation } from './accountEvents'
 
 /** chat.sync_since answers at most this many rows. */

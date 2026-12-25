@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -14,6 +15,7 @@ export default {
     "cancelling": "Cancelling…",
     "continueLocalCleanup": "Continue local cleanup",
     "code": "Email verification code",
+    "smsCode": "SMS code",
     "resend": "Resend code",
     "cancel": "Cancel",
     "deleting": "Closing account…",
@@ -109,6 +111,7 @@ export default {
     "unlinked": "Not linked",
     "linkGoogle": "Link Google",
     "unlinkGoogle": "Unlink Google",
+    "phone": "Phone number",
     "sameEmailNote": "Your sign-in email matches Google. Change your email before unlinking Google.",
     "working": "Working…",
     "retry": "Retry",
@@ -155,9 +158,12 @@ export default {
     }
   },
   "account": {
+    "switch": "Switch account",
+    "switchNote": "Sign out and sign in with another account.",
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
+    "occupationUnread": "Could not read your occupation",
     "occupationUnset": "Not set",
     "intro": "Your avatar, name and bio are what others see of you in Gugu.",
     "avatar": "Avatar",
@@ -244,7 +250,8 @@ export default {
       "unknown": "The current credit version or account balance could not be confirmed.",
       "account-changed": "The signed-in account changed. Refresh to read its credits.",
       "not-installed": "This environment does not have the new credit read interface installed.",
-      "inconsistent": "Credit version information is missing or inconsistent. Refresh and try again."
+      "inconsistent": "Credit version information is missing or inconsistent. Refresh and try again.",
+      "not-offered": "This server does not offer credits or billing."
     },
     "activityError": "Could not load usage activity: {{error}}",
     "modelUsage": "Model usage"
@@ -693,9 +700,13 @@ export default {
       "targetHasCommand": "Enter only the address, without a command.",
       "copy": "Copy",
       "copied": "Copied",
+      "selfHostingGuide": "How to host server packages",
       "oneLine": {
         "runThis": "Run on the device (no root needed):",
         "next": "Then open the link it prints and click “Allow”. The code expires in 15 minutes.",
+        "nextPaste": "Then paste the link it prints here. It is valid for 15 minutes.",
+        "approveLink": "Paste the link",
+        "approveLinkInvalid": "Not a sign-in link for this backend",
         "wgetToggle": "No curl? Use wget",
         "curlToggle": "Use curl",
         "limitCheckFailed": "Couldn’t check the machine limit just now; checking again.",
@@ -791,6 +802,8 @@ export default {
         "diskFull": "Not enough space in the home folder; 700 MB needed.",
         "noPermission": "No write access to the home folder. Use another user or ask an admin.",
         "noExec": "The home folder's disk is mounted noexec. Ask an admin, or use another machine.",
+        "noDownloadSite": "Build Gugu server for your backend and set GUGU_SERVER_DOWNLOAD_BASE to your download site when building the desktop app.",
+        "otherBackend": "The server package is for a different backend. Publish a package built for this backend.",
         "desktopDownloadFailed": "Could not download Gugu server. Check this computer's network.",
         "uploadFailed": "Could not send it to the device. Try again.",
         "installFailed": "Installation did not finish. Try again.",
@@ -970,7 +983,6 @@ export default {
       "sshNote": "Gugu server stays installed. To delete it, use “Uninstall Gugu server”.",
       "title": "Remove \"{{name}}\"?"
     },
-    "renameFailed": "Could not rename it. Try again later.",
     "replaced": {
       "hint": "May have been replaced by “{{name}}”",
       "why": "It has the same host name and kind as “{{name}}”, which is online, while this one is offline and appeared before it. That is what a reinstall or a new data directory leaves behind: the old row does not go away on its own. Two machines can also share a name; remove it only if it is the same one.",
@@ -981,7 +993,6 @@ export default {
     "retry": "Retry",
     "runsAsRoot": "Runs as administrator",
     "runsAsRootHint": "Runs as root; agents can change any file on the machine.",
-    "save": "Save",
     "search": "Search by name, system, or address",
     "serverVersion": "Gugu server {{version}}",
     "title": "Devices",
@@ -1055,10 +1066,11 @@ export default {
   "feedback": {
     "addScreenshot": "Add screenshot",
     "attachments": {
-      "title": "Sent with your report (uploaded only when you submit)",
+      "title": "Sent with your report only on submit",
+      "contents": "May show screen, chats; common text secrets cut",
       "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
-      "logs": "Local logs (from 10 minutes before, secrets removed)",
+      "logs": "Local logs (from 10 minutes before)",
       "environment": "Version {{version}}",
       "device": "Device and window info, recent errors",
       "notSent": "Not sent",
@@ -1082,6 +1094,7 @@ export default {
     "submitted": "Report submitted. Thank you for your report.",
     "submitting": "Submitting...",
     "thanks": {
+      "reply": "Smart Support will reply in Messages.",
       "done": "Done",
       "title": "Thank you for the report"
     },
@@ -1122,7 +1135,7 @@ export default {
     "invalidTier": "Could not read membership information. Update the app and try again."
   },
   "model": {
-    "membersOnly": "Available with a membership",
+    "membersOnly": CN_BUILD ? 'Not available to this account' : "Available with a membership",
     "noMatch": "No matching models",
     "providerName": "Gugu",
     "providedDescription": "Included with your Gugu account",
@@ -1165,6 +1178,7 @@ export default {
     },
     "hours": "{{value}} h",
     "loadError": "Could not load. Try again later.",
+    "unread": "Could not load usage",
     "metric": "Heatmap metric",
     "metrics": {
       "sessions": "Agents",
@@ -1372,9 +1386,9 @@ export default {
     "recoverBody": "After restoring, this device can use your passwords. The current recovery code stops working and a new one is generated.",
     "unlock": "Unlock",
     "recover": "Restore",
-    "notifySave": "Request to save a password",
-    "notifyUse": "Request to use a password",
-    "notifyDevice": "\"{{name}}\" requests access to your passwords",
+    "bellSave": "Asks to save a password for {{site}}",
+    "bellUse": "Asks to use your password for {{site}}",
+    "bellDevice": "Asks to use your passwords",
     "errors": {
       "systemStorage": "The system password storage on this computer is unavailable. Try again later.",
       "cannotUnlock": "Identity verification failed.",

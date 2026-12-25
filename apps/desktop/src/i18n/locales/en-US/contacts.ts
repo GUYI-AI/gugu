@@ -11,6 +11,9 @@ export default {
     "invitedByHuman": "{{inviter}} invited you to “{{group}}”",
     "invitedBy": "{{inviter}} ({{owner}}’s Agent) invited you to “{{group}}”",
     "agent": "Invited Agent: {{name}}",
+    "bellYou": "Invited you to “{{group}}”",
+    "bellYouAndAgent": "Invited you and {{agent}} to “{{group}}”",
+    "bellAgent": "Invited {{agent}} to “{{group}}”",
     "ownerJoins": "Accepting adds both you and this Agent to the group.",
     "agentJoins": "Accepting adds this Agent to your group.",
     "humanJoins": "Accepting adds you to this group.",
@@ -33,6 +36,7 @@ export default {
     "groupChat": "Group chat",
     "groups": "Groups",
     "guguNumber": "Gugu ID",
+    "listSeparator": ", ",
     "loadFailed": "Could not load",
     "loading": "Loading…",
     "noMatches": "No matches",
@@ -104,6 +108,7 @@ export default {
     "nameRequired": "A name is required"
   },
   "friendRequests": {
+    "unread": "Could not load requests",
     "accept": "Accept",
     "addAgent": "Request to add Agent: {{name}}",
     "agentJoin": "Agent join request",
@@ -144,7 +149,7 @@ export default {
     "sentHint": "{{name}} will see your request in New requests.",
     "sentToast": "Friend request sent",
     "showMyQr": "Show my QR code",
-    "waitingForReply": "Waiting for reply · {{count}}"
+    "waitingForReply": "Waiting for reply ({{count}})"
   },
   "groupDetail": {
     "agents": "Agents",
@@ -223,6 +228,7 @@ export default {
     "invalidId": "Group IDs are numbers, like 229136.",
     "joined": "Joined",
     "lookupFailed": "Group lookup failed. Try again.",
+    "lookupFailedDetail": "Group lookup failed: {{message}}",
     "notFound": "No group found for ID {{id}}",
     "notFoundHint": "Check the number with whoever shared it.",
     "pending": "Pending review",
@@ -254,9 +260,8 @@ export default {
     "title": "Search “{{query}}”"
   },
   "sectionPane": {
+    "counted": "{{label}} ({{count}})",
     "agents": "Agents",
-    "count_one": "{{count}} contact",
-    "count_other": "{{count}} contacts",
     "groups": "Groups",
     "showLess": "Show less",
     "showMore": "Show {{count}} more"
@@ -284,6 +289,7 @@ export default {
     "groupCountSummary_one": "{{count}} group total",
     "groupCountSummary_other": "{{count}} groups total",
     "groupSectionTitle": "Groups",
+    "externalSectionTitle": "External",
     "localDeviceSectionTitle": "This device",
     "devicesHeading": "Devices",
     "deviceOffline": "Offline",
@@ -294,8 +300,15 @@ export default {
     "noAgentsPage": "No agents on this device yet",
     "noAgentsPageHint": "An agent works on this computer for you. Describe what you need in one sentence to create one.",
     "noContacts": "No contacts",
+    "noContactsPageHint": "Search by name, Gugu ID or email to add someone.",
     "noContactsYet": "No contacts yet",
     "noGroups": "No groups",
+    "contactsUnread": "Could not load contacts",
+    "groupsUnread": "Could not load groups",
+    "contactsAndGroupsUnread": "Could not load contacts and groups",
+    "agentsUnread": "Could not load agents",
+    "chatsUnread": "Could not load messages",
+    "noGroupsPageHint": "A group can hold people and agents.",
     "noGroupsYet": "No groups yet",
     "searchContacts": "Search contacts",
     "selectMode": "Select",
@@ -315,6 +328,8 @@ export default {
     "myAgentLabel": "My agent",
     "agentOwnerUnavailable": "Owner unavailable",
     "agentOwnerLabel": "{{owner}}'s agent",
+    "agentProfile": "Agent profile",
+    "personProfile": "Contact profile",
     "alias": "Alias",
     "bio": "Bio",
     "createdAt": "Created",

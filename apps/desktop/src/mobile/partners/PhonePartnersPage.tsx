@@ -5,18 +5,15 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
-import { ContactDetail } from '@/components/contacts/ContactDetail'
+import { ContactDetail, PaneBackButton } from '@/components/contacts/ContactDetail'
 import { ContactsGroupSectionState, ContactsSectionState } from '@/components/contacts/ContactsSectionState'
-import { AgentContactRow } from '@/components/contacts/AgentContactRow'
 import { AgentFamilies } from '@/components/contacts/AgentFamilies'
 import { buildAgentForest, useAgentParents } from '@/components/contacts/contactsAgentTree'
 import { ContactsSectionRow } from '@/components/contacts/ContactsDeviceSections'
-import { ModalBack } from '@/components/ui/ModalClose'
 import { useStableHandler } from '@/hooks/useStableHandler'
-import { useAgentRowActions } from '@/hooks/useAgentRowActions'
 import { useReadContacts } from '@/hooks/useReadContacts'
-import { useReadShownProfiles } from '@/hooks/useReadShownProfiles'
 import { peopleContacts } from '@/components/contacts/contactSelectors'
+import { edition } from '@gugu/edition/renderer'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
 import { Button } from '@/components/ui/Button'
@@ -32,8 +29,10 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import type { AuthUser } from '@/store/auth'
 import { useContactsStore, type ContactsContextValue } from '@/store/contactsContext'
 import { usePartnerDirectory } from './usePartnerDirectory'
-import { partnerGroupAgents } from './partnersModel'
+import { PullToRefresh } from '../PullToRefresh'
 import './partners.css'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { useChatStore } from '@/store/chatContext'
 
 /** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
 type PartnersPage =
@@ -67,17 +66,33 @@ function RoomRow({ room, open }: { room: ContactGroupChat; open?: (room: Contact
   )
 }
 
-function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel }: Pick<
-  ContactsContextValue, 'contactsStatus' | 'groupChatsStatus' | 'refreshContacts'
-> & { contactsEmpty: boolean; roomsEmpty: boolean; emptyLabel: string }) {
+type NoticeProps = Pick<ContactsContextValue, 'contactsStatus' | 'groupChatsStatus'> & { contactsEmpty: boolean; roomsEmpty: boolean }
+
+/** Contacts and groups both unread is one thing said in the middle of the page, one tap reading both. */
+const unread = ({ contactsStatus, groupChatsStatus, contactsEmpty, roomsEmpty }: NoticeProps) => {
+  const contacts = contactsEmpty && contactsStatus === 'error'
+  const groups = roomsEmpty && groupChatsStatus === 'error'
+  return { both: contacts && groups, contacts: contacts && !groups, groups: groups && !contacts }
+}
+
+/** Above the lists: what stands where the contacts would be. */
+function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, refreshChats, emptyLabel, bothUnread, contactsUnread }: NoticeProps & {
+  refreshContacts: () => Promise<void>
+  refreshChats: () => Promise<void>
+  emptyLabel: string
+  bothUnread: string
+  contactsUnread: string
+}) {
+  const failed = unread({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus })
+  if (failed.both) return <ReadFailed kind="page" message={bothUnread} onRetry={() => Promise.all([refreshContacts(), refreshChats()])} />
   return (
     <>
     {contactsEmpty && contactsStatus !== 'ready' ? (
       <div className="gg-partners-status" data-testid="phone-partners-contacts-status">
-        <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="start" />
+        <ContactsSectionState status={contactsStatus} isEmpty failed={contactsUnread} onRetry={() => refreshContacts()} align="start" />
       </div>
     ) : null}
-    {roomsEmpty && groupChatsStatus !== 'ready' && (contactsStatus === 'ready' || groupChatsStatus === 'error') ? (
+    {roomsEmpty && groupChatsStatus === 'loading' && contactsStatus === 'ready' ? (
       <div className="gg-partners-status" data-testid="phone-partners-groups-status">
         <ContactsGroupSectionState isEmpty />
       </div>
@@ -89,6 +104,13 @@ function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChat
     ) : null}
     </>
   )
+}
+
+function PersonRow({ person, testId, open }: { person: ContactUser; testId: string; open: (id: string) => void }) {
+  const select = () => open(person.id)
+  return <ListRow mobile role="button" tabIndex={0} data-testid={testId}
+    leading={<Avatar name={displayName(person)} avatarUrl={person.avatar} seed={person.id} size={32} isAgent={false} />}
+    title={displayName(person)} onClick={select} onKeyDown={rowKeyActivate(select)} />
 }
 
 export function PhonePartnersPage({
@@ -113,11 +135,12 @@ export function PhonePartnersPage({
   const { t: ct } = useTranslation('contacts')
   const { contacts, contactsStatus, refreshContacts, groupChats, groupChatsStatus, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
   useReadContacts(active)
-  const sharedGroupAgents = useSharedGroupAgents(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
   const [requestingAgentId, setRequestingAgentId] = useState<string | null>(null)
   const [groupInviteJoin, setGroupInviteJoin] = useState<{ publicId: number; joinToken?: string; token: number } | null>(null)
   const top = stack.at(-1) ?? null
+  // An agent of someone else's opened from a group (externalContact) is found in my groups' rosters, read while its page is open.
+  const sharedGroupAgents = useSharedGroupAgents(active && top?.kind === 'friend')
 
   const push = useCallback((page: PartnersPage) => navigateMobile(() => setStack((current) => [...current, page]), 'push'), [])
   const pop = useCallback(() => navigateMobile(() => setStack((current) => current.slice(0, -1)), 'pop'), [])
@@ -138,17 +161,15 @@ export function PhonePartnersPage({
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
 
+  const { refreshChats } = useChatStore('refreshChats')
   const { friends, devices, rest } = usePartnerDirectory(active, contacts, groupChats, user.id)
-  const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])
-  const contactsEmpty = friends.length === 0 && groupAgents.length === 0 && devices.every(({ agents }) => agents.length === 0)
+  const contactsEmpty = friends.length === 0 && devices.every(({ agents }) => agents.length === 0)
   const roomsEmpty = rest.length === 0 && devices.every(({ groups }) => groups.length === 0)
   const parents = useAgentParents()
   const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
-  // This page lives in the pager behind the other tabs: it opens when its tab is the one shown (@@@profile-read-on-show).
-  const shownAgentIds = useMemo(() => (active ? groupAgents.map((agent) => agent.id) : []), [active, groupAgents])
-  useReadShownProfiles(shownAgentIds)
   const sentRequestIds = useMemo(() => new Set(sentRequests.map((request) => request.receiver_id)), [sentRequests])
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
+  const members = edition.directory.useMembers()
   const requestAgent = useCallback(async (agent: ContactUser) => {
     if (requestingAgentId) return
     setRequestingAgentId(agent.id)
@@ -159,7 +180,6 @@ export function PhonePartnersPage({
     }
   }, [requestingAgentId, sendRequest])
 
-  const groupAgentActions = useAgentRowActions({ onSelect: (agent) => push({ kind: 'friend', contactId: agent.id }) })
   const openAgent = useStableHandler((agent: ContactUser) => push({ kind: 'friend', contactId: agent.id }))
   const noAgentMenu = useStableHandler(() => undefined)
   const openDevice = useCallback((key: string) => push({ kind: 'device', key }), [push])
@@ -177,7 +197,7 @@ export function PhonePartnersPage({
       case 'add':
         return <AddFriendSearch seed={top.seed} autoFocus showHeader phoneDirectory onBack={pop} />
       case 'friend': {
-        const contact = contacts.find((item) => item.id === top.contactId) ?? sharedGroupAgents.find((item) => item.id === top.contactId) ?? null
+        const contact = contacts.find((item) => item.id === top.contactId) ?? [...sharedGroupAgents, ...members.people].find((item) => item.id === top.contactId) ?? null
         return (
           <ContactDetail
             contact={contact}
@@ -201,7 +221,7 @@ export function PhonePartnersPage({
         const section = devices.find((item) => item.key === top.key)
         return (
           <Pane paneRole="nav" mobile className="gg-partners" data-testid="phone-partners-device-page">
-            <PaneHeader mobile titleLevel="page" title={section?.title ?? ''} leading={<ModalBack onBack={pop} label={ct('common.back')} />} />
+            <PaneHeader mobile data-phone-header-row="" title={section?.title ?? ''} leading={<PaneBackButton onBack={pop} label={ct('common.back')} phonePage />} />
             <div className="gg-partners-scroll" data-phone-nav-clearance="">
               {section ? (
                 <div className="gg-partners-list">
@@ -225,29 +245,25 @@ export function PhonePartnersPage({
         <Pane paneRole="nav" mobile className="gg-partners" data-phone-root-list="contacts">
           <PaneHeader mobile titleLevel="page" title={t('shell.partnersMobile')} />
           <div className="gg-partners-scroll" data-phone-nav-clearance="">
+            <PullToRefresh />
             <div className="gg-partners-navrows">
               <NavRow icon={<UserPlus size={20} />} label={ct('panel.newRequests')} badge={pendingRequestCount} testId="phone-partners-requests" onClick={() => push({ kind: 'requests' })} />
               <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
             </div>
             <div className="gg-partners-list">
-              {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel: ct('panel.noContacts') })}
+              {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, refreshChats, emptyLabel: ct('panel.noContacts'), bothUnread: ct('panel.contactsAndGroupsUnread'), contactsUnread: ct('panel.contactsUnread') })}
               {devices.length ? <SectionLabel>{ct('panel.devicesHeading')}</SectionLabel> : null}
               {devices.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openDevice} trailing={pushMark} />)}
+              {members.notice}
+              {members.section && members.people.length ? <SectionLabel>{sectionTitle(members.section.title, members.people.length)}</SectionLabel> : null}
+              {members.people.map((person) => <PersonRow key={person.id} person={person} testId="phone-partners-member" open={(id) => push({ kind: 'friend', contactId: id })} />)}
               {friends.length ? <SectionLabel>{sectionTitle(ct('common.person'), friends.length)}</SectionLabel> : null}
-              {friends.map((friend) => {
-                const open = () => push({ kind: 'friend', contactId: friend.id })
-                return (
-                  <ListRow key={friend.id} mobile role="button" tabIndex={0} data-testid="phone-partners-friend"
-                    leading={<Avatar name={displayName(friend)} avatarUrl={friend.avatar} seed={friend.id} size={32} />}
-                    title={displayName(friend)} onClick={open} onKeyDown={rowKeyActivate(open)} />
-                )
-              })}
+              {friends.map((friend) => <PersonRow key={friend.id} person={friend} testId="phone-partners-friend" open={(id) => push({ kind: 'friend', contactId: id })} />)}
               {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}
               {rest.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
-              {groupAgents.length ? <SectionLabel>{t('partners.groupAgents', { count: groupAgents.length })}</SectionLabel> : null}
-              {groupAgents.map(agent => (
-                <AgentContactRow key={agent.id} contact={agent} mobile avatarSize={32} selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
-              ))}
+              {unread({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus }).groups ? (
+                <div className="gg-partners-status" data-testid="phone-partners-groups-status"><ContactsGroupSectionState isEmpty /></div>
+              ) : null}
             </div>
           </div>
         </Pane>

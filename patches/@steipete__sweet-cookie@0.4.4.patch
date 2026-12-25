@@ -13,6 +13,44 @@ index 0984013e89cd9d33c720e9783ada946798cb0472..ab7ca6b61ade74494242967351109dc7
      const clauses = [];
      for (const host of hosts) {
          // Chrome cookies often live on parent domains (e.g. .google.com for gemini.google.com).
+diff --git a/dist/providers/chromeSqliteMac.js b/dist/providers/chromeSqliteMac.js
+index 55e47e80d70adeb7a0fff653916a007f61ac138b..d64258d7b0f5331fecbb48d8b7a02cc152cb6e0c 100644
+--- a/dist/providers/chromeSqliteMac.js
++++ b/dist/providers/chromeSqliteMac.js
+@@ -74,6 +74,7 @@ export async function getCookiesFromChromeSqliteMac(options, origins, allowlistN
+             services: keychain.services,
+             timeoutMs: options.timeoutMs ?? 3_000,
+             label: keychain.label,
++            read: options.macKeychainPassword,
+         });
+         if (!passwordResult.ok) {
+             warnings.push(passwordResult.error);
+diff --git a/dist/providers/chromium/macosKeychain.js b/dist/providers/chromium/macosKeychain.js
+index 5a0de831f623363c2e2cd0abfe05abac64c3f8c7..dad095c6f406915b6dd9c90c6af43744668f2fc9 100644
+--- a/dist/providers/chromium/macosKeychain.js
++++ b/dist/providers/chromium/macosKeychain.js
+@@ -13,7 +13,8 @@ export async function readKeychainGenericPassword(options) {
+ export async function readKeychainGenericPasswordFirst(options) {
+     let lastError = null;
+     for (const service of options.services) {
+-        const r = await readKeychainGenericPassword({
++        // gugu patch: `read` = the caller reads the keychain itself (in-process, one prompt in its own name).
++        const r = await (options.read ?? readKeychainGenericPassword)({
+             account: options.account,
+             service,
+             timeoutMs: options.timeoutMs,
+diff --git a/dist/providers/edgeSqliteMac.js b/dist/providers/edgeSqliteMac.js
+index 5bef08937b2f3567c3c978e28b8f80d8ea6b8dea..7ac1dfe2fb615c599b111c0bd7ecdb41b992567c 100644
+--- a/dist/providers/edgeSqliteMac.js
++++ b/dist/providers/edgeSqliteMac.js
+@@ -17,6 +17,7 @@ export async function getCookiesFromEdgeSqliteMac(options, origins, allowlistNam
+         services: ["Microsoft Edge Safe Storage", "Microsoft Edge"],
+         timeoutMs: options.timeoutMs ?? 3_000,
+         label: "Microsoft Edge Safe Storage",
++        read: options.macKeychainPassword,
+     });
+     if (!passwordResult.ok) {
+         warnings.push(passwordResult.error);
 diff --git a/dist/providers/firefoxSqlite.js b/dist/providers/firefoxSqlite.js
 index 6621f8b1341c2258340132ebbb7a3858f7b96aca..5fd06662f7123b5042466a07cb15d0d33cd8f9a5 100644
 --- a/dist/providers/firefoxSqlite.js
@@ -28,6 +66,32 @@ index 6621f8b1341c2258340132ebbb7a3858f7b96aca..5fd06662f7123b5042466a07cb15d0d3
      const clauses = [];
      for (const host of hosts) {
          for (const candidate of expandHostCandidates(host)) {
+diff --git a/dist/types.d.ts b/dist/types.d.ts
+index 91c7e1930c75a831cc4fdb161473f3b360b23a62..e2b18f3702c34f511f15b222cedfffac299daf98 100644
+--- a/dist/types.d.ts
++++ b/dist/types.d.ts
+@@ -112,6 +112,21 @@ export interface GetCookiesOptions {
+     includeExpired?: boolean;
+     /** Timeout for OS helper calls (keychain/keyring/DPAPI). */
+     timeoutMs?: number;
++    /**
++     * gugu patch: read a macOS "Safe Storage" keychain item yourself instead of through `security find-generic-password`.
++     * Called once per candidate service, in order, until one answers ok.
++     */
++    macKeychainPassword?: (entry: {
++        account: string;
++        service: string;
++        timeoutMs?: number;
++    }) => Promise<{
++        ok: true;
++        password: string;
++    } | {
++        ok: false;
++        error: string;
++    }>;
+     /** Emit extra provider warnings (no raw cookie values). */
+     debug?: boolean;
+     /** Merge cookies across backends (`merge`) or return first successful backend (`first`). */
 diff --git a/dist/util/hostMatch.js b/dist/util/hostMatch.js
 index 25f2822ff09112ac43e7e6d91d88deacb6d9dd09..9230edd50c67c086a768d0454a03e561e422a303 100644
 --- a/dist/util/hostMatch.js

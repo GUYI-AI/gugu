@@ -1,4 +1,4 @@
-import { inputShown, type PendingPrompt } from '@session-chat/state/pending-prompt'
+import { inputShown, inputTakenOver, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import { type TranscriptTurn } from '@gugu/session-core/acp/client'
 import { i18n } from '@/i18n'
 import { messageForUser } from '../userFacingError'
@@ -43,24 +43,33 @@ function senderPrompt(input: SessionInput): PendingPrompt {
   return { ...senderFields(input), held: true, delivery: senderInputDelivery(input) }
 }
 
-/** The sender's copy of one ordinary input, until its host first names it: its row, or (`emitsInserts`, a host that draws
- * the messages it holds in the timeline) its message there. From then on the host's is its one owner and this copy draws
- * nothing. */
+/** The sender's copy of one ordinary input, until its host draws it: its row, or (`emitsInserts`, a host that draws the
+ * messages it holds in the timeline) its message there. From then on the host's is its one owner and this copy draws
+ * nothing. `atRest`: the host runs and starts nothing for the session (`lifeAtRest`). */
 export function projectSessionPendingInput(prior: PendingPrompt | null, sender: readonly SessionInput[],
-  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[], emitsInserts: boolean): PendingPrompt | null {
+  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[], emitsInserts: boolean, atRest = false): PendingPrompt | null {
   const hosted = (id: string) => host.some(row => row.messageId === id)
-  const previous = sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
+  // A row this page saw its host hold (`hostSequence`) and hold no more, with nothing running to have taken it: it was
+  // stopped and deleted while this page did not hear of it. The timeline will not have it.
+  const letGo = atRest && prior?.hostSequence !== undefined && !hosted(prior.id)
+  const previous = letGo || sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
   const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !hosted(row.id))
   const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
     ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
-  // Its sender row ended (the host acknowledged it), its host row not seen yet: on a host that draws it in the timeline the
-  // copy holds its place, receiving, until the host names it. Elsewhere the host's answer was the last word: a message it
-  // took at once has no row, and nothing would ever take the copy over.
-  const prompt = input ? senderPrompt(input) : emitsInserts && previous?.delivery && !hosted(previous.id)
+  // Its sender row ended (the host acknowledged it): on a host that draws it in the timeline the copy holds its place,
+  // receiving, until the timeline takes it over (`inputTakenOver`). Its host row says nothing of that: it comes by another channel, before the
+  // timeline does, and dropping the copy then leaves its place empty until the timeline arrives. Elsewhere the host's
+  // answer was the last word: a message it took at once has no row, and nothing would ever take the copy over.
+  const prompt = input ? senderPrompt(input) : emitsInserts && previous?.delivery
     && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
-    ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
-  return prompt && !inputShown(prompt.id, turns) ? prompt : null
+    ? { ...previous, held: true, delivery: { state: 'receiving' as const }, ...hostSequenceOf(host, previous.id) } : null
+  return prompt && !inputTakenOver(prompt.id, turns) ? prompt : null
+}
+
+function hostSequenceOf(host: readonly HostPendingRow[], id: string): Pick<PendingPrompt, 'hostSequence'> {
+  const row = host.find(one => one.messageId === id)
+  return row ? { hostSequence: row.seq } : {}
 }
 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */

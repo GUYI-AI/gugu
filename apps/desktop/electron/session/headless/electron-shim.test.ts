@@ -245,37 +245,3 @@ describe('headless electron shim: session hooks main installs', () => {
     vi.doUnmock('electron')
   })
 })
-
-// The desktop's account process: its key comes from the window and stays in memory; no key file is read or written.
-describe('headless electron shim: a host-supplied secret key', () => {
-  let userData: string
-  beforeEach(() => {
-    vi.resetModules()
-    userData = mkdtempSync(path.join(tmpdir(), 'gugu-headless-key-'))
-    process.env.GUGU_TASK_HOST_USER_DATA = userData
-  })
-  afterEach(() => {
-    delete process.env.GUGU_TASK_HOST_USER_DATA
-    rmSync(userData, { recursive: true, force: true })
-  })
-
-  it('encrypts with the given key and writes no key file', async () => {
-    const { safeStorage, useHostSecretKey } = await import('./electron-shim')
-    const key = Buffer.alloc(32, 7)
-    useHostSecretKey(key)
-    const sealed = safeStorage.encryptString('secret')
-    expect(safeStorage.decryptString(sealed)).toBe('secret')
-    expect(existsSync(path.join(userData, 'task-host-secret.key'))).toBe(false)
-    vi.resetModules()
-    const again = await import('./electron-shim')
-    again.useHostSecretKey(Buffer.alloc(32, 7))
-    expect(again.safeStorage.decryptString(sealed)).toBe('secret')
-  })
-
-  it('refuses a key of the wrong size and a second key', async () => {
-    const { useHostSecretKey } = await import('./electron-shim')
-    expect(() => useHostSecretKey(Buffer.alloc(16))).toThrow('32 bytes')
-    useHostSecretKey(Buffer.alloc(32, 1))
-    expect(() => useHostSecretKey(Buffer.alloc(32, 2))).toThrow('already in use')
-  })
-})

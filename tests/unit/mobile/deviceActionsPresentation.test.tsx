@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useState } from 'react'
+import { act, useState } from 'react'
 import { SettingsDetailNavigation, type SettingsDetailState } from '../../../apps/desktop/src/components/settings/SettingsDetailNavigation'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { DeviceActionsPage, ThisDeviceActions } from '../../../apps/desktop/src/components/settings/DeviceActionsPage'
@@ -47,7 +47,7 @@ it('renames another machine (desktop or server alike) from its page header throu
   const input = h.container.querySelector<HTMLInputElement>('[data-testid="device-rename-input"]')!
   expect(input.value).toBe('Linux 3')
   await typeInto(input, ' juma2 ')
-  await clickElement([...h.container.querySelectorAll<HTMLElement>('button')].find(b => b.textContent === '保存')!)
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
   expect(rename).toHaveBeenCalledWith('remote', 'juma2')
   expect(h.container.querySelector('[data-testid="device-rename-input"]')).toBeNull()
 })

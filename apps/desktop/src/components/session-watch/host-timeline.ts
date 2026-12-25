@@ -1,4 +1,5 @@
 import type { SessionpageRecordStatusEvent, SessionpageSessionEvent } from '@gugu/session-core/session-record/contract'
+import { onLocalHostLinkChange } from '@/session/renderer/lib/electron-api'
 import { onMachineEvent, rpcOn } from '@/session/renderer/lib/ipc'
 import { machineLinkState, onMachineReconnected, subscribeMachineLink } from '@/session/renderer/lib/machine-clients'
 import { sessionpageRecordStatusChannel, sessionpageSessionTimelineChannel } from '@/session/shared/core/session-timeline/sessionTimelineEvents'
@@ -40,7 +41,7 @@ export function hostTimeline(machine: string | null): TimelineStreamClient {
     // A handoff (the tunnel coming up after the cloud) replaces the window too, though the line never reads as down:
     // the new window is a reconnect (`onMachineReconnected`), ❌ only a change of `machineLinkState`.
     onLinkChange: (_device, changed) => {
-      if (machine === null) return () => undefined
+      if (machine === null) return onLocalHostLinkChange(changed)
       let open = machineLinkState(machine) === 'open'
       const stopLost = subscribeMachineLink(machine, () => {
         const now = machineLinkState(machine) === 'open'

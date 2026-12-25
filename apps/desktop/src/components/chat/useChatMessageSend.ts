@@ -10,6 +10,7 @@ import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
 import { revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
 import { contentWithQuote } from './messageQuoteContent'
+import { copiesToCome } from './draftPhotos'
 import type { ChatMessageComposerProps } from './chatComposerModels'
 import { useChatStore } from '../../store/chatContext'
 import { messageFailureNotice } from '@/lib/messageFailureNotice'
@@ -147,7 +148,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
           await beforeSend?.()
           // Resolves when file rows are on screen. Uploading continues after the composer is free.
           await onSendAttachments(delivery.files, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined,
-            isWhisper, caption: content || undefined, ...annotationFields,
+            isWhisper, caption: content || undefined, ...annotationFields, ...copiesToCome(attachments),
             // The pending files sent read-only (their chips' 「只读」).
             ...(attachments.some(a => a.readOnly) ? { readOnly: new Set(attachments.flatMap(a => a.readOnly ? [a.file] : [])) } : {}) })
           filesOwned = true

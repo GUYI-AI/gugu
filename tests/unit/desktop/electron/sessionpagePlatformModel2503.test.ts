@@ -20,6 +20,7 @@ const renewPlatformModelAccess = vi.fn<(...args: unknown[]) => Promise<{ expires
 const getHarnessModelCatalog = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const lookupHarnessModelCatalog = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const getSessions = vi.fn<(...args: unknown[]) => Promise<unknown[]>>()
+const hostEmit = vi.fn<(...args: unknown[]) => void>()
 const execFileAsync = promisify(execFile)
 // claude 用 shell 跑 `apiKeyHelper`(它是一行命令,不是一个可执行文件路径)——测试照同一方式跑。
 const runApiKeyHelper = (command: string, options?: { env?: NodeJS.ProcessEnv }) =>
@@ -67,6 +68,9 @@ async function expectRelayKeyOnlyThroughHelper(settingsPath: string, relayKey: s
 }
 const reviewPreference = vi.hoisted(() => ({ value: null as unknown }))
 const managedModelPolicy = vi.hoisted(() => ({ value: { available: null as string[] | null, denied: [] as string[], exact: false } }))
+vi.mock('../../../../apps/desktop/electron/session/main/lib/events', () => ({
+  events: { emit: hostEmit, on: () => () => undefined }, tapMainEvents: () => () => undefined,
+}))
 vi.mock('../../../../apps/desktop/electron/session/main/core/agents/claude-managed-settings', () => ({
   managedClaudeModelPolicy: async () => managedModelPolicy.value,
 }))
@@ -150,6 +154,7 @@ const { HostLocaleStore, installHostLocaleStore } = await import('../../../../ap
 // The refusal sentences are host copy; these cases read the Chinese host's.
 installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron/model-access')
+const { edition } = await import('@gugu/edition/main')
 const { RuntimeAuthError } = await import('@gugu/core')
 const { acpPlatformInjectionSchema } = await import('../../../../packages/session-core/src/acp/api/runtime-contract')
 const { codexPlatformModelFacts } = await import('../../../../packages/session-plugins/src/agents/impl/codex/platform-models')
@@ -195,7 +200,7 @@ function platformLaunch(
   })
 }
 // 签发退避按会话 id 记、跨过结清(会话重建)活着;用例共用同一个会话 id,别把上一条的窗口带过去。
-beforeEach(() => { resetPlatformIssueBackoffsForTest(); clearPlatformClosureProofsForTest(); legacyHelper.enabled = false })
+beforeEach(() => { resetPlatformIssueBackoffsForTest(); clearPlatformClosureProofsForTest(); legacyHelper.enabled = false; hostEmit.mockClear() })
 
 describe('#2503 session-page sessions carry the designated model', () => {
   beforeEach(() => {
@@ -220,6 +225,38 @@ describe('#2503 session-page sessions carry the designated model', () => {
     getSessions.mockResolvedValue([])
     revokePlatformModelAccess.mockResolvedValue(undefined)
     checkpointPlatformModelAccess.mockResolvedValue(undefined)
+  })
+  // A turn refused mid-turn: the cloud revokes the ticket, the gateway answers 401, and the relay asks the payer why.
+  it('tells the session why a funded turn was refused mid-turn, before answering the harness', async () => {
+    const upstream = createServer((_request, response) => { response.writeHead(401); response.end('{}') })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    // The edition's side of the seam: the payer check now fails, and the edition calls that failure a stop.
+    const verify = vi.spyOn(edition.funding, 'verify').mockRejectedValue(new Error('no credit left'))
+    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => '' })
+    const delivered: Array<[string, string | null]> = []
+    configurePlatformCredentialRefusalSink(async (sessionId, code) => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      delivered.push([sessionId, code])
+    })
+    // Its own conversation: what was told to a session is remembered for the life of the process.
+    const sessionId = 'conv-funded'
+    try {
+      listAgents.mockResolvedValue([{ gugu_user_id: 'agent-1', cache: { emdash_session_id: sessionId } }])
+      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'sess-1', `http://127.0.0.1:${(upstream.address() as { port: number }).port}`)
+      const launch = await resolveAgentModelLaunch() as { access: object }
+      resolveAgentModelLaunch.mockResolvedValue({ ...launch, access: { ...launch.access, payer: {} } })
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId, providerId: 'codex', authProvider })
+      const response = await fetch(`${local!.baseUrl}/responses`, { method: 'POST', headers: { authorization: `Bearer ${local!.apiKey}`, connection: 'close' }, body: '{}' })
+      // Already delivered when the harness gets its answer: the turn settles with the reason in hand.
+      expect(delivered).toContainEqual([sessionId, 'gugu-models:team-credits-exhausted'])
+      expect(response.ok).toBe(false)
+    } finally {
+      verify.mockRestore()
+      stop.mockRestore()
+      configurePlatformCredentialRefusalSink(null)
+      await releasePlatformModelForSession(sessionId)
+      await new Promise(resolve => upstream.close(resolve))
+    }
   })
   it.each([['tui', 'expired'], ['cui', 'expired'], ['tui', 'rejected'], ['cui', 'rejected']] as const)('keeps %s Claude on loopback for a %s credential', async (surface, recovery) => {
     const forwarded: Array<{ authorization: unknown; apiKey: unknown; body: string }> = []
@@ -1891,6 +1928,9 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     expect(first.stderr).not.toContain(failure.message)
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(observations).toHaveBeenCalledWith(expect.objectContaining({ operation: 'issue', outcome: 'failure' }))
+    // A refused model means the pickers hold an older catalog; no other refusal says so.
+    expect(hostEmit.mock.calls.filter(([event]) => (event as { name?: string }).name === 'platform-catalog:stale'))
+      .toHaveLength(failure.reason === 'model_unavailable' ? 1 : 0)
     // 退避窗口内(第一次 10 s):再来要票当场给同一个原因,不打控制面。
     await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: first.stderr })
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)

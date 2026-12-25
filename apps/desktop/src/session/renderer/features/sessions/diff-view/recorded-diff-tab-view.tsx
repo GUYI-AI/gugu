@@ -10,6 +10,7 @@ import { AnnotationEditor } from '../annotations/annotation-editor';
 import { sessionAnnotations } from '../annotations/session-annotations';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { panelHeaderBarClass } from '@renderer/lib/ui/panel-header-bar';
+import { cn } from '@renderer/utils/utils';
 import type { RecordedDiffTabResource } from './recorded-diff-tab-provider';
 
 const RecordedDiffView = observer(function RecordedDiffView({ change }: Pick<RecordedDiffTabResource, 'change'>) {
@@ -36,18 +37,18 @@ const RecordedDiffView = observer(function RecordedDiffView({ change }: Pick<Rec
   return (
     <section className="flex h-full min-h-0 flex-col text-foreground" aria-label={translate('diff.recordedChanges')}>
       {/* Same frame as the working-tree diff page: the tab names the file, the bar names the source. */}
-      <div className={panelHeaderBarClass}><MicroLabel>{translate('diff.recordedChanges')}</MicroLabel></div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {status !== 'available' && <p className="text-foreground-muted px-3 py-3 text-sm">
+      <div className={cn(panelHeaderBarClass, 'pl-4')}><MicroLabel>{translate('diff.recordedChanges')}</MicroLabel></div>
+      <div className="bg-background-secondary-1 min-h-0 flex-1 overflow-auto">
+        {status !== 'available' && <p className={cn('text-foreground-muted px-4 text-xs', status === 'partial' ? 'pt-3' : 'flex h-full items-center justify-center text-center')}>
           {translate(status === 'partial' ? 'diff.recordedPartial' : 'diff.recordedUnavailable')}
         </p>}
-        <div ref={parent} />
+        <div ref={parent} className={status === 'unavailable' ? undefined : 'py-2'} />
         {slots.map(slot => {
           const key = `${slot.patchIndex}:${slot.rowIndex}`;
           const item = byRow.get(key);
           return createPortal(item ? <span data-annotation-marker={item.number} className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--live-light)] text-xs text-[var(--color-white)]">{item.number}</span>
             : <button type="button" data-diff-add-annotation aria-label={translate('annotations.addLine')}
-              className="inline-flex size-5 items-center justify-center rounded text-foreground-muted hover:bg-muted hover:text-foreground"
+              className="inline-flex size-5 items-center justify-center rounded bg-background-secondary-1 text-foreground-muted hover:bg-muted hover:text-foreground"
               onClick={() => setOpen(slot)}><Plus className="size-3.5" /></button>, slot.control, key);
         })}
         {open && createPortal(<div className="sticky left-0 w-80 max-w-full px-2 py-2">

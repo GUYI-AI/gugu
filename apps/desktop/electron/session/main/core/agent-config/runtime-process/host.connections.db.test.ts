@@ -186,11 +186,18 @@ it('Claude / Codex account sign-ins still run on the account connection they nam
 });
 
 it('commits a Codex switch without a separate CLI sign-in status request', async () => {
+  const usageReads: Array<string | undefined> = [];
+  Object.assign(worker, { readSubscriptionUsage: async (input: { runContext: AgentRunContext }) => {
+    usageReads.push(input.runContext.connectionId);
+    return { success: true, data: { kind: 'unavailable', reason: 'not-signed-in', readAt: 1 } };
+  } });
   const work = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Work' });
   expect(await host.selectConnection({ providerId: 'codex', connectionId: work.id })).toEqual({ success: true, data: undefined });
   expect(state.switches).toEqual([{ providerId: 'codex', connectionId: work.id }]);
   expect(await state.fixture!.registry.getDefaultAccountId('harness:codex')).toBe(work.id);
   expect(refreshed).toEqual([]);
+  // Menus show this account now: its plan is read without anyone opening Settings.
+  await vi.waitFor(() => expect(usageReads).toEqual([work.id]));
 });
 
 it('switches to a signed-in Antigravity account', async () => {

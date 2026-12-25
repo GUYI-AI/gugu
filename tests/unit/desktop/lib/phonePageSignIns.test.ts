@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+// The phone's kept sign-ins (@@@phone-sign-ins): tokens one per account in the native store, the list apart from them, and
+// an account left for another stays listed while its push registration and agent host are released.
+import type { Session } from '@supabase/supabase-js'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const test = vi.hoisted(() => ({
+  platform: 'ios', secrets: new Map<string, string>(), order: [] as string[],
+  iosRelease: vi.fn(async () => {}), androidRelease: vi.fn(async () => {}), error: vi.fn(),
+}))
+vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => test.platform } }))
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ phoneSignInSecrets: {
+  get: async (id: string) => test.secrets.get(id) ?? null,
+  write: async (id: string, value: string) => { test.secrets.set(id, value) },
+  remove: async (id: string) => { test.secrets.delete(id) },
+} }))
+vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ error: test.error }) }))
+vi.mock('../../../../apps/desktop/src/lib/account/phoneHostAuth', () => ({ releasePhoneHost: async (id: string) => { test.order.push(`host ${id}`) } }))
+
+import { phonePageSignIns } from '../../../../apps/desktop/src/lib/account/phonePageSignIns'
+import { androidPushReleaseEntry, iosPushReleaseEntry } from '../../../../apps/desktop/src/platform/mobileRuntimeRegistry'
+iosPushReleaseEntry.register(test.iosRelease)
+androidPushReleaseEntry.register(test.androidRelease)
+
+const session = (id: string, refresh = `refresh-${id}`) =>
+  ({ access_token: `access-${id}`, refresh_token: refresh, user: { id, email: `${id}@example.test` } }) as Session
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); test.secrets.clear(); test.order = []; test.platform = 'ios' })
+
+it('lists each kept account with what it said it is, and hands back its latest tokens', async () => {
+  await phonePageSignIns.describe('a', { kind: 'personal', name: null })
+  // Described before anything was kept: nothing to switch to.
+  await expect(phonePageSignIns.list()).resolves.toEqual([])
+  await phonePageSignIns.keep(session('a'))
+  await phonePageSignIns.keep(session('a', 'renewed'))
+  await phonePageSignIns.keep(session('b'))
+  await expect(phonePageSignIns.list()).resolves.toEqual([
+    { accountId: 'a', email: 'a@example.test', space: { kind: 'personal', name: null } },
+    { accountId: 'b', email: 'b@example.test', space: null },
+  ])
+  await expect(phonePageSignIns.open('a')).resolves.toEqual({ access_token: 'access-a', refresh_token: 'renewed' })
+  expect(localStorage.getItem('gugu.phoneSignIns.v1')).not.toContain('renewed')
+})
+
+it('forgets one account and only that one', async () => {
+  await phonePageSignIns.keep(session('a')); await phonePageSignIns.keep(session('b'))
+  await phonePageSignIns.forget('a')
+  await expect(phonePageSignIns.open('a')).resolves.toBeNull()
+  expect((await phonePageSignIns.list()).map(row => row.accountId)).toEqual(['b'])
+})
+
+it.each(['ios', 'android'])('keeps an account left on %s, releasing its push registration and then the host', async platform => {
+  test.platform = platform
+  const release = platform === 'ios' ? test.iosRelease : test.androidRelease
+  release.mockImplementationOnce(async () => { test.order.push('push') })
+  await phonePageSignIns.leave(session('a'))
+  expect(test.order).toEqual(['push', 'host a'])
+  expect((await phonePageSignIns.list()).map(row => row.accountId)).toEqual(['a'])
+})
+
+it('still leaves when the push registration cannot be released', async () => {
+  test.iosRelease.mockRejectedValueOnce(new Error('offline'))
+  await phonePageSignIns.leave(session('a'))
+  expect(test.order).toEqual(['host a'])
+  expect(test.error).toHaveBeenCalledOnce()
+})
+
+it('tells an account with no email apart by its masked number, never the whole one', async () => {
+  await phonePageSignIns.keep({ access_token: 'a', refresh_token: 'r', user: { id: 'p', email: 'u-1@machine.gugu.invalid', phone: '8613800138000' } } as Session)
+  await expect(phonePageSignIns.list()).resolves.toContainEqual({ accountId: 'p', email: null, phone: '+86 138 **** 8000', space: null })
+  expect(localStorage.getItem('gugu.phoneSignIns.v1')).not.toContain('13800138000')
+})

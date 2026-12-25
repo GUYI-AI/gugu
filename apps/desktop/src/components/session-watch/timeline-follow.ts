@@ -47,7 +47,7 @@ export type FollowEvent =
   | { kind: 'start'; live: boolean; fresh?: boolean }
   | { kind: 'hydrated'; run: number; stored: AgentWatchTimeline | null }
   | { kind: 'snapshot'; run: number; snapshot: TimelineSnapshot }
-  | { kind: 'subscribed'; run: number }
+  | { kind: 'subscribed'; run: number; current: boolean }
   /** The snapshot or the subscribe failed. */
   | { kind: 'loadFailed'; run: number; failure: Failure }
   | { kind: 'retry'; run: number }
@@ -212,8 +212,8 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
     }),
     effects: [{ kind: 'subscribe', run: state.run, subscriptionId: subscriptionOf(state), cursor: event.snapshot.cursor }],
   }),
-  subscribed: (state) => {
-    const subscribed = { ...state, attempt: 0, synced: state.synced || (ready(state) && !state.reconcileOnSubscribe) }
+  subscribed: (state, event) => {
+    const subscribed = { ...state, attempt: 0, synced: state.synced || (ready(state) && event.current) }
     return still(state.catchUpFailed ? subscribed : show(subscribed, { error: null, errorCode: null, link: 'ok' }))
   },
   loadFailed: (state, event) => loadFailed(state, event.failure),

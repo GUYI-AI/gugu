@@ -224,10 +224,29 @@ it.each(['light', 'dark'] as const)('%s: pressing search preserves the glyph as 
 })
 
 
+it('the page goes out under the bar across the whole screen, and the fade takes no taps', async () => {
+  await mountBar('light')
+  const fade = getComputedStyle(document.querySelector('[data-phone-tabbar]')!, '::before')
+  expect(Number.parseFloat(fade.width)).toBe(innerWidth)
+  expect(fade.pointerEvents).toBe('none')
+})
+
+// Returning to the list, the page's transition group is drawn over everything unnamed, and the rows showed past the bar.
+it('the fade has its own group while a page transition arrives at the bar', async () => {
+  await mountBar('light')
+  document.documentElement.dataset.mobileArrived = ''
+  try {
+    expect(getComputedStyle(document.querySelector('[data-phone-tabbar]')!, '::before').viewTransitionName).toBe('phone-tabbar-veil')
+  } finally { delete document.documentElement.dataset.mobileArrived }
+})
+
 it('shows the pending request count on the Partners destination', async () => {
   const { items } = await mountBar('light', 'contacts', { width: 348, height: 694, requests: 4 })
   const badges = items.map((item) => item.querySelector('.gg-phone-nav-badge')?.textContent)
   expect(badges).toEqual([undefined, '4', undefined])
+  const badge = items[1]!.querySelector('.gg-phone-nav-badge')!.getBoundingClientRect()
+  // The icon's box ends 2px past its last stroke: the count stands beside the drawing, not on it.
+  expect(badge.left).toBeGreaterThanOrEqual(items[1]!.querySelector('.gg-phone-nav-icon')!.getBoundingClientRect().right - 2)
   expect(innerWidth).toBe(348)
   expect(innerHeight).toBe(694)
   if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({

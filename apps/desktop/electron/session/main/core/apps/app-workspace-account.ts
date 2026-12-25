@@ -1,0 +1,47 @@
+import type { PageCall } from './app-page-link';
+import type { AgentSessionContext } from './app-agent-context';
+import { windowAppSelection } from './apps-root';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
+
+export type AppAccountRequest =
+  | { kind: 'page'; accountId: string; call: PageCall }
+  | { kind: 'roster'; accountId: string }
+  | { kind: 'folder'; accountId: string; deviceId: string; path: string }
+  | { kind: 'session'; accountId: string; sessionId: string; includeAgent: boolean }
+  | { kind: 'draft'; accountId: string; workspace: string; id: string; text?: string | null };
+
+type Request = (request: AppAccountRequest) => Promise<unknown>;
+let request: Request | null = null;
+
+/** Installed only by the desktop window whose session database belongs to another process. */
+export function setWindowWorkspaceRequest(send: Request | null): void {
+  request = send;
+}
+
+/** Capture the selection before locating the file. A → B → A also invalidates the old page's request. */
+export function windowWorkspaceRequest() {
+  if (!accountProcessModeOn()) return null;
+  const selection = windowAppSelection();
+  const send = request;
+  if (!selection || !send) throw new Error('No account is serving App workspaces');
+  const { accountId } = selection;
+  const check = () => {
+    if (windowAppSelection() !== selection) throw new Error('The account changed while opening the workspace');
+  };
+  const ask = async (input: AppAccountRequest) => {
+    check();
+    const result = await send(input);
+    check();
+    return result;
+  };
+  return {
+    page: (call: PageCall) => ask({ kind: 'page', accountId, call }),
+    roster: async () => new Map(await ask({ kind: 'roster', accountId }) as [string, string][]),
+    folder: (deviceId: string, path: string) =>
+      ask({ kind: 'folder', accountId, deviceId, path }) as Promise<{ projectId: string; workspaceId: string }>,
+    session: (sessionId: string, includeAgent: boolean) =>
+      ask({ kind: 'session', accountId, sessionId, includeAgent }) as Promise<AgentSessionContext | null>,
+    draft: (workspace: string, id: string, text: unknown) =>
+      ask({ kind: 'draft', accountId, workspace, id, ...(text === undefined ? {} : { text: text === null ? null : String(text) }) }) as Promise<string | null | void>,
+  };
+}

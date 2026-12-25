@@ -9,8 +9,9 @@
   min-block-size: var(--phone-header-height);
   padding: var(--phone-header-inset) 12px;
   border: 0;
+  border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
-  grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
   --room-trailing: calc(2 * var(--phone-header-hit-size));
@@ -28,6 +29,7 @@
   justify-self: start;
 }
 .gg-room-chip {
+  position: relative;
   display: flex;
   gap: var(--room-chip-gap, 8px);
   padding: 6px 4px 6px 6px;
@@ -40,8 +42,6 @@
   align-items: center;
 }
 .gg-room-chip > svg { opacity: .74; }
-.gg-room-chip:has([data-phone-header-source]) { padding-block: 2px; }
-.gg-room-chip [data-phone-header-source] { font-size: .75rem; line-height: .75rem; color: var(--muted-fg); font-weight: 400; }
 .gg-room-card, .gg-room-more[data-slot] {
   overflow-y: auto;
   max-height: min(var(--available-height, 80dvh), 80dvh);
@@ -90,22 +90,7 @@
 }
 
 [data-phone-text-preview] [data-file-selection] pre {
+  font-family: inherit;
   font-size: .9375rem !important;
   line-height: 1.25rem !important;
 }
-
-/* Topic chrome uses the shared U3 ruler. Only its horizontal fit differs. */
-[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-phone-topic-header] {
-  --room-chip-gap: 4px;
-  padding-inline: 8px;
-  gap: 4px;
-}
-[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-phone-topic-header][data-phone-topic-create] {
-  grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(calc(2 * var(--phone-header-hit-size)), 1fr);
-}
-[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] > .gg-pane-actions { gap: 0; }
-[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] .gg-room-chip[data-phone-topic-capsule] {
-  inline-size: max-content;
-  max-inline-size: min(188px, 100%);
-}
-[data-phone-topic-avatar] { display: flex; }

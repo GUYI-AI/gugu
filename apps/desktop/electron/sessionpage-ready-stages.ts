@@ -7,7 +7,7 @@ import { invokeRendererAuth } from './ipc-bridge'
 import { createBootOwnerReader } from './sessionpage/boot-owner'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
-import { installCrossMachineSessionHost } from './cross-machine-host'
+import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
 import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
@@ -63,6 +63,7 @@ interface SessionReadyState {
   desktopClosureBootReady: boolean
   watchOwnerConnections: (() => void) | null
   notifyNativePublicationIdentityChanged: (() => void) | null
+  notifyNativePublicationAuthRefreshed: (() => void) | null
   adoptCloudSessionNames: (() => Promise<void>) | null
   reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null
   sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
@@ -131,6 +132,32 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
+  /**
+   * The password vault of the person at this computer: with a session host here, as part of it; with accounts in their
+   * own processes, the window keeps it for the account it shows and each account's process asks it over its link.
+   */
+  function installPasswordVault(emdash: EmdashBridgeModule) {
+    installDesktopPasswordVaultHost({
+      emdash,
+      getSessionpageAuth,
+      localDeviceId,
+      crossMachine,
+      crossMachineRequester: () => state.crossMachineRequester,
+      mainWindow: () => state.mainWindow,
+      SERVER_MODE,
+      desktopClosureBootReady: () => state.desktopClosureBootReady,
+      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
+      deviceActionsRuntime,
+      appPresence,
+      notify: notifyPasswordVault,
+    })
+  }
+
+  function installWindowServices(emdash: EmdashBridgeModule) {
+    installOtherMachines({ emdash, readAuth, crossMachine })
+    installPasswordVault(emdash)
+  }
+
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
     const localDelivery = getSessionpageLocalDelivery()
     installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
@@ -163,20 +190,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
     // ordered local debt instead of silently passing through to a gugu-native engine spawn.
-    installDesktopPasswordVaultHost({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      crossMachine,
-      crossMachineRequester: () => state.crossMachineRequester,
-      mainWindow: () => state.mainWindow,
-      SERVER_MODE,
-      desktopClosureBootReady: () => state.desktopClosureBootReady,
-      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
-      deviceActionsRuntime,
-      appPresence,
-      notify: notifyPasswordVault,
-    })
+    installPasswordVault(emdash)
     const sessionpageIdentityHost = installDesktopSessionIdentity({
       emdash,
       getSessionpageAuth,
@@ -340,6 +354,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.sessionpageArchival = sessionpageArchival
     const nativeInbox = startNativeInbox(emdash, sessionpageIdentityHost)
     state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
+    state.notifyNativePublicationAuthRefreshed = nativeInbox.authRefreshed
     sessionDatabaseReaders = { stop: () => { sessionpageArchival.stop(); nativeInbox.dispose() } }
   }
 
@@ -396,5 +411,5 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     return { boot: emdashBoot, ready }
   }
 
-  return { installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
+  return { installWindowServices, installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
 }

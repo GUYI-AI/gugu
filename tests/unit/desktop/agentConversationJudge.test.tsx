@@ -29,7 +29,7 @@ vi.mock('@/store/chatContext', () => ({
   appendToDraft: (a: string, b: string) => a + b,
   useChatStoreReader: () => () => ({ drafts: {}, draftAttachments: {}, identitiesById: Object.fromEntries(contacts.map((each) => [each.id, each])), writeDraft: vi.fn(), setDraftAttachments: vi.fn(), setActiveChatId: vi.fn() }),
 }))
-vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
+vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   directoryDevices: () => [], liveDeviceSessions: () => [], directoryRows: () => [],
 }))

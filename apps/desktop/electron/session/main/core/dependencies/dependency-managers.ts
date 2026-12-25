@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import type { Platform } from '@gugu/session-core/deps';
 import {
   CORE_DEPENDENCIES,
@@ -19,6 +20,8 @@ import { agentUpdateService } from './agent-update-service';
 import { hostDependencyLedgerFor, localManagedInstallDirs } from './host-dependency-ledger';
 import { createLocalInstallCommandRunner } from './install-runner';
 import { readManagedLauncherRelease } from './mise-installer';
+import { cleanupOldManagedAgentVersions, launchMayRemoveUnregistered } from './managed-agent-versions';
+import type { MiseTarget } from './mise-distribution';
 import { ensureUserBinDirsInPath, refreshUserPath } from '@main/utils/userEnv';
 import { AGENT_DEPENDENCIES, getDependencyDescriptor } from './registry';
 
@@ -74,6 +77,8 @@ const localPlatform: Platform =
   process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux';
 
 export const localDependencyManager = new HostDependencyManager(localExecutionContext, {
+  // China build: a program of the person's own would bring its own settings and accounts with it.
+  ownedAgentsOnly: CN_BUILD,
   // 我们自己那棵树里的副本是我们亲手放的,不该跟路径猜测同级 —— 见 managed-agent-home.ts。
   installMethodDetector: createInstallMethodDetector(
     localExecutionContext,
@@ -97,6 +102,24 @@ export const localDependencyManager = new HostDependencyManager(localExecutionCo
   readManagedVersion: readManagedLauncherRelease,
 });
 wireDesktopBridges(localDependencyManager);
+
+/**
+ * @@@auto-clean-old at launch — the same cleanup an upgrade runs, once per managed agent: removes what earlier versions of
+ * Gugu left behind (they never removed anything) and what an earlier run deferred because a session was using it.
+ * One agent at a time; a failure is logged inside and retried at the next launch or upgrade.
+ */
+export async function cleanupOldManagedAgentVersionsAtLaunch(): Promise<void> {
+  const targets = new Map<string, MiseTarget>();
+  for (const dependency of offeredAgentDependencies) {
+    for (const option of localDependencyManager.getInstallOptions(dependency.id)) {
+      if (option.target?.kind === 'mise') targets.set(option.target.binary, option.target);
+    }
+  }
+  if (!targets.size) return;
+  // One tmux reading for the whole launch (@@@unregistered-transition).
+  const removeUnregistered = await launchMayRemoveUnregistered();
+  for (const target of targets.values()) await cleanupOldManagedAgentVersions(target, 'launch', removeUnregistered);
+}
 
 const agentProbePromises = new WeakMap<DesktopDependencyManager, Promise<void>>();
 
@@ -146,6 +169,32 @@ export async function getDependencyManager(): Promise<DesktopDependencyManager> 
   return localDependencyManager;
 }
 
+let resolveOfferedAgentsInventoried!: () => void;
+/** Settles when the first look at every agent people can pick has finished (`installedOfferedAgents` then has a list). */
+export const offeredAgentsInventoried = new Promise<void>((resolve) => {
+  resolveOfferedAgentsInventoried = resolve;
+});
+let offeredAgentsInventoryFinished = false;
+
+/**
+ * @@@device-runtimes-from-dependencies - what this computer publishes as the agents it has (`capabilities.runtimes`): the
+ * plugin ids of the agents people can pick that this manager found available, as found by now; never a look of its own
+ * (gugu-dev#2902). Null until the first look has finished: the device then keeps what its row already lists.
+ */
+export function installedOfferedAgents(): string[] | null {
+  if (!offeredAgentsInventoryFinished) return null;
+  return offeredAgentDependencies
+    .filter((dependency) => localDependencyManager.get(dependency.id)?.status === 'available')
+    .map((dependency) => dependency.id);
+}
+
+function noteOfferedAgentsInventoried(startedAt: number): void {
+  if (offeredAgentsInventoryFinished) return;
+  offeredAgentsInventoryFinished = true;
+  log.info('[dependencies] agents people can pick looked up', { ms: Date.now() - startedAt, available: installedOfferedAgents() });
+  resolveOfferedAgentsInventoried();
+}
+
 export async function ensureAgentDependenciesProbed(
   manager: DesktopDependencyManager
 ): Promise<void> {
@@ -160,7 +209,10 @@ export async function ensureAgentDependenciesProbed(
     // still on disk. Revalidate the cheap PATH presence bit so removing or
     // restoring a CLI while the app is running cannot leave a stale row marked
     // as installed forever. Throttled + coalesced, see `agentPathsStillConsistent`.
-    if (await agentPathsStillConsistent(manager)) return;
+    if (await agentPathsStillConsistent(manager)) {
+      if (manager === localDependencyManager) noteOfferedAgentsInventoried(Date.now());
+      return;
+    }
   }
 
   // Another caller may have started the inventory while this caller awaited PATH validation.
@@ -170,8 +222,10 @@ export async function ensureAgentDependenciesProbed(
     return;
   }
 
+  const startedAt = Date.now();
   const promise = manager.probeAll().finally(() => {
     agentProbePromises.delete(manager);
+    if (manager === localDependencyManager) noteOfferedAgentsInventoried(startedAt);
     // 本轮刚把当前上架的每一行重新量过,紧接着再扫一轮 PATH 只是重复劳动。
     agentRevalidations.set(manager, { checkedAt: Date.now(), inFlight: null });
   });

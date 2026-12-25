@@ -207,6 +207,50 @@
 
 .gg-sheet-backdrop[data-sheet-mobile='true'] { --bg-overlay-modal: var(--bg-overlay-phone-sheet); }
 
+/* @@@phone-drawer - the phone's compact bottom drawer (the Topics and Agents lists, and a topic over its chat): every
+   value that is its own, for both themes. Its type sizes are off the product's 12/14/16 ladder on purpose, as approved in
+   its design; check-ui-visual-spec exempts exactly these names (❌ use them anywhere else). Text sizes are multiplied by
+   --text-scale / --title-scale where they are read. */
+:root {
+  --font-phone-drawer-title: 13px;
+  --font-phone-drawer-field: 13.5px;  /* the search field, the headline of an empty list */
+  --font-phone-drawer-action: 12.5px; /* Retry */
+  --font-phone-drawer-status: 11.5px; /* an agent's status words */
+  --font-phone-drawer-fine: 10.5px;   /* a row's @count, the chat a topic belongs to */
+  --phone-drawer-radius: 24px;
+  --phone-drawer-motion: cubic-bezier(.32, .72, 0, 1);
+  --phone-drawer-slide: 340ms var(--phone-drawer-motion);
+  --phone-drawer-fade: 280ms var(--phone-drawer-motion);
+  --phone-topic-slide: 380ms var(--phone-drawer-motion);
+  --phone-drawer-grip: rgb(255 255 255 / 25%);
+  --phone-drawer-field: rgb(255 255 255 / 6.5%);
+  --phone-drawer-shade: rgb(0 0 0 / 44%);
+  --phone-drawer-shadow: 0 -1px 0 rgb(255 255 255 / 18%), 0 -16px 40px rgb(0 0 0 / 78%);
+  --phone-drawer-status: var(--live-light);
+  --phone-drawer-key: rgb(42 42 45 / 84%);
+  --phone-drawer-key-shadow: 0 0 0 .5px rgb(255 255 255 / 16%), 0 6px 20px rgb(0 0 0 / 36%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  /* Behind a topic's drawer: the stage, and the conversation it came from, drawn back on it. */
+  --phone-topic-stage: #000;
+  --phone-topic-stage-fall: transparent;
+  --phone-topic-behind-rim: rgb(255 255 255 / 22%);
+  --phone-topic-behind-shade: rgb(0 0 0 / 36%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 5%);
+}
+:root[data-theme='light'] {
+  --phone-drawer-grip: rgb(10 10 10 / 18%);
+  --phone-drawer-field: rgb(10 10 10 / 5%);
+  --phone-drawer-shade: rgb(15 23 42 / 22%);
+  --phone-drawer-shadow: 0 -.5px 0 rgb(0 0 0 / 8%), 0 -10px 30px rgb(15 23 42 / 12%);
+  --phone-drawer-status: #2563eb; /* 5.2:1 on white: --live-light is 3.7:1, too faint for words this small */
+  --phone-drawer-key: rgb(255 255 255 / 92%);
+  --phone-drawer-key-shadow: 0 0 0 .5px rgb(0 0 0 / 11%), 0 3px 10px rgb(0 0 0 / 6%), inset 0 1px 0 rgb(255 255 255 / 72%);
+  --phone-topic-stage: #dcdfe5;
+  --phone-topic-stage-fall: rgb(15 23 42 / 7%);
+  --phone-topic-behind-rim: rgb(0 0 0 / 11%);
+  --phone-topic-behind-shade: rgb(15 23 42 / 8%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 35%);
+}
+
 /* A page modal's ✕ in its top-right corner (MainLayout's contacts modal sets it): pane headers at that edge leave it this
    room. 0 everywhere else — the window's own buttons are in the title-bar row (Windows / Linux) or are the traffic lights. */
 :root {
@@ -588,6 +632,8 @@
   --popover:  #191919;
   --sidebar:  var(--page);
   --fg:       #fafafa;
+  --mention-self-ink: #d7df8e;
+  --mention-self-fill: rgb(229 246 47 / 13%);
   --muted:    #282828; /* 填充面(分段底、输入底):比 --card 高一档,卡片里也分得出 */
   --menu-bg: var(--muted); /* 菜单比对方气泡(#1f1f1f)高一档:同色或更深时像气泡上的一个洞。只动菜单这一格,❌ 动 --popover:浮层里的 --muted 填充会融进底色 */
   /* 次级文字:对 --card 6.76、对 --muted 5.72(过 AA 4.5)。 */
@@ -612,9 +658,25 @@
   /* @@@selected-neutral-7333 — 选中 = 前景 7.5% 的中性层(用户裁决);live 蓝只留给运行/连接/链接这类真实语义。 */
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent);
   --rail-selected: color-mix(in oklab, var(--fg) 5%, transparent); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
-  --capsule-bg: color-mix(in oklab, var(--fg) 10%, transparent); /* 第 16 版:浮动胶囊;深色下取中性的抬升色 */
-  --capsule-hover: color-mix(in oklab, var(--fg) 14%, transparent);
-  --capsule-shadow: 0 0 0 .5px var(--border-strong);
+  /* The conversation capsule, a raised button (index.css .conversation-capsule-layer): a shadow barely shows on dark, so the
+     face is lighter and lit along its top edge. ❌ A shadow reaching further than 11px below (y + blur): the tab strip's
+     overflow cuts it there. The halo's colours are the light that now and then runs round it (capsule-halo.css). */
+  --capsule-bg: linear-gradient(180deg, color-mix(in oklab, var(--fg) 18%, var(--card)), color-mix(in oklab, var(--fg) 12%, var(--card)));
+  --capsule-hover: linear-gradient(180deg, color-mix(in oklab, var(--fg) 23%, var(--card)), color-mix(in oklab, var(--fg) 17%, var(--card)));
+  --capsule-active: color-mix(in oklab, var(--fg) 8%, var(--card));
+  --capsule-shadow: 0 0 0 .5px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .16), 0 1px 2px rgb(0 0 0 / .7), 0 3px 8px rgb(0 0 0 / .6);
+  --capsule-shadow-hover: var(--capsule-shadow);
+  --capsule-shadow-active: 0 0 0 .5px rgb(255 255 255 / .14), inset 0 1px 4px rgb(0 0 0 / .55);
+  --halo-tail: rgb(68 147 248 / .55);
+  --halo-body: #6cb6ff;
+  --halo-core: #d6ebff;
+  /* The forge's button (forge-button.css), the same in both themes: a dark face, molten light running round its edge. */
+  --forge-face: linear-gradient(180deg, #3a2a3d, #1a1420);
+  --forge-ink: #fff4e8;
+  --forge-gold: #ffd08a;
+  --forge-ember: #ff8a5c;
+  --forge-rose: #ff6fa8;
+  --forge-violet: #a68bff;
   --card-pop-shadow: var(--shadow-lift);
   --segment-on-shadow: none;
   --topic-mark-bg: var(--muted);
@@ -816,6 +878,8 @@
   --popover:  #ffffff;
   --menu-bg: var(--popover);
   --sidebar:  var(--page);
+  --mention-self-ink: #444920;
+  --mention-self-fill: rgb(222 244 12 / 22%);
   --fg:       #0a0a0a; /* 亮色前景 */
   --muted:    #f5f5f5; /* 填充面 */
   /* 次级文字:对 --bg 5.5、对 --page 5.22、对 --muted 5.04(都过 AA 4.5)。 */
@@ -840,9 +904,15 @@
   /* Secondary text drawn straight on that ground (the sidebars' previews, counts, headers): ≥ 5.38:1 on every stop and
      ≥ 4.57:1 on a selected row (7.5% over the darkest stop), WCAG 1.4.3. The neutral --muted-fg is 4.45 / 3.78 there. */
   --shell-muted-fg: #605c55;
-  --capsule-bg: #efe7dc; /* 第 16 版:对话卡片顶上那颗浮动胶囊(设计稿 .capsule) */
-  --capsule-hover: #e8dfd2;
-  --capsule-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04); /* 设计稿 .capsule */
+  --capsule-bg: linear-gradient(180deg, var(--card), color-mix(in oklab, var(--fg) 3%, var(--card)));
+  --capsule-hover: var(--capsule-bg);
+  --capsule-active: color-mix(in oklab, var(--fg) 4%, var(--card));
+  --capsule-shadow: 0 0 0 .5px rgb(0 0 0 / .12), 0 1px 2px rgb(0 0 0 / .11), 0 3px 8px rgb(0 0 0 / .09), inset 0 1px 0 rgb(255 255 255);
+  --capsule-shadow-hover: 0 0 0 .5px rgb(0 0 0 / .15), 0 2px 3px rgb(0 0 0 / .13), 0 3px 8px rgb(0 0 0 / .15), inset 0 1px 0 rgb(255 255 255);
+  --capsule-shadow-active: 0 0 0 .5px rgb(0 0 0 / .18), inset 0 1px 3px rgb(0 0 0 / .12);
+  --halo-tail: rgb(9 105 218 / .45);
+  --halo-body: #0969da;
+  --halo-core: #6cb6ff;
   --card-pop-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 8px 28px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06); /* 设计稿 .pop:名片 */
   --segment-on-shadow: 0 1px 2px rgba(0,0,0,.08); /* 设计稿 .seg span.on */
   --topic-mark-bg: #f4ece4; /* 设计稿:话题的圆底消息图标 */
@@ -901,16 +971,6 @@
   --mk-featured-2-glow: #b9edb7; --mk-featured-2-from: #359c98; --mk-featured-2-to: #4383ad;
 }
 [data-theme="light"] { --mk-featured-veil: transparent; }
-
-/* Organization star map */
-:root {
-  --team-sky-star: #f6f8fa; --team-sky-glow: .45; --team-sky-line: rgb(190 210 255 / 30%); --team-sky-dust: #c9d6ff;
-  --team-sky-cloud: #388bfd; --team-sky-haze: #a371f7; --team-sky-flow: #cfe0ff; --team-sky-alpha: .13; --team-sky-beta: .08;
-}
-[data-theme="light"] {
-  --team-sky-star: #232323; --team-sky-glow: .16; --team-sky-line: rgb(35 35 35 / 30%); --team-sky-dust: #5f5f5f;
-  --team-sky-cloud: #0969da; --team-sky-haze: #8250df; --team-sky-flow: #0969da; --team-sky-alpha: .05; --team-sky-beta: .035;
-}
 
 /* File icons (packages/session-shared/src/file-icons): 9 hues + 2 neutrals, one value per theme, from its manifest.json
    palette (light ≥ 4.5:1 on the page except amber 4.2; ≥ 3:1 on every other surface and inside a tile). A tile is the
@@ -1075,6 +1135,10 @@ button, [role="button"] {
   :is(.gg-focus-ring-ink, .gg-focus-ring-ink *):focus-visible:not([data-pointer-focus]) { outline-color: var(--fg); }
   /* 指针模态下浏览器自带的 :focus-visible 轮廓也不要。 */
   [data-pointer-focus]:focus-visible { outline: none; }
+  /* @@@tab-panel-exit — Base UI keeps the tab panel being left mounted, and shown, until its exit transition ends:
+     for one frame both panels stack, and a popover holding them (the composer's emoji & stickers) jumps up by a
+     panel's height and back on every switch (owner msg:704aec8d). A tab panel has no exit motion: it goes at once. */
+  [role='tabpanel'][data-ending-style] { display: none; }
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
 }
 
@@ -1416,6 +1480,16 @@ body.barcode-scanner-active #root {
 }
 
 
+/* Mark only the addressed name. Horizontal ink overspill does not change line wrapping. */
+:is(.gg-md, .gg-plain-reply) [data-mention="self"] {
+  color: var(--mention-self-ink);
+  background: var(--mention-self-fill);
+  border-radius: 2px;
+  box-shadow: 2px 0 var(--mention-self-fill), -2px 0 var(--mention-self-fill);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 /* @@@1708 「来源消息」跳转：主列表定位到被点消息后闪一下高亮，帮用户在长列表里对齐视线。
    1.4s 由 product spec 拍板(旧值 1.8s),与 hooks/useSourceMessageReveal.ts 里清 flashMessageId 的定时器一致。
    底色用 --muted(亮 #f5f5f5 / 暗 #282828):--accent-tint-row 在暗色里只比行底亮一点,刚跳到时看不出(白石评审)。
@@ -1680,14 +1754,10 @@ body.barcode-scanner-active #root {
    上面叠一层 hover/press 叠色,正好等于「当前态再深一档」。不透明底与半透明底都成立。 */
 @media (hover: hover) { .gg-row:is([data-selected], [data-popup-open]):hover { background-image: linear-gradient(var(--hover), var(--hover)); } }
 .gg-row:is([data-selected], [data-popup-open]):active { background-image: linear-gradient(var(--press), var(--press)); }
-/* #3253 行内 hover 动作钮（删除）是行的 DOM 同级 —— 行本身是 <button>，按钮不能嵌按钮。
-   指针一移到钮上，行自身的 :hover 就假掉、底色闪一下；由外层 host 接管补上。
-   selected 用 :not() 显式让开，别靠特异度赛跑去猜谁赢。 */
-@media (hover: hover) { .gg-row-host:hover > .gg-row:not([data-selected]):not([data-popup-open]) { background: var(--hover); } }
 /* @@@contacts-offscreen-rows 通讯录分组页(ContactsSectionPane)里的人行 / 群行:屏幕外的跳过布局与绘制(content-visibility)。
    auto 记住画过的实际高度,没画过的按 48px(头像 32 + 上下内距 8,通讯录行一律单行)占位。paint containment 会裁掉框外的东西:
    键盘焦点环画在框外 4px(outline 2 + offset 2),用 overflow-clip-margin 让出来,外观不变。 */
-.gg-c-sec-body .gg-row-host, .gg-c-sec-body .gg-c-grid > .gg-row { content-visibility: auto; contain-intrinsic-size: auto 48px; overflow-clip-margin: 4px; }
+.gg-c-sec-body .gg-c-grid > .gg-row { content-visibility: auto; contain-intrinsic-size: auto 48px; overflow-clip-margin: 4px; }
 
 /* Ghost 图标钮:导航轨/composer 图标/消息工具条/关闭钮。「开」态挂 data-on;菜单 Trigger 菜单开着时 Base UI 挂 data-popup-open,同一个开态。
    图标色只在 faint-fg → muted-fg → fg 三档内移动,不引入色相。 */
@@ -2013,6 +2083,10 @@ body.barcode-scanner-active #root {
    would be drawn over that conversation. */
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
+/* The bar's veil over the rows (phone-look.css) is in neither capsule: unnamed, the page group covered it, and the rows
+   showed at both ends of the bar until the transition ended. It is painted before the capsules, so it stays under them. */
+:root[data-mobile-arrived] [data-phone-tabbar]:not([inert])::before { view-transition-name: phone-tabbar-veil; }
+::view-transition-group(phone-tabbar-veil), ::view-transition-new(phone-tabbar-veil) { animation: none; }
 ::view-transition-group(phone-tabbar-destinations), ::view-transition-group(phone-tabbar-search) {
   animation: none;
   border-radius: 999px;
@@ -2086,6 +2160,7 @@ body.barcode-scanner-active #root {
   user-select: none;
   position: relative;
 }
+.gg-list-row[data-static] { cursor: default; } /* 行本身不是入口(按钮在行里,或者这一行没有可打开的东西):不给手形。❌ 工具类 cursor-default:这条规则不分层,压过 @layer utilities,写了也还是手形。 */
 .gg-list-row[data-mobile] { padding: 8px; gap: 16px; } /* 手机:列表容器 8 + 行 8 = 头像左边 16;头像到文字 16(v7.12,owner 10-26) */
 /* #7333 导航行(侧栏、设置左栏):胶囊。普通列表行(联系人、成员)不挂这个变体,保持控件档圆角。 */
 .gg-list-row[data-variant='nav'] { border-radius: var(--radius-capsule); padding-inline: var(--spacing-md); }
@@ -2305,19 +2380,21 @@ body.barcode-scanner-active #root {
 .gg-chip[data-tone='ok'] { background: var(--ok-tint); color: var(--ok-fg); }
 .gg-chip[data-tone='warn'] { background: var(--warn-tint); color: var(--warn-fg); }
 .gg-chip[data-appearance='plain'] { background: transparent; }
-/* 计数徽标:同一 chip 的圆形变体(未读数) */
-.gg-chip[data-shape='count'] { min-width: 18px; padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
+/* 计数徽标:同一 chip 的圆形变体(未读数)。数是整的:❌ 跟着 chip 收窄、按容器宽截断 —— 铃铛 32px 宽,「99+」被夹成「9…」。 */
+.gg-chip[data-shape='count'] { flex: none; max-width: none; min-width: 18px; padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
 /* 小灰点:同一 chip 的无数字变体 —— 有新消息、没有叫到你(#2548)。装饰色 --faint-fg:非文字的指示 ≥3:1(WCAG 1.4.11)。
    四周各让 5px:占一枚一位数计数(18×18)的位置、落在它正中 —— 与上下行的数同一列,收起成头像列时也落在数落的那个角上。
    它不装字:❌ 吃 .gg-chip 那条按字号长高的 min-height(吃了就被撑成 8×18 的竖长条)。 */
 /* Textless, so it has no baseline of its own: in a text line (a menu row's meta) it would sit on the baseline and grow the
    line by the descent; top-aligned it takes the count's 18px box exactly. Flex parents ignore vertical-align. */
 .gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; vertical-align: top; background: var(--faint-fg); }
-/* A row's unread mark on its avatar's top-right corner (AvatarUnread): the count's left edge 12px in from the avatar's
-   right edge, its top 2px above the avatar. */
+/* A row's unread mark on its avatar's top-right corner (AvatarUnread), its top 2px above the avatar. The count's right
+   edge is fixed 6px outside the avatar and more digits grow leftwards: ❌ a fixed left edge (「99+」 covered the name, and
+   the folded rail cut it off). The dot sits where a one-digit count centres. */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }
-.gg-avatar-unread > .gg-avatar-unread-mark { position: absolute; top: -2px; left: calc(100% - 12px); margin: 0; }
-.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: 3px; left: calc(100% - 7px); }
+.gg-avatar-unread > .gg-avatar-unread-mark { position: absolute; top: -2px; right: -6px; margin: 0; }
+.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='count'] { padding: 0 4px; }
+.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: 3px; right: auto; left: calc(100% - 7px); }
 
 /* #5111 设置→账户 头像上传钮的**内容**。钮本身是 ui/Button variant=ghost(hover/press/disabled
    全部由那份变体表出,这里不重复一遍);这三条只管钮里面那块 40px 的头像与上传中的遮罩。 */

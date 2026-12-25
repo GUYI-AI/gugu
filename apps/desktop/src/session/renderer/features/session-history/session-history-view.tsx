@@ -42,7 +42,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
-import { MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
+import { MenuRowName, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import type { SessionMessageKey, SessionMessageLookupKey } from '@renderer/localization/messages';
@@ -104,6 +104,7 @@ import { useSessionHistoryDirectories, useSessionHistorySelectableTotal } from '
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { Illustration } from '@/components/ui/Illustration';
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
+import { ReadFailed } from '@/components/ui/ReadFailed';
 
 // spec session-page「会话历史」(#6083)。形状照 设计同事 2026-09-23 给的参照(「直接 copy 这套会话历史」):
 //   标题行(右侧一个动作)→ 搜索 + 一个分组筛选菜单 + 机器筛选 → 一项目一节(节头:文件夹图标、名字、
@@ -948,10 +949,12 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                     {translate('sessionHistory.machineAll')}
                   </DropdownMenuRadioItem>
                   {machineSearch.shown.map((choice) => (
-                    <DropdownMenuRadioItem key={choice.id} value={choice.id} data-testid={`session-history-machine-${choice.id}`}>
+                    <DropdownMenuRadioItem key={choice.id} value={choice.id} data-testid={`session-history-machine-${choice.id}`}
+                      className={cn(isOffline(choice.id) && 'text-foreground-muted')}>
                       {isOffline(choice.id) && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-foreground-passive" />}
-                      <span className={cn('min-w-0 truncate', isOffline(choice.id) && 'text-foreground-muted')}>{choice.label}</span>
-                      {isOffline(choice.id) && <small className="ml-auto pl-3 text-foreground-muted">{translate('machinePicker.offline')}</small>}
+                      <MenuRowName state={isOffline(choice.id) && <small className="text-foreground-muted">{translate('machinePicker.offline')}</small>}>
+                        {choice.label}
+                      </MenuRowName>
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -976,16 +979,10 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             </div>
           )}
           {states.some(state => state?.page?.local?.codexUnavailable) && (
-            <div className="mt-6 flex items-center gap-2" role="alert">
-              <p>{translate('sessionImport.error.codexIndexUnreadable')}</p>
-              <Button size="sm" variant="outline" onClick={refreshAll}>{translate('common.retry')}</Button>
-            </div>
+            <ReadFailed kind="block" className="mt-6" message={translate('sessionImport.error.codexIndexUnreadable')} onRetry={refreshAll} />
           )}
           {localFailed && !allUnavailable && (
-            <div className="mt-6 flex items-center gap-2" role="alert">
-              <p>{describe(byMachine[LOCAL_IMPORT_DEVICE]?.cause, 'list', LOCAL_IMPORT_DEVICE)}</p>
-              <Button size="sm" variant="outline" onClick={refreshAll}>{translate('common.retry')}</Button>
-            </div>
+            <ReadFailed kind="block" className="mt-6" message={describe(byMachine[LOCAL_IMPORT_DEVICE]?.cause, 'list', LOCAL_IMPORT_DEVICE)} onRetry={refreshAll} />
           )}
 
           {/* 正文:一个项目一节。节头一行在面板外;面板 = 密度底色 + 6px 圆角,无外框、行间无线(ui-visual-spec §6.6)。 */}
@@ -1015,7 +1012,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 ) : filtered ? (
                   <p className="text-sm text-foreground-muted">{translate('sessionImport.emptyNoMatch')}</p>
                 ) : (
-                  <PaneEmptyState art={<Illustration name="no-tasks" className="w-[156px]" />}
+                  <PaneEmptyState art={<Illustration name="no-tasks" />}
                     caption={translate('sessionHistory.emptyNone')} hint={translate('sessionHistory.emptyNoneHint')} />
                 )}
                 {isIndexing && (

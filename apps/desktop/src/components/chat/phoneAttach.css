@@ -27,28 +27,6 @@
 .gg-phone-attach-actions > button > span > svg { width: 26px; height: 26px; }
 .gg-phone-attach-actions > button:nth-child(2) > span { color: var(--ok-fg); }
 .gg-phone-attach-actions > button:nth-child(3) > span { color: var(--warn-fg); }
-/* A single quality choice stays with the selected photos as their strip scrolls. */
-[data-slot='composer-attachments'] .gg-phone-photo-quality {
-  position: sticky;
-  right: 0;
-  z-index: 1;
-  flex: none;
-  align-self: center;
-  margin-left: auto;
-  background: var(--muted);
-  font-size: var(--font-body);
-  gap: 6px;
-}
-.gg-phone-photo-quality > span {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 50%;
-}
-.gg-phone-photo-quality[aria-checked='true'] > span { border-color: var(--live-light); background: var(--live-light); color: var(--color-white); }
-.gg-phone-photo-quality > span > svg { width: 12px; height: 12px; }
 .gg-phone-recent-photos h3 {
   margin: 12px 8px 8px;
   color: var(--muted-fg);

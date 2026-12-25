@@ -13,6 +13,8 @@ export interface PhoneViewport {
   /** null leaves sizing to CSS (disabled, hidden, or temporarily unmeasurable). Never zero. */
   viewportHeight: number | null
   viewportOffsetTop: number
+  /** The page's width in the same reading; absent with no height. */
+  viewportWidth?: number
   /** A real editable control has focus; this does not claim that an IME is visible. */
   inputFocused: boolean
   /** Android WindowInsets IME visibility; null means no current native observation. */
@@ -24,6 +26,24 @@ export interface PhoneViewport {
 }
 
 export const PhoneViewportContext = createContext<PhoneViewport | null>(null)
+
+/** The page the phone shows, in client pixels. */
+export interface PhonePageBox { left: number; top: number; width: number; height: number }
+
+/**
+ * The page a phone overlay sits on: the shell's reading (PhoneViewportContext) where it has one, as in the App, whose
+ * keyboard does not shrink the visual viewport (@@@phone-keyboard-inset); otherwise the visual viewport.
+ */
+export function readPhonePage(shell: PhoneViewport | null): PhonePageBox {
+  const viewport = window.visualViewport
+  const shellHeight = shell?.viewportHeight ?? null
+  return {
+    left: viewport?.offsetLeft ?? 0,
+    top: shellHeight === null ? viewport?.offsetTop ?? 0 : shell!.viewportOffsetTop,
+    width: viewport?.width ?? innerWidth,
+    height: shellHeight ?? viewport?.height ?? innerHeight,
+  }
+}
 
 const INACTIVE: PhoneViewport = { viewportHeight: null, viewportOffsetTop: 0, inputFocused: false, keyboardVisible: null }
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'number'])
@@ -53,7 +73,7 @@ function readViewport(keyboardVisible: boolean | null = null, native: NativeKeyb
   // keyboard covers, and the page ends there. WKWebView still shrinks its visual viewport under a keyboard; it is not read.
   if (Capacitor.isNativePlatform()) {
     const height = window.innerHeight - (native?.inset ?? 0)
-    return { viewportHeight: positive(height) ? height : null, viewportOffsetTop: 0, inputFocused: editableFocused(), keyboardVisible,
+    return { viewportHeight: positive(height) ? height : null, viewportOffsetTop: 0, viewportWidth: window.innerWidth, inputFocused: editableFocused(), keyboardVisible,
       keyboardMotion: native?.motion ?? null, keyboardInset: positive(height) ? native?.inset ?? 0 : 0 }
   }
   const viewport = window.visualViewport
@@ -64,6 +84,7 @@ function readViewport(keyboardVisible: boolean | null = null, native: NativeKeyb
   return {
     viewportHeight: positive(height) ? height : null,
     viewportOffsetTop: Number.isFinite(offset) ? Math.max(0, offset) : 0,
+    viewportWidth: window.innerWidth,
     inputFocused: editableFocused(),
     keyboardVisible,
   }
@@ -151,7 +172,7 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
     const update = () => {
       const next = readViewport(keyboard.visible, keyboard.native)
       setSnapshot((current) => current.viewportHeight === next.viewportHeight
-        && current.viewportOffsetTop === next.viewportOffsetTop && current.inputFocused === next.inputFocused
+        && current.viewportOffsetTop === next.viewportOffsetTop && current.viewportWidth === next.viewportWidth && current.inputFocused === next.inputFocused
         && current.keyboardVisible === next.keyboardVisible && current.keyboardMotion === next.keyboardMotion
         && current.keyboardInset === next.keyboardInset ? current : next)
     }

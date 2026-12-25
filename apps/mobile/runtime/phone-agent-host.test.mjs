@@ -49,11 +49,13 @@ function fakeCloud() {
     from: (table) => {
       let filters = []
       let patch
+      let counted = false
       const result = () => {
         if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
         if (table === 'gugu_devices') {
-          const matching = devices.filter((device) => filters.every(([key, value]) => device[key] === value))
+          const matching = devices.filter((device) => filters.every(([key, value]) => key === 'capabilities->>runtimes' ? device.capabilities?.runtimes != null : device[key] === value))
           if (patch) { calls.push(['update_device', { patch, filters }]); for (const device of matching) Object.assign(device, patch) }
+          if (counted) return { data: null, count: matching.length, error: null }
           return { data: matching, error: null }
         }
         if (table === 'chats') return { data: [{ id: groupId, kind: 'group', status: 'active' }], error: null }
@@ -80,9 +82,13 @@ function fakeCloud() {
           return { data: null, error: null }
         },
         select: () => query,
-        update: (value) => { patch = value; return query },
+        update: (value, options) => { patch = value; counted = options?.count === 'exact'; return query },
         eq: (key, value) => { filters.push([key, value]); return query },
         in: (key, value) => { filters.push([key, value]); return query },
+        not: (key, operator, value) => {
+          if (operator !== 'is' || value !== null) throw new Error(`unexpected not filter ${key} ${operator}`)
+          filters.push([key, 'not null']); return query
+        },
         order: () => query,
         single: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] : answer.data } },
         maybeSingle: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },
@@ -200,6 +206,28 @@ test('host start drops file-cache chunks older than an hour and keeps fresh ones
   } finally { await fx.close() }
 })
 
+test('the owner reads and writes a phone agent’s instructions and its next turn is told them', async () => {
+  const prompts = []
+  const fx = await fixture(async (_job, { systemPrompt }) => { prompts.push(systemPrompt); return { status: 'done', text: '[NO_REPLY]' } })
+  try {
+    const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'first' }], randomUUID())
+    await until(() => prompts.length === 1 && !fx.host.state().execution, fx.events)
+    const agent = fx.host.state().sessions[0].agentUserId
+    // Its turn was told there are none: none are in effect, as on a computer.
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: '', hash: '', inEffect: true })
+    assert.deepEqual(await fx.host.invoke('agents.instructionFiles', [agent]), { state: 'ready', project: [], global: [] })
+    const { hash } = await fx.host.invoke('agents.writeInstructions', [agent, 'Answer in one line.', ''])
+    // Edited from a text that is no longer there: refused, with the text that is.
+    assert.equal((await fx.host.invoke('agents.writeInstructions', [agent, 'other', ''])).current.text, 'Answer in one line.')
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'second', clientRequestId: randomUUID() }], randomUUID())
+    await until(() => prompts.length === 2 && !fx.host.state().execution, fx.events)
+    assert.doesNotMatch(prompts[0], /owner_instructions/)
+    assert.match(prompts[1], /<owner_instructions>\nAnswer in one line\.\n<\/owner_instructions>/)
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: 'Answer in one line.', hash, inEffect: true })
+    await assert.rejects(fx.host.invoke('agents.readInstructions', [randomUUID()]), /does not run that agent/)
+  } finally { await fx.close() }
+})
+
 test('a read phone failure stays an error and the next real failed turn becomes unseen again', async () => {
   const fx = await fixture(async () => ({ status: 'failed', text: '', error: 'controlled turn failure' }))
   try {
@@ -313,9 +341,10 @@ for (const fails of [false, true]) test(`phone presence budget joins an in-fligh
     const beforeIdle = idleWrites()
     armed = true; finishTurn()
     await idleStarted
-    const beforeHeartbeat = fx.calls.filter(([name]) => name === 'upsert_device').length
+    const deviceWrites = () => fx.calls.filter(([name]) => name === 'upsert_device' || name === 'update_device').length
+    const beforeHeartbeat = deviceWrites()
     heartbeat = fx.host.handle({ type: 'configure', config: fx.config })
-    await until(() => fx.calls.filter(([name]) => name === 'upsert_device').length > beforeHeartbeat, fx.events)
+    await until(() => deviceWrites() > beforeHeartbeat, fx.events)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(idleWrites() - beforeIdle, 1)
     finishIdle(); await heartbeat
@@ -671,6 +700,23 @@ test('remote session_stop waits for Pi to end and returns its final state with q
   } finally { releaseTurn(); await stopping?.catch(() => undefined); await fx.close() }
 })
 
+test('a turn being stopped can still be read, so a page following it learns how it ended', async () => {
+  let release, started = false
+  const gate = new Promise((resolve) => { release = resolve })
+  // Stopped, and not yet over: the engine takes a moment to let go of its model request.
+  const fx = await fixture(async () => { started = true; await gate; return { status: 'cancelled', text: '' } })
+  try {
+    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'long task' }], randomUUID())
+    await until(() => started, fx.events)
+    await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId }], randomUUID())
+    assert.equal(fx.host.state().execution.phase, 'stopping')
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns.length, 1)
+    release()
+    await until(() => fx.host.state().execution === null, fx.events)
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns[0].outcome.kind, 'cancelled')
+  } finally { release(); await fx.close() }
+})
+
 test("a stop by the person holds their waiting follow-up until they send it now; nothing starts it on its own", async () => {
   let releaseTurn
   const turnGate = new Promise(resolve => { releaseTurn = resolve })
@@ -881,11 +927,12 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
   } finally { await fx.close() }
 })
 
-test('a quota failure on a phone is said in the chat too: the fixed text with its reset time, as the desktop says it', async () => {
-  const resetsAt = '2026-12-17T12:00:00Z'
+test('a quota failure on a phone is said in the chat too, in the gateway\'s own words, as the desktop says it', async () => {
+  // The gateway's credit refusal as Pi records it (tests/fixtures/failures/corpus.json gw-400-gugu-credits); its reason picks Top up.
+  const error = '400: {"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","code":"credits_exhausted"}'
   const fx = await fixture(async (command) => {
     if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
-    return { status: 'failed', text: '', error: `{"type":"error","error":{"rateLimitType":"five_hour","resetsAt":"${resetsAt}"}}` }
+    return { status: 'failed', text: '', error }
   })
   const messageId = randomUUID()
   fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
@@ -895,8 +942,8 @@ test('a quota failure on a phone is said in the chat too: the fixed text with it
     assert.equal(fx.notices.length, 1)
     const [notice] = fx.notices
     assert.equal(notice.content_type, 'system')
-    assert.match(notice.client_message_id, /:fiveHourQuota$/)
-    assert.equal(notice.content, `5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.\nQuota resets at 2026-12-17T12:00:00.000Z`)
+    assert.match(notice.client_message_id, /:creditsQuota$/)
+    assert.equal(notice.content, error)
   } finally { await fx.close() }
 })
 
@@ -1729,11 +1776,25 @@ test('a phone registration conflict stays failed without adopting or changing th
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device'
     ? Promise.resolve({ data: null, error: { code: 'P0001', message: 'PHONE_DEVICE_ID_CONFLICT' } }) : original(name, args)
   try {
-    await assert.rejects(fx.host.handle({ type: 'configure', config: fx.config }), /PHONE_DEVICE_ID_CONFLICT/)
+    const deviceRow = { ...fx.config.deviceRow, label: '改名的手机' }
+    await assert.rejects(fx.host.handle({ type: 'configure', config: { ...fx.config, deviceRow } }), /PHONE_DEVICE_ID_CONFLICT/)
     assert.equal(fx.host.state().ready, false)
     assert.equal(fx.host.state().deviceId, deviceId)
     assert.equal(fx.host.state().errorCode, 'P0001')
     assert.deepEqual(fx.devices, before)
+  } finally { await fx.close() }
+})
+
+test('an unchanged phone heartbeat renews presence without registering the device row again', async () => {
+  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  try {
+    const registrations = () => fx.calls.filter(([name]) => name === 'register_gugu_device').length
+    const before = registrations()
+    await fx.host.handle({ type: 'configure', config: fx.config })
+    await fx.host.handle({ type: 'configure', config: fx.config })
+    assert.equal(registrations(), before)
+    const presence = fx.calls.filter(([name]) => name === 'update_device').slice(-2).map(([, call]) => Object.keys(call.patch).sort())
+    assert.deepEqual(presence, [['last_seen_at', 'status', 'updated_at'], ['last_seen_at', 'status', 'updated_at']])
   } finally { await fx.close() }
 })
 
@@ -1744,7 +1805,9 @@ test('a failed heartbeat changes admission state and other healthy signals canno
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device' && fail
     ? Promise.resolve({ data: null, error: { message: 'heartbeat unreachable' } }) : original(name, args)
   try {
-    await assert.rejects(fx.host.handle({ type: 'configure', config: fx.config }), /heartbeat unreachable/)
+    // A changed row has to be registered; an unchanged beat would renew presence alone.
+    const config = { ...fx.config, deviceRow: { ...fx.config.deviceRow, label: '改名的手机' } }
+    await assert.rejects(fx.host.handle({ type: 'configure', config }), /heartbeat unreachable/)
     assert.equal(fx.host.state().ready, false)
     assert.equal(fx.host.state().status, 'failed')
     fx.connectivityChanged(true)
@@ -1802,7 +1865,7 @@ test('closing the task host withdraws runtimes and preserves its owner-scoped de
     assert.equal(device.capabilities.futureCapability, 'preserve')
     assert.equal(device.capabilities.host_runtime_capability, before.capabilities.host_runtime_capability)
     assert.deepEqual(device.capabilities.runtimes, [])
-    assert.deepEqual(fx.calls.find(([name]) => name === 'update_device')[1].filters, [['device_id', deviceId], ['user_id', ownerId]])
+    assert.deepEqual(fx.calls.find(([name, call]) => name === 'update_device' && call.patch.capabilities)[1].filters, [['device_id', deviceId], ['user_id', ownerId]])
   } finally { await fx.close() }
 })
 

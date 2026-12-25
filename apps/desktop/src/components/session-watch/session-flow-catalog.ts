@@ -15,9 +15,9 @@ registerLocaleNamespace('mobileTaskFlow', {
     pendingCreation: '上次创建尚未确认。发送原任务可继续确认，不会重复创建。',
     originalSession: '查看原任务',
     machine: '机器',
-    chooseRunLocation: '选择智能体的运行位置。',
     noGroupComputer: '没有在线电脑。电脑上线后，可在这里选它的文件夹。',
     noOnlineComputer: '没有在线电脑。可以连接电脑，或设置这台手机来运行智能体。',
+    connectComputer: '没有在线电脑。在电脑上打开咕咕并登录同一账号，就能在这里新建。',
     noMachine: '没有可用的机器',
     draftRecovery: {
       readFailed: '读取上次发送的原稿失败，未重新发送。请保留本机记录后重试。',
@@ -64,9 +64,9 @@ registerLocaleNamespace('mobileTaskFlow', {
     pendingCreation: 'The previous creation is not confirmed. Send the original task to confirm it without creating another agent.',
     originalSession: 'View the original task',
     machine: 'Machine',
-    chooseRunLocation: 'Choose where the agent will run.',
     noGroupComputer: 'No computers are online. Once one is online, choose a folder on it here.',
     noOnlineComputer: 'No computers are online. Connect a computer or set up this phone to run agents.',
+    connectComputer: 'No computers are online. Open Gugu on a computer with the same account to start here.',
     noMachine: 'No machine available',
     draftRecovery: {
       readFailed: 'Could not read the previously sent text, so it was not sent again. Keep the local record and try again.',

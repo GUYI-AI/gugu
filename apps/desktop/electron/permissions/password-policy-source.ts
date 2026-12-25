@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { isSubscribeFailure, subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol'
+import { isSubscribeFailure } from '@gugu/core/cloud/deviceRpcProtocol'
 import { subscribeAuthenticatedElectronRealtimeChannel, type ElectronManagedRealtimeChannel, type ElectronRealtimeSocket } from '../realtime-channel'
 import { passwordUnavailable, type LivePasswordFact } from './password-facts'
 import type { PasswordPermissionCaller } from './password-policy'
@@ -81,11 +81,14 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
       removeChannel: value => removeChannel(value as T) }, createChannel(), {
       label: `password-policy:${ownerId}`, createChannel,
       onUnavailable() { joined = false; invalidate() },
-      onStatus(status, error) {
+      // Every status leaves the channel unjoined until the manager says it joined (it reports a join after its status).
+      onStatus() {
         if (closing) return
-        const name = subscribeStatusName(status)
-        joined = !error && !unreliable && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))
-        invalidate()
+        joined = false; invalidate()
+      },
+      onJoined() {
+        if (closing) return
+        joined = !unreliable; invalidate()
       }, reconnectOnStatus: isSubscribeFailure,
     })
     if (stopped()) { await unsubscribe(); throw passwordUnavailable() }

@@ -1,0 +1,18 @@
+// Test-only self-signed identity for localhost and 127.0.0.1, until 2126. Trusted only where a test passes it as a CA
+// (egress.test.ts, the transport's `ca`; voiceAcceptance.test.ts, NODE_EXTRA_CA_CERTS).
+export const TEST_CERT = `-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUMa+hP4AL/6IIX93lsJj2uG+i1qQwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTExOTE3MTIwM1oYDzIxMjYxMDI2
+MTcxMjAzWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAAT0qMbUq9Y79Rh9LqJ8CezK69M0AhQIsTxD3S+diJQHWluslh+697nr
+urAEXst/HqNET6cg/Gn2a64p896Vpn5Ao28wbTAdBgNVHQ4EFgQUUK+rYl1+HQsU
+FsawkWWB5o0IIFkwHwYDVR0jBBgwFoAUUK+rYl1+HQsUFsawkWWB5o0IIFkwDwYD
+VR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZI
+zj0EAwIDSAAwRQIhAOTChybn3aIT2YcpTMm0UpDVlDExdoh0R+OatS4qtd2EAiAw
+pZieFsfnFyMpjIga3WShZZgJ9PclN//iSMt6vqJWng==
+-----END CERTIFICATE-----`
+export const TEST_KEY = `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgM7tYU7yasr1GbXNw
+CHDXxHavN2N2/E5h71Wuu4hu2bihRANCAAT0qMbUq9Y79Rh9LqJ8CezK69M0AhQI
+sTxD3S+diJQHWluslh+697nrurAEXst/HqNET6cg/Gn2a64p896Vpn5A
+-----END PRIVATE KEY-----`

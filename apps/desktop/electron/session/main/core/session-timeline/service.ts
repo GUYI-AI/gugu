@@ -39,9 +39,10 @@ import {
 import { sessionListDelta } from '@gugu/session-core/session-record/session-list-delta';
 import { SessionOptionsError, readSessionOptions, setSessionOption } from './live-options';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { sessionParentId, sessionSpawnerId, mapSessionRowToSession } from '@main/core/sessions/utils';
+import { sessionParentId, sessionSpawnerId, mapSessionRowToLifecycle } from '@main/core/sessions/utils';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionName } from '@main/core/sessions/session-name';
+import { listedSessionRows } from '@main/core/sessions/session-row-readers';
 import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/sessionpage-session-agent';
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';
@@ -179,16 +180,19 @@ export function activeSessionStates(): Array<Pick<SessionpageSessionSummary, 'co
 
 function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null, limit?: number, withSchedules = true): SessionpageSessionsListResult {
   const visibleProjects = readLocalProjects();
-  const rows = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
+  // Through the one listing source: a row this home cannot name is in no list (@@@session-outside-home).
+  const read = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
+  const names = new Map(listedSessionRows(read.map(({ session }) => session)).map(({ row, name }) => [row.id, name]));
+  const rows = read.flatMap(({ session, project }) => { const name = names.get(session.id); return name === undefined ? [] : [{ session, project, name }]; });
   const projectById = new Map<string, SessionpageProjectSummary>();
   const summaries: SessionpageSessionSummary[] = [];
   // Only the listed rows' schedules: ❌ every automation on the machine (archived sessions' too) per list.
   const ids = rows.map(({ session }) => session.id);
   const schedules = withSchedules ? schedulesBySession(listSessionSchedules(ids)) : new Map<string, SessionSchedule[]>();
 
-  for (const { session, project } of rows) {
+  for (const { session, project, name } of rows) {
     projectById.set(project.id, project);
-    summaries.push(summaryOf(session, agents, schedules));
+    summaries.push(summaryOf(session, agents, schedules, name));
   }
   // 还没开过会话的项目也要列:手机新建会话只能挑这里列出的项目,刚在电脑上打开的项目 ❌ 因为没会话就看不见
   // (#6985:在手机上给一台刚加的机器开第一条会话)。只列本机项目,与侧栏同一个口径:隐式的任务工作区不算
@@ -204,7 +208,7 @@ function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: stri
 /** 一条会话的摘要,与 `listSessions` 同一个投影;建会话时交回发起方,它就不用自己拼一份「不知道」的。 */
 export async function sessionSummary(conversationId: string): Promise<SessionpageSessionSummary | null> {
   const [row] = db.select().from(sessions).where(eq(sessions.id, conversationId)).limit(1).all();
-  return row ? summaryOf(row, await sessionAgents(process.env), schedulesBySession(listSessionSchedules([row.id]))) : null;
+  return row ? summaryOf(row, await sessionAgents(process.env), schedulesBySession(listSessionSchedules([row.id])), sessionName(row)) : null;
 }
 
 /**
@@ -215,6 +219,8 @@ function summaryOf(
   session: SessionRow,
   agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null,
   schedules: ReadonlyMap<string, SessionSchedule[]>,
+  // A list passes the name its listing source gave; the summary of one session by id passes sessionName(row).
+  title: string,
 ): SessionpageSessionSummary {
   const agent = agents?.get(session.id);
   const location = locateRow(session);
@@ -223,7 +229,7 @@ function summaryOf(
     ...(cwd ? { cwd } : {}),
     conversationId: session.id,
     projectId: session.projectId,
-    title: sessionName(session),
+    title,
     // `harness` 报的是 provider 自己的 id：三家之外也要看得见是哪一家，
     // 而不是被折叠成一个「不支持」。
     harness: session.provider ?? 'unknown',
@@ -887,7 +893,7 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
   // 再发这一句。❌ 直接唤醒:唤醒不带第一句,agent 会只看到后来这一句。
   // A never-started session is ACP only (neverStarted), and its delivery itself starts it (session-life row 1).
   try {
-    const accepted = await deliverSessionText(mapSessionRowToSession(row), input, admissionFence);
+    const accepted = await deliverSessionText(mapSessionRowToLifecycle(row), input, admissionFence);
     return { ok: true, value: { ...accepted, admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     const admission = sessionInputAdmission(error);
@@ -898,13 +904,13 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
 
 /** 停掉这条会话正在飞的一轮。受理即返回;停没停下来由时间线自己结算(与发送同一口径)。 */
 export async function cancel(
-  conversationId: string
+  conversationId: string, turnId?: string
 ): Promise<SessionTimelineResult<SessionpageSessionCancelResult>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
-  withdrawAll(conversationId, 'agent-question');
+  if (turnId === undefined) withdrawAll(conversationId, 'agent-question');
   try {
-    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row)) };
+    return { ok: true, value: await deliverSessionCancel(mapSessionRowToLifecycle(row), turnId) };
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
     return fail('cancel_failed', caughtMessage(error));
@@ -1010,7 +1016,7 @@ async function respondOn(
   row: SessionRow,
   input: SessionpageSessionRespondRequest
 ): Promise<SessionTimelineResult<SessionpageSessionRespondResult>> {
-  const target = mapSessionRowToSession(row);
+  const target = mapSessionRowToLifecycle(row);
 
   const acquired = await acquire(input.conversationId);
   if (!acquired.ok) return acquired;
@@ -1040,7 +1046,7 @@ async function respondOn(
       return { ok: true, value: { accepted: false, settlement: settled.existing } };
     }
     try {
-      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId });
+      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId, note: settled.settlement.note });
     } catch (error) {
       timeline.releaseSettlement(input.itemId);
       if (error instanceof SessionWriteError) return fail(error.code, error.message);

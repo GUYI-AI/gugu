@@ -1,10 +1,12 @@
 import { useRosterCells } from '@/lib/rosterChanges'
+import { useGroupBot, useMyBot } from '../chat/useGroupBots'
+import { BotContactCard } from './BotContactCard'
 import { Unknown } from '../ui/Unknown'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 // 联系人详情(人 / Agent)和它用到的几块:原样从 ContactsPanel.tsx 搬出(那个文件行数冻结、只减不增),
 // 手机「伙伴」点一个朋友也开这一页(#446)。
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
 import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
@@ -19,15 +21,22 @@ import { Chip } from '../ui/Chip'
 import { BellOff, ChevronLeft, ChevronRight, Eye, EyeOff, Mail, MessageCircle, Power, SquareTerminal, UserPlus } from '@/lib/icons'
 import { useAuth } from '../../store/auth'
 import { ActionButton, AgentContactStatusChip, FieldList, FieldRow } from '../contactsDetailControls'
+import { AgentContactStatusMark } from '../AgentContactStatusMark'
+import { DetailsHero, DetailsTile } from '../details/DetailsParts'
 import { Avatar } from '../Avatar'
 import { CopyValue } from '../CopyValue'
 import { ContactGroupAvatar } from './ContactSearch'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
 import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
+import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { useIsBlocked } from '@/lib/safety'
+import { ContactSafetyActions } from '../safety/SafetyActions'
+import { useIpRegionField } from '../safety/useSafety'
 import { useGroupMemberships, requestStateForAgent, type AgentRequestState } from './agentContactRequest'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
@@ -64,7 +73,7 @@ function CommonGroups({
     <div className={detailBlockClass}>
       <div className={cn(detailCaptionClass, 'gg-common-groups-label !mb-2')}>{ct('commonGroups.title')}</div>
       {groups.length === 0 ? (
-        <div className={detailNoticeClass}>
+        <div className={phoneDirectory ? detailCaptionClass : detailNoticeClass}>
           {memberships.state === 'ready' ? ct('commonGroups.empty') : <RosterNotice state={memberships.state} />}
         </div>
       ) : (
@@ -99,11 +108,17 @@ function HumanDetail({
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
   const hasFields = Boolean(contact.email || bio)
+  const blocked = useIsBlocked(contact.id)
+  const ip = useIpRegionField(contact.id)
 
   return (
     <>
-      <div className="flex items-start gap-4 gg-directory-profile-identity">
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" />
+      {phoneDirectory ? <DetailsHero
+        avatar={<Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent={false} />}
+        name={<h2 className="line-clamp-2 text-center [overflow-wrap:anywhere]">{name}</h2>}
+        sub={contact.alias ? <>{ct('profile.originalName')} {contact.display_name}</> : undefined}
+      /> : <div className="flex items-start gap-4">
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent={false} />
         <div className="min-w-0 flex-1">
           <h2 className={detailTitleClass}>{name}</h2>
           {contact.alias ? (
@@ -111,31 +126,24 @@ function HumanDetail({
               {ct('profile.originalName')}：{contact.display_name}
             </div>
           ) : null}
-          {!phoneDirectory && contact.email ? (
+          {contact.email ? (
             <div className="!mt-2 flex items-center gap-2 text-sm text-[var(--muted-fg)]">
               <Mail size={14} />
               <span>{contact.email}</span>
             </div>
           ) : null}
-          {!phoneDirectory ? <PersonAliasField contact={contact} /> : null}
-        </div>
-      </div>
-
-      {phoneDirectory ? (
-        <>
-          {contact.email ? <FieldList className="gg-directory-profile-fields">
-            <FieldRow label={ct('profile.email')} value={contact.email} />
-          </FieldList> : null}
           <PersonAliasField contact={contact} />
-        </>
-      ) : null}
+        </div>
+      </div>}
+
       <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
-        <ActionButton
+        {blocked ? null : <ActionButton
           primary
           icon={phoneDirectory ? null : <MessageCircle size={15} />}
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
-        />
+        />}
+        {CN_BUILD ? <ContactSafetyActions person={{ id: contact.id, name }} isAgent={false} phone={phoneDirectory} /> : null}
       </div>
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
@@ -149,7 +157,9 @@ function HumanDetail({
             )
           }
         />
-        {!phoneDirectory && hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
+        {ip ? <FieldRow label={ip.label} value={ip.value} /> : null}
+        {phoneDirectory ? <PersonAliasField contact={contact} /> : null}
+        {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
       </FieldList>
 
@@ -162,7 +172,13 @@ function HumanDetail({
   )
 }
 
-function AgentDetail({
+/** gugu-dev#2745 The viewer's own group bot opens as a bot: no device, presence, sharing or work directory. */
+function AgentDetail(props: Parameters<typeof AgentDetailPage>[0]) {
+  const bot = useMyBot(props.contact.id)
+  return bot ? <BotContactCard contact={props.contact} bot={bot} /> : <AgentDetailPage {...props} />
+}
+
+function AgentDetailPage({
   contact,
   phoneDirectory,
   humanContacts,
@@ -235,9 +251,39 @@ function AgentDetail({
     }
   }
 
+  // On the phone what else the owner can do is one row of tiles under 「发消息」, as on a chat's page (DetailsTile).
+  const action = (props: { icon: ReactNode; label: string; disabled?: boolean; onClick: () => void; testId?: string }) =>
+    phoneDirectory ? <DetailsTile {...props} /> : <ActionButton {...props} />
+  const secondary = isOwned ? <>
+    {action({ icon: <UserPlus size={15} />, label: ct('profile.inviteToAgent'), onClick: () => setShowShareModal(true) })}
+    {profile ? action({
+      icon: profile.agent_public ? <EyeOff size={15} /> : <Eye size={15} />,
+      label: visibilitySaving ? ct('profile.saving') : profile.agent_public ? ct('profile.setPrivate') : ct('profile.setPublic'),
+      disabled: visibilitySaving, onClick: togglePublic,
+    }) : null}
+    {profile ? action({
+      icon: <Power size={15} />,
+      label: desiredStatusSaving ? ct('profile.saving') : desiredStatus === 'offline' ? ct('profile.setOnline') : ct('profile.setOffline'),
+      disabled: desiredStatusSaving, onClick: toggleDesiredStatus,
+    }) : null}
+    {platform.capabilities.agentRuntime ? action({
+      icon: <SquareTerminal size={15} />,
+      label: opening ? ct('profile.opening') : ct('profile.openRuntime'),
+      disabled: opening, onClick: handleOpenRuntime, testId: AUTOMATION_TEST_IDS.contactAgentRuntimeOpenButton,
+    }) : null}
+  </> : null
+  const primaryIcon = (icon: ReactNode) => phoneDirectory ? null : icon
+
   return (
     <>
-      <div className="flex items-start gap-4 gg-directory-profile-identity">
+      {phoneDirectory ? <>
+        <DetailsHero
+          avatar={<Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />}
+          name={<OwnedAgentNameEditor key={contact.id} agentId={contact.id} name={contact.display_name} ownerUserId={contact.owner_user_id} status={status} className="text-center"><h2>{shownName}</h2></OwnedAgentNameEditor>}
+          sub={statusTone && statusLabel ? <span data-agent-status-surface="contact-detail" data-agent-id={contact.id} className="flex items-center gap-[6px]"><AgentContactStatusMark tone={statusTone} />{statusLabel}</span> : undefined}
+        />
+        {profile?.bio ? <p className="-mt-2 mb-[18px] text-center text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--muted-fg)] [text-wrap:balance]">{profile.bio}</p> : null}
+      </> : <div className="flex items-start gap-4">
         <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -253,19 +299,19 @@ function AgentDetail({
             </p>
           ) : null}
         </div>
-      </div>
+      </div>}
 
-      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (!commonGroup && requestState) ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
+      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (!commonGroup && requestState) || (CN_BUILD && !isOwned) ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         {allowsLiveActions && isOwned ? <ActionButton
           primary
-          icon={<MessageCircle size={15} />}
+          icon={primaryIcon(<MessageCircle size={15} />)}
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
         /> : null}
         {!isOwned && commonGroup && onOpenGroupChat ? (
           <ActionButton
             primary
-            icon={<MessageCircle size={15} />}
+            icon={primaryIcon(<MessageCircle size={15} />)}
             label={ct('commonGroups.open')}
             onClick={() => onOpenGroupChat?.(commonGroup)}
           />
@@ -273,46 +319,14 @@ function AgentDetail({
         {!isOwned && !commonGroup && requestState ? (
           <ActionButton
             primary={requestState === 'available'}
-            icon={<UserPlus size={15} />}
+            icon={primaryIcon(<UserPlus size={15} />)}
             label={requestLabel}
             disabled={requestState !== 'available'}
             onClick={requestState === 'available' ? onRequest : undefined}
           />
         ) : null}
-        {isOwned ? (
-          <ActionButton
-            icon={<UserPlus size={15} />}
-            label={ct('profile.inviteToAgent')}
-            onClick={() => setShowShareModal(true)}
-          />
-        ) : null}
-        {isOwned && profile ? (
-          <ActionButton
-            icon={profile.agent_public ? <EyeOff size={15} /> : <Eye size={15} />}
-            label={visibilitySaving ? ct('profile.saving') : profile.agent_public ? ct('profile.setPrivate') : ct('profile.setPublic')}
-            disabled={visibilitySaving}
-            onClick={togglePublic}
-          />
-        ) : null}
-        {isOwned && profile ? (
-          <ActionButton
-            icon={<Power size={15} />}
-            label={
-              desiredStatusSaving ? ct('profile.saving') : desiredStatus === 'offline' ? ct('profile.setOnline') : ct('profile.setOffline')
-            }
-            disabled={desiredStatusSaving}
-            onClick={toggleDesiredStatus}
-          />
-        ) : null}
-        {platform.capabilities.agentRuntime && isOwned ? (
-          <ActionButton
-            icon={<SquareTerminal size={15} />}
-            label={opening ? ct('profile.opening') : ct('profile.openRuntime')}
-            disabled={opening}
-            onClick={handleOpenRuntime}
-            testId={AUTOMATION_TEST_IDS.contactAgentRuntimeOpenButton}
-          />
-        ) : null}
+        {phoneDirectory && secondary ? <div className="grid w-full auto-cols-fr grid-flow-col gap-2">{secondary}</div> : secondary}
+        {CN_BUILD && !isOwned ? <ContactSafetyActions person={{ id: contact.id, name: shownName }} isAgent phone={phoneDirectory} /> : null}
       </div> : null}
 
       {desiredStatusFailed && <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>
@@ -330,7 +344,7 @@ function AgentDetail({
             )
           }
         />
-        {statusLabel ? <FieldRow label={ct('profile.currentStatus')} value={statusLabel} /> : null}
+        {statusLabel && !phoneDirectory ? <FieldRow label={ct('profile.currentStatus')} value={statusLabel} /> : null}
         {allowsLiveActions && profile ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
         <FieldRow label={ct('profile.source')} value={sourceText} />
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />
@@ -342,7 +356,7 @@ function AgentDetail({
         ) : null}
         {profile ? <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(profile) ?? ct('profile.unconfigured')} /> : null}
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
-        {profile?.bio ? <FieldRow label={ct('profile.bio')} value={profile.bio} /> : null}
+        {profile?.bio && !phoneDirectory ? <FieldRow label={ct('profile.bio')} value={profile.bio} /> : null}
       </FieldList>
       <CommonGroups
         contactId={contact.id}
@@ -359,6 +373,12 @@ function AgentDetail({
       ) : null}
     </>
   )
+}
+
+// The phone's profile page says whose profile it is under the face; its header says what the page is.
+function headerTitle(contact: ContactUser | null, phoneDirectory: boolean | undefined, name: string) {
+  if (!phoneDirectory || !contact) return name
+  return ct(contact.type === 'agent' ? 'profile.agentProfile' : 'profile.personProfile')
 }
 
 export function ContactDetail({
@@ -391,10 +411,16 @@ export function ContactDetail({
   onSetAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
 }) {
   const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
+  const title = headerTitle(contact, phoneDirectory, shownName)
 
   const { user } = useAuth()
   const memberships = useGroupMemberships(groupChats)
   const commonAgentGroup = contact?.type === 'agent' ? memberships.first(contact.id) : null
+  const othersAgent = contact?.type === 'agent' && contact.owner_user_id !== user?.id
+  // Somebody else's agent: nothing tells me when its profile changes, so its page reads it as it opens (@@@profile-read-on-show),
+  // and the bots of a group we share say whether it is a bot (gugu-dev#2745: a bot draws no presence).
+  useReadShownProfiles(othersAgent ? [contact.id] : [])
+  useGroupBot(othersAgent ? commonAgentGroup?.id : null, contact?.id)
   const agentRequestState = contact?.type === 'agent'
     ? requestStateForAgent({
         agent: contact,
@@ -411,12 +437,12 @@ export function ContactDetail({
         divider={!phoneDirectory}
         data-phone-header-row={mobile && phoneDirectory ? '' : undefined}
         mobile={mobile}
-        title={shownName}
+        title={title}
         leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} phonePage={phoneDirectory} /> : undefined}
       />
 
       {contact ? (
-        <div className={detailBodyClass(mobile)}>
+        <div className={cn(detailBodyClass(mobile), phoneDirectory && '!px-5 !pt-2')}>
           {contact.type === 'agent' ? (
             <AgentDetail
               contact={contact}
@@ -496,7 +522,7 @@ export function GroupChatRow({
         title={groupDisplayName(group)}
         subtitle={
           <>
-            {kindLabel}  {publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
+            {directoryMobile ? null : <>{kindLabel}  </>}{publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
             <GroupMemberCount id={group.id} />
           </>
         }

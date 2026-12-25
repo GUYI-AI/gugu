@@ -144,7 +144,13 @@ async function readComposer(name: string) {
 async function expandAndCollapse(root: HTMLElement, composer: HTMLElement) {
   await act(async () => writeComposer(root.querySelector('[data-slot="composer"] [contenteditable]'), 'One\nTwo\nThree'))
   await until('Expand is offered', () => !!composer.querySelector('[data-phone-editor-toggle]'))
+  // A phone keyboard shortens the app's shell and leaves the window as tall as before.
+  harness!.container.style.bottom = '296px'
+  document.documentElement.style.height = `${window.innerHeight - 296}px`
+  await until('the composer sits above the keyboard', () => composer.getBoundingClientRect().bottom <= window.innerHeight - 296)
   await settled(composer)
+  // Closing a tray above can leave this headless page's clipped conversation scrolled; the app on a phone does not.
+  for (let node = composer.parentElement; node; node = node.parentElement) node.scrollTop = 0
   const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
   const before = keys()
   let jump = 0
@@ -160,6 +166,7 @@ async function expandAndCollapse(root: HTMLElement, composer: HTMLElement) {
     }
     expect(composer.hasAttribute('data-phone-expanded'), step).toBe(step === 'expand')
   }
+  document.documentElement.style.removeProperty('height')
   return Math.round(jump * 10) / 10
 }
 
@@ -178,7 +185,7 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
   expect(group.attachTray.entries).toHaveLength(3)
   expect(group.expressionTray.height).toBeGreaterThan(0)
   expect(group.attachTray.height, 'attachments and expressions take the same keyboard place').toBe(group.expressionTray.height)
-  expect(group.empty.keys).toEqual([[44, 40], [44, 40]])
+  expect(group.empty.keys).toEqual([[44, 32], [44, 32]])
   expect(group.empty.keyHits).toEqual([true, true])
   expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)
   for (const [name, one] of Object.entries(read)) {

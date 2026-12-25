@@ -70,16 +70,20 @@ describe('a session whose machine does not answer', () => {
     expect(fill).toHaveBeenCalledOnce();
   });
 
-  it.each(['project-mounting', 'project-error'])('names the offline computer and explains where to sign in after migration: %s', kind => {
+  it.each(['project-mounting', 'project-error'])('names the offline computer and says what to check there: %s', kind => {
     state.kind = kind;
     render();
-    expect(body()).toContain('connection.checkDeviceAfterMigration: Lab Mac');
+    expect(body()).toContain('connection.checkDevice: Lab Mac');
     expect(stripState()).toBe('device_offline');
     expect(container.querySelector('button')).toBeNull();
   });
 
-  it('uses a definite sign-in instruction only when the host reports sign-in required', () => {
+  it('asks for SSH when the link needs it, and for Gugu only when the account there is gone', () => {
     state.connection = 'sign-in';
+    render();
+    expect(body()).toContain('connection.signInSsh: Lab Mac');
+    expect(body()).not.toContain('connection.signInOnDevice');
+    state.connection = 'notSignedIn';
     render();
     expect(body()).toContain('connection.signInOnDevice: Lab Mac');
     state.connection = 'connecting';
@@ -188,7 +192,7 @@ describe('a project of another machine that is not in the table yet', () => {
   it('says the machine is away for an unmounted project', () => {
     state.kind = 'missing'; state.presence = 'unknown';
     render();
-    expect(body()).toContain('connection.checkDeviceAfterMigration: Lab Mac');
+    expect(body()).toContain('connection.checkDevice: Lab Mac');
     expect(stripState()).toBe('device_offline');
     expect(container.querySelector('button')).toBeNull();
   });

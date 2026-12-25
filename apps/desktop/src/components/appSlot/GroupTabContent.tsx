@@ -1,7 +1,7 @@
 import { fileLanguage } from '@gugu/session-shared/file-language'
 import { messageForUser } from '@/lib/userFacingError';
 import { toast } from '@renderer/lib/hooks/use-toast'
-import { chatFolderOf } from '@/lib/messages/chatFolder'
+import { showInChatFolder } from '../chat/showInChatFolder'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -26,9 +26,9 @@ import type { AppOrigin } from '../../session/shared/extensions/upgrade'
 import { availableInstallOffers, type AppInstallOffer, type MarketOffer } from '../appBundle/installOffers'
 import { groupUpdateFor } from '@renderer/lib/apps/app-card-state'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
-import { folderItem, groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
+import { groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { PageLoading } from '../../lib/loading/PageLoading'
-import { closeChatTab, openPanelItem, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { closeChatTab, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { refusedLine } from '../appBundle/installedHere'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
@@ -149,8 +149,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const back = () => (pane?.navigationOf(tabId)?.index ?? 0) > 0 || (backIsPanel && !mobile) ? pane?.go(tabId, -1) : closeChatTab(chatId, tabId)
   const close = () => closeChatTab(chatId, tabId)
   // 「在群文件夹中显示」: the chat's folder, at the folder holding this file, the file picked (the folder App's `reveal`).
-  const showInFolder = item.itemId ? () => void chatFolderOf(item.itemId!)
-    .then((folder) => openPanelItem(chatId, folderItem(), { from: tabId, viewState: { root: 'chat', folder, reveal: item.itemId } }))
+  const showInFolder = item.itemId ? () => void showInChatFolder(chatId, item.itemId!, tabId)
     .catch((error: unknown) => toast({ title: t('chatArea.filePreview.showInFolderFailed'), description: messageForUser(error), variant: 'destructive' })) : undefined
   const [installingOffer, setInstallingOffer] = useState(false)
   /** Why the offered App did not install, said under the offer: E-05's `refusedLine`, or that it failed. */
@@ -374,7 +373,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col" data-testid="group-app-slot" data-app-kind={kind} data-chat-tab={tabId}>
       {/* 页签里(owner 10-26 选 A):页签就是标题、×、角标和出错,最大化长在页签上;App 声明的按钮同任务页一条(没声明就没有这一行)。 */}
-      {item.file || phoneTextHeader ? null : tabbed ? (kind && !inWindow ? <AppTabToolbar tabKind={kind} sessionId={null} tabId={slot} /> : null) : <PaneHeader
+      {item.preview || phoneTextHeader ? null : tabbed ? (kind && !inWindow ? <AppTabToolbar tabKind={kind} sessionId={null} tabId={slot} /> : null) : <PaneHeader
         title={<span title={heading.tooltip}>{heading.label}</span>}
         titleLevel={phoneFolder ? 'panel' : undefined}
         className={phoneFolder ? 'gg-phone-file-head gg-phone-folder-head' : undefined}
@@ -441,8 +440,8 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       <AppPeekSlot sessionId={null} tabId={slot} chatId={chatId} narrow={mobile}>
         {/* A file asked for, its host not answered yet: the page waits. */}
         {isWaitingItem(item) ? <div className="relative min-h-0 flex-1" data-testid="group-app-slot-opening"><PageLoading /></div> : null}
-        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} {...(desktop ? { onShowInFolder: showInFolder } : {})} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId! } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
-        {desktop ? item.file || !kind ? null : (
+        {item.preview && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} {...(desktop ? { onShowInFolder: showInFolder } : {})} file={{ ...item.preview, fileName: item.fileName ?? item.title }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
+        {desktop ? item.preview || !kind ? null : (
           offerUnknown || offerFolds ? (
             <div className="min-h-0 flex-1" data-testid="group-app-slot-raw-folded" />
           ) : windowApp ? (

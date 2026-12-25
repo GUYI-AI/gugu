@@ -202,6 +202,7 @@ export function createNativeAcpBehavior(
         command: spawn.command ?? ctx.cli,
         args: spawn.args,
         env: spawn.env,
+        ...(spawn.harnessLog ? { harnessLog: spawn.harnessLog } : {}),
         ...(spawn.release ? { release: spawn.release } : {}),
       };
     },

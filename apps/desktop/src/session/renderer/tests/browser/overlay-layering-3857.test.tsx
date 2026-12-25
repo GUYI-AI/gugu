@@ -1,8 +1,8 @@
 /**
  * #3857 — 「点击清理 弹窗被遮住了没法选」. App 市场 is a page modal (Sheet at --z-settings with a dialog layer inside it
  * that the global modal store is pointed at, as workspace.tsx PageModal does); an agent's details are their own dialog,
- * one layer above the sheet. The old-versions row asked the GLOBAL store for its confirmation, which opened inside the
- * sheet, under the details: drawn, focused, invisible. The criterion is the one a person has: what is under the pointer
+ * one layer above the sheet. A confirmation asked of the GLOBAL store from the details (the old-versions row did, before
+ * old versions were cleaned up automatically) opened inside the sheet, under the details: drawn, focused, invisible. The criterion is the one a person has: what is under the pointer
  * at the confirmation's center (`elementFromPoint`), not which container it was rendered in.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -22,28 +22,26 @@ import { useConfirm } from '@renderer/lib/modal/modal-surface';
 import { MarketConnectorDetail } from '@renderer/features/apps/panel/market-detail-connector';
 import { LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host';
 import { MarketDetailDialog } from '@renderer/features/apps/panel/market-detail-dialog';
-import { ManagedVersionsRow } from '@renderer/features/settings/agents-page/ManagedVersionsRow';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/i18n/registerMainCatalog';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
-const state = vi.hoisted(() => ({ clean: vi.fn() }));
+const state = vi.hoisted(() => ({ confirmed: vi.fn() }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
 vi.mock('@/lib/replica', async (load) => ({
   ...await load<typeof import('@/lib/replica')>(),
   replicaAccount: () => ({ id: 'owner' }),
   useReplica: () => ({ state: 'value', value: { currentVersion: '0.172.0', versions: ['0.167.1', '0.167.2', '0.172.0'] }, stale: false, error: null }),
 }));
-vi.mock('@renderer/features/settings/agents-page/managed-versions-model', () => ({ managedVersions: { refresh: async () => undefined }, cleanManagedVersions: state.clean }));
 vi.mock('@renderer/features/library/library-host', async (load) => ({ ...await load<typeof import('@renderer/features/library/library-host')>(), useLibraryHost: () => ({ key: 'local', remote: null }) }));
 
 const DIALOG_LAYER: CSSProperties = { position: 'fixed', top: 0, left: 0, width: 0, height: 0, zIndex: 'var(--z-modal)' };
 let root: Root | undefined;
 const els: HTMLElement[] = [];
 
-beforeEach(async () => { await page.viewport(1280, 900); modalStore.closeModal(); state.clean.mockReset(); });
+beforeEach(async () => { await page.viewport(1280, 900); modalStore.closeModal(); state.confirmed.mockReset(); });
 afterEach(() => { modalStore.closeModal(); modalStore.setPortalContainer(null); root?.unmount(); root = undefined; for (const el of els.splice(0)) el.remove(); });
 
 /** The App market frame as workspace.tsx PageModal draws it: the global store is pointed inside the sheet. */
@@ -100,16 +98,15 @@ it('dismisses connector details back to their Market card and handles the connec
 });
 
 // 390: the phone shell (web target under 720px) — the page modal is a full-screen phone sheet.
-it.each([1280, 390])('the old-versions confirmation opens above the market details, inside the page modal, at %ipx', async (width) => {
+it.each([1280, 390])('a useConfirm confirmation opens above the market details, inside the page modal, at %ipx', async (width) => {
   await page.viewport(width, width < 720 ? 844 : 900);
-  mount(<PageModalFrame><MarketDetailDialog onClose={() => undefined}><ManagedVersionsRow agentId="codex" name="Codex" disabled={false} /></MarketDetailDialog></PageModalFrame>);
-  const rowButtons = () => [...document.querySelectorAll<HTMLElement>('[data-testid="managed-old-versions"] button:not([role="checkbox"])')];
-  await until('the row is shown', () => rowButtons().length === 1);
-  await userEvent.click(rowButtons()[0]);
-  await until('the versions are listed', () => document.querySelectorAll('[role="checkbox"]').length === 3);
-  await userEvent.click(document.querySelectorAll<HTMLElement>('[role="checkbox"]')[1]);
-  // Cancel, Clean: the clean action is the last one.
-  await userEvent.click(rowButtons().at(-1)!);
+  function Ask() {
+    const confirm = useConfirm();
+    return <button type="button" data-testid="ask" onClick={() => confirm({ title: 'Remove?', description: '', confirmLabel: 'Remove', variant: 'destructive', onSuccess: state.confirmed })}>ask</button>;
+  }
+  mount(<PageModalFrame><MarketDetailDialog onClose={() => undefined}><Ask /></MarketDetailDialog></PageModalFrame>);
+  await until('the details are open', () => document.querySelector('[data-testid="ask"]') !== null);
+  await userEvent.click(document.querySelector<HTMLElement>('[data-testid="ask"]')!);
   await until('the confirmation opens', () => confirmation()?.hasAttribute('data-open') === true);
   await new Promise((resolve) => setTimeout(resolve, 400));
   const popup = confirmation()!;
@@ -121,12 +118,10 @@ it.each([1280, 390])('the old-versions confirmation opens above the market detai
   expect(findOcclusion(popup, 'test')).toBeNull();
   expect(document.querySelector('[data-testid="page-modal"]')?.getAttribute('data-sheet-mobile')).toBe(width < 720 ? 'true' : 'false');
   await page.screenshot({ path: `__screenshots__/overlay-layering-3857-market-${width}.png` });
-  // Confirming runs the clean and closes only the confirmation: the details stay.
-  state.clean.mockResolvedValue({ removed: ['0.167.1'], failed: [], snapshot: null });
+  // Confirming answers and closes only the confirmation: the details stay.
   await userEvent.click([...popup.querySelectorAll<HTMLElement>('[data-slot="dialog-footer"] button')].at(-1)!);
-  await until('the clean ran', () => state.clean.mock.calls.length === 1);
+  await until('the confirmation answered', () => state.confirmed.mock.calls.length === 1);
   await until('the confirmation closed', () => confirmation() === null);
-  expect(state.clean).toHaveBeenCalledWith(null, 'codex', ['0.167.1']);
   expect(document.querySelector('[data-testid="market-detail-dialog"]')).not.toBeNull();
 });
 

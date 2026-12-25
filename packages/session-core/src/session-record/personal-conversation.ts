@@ -50,7 +50,8 @@ export function personalConversationPreview(turn: TranscriptTurn, activitySource
     if (!hasNativeMessageText(item) || at === undefined || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) continue;
     // Attachment instructions can contain private local paths.
     const text = item.attachments?.length || /\[(?:Folder file|Image attached at local path:|File at local path:)/.test(item.text) || /@\[[^\]]+\]\(/.test(item.text)
-      ? '' : sliceWholeCharacters(item.text.trim().replace(/\s+/g, ' '), 0, 180);
+      // Line breaks stay: the list needs them to tell a code fence or a heading from the words.
+      ? '' : sliceWholeCharacters(item.text.trim().replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n'), 0, 180);
     if (text) latest = { text, at, ...(sources ? { activityVersion: 1 as const, activity: sources.get(messageReferenceId(turn, item.id) ?? item.id) ?? null } : {}) };
   }
   return latest;

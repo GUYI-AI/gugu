@@ -1,5 +1,7 @@
+import { useSupportDm } from '@/features/support/supportContext'
+import { supportRows } from '@/features/support/customerSupport'
 import { useEffect, useMemo } from 'react'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { visibleDeliveryMessages } from '@gugu/core/shared/ui/systemNotice'
 import { removePendingAgentCard, type PendingAgentCard } from '../../lib/messages/pendingAgentCardBridge'
 import type { ChatListRowItem } from './MessageList'
@@ -17,13 +19,15 @@ function pendingCardRow(card: PendingAgentCard, userId: string): MessageItem {
 }
 
 /** A conversation's list rows: its visible messages, and its pending cards after them. */
-export function useChatRows(messages: readonly MessageItem[], pendingCards: readonly PendingAgentCard[] = [], userId?: string | null): { rows: ChatListRowItem[]; listedMessages: MessageItem[] } {
+export function useChatRows(messages: readonly MessageItem[], pendingCards: readonly PendingAgentCard[] = [], userId?: string | null, chat?: ChatItem | null): { rows: ChatListRowItem[]; listedMessages: MessageItem[] } {
+  const support = useSupportDm(chat)
   const landed = useMemo(() => pendingCards.filter((card) => messages.some((m) => m.id === card.id)), [messages, pendingCards])
   // The host's row is here: it is the card now.
   useEffect(() => { for (const card of landed) removePendingAgentCard(card.id) }, [landed])
   return useMemo(() => {
     const pending = userId ? pendingCards.filter((card) => !landed.includes(card)).map((card) => pendingCardRow(card, userId)) : []
     const listedMessages = visibleDeliveryMessages(pending.length ? [...messages, ...pending] : messages)
-    return { rows: listedMessages.map((message) => ({ type: 'message' as const, message })), listedMessages }
-  }, [messages, pendingCards, landed, userId])
+    const rows = support ? supportRows(listedMessages, support) : listedMessages.map((message) => ({ type: 'message' as const, message }))
+    return { rows, listedMessages }
+  }, [messages, pendingCards, landed, userId, support])
 }

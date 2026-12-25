@@ -23,7 +23,7 @@ function fixture(options: { accounts?: typeof account[]; id?: string | null; sta
   let readIdentity = () => identity(options.accounts, options.id)
   const deps: SshInstallDeps = {
     mintGrant, existingDevice, rememberExistingDevice, currentUserId: async () => 'user-a',
-    desktopDownload: vi.fn(), controlPath: null, downloadBase: 'https://download.invalid', customDownloadBase: false,
+    desktopDownload: vi.fn(), controlPath: null, downloadBase: 'https://download.invalid', backend: 'https://backend.example.test',
     channel: 'stable', signal: new AbortController().signal,
     spawnSsh: async (_args, { stdin, onStdout, onStderr }) => {
       const script = String(stdin)

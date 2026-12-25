@@ -96,7 +96,8 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           return
         }
         if (from.at) tellFilePlace(detail.itemId, from.at)
-        return show(chatId, { kind: null, file: detail.file, itemId: detail.itemId, title: detail.name, typedName: detail.typedName }, from)
+        return show(chatId, { kind: null, itemId: detail.itemId, title: detail.name, typedName: detail.typedName,
+          preview: { kind: 'file', document: detail.file.document, fileName: detail.name, mimeType: detail.file.contentType, sizeBytes: detail.file.size, source: { kind: 'item', itemId: detail.itemId } } }, from)
       }
       if (detail.choice.kind === 'one') {
         const { candidate } = detail.choice
@@ -148,14 +149,14 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
   )
 
   useEffect(() => {
-    if (!chatId || !appsHere) return undefined
+    if (!chatId) return undefined
     let live = true
     const pendingReceipts = receipts.current
     const take = () => {
       // A chat's openers share its asks: whose this one is is read before it is taken. A file asked on a session page is
       // that page's (its resource host, `canTake`); a chat's own panel leaves it.
       const peeked = peekChatAsk(chatId)
-      if (!peeked || (canTakeRef.current ? !canTakeRef.current(peeked) : askedOnSessionPage(peeked))) return
+      if (!peeked || (!appsHere && !('preview' in peeked)) || (canTakeRef.current ? !canTakeRef.current(peeked) : askedOnSessionPage(peeked))) return
       const ask = takeChatAsk(chatId)
       if (!ask) return
       for (const receipt of receipts.current) receipt.reject(new OpenSuperseded())
@@ -171,6 +172,13 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           void Promise.resolve(onShow?.(chatId, open.tabId)).catch((error: unknown) => log.warn({ error: String(error) }, 'the open file could not be shown'))
         } else void show(chatId, waitingItem(itemId, fileName || translateSessionMessage('session.loading'), waitId, message), { ...(message ? { message } : {}), ...(from ? { from } : {}), ...(intent ? { intent } : {}) })
           .catch((error: unknown) => log.warn({ error: String(error) }, 'the waiting page could not be shown'))
+        return
+      }
+      if ('preview' in ask) {
+        asking.current += 1
+        const { preview, message } = ask
+        void show(chatId, { kind: null, preview, title: preview.fileName, ...(preview.source.kind === 'item' ? { itemId: preview.source.itemId } : {}) }, message ? { message } : {})
+          .catch((error: unknown) => setUnopened({ why: String(error) }))
         return
       }
       if ('itemId' in ask) {

@@ -8,13 +8,14 @@ import { canWriteImageToClipboard, writeImageBlobToClipboard } from '@/lib/image
 import { sentFileCopy } from '@/lib/sentFileCopies'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useToast } from '../toastContext'
-import type { MessageMenuAbout } from './messageActionItems'
+import type { MessageActionTarget, MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
-import { downloadBlob } from '@/lib/files/download'
+import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
 import type { MessageStickerSource } from './sticker-library/messageStickerAction'
 
-async function originalImage(source: AttachmentSource): Promise<Blob> {
+/** A file's own bytes, read whole: what a copy or a save takes, never the thumbnail a row draws. */
+export async function originalBytes(source: AttachmentSource): Promise<Blob> {
   if (source.kind === 'url') {
     const local = sentFileCopy(source)
     if (local) return local
@@ -40,6 +41,10 @@ export function useMessageFileHandlers() {
     }
   }
   return {
+    showInFolder: (chatId: string, itemId: string) => {
+      void import('./showInChatFolder').then(folder => folder.showInChatFolder(chatId, itemId))
+        .catch((error: unknown) => report(t('chatArea.filePreview.showInFolderFailed'), error))
+    },
     failed: (error: unknown) => { report(t('chatArea.downloadFailed'), error) },
     copy: (read: () => Promise<Blob>) => { void copyImage(read) },
   }
@@ -50,6 +55,8 @@ export function useMessageFileHandlers() {
  * a chat's file (`chatMenuFile`) or a task's own attachment. Absent `read`: it is gone, nothing reads it.
  */
 export type MenuFile = {
+  source?: AttachmentSource
+  chatId?: string
   fileName: string
   mimeType?: string | null
   read?: () => Promise<Blob>
@@ -66,28 +73,38 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
   if (!row || !media) return null
   const present = media.source.kind !== 'gone'
   return {
-    fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
-    ...(present ? { read: () => originalImage(media.source), download: () => downloadSendFiles([row]) } : {}),
+    source: media.source, chatId: row.chat_id, fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
+    ...(present ? { read: () => originalBytes(media.source), download: () => downloadSendFiles([row]) } : {}),
   }
 }
 
 /**
- * The rows of a menu about a file, the same in a chat and a task: Download, and for a picture Copy and Save as sticker.
+ * Downloads and image operations shared by chat and tasks. The desktop also resolves the file's system actions.
  * Its click opens it, so there is no Open row. A press anywhere else, and the toolbar's menu, is the message's.
  */
-export function messageFileActions(file: MenuFile | null, { hasWords, mobile, failed, close, copy }: {
-  hasWords: boolean; mobile: boolean;
+export function messageFileActions(file: MenuFile | null, { hasWords, mobile, group, showInFolder, failed, close, copy }: {
+  hasWords: boolean; mobile: boolean; group?: boolean;
+  showInFolder?: (chatId: string, itemId: string) => void
   failed: (error: unknown) => void; close: () => void; copy: (read: () => Promise<Blob>) => void;
-}) {
+}): Pick<MessageActionTarget, 'about' | 'fileSource' | 'onDownload' | 'onShowInFolder' | 'folderKind'> & {
+  copyAttachment?: () => void
+  stickerSource?: MessageStickerSource
+} {
   if (!file) return {}
-  const { read, download } = file
+  const { read, download, source, chatId } = file
+  const itemId = source?.kind === 'item' && !mobile && globalThis.window?.electronAPI ? source.itemId : null
   const image = isRenderableImage(file.fileName, file.mimeType)
   // On phones, only an image with no words needs the extra message actions.
   const about: MessageMenuAbout = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? 'message' : 'file'
   return {
-    about,
+    about, fileSource: read && !mobile ? source : undefined, folderKind: group ? 'group' : 'chat',
+    onShowInFolder: itemId && chatId && showInFolder ? () => showInFolder(chatId, itemId) : undefined,
     copyAttachment: image && read ? () => copy(read) : undefined,
     stickerSource: file.sticker,
-    onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,
+    onDownload: read ? () => {
+      // Without a way of its own it is the file's bytes under its name, keyed by where they come from.
+      void (download ? download() : saveWithFeedback(source ? JSON.stringify(source) : file.fileName, file.fileName, async task => task.save(await read(), file.fileName))).catch(failed)
+      close()
+    } : undefined,
   }
 }

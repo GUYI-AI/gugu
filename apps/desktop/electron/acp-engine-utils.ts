@@ -1,7 +1,7 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
 import { guguMcpToolScope } from './mcp/password-native-identity'
-import { isTeamReadTool, teamCatalogTools } from './mcp/gugu-team-tools'
-import { capabilityOffered, loadInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
+import { edition } from '@gugu/edition/main'
+import { loadInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import { createLogger } from './lib/logger'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
@@ -150,6 +150,15 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
+/** The homes an adapter writes its session files under: this process's, and in an account's process the machine's, whose
+ * `agent-homes` it uses (config-root.ts @@@agent-homes-shared). */
+export function guguHomeEnv(source: NodeJS.ProcessEnv): Record<string, string> {
+  return {
+    GUGU_HOME: resolveGuguHome(source),
+    ...(source.GUGU_MACHINE_HOME ? { GUGU_MACHINE_HOME: source.GUGU_MACHINE_HOME } : {}),
+  }
+}
+
 type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {
   run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
 }
@@ -205,7 +214,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       canReadOwnedStickerLibrary?: (signal?: AbortSignal) => Promise<boolean>
-      getTeamReadAuth?: (signal: AbortSignal) => Promise<RuntimeAuth | null>
+      getEditionToolAuth?: (signal: AbortSignal) => Promise<RuntimeAuth | null>
       transcribeAudio?: BoundAudioTranscription
       generateVideo?: BoundVideoGeneration
       generateImage?: BoundImageGeneration
@@ -379,19 +388,16 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
     const agentUserId = context.kind === 'social' ? context.agentId : undefined
-    // Team read tools need the installation's team organization and billing, asked at each call (never latched).
     const social = context.kind === 'social' && context.forkOf === undefined ? context : null
-    const getTeamReadAuth = social?.getTeamReadAuth
-    const team = social && getTeamReadAuth
-      ? async (requested?: string) => await capabilityOffered('team_org') && await capabilityOffered('billing')
-        ? teamCatalogTools({ supabaseUrl: social.supabaseUrl, anonKey: social.anonKey, getAuth: getTeamReadAuth, signal: grantSignal }, requested)
-        : []
+    const getAuth = social?.getEditionToolAuth
+    const session = social && getAuth
+      ? { supabaseUrl: social.supabaseUrl, anonKey: social.anonKey, getAuth, signal: grantSignal }
       : null
-    if (name && isTeamReadTool(name)) return team ? await team(name) : []
+    if (name && edition.tools.owns(name)) return session ? await edition.tools.list(session, name) : []
     const apps = context.grantKey ? appsFor(context)?.tools(context.grantKey, agentUserId, name) : undefined
-    // An unavailable team service must not hide unrelated public or installed-app catalog entries.
-    const [appTools, teamTools] = await Promise.all([apps, !name && team ? team().catch(() => []) : []])
-    return [...appTools ?? [], ...teamTools]
+    // An unavailable edition service must not hide unrelated public or installed-app catalog entries.
+    const [appTools, editionTools] = await Promise.all([apps, !name && session ? edition.tools.list(session).catch(() => []) : []])
+    return [...appTools ?? [], ...editionTools]
   }, async () => {
     // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
     const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
@@ -568,15 +574,10 @@ export async function buildSocialBridge(
         const auth = await getBoundAuth(signal)
         return ownsLiveAgent(auth, 'The current Agent’s sticker authorization could not be verified', signal)
       },
-      getTeamReadAuth: async (signal: AbortSignal) => {
+      getEditionToolAuth: async (signal: AbortSignal) => {
         const auth = await getBoundAuth(signal)
-        if (deps.forkOf !== undefined) return null
-        // Only a cheap discovery hint; the billing service still verifies session, membership and role on every call.
-        try {
-          const payload = JSON.parse(Buffer.from(auth.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'))
-          if (payload.app_metadata?.gugu_account_kind !== 'team_member') return null
-        } catch { return null }
-        return await ownsLiveAgent(auth, 'The current team Agent could not be verified', signal) ? auth : null
+        if (deps.forkOf !== undefined || !edition.tools.offeredTo(auth.accessToken)) return null
+        return await ownsLiveAgent(auth, 'The current Agent could not be verified', signal) ? auth : null
       },
       ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {

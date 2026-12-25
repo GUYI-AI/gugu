@@ -1,3 +1,4 @@
+import { shownAs } from '../lib/contactDisplayName'
 import { Avatar } from './Avatar'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -9,8 +10,13 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
 import { hasOneToOneOfMine, openMessageSender } from '../lib/openMessageSender'
 import { useMessageSenderTarget } from './chat/MessageSenderContext'
+import { useMobileShell } from '../hooks/useMobileShell'
 
-/** An avatar that opens its member's profile card: the card's Trigger (a second press closes it; its open state is lit). */
+/**
+ * An avatar that opens its member's profile card: the card's Trigger (a second press closes it). Beside the card on the
+ * desktop its open state is lit, to say whose card it is; the phone's card is a bottom sheet over the page, tied to no
+ * avatar, so nothing there is lit.
+ */
 export function MemberProfileAvatarButton({
   member,
   testId,
@@ -36,11 +42,13 @@ export function MemberProfileAvatarButton({
   const sender = useMessageSenderTarget()
   const { user } = useAuth()
   const beside = sender?.kind === 'sender' && hasOneToOneOfMine(sender.userId, member, user?.id) ? sender : null
+  const phone = useMobileShell()
   return (
     <Popover.Trigger
       handle={profile.handle}
       payload={profile.payload}
-      className="gg-pressable border border-transparent bg-transparent data-[popup-open]:border-[var(--primary)] data-[popup-open]:bg-[var(--accent-tint-row)]"
+      className={phone ? 'gg-pressable border border-transparent bg-transparent'
+        : 'gg-pressable border border-transparent bg-transparent data-[popup-open]:border-[var(--primary)] data-[popup-open]:bg-[var(--accent-tint-row)]'}
       data-testid={testId}
       data-group-member-id={member.id}
       data-group-member-type={member.type}
@@ -49,7 +57,7 @@ export function MemberProfileAvatarButton({
       data-profile-member-id={member.id}
       data-profile-member-type={member.type}
       data-profile-member-role={member.role}
-      aria-label={t('profile.viewProfile', { name })}
+      aria-label={t('profile.viewProfile', { name: shownAs(name, member.alias) })}
       // 只开这张卡,❌ 再冒泡成点了这一行 / 这条消息。
       onClick={(event) => {
         event.stopPropagation()

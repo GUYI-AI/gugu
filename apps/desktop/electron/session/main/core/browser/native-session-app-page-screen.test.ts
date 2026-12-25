@@ -21,6 +21,9 @@ it('watches only an existing owned tab, preserves its layout, and releases only 
   mocks.acquire.mockReturnValue(lease);
   expect(nativeSessionAppPageForScreen('other')).toBeNull();
   const screen = nativeSessionAppPageForScreen('owned')!;
+  // Every viewer gets a new wrapper; the tab it shows is what they share.
+  expect(nativeSessionAppPageForScreen('owned')!.surface).toBe(screen.surface);
+  expect(screen.surface).toBe(page);
   const publish = vi.fn();
   await screen.startScreen(publish);
   expect(publish).toHaveBeenCalledWith(expect.objectContaining({ data: Buffer.from('page').toString('base64'), width: 800, height: 600,
@@ -60,4 +63,27 @@ it('recovers a live tab after its first native capture rejects and stops retryin
   await screen.stopScreen();
   await vi.advanceTimersByTimeAsync(1000);
   expect(lease.snapshot).toHaveBeenCalledTimes(2); expect(lease.dispose).toHaveBeenCalledTimes(1);
+});
+
+it('holds the next input until the page has the key, so text cannot overtake Enter', async () => {
+  vi.useFakeTimers();
+  const answers: (() => void)[] = [];
+  const page = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false, sendInputEvent: vi.fn(),
+    mainFrame: { executeJavaScript: vi.fn(() => new Promise<void>(resolve => { answers.push(resolve); })) },
+  });
+  mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]);
+  const screen = nativeSessionAppPageForScreen('owned')!;
+  let taken = false;
+  const enter = screen.input('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter' }).then(() => { taken = true; });
+  await vi.advanceTimersByTimeAsync(10);
+  expect([page.sendInputEvent.mock.calls.length, taken]).toEqual([1, false]);
+  answers[0]!();
+  await enter;
+  await screen.input('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter' });
+  expect(page.mainFrame.executeJavaScript).toHaveBeenCalledTimes(1);
+  // A page that does not answer holds it half a second, no longer.
+  const stuck = screen.input('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a' });
+  await vi.advanceTimersByTimeAsync(500);
+  await stuck;
 });

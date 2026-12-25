@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { PRODUCTION_DB_HOST, serverChannelForDb } from '../../../scripts/build/build-env-preflight.mts'
+import { hasOfficialServerPackages, PRODUCTION_DB_HOST, serverChannelForDb } from '../../../scripts/build/build-env-preflight.mts'
 
 describe('给别的机器装哪条通道的 server(#6264):跟这次构建连的库走', () => {
+  it('only publishes packages for the two official HTTPS backends, independent of channel', () => {
+    const production = `https://${PRODUCTION_DB_HOST}`
+    expect(hasOfficialServerPackages(production + '/')).toBe(true)
+    expect(hasOfficialServerPackages(`https://dev${PRODUCTION_DB_HOST}`)).toBe(true)
+    for (const url of ['', 'http://127.0.0.1:54321', 'https://db.example.test', production + ':8443', production + '/other', production + '.example.test']) {
+      expect(hasOfficialServerPackages(url)).toBe(false)
+    }
+  })
+
   it('连生产库 ⇒ 正式通道', () => {
     expect(serverChannelForDb(`https://${PRODUCTION_DB_HOST}`)).toBe('stable')
     expect(serverChannelForDb(`https://${PRODUCTION_DB_HOST}/`)).toBe('stable')

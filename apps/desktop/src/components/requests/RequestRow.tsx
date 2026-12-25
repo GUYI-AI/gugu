@@ -60,17 +60,33 @@ export function RequestRow({
   const avatar = person
     ? <Avatar name={person.name} avatarUrl={person.avatarUrl ?? null} seed={person.seed} size={avatarSize} isAgent={person.isAgent} />
     : <div className={phone ? 'size-9 rounded-full bg-[var(--card)]' : 'size-[var(--avatar-sm)] rounded-full bg-[var(--card)]'} />
-  const trailing = status
-    ? <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{status}</span>
-    : <div className="nfp-reqactions grid grid-cols-2 gap-2" onClick={(event) => event.stopPropagation()}>
-      <Button variant="secondary" size="sm" className="min-w-[76px]" {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button>
-      <Button variant="primary" size="sm" className="min-w-[76px]" {...acceptData} onClick={onAccept} disabled={loading}>{acceptLabel}</Button>
-    </div>
+  const trailing = <RequestActions status={status} loading={loading} onAccept={onAccept} onReject={onReject} acceptLabel={acceptLabel}
+    rejectLabel={rejectLabel} acceptData={acceptData} rejectData={rejectData} className="nfp-reqactions grid grid-cols-2 gap-2" buttonClassName="min-w-[76px]" />
   return (
     <div className="nfp-reqrow gg-list-row gg-row" role="button" tabIndex={0} data-selected={selected || undefined} onClick={onOpen} onKeyDown={openOnKey(onOpen)} {...rowData}>
       <ListRowContent leading={avatar} title={<span className="nfp-name">{name}</span>} meta={formatCalendarDay(createdAt)} subtitle={sub} trailing={trailing} />
     </div>
   )
+}
+
+// 行尾那一格:等我处理的是两个按钮,办完是灰字。「新的请求」的行与铃铛的行共用(铃铛窄,尺寸由它那一格定)。
+export function RequestActions({ status, loading, onAccept, onReject, acceptLabel, rejectLabel, acceptData, rejectData, className, buttonClassName }: {
+  status: ReactNode
+  loading: boolean
+  onAccept: () => void
+  onReject: () => void
+  acceptLabel: string
+  rejectLabel: string
+  acceptData?: Record<string, string | undefined>
+  rejectData?: Record<string, string | undefined>
+  className?: string
+  buttonClassName?: string
+}) {
+  if (status) return <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{status}</span>
+  return <div className={className} onClick={(event) => event.stopPropagation()}>
+    <Button variant="secondary" size="sm" className={buttonClassName} {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button>
+    <Button variant="primary" size="sm" className={buttonClassName} {...acceptData} onClick={onAccept} disabled={loading}>{acceptLabel}</Button>
+  </div>
 }
 
 // 详情底部:等我处理的是同一对操作(先收起详情,结果落在那一行上),其余是同一句状态。

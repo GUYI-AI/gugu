@@ -19,6 +19,7 @@ import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-f
 import { SESSION_SHELL_CHANNELS } from '@/session/shared/lib/ipc/shell-port'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
 import { rpcOn } from '@/session/renderer/lib/ipc'
+import { thisDeviceId } from '@/store/thisDevice'
 import { linkChangesOf } from '@renderer/lib/remote-sessions/session-list-sync'
 import {
   createSessionHostClient,
@@ -47,6 +48,7 @@ import type {
   SessionpageSessionCreateModels,
   SessionpageSessionCreateOptions,
   SessionpageSessionView,
+  SessionpageSessionCancelResult,
   SessionpageSessionCreateRequest,
   SessionpageSessionCreateResult,
   SessionpageProjectSummary,
@@ -57,7 +59,6 @@ import type {
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
 import { i18n } from '@/i18n/runtime'
 import { link } from '@/lib/connection/link'
-import { registerRemoteQuestionResponder } from '@/lib/questionCardRemote'
 
 /**
  * 手机 → 某台机器的会话页:与别的电脑同一条线(`taskhost.*` 窗口)、同一张有类型的路由表(`sessionTimeline.*`)。
@@ -260,7 +261,7 @@ export function fetchOlder(deviceId: string, sessionId: string, beforeTurnId: st
   return value(rpc(deviceId).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim: true, lean, until }))
 }
 
-export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage): Promise<unknown> {
+export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage) {
   return value(rpc(deviceId).sessionTimeline.sessionSubscribe({ conversationId: sessionId, subscriptionId, cursor, trim: true, terminalPatch: true, lean }))
 }
 
@@ -288,8 +289,8 @@ export function readOpenedFileChunk(deviceId: string, request: SessionpageOpened
 }
 
 /** 停掉正在飞的一轮。受理即返回,停没停下来看时间线。 */
-export function cancelSessionTurn(deviceId: string, sessionId: string): Promise<{ cancelled: boolean }> {
-  return value(rpc(deviceId).sessionTimeline.sessionCancel({ conversationId: sessionId }))
+export function cancelSessionTurn(deviceId: string, sessionId: string, turnId?: string): Promise<SessionpageSessionCancelResult> {
+  return value(rpc(deviceId).sessionTimeline.sessionCancel({ conversationId: sessionId, ...(turnId !== undefined && { turnId }) }))
 }
 
 /**
@@ -313,11 +314,24 @@ export function updateSession(
   return value(rpc(deviceId).sessionTimeline.sessionUpdate(input))
 }
 
-export function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
-  return value(rpc(deviceId).sessionTimeline.sessionRespond(input))
+/**
+ * @@@one-door - Answer a settlement (a card's question, an App install) in a session of `deviceId`, wherever that is.
+ * The caller names the machine, never the pipe: this computer is told apart here and answered over IPC (no host link
+ * reaches oneself), any other machine over its host link (`machineRpc`). On the phone the host link already routes this
+ * phone to its own host (`localPhoneHostRoute`).
+ */
+export async function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
+  return value(machineRpc(deviceId, await isThisComputer(deviceId)).sessionTimeline.sessionRespond(input))
 }
-// A question card asked in a session on another machine is answered through this module (lib/questionCardAnswer.ts).
-registerRemoteQuestionResponder(respondToSettlement)
+
+/** Whether `deviceId` is this desktop. Before this computer knows its own id, saying "not this one" would send the answer
+ *  to an unreachable host link and blame the machine, so that is refused in its own words. */
+async function isThisComputer(deviceId: string): Promise<boolean> {
+  if (!desktopIpc()) return false
+  const here = await thisDeviceId.fetch()
+  if (!here) throw new Error('This computer has not finished identifying itself yet, so the answer was not sent. Try again in a moment.')
+  return deviceId === here
+}
 
 /** 这条会话订阅的推送(只有这个订阅号的:事件 topic 就是它)。 */
 export function subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void {

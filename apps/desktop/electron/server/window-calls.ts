@@ -9,13 +9,22 @@
  */
 import { WINDOW_CALL } from '../foundation/server/attach-protocol';
 
-type WindowCallMethod = 'act' | 'listedSession';
+type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };
 
 let current: WindowLink | null = null;
 let nextId = 0;
+let attached: (() => void) | undefined;
+
+/** Run after the hello handler has installed its publisher, including on a later reconnect. */
+export function onWindowAttached(listener: () => void): () => void {
+  attached = listener;
+  const link = current;
+  if (link) queueMicrotask(() => { if (current === link && attached === listener) listener(); });
+  return () => { if (attached === listener) attached = undefined; };
+}
 
 function windowError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
@@ -31,6 +40,7 @@ export function attachWindowLink(send: (payload: unknown) => void): { reply(payl
   const previous = current;
   const link: WindowLink = { send, pending: new Map() };
   current = link;
+  queueMicrotask(() => { if (current === link) attached?.(); });
   if (previous) failAll(previous, windowError('window_absent', 'The window reconnected before it answered'));
   return {
     reply(payload) {

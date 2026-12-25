@@ -60,6 +60,13 @@ it.each(['light','dark'] as const)('%s: topic and Agent menus dismiss keyboard f
  expect(blur).toHaveBeenCalledTimes(1);expect(end).not.toHaveBeenCalled()
 })
 
+/** The room menu's bottom drawer (PhoneRoomMenu) on a page without a keyboard. */
+function expectRoomDrawer(panel: HTMLElement) {
+ const box=panel.getBoundingClientRect()
+ expect([box.left,box.right]).toEqual([0,window.innerWidth])
+ expect(box.bottom).toBeCloseTo(window.innerHeight,0)
+}
+
 it('marks a topic that calls you in red and other unread with the grey dot, then dispatches the selected topic',async()=>{
  await mount();expect(document.querySelector('.gg-phone-topic-count')?.textContent).toBe('1')
  await page.getByTestId('phone-room-topics').click()
@@ -67,13 +74,13 @@ it('marks a topic that calls you in red and other unread with the grey dot, then
  const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
  await waitForEntranceSettled(panel)
- // The shared menu, from its button: 300 wide, 8 px above it, no title, close button or search for two topics.
- expect(panel.getBoundingClientRect().width).toBe(300)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8,0)
- // Honour the trigger's horizontal anchor unless the shared menu must shift inside its 8px viewport edge.
- const anchoredLeft = Math.min(button.getBoundingClientRect().left, window.innerWidth - 8 - panel.getBoundingClientRect().width)
- expect(panel.getBoundingClientRect().left).toBeCloseTo(anchoredLeft,0)
- expect(panel.querySelector('h2, input, [aria-label="关闭"]')).toBeNull()
+ // The compact bottom drawer: as wide as the page and flush with its bottom, whichever key opened it.
+ expect(button.getBoundingClientRect().width).toBeGreaterThan(0)
+ expectRoomDrawer(panel)
+ // The drawer's title row (the composer sheet's): its name and Close; no search over two topics.
+ expect(panel.querySelector('.gg-phone-bottom-sheet-title-row > h2')!.textContent).toBe('话题')
+ expect(panel.querySelector('[aria-label="关闭"]')).not.toBeNull()
+ expect(panel.querySelector('input')).toBeNull()
  expect(panel.textContent).not.toContain('›')
  const called=document.querySelector('[data-topic-id="topic-0"] .gg-chip')!,news=document.querySelector('[data-topic-id="topic-1"] .gg-chip')!
  expect([called.getAttribute('data-tone'),called.textContent]).toEqual(['danger','@1'])
@@ -91,8 +98,8 @@ it('opens the existing profile card for another person’s Agent without enterin
  const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-agents"]')!
  await waitForEntranceSettled(panel, { subtree: true })
- expect(panel.getBoundingClientRect().width).toBe(300)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8,0)
+ expect(button.getBoundingClientRect().width).toBeGreaterThan(0)
+ expectRoomDrawer(panel)
  expect(panel.querySelector('[data-testid="phone-room-agent"]')!.lastElementChild!.tagName.toLowerCase()).not.toBe('svg')
  await page.getByTestId('phone-room-agent').click()
  await until('existing profile card',()=>!!document.querySelector('[data-profile-member-id="peer-agent"]'))
@@ -114,8 +121,7 @@ it('keeps the menu in a narrow viewport and exposes a real failed read with Retr
  await page.getByRole('button',{name:'重试',exact:true}).click();expect(retry).toHaveBeenCalledOnce()
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  await waitForEntranceSettled(panel);const box=panel.getBoundingClientRect()
- // The shared menu keeps 8 px from the screen's edges.
- expect(box.left).toBeGreaterThanOrEqual(8);expect(box.right).toBeLessThanOrEqual(312);expect(box.bottom).toBeLessThanOrEqual(640)
+ expect([box.left,box.right,box.bottom]).toEqual([0,320,640])
  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
 })
 

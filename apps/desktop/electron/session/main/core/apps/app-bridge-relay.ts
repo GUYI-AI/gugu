@@ -5,6 +5,7 @@ import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatc
 import {
   APP_HOST_ACTION_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
+  APP_CHOOSE_CREDENTIAL_METHOD,
   INSTALLED_NOT_SHOWN_NOTE,
   type AppInstallConsentRequest,
   type AppInstallConsentResult,
@@ -209,6 +210,15 @@ export function actInWindow(action: AppHostAction): Promise<AppHostActionResult>
 export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
   return Promise.resolve().then((): Promise<unknown> => {
     const window = requireHostWindow();
+    if (method === 'appMemberFaces') return window.drawMemberFaces(params as Parameters<typeof window.drawMemberFaces>[0]);
+    if (method === 'appListChanged') return window.notifyInstalledExtensionsChanged();
+    if (method === 'appRenderer') {
+      const request = params as { embedderId: number; method: string; params: unknown };
+      if (![APP_PICK_DISPATCH_TARGET_METHOD, APP_CHOOSE_CREDENTIAL_METHOD, APP_HOST_ACTION_METHOD].includes(request.method)) {
+        throw new Error('Unknown App renderer command');
+      }
+      return window.invokeRendererExtensions(request.method, request.params, request.embedderId);
+    }
     if (method === 'act') return window.act(params as AppHostActionCommand);
     if (method === 'listedSession') {
       const { sessionId, hint } = params as { sessionId: string; hint?: { deviceId?: string; projectId?: string } };
@@ -251,11 +261,14 @@ const INSTALLED_CHANGED_WAIT_MS = 1500;
  */
 export function announceInstalledChanged(
   notify: () => Promise<void> = notifyInstalledAppsChanged,
+  refreshed = true,
 ): Promise<'shown' | 'pending' | 'failed'> {
   const told = notify().then(
     () => 'shown' as const,
     () => 'failed' as const,
   );
+  // Still notify the list of the installed bundle when a page failed to refresh.
+  if (!refreshed) return Promise.resolve('failed');
   const waited = new Promise<'pending'>((resolve) => {
     setTimeout(() => resolve('pending'), INSTALLED_CHANGED_WAIT_MS).unref();
   });

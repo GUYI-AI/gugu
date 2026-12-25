@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { PASSWORD_FILL_EVENT, takePasswordFill, type PasswordBetaUi, type PasswordField, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
+import { PASSWORD_FILL_EVENT, takePasswordFill, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordGrantCandidates, passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { ReadingSlot } from '../ui/ReadingSlot'
@@ -12,13 +12,15 @@ import { ChevronRight, Eye, EyeOff, Lock, LockOpen, Plus, Trash, X } from '@/lib
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { Button } from '../ui/Button'
-import { Sheet } from '../ui/Sheet'
 import { Field } from '../ui/Field'
 import { IconButton } from '../ui/IconButton'
 import { SearchField } from '../ui/SearchField'
+import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
 import { usePasswordCommand } from '../password/passwordModel'
 import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { messageForUser } from '@/lib/userFacingError'
 
 declare global { interface Window { passwordVaultBeta?: PasswordBetaUi } }
 
@@ -91,7 +93,7 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     if (view.kind === 'form') return <CredentialForm key={view.id ?? 'new'} item={item} {...props} />
     if (view.kind === 'request') return <RequestedForm key={view.requestId} requestId={view.requestId} {...props} />
     if (view.kind === 'detail' && item) return <CredentialDetail key={item.reference.id} item={item} {...props} />
-    if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} snapshot={snapshot} />
+    if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} />
   })()
   if (screen) return <>{screen}{offer}</>
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
@@ -114,10 +116,7 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
       {hasItems && !listed?.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noMatches')}</span>} />}
       {snapshot && !snapshot.items.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.empty')}</span>} />}
     </SettingsGroup>
-    {failure && <div className="flex items-center gap-2" data-testid="password-vault-failed">
-      <SettingsNote tone="danger" role="alert">{failure.message}</SettingsNote>
-      <Button variant="secondary" size="sm" onClick={retryOf(vault)}>{t('passwords.retry')}</Button>
-    </div>}
+    {failure && <ReadFailed kind="page" data-testid="password-vault-failed" message={messageForUser(failure)} onRetry={retryOf(vault)} />}
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
     {offer}
   </SettingsPage>
@@ -278,26 +277,29 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
       <SettingsRow title={<span className="text-[var(--danger)]">{t('passwords.delete')}</span>} onClick={() => setConfirming(true)} />
     </SettingsGroup>
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-    {confirming && <Sheet onClose={() => setConfirming(false)} desktopWidth="400px" mobileFitContent ariaLabel={t('passwords.deleteLabel', { name: title(item) })}
-      testId="password-delete-dialog" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('passwords.deleteTitle', { name: title(item) })}</div>
-        <div className="text-[length:var(--font-body)] leading-[1.5] text-[var(--muted-fg)]">{t('passwords.deleteBody')}</div>
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={() => setConfirming(false)}>{t('passwords.cancel')}</Button>
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }}>{t('passwords.delete')}</Button>
-        </div>
-      </div>
-    </Sheet>}
+    {confirming && <Confirm title={t('passwords.deleteTitle', { name: title(item) })} label={t('passwords.deleteLabel', { name: title(item) })} body={t('passwords.deleteBody')} action={t('passwords.delete')} busy={busy}
+      testId="password-delete-dialog" onClose={() => setConfirming(false)}
+      onConfirm={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }} />}
   </SettingsPage>
 }
 
-function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { item: PasswordItem; snapshot: PasswordSnapshot }) {
+function GrantsPage({ item, busy, run, go, error }: ScreenProps & { item: PasswordItem }) {
   const { t } = useTranslation('settings')
   useSettingsDetail(`password-grants:${item.reference.id}`, t('passwords.authorizedAgents'), () => go({ kind: 'detail', id: item.reference.id }))
   const [query, setQuery] = useState('')
+  const reading = useReplica(passwordGrantCandidates, [])
+  return <SettingsPage data-testid="password-grants">
+    <SearchField aria-label={t('passwords.searchAgents')} placeholder={t('passwords.searchAgentsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
+    <ReadingSlot reading={reading} placeholder="h-24 w-full">
+      {candidates => <GrantLists candidates={candidates} item={item} busy={busy} run={run} query={query} />}
+    </ReadingSlot>
+    {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
+  </SettingsPage>
+}
+
+function GrantLists({ candidates, item, busy, run, query }: Pick<ScreenProps, 'busy' | 'run'> & { candidates: PasswordGrantCandidate[]; item: PasswordItem; query: string }) {
+  const { t } = useTranslation('settings')
   const [adding, setAdding] = useState(false)
-  const candidates = snapshot.candidates
   const label = (subject: string) => candidates.find(value => value.subject === subject)
   const set = (subject: string, level?: 'read' | 'write') => {
     const others = item.grants.filter(grant => grant.subject !== subject)
@@ -313,8 +315,7 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
       onClick={() => set(subject, level)}>{t(LEVEL[level])}</Button>)}
     {current && <Button variant="ghost" size="sm" disabled={busy} onClick={() => set(subject)}>{t('passwords.revoke')}</Button>}
   </div>
-  return <SettingsPage data-testid="password-grants">
-    <SearchField aria-label={t('passwords.searchAgents')} placeholder={t('passwords.searchAgentsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
+  return <>
     <SettingsGroup note={t('passwords.grantsNote')}>
       {granted.map(grant => <SettingsRow key={grant.subject} title={label(grant.subject)?.name ?? t('passwords.removedAgent')} control={levels(grant.subject, grant.level)} />)}
       {!item.grants.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noGrants')}</span>} />}
@@ -324,6 +325,5 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
       {available.map(value => <SettingsRow key={value.subject} title={value.name} control={levels(value.subject)} />)}
       {!available.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noCandidates')}</span>} />}
     </SettingsGroup>}
-    {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-  </SettingsPage>
+  </>
 }

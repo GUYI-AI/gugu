@@ -1,5 +1,11 @@
-import feeds from './updateFeeds.json'
+import officialFeeds from './updateFeeds.json'
+import regions from './regions.json'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { sitePage } from '@gugu/core/shared/siteOrigin'
 import type { UpdateChannel } from '../shared/update-policy'
+
+// The China edition has its own download site and ships the stable channel only.
+const feeds: { stable: string; beta: string } = CN_BUILD ? { stable: regions.cn.feeds.stable, beta: '' } : officialFeeds
 
 // @@@5737 更新通道:**每个 tier 只跟自己那条**。正式版追正式版,Beta 追 Beta,验收包谁也不追。
 //
@@ -24,8 +30,8 @@ export function resolveUpdateChannel(tier: string): UpdateChannel {
 
 /** 通道的 feed 地址。none 没有地址 —— 调用方必须先关掉更新器,不是拿个空串去查。 */
 export function updateFeedUrl(channel: UpdateChannel): string | null {
-  if (channel === 'stable') return feeds.stable
-  if (channel === 'beta') return feeds.beta
+  if (channel === 'stable') return feeds.stable || null
+  if (channel === 'beta') return feeds.beta || null
   return null
 }
 
@@ -84,7 +90,6 @@ export const STABLE_UPDATE_FEED_URL: string = feeds.stable
  * 所以地址里带平台。判据取**运行时**的 process.platform,❌ 不在构建期烘进去 ——
  * 同一份渲染层产物会被 mac 与 windows 两个包共用,烘进去必然有一边是错的。
  */
-export const SITE_URL: string = feeds.site
 
 /** 运行平台 → 帮助中心里那一段。认不出的返回 null,调用方据此关掉这件事,❌ 不猜一个端。 */
 export function releaseNotesPlatform(platform: string): string | null {
@@ -97,8 +102,9 @@ export function releaseNotesPlatform(platform: string): string | null {
 
 /** 这个端的发布说明页 —— 弹窗底下那句「在网页上看全部」指的就是它。 */
 export function releaseNotesPageUrl(platform: string): string | null {
+  // The help center is on the build's site (siteOrigin.ts); a build without a site has no release notes page.
   const slug = releaseNotesPlatform(platform)
-  return slug === null ? null : new URL(`help/release-notes/${slug}/`, SITE_URL).toString()
+  return slug === null ? null : sitePage(`help/release-notes/${slug}/`)
 }
 
 /** 应用真正取的那一份。与页面同源推导 —— 站点改结构时两个地址一起动,不会漂。 */

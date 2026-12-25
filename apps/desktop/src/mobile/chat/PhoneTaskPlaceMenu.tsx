@@ -4,6 +4,7 @@ import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker'
 import { Button } from '@/components/ui/Button'
 import { messageForUser } from '@/lib/userFacingError'
+import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { Check, ChevronRight, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { CreateMachine } from '../../components/session-watch/create-target'
@@ -12,8 +13,9 @@ import { NameEnds } from '../composer/NameEnds'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
-/** Its folders can be read now: a listing does not wake a computer that sleeps. */
-const canBrowse = (row: CreateMachine) => row.device.is_online && row.available
+/** Its folders can be listed now. The rows never hold the cloud computer (`visibleMachines` leaves it out), so there is
+ *  nothing asleep to wake here: online is the whole rule. */
+const canBrowse = (row: CreateMachine) => row.device.is_online
 /**
  * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, with each computer named on the same row, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
  * the folders of the computer used last; the computer is one line over them, and the computers are behind that line.
@@ -64,7 +66,12 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const deviceId = computer.device.device_id
     return <PhoneComposerSheet {...sheet} title={translateSessionMessage('groupAgent.chooseFolder')} className="gg-phone-place-sheet gg-phone-place-browse" onBack={offered.length ? () => go('folders') : undefined}>
       {computers.length > 1 && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
-      <RemoteFolderPicker key={deviceId} compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
+      {/* A computer gone offline while its folders are open is said so, with when it was last seen; back online, they are listed again. */}
+      {canBrowse(computer)
+        ? <RemoteFolderPicker compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
+        : <div className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-offline">
+          <ConnectionStatus state="device_offline" subject={machineLabel(computer.device)} lastSeenAt={computer.device.last_seen_at} />
+        </div>}
       {error && <p role="alert" className="gg-aw-action-error">{error}</p>}
     </PhoneComposerSheet>
   }
@@ -106,12 +113,14 @@ function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, d
   return <Button variant="ghost" className="gg-phone-composer-choice" data-testid={testId} data-option-id={id}
     {...(drill ? {} : { role: 'radio', 'aria-checked': !!selected })} data-selected={selected || undefined} disabled={off} onClick={onClick}>
     {icon}
-    <span className="flex min-w-0 flex-1"><NameEnds>{name}</NameEnds></span>
-    {(detail || off) && <span className="gg-phone-place-detail">
-      {detail && <NameEnds>{detail}</NameEnds>}
-      {where && <span className="gg-phone-place-parent"> · {where}</span>}
-      {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
-    </span>}
+    <span className="gg-phone-place-words">
+      <span className="flex min-w-0"><NameEnds>{name}</NameEnds></span>
+      {(detail || off) && <span className="gg-phone-place-detail">
+        {detail && <NameEnds>{detail}</NameEnds>}
+        {where && <span className="gg-phone-place-parent"> · {where}</span>}
+        {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
+      </span>}
+    </span>
     {drill ? <ChevronRight /> : !off && selected && <Check />}
   </Button>
 }

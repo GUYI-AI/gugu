@@ -17,7 +17,7 @@ import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, ty
  *   The database judges a whisper (gugu-supabase #84); whoever it refuses is `not-found` (F78: the App drops them), with
  *   its words. Whoever receives it sees that this App sent it for the person (#6840).
  * - Written as the person (`sender_user_id`) — or as the person's own agent that works the page (owner 10-14), with the
- *   person's token, as the database lets them write for an agent of theirs in the chat (`chat.can_act_as`, gugu-supabase
+ *   person's token, as the database lets them write for an agent of theirs in the chat (`chat.can_act_as`, gugu-backend
  *   #116) — with `via_app` = the App: which App said it is a fact of the message, not a part of its text. The server
  *   limits it to 30 a minute per sender and App (`rate-limited`).
  * - `visible` (owner 10-25「允许」): not a whisper but a message the chat sees, `@` its member — the bubble says which App
@@ -307,11 +307,12 @@ export interface AppDispatchPlatform extends AppSendPlatform {
 async function pickInSheet(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, text: string, visible: boolean): Promise<DispatchPicked> {
   const offers = dispatchOffers(call, { inChat: here.chat !== null, agents: platform.agents !== undefined });
   if (offers.length === 0) throw new AppSendError('not-found', 'Nothing here to hand it to: name a target (to)');
+  if (call.preselect && !offers.includes('my-agent')) throw new AppSendError('invalid', 'preselect ticks one of the person\'s agents: the sheet here lists none (offer my-agent)');
   const { token, userId } = await platform.account();
   const pills = named(call.refs) ? (await pillsOf(token, refsOf(call.refs))).pills.map((pill) => pill.label) : [];
   // The person is not among whom they hand it to: a whisper to oneself is refused.
   const chat = here.chat && { ...here.chat, members: (here.readMembers ? await here.readMembers() : here.chat.members).filter((member) => member.id !== `user:${userId}`) };
-  return platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
+  return platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: call.preselect ?? here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
 }
 
 async function draftIntoChat(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, to: NonNullable<DispatchPicked>['to'] | null, text: string): Promise<{ to: DispatchTarget }> {

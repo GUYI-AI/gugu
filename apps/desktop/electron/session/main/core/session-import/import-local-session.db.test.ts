@@ -48,6 +48,8 @@ vi.mock('./codex-task-process', () => ({
     conflicts: [], selected: Object.fromEntries(rows.map(row => [row.id, [{ relativePath: row.relativePath }]])),
   }),
 }));
+// The copy into Gugu's root is claude-history.test.ts's, on a real disk.
+vi.mock('./claude-history', () => ({ managedClaudeRecord: async (path: string) => path.replace('/home/u/.claude', '/managed') }));
 vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexHistory: async () => {} }));
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => '/managed' }));
 vi.mock('@gugu/session-plugins/agents', () => ({ pluginRegistry: { get: () => ({ capabilities: { sessionBundle: { configRoot: {} } } }) } }));
@@ -152,7 +154,7 @@ describe('importLocalSession', () => {
       expect(importedProviderSessionId(lastCreateSessionParams())).toBe(CLAUDE_SESSION);
       // Where the record is, so background indexing reads it without opening the session first.
       expect(lastCreateSessionParams().sessionConfig.initialSession?.origin)
-        .toMatchObject({ recordPath: '/home/u/.claude/projects/-work-webapp/session.jsonl' });
+        .toMatchObject({ recordPath: '/managed/projects/-work-webapp/session.jsonl' });
     });
 
     it('the group the person picked before importing is the agent\'s birth group; none picked, none given', async () => {

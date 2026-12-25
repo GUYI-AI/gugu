@@ -18,6 +18,9 @@ import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/cha
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
 
 // The group has one of my folders mounted on 'machine': a group task starts only in one of the group's folders.
+// The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
+// retried, that keeps the place unread for seconds).
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
   useAgentCreationMounts: (chatId: string | null) => chatId === 'chat'
     ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
@@ -184,7 +187,7 @@ describe('chat editor draft writes', () => {
     } } as unknown as ReturnType<typeof sessionRpc.machineRpc>)
     function Host() {
       const base = useDevicesStore()
-      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" /></DevicesContext.Provider>
     }
     try {
       await import('@/mobile/agent-watch/CreateSessionPage')

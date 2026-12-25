@@ -15,10 +15,7 @@ export type PendingPrompt = {
   attachments?: ChatAttachment[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
-  /**
-   * 发出的时刻:这一轮唯一的计时起点。真的那一轮开出时带着同一个时刻(`PromptInput.sentAt`),交接时计时不回跳、
-   * 那句话也不跳(同一天)。
-   */
+  /** Position and date of the input, retained when the runtime takes it over. */
   sentAt?: number;
   /** A host queue row: new history (a seed while the session attaches) does not take it, only its own turn does. */
   held?: boolean;
@@ -28,6 +25,7 @@ export type PendingPrompt = {
   delivery?: InputSendStatus;
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
+  /** Where its host's row stands, once this page saw one. */
   hostSequence?: number;
   /** The sender's own copy (a refusal, or an input its host does not hold yet): rebuilt from the outbox, never retained as a host receipt. */
   fromSender?: boolean;
@@ -39,6 +37,23 @@ export type PendingPrompt = {
  * for a delivery the host received (`received`), the ids of the messages its envelope carries. By ids alone, never words. */
 export function inputShown(input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>, turns: readonly TranscriptTurn[]): boolean {
   return turns.some(turn => turn.items.some(item => showsInput(item, input)));
+}
+
+/**
+ * Whether the timeline has taken a sent input over from the page's copy (`PendingPrompt`): a turn of the agent shows it
+ * (the one running, or one that ran), or its own insert turn shows it where no run follows (failed, unknown, held for
+ * the person's choice). Shown in its insert turn on its way, it is not yet: the copy still draws the process row of the
+ * turn it starts (`activeTurnWithPending` draws only that row then), until the agent's turn takes over. Dropped on the
+ * insert alone, that row went for a frame and came back with the turn.
+ */
+export function inputTakenOver(input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>, turns: readonly TranscriptTurn[]): boolean {
+  const id = typeof input === 'string' ? input : input.id;
+  return turns.some(turn => turn.items.some(item => showsInput(item, input) && item.kind === 'message'
+    && (turn.id !== insertTurnId(id) || noRunFollows(item._meta?.[DELIVERY_META] as InsertDelivery | undefined))));
+}
+
+function noRunFollows(delivery: InsertDelivery | undefined): boolean {
+  return delivery?.state === 'failed' || delivery?.state === 'unknown' || delivery?.state === 'awaiting-choice';
 }
 
 function showsInput(item: TranscriptTurn['items'][number], input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>): boolean {
@@ -90,6 +105,17 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
     ? [...turn.items, ...items] : [...items, ...turn.items] };
 }
 
+/**
+ * A page opened during startup or retry may have no sender copy at all. The host already drew its
+ * insert in history. While it is being received, only the untimed header belongs in the live tier.
+ */
+export function startingInsert(turn: TranscriptTurn | undefined): TranscriptTurn | null {
+  const item = turn?.items[0];
+  if (!turn || item?.kind !== 'message' || turn.id !== insertTurnId(item.id)) return null;
+  const delivery = item._meta?.[DELIVERY_META] as InsertDelivery | undefined;
+  return delivery?.state === 'receiving' ? { ...turn, items: [], sending: true } : null;
+}
+
 /** Empty previous process headers must collapse when the pending row first becomes visible, not at native echo. */
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
@@ -136,9 +162,11 @@ export function withPageRows({ committed, active }: { committed: readonly Transc
     const kept = turn === active ? undefined : memory.turns.get(turn);
     if (kept?.incoming === incoming) return kept.turn;
     const items = turn.items.map(item => {
-      const input = incoming.find(one => showsInput(item, one));
+      // One message can carry several deliveries handed over at once: each of their rows is shown by it.
+      const inputs = incoming.filter(one => showsInput(item, one));
+      for (const one of inputs) shown.add(one.id);
+      const [input] = inputs;
       if (!input || item.kind !== 'message') return item;
-      shown.add(input.id);
       return input.delivery && deliveryShownIn(turn, input.id, input.delivery.state) ? { ...item, sendStatus: input.delivery } : item;
     });
     const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
@@ -184,7 +212,7 @@ function deliveryShownIn(turn: TranscriptTurn, id: string, state: InputSendStatu
 }
 
 /** The host's word for a held message's delivery, as the page draws it; its failure as the person reads it (`failureText`). */
-function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
+export function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
   if (delivery.state === 'failed') return { state: 'failed', retryable: delivery.resendable, error: failureText(delivery.failure) };
   if (delivery.state === 'unknown') return { state: 'unknown', retryable: delivery.resendable, ...(delivery.failure ? { error: failureText(delivery.failure) } : {}) };
   return { state: delivery.state };
@@ -194,6 +222,7 @@ function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string)
 export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
   return {
     id: insertTurnId(prompt.id),
+    sending: true,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),

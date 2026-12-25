@@ -6,7 +6,7 @@ import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { announceTopicLineChange, type TopicLineChange } from '@/lib/topicLineChanges'
 import type { Reading } from '@/lib/replica'
 import type { topicService } from '@/lib/topics'
-import { useTopicsOfChat } from '@/hooks/useTopics'
+import { topicsBySourceMessage, useTopicsOfChat } from '@/hooks/useTopics'
 
 const io = vi.hoisted(() => {
   const state: { listing: TopicSummary[] | undefined } = { listing: undefined }
@@ -180,4 +180,11 @@ describe('useTopicsOfChat', () => {
     expect(io.refresh).toHaveBeenCalledExactlyOnceWith('source')
     expect(io.list).not.toHaveBeenCalled()
   })
+})
+
+it('hangs each topic under the message it grew from; a topic opened without a source hangs under none', () => {
+  const sourceless = { ...topic('sourceless', 'Release notes'), source_message_id: null }
+  const index = topicsBySourceMessage([topic('a', 'A'), sourceless, topic('b', 'B')])
+  expect([...index.keys()]).toEqual(['seed-message'])
+  expect(index.get('seed-message')?.map(row => row.chat_id)).toEqual(['a', 'b'])
 })

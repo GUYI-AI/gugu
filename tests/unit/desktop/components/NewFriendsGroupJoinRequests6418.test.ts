@@ -4,7 +4,7 @@
 //   ① 申请出现在列表里,说明行写清「申请加入哪个群」,附言跟在后面;
 //   ② 同意/拒绝真的调到 decide_group_join,处理完重读申请与群列表;
 //   ③ 库里按当下事实拒绝(如人数已满)时,产品文案原样显示在这条申请下 —— ❌ 静默;
-//   ④ 打开「新的请求」什么都不读:库里每变一次就给群主、管理员和发起人发 friend_requests_changed(gugu-supabase
+//   ④ 打开「新的请求」什么都不读:库里每变一次就给群主、管理员和发起人发 friend_requests_changed(gugu-backend
 //     迁移 20261002091500),入群申请随那个事件读。
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -96,6 +96,16 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
     expect(byId('join-2').textContent).toContain('已同意')
     expect(byId('join-3').textContent).toContain('已拒绝')
     for (const id of ['join-2', 'join-3']) expect(byId(id).querySelector('button')).toBeNull()
+  })
+
+  it('我给申请人设过备注:这一行和点开的详情都用备注名', async () => {
+    await renderPanel({ groupJoinRequests: [joinRequest()], contacts: [{ id: 'applicant-1', display_name: '申请人甲', avatar: null, alias: '老同事' }] })
+    expect(joinRow()?.textContent).toContain('老同事')
+    expect(joinRow()?.textContent).not.toContain('申请人甲')
+    await clickElement(joinRow()!.querySelector('[role="button"]') as HTMLElement)
+    const detail = document.querySelector('[data-testid="request-detail"]')
+    expect(detail?.textContent).toContain('老同事')
+    expect(detail?.textContent).not.toContain('申请人甲')
   })
 
   it('替别人拉 Agent 的申请:说明行写的是谁要把 Agent 拉进哪个群', async () => {

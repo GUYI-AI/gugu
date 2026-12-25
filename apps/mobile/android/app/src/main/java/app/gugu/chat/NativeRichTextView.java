@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.text.Layout;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,11 +13,27 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Code block decoration only. Selection highlighting and drag handles remain Android's. */
+/**
+ * Code block decoration, and a tap that leaves the selection alone. Selection highlighting and drag handles remain Android's.
+ */
 final class NativeRichTextView extends TextView {
     private final Paint blockPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<Block> blocks = new ArrayList<>();
     NativeRichTextView(Context context) { super(context); }
+
+    // Android collapses a selection on a tap. Here a tap inside the message keeps it, so the TextView sees a cancel
+    // instead of the tap's release; a long press still selects another word, and the handles are windows of their own.
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() != MotionEvent.ACTION_UP || !hasSelection()
+                || event.getEventTime() - event.getDownTime() >= ViewConfiguration.getLongPressTimeout()) {
+            return super.onTouchEvent(event);
+        }
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.onTouchEvent(cancel);
+        cancel.recycle();
+        return true;
+    }
 
     void setCodeBlocks(JSONArray values, float scale) throws JSONException {
         blocks.clear();

@@ -2,9 +2,8 @@
 /**
  * CopyButton — shared copy-to-clipboard button.
  *
- * Two variants:
- *   'inline'  — used in the message footer: text label + icon, appears on group-hover.
- *   'overlay' — used in code blocks: icon-only, absolute positioned top-right.
+ * Used in the message footer: text label + icon, appears on group-hover. Code blocks have their own button, drawn by
+ * the shared markdown pipeline (`core/markdown/to-html.ts`).
  *
  * State is managed by createClipboard (Lane B — never touches measure).
  */
@@ -13,12 +12,11 @@ import { Show } from 'solid-js';
 import { IconCheck, IconCopy } from './icons';
 import { createClipboard } from './use-clipboard';
 import { useCommands } from '../contexts/CommandsContext';
-import { copyButtonInline, copyButtonOverlay } from './copy-button.css';
+import { copyButtonInline } from './copy-button.css';
 import { useChatTranslator, type ChatTranslationKey } from '@session-chat/localization';
 
 type CopyButtonProps = {
   text: string;
-  variant: 'inline' | 'overlay';
   /**
    * 这颗按钮的文案键。默认 `'transcript.copy'`。
    *
@@ -28,6 +26,8 @@ type CopyButtonProps = {
    * 收紧成键联合之后，那种写法在编译期就被拒收。
    */
   labelKey?: ChatTranslationKey;
+  /** The text is the agent's words: the host may mark the copy. */
+  agent?: boolean;
 };
 
 export function CopyButton(props: CopyButtonProps) {
@@ -45,27 +45,12 @@ export function CopyButton(props: CopyButtonProps) {
   const label = () => translate(props.labelKey ?? 'transcript.copy');
   const ariaLabel = () => (copied() ? `${label()} - ${translate('transcript.copied')}` : label());
 
-  if (props.variant === 'overlay') {
-    return (
-      <button
-        type="button"
-        class={copyButtonOverlay}
-        aria-label={ariaLabel()}
-        onClick={() => copy(props.text)}
-      >
-        <Show when={copied()} fallback={<IconCopy />}>
-          <IconCheck />
-        </Show>
-      </button>
-    );
-  }
-
   return (
     <button
       type="button"
       class={copyButtonInline}
       aria-label={ariaLabel()}
-      onClick={() => copy(props.text)}
+      onClick={() => copy(props.agent ? commands().agentCopyText?.(props.text) ?? props.text : props.text)}
     >
       <Show when={copied()} fallback={<IconCopy />}>
         <IconCheck />

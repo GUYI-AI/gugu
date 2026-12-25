@@ -375,7 +375,7 @@ div.gg-settings-identity {
 .gg-settings-identity-number { display: inline-flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
 .gg-settings-identity-number > span:first-child { flex-shrink: 0; }
 .gg-settings-nav-pane[data-mobile] div.gg-settings-identity {
-  column-gap: var(--spacing-sm);
+  column-gap: var(--spacing-md);
   row-gap: var(--spacing-xs);
   padding: var(--spacing-sm) 0 var(--spacing-lg);
 }
@@ -390,10 +390,23 @@ div.gg-settings-identity {
 }
 /* 手机「我的」是开放分组:不套卡、行间不画线,铺在全线渐变上(v7.12,owner 10-26)。 */
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-caption {
-  padding-inline: var(--spacing-lg);
+  padding-inline: 0;
 }
+/* Two edges, as in the message list: 16 for the face and what heads a group, 68 for every name (16 + 40 + 12). An icon
+   stands in the middle of the face's column. */
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item {
   min-height: calc(var(--control-h-touch) + var(--spacing-sm));
+  /* A pressed row is tinted from edge to edge of the screen, like a row of the message list; its focus ring stays inside. */
+  width: calc(100% + 2 * var(--spacing-lg));
+  margin-inline: calc(-1 * var(--spacing-lg));
+  padding-inline: var(--spacing-lg);
+  gap: var(--spacing-md);
+  border-radius: 0;
+  outline-offset: -2px;
+}
+.gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-list-row-leading {
+  width: var(--avatar-md);
+  justify-content: center;
 }
 .gg-settings-nav-pane[data-mobile] > .gg-settings-nav-header {
   padding-inline: var(--spacing-md);
@@ -401,10 +414,19 @@ div.gg-settings-identity {
 .gg-settings-nav-pane[data-mobile] div.gg-settings-nav-body {
   padding-inline: var(--spacing-md);
 }
+.gg-settings-nav-pane[data-mobile] div.gg-settings-nav-scroll {
+  margin-inline: calc(-1 * var(--spacing-lg));
+  padding-inline: var(--spacing-lg);
+}
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-list-row-leading svg {
   width: var(--icon-lg);
   height: var(--icon-lg);
 }
+/* A space's 28px mark (@@@me-spaces) centres on the icon column, so its name starts where the other rows' text does. */
+.gg-settings-nav-space-mark { display: flex; justify-content: center; width: var(--icon-lg); }
+.gg-settings-nav-space-mark > * { flex: none; }
+/* The team's drawn face fills the mark: the icon size above is for the row icons, and would leave it off centre. */
+.gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-settings-nav-space-mark [data-group-face] svg { width: 100%; height: 100%; }
 
 /* 页名与内页正文共用一条左缘。只移动标题车道,右上关闭钮仍在弹窗边缘。 */
 .gg-settings-detail:not([data-mobile]) > .gg-pane-header {

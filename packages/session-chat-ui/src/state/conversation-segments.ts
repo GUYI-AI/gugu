@@ -1,3 +1,4 @@
+import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
@@ -5,6 +6,7 @@ import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/ques
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage, TranscriptTurn } from '@session-chat/model';
 import { turnProcessId } from './turn-fold';
+import { turnOutputs } from './turn-outputs';
 
 type ConversationSegment = {
   kind: 'segment';
@@ -69,7 +71,8 @@ function canBeContinued(turn: TranscriptTurn): boolean {
 
 /** `turn` appended to `previous`: one turn under `previous`'s id, so its process line, fold state and anchors stay put. */
 function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): ContinuedTurn {
-  const idle = previous.endedAt !== undefined && turn.startedAt !== undefined ? Math.max(0, turn.startedAt - previous.endedAt) : 0;
+  const resumed = ranFrom(turn);
+  const idle = previous.endedAt !== undefined && resumed !== undefined ? Math.max(0, resumed - previous.endedAt) : 0;
   const resumedAfterIdle = new Map(previous.resumedAfterIdle);
   resumedAfterIdle.set(turn.items[0].id, idle);
   const terminals = previous.terminals || turn.terminals ? [...(previous.terminals ?? []), ...(turn.terminals ?? [])] : undefined;
@@ -133,6 +136,59 @@ function leaves(items: readonly ChatItem[]): ChatItem[] {
 }
 
 /**
+ * A step still unfinished when the person spoke. It stays under their words once it finishes and after a reload, which
+ * its recorded completion time shows; a finished record without one stays where it was. A step that makes a picture or
+ * a file keeps its place, where its tile is.
+ */
+function outlives(item: ChatItem, at: number, turnId: string, active: boolean): boolean {
+  if (!('toolCallId' in item) || turnOutputs([item], [], null, turnId, turnId, true)) return false;
+  const completedAt = 'completedAt' in item ? item.completedAt : undefined;
+  return completedAt !== undefined ? completedAt > at : active && 'status' in item && item.status === 'running';
+}
+
+/** Moves each step that outlived what the person said from the line above it to the line under the last such message. */
+function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active: boolean): void {
+  const steers = blocks.flatMap(block => {
+    if (block.kind !== 'input' || block.item.kind !== 'message' || block.item.role !== 'user') return [];
+    const at = conversationEventAt(block.item);
+    return at === undefined ? [] : [{ block, id: block.item.id, at, moved: [] as ChatItem[] }];
+  });
+  if (!steers.length) return;
+  // Only the lines emptied here go: a turn that failed or was stopped keeps an empty line to say so.
+  const emptied = new Set<ConversationBlock>();
+  for (const [index, block] of blocks.entries()) {
+    if (block.kind !== 'segment') continue;
+    const below = steers.filter(steer => blocks.indexOf(steer.block) > index);
+    const had = block.items.length;
+    block.items = block.items.filter(item => {
+      const steer = below.findLast(candidate => outlives(item, candidate.at, turn.id, active));
+      steer?.moved.push(item);
+      return !steer;
+    });
+    if (had && !block.items.length) emptied.add(block);
+  }
+  for (const { block, id, at, moved } of steers) {
+    if (!moved.length) continue;
+    const index = blocks.indexOf(block) + 1;
+    const finishedAt = Math.max(at, ...moved.map(item => ('completedAt' in item ? item.completedAt : undefined) ?? at));
+    const next = blocks[index];
+    if (next?.kind === 'segment') {
+      next.items = [...moved, ...next.items];
+      if (next.endedAt !== undefined) next.endedAt = Math.max(next.endedAt, finishedAt);
+    } else {
+      const last = index === blocks.length;
+      blocks.splice(index, 0, { kind: 'segment', id: `${turnProcessId(turn.id)}@${id}`, items: moved, live: active && last,
+        idleMs: 0, resumedIdleMs: 0, startedAt: at, endedAt: !active && last ? turn.endedAt ?? finishedAt : finishedAt });
+    }
+  }
+  // A line that held only such steps has nothing left to show.
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const block = blocks[index]!;
+    if (emptied.has(block) && block.kind === 'segment' && !block.items.length && !block.live) blocks.splice(index, 1);
+  }
+}
+
+/**
  * The replay prototype's render/closeSeg, before choosing any reply. Never split only
  * the process after choosing a turn-wide reply: that moves pre-steer words below the input.
  * Successful send projections are inserted next to their calls by withSentReplies.
@@ -140,7 +196,8 @@ function leaves(items: readonly ChatItem[]): ChatItem[] {
 export function planConversationSegments(turn: TranscriptTurn, active: boolean): ConversationBlock[] {
   const blocks: ConversationBlock[] = [];
   let segment: ConversationSegment | undefined;
-  let startedAt = turn.startedAt;
+  const from = turn.sending ? undefined : ranFrom(turn);
+  let startedAt = from;
   let boundary: string | undefined;
   let hadSegment = false;
   let pendingInput = false;
@@ -211,11 +268,18 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if (item.kind === 'message' && item.role === 'user') {
       // Later completion updates to an earlier tool cannot extend the sealed process clock.
       if (segment && at !== undefined) segment.endedAt = at;
-      close(hadSegment ? at : turn.startedAt ?? at, item.id);
+      close(hadSegment ? at : from, item.id);
       if (!hadSegment) boundary = undefined;
       blocks.push({ kind: 'input', item });
       pendingInput = true;
       continue;
+    }
+    // An answered approval card stands on its own; the call it answered goes on in the next line of work.
+    if ('toolCallId' in item && item.approval) {
+      // The line above ends where the card was raised: it may hold thinking only, which carries no clock of its own.
+      if (segment && at !== undefined) segment.endedAt = at;
+      close(at, item.id);
+      blocks.push({ kind: 'input', item: { kind: 'approval-receipt', id: `${item.id}:approval`, call: item } });
     }
     const question = 'toolCallId' in item && isQuestionOrPlanToolName(toolCallName(item));
     // Context and engine boundaries keep their chronological place outside process folds.
@@ -244,6 +308,10 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if (resumed?.segment === segment) segment.toggleId = `${segment.id}~${resumed.at}${active ? '' : ':ended'}`;
     // Message.at is the first streamed chunk; the turn's completion is the authentic final clock.
     if (!active && turn.endedAt !== undefined) segment.endedAt = turn.endedAt;
+  } else if (pendingInput && !active && (turn.outcome?.kind === 'error' || (turn.outcome?.kind === 'cancelled' && turn.outcome.reason !== 'interrupted_for_message')) && startedAt !== undefined && turn.endedAt !== undefined) {
+    // A turn can end before its first step. A startup failure never opened this turn.
+    // A turn stopped to take a new message is not one: that message is the next turn's to answer.
+    open().endedAt = turn.endedAt;
   } else if (active && pendingInput && blocks.at(-1)?.kind === 'input') {
     // A real steer has arrived, but no subsequent event yet: one process line, no empty body.
     open().live = true;
@@ -252,5 +320,6 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     (blocks.at(-1) as ConversationSegment).live = true;
   }
   if (active && !blocks.length) open().live = true;
+  followSteers(blocks, turn, active);
   return blocks;
 }

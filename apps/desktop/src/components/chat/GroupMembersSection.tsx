@@ -1,12 +1,14 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { openReport } from '@/lib/safety'
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupAliasRow, GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
+import { GroupAliasRow, GroupAnnouncementRow, GroupChatFolderRow, GroupFoldersAndBotsRows, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
-import { GroupFoldersPage } from './GroupFoldersPage'
+import { GroupSidePages } from './GroupSidePages'
 import { useGroupFolderDetails } from './useGroupFolderDetails'
 import { GroupTextSettings } from './GroupTextSettings'
 import { Button } from '../ui/Button'
@@ -18,8 +20,7 @@ import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
 import { firstLine, groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
-import { isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
-import { Settings } from '@/lib/icons'
+import { isBotPage, isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
 import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
 import {
   settingsBodyStyle,
@@ -28,6 +29,7 @@ import {
   settingsMobileBodyStyle,
   settingsSectionLabelStyle,
 } from './groupSettingsStyles'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 // @@@6418 群聊设置 = 一个页面栈(useSettingsPages):成员、公告、群管理、规则、描述各是一页。
 
@@ -129,22 +131,16 @@ export function GroupMembersSection({
   const folders = useGroupFolderDetails({ chatId, page, push, t })
   const { errorLine, bodyStyle, canExit, groupName, subHead } = groupSettingsPresentation({
     actionError: folders.error ?? actionError,
-    settingsError, retryRead, t, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
+    settingsError, retryRead, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
   })
   let content: ReactNode
   if (page === 'members') {
     content = <MemberListPanel settingsState={settingsState ?? ownSettings} chatId={chatId} chatKind="group" chatName={chat.alias?.trim() || groupName} snapshot={snapshot} error={snapshotError} onReload={onReload} onOpenUserChat={onOpenUserChat} onWhisper={onWhisper} head={subHead} />
   } else if (page === 'announcement') {
     content = <AnnouncementDrawer chatId={chatId} isAdmin={viewerIsManager} head={subHead} />
-  } else if (page === 'folders') {
-    content = <>
-      {subHead(t('group.folders.title'))}
-      <div style={bodyStyle}>
-        {errorLine}
-        <GroupFoldersPage key={chatId} chatId={chatId} mounts={folders.mounts} agents={snapshot?.agents ?? []}
-          ownerId={currentUserId} readOnly={mobileShell} onError={folders.setError} />
-      </div>
-    </>
+  } else if (page === 'folders' || isBotPage(page)) { // 设备与文件夹、机器人(gugu-dev#2745)
+    content = <GroupSidePages page={page} chatId={chatId} groupName={chat.alias?.trim() || groupName} snapshot={snapshot} viewer={{ id: currentUserId, canManage: viewerIsManager }}
+      readOnly={mobileShell} folders={folders} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (isManagePage(page) && settings) { // 群管理与它下面的 Webhook 页(#3934)
     content = <GroupManagePages scrollRef={mobileShell ? attachScroll : undefined} page={page} chatId={chatId} settings={settings} members={unifiedMembers} totalMembers={totalMembers} onUpdate={update} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (page === 'rules' || page === 'description') {
@@ -210,14 +206,16 @@ function renderGroupMainSettings({
 
       <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
       <GroupChatFolderRow chatId={chatId} />
-      <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" onClick={() => push('announcement')} />
+      <GroupAnnouncementRow chatId={chatId} onOpen={() => push('announcement')} />
       <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
-      <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={openFolders} />
+      <GroupFoldersAndBotsRows chatId={chatId} folderSummary={folderSummary} onOpenFolders={openFolders} onOpenBots={() => push('bots')} />
       <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
       <GroupAliasRow mobile chat={chat} />
       {viewerIsManager && settings ? (
-        <SettingsNavRow icon={<Settings size={20} aria-hidden />} title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
+        <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
       ) : null}
+      {CN_BUILD && viewerRole && viewerRole !== 'owner' ? <SettingsNavRow title={t('safety.reportGroup')} testId="group-settings-report"
+        onClick={() => openReport({ kind: 'group', id: chat.id, name: groupName ?? '' })} /> : null}
     </PhoneChatDetails>
   )
 }
@@ -266,22 +264,19 @@ function useGroupTextDraft({
 }
 
 function groupSettingsPresentation({
-  actionError, settingsError, retryRead, t, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
+  actionError, settingsError, retryRead, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
 }: Pick<ReturnType<typeof useSettingsPages>, 'canPop' | 'pop'> &
   Pick<GroupMembersSectionProps, 'onDissolveGroup' | 'chat' | 'onClose'> & {
   actionError: string | null
   settingsError: GroupChatSettingsState['error']
   retryRead?: () => void
-  t: TFunction<'messaging'>
   mobileShell: boolean
   settings: GroupChatSettingsState['settings']
   viewerRole: GroupExitView['viewerRole']
 }) {
   const error = actionError ?? settingsError
-  const errorLine = error ? <div role="alert" style={settingsErrorStyle}>
-    {error}
-    {!actionError && retryRead && <Button variant="ghost" size="sm" onClick={retryRead}>{t('common.retry')}</Button>}
-  </div> : null
+  const errorLine = !error ? null : !actionError && retryRead ? <ReadFailed kind="block" message={error} onRetry={retryRead} />
+    : <div role="alert" style={settingsErrorStyle}>{error}</div>
   const bodyStyle = mobileShell ? settingsMobileBodyStyle : settingsBodyStyle
   const canExit = !!settings && (viewerRole !== 'owner' || Boolean(onDissolveGroup))
   const groupName = settings?.name ?? chat.name ?? null

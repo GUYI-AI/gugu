@@ -1,5 +1,6 @@
 import { connectDeliveredMessagePresentation, deliveredVideo, heldDeliveredAttachment, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
 import { openDiagramViewer } from '@/lib/imageViewer';
+import { htmlRenderPageServer } from '@/components/preview/html-render-page';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
@@ -11,6 +12,7 @@ import type { ChatView } from '@gugu/session-chat-ui';
 import { ThreadScrollToBottom } from '@renderer/lib/ui/assistant-ui/thread-scroll-to-bottom';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useLocale } from '@/i18n';
+import { AiNotice } from './ai-notice';
 import { pendingPasswordReveal, passwordRevealCompleted, watchPasswordReveal } from '@/lib/passwordBetaNotifications';
 
 /** Every agent conversation uses the project page's transcript and composer. Hosts own data and navigation. */
@@ -53,7 +55,7 @@ function usePasswordReveal(view: RefObject<ChatView | null>, state: ChatTranscri
 function conversationCommands(hostCommands: ChatTranscriptProps['commands']): TranscriptCommands {
   const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
     /^gugu-(message-)?file:\/\//.test(attachment.id) ? resolveDeliveredAttachment(attachment.id) : hostCommands?.resolveAttachment?.(attachment) ?? Promise.resolve(null);
-  return { ...hostCommands, onViewSvg: openDiagramViewer, resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
+  return { ...hostCommands, onViewSvg: openDiagramViewer, servePage: htmlRenderPageServer(), resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
     // A picture opens in the shared viewer here, for every host; a file goes to its host.
     onViewAttachment: arg => arg.attachment.kind === 'file' ? hostCommands?.onViewAttachment?.(arg)
       : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment, arg.onPreview),
@@ -221,5 +223,7 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
 }
 
 export function AgentConversationComposer(props: ComponentProps<typeof ChatComposer>) {
-  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} /></>;
+  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} />
+    <AiNotice />
+  </>;
 }

@@ -1,0 +1,25 @@
+/* @@@bell-actions 行尾的那一格:两个按钮(或一个),办完是灰字,格宽不变;高 24,不撑高这一行。 */
+.gg-bell-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; width: 96px; align-items: center; margin-block: -3px; }
+.gg-bell-actions[data-one] { width: 44px; }
+.gg-bell-actions button { min-width: 0; min-height: 24px; height: 24px; padding-inline: 0; font-size: var(--font-caption); line-height: 16px; border-radius: 8px; }
+.gg-bell-actions [data-bell-done] { display: block; grid-column: 1 / -1; text-align: end; font-size: var(--font-caption); line-height: 24px; color: var(--muted-fg); white-space: nowrap; }
+.gg-bell-actions > span { grid-column: 1 / -1; }
+/* 手机同「新的请求」页:按钮是字,字与字之间 16,右边对齐时间;点击范围往外伸到 44。 */
+.gg-list-row[data-mobile] .gg-bell-actions { display: flex; justify-content: flex-end; gap: 16px; width: auto; min-width: 72px; margin-block: 0; }
+.gg-list-row[data-mobile] .gg-bell-actions[data-one] { min-width: 40px; }
+.gg-list-row[data-mobile] .gg-bell-actions button { position: relative; min-height: 0; height: var(--phone-label-line); padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--fg); font-size: var(--phone-label); line-height: var(--phone-label-line); }
+.gg-list-row[data-mobile] .gg-bell-actions button::after { content: ''; position: absolute; inset: -4px -8px -12px; }
+.gg-list-row[data-mobile] .gg-bell-actions [data-bell-done] { font-size: var(--phone-label); line-height: var(--phone-label-line); }
+/* 原地展开:左边对齐文字,右边对齐时间。 */
+.gg-bell-fold { margin: 2px 8px 10px 46px; }
+.gg-bell-fold[data-mobile] { margin: 0 8px 12px 60px; }
+.gg-bell-fold-title { font-size: var(--font-body); line-height: 18px; color: var(--fg); margin-bottom: 6px; }
+.gg-bell-fold-note { font-size: var(--font-caption); line-height: 18px; color: var(--muted-fg); margin-bottom: 6px; overflow-wrap: anywhere; }
+.gg-bell-fold pre { margin: 0; padding: 8px 10px; max-height: 124px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg); font: 12px/18px var(--font-mono, ui-monospace, Menlo, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gg-bell-fold-end { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.gg-bell-fold-end .gg-bell-actions { margin-block: 0; }
+.gg-bell-fold-end > button { min-height: 24px; height: 24px; padding-inline: 0; font-size: var(--font-caption); color: var(--muted-fg); }
+.gg-bell-fold[data-mobile] .gg-bell-actions { width: 128px; }
+.gg-bell-fold[data-mobile] .gg-bell-actions button { height: 32px; min-height: 32px; font-size: 14px; }
+.gg-bell-fold[data-mobile] .gg-bell-actions [data-bell-done] { font-size: 14px; line-height: 32px; }
+.gg-bell-fold[data-mobile] > .gg-bell-fold-end > button { font-size: var(--font-body); }

@@ -1,0 +1,100 @@
+import type { ComponentType, ReactNode } from 'react'
+import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
+import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { PageSpace } from '../../shared/account-process-mode'
+import type { AuthUser } from '@/store/auth'
+
+/** What my menu shows for a managed account, above its own rows. */
+export interface ManagedMenu {
+  /** The usage row's credits: whose they are, the balance (undefined while reading, null when unreadable) and a note. */
+  label: string
+  balance: string | null | undefined
+  note: string | null
+  openUsage: () => void
+  /** The organization's own entry in the menu. */
+  entry: { label: string; open: () => void }
+}
+
+/** What 「my menu」 can open besides signing an account in again. */
+export type JoinKind = 'create' | 'join'
+export interface JoinOptions {
+  label: string
+  rows: readonly { kind: JoinKind; title: string; subtitle: string }[]
+}
+export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind'] } }
+
+export interface DirectoryMembers {
+  /** People the account can reach through its organization, without being in its address book. */
+  people: readonly ContactUser[]
+  /** Their section on contact pages; null when there is none. `count` is undefined until read. */
+  section: { title: string; count: number | undefined } | null
+  /** Drawn where the members are listed: a failed read and its retry. */
+  notice: ReactNode
+}
+
+/**
+ * What the product shell asks of an edition in the renderer, grouped by surface. The shell asks by capability and never
+ * which edition it is. The `use…` members are hooks: the shell calls them unconditionally.
+ */
+export interface RendererEdition {
+  /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
+  readonly id: string
+  shell: {
+    /** Starts what the edition listens to for as long as the window lives; returns the stop. */
+    start: () => () => void
+    /** Drawn over every signed-in page. */
+    Overlays: ComponentType
+    /** Desktop pages drawn over the main layout. */
+    LayoutPages: ComponentType
+    /**
+     * The frame around the signed-in product for an account the edition serves itself (`aside` is drawn beside the
+     * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
+     */
+    accountFrame: (user: AuthUser) => ComponentType<{ user: AuthUser; aside: ReactNode; children: ReactNode }> | null
+    useNavigation: (input: { mobile: boolean; openSettings: (section: ActiveSection) => void }) => void
+  }
+  login: {
+    /**
+     * The sign-in page's other way in: `pane` replaces the personal card while chosen; `footer` goes under the card.
+     * `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark.
+     */
+    useSignIn: (input: { busy: boolean; googleAvailable: boolean; brand?: ReactNode }) => { pane: ReactNode; footer: ReactNode }
+  }
+  account: {
+    /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */
+    isManaged: (user: { accountKind?: string } | null | undefined) => boolean
+    /** The same for the account shown, on an installation that serves managed accounts. */
+    useManaged: () => boolean
+    /** Top of the account page. */
+    Membership: ComponentType
+    /** Replaces the personal sign-in methods of a managed account. */
+    SignInMethods: ComponentType
+  }
+  settings: {
+    /** Translation key of the `organization` settings section, shown to managed accounts on the phone. */
+    organizationLabelKey: string
+    OrganizationPage: ComponentType
+    useOrganizationName: () => string | undefined
+  }
+  me: {
+    /** Null for an account that is not managed. */
+    useMenu: (open: boolean) => ManagedMenu | null
+    /** What the shown account is, for its row in the account switcher; null until known. */
+    useShownSpace: () => PageSpace | null
+    /** Null when there is nothing to create or join. */
+    useJoinOptions: () => JoinOptions | null
+    /** The dialog for a create, join or organization sign-in request; null: the shell signs a personal account in. */
+    SpaceDialog: ComponentType<{ request: SpaceDialogRequest; onPersonal: () => void; onClose: () => void }> | null
+  }
+  directory: {
+    useMembers: () => DirectoryMembers
+  }
+  usage: {
+    /** The credits block of the usage page for a managed account. */
+    Credits: ComponentType
+  }
+  links: {
+    /** Takes a link `edition.isAccountLink` answered yes to. */
+    open: (link: string) => void
+  }
+}

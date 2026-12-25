@@ -22,6 +22,10 @@
     "how": "keyed-map",
     "why": "The person's cells, whether they are my friend, and my name for them are looked up by the current id during render."
   },
+  "apps/desktop/src/hooks/useFriendRequest.ts::useFriendRequest": {
+    "how": "subject-scoped",
+    "why": "The only state of its own, the send in progress, is stored with the account and person it is for and reads false for any other; offered and pending are read at render time from the friend list and sent requests with the current ids."
+  },
   "apps/desktop/src/hooks/useRejectedSessionInputCommands.ts::useRejectedSessionInputCommands": {
     "how": "subject-scoped",
     "why": "Actions resolve input IDs from the current session's outbox snapshot on every render. Editor state carries its input ID and is exposed only while that ID is rejected in the current session; switching sessions cannot display or edit the prior session's input."
@@ -33,6 +37,10 @@
   "apps/desktop/src/hooks/useAgentDisplayStatus.ts::useAgentDisplayStatuses": {
     "how": "keyed-map",
     "why": "statuses 按 agentUserId 存 map,消费方按当前 id 取用。"
+  },
+  "apps/desktop/src/hooks/useAgentDisplayStatus.ts::useAgentWaitLabel": {
+    "how": "derived",
+    "why": "没有自有 state:经 useSelect 直接读 agentPresenceReadable(agentUserId) 那一条并当场折成一个词,换 agent 的同一次渲染就读新 agent 的。"
   },
   "apps/desktop/src/hooks/useAgentDisplayStatus.ts::useAgentRecentActivity": {
     "how": "keyed-map",

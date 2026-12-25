@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
 import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
@@ -31,7 +32,7 @@ function phoneDeps(): FirstRunDeps {
     offers: async () =>
       (await phoneMarketCatalog.fetch('phone')).entries
         .filter((entry) => entry.compat === null && !entry.deprecated)
-        .map((entry) => ({ manifest: entry.manifest, version: entry.version, firstRun: entry.firstRun, source: entry.source })),
+        .map((entry) => ({ manifest: entry.manifest, version: entry.version, firstRun: entry.firstRun })),
     // The phone's index points at an App only once its files are whole (phoneApps.ts `store`).
     here: async () => {
       await phoneApps.ready()
@@ -58,6 +59,7 @@ let started = false
 
 /** Once a page load, at its very start: the phone runs the set itself. */
 export function startFirstRunApps(): void {
+  if (CN_BUILD) return
   if (started) return
   started = true
   if (platform.kind === 'capacitor' && appsHere) {

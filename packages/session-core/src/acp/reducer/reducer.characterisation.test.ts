@@ -64,6 +64,24 @@ describe('ACP reducer lifecycle boundaries', () => {
     });
   });
 
+  // gugu-dev#2927: the row stays the entity's (its later updates find it by the entity id), while what the agent's record
+  // knows it by is the line the adapter names: the journal and the record match on that.
+  test('keeps a compaction on its row and takes the id of the record line its update names', () => {
+    const opened = reduce(initialState(), { kind: 'user_boundary', at: 1 }, deps);
+    const started = apply(opened, { kind: 'compaction', compactionId: 'status-uuid', status: 'in_progress' }, 2);
+    const done = apply(started, { kind: 'compaction', compactionId: 'status-uuid', status: 'completed' }, 3);
+    const named = apply(done, { kind: 'compaction', compactionId: 'status-uuid', recordId: 'boundary-uuid', status: 'completed' }, 4);
+    const rows = (state: ParserState) => state.transcript.active?.items.filter(item => item.kind === 'compaction') ?? [];
+    expect(rows(done)).toEqual([expect.objectContaining({ compactionId: 'status-uuid' })]);
+    expect(rows(named)).toEqual([expect.objectContaining({ id: rows(done)[0]!.id, compactionId: 'boundary-uuid', status: 'completed' })]);
+    // A later update that names no line leaves it named.
+    const again = apply(named, { kind: 'compaction', compactionId: 'status-uuid', status: 'completed', summary: 'later' }, 5);
+    expect(rows(again)).toEqual([expect.objectContaining({ id: rows(done)[0]!.id, compactionId: 'boundary-uuid', summary: 'later' })]);
+    // A first update that already names it opens the row under the entity id, named.
+    const direct = apply(opened, { kind: 'compaction', compactionId: 'status-2', recordId: 'boundary-2', status: 'completed' }, 2);
+    expect(rows(direct)).toEqual([expect.objectContaining({ id: expect.stringContaining(':compaction:status-2'), compactionId: 'boundary-2' })]);
+  });
+
   test('trusts the newer provider selection over an early mode update and ignores an unrelated stable list', () => {
     const pending = apply(initialState(), { kind: 'mode_selected', modeId: 'review' }, 1);
     expect(pending.config.modeOptions).toBeNull();

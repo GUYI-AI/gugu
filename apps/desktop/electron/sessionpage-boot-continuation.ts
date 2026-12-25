@@ -6,7 +6,9 @@
 import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
-import { markAccountServing } from './account-ready'
+import { markAccountServing, reportAccountUnread } from './account-ready'
+import { startAccountUnread } from './server/account-unread-host'
+import { deviceKind } from '../shared/device-kind'
 import { expertSkillsForAgent, type ExpertSkillRow } from './expert-skills'
 import { makeIdentityClient } from './supabase'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
@@ -111,6 +113,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const link = createDeviceLinkHost({
         userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
         createHandlers: () => createPrimaryDeviceRpcHandlers(),
+        answerApp: emdash.accountAppWorkspace,
         warn: (message) => createLogger('server/link').warn({}, message),
         // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
         onActivity: () => noteTunnelActivity(),
@@ -131,6 +134,13 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
           // The account process is its device row's only writer; the window learns the id once it is known (design §12):
           // resolving it here announces it (device-heartbeat-host.ts).
           void deps.localDeviceId()
+          // A desktop's account process: its unread badge, for the window to show beside the account (design §3).
+          const account = process.env.GUGU_SERVER_ACCOUNT
+          if (deviceKind() === 'desktop' && account) {
+            void startAccountUnread({ accountId: account, getAuth: () => desktopAuthProvider().getAuth(), hidesOf: emdash.listHidesOf,
+              onStaged: emdash.onViewStateStaged, report: reportAccountUnread })
+              .catch((err: unknown) => createLogger('account-unread').error({ err: String(err) }, 'unread badge not followed'))
+          }
         },
         (err: unknown) => {
           createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')
@@ -277,6 +287,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       }))
       return {
         servers,
+        signedIn: picked.servers.filter((server) => server.auth === 'oauth').map((server) => server.name),
         settle: ({ delivered, collided }) => {
           const leftOut = [...picked.leftOut, ...collided.map((item) => ({ name: item.name, reason: 'collides' as const, with: item.with }))]
           if (leftOut.length > 0) createLogger('library-mcp').info({ sessionId, leftOut }, 'library MCP left out of the session')

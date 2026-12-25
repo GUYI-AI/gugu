@@ -18,8 +18,10 @@ import { obfuscateOwnChunks, parseObfuscateFlag } from './scripts/build/obfuscat
 import { deterministicModuleSideEffects } from './scripts/build/deterministic-module-side-effects.mjs'
 import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-node-externals.mjs'
 import { NODE_ESM_BUNDLE } from './scripts/build/node-esm-bundle.mjs'
-import { activateDbEnv, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
+import { activateDbEnv, hasOfficialServerPackages, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
 import { serverPackageIdentity } from './scripts/build/server-package-identity.mts'
+import { siteOriginSetting } from './scripts/build/site-origin.mts'
+import { OFFICIAL_SITE_ORIGIN } from './packages/core/src/shared/siteOrigin'
 import { rendererNodeBuiltinGuard } from './scripts/build/renderer-node-builtin-guard.mts'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import solid from 'vite-plugin-solid'
@@ -31,6 +33,7 @@ import {
   desktopPreloadEntry,
   extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
+import { editionAliases, editionGuard } from './scripts/edition/edition.mjs'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -67,6 +70,17 @@ const buildTag = process.env.GUGU_BUILD_TAG ?? ''
 // @@@obfuscate-own-chunks (#7195) — 默认关。只作用于本次渲染层 rollup 构建,不碰主进程 / preload / worker 那些单独的构建。
 const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER)
 
+// @@@region - `GUGU_REGION=cn` builds the mainland China edition (packages/core/src/shared/region.ts).
+const guguRegion = process.env.GUGU_REGION ?? ''
+if (guguRegion !== '' && guguRegion !== 'cn') throw new Error(`Unknown GUGU_REGION '${guguRegion}' — expected cn or unset`)
+// The China edition's site, market and server downloads (apps/desktop/electron/regions.json). Empty stays empty, never
+// the other edition's: development runs before the names exist, and packaging refuses them (electron-builder.cjs).
+// The esbuild bundles below need the constant too: without it they read '' (the other edition) and say nothing.
+const regionDefine = { __GUGU_REGION__: JSON.stringify(guguRegion) }
+const cnRegion = guguRegion === 'cn'
+  ? JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/regions.json', import.meta.url)), 'utf-8')).cn
+  : null
+
 // @@@5813 更新说明的取件地址 —— 官网帮助中心里这个端的那一份。内容的家在官网,应用只是读者。
 //
 // ⚠️ 这组地址**只给 web / 手机壳用**:它们的 origin 是普通 https,站点对这一支发了
@@ -77,13 +91,9 @@ const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER
 // 单点仍在 apps/desktop/electron/updateFeeds.json,与 electron 侧读同一个值,改域名不会漂。
 const updateFeeds = JSON.parse(
   readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
-) as { site: string; market: string }
-const changelogUrls = {
-  android: new URL('help/release-notes/android/changelog.json', updateFeeds.site).toString(),
-  ios: new URL('help/release-notes/ios/changelog.json', updateFeeds.site).toString(),
-}
+) as { market: string }
 // The App market's base URL for the page (phoneApps.ts), baked from the same file so the renderer never imports it.
-const marketUrl = updateFeeds.market
+const marketUrl = cnRegion ? cnRegion.feeds.market : updateFeeds.market
 const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
 
 // @@@env-registry (#2782) - 必须在下面读 process.env 之前跑：GUGU_DB_TARGET 选中的那套整体写进
@@ -93,6 +103,10 @@ const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
 // @@@db-announce `pnpm dev` 是裸 vite，此前整条路上没有任何一层说过「这次连的是哪个库」。
 // product spec 要求未声明时也必须把库显示出来，不允许悄悄连上。
 activateDbEnv()
+if (cnRegion) {
+  process.env.GUGU_SITE_ORIGIN ??= cnRegion.siteOrigin
+  process.env.GUGU_SERVER_DOWNLOAD_BASE ??= cnRegion.feeds.serverDownload
+}
 
 const guguTarget = process.env.GUGU_TARGET ?? 'electron'
 const isElectronTarget = guguTarget === 'electron'
@@ -116,8 +130,22 @@ const bakedSupabaseDefine = {
   ...(bakedSupabaseAnonKey ? { __GUGU_DEFAULT_SUPABASE_ANON_KEY__: JSON.stringify(bakedSupabaseAnonKey) } : {}),
   // 远程隧道的中转(一库一中转,packages/core/src/cloud/remoteTunnel.ts):与库地址一起按目标烘进去。
   ...(process.env.GUGU_RELAY_URL ? { __GUGU_RELAY_URL__: JSON.stringify(process.env.GUGU_RELAY_URL) } : {}),
+  // 这套库的网站(packages/core/src/shared/siteOrigin.ts):分享与二维码链接、登录回跳页、条款、发布说明都在它上面。
+  // 不设 = 正式站;设成空 = 没有网站(自建后端),那些链接一律不出。
+  ...(process.env.GUGU_SITE_ORIGIN !== undefined ? { __GUGU_SITE_ORIGIN__: JSON.stringify(siteOriginSetting(process.env.GUGU_SITE_ORIGIN)) } : {}),
+  // 给别的机器装的 server 包放在哪(apps/desktop/electron/server/server-download.ts):一个包只连构建它的库,
+  // 所以下载站也跟着库烘进去;不设就是正式站。
+  ...(process.env.GUGU_SERVER_DOWNLOAD_BASE ? { __GUGU_SERVER_DOWNLOAD_BASE__: JSON.stringify(process.env.GUGU_SERVER_DOWNLOAD_BASE) } : {}),
 }
+// 发布说明在这套库的网站上(GUGU_SITE_ORIGIN,见下);没有网站的构建烘空串,手机端就不取。
+const changelogSite = process.env.GUGU_SITE_ORIGIN === undefined ? OFFICIAL_SITE_ORIGIN : siteOriginSetting(process.env.GUGU_SITE_ORIGIN)
+const changelogUrls = {
+  android: changelogSite ? new URL('help/release-notes/android/changelog.json', `${changelogSite}/`).toString() : '',
+  ios: changelogSite ? new URL('help/release-notes/ios/changelog.json', `${changelogSite}/`).toString() : '',
+}
+
 const workspaceAliases = {
+  ...editionAliases(),
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
 }
@@ -153,8 +181,10 @@ const sessionMainVite: ElectronOptions['vite'] = {
     ...bakedSupabaseDefine,
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
+    __GUGU_REGION__: JSON.stringify(guguRegion),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    __GUGU_OFFICIAL_SERVER_PACKAGES__: JSON.stringify(hasOfficialServerPackages(bakedSupabaseUrl)),
     // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
   },
@@ -177,7 +207,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
       // 找自己的文件,打进主进程包会断;根 dependencies 声明两者,electron-builder 原样带进包。
       // sharp draws image previews in the plain-Node server (core local/files/nodeImagePreview); never loaded in Electron.
       // The desktop-only Cursor reader ships as an npm dependency with its license and uses the same native SQLite module.
-      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'classic-level', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
+      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
       output: {
         paths: id => id.replaceAll('\\', '/').endsWith('/server-boot.cjs') ? './server-boot.cjs' : id,
         // Electron 28 = Node 18:`globalThis.crypto` 不是全局,会话页 runtime 裸用
@@ -249,6 +279,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
           ))],
           outfile: resolve(outDir, 'codex-app-server-acp.mjs'),
           ...NODE_ESM_BUNDLE,
+          define: regionDefine,
         })
         // Hermes over `hermes serve` (Hermes Desktop's backend): ACP to Gugu, the serve gateway's JSON-RPC to the
         // user's own hermes over the local transport (@gugu/core/local/loopback).
@@ -259,6 +290,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
           ))],
           outfile: resolve(outDir, 'hermes-serve-acp.mjs'),
           ...NODE_ESM_BUNDLE,
+          define: regionDefine,
         })
         // #6335 咕咕 MCP 的 stdio ⇄ HTTP 中继:Antigravity 终端腿的 `agy` 按托管 mcp_config.json 起它
         // (理由见文件抬头)。SDK 一并打进单文件 —— 它由 agy 在用户机器上起,旁边没有 node_modules。
@@ -268,6 +300,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
             import.meta.url,
           ))],
           outfile: resolve(outDir, 'gugu-mcp-stdio-relay.mjs'),
+          define: regionDefine,
           bundle: true,
           platform: 'node',
           format: 'esm',
@@ -386,7 +419,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       },
       // The preload decides which trusted bridges exist (e.g. Settings → 密码 in Beta). Without the tier it reads
       // `typeof __GUGU_TIER__` at runtime, gets undefined, and silently withholds every Beta-only bridge.
-      define: { __GUGU_TIER__: JSON.stringify(guguTier) },
+      define: { __GUGU_TIER__: JSON.stringify(guguTier), __GUGU_REGION__: JSON.stringify(guguRegion) },
       plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
@@ -405,7 +438,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       resolve: {
         alias: workspaceAliases,
       },
-      define: { __GUGU_TIER__: JSON.stringify(guguTier) },
+      define: { __GUGU_TIER__: JSON.stringify(guguTier), __GUGU_REGION__: JSON.stringify(guguRegion) },
       plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
@@ -450,6 +483,7 @@ async function buildAppRuntime(outDir: string): Promise<void> {
     // Served by the host, never bundled: the entry imports the modules by URL.
     external: ['/_gugu/*'] as string[],
     logLevel: 'warning',
+    define: regionDefine,
   } as const
   await esbuild.build({ ...common, entryPoints: [src('gugu-entry.ts')], outfile: resolve(outDir, 'gugu.js'), format: 'iife' })
   // The host's look, which gugu.js writes into every App page right after itself (app-runtime/ui): ui.js, and ui.css
@@ -564,6 +598,7 @@ function phoneAppsPlugin(outDir: string) {
         await esbuild.build({
           entryPoints: [fileURLToPath(new URL(`./apps/desktop/src/session/app-runtime/${name}-entry.ts`, import.meta.url))],
           outfile: resolve(runtimeDir, `${name}.js`),
+          define: regionDefine,
           bundle: true,
           platform: 'browser',
           target: APP_PAGE_TARGET,
@@ -654,6 +689,8 @@ export default defineConfig(({ command }) => ({
     // 数组形式:顺序有意义。会话页的精确子路径别名必须排在咕咕的 '@' 之前。
     alias: [
       ...sessionAliases,
+      // @@@edition — without these the renderer falls back to tsconfig paths and ignores GUGU_EDITION_DIR.
+      ...Object.entries(editionAliases()).map(([find, replacement]) => ({ find, replacement })),
       { find: '@gugu/core', replacement: workspaceAliases['@gugu/core'] },
       { find: '@', replacement: workspaceAliases['@'] },
     ],
@@ -690,6 +727,7 @@ export default defineConfig(({ command }) => ({
   define: {
     ...bakedSupabaseDefine,
     __GUGU_TIER__: JSON.stringify(guguTier),
+    __GUGU_REGION__: JSON.stringify(guguRegion),
     __APP_VERSION__: JSON.stringify(appVersion),
     __GUGU_CHANGELOG_URLS__: JSON.stringify(changelogUrls),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
@@ -709,6 +747,7 @@ export default defineConfig(({ command }) => ({
     ),
   },
   plugins: [
+    editionGuard(),
     startupFirstFrame(isElectronTarget),
     pdfjsResources(),
     colorMixFallback(),

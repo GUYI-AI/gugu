@@ -1,4 +1,4 @@
-import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
+import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { link } from './connection/link'
@@ -59,9 +59,9 @@ export function valueOf<V>(reading: Reading<V>): V | undefined {
 }
 
 /** The reading's own retry, for a 「重试」 drawn by hand beside its failure (none before the first answer). */
-export function retryOf(reading: Reading<unknown>): (() => void) | undefined {
+export function retryOf(reading: Reading<unknown>): (() => Promise<void>) | undefined {
   const retry = reading.state === 'unknown' ? undefined : reading.retry
-  return retry ? () => void retry() : undefined
+  return retry ? () => retry() : undefined
 }
 
 type Scope = 'account' | 'device'
@@ -82,8 +82,10 @@ type Definition<A extends unknown[], V> = {
   /** How long a value is fresh (ms); past it, a mount or `refresh` reads again in the background. Default 0. */
   fresh?: number
   /**
-   * How long an entry nobody shows stays in memory (ms). Default: as long as the account (Infinity). A function decides per
-   * entry: an entry keyed by free text (a search typed) is never asked again, so it is kept briefly while the rest stay.
+   * How long an entry nobody shows stays in memory (ms). Default: as long as the account (Infinity), so what opens again
+   * draws its value at once: an entry that went is read again from nothing, and its surface shows its reading state first
+   * (an App's details showed 「正在读取应用」 for a few frames). A function decides per entry: an entry keyed by free
+   * text (a search typed) is never asked again, so it is kept briefly while the rest stay.
    */
   keep?: number | ((...args: Later<A>) => number)
   /**
@@ -354,10 +356,12 @@ function holdFeed(name: string, owner: string, args: unknown[]): string {
     stop = () => undefined
   }
   watches.set(id, { users: 1, stop })
-  const held = queryClient.getQueryCache().findAll({ queryKey: [name, owner] })
-    .filter((entry) => entry.state.data !== undefined && feedId(name, owner, entry.queryKey.slice(2)) === id)
-  // As `refresh`: a read already on its way began before the feed listened, so it is replaced (unless the model shares reads).
-  for (const entry of held) void queryClient.invalidateQueries({ queryKey: entry.queryKey, exact: true }, { cancelRefetch: !definition.refreshJoinsRead })
+  // Opening one feed (e.g. message stars) can cover many cached pages. Invalidate the group
+  // in one pass so each page does not trigger another search through the entire cache.
+  void queryClient.invalidateQueries({
+    queryKey: [name, owner],
+    predicate: (entry) => entry.state.data !== undefined && feedId(name, owner, entry.queryKey.slice(2)) === id,
+  }, { cancelRefetch: !definition.refreshJoinsRead })
   return id
 }
 
@@ -477,11 +481,9 @@ function forgetAccount(id: string): void {
 }
 
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
-let identityGeneration: string | null = null
-export function followRendererSession(event: string, userId: string | null, generation?: string): void {
+export function followRendererSession(event: string, userId: string | null): void {
   if (userId) {
-    if (account.id && (account.id !== userId || (generation !== undefined && identityGeneration !== null && identityGeneration !== generation))) forgetAccount(account.id)
-    identityGeneration = generation ?? identityGeneration
+    if (account.id && account.id !== userId) forgetAccount(account.id)
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
@@ -489,7 +491,6 @@ export function followRendererSession(event: string, userId: string | null, gene
     return
   }
   if (event === 'SIGNED_OUT') {
-    identityGeneration = null
     if (account.id) forgetAccount(account.id)
     setAccount({ id: null, live: false })
     return
@@ -497,9 +498,7 @@ export function followRendererSession(event: string, userId: string | null, gene
   setAccount({ id: account.id, live: false })
 }
 
-const readIdentityGeneration = (user: { app_metadata?: Record<string, unknown> }) => String(user.app_metadata?.gugu_identity_generation ?? 0)
-observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
-  session ? readIdentityGeneration(session.user) : undefined))
+observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)
@@ -591,31 +590,33 @@ function ownEntries(snapshot: Snapshot, owner: string): Map<string, SnapshotEntr
   return byName
 }
 
-/** Seed the cache with the last run's values, dated when read; a model not registered yet is judged when it registers. */
-function hydrateSnapshot(owner: string): void {
-  const snapshot = readSnapshot(owner)
-  const dropped: SnapshotEntry[] = []
-  for (const [name, entries] of ownEntries(snapshot, owner)) {
-    const definition = definitions.get(name)
-    const keep = definition ? admitted(definition, entries) : entries
-    dropped.push(...entries.filter((entry) => !keep.includes(entry)))
-    for (const entry of keep) {
-      if (queryClient.getQueryData(entry.key) === undefined) restoreEntry(entry.key, entry.value, entry.at)
-    }
+/** Restore what a model admits of its kept entries, dated when read; the rest leave the snapshot. */
+function restoreAdmitted(owner: string, snapshot: Snapshot, definition: Definition<unknown[], unknown>, entries: SnapshotEntry[]): void {
+  const keep = admitted(definition, entries)
+  for (const entry of keep) {
+    if (queryClient.getQueryData(entry.key) === undefined) restoreEntry(entry.key, entry.value, entry.at)
   }
-  dropFromSnapshot(owner, snapshot, dropped)
+  dropFromSnapshot(owner, snapshot, entries.filter((entry) => !keep.includes(entry)))
 }
 
-/** A model registering for the first time: its kept entries it does not admit leave the cache and the snapshot. */
-function pruneSnapshot(definition: Definition<unknown[], unknown>): void {
+/**
+ * Seed the cache with the last run's values of the models defined so far; a model not registered yet is restored when it
+ * registers (`restoreOnRegister`). ❌ Into memory before: an entry of a model no build defines any more (a renamed one)
+ * would stay for good, and one of a lazy model would keep the default `keep` its definition was not there to give.
+ */
+function hydrateSnapshot(owner: string): void {
+  const snapshot = readSnapshot(owner)
+  for (const [name, entries] of ownEntries(snapshot, owner)) {
+    const definition = definitions.get(name)
+    if (definition) restoreAdmitted(owner, snapshot, definition, entries)
+  }
+}
+
+/** A model registering for the first time: its kept entries it admits come into the cache, the rest leave the snapshot. */
+function restoreOnRegister(definition: Definition<unknown[], unknown>): void {
   for (const owner of definition.scope === DEVICE ? [DEVICE] : account.id ? [account.id] : []) {
     const snapshot = readSnapshot(owner)
-    const entries = ownEntries(snapshot, owner).get(definition.name) ?? []
-    const keep = admitted(definition, entries)
-    const dropped = entries.filter((entry) => !keep.includes(entry))
-    // Seeded from the snapshot: nothing of this model was read before it was defined.
-    for (const entry of dropped) queryClient.removeQueries({ queryKey: entry.key, exact: true })
-    dropFromSnapshot(owner, snapshot, dropped)
+    restoreAdmitted(owner, snapshot, definition, ownEntries(snapshot, owner).get(definition.name) ?? [])
   }
 }
 
@@ -713,6 +714,37 @@ function retryOfKey(key: QueryKey): Retry {
 }
 
 /**
+ * A pull on a page (@@@asked-for): every reading on screen is read again. Rejects when one stays unread: its read failed,
+ * or waits for a link that is down. One that had nothing to show before the pull is not counted: it says so where it
+ * would be, and on a phone some never answer (a computer's own settings). Settled when none is being read any more, not by the reads' promises: a paused one
+ * answers its promise at once, or never. Rejects too when one is still being read after `patienceMs`: the read carries
+ * on by itself, and nothing here goes on watching it.
+ */
+export async function refreshShown(patienceMs: number): Promise<void> {
+  const cache = queryClient.getQueryCache()
+  const shown = cache.findAll({ type: 'active', predicate: (query) => definitions.has(String(query.queryKey[0])) })
+  const blank = new Set(shown.filter((query) => query.state.status === 'error' && query.state.data === undefined))
+  for (const { queryKey } of shown) {
+    refreshAsked(definitions.get(String(queryKey[0]))!, { queryKey, exact: true }).catch(() => undefined) // the reading says it
+  }
+  let stop = () => {}
+  let late: ReturnType<typeof setTimeout> | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const settled = () => { if (shown.every((query) => query.state.fetchStatus !== 'fetching')) resolve() }
+      stop = cache.subscribe(settled)
+      late = setTimeout(() => reject(new Error('still reading')), patienceMs)
+      settled()
+    })
+  } finally {
+    clearTimeout(late)
+    stop()
+  }
+  const unread = shown.find((query) => !blank.has(query) && (query.state.fetchStatus === 'paused' || query.state.status === 'error'))
+  if (unread) throw unread.state.error ?? new Error('offline')
+}
+
+/**
  * Read again every model of a group (`tags`), for the owner each is scoped to; arguments as `refresh` (left out = any).
  * The one fan-out: ❌ a function per feature that lists the models to refresh.
  */
@@ -737,7 +769,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
   // A module evaluated again (hot reload, a test's module reset) defines its model again: the latest reader serves.
   const first = !definitions.has(definition.name)
   definitions.set(definition.name, definition as Definition<unknown[], unknown>)
-  if (first) pruneSnapshot(definition as Definition<unknown[], unknown>)
+  if (first) restoreOnRegister(definition as Definition<unknown[], unknown>)
   // Writes reuse equal values; reads can also merge. Freeze development values so readers safely compare identities.
   const written = (shown: unknown, next: unknown) => freezeInDev(replaceEqualDeep(shown, next))
   const read = definition.merge
@@ -915,7 +947,7 @@ function readingOfState(state: { data: unknown; error: Error | null } | undefine
 const readingOf = <V>(result: UseQueryResult<V>, key: QueryKey): Reading<V> => readingOfState(result, result.isStale, key, result.isPlaceholderData)
 
 /** No subject: asks nothing, and nothing of the model is asked about it (its functions of the arguments have none to go by). */
-const IDLE: { queryKey: QueryKey } = { queryKey: ['read-model:idle'] }
+const IDLE = { queryKey: ['read-model:idle'], subscribed: false }
 
 /**
  * The reading for these arguments; `null` = no subject (`unknown`, nothing requested). Account models read only while the session is live.
@@ -997,9 +1029,8 @@ export function replicaAccount(): AccountState { return account }
 /** Whether a read of this model's entry (arguments left out match any) is on its way now: e.g. a check running. */
 export function useReplicaFetching<A extends unknown[], V>(model: Replica<A, V>, args: Partial<A> | null): boolean {
   useSyncExternalStore(subscribeAccount, accountSnapshot)
-  const owner = model.key(...([] as unknown as A))?.[1] ?? null
-  return useIsFetching({
-    queryKey: [model.name],
-    predicate: (query) => args !== null && owner !== null && query.queryKey[1] === owner && argsMatch(query.queryKey, args),
-  }, queryClient) > 0
+  // A cache-wide fetching observer queues a timer for every unrelated row mounting or unmounting.
+  // Subscribe to changes in this model only. The same argument mask applies to the snapshot.
+  const subscribe = (changed: () => void) => args === null ? () => {} : model.subscribe(args, changed)
+  return useSyncExternalStore(subscribe, () => args !== null && model.entries(...args).some(entry => entry.fetching))
 }

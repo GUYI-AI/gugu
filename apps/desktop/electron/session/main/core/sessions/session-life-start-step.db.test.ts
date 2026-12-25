@@ -2,7 +2,7 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
-import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
+import type { Gen, StageName, StageOut, Timing } from '@gugu/core/local/session-life/types';
 import type { LifeView } from '@shared/core/sessions/session-life';
 import type { LegAdapter, LegStartStep } from './session-life-adapter';
 import { SessionLife } from './session-life';
@@ -14,23 +14,24 @@ import { lifeStore } from './session-pending';
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
 /** The `channel` stage (or `holdAt`) waits until the test opens it; the leg reports its steps through `report`. */
-function rig(holdAt: StageName = 'channel') {
+function rig(holdAt: StageName = 'channel', timing: Timing = 'next-tool-call') {
+  let agent: (busy: boolean) => void = () => {};
   const channel = Promise.withResolvers<void>();
   let report: ((step: LegStartStep) => void) | null = null;
   const unsubscribed = vi.fn();
   const published: LifeView[] = [];
   const dispatched: { messageId: string; steer: boolean }[] = [];
   const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
-    adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
+    adapter: () => ({ leg: 'acp', timing,
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         if (at === holdAt) await channel.promise;
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' }
-          : at === 'channel' ? { gen: ctx.gen, timing: 'next-tool-call', nativeSession: null }
+          : at === 'channel' ? { gen: ctx.gen, timing, nativeSession: null }
             : { at, gen: ctx.gen }) as StageOut[K];
       },
       dispatch: async (_have, row, ctx) => {
@@ -38,11 +39,15 @@ function rig(holdAt: StageName = 'channel') {
         return { result: 'accepted', nativeReceiptId: 'native' };
       },
       teardown: async () => {},
-      onExit: () => () => {}, onAgent: () => () => {},
+      onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; },
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
-  return { owner, channel, published, dispatched, unsubscribed, report: (step: LegStartStep) => report?.(step), subscribed: () => report !== null };
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+  /** The person's own message from the task page: Enter while it shows the agent at work or starting is an insert. */
+  const typed = (id: string, insert = false) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'session-direct',
+    delivery: { queue: true, origin: 'manual', ...(insert ? { steerIfBusy: true as const } : {}) } });
+  const idle = async () => { agent(false); await owner.quiescent('s'); };
+  return { owner, channel, published, dispatched, typed, idle, unsubscribed, report: (step: LegStartStep) => report?.(step), subscribed: () => report !== null };
 }
 
 it('shows the step the leg reports inside channel, and drops it once the session is ready', async () => {
@@ -187,5 +192,39 @@ it('takes a delivery queued while the session started into the first turn, ahead
   r.owner.enqueue({ sessionId: 's', messageId: 'third', text: 'third', kind: 'ordinary' });
   await r.owner.quiescent('s');
   expect(r.dispatched.map(d => d.messageId)).toEqual(['first', 'second', 'third']);
+  await r.owner.signOut();
+});
+
+it.each([
+  ['a new agent', (r: ReturnType<typeof rig>) => r.owner.enqueue({ sessionId: 's', messageId: 'one', text: 'one', kind: 'ordinary', turn: { kind: 'prompt', origin: 'manual' } })],
+  ['a new agent dispatched from a chat', (r: ReturnType<typeof rig>) => r.owner.enqueue({ sessionId: 's', messageId: 'one', text: 'one', kind: 'ordinary', turn: { kind: 'chat-page-first-turn' } })],
+  ['a resting agent', (r: ReturnType<typeof rig>) => r.typed('one')],
+])('messages sent one after another while %s starts reach it in that order', async (_name, first) => {
+  const r = rig(); await r.owner.signIn('A');
+  first(r);
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  r.typed('two', true);
+  r.typed('three', true);
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  // The first opens the turn; what was sent to go in at once goes into that turn, in the order it was sent.
+  r.typed('four', true);
+  await r.owner.quiescent('s');
+  await r.idle();
+  expect(r.dispatched).toEqual([{ messageId: 'one', steer: false }, { messageId: 'two', steer: true }, { messageId: 'three', steer: true }, { messageId: 'four', steer: true }]);
+  await r.owner.signOut();
+});
+
+it('an agent that takes nothing mid-reply gets them turn by turn in that order; an insert still overtakes what waits', async () => {
+  const r = rig('channel', 'idle-only'); await r.owner.signIn('A');
+  r.typed('one');
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  r.typed('waiting');
+  r.typed('two', true);
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  r.typed('three', true);
+  for (let turn = 0; turn < 4; turn++) await r.idle();
+  expect(r.dispatched.map(d => d.messageId)).toEqual(['one', 'two', 'three', 'waiting']);
   await r.owner.signOut();
 });

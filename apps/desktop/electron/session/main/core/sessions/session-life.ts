@@ -1,4 +1,4 @@
-import { heldRows, hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
+import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfterOutage, shouldStartOnHydrate, START_RETRIES, step } from '@gugu/core/local/session-life/step';
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
@@ -60,6 +60,9 @@ export interface SessionLifePorts {
   publish(view: LifeView): void;
   removed(sessionId: string): void;
   failed(sessionId: string, error: unknown): void;
+  /** Throws (session_outside_home) for a session whose agent identity is in another Gugu home: starting or queueing it would
+   * provision a second identity (@@@session-outside-home, session-name.ts `assertSessionInHome`). */
+  refuseOutsideHome(sessionId: string): void;
   /** Row receipts and lifecycle transitions, one line each, so a message's fate can be read from the host log. */
   logger: Pick<Logger, 'info'>;
   now(): number;
@@ -226,6 +229,18 @@ export class SessionLife {
   private readonly reconcileAgain = new Set<string>();
   /** Callers waiting for a run to come up (startAndAwait); each answers true once it has settled. */
   private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
+  /**
+   * @@@restart-gate Every start that retries a failed start (its backoff ran out, the backend came back, the workspace it
+   * failed on mounted) waits here and at most RESTART_CONCURRENCY of them are starting at once on this host. 12-19: the
+   * backend came back and eight failed sessions started in the same 1.7 s; all eight called the model at once and got 429.
+   */
+  private readonly restartWaiting = new Set<string>();
+  private readonly restartStarting = new Set<string>();
+  /**
+   * A failed start's consecutive failures and its next retry (retryBackoffMs), none once START_RETRIES ran out: a start
+   * for anything else that fails again does not begin them anew. A run that comes up resets it.
+   */
+  private readonly startRetries = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> | null }>();
   private epoch = 0;
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
@@ -234,7 +249,6 @@ export class SessionLife {
   private tail: Promise<void> | null = null;
   /** v3.1 #7: from leave's first interrupt until the epoch advances, nothing may start a run. */
   private leaving = false;
-  private identityMigrationPause: { owner: string; epoch: number } | null = null;
   /** #3884: the host process is quitting; see beginHostQuit. Never reset: the process is ending. */
   private quitting = false;
 
@@ -338,38 +352,6 @@ export class SessionLife {
     });
   }
 
-  /** Stop old-identity connections while retaining persistent sessions and side
-   * chats. Unlike signing out, migration must not delete any runtime fork. */
-  pauseForIdentityMigration(owner: string): Promise<void> {
-    return this.transition(async () => {
-      if (this.account !== owner || this.identityMigrationPause) throw new Error('Identity migration owner changed');
-      this.leaving = true;
-      try {
-        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'interrupt', reason: 'sign-out', ownerUserId: owner });
-        for (const [sessionId, entry] of this.entries) {
-          await this.drain(entry);
-          if (!terminal(entry.life)) throw new Error(`Session ${sessionId} did not stop for identity migration`);
-        }
-        this.epoch += 1;
-        this.identityMigrationPause = { owner, epoch: this.epoch };
-      } catch (error) {
-        this.leaving = false;
-        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
-        throw error;
-      }
-    });
-  }
-
-  resumeAfterIdentityMigration(owner: string): Promise<void> {
-    return this.transition(async () => {
-      const paused = this.identityMigrationPause;
-      if (!paused || paused.owner !== owner || this.account !== owner || paused.epoch !== this.epoch) return;
-      this.identityMigrationPause = null;
-      this.leaving = false;
-      for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
-    });
-  }
-
   private transition(run: () => Promise<void>): Promise<void> {
     // Idle: run now, so a sign-out's interrupts land before the caller replaces its credentials.
     const next = this.tail ? this.tail.then(run) : run();
@@ -404,8 +386,11 @@ export class SessionLife {
     // Old-epoch receipts remain valid through teardown; only terminal sessions cross the epoch.
     this.epoch += 1;
     this.account = null;
-    this.identityMigrationPause = null;
     this.entries.clear();
+    // The old account's failed starts go with it: no retry timer of theirs may fire into the next account.
+    for (const sessionId of [...this.startRetries.keys()]) this.dropStartRetry(sessionId);
+    this.restartWaiting.clear();
+    this.restartStarting.clear();
   }
 
   private async enter(userId: string): Promise<void> {
@@ -438,6 +423,8 @@ export class SessionLife {
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
+    // A queued row wakes the session into identity just as a start does: refused before it is queued (@@@session-outside-home).
+    this.ports.refuseOutsideHome(input.sessionId);
     const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
@@ -512,6 +499,8 @@ export class SessionLife {
     if (this.account === null) throw new Error('Sign in before starting this session');
     if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
+    // Never a start for a session whose identity is in another Gugu home: it would provision a second one (@@@session-outside-home).
+    this.ports.refuseOutsideHome(sessionId);
     // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
     const { life } = this.entry(sessionId);
     if (origin === 'user-open' && life.kind === 'failed' && life.hold.reason === 'start-failed'
@@ -584,12 +573,11 @@ export class SessionLife {
 
   /** The backend is back: every session a start failure left holding rows starts again; `before` runs first for each. */
   startAfterOutage(before: (sessionId: string) => void): readonly string[] {
-    if (this.account === null || this.leaving || this.quitting) return [];
     const started: string[] = [];
-    for (const [sessionId, entry] of this.entries) {
-      if (!shouldStartAfterOutage(entry.life, this.ports.store(sessionId).pending(sessionId))) continue;
+    for (const sessionId of this.entries.keys()) {
+      if (!this.mayRestart(sessionId)) continue;
       before(sessionId);
-      this.send(sessionId, { k: 'start', origin: 'retry' });
+      this.restartFailedStart(sessionId);
       started.push(sessionId);
     }
     return started;
@@ -597,12 +585,70 @@ export class SessionLife {
 
   /** What one session's start failed for at `stage` is there again (its workspace mounts): it starts again, as after an outage. */
   startAfterRepair(sessionId: string, stage: StageName): boolean {
-    if (this.account === null || this.leaving || this.quitting) return false;
     const { life } = this.entry(sessionId);
     if (life.kind !== 'failed' || life.hold.reason !== 'start-failed' || life.hold.stage !== stage) return false;
-    if (!shouldStartAfterOutage(life, this.ports.store(sessionId).pending(sessionId))) return false;
-    this.send(sessionId, { k: 'start', origin: 'retry' });
+    if (!this.mayRestart(sessionId)) return false;
+    this.restartFailedStart(sessionId);
     return true;
+  }
+
+  private mayRestart(sessionId: string): boolean {
+    if (this.account === null || this.leaving || this.quitting) return false;
+    const entry = this.entries.get(sessionId);
+    return !!entry && shouldStartAfterOutage(entry.life, this.ports.store(sessionId).pending(sessionId));
+  }
+
+  /** The one way a failed start starts again: through the restart gate, in the order asked. */
+  private restartFailedStart(sessionId: string): void {
+    const retry = this.startRetries.get(sessionId);
+    if (retry?.timer) clearTimeout(retry.timer);
+    this.restartWaiting.add(sessionId);
+    this.pumpRestarts();
+  }
+
+  private pumpRestarts(): void {
+    for (const sessionId of this.restartWaiting) {
+      if (this.restartStarting.size >= RESTART_CONCURRENCY) return;
+      this.restartWaiting.delete(sessionId);
+      // Asked while it failed; by its turn it may have started some other way, been stopped or signed out.
+      if (!this.mayRestart(sessionId)) continue;
+      this.ports.logger.info('session-life: restarting a failed start', { sessionId, starting: this.restartStarting.size, waiting: this.restartWaiting.size });
+      this.send(sessionId, { k: 'start', origin: 'retry' });
+      if (this.entries.get(sessionId)?.life.kind === 'starting') this.restartStarting.add(sessionId);
+    }
+  }
+
+  /** A start failed for a passing reason and its rows still wait: start it again after its backoff, START_RETRIES times. */
+  private scheduleStartRetry(sessionId: string): void {
+    const previous = this.startRetries.get(sessionId);
+    if (previous?.timer) clearTimeout(previous.timer);
+    const failures = (previous?.failures ?? 0) + 1;
+    if (failures > START_RETRIES) {
+      this.startRetries.set(sessionId, { failures, timer: null });
+      if (previous?.timer) this.ports.logger.info('session-life: start retries ran out', { sessionId, failures });
+      return;
+    }
+    const delayMs = retryBackoffMs(failures);
+    const timer = setTimeout(() => {
+      if (this.startRetries.get(sessionId)?.timer === timer && this.mayRestart(sessionId)) this.restartFailedStart(sessionId);
+    }, delayMs);
+    timer.unref?.();
+    this.startRetries.set(sessionId, { failures, timer });
+    this.ports.logger.info('session-life: start retry scheduled', { sessionId, failures, delayMs });
+  }
+
+  /** A session that came up or went away has no failed start left to retry. */
+  private dropStartRetry(sessionId: string): void {
+    const retry = this.startRetries.get(sessionId);
+    if (retry) { if (retry.timer) clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
+  }
+
+  /** After each committed transition: the restart gate's slots and a failed start's retry follow the session's life. */
+  private followRestart(sessionId: string, previous: Life, life: Life): void {
+    if (life.kind === previous.kind) return;
+    if (life.kind === 'ready') this.dropStartRetry(sessionId);
+    if (life.kind === 'failed' && this.mayRestart(sessionId)) this.scheduleStartRetry(sessionId);
+    if (life.kind !== 'starting' && this.restartStarting.delete(sessionId)) this.pumpRestarts();
   }
 
   /**
@@ -849,7 +895,9 @@ export class SessionLife {
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);
-    return { kind: entry.life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
+    const { life } = entry;
+    return { kind: life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,
+      ...(life.kind === 'failed' && life.hold.reason === 'start-failed' && life.hold.awaitsPerson ? { awaitsPerson: true as const } : {}) };
   }
 
   private known(sessionId: string): Omit<Entry, 'events'> {
@@ -918,6 +966,7 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
+    this.followRestart(sessionId, previous, life);
     const busy = life.kind === 'ready' && life.agent === 'busy';
     if (!busy) entry.busyTurn = undefined;
     const retiredRetries = !busy && retireInsertCancellations(entry);
@@ -935,6 +984,7 @@ export class SessionLife {
     if (removed) {
       this.settleStartWaiters(sessionId, hydrateLife({ archived: true, hold: null }));
       oldRun?.unlisten?.();
+      this.dropStartRetry(sessionId);
       this.ports.store(sessionId).remove(sessionId);
       this.entries.delete(sessionId);
       this.ports.removed(sessionId);
@@ -1203,6 +1253,13 @@ function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage
 }
 
 function assertNever(value: never): never { throw new Error(`Unhandled lifecycle effect: ${String(value)}`); }
+
+/**
+ * How many failed starts may be starting again at once on one host (@@@restart-gate). A slot frees when the start ends, not
+ * on a clock: 12-19 on a Linux desktop, 8 restarts after a backend outage came up over 5.5 s with 2, where without the gate
+ * all of them started within 25 ms.
+ */
+const RESTART_CONCURRENCY = 2;
 
 const ABORTED = Symbol('aborted');
 /**

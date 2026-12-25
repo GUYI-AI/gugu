@@ -17,6 +17,7 @@ import {
 } from '@gugu/core/cloud/deviceRpcResponder'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
 import { encodeDataFrame, WINDOW_REPLY, type LinkHello } from '../foundation/server/attach-protocol'
+import { ACCOUNT_APP_CALL, answerAccountApp } from './account-app-calls'
 import { attachWindowLink } from './window-calls'
 import type { StreamVersion } from '../projectFileSsh'
 import { SESSION_HOST_FRAME_EVENT, SESSION_HOST_RPC } from '@shared/lib/ipc/session-host-device-frames'
@@ -86,6 +87,7 @@ export function createDeviceLinkHost(options: {
   warn?: (message: string) => void
   /** 这条连接上有人在用(终端的输入与输出,见 isTunnelUse;应答不算,它跟着请求来):心跳据此报「隧道最近一次有流量」。 */
   onActivity?: () => void
+  answerApp?: Parameters<typeof answerAccountApp>[2]
   streams?: Partial<Record<string, DeviceLinkStream>>
 }): (send: (message: unknown) => void, sendData: (frame: Buffer) => Promise<void>, hello: LinkHello) => DeviceLinkSession {
   return (send, sendData, hello) => {
@@ -97,6 +99,7 @@ export function createDeviceLinkHost(options: {
     const handleRequest = createDeviceRpcRequestHandler({
       warn: options.warn,
       handlers: host.handlers,
+      ...(hello.window ? { window: true as const } : {}),
     })
     let open = true
     const running = new Map<string, { controller: AbortController; acked: number; window: number; wake: (() => void) | null }>()
@@ -140,6 +143,10 @@ export function createDeviceLinkHost(options: {
         const inner = (message as { payload?: unknown }).payload
         if (!inner || typeof inner !== 'object') return
         if ((inner as { type?: unknown }).type === WINDOW_REPLY) return void windowLink?.reply(inner)
+        if ((inner as { type?: unknown }).type === ACCOUNT_APP_CALL) {
+          if (windowLink && options.answerApp) answerAccountApp(inner, userId, options.answerApp, publish)
+          return
+        }
         if (isTunnelUse(inner)) options.onActivity?.()
         const request = parseDeviceRpcRequest(inner)
         if (request && options.streams) {

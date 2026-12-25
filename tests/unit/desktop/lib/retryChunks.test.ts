@@ -42,16 +42,6 @@ it('loads the presence client on the next read after the import fails', async ()
   try { await vi.waitFor(() => expect(rpc).toHaveBeenCalledOnce()) } finally { stop() }
 })
 
-it('retrieves the face for the same slug after a failed asset load', async () => {
-  const { loadFace } = await import('@/lib/expertFace')
-  vi.doMock('@/assets/expert-faces/bd.svg?raw', unavailable)
-  await expect(loadFace('bd')).rejects.toThrow()
-  vi.doMock('@/assets/expert-faces/bd.svg?raw', () => ({ default: 'face' }))
-  const retried = loadFace('bd')
-  expect(await retried).toBe('face')
-  expect(loadFace('bd')).toBe(retried)
-})
-
 it('loads the terminal again if one addon failed to initialize', async () => {
   vi.doMock('@xterm/xterm', () => ({ Terminal: class {} }))
   vi.doMock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))

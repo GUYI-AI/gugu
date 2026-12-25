@@ -7,7 +7,7 @@
  * 写成 false:从此归档不再确认,「连同子会话一起归档」的勾选也跟着再没机会出现。
  *
  * 真 Chromium、真 CSS、真组件:要判的是排版算出来的位置,只有真引擎给得出。弹窗宽度照 modal-registry
- * 里 `confirmActionModal` 的 `size: 'xs'`(modal-renderer 的 `sm:max-w-xs`)。中文归档原本就放得下,
+ * 里 `confirmActionModal` 的 `size: 'xs'`(modal-chrome 的 `sm:max-w-[400px]`)。中文归档原本就放得下,
  * 是排版判据的阴性对照。
  */
 import { createRoot, type Root } from 'react-dom/client';
@@ -36,7 +36,7 @@ let previousLanguage = 'en-US';
 
 beforeEach(async () => {
   previousLanguage = i18n.language;
-  // 宽于 sm 断点(640px),`sm:max-w-xs` 与页脚的 `sm:flex-row` 才生效 —— 与桌面窗口同一档。
+  // 宽于 sm 断点(640px),`sm:max-w-[400px]` 与页脚的 `sm:flex-row` 才生效 —— 与桌面窗口同一档。
   await page.viewport(1100, 700);
   // 弹窗 portal 到 body,主题类要挂在 body 上它才取得到语义色与字体。
   document.body.classList.add('emlight', 'gugu-skin');
@@ -74,7 +74,7 @@ async function mountDialog(locale: 'en-US' | 'zh-CN', cell: Cell) {
   root.render(
     <SessionLocalizationProvider>
       <Dialog open>
-        <DialogContent className="sm:max-w-xs">
+        <DialogContent className="sm:max-w-[400px]">
           <ConfirmActionDialog
             title={translateSessionMessage('session.archiveTaskTitle')}
             description={translateSessionMessage('session.archiveSessionDescription')}

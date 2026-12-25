@@ -24,13 +24,12 @@ import path from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
 import { quoteShellArg } from '../../../../foundation/shell-escape';
 import { type HelperFs, pathWithFirst, writeHelperScripts } from './server-browser-env';
+import { batchLinesInUtf8 } from './windows-batch';
 
 const GUGU_NODE = 'gugu-node';
 
 /** 脚本里那行说明。批处理按控制台的 OEM 代码页读,所以只用 ASCII。 */
 const NOTE = "gugu's own Node. gugu rewrites this file at every start: a change here does not last.";
-
-const isAscii = (text: string) => /^[\x20-\x7e]*$/.test(text);
 
 /**
  * 脚本的正文,按文件名。`node` = 按 node 跑的那个可执行文件;`electron` = 它是 Electron(桌面上的咕咕自己):设
@@ -55,32 +54,12 @@ function guguNodeScripts(node: string, platform: NodeJS.Platform, electron: bool
 
 /**
  * 路径写绝对的。❌ `%~dp0`:cmd 里带引号按裸名调用(`"gugu-node"`)时它展开成当前目录(评审 0f4766613c)。
- * 批处理按控制台的 OEM 代码页(中文 936、英文 437)读:UTF-8 写的非 ASCII 路径读出来是乱码,「系统找不到指定的路径」
- * (Windows 实测)⇒ 路径里有非 ASCII(中文用户名下的按用户安装、装在中文目录里)就临时切到 UTF-8 读那一行,跑完切回去。
- * `%` 在批处理里写成 `%%`;批处理会等 GUI 子系统的程序跑完,退出码随最后一条命令带回。
- *
- * 程序那一行 ❌ 接着写收尾(`& …`):参数里引号不成对时,`%*` 后面的整段都会被吞进引号、当成参数交给程序(Windows 实测)。
- * 代价:程序跑着时启动器被换成内容不同的一份(只在可执行文件换了路径时;内容一样不重写,见 writeHelperScripts),
- * 程序一回来 cmd 会从老偏移接着读新文件。
+ * `%` 在批处理里写成 `%%`;非 ASCII 的路径怎么读见 windows-batch.ts。
  */
 function windowsCmd(node: string, electron: boolean): string {
   const env = electron ? ['set ELECTRON_RUN_AS_NODE=1'] : [];
   const run = `"${node.replaceAll('%', '%%')}" %*`;
-  const lines = ['@echo off', `rem ${NOTE}`, 'setlocal'];
-  if (isAscii(node)) {
-    lines.push(...env, run);
-  } else {
-    lines.push(
-      `for /f "tokens=2 delims=:." %%c in ('"%SystemRoot%\\System32\\chcp.com"') do set "gugu_cp=%%c"`,
-      '"%SystemRoot%\\System32\\chcp.com" 65001 >nul',
-      ...env,
-      run,
-      'set gugu_rc=%ERRORLEVEL%',
-      '"%SystemRoot%\\System32\\chcp.com" %gugu_cp% >nul',
-      'exit /b %gugu_rc%',
-    );
-  }
-  return [...lines, ''].join('\r\n');
+  return ['@echo off', `rem ${NOTE}`, 'setlocal', ...batchLinesInUtf8(env, run), ''].join('\r\n');
 }
 
 /**

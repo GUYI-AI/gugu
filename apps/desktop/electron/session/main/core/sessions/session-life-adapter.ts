@@ -1,5 +1,6 @@
 // USE THE STORED SOURCES. NEVER PARSE THE ENVELOPE TO IDENTIFY A HUMAN DM.
-// `pendingView` SETS `eager` FOR QUEUED ROWS WITH `!row.message.delivery?.queue` AND `deliveryPolicy(row.sources).whenBusy === 'now'`.
+// `pendingView` SETS `eager` FOR QUEUED ROWS WITH `!row.message.delivery?.queue` AND, ON THE TERMINAL LEG, ALWAYS; ON THE ACP LEG
+// WHEN `deliveryPolicy(row.sources).whenBusy === 'now'`.
 // IN `DELIVERY_POLICY`, GROUPS AND TOPICS DEFAULT TO 'now'. `ownerDm` WAITS FOR IDLE BY DEFAULT.
 // `ownerDm` REQUIRES A NONEMPTY BATCH OF DMS. EVERY ROW MUST HAVE A SENDER ID, NO APP OR WEBHOOK AND `senderType !== 'agent'`.
 // NEVER USE `eager` AS A READ RECEIPT. SEE `receiptEffects` IN `step.ts`.
@@ -26,7 +27,7 @@ export type PendingTurn =
 export interface PendingRow {
   readonly seq: import('@gugu/core/local/session-life/types').Seq;
   readonly sessionId: string;
-  /** When it was queued: the send, the clock origin of the turn it opens. */
+  /** Original send time for ordering and date separators. */
   readonly sentAt: number;
   readonly kind: 'ordinary' | 'session-direct' | 'inbox-batch';
   readonly state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown';
@@ -72,7 +73,7 @@ export function discardable(row: PendingRow): boolean {
   return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
 }
 
-/** It goes ahead of what waits, into the running turn or after stopping it. */
+/** It goes ahead of what waits (`waits`), into the running turn or after stopping it. */
 export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'>): boolean =>
   delivery?.afterTurn === true || delivery?.sentNow === true || (delivery?.steerIfBusy === true && !delivery.waits);
 
@@ -80,16 +81,18 @@ export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'
 export const isCompact = ({ message }: Pick<PendingRow, 'message'>): boolean => CONTEXT_COMMAND.exec(message.text)?.[1] === 'compact';
 
 /** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
- * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
-export function pendingView(rows: readonly PendingRow[]): PendingView {
+ * message (queue) waits for the agent unless inserted. A terminal takes every other delivery at once, as it comes; a
+ * chat-UI session also holds a personal DM for the end of the turn (#5709). */
+export function pendingView(rows: readonly PendingRow[], leg: LegAdapter['leg']): PendingView {
   const queued = rows.filter(row => row.state === 'queued'), dispatching = rows.filter(row => row.state === 'dispatching')
   return {
     queued: queued.map(row => row.seq),
     dispatching: dispatching.map(row => row.seq),
     dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
+    opening: queued.filter(row => !isInserted(row) && !row.message.delivery?.waits && (discardable(row) || row.turn.kind === 'chat-page-first-turn')).map(row => row.seq),
     betweenTurns: queued.filter(row => row.message.delivery?.afterTurn || isCompact(row)).map(row => row.seq),
-    eager: queued.filter(row => !row.message.delivery?.queue && deliveryPolicy(row.sources).whenBusy === 'now').map(row => row.seq),
+    eager: queued.filter(row => !row.message.delivery?.queue && (leg === 'pty' || deliveryPolicy(row.sources).whenBusy === 'now')).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
     ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),
   }

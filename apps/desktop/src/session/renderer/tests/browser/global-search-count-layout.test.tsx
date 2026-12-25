@@ -93,7 +93,8 @@ for (const [width, height] of [[390, 844], [1180, 820]] as const) {
       expect(rect.bottom).toBeLessThanOrEqual(360)
       expect(control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))).toBe(true)
     }
-    expect(getComputedStyle(document.querySelector('[data-search-keyboard-hints]')!).display).toBe('none')
+    // The panel carries no keyboard hints of its own, so nothing sits under the keyboard.
+    expect(document.querySelector('[data-search-keyboard-hints]')).toBeNull()
     await page.screenshot({ path: `__screenshots__/ipad-search-2069/after-${width}-keyboard.png` })
     // Closing a full-screen page must not reveal a dimming layer between two undimmed pages.
     const backdrop = document.querySelector<HTMLElement>('.gg-sheet-backdrop')!
@@ -136,7 +137,7 @@ for (const language of ['en-US', 'zh-CN']) {
           const slot = tab.lastElementChild as HTMLElement
           expect(slot.scrollWidth).toBeLessThanOrEqual(slot.clientWidth)
           if (value === null) expect(slot.querySelector('[data-unknown]')).not.toBeNull()
-          else expect(slot.textContent).toBe(value === 0 ? '' : value === 100 ? '100+' : String(value))
+          else expect(slot.textContent).toBe(value === 100 ? '100+' : String(value))
         }
       }
       const row = container.querySelector<HTMLElement>('[role=tablist]')!

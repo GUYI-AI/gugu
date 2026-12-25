@@ -8,6 +8,7 @@ import { isDevtoolsLocked } from './devtools-lock'
 import type { createLogger } from './lib/logger'
 import { pinDesktopPointerMedia } from './linux-pointer-media'
 import { getArgValue } from './process-args'
+import { configureOwnServer } from './own-server-host'
 import { enterUserDataDirectory } from './working-directory'
 
 export function configureDesktopUserData(
@@ -17,15 +18,18 @@ export function configureDesktopUserData(
   const userDataDir = getArgValue('--user-data-dir') ?? process.env.GUGU_USER_DATA_DIR
   // Resolve a relative override before leaving the launch directory.
   if (userDataDir) app.setPath('userData', resolve(userDataDir))
+  // @@@own-server - a typed server moves this launch to that server's data directory, treated like an isolated
+  // profile from here on. Server processes inherit both from the window that spawned them.
+  const ownDirectory = serverMode ? undefined : configureOwnServer()
   if (!serverMode) {
     const directory = app.getPath('userData')
     // @@@app-cwd Leave the launch directory before starting children. On Windows it can be the installation directory.
     enterUserDataDirectory(directory)
     // @@@5080 Read the directory after setPath so desktop and headless see the same sessions.
     // Only the default desktop owns the headless pointer. An isolated profile may disappear after testing.
-    if (!userDataDir) writeSharedUserDataPointer(directory)
+    if (!userDataDir && !ownDirectory) writeSharedUserDataPointer(directory)
   }
-  return userDataDir
+  return ownDirectory ?? userDataDir
 }
 
 export function configureDesktopRuntimeEnvironment(
@@ -40,7 +44,8 @@ export function configureDesktopRuntimeEnvironment(
     const legacy = join(app.getPath('userData'), 'gugu-home')
     let home = legacy
     if (!userDataDir) {
-      home = tier === 'production' ? resolveGuguHome(env) : join(homedir(), `.gugu${tierSuffix(tier)}`)
+      const suffix = tierSuffix(tier)
+      home = suffix ? join(homedir(), `.gugu${suffix}`) : resolveGuguHome(env)
     }
     if (legacy !== home && existsSync(legacy) && !existsSync(home)) {
       mkdirSync(dirname(home), { recursive: true })
@@ -61,6 +66,10 @@ export function configureDesktopRuntimeEnvironment(
       log(`[tmux] using bundled tmux: ${bundledTmux}`)
     }
   }
+  // @@@account-process-default (shuxue msg:11249262): Beta and dev builds run each signed-in account in a process of its
+  // own (account-process-mode.ts), so the menu switches between accounts; production stays on the window's own session
+  // host until that ships. An explicit GUGU_ACCOUNT_PROCESS_MODE (1 or 0) wins; account processes inherit the value.
+  if (env.GUGU_ACCOUNT_PROCESS_MODE === undefined && tier !== 'production') env.GUGU_ACCOUNT_PROCESS_MODE = '1'
   // @@@tier-device-id #523 Core includes the build tier so live and beta register separately. Production keeps the legacy device id.
   if (!env.GUGU_TIER) env.GUGU_TIER = tier
   // @@@fleet-version #663 Report the actual build in heartbeat capabilities for the devices list and

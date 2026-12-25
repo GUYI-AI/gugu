@@ -28,6 +28,7 @@ final class GuguIOSInboxPump {
         queue.async {
             if let flight = self.flights[agentId] { flight.again = true; flight.callbacks.append(completion); return }
             let flight = Flight(); flight.callbacks = [completion]; self.flights[agentId] = flight
+            self.scheduler.holdTurns()
             self.page(agentId, flight, after: nil, fence: nil)
         }
     }
@@ -37,6 +38,7 @@ final class GuguIOSInboxPump {
             flight.again = false; page(agentId, flight, after: nil, fence: nil); return
         }
         flights.removeValue(forKey: agentId)
+        scheduler.releaseTurns()
         let result: Result<Int, Error> = error.map { .failure($0) } ?? .success(flight.admitted)
         for done in flight.callbacks { done(result) }
     }
@@ -77,7 +79,7 @@ final class GuguIOSInboxPump {
                             return
                         }
                         self.admit(rows[index], agentId: agentId) { result in self.queue.async {
-                            do { _ = try result.get(); flight.admitted += 1; next(index + 1) }
+                            do { if try result.get() { flight.admitted += 1 }; next(index + 1) }
                             catch { self.finish(agentId, flight, error) }
                         } }
                     }
@@ -86,7 +88,8 @@ final class GuguIOSInboxPump {
             } }
         } catch { finish(agentId, flight, error) }
     }
-    private func admit(_ row: [String: Any], agentId: String, completion: @escaping (Result<Void, Error>) -> Void) {
+    /// True when the row was taken on; false when this phone cannot read it and said so in its chat.
+    private func admit(_ row: [String: Any], agentId: String, completion: @escaping (Result<Bool, Error>) -> Void) {
         do {
             let agent = try self.agent(agentId)
             guard let chat = row["chat_id"] as? String, UUID(uuidString: chat) != nil,
@@ -103,10 +106,16 @@ final class GuguIOSInboxPump {
                             try self.runtime.readDelivery(projection) { response in self.queue.async {
                                 do {
                                     try self.require(agent, id: agentId)
-                                    guard response["ok"] as? Bool == true else {
-                                        throw Self.failure(response["code"] as? String ?? "delivery_invalid", response["message"] as? String ?? "Native delivery projection failed")
+                                    if response["ok"] as? Bool != true {
+                                        let code = response["code"] as? String ?? "delivery_invalid"
+                                        guard ["cloud_protocol_error", "unsupported", "delivery_rejected"].contains(code) else {
+                                            throw Self.failure(code, response["message"] as? String ?? "Native delivery projection failed")
+                                        }
+                                        self.reject(row, agentId: agentId, chat: chat, source: source, code: code, completion: completion); return
                                     }
-                                    let delivery = try GuguIOSInboxDelivery(row: row, projection: response)
+                                    let delivery: GuguIOSInboxDelivery
+                                    do { delivery = try GuguIOSInboxDelivery(row: row, projection: response) }
+                                    catch { self.reject(row, agentId: agentId, chat: chat, source: source, code: "cloud_protocol_error", completion: completion); return }
                                     let jobId = try self.store.inboxJobID(agentId: agentId, sourceMessageId: source)
                                     self.scheduler.admit(agent: agent, text: delivery.prompt, id: jobId, delivery: delivery) { result in self.queue.async {
                                         do {
@@ -117,7 +126,7 @@ final class GuguIOSInboxPump {
                                                 do {
                                                     _ = try checked.get(); try self.require(agent, id: agentId)
                                                     self.broker.perform(.markRead(agentId: agentId, chatId: chat, messageId: source), binding: self.store.binding) { ack in self.queue.async {
-                                                        do { _ = try ack.get(); try self.require(agent, id: agentId); completion(.success(())) }
+                                                        do { _ = try ack.get(); try self.require(agent, id: agentId); completion(.success(true)) }
                                                         catch { completion(.failure(error)) }
                                                     } }
                                                 } catch { completion(.failure(error)) }
@@ -130,6 +139,35 @@ final class GuguIOSInboxPump {
                     }
                     project(projection)
                 } catch { completion(.failure(error)) }
+            } }
+        } catch { completion(.failure(error)) }
+    }
+    /// A row the projection refuses would be refused again on every pull and hold every row behind it. As the shared
+    /// reader does: say so on the message's chat (never for a whisper: that row is public), then consume it.
+    private func reject(_ row: [String: Any], agentId: String, chat: String, source: String, code: String,
+                        completion: @escaping (Result<Bool, Error>) -> Void) {
+        NSLog("Gugu iOS inbox row refused (%@)", code)
+        let consume = {
+            self.broker.perform(.markRead(agentId: agentId, chatId: chat, messageId: source), binding: self.store.binding) { ack in self.queue.async {
+                completion(ack.map { _ in false })
+            } }
+        }
+        guard row["is_whisper"] as? Bool != true else { consume(); return }
+        do {
+            let id = try GuguIOSStableID.strings("delivery-rejected", "phone", agentId, source)
+            var input: [String: Any] = ["messageId": id, "agentUserId": agentId, "chatId": chat, "reason": "deliveryRejected"]
+            if let sender = row["sender_user_id"] as? String, row["sender_type"] as? String != "agent" {
+                input["addressed"] = [["userId": sender, "messageIds": [source]]]
+            }
+            try runtime.readFailureNotice(input) { reply in self.queue.async {
+                guard reply["ok"] as? Bool == true, let notice = reply["data"] as? [String: Any] else {
+                    completion(.failure(Self.failure("notice_invalid", "Refused message notice could not be built"))); return
+                }
+                self.broker.perform(.postNotice(notice), binding: self.store.binding) { response in self.queue.async {
+                    // The server refusing the notice itself must not hold the inbox either; an unanswered post is retried.
+                    if case .failure(let error as GuguHostFailure) = response, !(error.code == "cloud_http_error" && error.noEffect) { completion(.failure(error)); return }
+                    consume()
+                } }
             } }
         } catch { completion(.failure(error)) }
     }

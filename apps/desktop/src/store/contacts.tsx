@@ -1,5 +1,7 @@
+import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
-import type { GroupInvitation } from '../lib/groupInvitations'
+import { invitationAsICallThem, type GroupInvitation } from '../lib/groupInvitations'
+import { shownAs } from '../lib/contactDisplayName'
 import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf } from '../lib/contactGroupChats'
@@ -44,6 +46,7 @@ function failureOf(reading: Reading<unknown>): string | null {
 
 export function ContactsProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth()
+  const visibleContact = useContactVisibility()
   const userId = active ? authenticatedUser?.id ?? null : null
   const { t: requestCopy } = useTranslation('contacts')
   const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed')
@@ -102,12 +105,14 @@ export function ContactsProvider({ children, active = true }: { children: React.
     if (!requests || !joins) { setRequestNotifications(userId, null); return }
     const groupAliases = new Map(groupChats.map(group => [group.id, group.alias]))
     const received = [...requests.pending, ...requests.decided].filter(request => request.sender_id !== userId)
+    // The bell is read by me alone: it names people as I call them.
+    const identity = (id: string) => { const row = identitiesById[id]; return row && { ...row, display_name: shownAs(row.display_name, aliases?.[id]) } }
     setRequestNotifications(userId, [
-      ...received.map(request => receivedFriendRequestNotification(request, id => identitiesById[id], requestCopy)),
-      ...requests.invitations.map(invitation => groupInvitationNotification(invitation, groupAliases.get(invitation.chat_id), requestCopy)),
-      ...joins.map(row => managedJoinNotification(row, id => identitiesById[id]?.display_name, groupAliases.get(row.chat_id), requestCopy)),
+      ...received.map(request => receivedFriendRequestNotification(request, identity, requestCopy)),
+      ...requests.invitations.map(invitation => groupInvitationNotification(invitationAsICallThem(invitation, aliases, identitiesById[invitation.inviter_user_id]?.owner_user_id), groupAliases.get(invitation.chat_id), requestCopy)),
+      ...joins.map(row => managedJoinNotification(row, id => shownAs(identitiesById[id]?.display_name ?? '', aliases?.[id]) || undefined, groupAliases.get(row.chat_id), requestCopy)),
     ])
-  }, [userId, requestsReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy])
+  }, [userId, requestsReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy, aliases])
 
   const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
   const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])
@@ -131,7 +136,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     // reads each list it needs once, however many events name it, where a surface shows it. Events that carry their value
     // (an alias, a contact group) write the cell and read nothing; `agent_changed` names one agent, which is read by its id
     // with the people of the chat list (lib/sync/accountList, `names`).
-    // 入群申请也走这一条(gugu-supabase 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
+    // 入群申请也走这一条(gugu-backend 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
     type Read = 'friends' | 'requests'
     const readOnce = (reads: ReadonlySet<Read>) => Promise.all([...reads].flatMap((read) => read === 'friends'
       ? [refreshStrictly(friendIds), refreshStrictly(friends)]
@@ -317,7 +322,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const requireIdentity = (id: string) => { const identity = identitiesById[id]; if (!identity) throw new Error(`Missing committed identity ${id}`); return identity }
     const withPeers = (rows: FriendRequest[]) => rows.map((request) => ({ ...request, sender: identitiesById[request.sender_id], receiver: identitiesById[request.receiver_id] }))
     // My own agent may be among the friends of a legacy row: once.
-    const contacts = friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
+    const contacts = friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].filter(visibleContact).map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
     const [sentRequests, receivedRequests] = [pendingRequests.filter((request) => request.sender_id === userId), pendingRequests.filter((request) => request.sender_id !== userId)]
     const answered = (mine: boolean) => answeredRequests.filter((request) => (request.sender_id === userId) === mine)
     return {
@@ -355,7 +360,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       removeContact,
     }
   }, [
-    userId, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests, answeredRequests,
+    userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests, answeredRequests,
     groupInvitations, managedJoinRequests, groupJoinRequestsError, requestsStatus, requestsError, loadingContacts,
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,

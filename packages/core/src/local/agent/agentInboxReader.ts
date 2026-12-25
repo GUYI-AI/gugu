@@ -6,10 +6,10 @@
  * 四个触发(nudge / 回合结束 / 会话唤醒完成 / 开机扫)
  * 都收敛到 pullAgentInbox:按 (chat, seq) 顺序拉出该交给这个 agent 的未读 —— 「这条消息唤醒谁」由云端
  * 唯一的谓词 chat.message_wakes_agent 回答(投递触发器与 pull_agent_inbox 共用),reader 不做资格判断 ——,逐条 admission
- * (每条消息保留自己完整的 <gugu_delivery> 段),按 transport 的交付边界进入注入口:idle-only 行逐条进入收件会话队列,
- * 由队列 drain 调用唯一 mergeDeliveryEnvelopes producer;next-tool-call 行没有 gugu 侧队列,在 steer admission
- * 处用同一 producer 合成当次可见批次。云端行受理后按 seq 序推进游标(mark_read_on_deliver);
- * App 行受理后按 key 确认。都先注入后确认,注入失败不会静默丢失。
+ * (每条消息保留自己完整的 <gugu_delivery> 段),逐条进入收件会话的耐久队列(聊天界面与终端同一条):
+ * 队列 drain 调用唯一 mergeDeliveryEnvelopes producer,何时写进引擎由队列定。云端行在 agent 收下时
+ * 按 seq 序推进游标(mark_read_on_deliver,宿主调 markInboxRowsRead);App 行收下后按 key 确认。
+ * 都先交付后确认,交付失败不会静默丢失。
  *
  * 去重 = 游标单调:floor 是水位,已消费排除靠精确读行(水位的 gap gate 只看「中间存在他人消息」,
  * whisper 也计入,可以永久停滞 —— 生产现状 #1529B,所以精确读行才是逐条消费事实;两者都在
@@ -30,6 +30,7 @@ import {
   buildAgentMentionContext,
   formatDeliveryTimestamp,
   mergeDeliveryEnvelopes,
+  withOwnerInstructions,
   type AgentDeliveryToolNames,
   type GuguIdentity,
 } from './deliveryEnvelope'
@@ -38,9 +39,9 @@ import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
-import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { isReplyFailure, replyFailureResetLine, turnFailureError } from '../../shared/replyFailure'
-import { turnFailureMarker } from '../../shared/ui/systemNotice'
+import { agentInstructionsText, instructionsTold, instructionsToTell, readAgentInstructions, recordInstructionsTold, resetInstructionsToldForTests, type AgentInstructions } from './agentInstructions'
+import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
+import { disclosureRow, type AddressedSender, type DisclosureRow } from './deliveryDisclosure'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
@@ -108,10 +109,10 @@ export interface AgentInboxUnreadRow {
 }
 
 /**
- * 注入尝试的判决(通道给出;投递层不检查忙闲、不因忙扣消息)。`enqueued`: the host's session lifecycle owner took the unit
- * into its durable queue; its rows are marked read only when the agent accepts it (the host calls markInboxRowsRead).
+ * What the recipient did with a unit (投递层不检查忙闲、不因忙扣消息). `enqueued`: the host's session lifecycle took the
+ * unit into its durable queue; its rows are marked read only when the agent accepts it (the host calls markInboxRowsRead).
  */
-export type AgentInboxInjectionVerdict = 'accepted' | 'enqueued' | 'not-live' | 'not-now'
+export type AgentInboxInjectionVerdict = 'enqueued' | 'not-live' | 'not-now'
 
 /** Provider admission plus an optional out-of-band turn settlement. */
 export type AgentInboxInjectionResult = AgentInboxInjectionVerdict | {
@@ -130,8 +131,6 @@ export interface AgentInboxInjectionInput {
    */
   sources?: readonly AgentInboxSource[]
 }
-
-export type AgentInboxDeliveryTiming = 'next-tool-call' | 'idle-only'
 
 export interface AgentInboxFetchInput {
   agentUserId: string
@@ -155,17 +154,13 @@ export interface AgentInboxReaderDeps {
   sessionMessageRefused?: (agentUserId: string, messageId: string, createdAt: string, cloudRevision?: number) => boolean | Promise<boolean>
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
-  /** conversation 键控注入口(host 提供)。抛异常只拒收本项，保持未读、记录失败并披露，后续项继续；三态见类型。 */
+  /** The recipient's durable queue (host). A throw refuses only this item: it stays unread, is recorded and disclosed; later items go on. */
   inject: (input: AgentInboxInjectionInput) => Promise<AgentInboxInjectionResult>
   /** Persist a terminal pre-admission failure in the recipient's queue; cloud disclosure stays with this reader. */
   recordFailure?: (input: AgentInboxInjectionInput, cause: unknown) => Promise<void>
-  /** Whether this recipient admits individual rows into a durable queue (which owns batching at drain). */
-  queuesInbox?: (agentUserId: string) => boolean
   /** 冷会话唤醒踢一脚——不 await(收信方开机代价不进任何调用方的 round-trip)。 */
   wake?: (agentUserId: string) => void
   deliveryToolNames?: (agentUserId: string) => AgentDeliveryToolNames | null
-  /** Per-harness admission tier; next-tool-call rows merge at the immediate steer boundary. */
-  deliveryTiming?: (agentUserId: string) => AgentInboxDeliveryTiming | null | Promise<AgentInboxDeliveryTiming | null>
   /** injectable:云端拉取(默认走 pull_agent_inbox RPC)。 */
   fetchUnread?: (input: AgentInboxFetchInput) => Promise<AgentInboxUnreadRow[]>
   /** injectable:游标推进(默认 mark_read_on_deliver)。 */
@@ -185,6 +180,8 @@ export interface AgentInboxReaderDeps {
   failureAutoReply?: (agentUserId: string) => Promise<boolean>
   /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
   readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
+  /** The agent's instructions now; default: its file on this machine (`agentInstructions.ts`). */
+  readInstructions?: (agentUserId: string) => Promise<AgentInstructions>
   /** Product-level audit: one callback per injectBatch, recording the rows seen together. */
   onBatch?: (batch: { agentUserId: string; rows: number; units: number }) => void
   nowIso?: () => string
@@ -208,6 +205,7 @@ const batchAudit: Array<{ agentUserId: string; rows: number; units: number }> = 
 export function resetAgentInboxReaderStateForTests(): void {
   resetInboxRetries()
   resetSessionContextRulesForTests()
+  resetInstructionsToldForTests()
   inFlightByAgent.clear()
   for (const wait of sendWaits.values()) if (wait.timer) clearTimeout(wait.timer)
   sendWaits.clear()
@@ -347,21 +345,10 @@ function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: str
 }
 
 
-type DisclosureRow = {
-  agentUserId: string; chatId: string; key: string; reason: AgentFailureReason
-  /** The raw error the failure came with, when there is one: said as is for an unclassified reason, read for a quota's reset time. */
-  error?: string
-  /** The people who asked the agent in this batch (`addressedSenders`): the row answers each of them once. */
-  addressed?: readonly AddressedSender[]
-}
-
-/** A person who addressed the agent, and the messages of theirs it could not answer. */
-type AddressedSender = { userId: string; messageIds: readonly string[] }
-
 /**
  * Who a failed batch answers: each person who addressed the agent — the other side of a direct chat, or in a group or
  * topic whoever @-ed it (or everyone) or replied to it. Agents are left out: failure rows are never shown to an agent nor
- * wake one (gugu-supabase agent_failure_visibility), so naming one would reach no one.
+ * wake one (gugu-backend agent_failure_visibility), so naming one would reach no one.
  */
 function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRow[]): AddressedSender[] {
   const bySender = new Map<string, string[]>()
@@ -383,30 +370,6 @@ export function failureAnswersSender(reason: AgentFailureReason): boolean {
 }
 
 /**
- * The failure row's content: what agents and clients that cannot read the reason see. Fixed English, so an agent reads the
- * same words whatever the viewers' language; a client that reads the reason (`systemNotice.ts`) says it in its own language.
- * Retained admission gaps use a Chinese pending notice rather than a terminal failure.
- */
-const FAILURE_CONTENT: Record<AgentFailureReason, string> = {
-  fiveHourQuota: '5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.',
-  creditsQuota: 'Out of Gugu credits for this model. Top up or switch models, then retry.',
-  weeklyQuota: 'Weekly usage limit reached for this model account. Switch models or wait for the limit to reset.',
-  monthlyQuota: 'Monthly usage limit reached for this model account. Switch models or wait for the limit to reset.',
-  quota: 'This model account has reached its usage limit. Switch models or top up, then retry.',
-  rateLimited: 'Too many requests to this model. Please try again shortly.',
-  modelUnavailable: 'The current model is not available or is at capacity. Resend later, or switch models and resend.',
-  authentication: 'The model service refused authorization for this reply.',
-  network: 'The connection to the model service was interrupted; this reply could not be completed.',
-  timeout: 'The model service did not respond in time; this reply could not be completed.',
-  generic: 'This reply could not be completed. Please try again later.',
-  notAdmitted: '消息已保留，助理就绪后回复。',
-  deliveryRejected: 'This message did not reach the assistant and will not be resent automatically.',
-  outcomeUnknown: 'Failed to send this message.',
-  undelivered: 'Not delivered yet: no running Gugu instance on this device holds this agent. The message stays unread until that instance is open.',
-  appUnavailable: 'Not delivered: this came from an App that cannot run where this agent lives.',
-}
-
-/**
  * The notice row's message id. Message ids are UUIDs everywhere a message is addressed (typed `msg:` ids, conversation
  * links), so the notice gets one too — derived from its dedupe key, so the same failure posted again lands on the same
  * row (409) and stays one notice. Rows written before this used the key itself as the id; readers still accept them.
@@ -417,33 +380,9 @@ function disclosureMessageId(key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
-function disclosureText(reason: AgentFailureReason, error: string | undefined): string {
-  if (!isReplyFailure(reason)) return turnFailureError(error) ?? FAILURE_CONTENT[reason]
-  const reset = agentQuotaResetAt(reason, error ?? '')
-  return FAILURE_CONTENT[reason] + (reset !== undefined ? replyFailureResetLine(reset) : '')
-}
-
-/**
- * The failure notice's row, the one shape a failure takes in a chat (desktop and phone alike): a system row with a stable
- * id, text and marker, on the source chat's timeline, addressed to the people of this batch who asked (`addressed`).
- * Answering one message, it quotes it; the backend keeps that reference out of Agent routing. Nothing is read back:
- * each failed batch answers its own askers, so a person who asks three times gets three answers.
- * A classified reason (`isReplyFailure`) says its fixed text, with the quota's reset time when the error names one. Any
- * other reason says the raw error, through the one error gate (`turnFailureError`), or its fixed text when there is none.
- */
+/** The failure notice's row (`disclosureRow`), under the id its dedupe key derives. */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
-  const id = disclosureMessageId(input.key)
-  const answered = input.addressed ?? []
-  return {
-    id,
-    chat_id: input.chatId,
-    sender_user_id: input.agentUserId,
-    content: disclosureText(input.reason, input.error),
-    content_type: 'system' as const,
-    client_message_id: turnFailureMarker(id, input.reason),
-    ...(answered.length ? { to_user_ids: answered.map(sender => sender.userId) } : {}),
-    ...(answered.length === 1 && answered[0]!.messageIds.length === 1 ? { reply_to_message_id: answered[0]!.messageIds[0] } : {}),
-  }
+  return disclosureRow(disclosureMessageId(input.key), input)
 }
 
 /**
@@ -583,7 +522,7 @@ async function unclaimedRows(agentUserId: string, rows: AgentInboxUnreadRow[], d
 }
 
 function inboxScanComplete(batch: Pick<AgentInboxPullResult, 'verdict'>, rows: readonly AgentInboxUnreadRow[]): boolean {
-  return (batch.verdict !== 'accepted' && batch.verdict !== 'enqueued') || rows.length < PULL_LIMIT
+  return batch.verdict !== 'enqueued' || rows.length < PULL_LIMIT
 }
 
 function advanceScanCursor(
@@ -603,7 +542,7 @@ function advanceScanCursor(
 }
 
 function canPullAppUnread(verdict: AgentInboxPullResult['verdict']): boolean {
-  return verdict === 'idle' || verdict === 'accepted' || verdict === 'enqueued'
+  return verdict === 'idle' || verdict === 'enqueued'
 }
 
 function collectInboxCompletion(batch: Pick<AgentInboxPullResult, 'completion'>, completions: Promise<void>[]): void {
@@ -722,14 +661,14 @@ type InboxBatch = {
   env: NodeJS.ProcessEnv
   toolNames: AgentDeliveryToolNames | undefined
   cloudRevision: number | undefined
-  queueBacked: boolean
   /** Rooms whose rules an earlier envelope of this batch already tells: room → trimmed text. */
   rulesTold: Map<string, string>
+  /** The owner's instructions the session does not have yet: told with the next unit admitted, then null. */
+  instructions: AgentInstructions | null
 }
 
 type InboxAdmission = {
   injected: number
-  enqueued: boolean
   completions: Promise<void>[]
   failures: DisclosedFailure[]
 }
@@ -744,15 +683,12 @@ async function injectBatch(
 ): Promise<InboxBatchResult> {
   const env = deps.env ?? process.env
   const toolNames = deps.deliveryToolNames?.(agentUserId) ?? undefined
-  const queueBacked = deps.queuesInbox?.(agentUserId) ?? false
   const rows = holdIncompleteSends(agentUserId, pulledRows, deps)
-  if (rows.length === 0) return { injected: 0, verdict: 'accepted' }
+  // Nothing left to hand over on this page (all claimed or held): the scan goes on to the next one.
+  if (rows.length === 0) return { injected: 0, verdict: 'enqueued' }
 
-  const batch: InboxBatch = {
-    agentUserId, deps, env, toolNames, cloudRevision, queueBacked,
-    rulesTold: new Map(),
-  }
-  const units = await prepareInboxBatchUnits(batch, rows)
+  const batch: InboxBatch = { agentUserId, deps, env, toolNames, cloudRevision, rulesTold: new Map(), instructions: await instructionsChangeFor(agentUserId, deps) }
+  const units = inboxBatchUnits(rows)
   deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
   if (env.GUGU_SESSION_TEST_HOOKS === '1') {
     batchAudit.push({ agentUserId, rows: rows.length, units: units.length })
@@ -772,49 +708,25 @@ async function prepareInboxBatchMessage(batch: InboxBatch, row: AgentInboxUnread
   }
 }
 
-async function prepareInboxBatchUnits(batch: InboxBatch, rows: AgentInboxUnreadRow[]): Promise<PreparedUnit[]> {
-  const { agentUserId, deps, queueBacked } = batch
-  // A rejected queued item must not consume the group rules its next sibling needs.
-  const prepared: PreparedMessage[] = []
-  for (const row of rows) prepared.push(queueBacked ? { row, envelope: '' } : await prepareInboxBatchMessage(batch, row))
-  // Queue-backed rows stay one per admission so a rejection is isolated and the queue can merge at drain. A
-  // next-tool-call transport has no queue boundary: the admission itself is the delivery boundary,
-  // so merge the rows there with the same core producer. Attachments remain one admission each.
-  const timing = await deps.deliveryTiming?.(agentUserId)
-  return groupInboxBatchUnits(prepared, !queueBacked && timing === 'next-tool-call')
-}
-
-function groupInboxBatchUnits(prepared: PreparedMessage[], mergeFramed: boolean): PreparedUnit[] {
-  // #2581 The files of one send are one message: one admission, one turn, all their images on it.
-  const sends = new Map<string, PreparedMessage[]>()
-  for (const entry of prepared) {
-    const key = sendKeyOf(entry.row)
-    if (key) sends.set(key, [...(sends.get(key) ?? []), entry])
+/**
+ * Rows stay one per admission so a rejection is isolated and the queue merges at drain; the files of one send are one
+ * unit (#2581: one admission, one turn, all their images on it). Envelopes are prepared at each unit's admission.
+ */
+function inboxBatchUnits(rows: AgentInboxUnreadRow[]): PreparedUnit[] {
+  const sends = new Map<string, AgentInboxUnreadRow[]>()
+  for (const row of rows) {
+    const key = sendKeyOf(row)
+    if (key) sends.set(key, [...(sends.get(key) ?? []), row])
   }
-  const sendOf = (entry: PreparedMessage) => {
-    const members = sends.get(sendKeyOf(entry.row) ?? '')
-    return members && members.length > 1 ? members : null
-  }
-  const framed = prepared.filter((entry) => !('preparationError' in entry) && !sendOf(entry))
-  const mergedText = mergeFramed && framed.length > 0
-    ? mergeDeliveryEnvelopes(framed.map((entry) => entry.envelope))
-    : null
-  let merged = false
-  return prepared.flatMap((entry): PreparedUnit[] => {
-    const send = sendOf(entry)
-    if (send) return send[0] === entry ? [sendUnit(send)] : []
-    if ('preparationError' in entry) return [{ text: entry.envelope, members: [entry], preparationError: entry.preparationError }]
-    if (mergedText !== null) {
-      if (merged) return []
-      merged = true
-      return [{ text: mergedText, members: framed }]
-    }
-    return [{ text: entry.envelope, members: [entry] }]
+  return rows.flatMap((row): PreparedUnit[] => {
+    const send = sends.get(sendKeyOf(row) ?? '')
+    if (send && send.length > 1) return send[0] === row ? [{ text: '', members: send.map(member => ({ row: member, envelope: '' })) }] : []
+    return [{ text: '', members: [{ row, envelope: '' }] }]
   })
 }
 
 async function injectInboxBatchUnits(batch: InboxBatch, units: PreparedUnit[]): Promise<InboxBatchResult> {
-  const admission: InboxAdmission = { injected: 0, enqueued: false, completions: [], failures: [] }
+  const admission: InboxAdmission = { injected: 0, completions: [], failures: [] }
   for (const unit of units) {
     const stopped = await injectInboxUnit(batch, admission, unit)
     if (stopped !== null) return inboxBatchResult(admission, stopped)
@@ -824,7 +736,7 @@ async function injectInboxBatchUnits(batch: InboxBatch, units: PreparedUnit[]): 
     observeInboxCompletions(batch.agentUserId, admission.completions)
     throw admission.failures[0]
   }
-  return inboxBatchResult(admission, admission.enqueued ? 'enqueued' : 'accepted')
+  return inboxBatchResult(admission, 'enqueued')
 }
 
 function inboxBatchResult({ injected, completions }: InboxAdmission, verdict: AgentInboxInjectionVerdict): InboxBatchResult {
@@ -832,12 +744,10 @@ function inboxBatchResult({ injected, completions }: InboxAdmission, verdict: Ag
 }
 
 async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, unit: PreparedUnit): Promise<AgentInboxInjectionVerdict | null> {
-  const { agentUserId, deps, cloudRevision, queueBacked } = batch
-  if (queueBacked) {
-    const entries: PreparedMessage[] = []
-    for (const member of unit.members) entries.push(await prepareInboxBatchMessage(batch, member.row))
-    unit = sendUnit(entries)
-  }
+  const { agentUserId, deps, cloudRevision } = batch
+  const entries: PreparedMessage[] = []
+  for (const member of unit.members) entries.push(await prepareInboxBatchMessage(batch, member.row))
+  unit = sendUnit(entries)
   const archival = await deps.sessionArchival?.(agentUserId) ?? null
   if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps, cloudRevision)))).some(Boolean)) {
     return 'not-now'
@@ -849,11 +759,14 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
 
   let verdict: AgentInboxInjectionVerdict
   let completion: Promise<void> | undefined
+  // The owner's changed instructions go ahead of this delivery; kept for the next unit if it is not admitted.
+  const instructions = batch.instructions
+  const told = instructions ? agentInstructionsText(instructions, instructionsTold(agentUserId)) : null
   try {
     const result = await deps.inject({
       agentUserId,
       sourceMessageId: unit.members[0]!.row.id,
-      text: unit.text,
+      text: told ? withOwnerInstructions(unit.text, told) : unit.text,
       sources: inboxDeliverySources(unit.members),
     })
     if (typeof result === 'string') {
@@ -868,20 +781,23 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
     await rejectInboxUnit(batch, admission, unit, error)
     return null
   }
-  if (verdict !== 'accepted' && verdict !== 'enqueued') {
+  if (verdict !== 'enqueued') {
     if (verdict === 'not-live') deps.wake?.(agentUserId)
     return verdict
   }
   admission.injected += unit.members.length
   if (completion) admission.completions.push(completion)
+  if (instructions) {
+    batch.instructions = null
+    recordInstructionsTold(agentUserId, instructions.hash)
+    if (told) log.info({ agentUserId, messageId: unit.members[0]!.row.id }, 'owner instructions told with this delivery')
+  }
   for (const { row, groupRules } of unit.members) {
     if (!groupRules) continue
     recordGroupRulesTold(agentUserId, row.chatId, groupRules.text)
     log.info({ agentUserId, chatId: row.chatId, messageId: row.id, removed: groupRules.text === null }, 'group rules told with this delivery')
   }
-  // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
-  if (verdict === 'enqueued') admission.enqueued = true
-  else await settleAccepted(agentUserId, unit.members, deps)
+  // The host's queue owns these rows now; the agent's acceptance settles them (markInboxRowsRead).
   return null
 }
 
@@ -892,8 +808,8 @@ function inboxDeliverySources(members: PreparedMessage[]): AgentInboxSource[] {
 function observeAdmittedInboxTurn({ agentUserId, deps }: InboxBatch, unit: PreparedUnit, completion?: Promise<void>): Promise<void> | undefined {
   return completion?.catch(async (error: unknown) => {
     if (error instanceof DisclosedFailure || isSqliteBusy(error)) throw error
-    // Admission already advanced the cursor. Report provider failure here, where the exact
-    // source rows are still known, including pulls started without a device command.
+    // A failure the host did not disclose: report it here, where the exact source rows are still known,
+    // including pulls started without a device command.
     throw new DisclosedFailure(error, await discloseBatchFailure(agentUserId, unit.members, deps, error, failureReason(error)))
   })
 }
@@ -1053,6 +969,17 @@ async function groupRulesChangeFor(
   return change
 }
 
+/**
+ * The owner's instructions, when the agent's session does not have them as they are now (`agentInstructions.ts`
+ * toldHash): a file on this machine, no request. Nothing is read for an agent whose session context was not read on
+ * this host: its start tells it.
+ */
+async function instructionsChangeFor(agentUserId: string, deps: AgentInboxReaderDeps): Promise<AgentInstructions | null> {
+  if (!sessionRulesKnown(agentUserId)) return null
+  const read = deps.readInstructions ?? ((id: string) => readAgentInstructions(id, deps.env))
+  return instructionsToTell(agentUserId, await read(agentUserId))
+}
+
 /** Who the envelope can name: the sender, then everyone else it names (recipients, the quoted author) that the row identifies. */
 function envelopeIdentities(row: AgentInboxUnreadRow): Map<string, GuguIdentity> {
   const identities = new Map<string, GuguIdentity>()
@@ -1096,15 +1023,13 @@ function deliveryChat(row: AgentInboxUnreadRow, deps: AgentInboxReaderDeps) {
     ownDm: row.chatKind === 'dm' && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
 }
 
-/**
- * What an accepted unit records, once: its rows read (in chat order) and the outcome. An injection runs it at admission; an enqueuing host at its agent's acceptance.
- */
+/** What an accepted unit records, once, when its agent takes it: its rows read (in chat order). */
 async function settleAccepted(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
   await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps, Date.now())
 }
 
 /**
- * An enqueuing host's agent accepted these rows: settle them exactly as an accepted injection does. This runs outside
+ * The host's agent accepted these rows from its queue: settle them. This runs outside
  * any pull, so a receipt that failed on the network or a 5xx schedules its own bounded re-pull (`retryInboxReceipt`)
  * — ❌ waiting for the next message to re-pull it. Any other refusal is not retried.
  */
@@ -1153,8 +1078,8 @@ export async function settleInboxRowsOnCursor(agentUserId: string, sources: read
 }
 
 /**
- * 游标推进(at-least-once 的「after」支):只推进**这次注入受理过**的行,按每 chat 的 seq 升序;
- * 某一条推进失败就停止该 chat 的后续推进(保序),披露并向触发方抛错;游标保持原位,后续触发会重拉,重复以稳定 id 显形。
+ * 游标推进(at-least-once 的「after」支):只推进 agent 已收下的行,按每 chat 的 seq 升序;
+ * 某一条推进失败就停止该 chat 的后续推进(保序)并向调用方抛错;游标保持原位,后续拉取由队列认出已收的行,只补已读。
  */
 async function advanceCursor(
   agentUserId: string,
@@ -1197,10 +1122,10 @@ async function advanceCursor(
         if (isSqliteBusy(error)) throw error
         log.error(
           { agentUserId, chatId, messageId: member.row.id, err: error instanceof Error ? error.message : String(error) },
-          'cursor advance failed after accepted injection; the tail of this chat will be re-pulled (duplicates stay visible by stable id)',
+          'read receipt failed after the agent took the row; a later pull settles it (the queue already holds the row, so it is not handed over again)',
         )
         // The agent has these rows: a read receipt that did not land is the host's own failure, never said in the chat.
-        // The cloud row stays unread, so a later pull settles it (an enqueuing host's duplicate retries its read marker).
+        // The cloud row stays unread, so a later pull settles it: the queue finds the row it already took and only retries the read marker.
         throw error
       }
     }
@@ -1211,7 +1136,7 @@ async function advanceCursor(
  * 批失败披露:按来源 chat 分别落一条 system 行,文案按批如实说(❌ 不伪装成单条失败)。
  * 这一行是写进对话、给对话里所有人(别的成员、别的设备)看的持久记录 ⇒ ❌ 内部编号(owner 10-11 定,#7103):
  * 稳定 id 只进去重键与日志。原因说「咕咕这边出错了」—— 走到这里时手上没有原因码(注入口抛的是
- * 「has no local session-page runtime」这类宿主自己的错),❌ 为它另开一条递原因的通道。
+ * 宿主自己的错),❌ 为它另开一条递原因的通道。
  */
 async function discloseBatchFailure(
   agentUserId: string,

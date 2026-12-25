@@ -38,7 +38,7 @@ vi.mock('./browser-profile-session', () => ({
   },
 }));
 
-import { importDefaultBrowserCookies } from './browser-cookie-import';
+import { cookieImportStatus, importDefaultBrowserCookies } from './browser-cookie-import';
 
 type Row = { name: string; value: string; host: string; sameSite?: number; secure?: 0 | 1 };
 
@@ -107,5 +107,14 @@ describe.runIf(process.platform === 'darwin')('#7191 从默认浏览器导入登
 
   it('「每个任务独立」不是一份能导进去的配置', async () => {
     await expect(importDefaultBrowserCookies(BROWSER_ISOLATED_PROFILE_ID)).rejects.toThrow(/not a browser profile/);
+  });
+
+  it('one import at a time; nothing waits at the keychain when none runs', async () => {
+    firefoxProfileWith([{ name: 'sid', value: 'a', host: '.example.com' }]);
+    const first = importDefaultBrowserCookies('work');
+    await expect(importDefaultBrowserCookies('work')).rejects.toThrow(/already running/);
+    expect((await first).ok).toBe(true);
+    expect(cookieImportStatus()).toEqual({ waitingForKeychain: false });
+    await expect(importDefaultBrowserCookies('work')).resolves.toMatchObject({ ok: true });
   });
 });

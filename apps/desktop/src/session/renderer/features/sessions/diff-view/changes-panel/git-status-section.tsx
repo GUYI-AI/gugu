@@ -15,6 +15,17 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@rende
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { getBranchTooltipText, getPublishTooltipText } from './git-status-tooltips';
 
+/** A long name loses its middle: branches are told apart by how they end. */
+function BranchName({ name }: { name: string | null }) {
+  if (!name || name.length <= 24) return <span className="truncate text-xs">{name}</span>;
+  return (
+    <span className="flex min-w-0 text-xs">
+      <span className="truncate">{name.slice(0, -8)}</span>
+      <span className="shrink-0">{name.slice(-8)}</span>
+    </span>
+  );
+}
+
 export const GitStatusSection = observer(function GitStatusSection() {
   const { translate } = useSessionMessages();
   const workspace = useWorkspace();
@@ -23,12 +34,12 @@ export const GitStatusSection = observer(function GitStatusSection() {
   const headKind = git.headKind;
   return (
     <TooltipProvider>
-      <div className="flex flex-col gap-2 border-t border-border p-2">
+      <div className="flex flex-col gap-2 border-t border-border px-4 py-2">
         <div className="flex items-center justify-between gap-2 text-foreground-muted">
           <Tooltip>
             <TooltipTrigger className="flex min-w-0 items-center gap-2">
               <GitBranch className="size-3 shrink-0" />
-              <span className="truncate text-xs">{headDisplay}</span>
+              <BranchName name={headDisplay} />
             </TooltipTrigger>
             <TooltipContent side="bottom">
               {getBranchTooltipText(headDisplay, headKind, translate)}

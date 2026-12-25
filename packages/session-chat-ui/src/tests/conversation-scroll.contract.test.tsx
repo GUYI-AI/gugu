@@ -214,7 +214,7 @@ describe('running process native scrolling', () => {
     set(20);
     const viewport = () => host.querySelector<HTMLElement>('[data-slot="conversation-process-steps"]');
     await until('viewport starts at tail', () => !!viewport() && viewport()!.scrollTop > 0);
-    expect(find('needle-first').total).toBe(1);
+    expect((await find('needle-first'))?.total).toBe(1);
     const highlighted = () => (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('gugu-chat-find')?.values().next().value;
     await until('find paints its matched text', () => !!highlighted());
     await untilStable('find scroll settles', () => [viewport()!.scrollTop, highlighted()?.getBoundingClientRect().top]);
@@ -268,7 +268,7 @@ describe('running process native scrolling', () => {
     bottom();
     await untilStable('history is at its tail', () => host.querySelector<HTMLElement>('[data-chat-scroll]')?.scrollTop);
     expect(host.querySelector('[data-item-id="say-1"]')).toBeNull();
-    expect(find('needle-first').total).toBe(1);
+    expect((await find('needle-first'))?.total).toBe(1);
     const highlighted = () => (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('gugu-chat-find')?.values().next().value;
     await until('completed nested match is highlighted', () => !!highlighted());
     await untilStable('completed find scroll settles', () => highlighted()?.getBoundingClientRect().top);

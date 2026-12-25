@@ -45,7 +45,7 @@ function turn(
   id: string,
   items: ChatItem[],
   outcome?: TranscriptTurn['outcome'],
-  clock?: { startedAt?: number; endedAt?: number }
+  clock?: { startedAt?: number; openedAt?: number; endedAt?: number }
 ): TranscriptTurn {
   return {
     id,
@@ -101,27 +101,37 @@ describe('initial non-conversation transcript', () => {
     expect(ids(units)).toContain('c1');
   });
 
-  // owner 10-07:上游首字节常常几十秒,那段时间里这一轮只有用户那一句 —— 头从这一刻就在(`pendingTurnHeader`)。
-  // owner 10-23:还没有可折的过程时它是占位,写「正在思考…」、不数秒(`placeholderTurnHeader`)。
-  it('活动层只有用户那一句:头已经在、只占位不数秒', () => {
-    const live = turn('t12', [user('u12')], undefined, { startedAt: 7_000 });
-    const units = flattenTier([live], ctxWith({ active: true }), SEGMENTERS);
-    expect(ids(units)).toEqual(['u12', turnProcessId('t12')]);
-    expect(header(units)).toMatchObject({ live: true, placeholder: true, turnId: 't12' });
-    expect(header(units)).not.toHaveProperty('startedAt');
-    expect(header(units)).not.toHaveProperty('withBody');
+  it.each([false, true])('uses the send date but only times real work across midnight (conversation %s)', agentConversation => {
+    const sentAt = new Date(2026, 9, 16, 23, 59).getTime();
+    const openedAt = sentAt + 4 * 3600000;
+    const dated = { ...SEGMENTERS, 'day-separator': passthrough('day-separator') };
+    const ctx = ctxWith({ active: true, agentConversation });
+    const pending = flattenTier([pendingPromptTurn({ id: 'p1', text: 'hi', sentAt })], ctx, dated);
+    expect(header(pending)?.startedAt).toBeUndefined();
+    expect(turnProcessLabel(header(pending)!, openedAt, defaultChatTranslator, 'Ada')).toBe('Sending to Ada…');
+    const real = flattenTier([turn('t15', [user('p1')], undefined, { startedAt: sentAt, openedAt })], ctx, dated);
+    expect(header(real)).toMatchObject({ live: true, placeholder: true, startedAt: openedAt });
+    expect(turnProcessLabel(header(real)!, openedAt + 3000, defaultChatTranslator)).toBe('Working for 3s');
+    for (const rows of [pending, real]) {
+      expect(rows.find(row => row.kind === 'day-separator')?.data).toMatchObject({ startedAt: sentAt });
+    }
   });
 
-  // 乐观行(发出了、真的那一轮还没开出,新会话可能还在建立)与真开出来的一轮,头一样是占位。
-  it('乐观行与刚开出的真一轮:头都是占位,不计时', () => {
-    const sentAt = new Date(2026, 9, 16, 9, 30).getTime();
-    const units = flattenTier([pendingPromptTurn({ id: 'p1', text: 'hi', sentAt })], ctxWith({ active: true }), SEGMENTERS);
-    expect(ids(units)).toEqual(['p1', turnProcessId('pending:p1:turn')]);
-    expect(header(units)).toMatchObject({ live: true, placeholder: true });
-    expect(header(units)).not.toHaveProperty('startedAt');
-    const real = flattenTier([turn('t15', [user('u15')], undefined, { startedAt: sentAt })], ctxWith({ active: true }), SEGMENTERS);
-    expect(header(real)).toMatchObject({ live: true, placeholder: true });
-    expect(header(real)).not.toHaveProperty('startedAt');
+  it.each([
+    [{ kind: 'done' }, 'Worked for 7s'],
+    [{ kind: 'cancelled', reason: 'cancelled' }, 'Interrupted after 7s'],
+    [{ kind: 'cancelled', reason: 'interrupted_for_message' }, 'Worked for 7s'],
+    [{ kind: 'error' }, 'Failed after 7s'],
+  ] as const)('reports the actual duration and outcome %j', (outcome, expected) => {
+    const t = turn('work', [user('u'), tool('call')], outcome, { startedAt: 1, openedAt: 100000, endedAt: 107000 });
+    const head = header(flattenTier([t], ctxWith({ agentConversation: true }), SEGMENTERS));
+    expect(turnProcessLabel(head!, 999999, defaultChatTranslator)).toBe(expected);
+  });
+
+  it('distinguishes an immediate turn failure from a failed delivery', () => {
+    const t = turn('work', [user('u')], { kind: 'error' }, { startedAt: 1, openedAt: 100000, endedAt: 100500 });
+    const head = header(flattenTier([t], ctxWith({ agentConversation: true }), SEGMENTERS));
+    expect(turnProcessLabel(head!, 999999, defaultChatTranslator)).toBe('Failed after 0s');
   });
 
   it('有答案而无过程时不留空头，最后空轮保留收到确认', () => {
@@ -150,8 +160,8 @@ describe('#6006 input navigation through process folds', () => {
 describe('turnProcessLabel', () => {
   const t = defaultChatTranslator;
   it('跑着:从这一轮开始到 now 的时长', () => {
-    expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 26_400, t)).toBe('Worked for 16s');
-    expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 72_000, t)).toBe('Worked for 1m02s');
+    expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 26_400, t)).toBe('Working for 16s');
+    expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 72_000, t)).toBe('Working for 1m02s');
   });
   it('占位 ⇒ 正在思考,❌ 编一个时长', () => {
     expect(turnProcessLabel({ live: true, placeholder: true }, 26_400, t)).toBe('Thinking…');
@@ -160,16 +170,26 @@ describe('turnProcessLabel', () => {
     expect(turnProcessLabel({ live: true }, 26_400, t)).toBe('Working…');
   });
   it('落定:总时长,与 now 无关', () => {
-    expect(turnProcessLabel({ startedAt: 10_000, endedAt: 52_000 }, 999_999, t)).toBe('Took 42s');
+    expect(turnProcessLabel({ startedAt: 10_000, endedAt: 52_000 }, 999_999, t)).toBe('Worked for 42s');
   });
   it('now 比起点还早(时钟往回跳)⇒ 0s,❌ 负数', () => {
-    expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 9_000, t)).toBe('Worked for 0s');
+    expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 9_000, t)).toBe('Working for 0s');
   });
-  it('启动中:带上在哪一步;没有步骤或在连模型服务时只说那一句', () => {
-    expect(turnProcessLabel({ live: true, starting: 'starting:engine', startedAt: 10_000 }, 26_400, t)).toBe('Starting · starting engine');
-    expect(turnProcessLabel({ live: true, starting: 'restoring:session' }, 26_400, t)).toBe('Restoring · opening session');
-    expect(turnProcessLabel({ live: true, starting: 'restoring' }, 26_400, t)).toBe('Restoring');
-    expect(turnProcessLabel({ live: true, starting: 'connecting' }, 26_400, t)).toBe('Connecting to Gugu model service');
+  it.each([
+    ['starting', 'Starting'],
+    ['starting:engine', 'starting engine'],
+    ['restoring', 'Restoring'],
+    ['restoring:session', 'Restoring · opening session'],
+    ['connecting', 'Connecting to Gugu model service'],
+  ] as const)('names the recipient and stage once for %s without timing delivery', (starting, step) => {
+    const sending = { live: true, sending: true, starting, startedAt: 1000 };
+    expect(turnProcessLabel(sending, 48000, t, 'Ada')).toBe(`Sending to Ada · ${step}`);
+    expect(turnProcessLabel(sending, 48000, t)).toBe(`Sending · ${step}`);
+    expect(turnProcessLabel({ ...sending, sending: false }, 48000, t, 'Ada')).toBe('Working for 47s');
+  });
+  it('does not invent a clock for pending inputs or undated records', () => {
+    expect(turnProcessLabel({ live: true, sending: true, startedAt: 10_000 }, 26_400, t)).toBe('Sending…');
+    expect(turnProcessLabel({ endedAt: 52_000 }, 26_400, t)).toBe('Process');
   });
 });
 
@@ -310,7 +330,7 @@ describe('agent conversation segment process', () => {
     ], active ? undefined : DONE);
     const runs = conversation(record, active, !active).filter(unit => unit.kind === 'tool-run');
     expect(runs.map(unit => unit.data)).toMatchObject([
-      { stepCount: 5, label: '1 thought · 2 commands · 2 MCP tools' },
+      { stepCount: 5, label: '1 thought, 2 commands, 2 MCP tools' },
     ]);
   });
   it('keeps the failure outcome visible beside the same readable reply/process structure', () => {

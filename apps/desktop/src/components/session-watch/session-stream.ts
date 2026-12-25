@@ -161,7 +161,7 @@ function createFollow(first: FollowParams): SessionFollow {
           const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) }))
           if (stopErrors) held.release.push(stopErrors)
         }
-        return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), () => ({ kind: 'subscribed', run }), 'loadFailed')
+        return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), (reply) => ({ kind: 'subscribed', run, current: reply?.current === true }), 'loadFailed')
       }
       case 'unsubscribe': {
         const held = runs.get(effect.run)
@@ -241,6 +241,12 @@ export function followSessionStream(params: FollowParams, readFailed: (error: un
     /** Read again from the host; `fresh` reads a snapshot whatever is held. */
     restart: (fresh = false) => active.dispatch({ kind: 'start', live: active.params.enabled, fresh }),
   }
+}
+
+/** A cached conversation is readable while its subscription checks the cursor or delivers a newer tail. */
+export function syncingCachedTimeline(key: StreamKey, streams: ReturnType<typeof sessionStreams.get>): boolean {
+  const stream = streams[sessionStreamKey(key)]
+  return stream?.phase === 'ready' && stream.timeline.turns.length > 0 && stream.link !== 'lost' && !stream.error && !sessionStreamSynced(key)
 }
 
 /** The copy held of this session was reconciled with its machine: only then is a row not in it known to be new. */

@@ -4,7 +4,7 @@
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import type { IFileSystem } from '@gugu/session-core/files';
+import { FileSystem } from '@gugu/session-core/files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { previewAssetChannel } from '@shared/core/fs/fsEvents';
 import { events } from '@main/lib/events';
@@ -22,16 +22,15 @@ import {
 } from '@shared/preview/preview-url';
 import { remotePageRoot } from '@shared/preview/remote-page-url';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
-import { resolveWorkspace } from '../projects/utils';
 import { changedOnItsMachine, workspaceFileRange } from './machine-file-streams';
 import { readRemotePreviewBytes, remotePreviewFailureStatus, withUtf8Charset, type RemoteChunk } from './remote-preview-read';
 
 /**
- * 字节从哪来:本机工作区的文件系统,或 #6264 别的机器上一条会话的工作目录
+ * 字节从哪来:这台电脑的磁盘,或 #6264 别的机器上一条会话的工作目录
  * (经渲染层走会话工作区那条既有的读文件动词,见 `readRemoteChunk`)。
  */
 type PreviewSource =
-  | { kind: 'local'; projectId: string; workspaceId: string }
+  | { kind: 'local' }
   | { kind: 'remote'; projectId: string; workspaceId: string; machine?: StreamMachine }
   /**
    * A document in a chat's folder: its page's relative URLs name the files beside it in that folder, read as the
@@ -93,9 +92,12 @@ export type PreviewFailureCopy = { unavailable: string; outside: string; offline
 type ReadBesideDocument = (path: string, folders: PreviewFolders) => Promise<BesideDocument | null>;
 export type ChatPreviewFiles = Pick<ReturnType<typeof createAppFiles>, 'documentPlace' | 'besideDocument'>;
 
-/** 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。 */
+/**
+ * 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。`page`: an html-render page, sent as it is (it
+ * carries its own policy and bootstrap, htmlRenderDocument), at an address of its own so it can script its own frames.
+ */
 type DocumentPreviewRegistration = {
-  source: { kind: 'document' };
+  source: { kind: 'document' | 'page' };
   surface: 'pane';
   documentHtml: string;
   failureCopy?: never;
@@ -121,6 +123,8 @@ interface ServedBytes {
   size: number;
   read(offset: number, length: number): Promise<Uint8Array>;
 }
+
+const localFiles = new FileSystem();
 
 const registry = new Map<string, PreviewRegistration | DocumentPreviewRegistration | BytesPreviewRegistration>();
 
@@ -171,9 +175,9 @@ function serveBytes(registration: BytesPreviewRegistration, pathname: string, ra
   });
 }
 
-export function createDocumentPreview(documentHtml: string): { url: string; previewId: string } {
+export function createDocumentPreview(documentHtml: string, kind: 'document' | 'page' = 'document'): { url: string; previewId: string } {
   const previewId = newPreviewId();
-  registry.set(previewId, { source: { kind: 'document' }, surface: 'pane', documentHtml });
+  registry.set(previewId, { source: { kind }, surface: 'pane', documentHtml });
   return { url: `${PREVIEW_SCHEME}://${previewId}/index.html`, previewId };
 }
 
@@ -210,25 +214,25 @@ export async function createChatFolderPreview(
 const MAX_PREVIEW_BYTES = 256 * 1024 * 1024;
 
 /**
- * 给一份文档登记一次预览,拿到它的地址。
+ * 给这台电脑上的一份文档登记一次预览,拿到它的地址。
  *
  * 每次打开都发一个新 id:上一次预览存下的东西不该被下一次读到,而 id 即 origin,换 id 就是换源。
+ *
+ * The registry and its reads belong to the process that draws the page, which holds no workspaces when accounts run in
+ * their own processes: the page asks whoever holds the workspace for its root (local-workspace-backend.ts) and passes it
+ * here. The fence is against the previewed page, which has no say in it.
  */
-export async function createPreview(
-  projectId: string,
-  workspaceId: string,
+export function createLocalPreview(
+  workspaceRoot: string,
   documentPath: string,
   documentHtml?: string
-): Promise<{ url: string; previewId: string } | null> {
-  // 工作区根由主进程自己查,❌ 不收渲染层传来的那一份 —— 围栏的边界不该由被围的那一侧给。
-  const env = await resolveWorkspace(projectId, workspaceId);
-  if (!env) return null;
-  const root = previewRootFor(env.path, documentPath);
+): { url: string; previewId: string } | null {
+  const root = previewRootFor(workspaceRoot, documentPath);
   const previewId = newPreviewId();
   const url = previewUrl(previewId, root, documentPath);
   if (!url) return null;
   registry.set(previewId, {
-    source: { kind: 'local', projectId, workspaceId },
+    source: { kind: 'local' },
     surface: 'pane',
     root,
     documentPath,
@@ -361,20 +365,25 @@ function previewReadFingerprint(read: Awaited<ReturnType<typeof readPreviewBytes
 export function setupPreviewProtocol(): void {
   if (protocol.isProtocolHandled(PREVIEW_SCHEME)) return;
   protocol.handle(PREVIEW_SCHEME, (request) => handlePreviewRequest(request, 'pane'));
-  claimBeforeRequest(session.defaultSession, 'preview-protocol (sha addresses)', (details, callback) => {
-    callback(bytesRequestRefused(details.url, details.frame?.origin) ? { cancel: true } : {});
+  claimBeforeRequest(session.defaultSession, 'preview-protocol (page and sha addresses)', (details, callback) => {
+    callback(previewRequestRefused(details.url, details.frame?.origin) ? { cancel: true } : {});
   });
 }
 
 /**
- * A sha address is read by the renderer alone. Pages previewed on this same scheme are untrusted content, and the
- * handler cannot tell who asks: Electron runs no CORS check on a protocol handler's response and passes it no `Origin`
- * or `Referer`. The asking frame, as the browser knows it, can: anything but the renderer's own origin is refused.
+ * Who may read a preview's address. Pages previewed on this same scheme are untrusted content, and the handler cannot
+ * tell who asks: Electron runs no CORS check on a protocol handler's response and passes it no `Origin` or `Referer`.
+ * The asking frame, as the browser knows it, can. A sha address is read by the renderer alone; a page's address by the
+ * renderer and by that page itself, whose frame keeps its own `gugu-preview://<id>` origin (HtmlPreviewSurface) — never
+ * by another preview's page, nor by an opaque frame, which could be any page's. A worker's requests never reach this
+ * gate (measured: no onBeforeRequest call), so a page's worker can still read an address it knows; each id is random.
  */
-export function bytesRequestRefused(url: string, frameOrigin: string | undefined): boolean {
+export function previewRequestRefused(url: string, frameOrigin: string | undefined): boolean {
   if (!url.startsWith(`${PREVIEW_SCHEME}://`)) return false;
-  const registration = registry.get(new URL(url).hostname);
-  return !!registration && 'file' in registration && frameOrigin !== rendererOrigin();
+  const { hostname } = new URL(url);
+  const registration = registry.get(hostname);
+  if (!registration || frameOrigin === rendererOrigin()) return false;
+  return 'file' in registration || frameOrigin !== `${PREVIEW_SCHEME}://${hostname}`;
 }
 
 /**
@@ -530,8 +539,7 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
     status: 200,
     headers: {
       'Content-Type': registration.source.kind === 'remote' ? withUtf8Charset(mimeType, read.bytes) : mimeType,
-      // 预览页跑在沙箱里(不透明源),它取自己旁边的模块脚本与字体会带 `Origin: null`,
-      // 不放行就会被 CORS 拦掉 —— 而那些字节本来就是它自己那一份,拦它没有任何意义。
+      // 页面取自己旁边的模块脚本与字体,一律放行跨源读;谁问得到这里,由 previewRequestRefused 按发问框架的源把关。
       'Access-Control-Allow-Origin': '*',
       // 编辑器里改一个字就要看见新的,缓存住等于「我明明改了,预览没变」。
       'Cache-Control': 'no-store',
@@ -586,10 +594,7 @@ async function readPreviewBytes(
   }
 
   if (source.kind === 'chat') return { ok: false, response: notFound('a chat document is served by its own path') };
-  const fileSystem = await workspaceFileSystem(source);
-  if (!fileSystem) return { ok: false, response: notFound('workspace is gone') };
-
-  const result = await fileSystem.readBytes(resolved, { maxBytes: MAX_PREVIEW_BYTES });
+  const result = await localFiles.readBytes(resolved, { maxBytes: MAX_PREVIEW_BYTES });
   if (!result.success) return { ok: false, response: notFound('unreadable') };
   if (result.data.truncated) {
     log.warn('Preview resource too large to serve', {
@@ -717,7 +722,7 @@ function readRemoteChunk(
  * 只剩一件事:把「要离开这个预览」的点击交还给宿主(外链开浏览器面板、本机文件开新 tab)。
  */
 function htmlResponse(html: string, registration: PreviewRegistration | DocumentPreviewRegistration): Response {
-  return new Response(previewDocumentHtml(html, registration.source.kind === 'document'), {
+  return new Response(registration.source.kind === 'page' ? html : previewDocumentHtml(html, registration.source.kind === 'document'), {
     status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
@@ -742,11 +747,6 @@ const REMOTE_PANE_PREVIEW_CSP = [
 
 function isRemotePanePreview(registration: PreviewRegistration | DocumentPreviewRegistration): boolean {
   return registration.source.kind === 'remote' && registration.surface === 'pane';
-}
-
-async function workspaceFileSystem(source: Extract<PreviewSource, { kind: 'local' }>): Promise<IFileSystem | null> {
-  const env = await resolveWorkspace(source.projectId, source.workspaceId);
-  return env?.fileSystem ?? null;
 }
 
 function notFound(reason: string): Response {

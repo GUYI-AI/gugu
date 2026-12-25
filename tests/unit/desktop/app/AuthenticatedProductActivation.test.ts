@@ -2,9 +2,10 @@
 import { act, StrictMode, useEffect, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../../../apps/desktop/src/App'
+import { queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 
-type SessionUser = { id: string; email: string; nickname: string }
+type SessionUser = { id: string; email: string; nickname: string; accountKind?: 'team' }
 
 const probe = vi.hoisted(() => ({
   calls: [] as Array<{ accountId: string | null; owner: string }>,
@@ -12,6 +13,7 @@ const probe = vi.hoisted(() => ({
   presenceStates: [] as Array<string | null>,
   lateCompletions: [] as Array<() => void>,
   listeners: new Set<() => void>(),
+  shellQueryClients: [] as unknown[],
   session: {
     status: 'authenticated',
     user: { id: 'account-a', email: 'a@example.com', nickname: 'A' } as SessionUser | null,
@@ -64,10 +66,8 @@ vi.mock('../../../../apps/desktop/src/rpc-renderer/rendererRpc', () => ({
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => ({
   firstRunDoneHere: vi.fn(() => false),
   rememberFirstRunDone: vi.fn(),
-  readFirstRunProgress: vi.fn(async () => ({ stage: 'done', occupation: null })),
+  enterFirstRun: vi.fn(async () => false),
   writeOccupation: vi.fn(),
-  finishFirstRun: vi.fn(),
-  readOccupation: vi.fn(async () => null),
 }))
 
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/agent-config/runtime-client', () => ({
@@ -90,6 +90,7 @@ vi.mock('../../../../apps/desktop/src/components/Toast', async () => {
 
 vi.mock('../../../../apps/desktop/src/layouts/MainLayout', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
+  const { useQueryClient } = await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query')
   return {
     MainLayout: ({
       user,
@@ -100,6 +101,8 @@ vi.mock('../../../../apps/desktop/src/layouts/MainLayout', async () => {
       effectsActive?: boolean
       onShellCommitted?: () => void
     }) => {
+      // Shell pages (Settings → Models) use query hooks, which throw without a client above them.
+      probe.shellQueryClients.push(useQueryClient())
       const rootRef = React.useRef<HTMLElement | null>(null)
       const registeredRef = React.useRef(false)
       React.useEffect(() => {
@@ -117,6 +120,9 @@ vi.mock('../../../../apps/desktop/src/layouts/MainLayout', async () => {
     },
   }
 })
+
+// The team wrapper reads the organization from the backend; only what it leaves around the product matters here.
+vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({ AgentInstallHost: () => null }))
 
 vi.mock('../../../../apps/desktop/src/components/ImagePreviewProvider', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
@@ -156,6 +162,8 @@ vi.mock('../../../../apps/desktop/src/store/devices', async () => {
 })
 
 vi.mock('../../../../apps/desktop/src/components/UpdateBanner', () => ({ UpdateBanner: () => null }))
+// It asks the backend who is signed in (auth.getUser); this test is about which account the shell activates.
+vi.mock('../../../../apps/desktop/src/components/LoginMethodChangeNotice', () => ({ LoginMethodChangeNotice: () => null }))
 vi.mock('../../../../apps/desktop/src/pages/LoginPage', () => ({ LoginPage: () => createNode('div', null, 'login') }))
 
 vi.mock('../../../../apps/desktop/src/lib/contacts', () => ({
@@ -218,6 +226,7 @@ describe('authenticated product activation', () => {
     probe.presenceStates.length = 0
     probe.lateCompletions.length = 0
     probe.listeners.clear()
+    probe.shellQueryClients.length = 0
     probe.session = {
       status: 'authenticated',
       user: { id: 'account-a', email: 'a@example.com', nickname: 'A' },
@@ -226,6 +235,14 @@ describe('authenticated product activation', () => {
 
   afterEach(() => {
     harness.cleanup()
+  })
+
+  it.each([['personal', undefined], ['team', 'team' as const]])('gives the %s account shell the app query client', async (_label, accountKind) => {
+    probe.session = { status: 'authenticated', user: { id: 'account-a', email: 'a@example.com', nickname: 'A', accountKind } }
+
+    await harness.render(createNode(App))
+
+    expect(probe.shellQueryClients.at(-1)).toBe(queryClient)
   })
 
   it('commits a network-inert account shell before activating every data owner once', async () => {

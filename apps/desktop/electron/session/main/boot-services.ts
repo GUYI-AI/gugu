@@ -15,16 +15,16 @@ import { projectSettingsService } from '@main/core/projects/settings/project-set
 import { mcpLibraryService } from '@main/core/mcp-library/service'
 import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
 import { automationsService } from '@main/core/automations/automations-service'
+import { runQueuedAutomation } from '@main/core/automations/runtime'
 import { appService } from '@main/core/app/service'
 import { appSettingsService } from '@main/core/settings/settings-service'
 import { settleTerminalEnabled } from '@main/core/settings/terminal-visibility'
 import { upgradeProjectPinsToSidebarOnce } from '@main/core/sessions/sidebar-pin-upgrade'
-import { applyKeyboardSettings } from '@main/core/settings/keyboard-settings'
 import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-profile-session'
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
-import { initializeAcpRuntimeProcess } from '@main/core/acp/controller'
-import { initializeAgentConfigRuntimeProcess } from '@main/core/agent-config/controller'
+import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from '@main/core/acp/controller'
+import { initializeAgentConfigRuntimeProcess, readCurrentCodexUsage } from '@main/core/agent-config/controller'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import { setConnectionConfigRootResolver, setSessionStatusFeed } from '@main/core/session-timeline/service'
 import { connectionConfigRoot } from '@main/core/agents/harness-connections'
@@ -55,7 +55,7 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   projectSettingsService.initialize()
   prSyncScheduler.initialize()
   setStopActivityCollector(installActivityCollector())
-  automationsService.start()
+  automationsService.start(runQueuedAutomation)
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
@@ -66,7 +66,6 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   } catch (e) {
     log.error('sidebar pin upgrade failed; it runs again on the next start', { error: e })
   }
-  applyKeyboardSettings(await appSettingsService.get('keyboard'))
   setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
   await promptLibraryService.initialize()
 }
@@ -81,13 +80,13 @@ type SessionHostServicePorts = {
   installAppAgentChangeFeed(): void
   onAgentStatus: NonNullable<Parameters<typeof setSessionStatusFeed>[0]>
   ensureEmdashSession: NonNullable<Parameters<typeof setSessionWake>[0]>
-  cancelEmdashTurn: NonNullable<Parameters<typeof setSessionCancel>[0]>
+  cancelSessionTurn: NonNullable<Parameters<typeof setSessionCancel>[0]>
 }
 
 export function connectSessionHostServices({
   browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
   installPlatformCheckpointFeed, installAppAgentChangeFeed, onAgentStatus, openLink,
-  ensureEmdashSession, cancelEmdashTurn,
+  ensureEmdashSession, cancelSessionTurn,
 }: SessionHostServicePorts): void {
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
   setAgentNotificationOpener(openLink)
@@ -112,7 +111,8 @@ export function connectSessionHostServices({
   initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
-  acpAgentStatusBridge.initialize()
+  readCurrentCodexUsage()
+  acpAgentStatusBridge.initialize({ initialize: initializeAcpRuntimeProcess, onSpawned: onAcpRuntimeSpawned })
   installPlatformCheckpointFeed()
   // #6334 用量页的运行时长底账:同一条 'agent:status' 输出的第二个订阅者,外加每分钟一次与
   // agent_status 列的对账(补上不经过那条事件的状态写入:出生即 working、restart)。
@@ -145,7 +145,7 @@ export function connectSessionHostServices({
   // 同样是注入(write-bridge 被本模块经 session-timeline 引着,反向 import 成环)。
   setSessionWake(ensureEmdashSession)
   // 手机端的「停止」= 桌面端删忙 agent 用的同一条取消口(ACP cancel / 终端腿中断键),❌ 不另写一份。
-  setSessionCancel(cancelEmdashTurn)
+  setSessionCancel(cancelSessionTurn)
   // 资源库 → MCP 关掉的内置工具组:咕咕那台 server 每次有客户端连上都现读这一份。
   setGuguToolsOffReader(() => mcpLibraryService.guguToolsOff())
 

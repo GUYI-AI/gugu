@@ -63,6 +63,10 @@ export function useContactRowRenderers(h: ContactsRowHandlers) {
         menu={contactMenu(c)}
       />
     ),
+    /** An organization member is not in the address book: the row opens their card, with no contact menu or multi-select. */
+    renderMember: (c: ContactUser) => (
+      <PersonContactRow key={c.id} contact={c} selected={c.id === h.selectedContactId} onSelect={() => h.onSelectContact(c)} />
+    ),
     renderGroup: (g: ContactGroupChat) => (
       <GroupSectionRow key={g.id} group={g} selected={g.id === h.selectedGroupId} pinned={pinnedGroup(g)} facts={groupFacts(g)} onSelect={() => h.onSelectGroup(g)} menu={groupMenu(g)} />
     ),

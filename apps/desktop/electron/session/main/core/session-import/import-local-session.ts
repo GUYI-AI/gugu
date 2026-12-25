@@ -1,5 +1,6 @@
 import type { ImportLocalSessionParams, ImportLocalSessionResult } from '@shared/core/session-import/session-import';
 import { bindLocalSession } from './bind-local-session';
+import { managedClaudeRecord } from './claude-history';
 import { importCodexSession } from './codex-tasks';
 import { getLocalSessionSource } from './host-source';
 
@@ -13,5 +14,8 @@ export async function importLocalSession(
     engine: params.engine,
   });
 
-  return params.engine === 'codex' ? importCodexSession(params, preview) : bindLocalSession(params, preview);
+  if (params.engine === 'codex') return importCodexSession(params, preview);
+  // Refused before anything is copied: a session with no id or folder cannot be bound (`bindLocalSession` says which).
+  const bindable = preview.providerSessionId.trim() && preview.cwd?.trim();
+  return bindLocalSession(bindable ? { ...params, filePath: await managedClaudeRecord(params.filePath) } : params, preview);
 }

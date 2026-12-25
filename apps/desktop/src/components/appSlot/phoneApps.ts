@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
@@ -31,7 +32,7 @@ import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '../../session/shared/extensions
 import { agreeThenInstall, type InstallConsent } from '../../session/shared/extensions/install-consent-flow'
 import { extensionTabKind, parseExtensionManifest, safeParseExtensionManifest, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { PHONE_CAPABILITIES, requireAppPlatform } from '../../session/shared/extensions/app-platforms'
-import { BUNDLE_SKIP_NAMES, currentMarketHost, isOfficialMarketSource, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
+import { BUNDLE_SKIP_NAMES, currentMarketHost, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
 import { autoUpdatesFrom, pinsAutoUpdate } from '../../session/shared/extensions/market-entries'
 import type { AppsAutoUpdated } from '../../session/shared/extensions/marketEvents'
 import { installAsks } from '../../session/shared/extensions/upgrade'
@@ -658,8 +659,11 @@ const MARKET_INDEX_KEY = 'gugu.marketIndex'
  * in hand is kept here, so the 「App」 page says 「更新到 vX」 the moment it opens and asks the download site behind it.
  */
 const market = phoneMarket(
-  async (relativePath, maxBytes) =>
-    base64ToBytes((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64),
+  async (relativePath, maxBytes) => {
+    // The China build has no App market (market-catalog-root.ts is the desktop's side of this).
+    if (CN_BUILD) throw new Error('This edition has no App market')
+    return base64ToBytes((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64)
+  },
   () => currentMarketHost(__APP_VERSION__, 'phone'),
   {
     read: async () => localStorage.getItem(MARKET_INDEX_KEY),
@@ -684,10 +688,8 @@ const held = new Map<string, MarketPackage>()
 function requireUnattendedMarketInstall(pkg: MarketPackage, installed: ReturnType<typeof installedHere>,
   over: { manifestDigest: string } | undefined, signed: boolean) {
   const { manifest } = pkg
-  // Nobody asked: so only gugu's own (its code in gugu's repository, the bytes checked against what the market published
-  // from there), and never over an App here — its update asks as any update does — but its signed release over gugu's
-  // own market copy named by `over` (the #1931 ensure step); never over the person's (from a chat, switched off).
-  if (!isOfficialMarketSource(pkg.source)) throw new Error(`${manifest.id} is not gugu's own App (its code is at ${pkg.source.repo}); only gugu's own go in without asking`)
+  // Nobody asked: never over an App here — its update asks as any update does — but its signed release over gugu's own
+  // market copy named by `over` (the #1931 ensure step); never over the person's (from a chat, switched off).
   if (!installed) return
   const refused = notOverGugusCopy(manifest.id, over)
   if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`)

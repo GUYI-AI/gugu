@@ -22,6 +22,7 @@ function setup(options: {
     getArgValue: () => options.arg,
     resolve: (name: string) => posix.resolve('/launch', name),
     enterUserDataDirectory: vi.fn(),
+    configureOwnServer: vi.fn(),
     writeSharedUserDataPointer: vi.fn(),
     __GUGU_TIER__: options.tier ?? 'production',
     __GUGU_BUILD_DISTRIBUTION__: 'published',
@@ -69,6 +70,7 @@ describe('desktop startup environment', () => {
       GUGU_TMUX_BIN: '/resources/psmux-bundle/tmux.exe',
       GUGU_TMUX_SOCKET_LABEL: 'gugu-beta',
       GUGU_TIER: 'beta',
+      GUGU_ACCOUNT_PROCESS_MODE: '1',
       GUGU_APP_VERSION: '1.2.3',
       GUGU_BUILD_DISTRIBUTION: 'published',
     })
@@ -97,5 +99,14 @@ describe('desktop startup environment', () => {
       GUGU_HOME: '/already-set', GUGU_TMUX_BIN: '/explicit', GUGU_TMUX_SOCKET_LABEL: 'dedicated', GUGU_TIER: 'override',
       GUGU_APP_VERSION: '1.2.3', GUGU_BUILD_DISTRIBUTION: 'published',
     })
+  })
+
+  // shuxue msg:11249262: Beta shows the account switcher by default; production waits, and an explicit value wins.
+  it('runs accounts in their own processes by default outside production, unless told otherwise', () => {
+    expect(setup({ tier: 'beta' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
+    expect(setup({ tier: 'dev' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
+    expect(setup({ tier: 'production' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBeUndefined()
+    expect(setup({ tier: 'beta', env: { GUGU_ACCOUNT_PROCESS_MODE: '0' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('0')
+    expect(setup({ tier: 'production', env: { GUGU_ACCOUNT_PROCESS_MODE: '1' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
   })
 })

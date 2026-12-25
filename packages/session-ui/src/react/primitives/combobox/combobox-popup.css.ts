@@ -6,28 +6,38 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 // 这里只写这个弹层自己的排法。它由 TipTap 的 suggestion 插件按光标位置定位,没有 Base UI 的
 // `--available-height`,所以列表自己封一个高度(240px)。
 
+/** The list's width; its placement keeps the same room for it (`popupPlacement`). */
+export const popupWidth = 360;
+
 export const popupRoot = style({
   zIndex: 'var(--z-menu, 50)',
-  minWidth: '220px',
-  maxWidth: 'min(340px, calc(100vw - 16px))',
+  // One width, whatever the rows say: a list that follows its longest row changes width with every letter typed.
+  width: `min(${popupWidth}px, calc(100vw - 16px))`,
   // The list below scrolls; the surface itself does not.
   overflow: 'hidden',
   padding: 0,
 });
 
 /** Docked to a box (a phone's composer, `docked`): as wide as the box, whatever its width. */
-export const popupDocked = style({ minWidth: 0, maxWidth: 'none' });
+export const popupDocked = style({});
 
 export const popupHeader = style({
   borderBottom: '1px solid var(--border)',
 });
 
 export const popupList = style({
-  maxHeight: '240px',
+  // A long menu's cap (@@@menu-long-list), less when the window has less room (`--popup-room`, popupPlacement).
+  maxHeight: 'min(420px, var(--popup-room, 420px))',
   overflowY: 'auto',
   // The 4px above the first and below the last item is the list's own padding (GrowingList `padding`).
   padding: '0 4px',
+  // A mouse host's scrollbar takes 4px (tokens.css): both sides reserve it in place of the padding, so a row stands 4px
+  // from either edge whether the list scrolls or not.
+  '@media': { '(hover: hover) and (pointer: fine)': { paddingInline: 0, scrollbarGutter: 'stable both-edges' } },
 });
+
+/** The ↵ of the highlighted row. Every row keeps its place, so a note before it does not move with the highlight. */
+export const popupItemHint = style({ width: 16, textAlign: 'end' });
 
 export const popupSection = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' });
 
@@ -57,11 +67,6 @@ export const popupItemTextStack = style({
 
 /** 用字重代替图标区分条目(见 ComboboxPopupItem.strong)。 */
 export const popupItemLabelStrong = style({ fontWeight: 600 });
-
-/** A row the pointer can rest on before the keyboard reaches it. */
-export const popupItemHover = style({
-  selectors: { '&:hover': { backgroundColor: 'var(--menu-item-hover)' } },
-});
 
 export const popupItemAvatar = style({
   display: 'flex',

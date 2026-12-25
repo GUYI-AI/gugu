@@ -159,12 +159,12 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       throw new Error(t('settings:devices.notice.serverTooOldHint'))
     }
   }
-  const send = async (text: string, annotations?: TurnAnnotation[]) => {
+  const send = async (text: string, annotations?: TurnAnnotation[], id?: string) => {
     beforeSend()
-    // No queue here: sent while the agent works it goes in now, into the running turn or after stopping it (the host
-    // decides by the agent's timing).
-    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: false,
-      ...(foregroundWorking ? { steerIfBusy: true as const } : {}),
+    // Voice turns keep their caller-supplied ID and wait in the queue while the agent works.
+    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text,
+      queued: id ? queuedInput : false, ...(id ? { id } : {}),
+      ...(!id && foregroundWorking ? { steerIfBusy: true as const } : {}),
       ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
@@ -244,10 +244,12 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   } : null
   const canManage = reachable && !hostSilent
   const appItems = centeredHeader && appNavigation ? <SessionAppMenuItems {...appNavigation} /> : undefined
+  // From the session's browser, Back goes to this conversation, not out of it: nothing waits "elsewhere" there.
+  const backFrom = mobile && appKind === null ? { conversationId: session.chatId ?? null } : undefined
   // The centered phone header puts App navigation in the same overflow as session actions.
   const headerActions = (
     <>
-      <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+      <CloudWakeAction credit={wakeCredit} lost={wakeIssue?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
       {canManage || appItems || settingsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
@@ -257,7 +259,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
-      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow bodyFill>
+      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow="session" bodyFill>
         <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
@@ -275,9 +277,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
+      backFrom={backFrom}
       testId="agent-watch-timeline-page"
       actions={headerActions}
-      phoneHeaderRow
+      phoneHeaderRow="session"
       bodyFill
     >
       {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
@@ -310,6 +313,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           onRespond={respond}
           onBeforeSend={beforeSend}
           onSend={send}
+          onVoiceSend={mobile && native && !local && appKind === null ? (text, id) => send(text, undefined, id) : undefined}
           pendingSends={pendingSends}
           startupPrompt={recovery.pendingPrompt}
           sending={sending}

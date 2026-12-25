@@ -33,6 +33,8 @@ export interface ChatItem {
   native_personal_activity_revision?: string
   /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
   hidden?: boolean
+  /** Device-local reminder projected on list rows. Never a message or a server read cursor. */
+  marked_unread?: boolean
   public_id?: number | null
   kind: ChatKind
   status: ChatStatus
@@ -84,7 +86,8 @@ export interface ChatItem {
 export interface TopicSummary {
   chat_id: string
   name: string
-  source_message_id: string
+  /** null: opened without a source, about no one message; it hangs under none. */
+  source_message_id: string | null
   creator_user_id: string | null
   last_message_at: string | null
   message_count: number
@@ -153,6 +156,10 @@ export interface MessageItem {
   reply_to_sender_user_id?: string | null
   reply_to_content?: string | null
   retracted_at: string | null
+  /** China edition: hidden because this person blocked its sender; it reads as taken back (@@@safety). */
+  blocked?: true
+  /** China edition: the message it answers is from someone this person blocked. */
+  reply_blocked?: true
   created_at: string
   /** Absent = a body-only row (messages_view has no reactions); it does not speak for the reactions already known. */
   reactions?: ReactionGroup[]

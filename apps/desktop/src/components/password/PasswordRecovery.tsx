@@ -4,7 +4,7 @@ import type { PasswordSnapshot } from '@gugu/core/shared/passwordBetaProtocol'
 import { usePasswordVault } from '@/lib/passwordBetaNotifications'
 import { Button } from '../ui/Button'
 import { RefreshFailed } from '../ui/RefreshFailed'
-import { Sheet } from '../ui/Sheet'
+import { AskSheet, AskText } from '../ui/Ask'
 import { SettingsGroup, SettingsNote, SettingsRow } from '../settings/SettingsPrimitives'
 import { Confirm, RecoveryCodeSheet } from './passwordSheets'
 import { usePasswordCommand } from './passwordModel'
@@ -17,17 +17,14 @@ export function RecoveryOffer({ snapshot }: { snapshot?: PasswordSnapshot }) {
   const [shown, setShown] = useState<string>()
   const asking = snapshot?.sync?.state === 'ready' && snapshot.sync.recovery === 'ask' && snapshot.items.length > 0
   return <>
-    {asking && !shown && <Sheet onClose={() => { void run({ type: 'sync-recovery-skip' }) }} desktopWidth="400px" mobileFitContent ariaLabel={t('passwords.recoveryOfferLabel')} testId="password-recovery-offer" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('passwords.recoveryOfferTitle')}</div>
-        <div className="text-[length:var(--font-body)] leading-[1.5] text-[var(--muted-fg)]">{t('passwords.recoveryOfferBody')}</div>
-        {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-        <div className="flex justify-end gap-2">
-          <Button size="sm" disabled={busy} onClick={() => { void run({ type: 'sync-recovery-skip' }) }}>{t('passwords.later')}</Button>
-          <Button size="sm" variant="primary" disabled={busy} onClick={() => { void run({ type: 'sync-recovery-create' }).then(reply => { if (reply?.recoveryCode) setShown(reply.recoveryCode) }) }}>{t('passwords.generate')}</Button>
-        </div>
-      </div>
-    </Sheet>}
+    {asking && !shown && <AskSheet onClose={() => { void run({ type: 'sync-recovery-skip' }) }} title={t('passwords.recoveryOfferTitle')} ariaLabel={t('passwords.recoveryOfferLabel')} testId="password-recovery-offer" zIndex="var(--z-settings-modal)"
+      actions={<>
+        <Button disabled={busy} onClick={() => { void run({ type: 'sync-recovery-skip' }) }}>{t('passwords.later')}</Button>
+        <Button variant="primary" disabled={busy} onClick={() => { void run({ type: 'sync-recovery-create' }).then(reply => { if (reply?.recoveryCode) setShown(reply.recoveryCode) }) }}>{t('passwords.generate')}</Button>
+      </>}>
+      <AskText>{t('passwords.recoveryOfferBody')}</AskText>
+      {error && <AskText tone="danger">{error}</AskText>}
+    </AskSheet>}
     {shown && <RecoveryCodeSheet code={shown} onClose={() => setShown(undefined)} />}
   </>
 }

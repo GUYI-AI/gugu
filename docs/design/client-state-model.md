@@ -11,13 +11,13 @@
 | 真值归 | 类 | 机制（每种形状一种） |
 |---|---|---|
 | 账号、服务端、别的机器 | ① 服务端状态 | **键值** → `replica`。**有序区间 / 流** → 各自的流引擎：消息 = IM 消息存储；会话流、终端输出 = 会话宿主流；消息预览 = 云端预览广播流。**协同文档** → CRDT（hocuspocus）。 |
-| 这台设备的主进程，没有推送竞争 | ② 本机偏好 | `appSettings` 键；渲染层通过 replica 的 device 作用域只读 |
+| 这台设备的主进程，没有推送竞争 | ② 本机偏好 | 窗口自己的文件，经窗口的通道读写（`lib/devicePreferences.ts`）；❌ 放进 `appSettings`：那是账号的设置，可能由账号自己的进程回答 |
 | 这个界面 | ③ 视图状态 | 两样，各一条路：**布局**（什么摆在哪：导航、侧栏、分屏、窗口、页签、侧栏子页、阅读位置、折叠、窗格宽度、模块看哪台机器）只进工作区文档（[workspace.ts](../../apps/desktop/src/lib/workspace/workspace.ts)，每个账号在这台设备上一份，不按大小淘汰，东西没了才删）；**未完成的输入和最近记录**（草稿、最近工具、最近搜索、隐藏的行）进视图状态表，按账号、会话和面板记，有上限。编辑器中的文档是草稿的实时内容。 |
 | 这次交互 | ④ 瞬时状态 | 只一个组件用：`useState`。跨组件用（弹窗栈、提示、上传进度、导航、命令注册、各个 Bridge）：模块级 `createSelectStore` |
 
 **当前实现与目标的差异**
 
-[视图状态表](../../apps/desktop/src/lib/session/viewStateTable.ts)已存在。[隐藏会话](../../apps/desktop/src/store/useLocalConversationHiding.ts)通过这张表读写标记。桌面由主进程数据库提供持久化，网页和手机使用本地存储，标记为 `persist: false` 的面板只保留内存状态。表已存在不代表全部视图都已迁移。
+[视图状态表](../../apps/desktop/src/lib/session/viewStateTable.ts)已存在。[隐藏会话](../../apps/desktop/src/store/useLocalConversationHiding.ts)通过这张表读写标记。桌面存在账号的会话库里：读和写走同一条宿主 RPC，由打开那个库的进程回答（窗口，或这个账号自己的进程），网页和手机使用本地存储，标记为 `persist: false` 的面板只保留内存状态。表已存在不代表全部视图都已迁移。
 
 **补充规则：**
 - **环境事实**（登录态、可达性、系统权限、前后台）属于 ①，形状是键值，推送档位是「信号」。登录态是生命周期的根，归会话发布（`observeRendererSession`）。
@@ -125,7 +125,7 @@
 | `forwardedSourceCache`、`sharedPackages`、`remote-forward-cache`、`running-sessions` | 按所属域 | 随所属的域并进。前三个在 PR 3 并进；`running-sessions` 是会话宿主流（会话域），留到 PR 5 |
 | 附件字节、二维码、缩略图 | — | 保留：内容不可变，是内容缓存，不是副本 |
 | 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：视图状态表已建（[viewStateTable.ts](../../apps/desktop/src/lib/session/viewStateTable.ts)，存储层 [view-state-cache.ts](../../apps/desktop/src/session/renderer/lib/stores/view-state-cache.ts)：桌面经 `rpc.viewState.save` 写进主进程的库，网页和手机用 localStorage）。草稿（`store/chatDraftStorage.ts`）已迁入；窗格宽度（`lib/platform/paneWidth.ts`）等布局在工作区文档里（`lib/workspace`） |
-| 现存的 localStorage 设备偏好（例如语言、主题） | — | 属于 ②。桌面：迁进 `appSettings` 的键，迁完删掉 localStorage 那份，首帧值由 preload 同步交出（PR 3）。web 和手机没有主进程，localStorage 就是它们的设备存储（§5），照旧放在那里；两种后端在 `lib/devicePreferences.ts` 后面，每个壳只用一种 |
+| 现存的 localStorage 设备偏好（例如语言、主题） | — | 属于 ②。桌面：迁进主进程，迁完删掉 localStorage 那份，首帧值由 preload 同步交出（PR 3）；现在是窗口自己的文件 `device-preferences.json`，不再是 `appSettings` 的键。web 和手机没有主进程，localStorage 就是它们的设备存储（§5），照旧放在那里；两种后端在 `lib/devicePreferences.ts` 后面，每个壳只用一种 |
 
 ## 4. 名字
 
@@ -152,7 +152,7 @@
 | TanStack `persistQueryClientRestore` | `await` 之后才灌，中间隔着微任务 | 能省的手写代码不到 40 行，而 `maxBytes` / `maxEntries` 官方都没有，还得自己写；不传 `retry` 时写满配额会静默失败 |
 | Relay：归一化存储加 subscription | 只在内存里，不跨重启持久化 | 需要 GraphQL 和全局 id，归一化要改后端协议 |
 | Replicache、Zero、Linear、Electric、PowerSync、RxDB | 都是异步存储：要么先返回未知，要么拦住首帧 | 它们解决的是整库同步、离线写和冲突合并。账号数据不能整体下载，服务端还要按 RLS 做投影；在首帧这件事上，它们并不比我们强 |
-| 主进程 SQLite 加 preload 同步注入 | 对真值在主进程的数据来说很自然，现在已经这样做了（系统语言、app 设置、视图状态） | 账号数据的真值不在主进程；网页和手机两个壳没有主进程，手机上也没有同步的 IPC。localStorage 是三个壳上唯一都能同步读的存储，Chromium 第一次访问时会一次性同步取回整个 origin 的键值 |
+| 主进程 SQLite 加 preload 同步注入 | 对真值在主进程的数据来说很自然，现在已经这样做了（系统语言、设备偏好）。视图状态是账号的，窗口进程不一定打开账号的库，所以走 B：账号的界面画出来之前先读完（`ViewStateGate`），没读到就不画、不写 | 账号数据的真值不在主进程；网页和手机两个壳没有主进程，手机上也没有同步的 IPC。localStorage 是三个壳上唯一都能同步读的存储，Chromium 第一次访问时会一次性同步取回整个 origin 的键值 |
 
 **选择：** TanStack 式的按键副本，推送和顺序用 Linear 式的修订日志。归一化只做到「一个实体一个键」；消息这类流形状交给存储引擎处理。只有两种情况才需要换快照背后的存储：localStorage 拒绝写入快照块（配额不够，见第 2 节的持久化），或者手机上 WebView 回收 localStorage 在真机上造成了可见的问题。到那时只换快照读写那两个函数，模型定义和界面都不用改。
 

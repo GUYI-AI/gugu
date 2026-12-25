@@ -8,7 +8,8 @@ import { SHARED_SKILLS_GROUP, type LibrarySkill, type LibrarySkillSource } from 
  */
 export function importGroupOf(source: LibrarySkillSource): string | undefined {
   switch (source.kind) {
-    case 'folder': return undefined;
+    case 'folder':
+    case 'market': return undefined;
     case 'harness': return source.shared ? SHARED_SKILLS_GROUP : source.readers[0];
     case 'imported': return source.from === 'chatgpt' ? 'codex' : source.from;
   }
@@ -34,9 +35,18 @@ export function planLibrarySkills(skills: readonly LibrarySkill[], own: Readonly
   });
 }
 
-/** #1800 Where copies from outside apps live (Data import → Grok Bot, WorkBuddy): the skill library lists them. */
-export function importedSkillsRoot(): string {
+function libraryRoot(): string {
   const home = process.env.GUGU_HOME?.trim();
   if (!home) throw new Error('GUGU_HOME is not set, so the skill library has no folder');
-  return join(home, 'skill-library', 'imported');
+  return join(home, 'skill-library');
+}
+
+/** #1800 Where copies from outside apps live (Data import → Grok Bot, WorkBuddy): the skill library lists them. */
+export function importedSkillsRoot(): string {
+  return join(libraryRoot(), 'imported');
+}
+
+/** Where skills installed from the skill market live, one folder per skill name. */
+export function marketSkillsRoot(): string {
+  return join(libraryRoot(), 'market');
 }

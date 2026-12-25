@@ -7,6 +7,7 @@ import { executeAgentDelivery, MAX_SCHEDULE_DELIVERY_RECOVERIES, setAgentSchedul
 import { runAgentScheduleAction } from './agent-schedules';
 import { agentScheduleChangeText, tellAgentScheduleChanged } from './agent-schedule-notice';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
+import { runQueuedAutomation } from './runtime';
 import { archiveSession } from '@main/core/sessions/archiveSession';
 import { AutomationsService } from './automations-service';
 import { closeSpentOneTimeAutomation, getAutomation, insertRun, startCreatingSession } from './repo';
@@ -226,7 +227,7 @@ describe('到点送回建它的会话', () => {
   it('调度器到点把交代原样送回那条会话(不开会话);一次性的跑完就关,管家不再为它醒', async () => {
     const { id, run } = await dueOneTimeRun();
     const record = recordingCallbacks();
-    const scheduler = new AutomationScheduler(record.callbacks);
+    const scheduler = new AutomationScheduler(record.callbacks, runQueuedAutomation);
     await scheduler.reload();
     await record.when(() => record.steps.some((run) => run.status === 'done'));
     await record.when(() => fixture.sqlite.prepare('SELECT enabled FROM automations WHERE id = ?').pluck().get(id) === 0);
@@ -252,6 +253,63 @@ describe('到点送回建它的会话', () => {
     expect(listed.schedules[0]).toMatchObject({ active: false, next_run_at: null, last_run: { status: 'done' } });
   });
 
+  // The queue's receipt is `queued` at the moment a message is put in, also when the agent takes it at once.
+  it.each(['while the attempt is still running', 'after the attempt'])(
+    'records a queued message delivered when the agent takes it in %s',
+    async (timing) => {
+      const { run } = await dueOneTimeRun();
+      const record = recordingCallbacks();
+      const scheduler = new AutomationScheduler(record.callbacks, runQueuedAutomation);
+      mocks.messageSessionFrom.mockImplementationOnce(async () => {
+        if (timing === 'while the attempt is still running') scheduler.sessionAccepted(AGENT.sessionId);
+        return { id: 'm', status: 'queued' };
+      });
+      await scheduler.reload();
+      if (timing === 'after the attempt') {
+        await record.when(() => record.steps.some((step) => step.status === 'queued'));
+        scheduler.sessionAccepted(AGENT.sessionId);
+      }
+      await record.when(() => record.steps.some((step) => step.status === 'done'));
+      expect(mocks.messageSessionFrom.mock.calls.map((call) => call[3].receipt.id)).toEqual([run.id, run.id]);
+      scheduler.stop();
+    },
+  );
+
+  it('keeps a waiting message open past its deadline and skips the next occurrence instead of queuing a second copy', async () => {
+    await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'check', cron: '* * * * *', tz: 'Asia/Shanghai' });
+    mocks.messageSessionFrom.mockResolvedValue({ id: 'm', status: 'queued' });
+    const record = recordingCallbacks();
+    const scheduler = new AutomationScheduler(record.callbacks, runQueuedAutomation);
+    const waits = () => record.steps.filter((step) => step.status === 'queued').length;
+    const outcomes = () => fixture.sqlite
+      .prepare(`SELECT status, json_extract(error, '$.code') AS code FROM automation_runs WHERE status != 'scheduled' ORDER BY scheduled_at`)
+      .all();
+
+    // The first occurrence reaches the busy agent just before the second is due, which is also its deadline.
+    vi.setSystemTime(NOW + 119_500);
+    await scheduler.reload();
+    await record.when(() => waits() === 1);
+    await new Promise<void>((resolve) => setImmediate(resolve)); // the attempt has wound down
+    vi.setSystemTime(NOW + 120_500);
+    await scheduler.reload();
+    const stillWaiting = [{ status: 'queued', code: null }, { status: 'skipped', code: 'previous_running' }];
+    expect(outcomes()).toEqual(stillWaiting);
+
+    // Asked again after the deadline: the message is in the session's queue, so the run is not expired.
+    vi.setSystemTime(NOW + 125_000);
+    await scheduler.reload();
+    await record.when(() => waits() === 2);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(outcomes()).toEqual(stillWaiting);
+
+    mocks.messageSessionFrom.mockResolvedValue({ id: 'm', status: 'delivered' });
+    scheduler.sessionAccepted(AGENT.sessionId);
+    await record.when(() => record.steps.some((step) => step.status === 'done'));
+    expect(outcomes()).toEqual([{ status: 'done', code: null }, { status: 'skipped', code: 'previous_running' }]);
+    expect(new Set(mocks.messageSessionFrom.mock.calls.map((call) => call[3].receipt.id)).size).toBe(1);
+    scheduler.stop();
+  });
+
   it('does not finish a schedule whose stable message is queued but has not been admitted', async () => {
     const { id, run } = await dueOneTimeRun();
     const automation = (await getAutomation(id))!;
@@ -272,7 +330,7 @@ describe('到点送回建它的会话', () => {
     const created = await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'agenda', cron: '0 8 * * *', tz: 'Asia/Shanghai' });
     vi.setSystemTime(Date.UTC(2026, 9, 15, 0, 0, 30));
     const record = recordingCallbacks();
-    await new AutomationScheduler(record.callbacks).reload();
+    await new AutomationScheduler(record.callbacks, runQueuedAutomation).reload();
     await record.when(() => record.steps.some((run) => run.status === 'done'));
     await record.when(() => keeperNextDue() === Date.UTC(2026, 9, 16, 0, 0, 0));
     expect((await getAutomation(scheduleIdOf(created)))?.enabled).toBe(true);
@@ -403,7 +461,7 @@ describe('到点送回建它的会话', () => {
     const { id } = await dueOneTimeRun();
     mocks.messageSessionFrom.mockRejectedValueOnce(new Error('SESSION_DIRECT_NOT_LIVE: could not resume'));
     const record = recordingCallbacks();
-    await new AutomationScheduler(record.callbacks).reload();
+    await new AutomationScheduler(record.callbacks, runQueuedAutomation).reload();
     await record.when(() => record.steps.some((run) => run.status === 'failed'));
     const failed = record.steps.find((run) => run.status === 'failed')!;
     expect(failed.automationId).toBe(id);
@@ -414,7 +472,7 @@ describe('到点送回建它的会话', () => {
     const { id } = await dueOneTimeRun();
     mocks.messageSessionFrom.mockRejectedValue(Object.assign(new Error('not admitted'), { code: 'SESSION_DIRECT_NOT_LIVE' }));
     const record = recordingCallbacks();
-    const scheduler = new AutomationScheduler(record.callbacks);
+    const scheduler = new AutomationScheduler(record.callbacks, runQueuedAutomation);
     await scheduler.reload();
     await record.when(() => record.steps.some(row => row.status === 'queued'));
     await new Promise(resolve => setTimeout(resolve,50));
@@ -471,7 +529,7 @@ describe('一次性过了那一刻就收口', () => {
       .run(NOW + 3 * 60_000, id);
     const record = recordingCallbacks();
     mocks.messageSessionFrom.mockResolvedValue({ id: 'queued-before-interruption', status: 'queued' });
-    const scheduler = new AutomationScheduler(record.callbacks);
+    const scheduler = new AutomationScheduler(record.callbacks, runQueuedAutomation);
     scheduler.start();
     await record.when(() => record.steps.some(run => run.automationId === id && (run.status === 'queued' || run.status === 'failed')));
     scheduler.stop();
@@ -485,7 +543,7 @@ describe('一次性过了那一刻就收口', () => {
     fixture.sqlite.prepare('DELETE FROM automation_runs WHERE automation_id = ?').run(id);
     vi.setSystemTime(NOW + 10 * 60_000);
     const record = recordingCallbacks();
-    await new AutomationScheduler(record.callbacks).reload();
+    await new AutomationScheduler(record.callbacks, runQueuedAutomation).reload();
     expect(enabledOf(id)).toBe(0);
   });
 

@@ -817,7 +817,7 @@ not on dividers」和「Prefer a change of density over a box」,但它们是**�
 
 **判据**:无。这条判不了 —— 「这一组行该不该有线」在源码文本层与「这是一张独立内容卡」同形
 (同 §5.3 末尾 `rounded-full` 那条的处境)。所以它是**评审时的对照条文**,不是闸。
-⚠️ 主 renderer 侧仍有两处 `border-dashed`(`components/agentsettings/agentSettingsStyles.ts` 的两个空态),
+⚠️ 主 renderer 侧仍有一处 `border-dashed`(`components/agentsettings/agentSettingsStyles.ts` 的 `tasksLoading` 空态),
 本轮未改;`components/assistant-ui/thread.aui.tsx` 那处是**拖拽态**的临时虚线,不在本条范围内
 (它表达的是「松手可以放这里」,不是「这里是空的」)。
 
@@ -872,7 +872,7 @@ not on dividers」和「Prefer a change of density over a box」,但它们是**�
 焦点强调色继续走既有口径 `--color-ring` → `--border-primary`；真 Chromium 判据读取已编译的
 `ring-1 ring-border-primary` 的 computed `box-shadow` / `--tw-ring-color`，确保删除主题死声明没有影响
 Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而非 DOM 运行时变量；它到 `--border-primary`
-的结构由 `shadcn-token-bridge-3334` 判据钉住，不能伪装成 computed-style 读数。
+的映射写在 `apps/desktop/src/session/renderer/index.css` 的 `@theme inline` 里。原先钉住这段结构的 `shadcn-token-bridge-3334` 判据已删（见 §10），现在只有上面那条 computed 判据（`design-tokens-3334.test.tsx`）。
 
 ---
 
@@ -1220,7 +1220,7 @@ radix 边界的变异自测是**双向**的——只验一个方向会造出一�
 | 变异 | 结果 |
 |---|---|
 | 目录**外**（`acp-chat-panel.tsx`）加 `import { Slot } from 'radix-ui'` | `pnpm lint` rc=1，红 @ `12:1` |
-| 目录**内**（`tooltip-icon-button.tsx`）加同一行 | 无 radix 违规（例外成立） |
+| 目录**内**（`tooltip-icon-button.tsx`，该文件已于 #6049 删除；重做时换目录内任一现存文件）加同一行 | 无 radix 违规（例外成立） |
 | ↑ 的阳性对照：同一次 eslint run 同时报出临时塞进去的 `unusedProbe` | 证明 eslint 确实读了这个文件，那条「绿」不是因为文件被忽略 |
 | 还原 | `pnpm lint` rc=0 |
 

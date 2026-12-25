@@ -118,7 +118,7 @@ describe('first agent birth card', () => {
     } finally { h.cleanup() }
   })
 
-  it('uses only the gateway error in the actual first card’s delivered turn, with the existing credit action', async () => {
+  it('says the gateway’s own words for the actual first card’s delivered turn, with the existing credit action', async () => {
     cleanup = prepareProductTourTask({ chatId, prompt: 'Make a README' })
     productTourTaskCreated(chatId, launch)
     host.turns = [quotaTurn(unrelatedId)]
@@ -128,11 +128,11 @@ describe('first agent birth card', () => {
       expect(h.container.textContent).toBe('waiting')
       host.turns = [quotaTurn(unrelatedId), quotaTurn(cardId)]
       await h.draw([card()])
-      expect(h.container.textContent).toBe('积分已用完，充值后继续')
-      expect(readProductTourTask(chatId)?.run?.result).toMatchObject({ cardId, failure: '积分已用完，充值后继续', recharge: true })
+      expect(h.container.textContent).toBe('咕咕积分用完了。')
+      expect(readProductTourTask(chatId)?.run?.result).toMatchObject({ cardId, failure: '咕咕积分用完了。', recharge: true })
       await act(async () => { cleanup?.(); cleanup = undefined })
       expect(readProductTourTask(chatId)).toBeUndefined()
-      expect(h.container.textContent).toBe('积分已用完，充值后继续')
+      expect(h.container.textContent).toBe('咕咕积分用完了。')
     } finally { h.cleanup() }
   })
 

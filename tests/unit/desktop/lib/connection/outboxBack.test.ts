@@ -6,7 +6,7 @@ import { fakeAccount, memoryStorage } from '../../store/chatOutboxHarness'
 
 /** The outbox over the document's real connection: what was not sent goes when the link is back, before any channel stands. */
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('../sync/account')).supabaseMock())
-vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
+vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { followConnection, listen, stands } = await import('../../../../../apps/desktop/src/lib/connection')

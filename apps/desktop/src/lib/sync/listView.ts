@@ -6,11 +6,14 @@
 import { replaceEqualDeep } from '@tanstack/react-query'
 import type { ChatCallPreview, ChatItem } from '@gugu/core/shared/types/chat'
 import { compareChatsByActivityDesc, fallbackChatName } from '@gugu/core/shared/ui/chatModels'
-import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
+import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
+import { shownActivity } from '@gugu/core/shared/chat-list/attention'
 import { composerCardLine } from '../composerCardCopy'
 import { sendGroupPreview } from '../sendGroupPreview'
+import { hiddenSenders } from '../hiddenSenders'
+import { i18n } from '@/i18n/runtime'
 import type { CellTable } from './cells'
-import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from './conversation'
+import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from '@gugu/core/shared/chat-list/conversation'
 import { aliasKey } from './listAnswers'
 
 const word = (raw: Preview, field: string): string | null => typeof raw[field] === 'string' ? raw[field] as string : null
@@ -24,17 +27,23 @@ function messageLine(raw: Preview, quoted: string | null | undefined): string | 
 
 type Quotes = ReadonlyMap<string, string | null>
 
+/** A line from someone this person blocked (@@@safety); a system line is the server's own. */
+const isHidden = (raw: Preview): boolean => raw.content_type !== 'system' && hiddenSenders().has(word(raw, 'sender_user_id') ?? '')
+const hiddenLine = (): string => i18n.t('safety.hidden', { ns: 'messaging' })
+
 /** The last thing that happened in it: a message, or my own turn with an agent of mine, which shows no words. A sticker
  * is said as an image, not by its file's name: the server marks it (`is_sticker`). */
 function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): Pick<ChatItem,
   'last_message_at' | 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size' | 'last_message_is_sticker' | 'native_personal_activity_at'> {
-  const own = c.seat.activity?.value.at ?? null
-  const shown = preview && !isPendingDelivery(preview as unknown as Parameters<typeof isPendingDelivery>[0]) ? preview : null
-  if (own && (!shown || Date.parse(own) > Date.parse(shown.created_at))) {
-    return { last_message_at: own, last_message_preview: null, last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
+  const { own, shown, at } = shownActivity(c, preview)
+  if (!shown && own) {
+    return { last_message_at: at, last_message_preview: null, last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
+  }
+  if (shown && isHidden(shown)) {
+    return { last_message_at: at, last_message_preview: hiddenLine(), last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
   }
   return {
-    last_message_at: shown?.created_at ?? null, last_message_preview: shown && messageLine(shown, quotes.get(shown.id)),
+    last_message_at: at, last_message_preview: shown && messageLine(shown, quotes.get(shown.id)),
     // A system row says itself in the viewer's language.
     last_message_notice: shown && parseSystemNotice(shown as unknown as Parameters<typeof parseSystemNotice>[0]),
     last_message_send_group_size: shown && number(shown, 'send_group_size'), native_personal_activity_at: own,
@@ -44,8 +53,10 @@ function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): P
 
 const callOf = (chatId: string, call: Preview | null): ChatCallPreview | null => call && {
   chat_id: chatId, message_id: call.id, seq: call.seq, created_at: call.created_at,
-  preview: sendGroupPreview(number(call, 'send_group_size')) ?? composerCardLine(word(call, 'preview') ?? ''),
-  ...(call.is_sticker === true ? { is_sticker: true } : {}),
+  ...(isHidden(call) ? { preview: hiddenLine() } : {
+    preview: sendGroupPreview(number(call, 'send_group_size')) ?? composerCardLine(word(call, 'preview') ?? ''),
+    ...(call.is_sticker === true ? { is_sticker: true } : {}),
+  }),
 }
 
 /** A listed conversation's row. A direct one whose other side is not known yet has its row too, with no name. */

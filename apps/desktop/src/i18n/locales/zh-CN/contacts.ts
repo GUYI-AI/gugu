@@ -11,6 +11,9 @@ export default {
     "invitedByHuman": "{{inviter}} 邀请你加入「{{group}}」",
     "invitedBy": "{{inviter}}（{{owner}} 的智能体）邀请加入「{{group}}」",
     "agent": "受邀智能体：{{name}}",
+    "bellYou": "邀请你加入「{{group}}」",
+    "bellYouAndAgent": "邀请你和 {{agent}} 加入「{{group}}」",
+    "bellAgent": "邀请 {{agent}} 加入「{{group}}」",
     "ownerJoins": "同意后，你和这个智能体将一同加入群聊。",
     "agentJoins": "同意后，这个智能体将加入你所在的群聊。",
     "humanJoins": "同意后，你将加入这个群聊。",
@@ -33,6 +36,7 @@ export default {
     "groupChat": "群聊",
     "groups": "群聊",
     "guguNumber": "咕咕号",
+    "listSeparator": "，",
     "loadFailed": "加载失败",
     "loading": "加载中…",
     "noMatches": "无匹配结果",
@@ -104,6 +108,7 @@ export default {
     "nameRequired": "名称不能为空"
   },
   "friendRequests": {
+    "unread": "新的请求加载失败",
     "accept": "同意",
     "addAgent": "申请添加智能体：{{name}}",
     "agentJoin": "智能体加入请求",
@@ -144,7 +149,7 @@ export default {
     "sentHint": "{{name}} 会在「新请求」里看到你的申请。",
     "sentToast": "好友申请已发送",
     "showMyQr": "我的二维码",
-    "waitingForReply": "等待对方回复 · {{count}}"
+    "waitingForReply": "等待对方回复（{{count}}）"
   },
   "groupDetail": {
     "agents": "智能体",
@@ -223,6 +228,7 @@ export default {
     "invalidId": "群号是数字，比如 229136。",
     "joined": "已加入",
     "lookupFailed": "查找群失败，请稍后重试",
+    "lookupFailedDetail": "查找群失败：{{message}}",
     "notFound": "未找到群号 {{id}}",
     "notFoundHint": "和分享群号的人核对一下这串数字。",
     "pending": "审核中",
@@ -254,9 +260,8 @@ export default {
     "title": "搜索「{{query}}」"
   },
   "sectionPane": {
+    "counted": "{{label}}（{{count}}）",
     "agents": "智能体",
-    "count_one": "{{count}} 个",
-    "count_other": "{{count}} 个",
     "groups": "群聊",
     "showLess": "收起",
     "showMore": "展开其余 {{count}} 个"
@@ -284,6 +289,7 @@ export default {
     "groupCountSummary_one": "共 {{count}} 个群聊",
     "groupCountSummary_other": "共 {{count}} 个群聊",
     "groupSectionTitle": "群聊",
+    "externalSectionTitle": "外部接入",
     "localDeviceSectionTitle": "本机",
     "devicesHeading": "设备",
     "deviceOffline": "离线",
@@ -294,8 +300,15 @@ export default {
     "noAgentsPage": "这台设备上还没有智能体",
     "noAgentsPageHint": "智能体在这台电脑上为你执行任务。用一句话描述需求即可新建。",
     "noContacts": "暂无联系人",
+    "noContactsPageHint": "搜名字、咕咕号或邮箱，就能加人。",
     "noContactsYet": "暂无联系人",
     "noGroups": "暂无群聊",
+    "contactsUnread": "联系人加载失败",
+    "groupsUnread": "群聊加载失败",
+    "contactsAndGroupsUnread": "联系人和群聊加载失败",
+    "agentsUnread": "智能体加载失败",
+    "chatsUnread": "消息列表加载失败",
+    "noGroupsPageHint": "群里可以有人，也可以有智能体。",
     "noGroupsYet": "暂无群聊",
     "searchContacts": "搜索联系人",
     "selectMode": "多选",
@@ -315,6 +328,8 @@ export default {
     "myAgentLabel": "我的智能体",
     "agentOwnerUnavailable": "主人信息不可用",
     "agentOwnerLabel": "{{owner}} 的智能体",
+    "agentProfile": "智能体资料",
+    "personProfile": "联系人资料",
     "alias": "备注",
     "bio": "简介",
     "createdAt": "创建时间",

@@ -12,8 +12,10 @@ import './messageBubbleChrome.css'
 import { useMessageSenderTarget } from './MessageSenderContext'
 import { openMessageSender } from '../../lib/openMessageSender'
 import { shownMemberName } from '../../lib/memberFallbackName'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { WebhookSenderName } from './WebhookSenderCard'
+import { useGroupBot } from './useGroupBots'
 
 // 气泡自己的「谁说的 / 什么时候」(owner 10-25「名字进气泡、时间进右下角」,照 Telegram):
 // 名字在气泡第一行、小一号、按这个人的颜色;时间在气泡右下角,和最后一行正文同一行。
@@ -37,27 +39,28 @@ function ownerLabelOverflows(row: HTMLElement): boolean {
   const owner = row.querySelector<HTMLElement>('[data-message-agent-owner]')
   if (!name || !owner) return false
   const text = document.createRange(); text.selectNodeContents(name)
-  const mark = row.querySelector<HTMLElement>('.gg-chat-reply-quote')
   const gap = parseFloat(getComputedStyle(row).columnGap)
-  const available = row.clientWidth - text.getBoundingClientRect().width - (mark?.getBoundingClientRect().width ?? 0) - gap * (mark ? 2 : 1)
+  const available = row.clientWidth - text.getBoundingClientRect().width - gap
   // Keep a readable ellipsis and its padding, or hide the entire secondary label.
   return available < parseFloat(getComputedStyle(owner).fontSize) + 2 * gap
 }
 
 /** 群聊组首显示身份名和悬停归属；移除状态直接进名字。桌面名字同头像打开名片，手机按原路径跳转。 */
 // #4028 Removed identities must say “（已移除）” in the name. The hover label cannot carry that state on its own.
-export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook, phoneChat }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null; phoneChat?: boolean }) {
+export function BubbleSender({ chatId, member, displayName, senderId, profile, webhook, phoneChat }: { chatId: string; member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null; phoneChat?: boolean }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const target = useMessageSenderTarget()
   const rowRef = useRef<HTMLDivElement>(null)
-  const hasReply = Boolean(replyMark)
-  const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
+  const name = shownMemberName(shownAs(displayName ?? member?.displayName ?? '', member?.alias), member?.removedAt)
   const hue = webhook ? WEBHOOK_NAME_HUE : phoneChat && member?.type === 'agent' && !member.removedAt ? PHONE_CHAT_AGENT_NAME_HUE : memberNameHue(senderId)
+  // A group bot (gugu-dev#2745) carries 「机器人」 where an agent carries its owner.
+  const bot = useGroupBot(webhook ? null : chatId, senderId)
   const tag = (() => {
     return webhook || member?.removedAt || member?.type !== 'agent' ? null
+      : bot ? t('message.botTag')
       : member.ownerUserId && member.ownerUserId === user?.id ? t('message.myAgentTag')
-      : member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerDisplayName })
+      : member.ownerAlias || member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerAlias || member.ownerDisplayName })
       : t('message.agentOwnerUnavailableTag')
   })()
   useLayoutEffect(() => {
@@ -67,27 +70,26 @@ export function BubbleSender({ member, displayName, senderId, replyMark, profile
     const observer = ownerFitObserver()
     observer.observe(row); observer.observe(name)
     return () => { observer.unobserve(row); observer.unobserve(name) }
-  }, [tag, name, hasReply, target])
+  }, [tag, name, target])
   const senderLabel = () => {
     if (webhook) return <WebhookSenderName chatId={webhook.chatId} webhookId={webhook.id} name={name} />
-    const label = <span className="msg-sender-name">{name}</span>
+    const label = <span className="msg-sender-name" data-private-name={member?.alias ? '' : undefined}>{name}</span>
     if (profile) return <Popover.Trigger handle={profile.handle} payload={profile.payload} className="msg-sender-name msg-sender-link" onClick={event => event.stopPropagation()}>{label}</Popover.Trigger>
     return target ? <Button variant="ghost" size="sm" className="msg-sender-name msg-sender-link" onClick={event => { event.stopPropagation(); openMessageSender(target) }}>{label}</Button> : label
   }
   return (
     <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue, '--phone-member-ink': phoneChat && !webhook && senderId ? groupAvatarThemeColors(groupAvatarColorIndex(senderId)).color : undefined } as React.CSSProperties}>
       {senderLabel()}
-      {replyMark}
       {webhook ? <Chip appearance="filled" data-message-webhook-tag="true">{t('message.webhookTag')}</Chip> : null}
-      {tag && <Chip appearance="filled" data-message-agent-owner="true">{tag}</Chip>}
+      {tag && <Chip appearance="filled" data-message-agent-owner={bot ? undefined : 'true'} data-message-bot-tag={bot ? 'true' : undefined} data-private-name={!bot && member?.ownerAlias ? '' : undefined}>{tag}</Chip>}
     </div>
   )
 }
 
 /** 气泡右下角的时间。inline = 和最后一行正文同一行(正文末尾由 .gg-md-tail-room 留出位子);否则单独占气泡最后一行。 */
-export function BubbleTime({ iso, isMine, inline, replyMark, hideTime, star, phoneTail }: { iso: string; isMine: boolean; inline: boolean; replyMark?: ReactNode; hideTime?: boolean; star?: ReactNode; phoneTail?: boolean }) {
+export function BubbleTime({ iso, isMine, inline, hideTime, star, phoneTail }: { iso: string; isMine: boolean; inline: boolean; hideTime?: boolean; star?: ReactNode; phoneTail?: boolean }) {
   return <>
-    {(!hideTime || star || replyMark) && <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{replyMark}{!hideTime && fmtMsgTime(iso)}{star}</span>}
+    {(!hideTime || star) && <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{star}{!hideTime && fmtMsgTime(iso)}</span>}
     {phoneTail && <svg className="phone-bubble-tail" viewBox="0 0 6 10" aria-hidden="true"><path d="M6 0C6 5 4.2 8.5 0 10h6Z" /></svg>}
   </>
 }

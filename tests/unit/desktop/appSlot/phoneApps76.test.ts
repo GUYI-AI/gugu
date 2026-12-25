@@ -953,15 +953,6 @@ describe('the phone installs Apps from the market', () => {
     expect(apps.installRecord('notes')?.origin).toBe('attachment')
   })
 
-  it("`gugu`: an App whose code is in someone else's repository is refused, nothing stored", async () => {
-    await list('notes', '1.0.0', ['files:read'], false, false, { repo: 'someone/their-apps', path: '.', commit: 'd'.repeat(40) })
-    const apps = await start()
-    const result = await apps.installFromMarket({ ref: { extensionId: 'notes', version: '1.0.0' }, consent: { kind: 'gugu' } })
-    expect(!result.success && result.error).toMatch(/not gugu's own App \(its code is at someone\/their-apps\)/)
-    expect(shell.versions.size).toBe(0)
-    expect(shell.asked).toEqual([])
-  })
-
   it('an App gugu ships cannot be replaced from the market (E-05)', async () => {
     await list('workspace', '9.0.0')
     const apps = await start()

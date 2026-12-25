@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import JSZip from 'jszip'
 import { resolveGuguHome, retryWindowsFileLock } from '@gugu/core/local/state/paths'
+import { createLogger } from '../lib/logger'
 import {
   ARCHIVE_NAME,
   MANIFEST_NAME,
@@ -10,10 +11,34 @@ import {
   type NpmBundleManifest
 } from './format.cjs'
 
+const log = createLogger('bundled-npm')
 const preparations = new Map<string, Promise<string | null>>()
 const MARKER = '.gugu-npm-complete.json'
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
 const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT'
+
+/** The cache's content no longer matches the archive. A filesystem that refuses to be read is a different error. */
+class CacheDamage extends Error {}
+// Gone, or a directory on its path replaced by a file.
+const isGone = (error: unknown): boolean => isMissing(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR'
+
+/** The file's bytes, or damage when it is gone (quarantined, cleaned away); any other read failure stays itself. */
+async function readCached(location: string, missing: string): Promise<Buffer> {
+  try {
+    return await readFile(location)
+  } catch (error) {
+    if (isGone(error)) throw new CacheDamage(missing)
+    throw error
+  }
+}
+
+const parseCached = <T>(bytes: Buffer, broken: string): T => {
+  try {
+    return JSON.parse(bytes.toString('utf8')) as T
+  } catch {
+    throw new CacheDamage(broken)
+  }
+}
 
 async function readManifest(bundleRoot: string): Promise<NpmBundleManifest | null> {
   let bytes: string
@@ -49,51 +74,73 @@ async function eachFile<T>(entries: T[], operation: (entry: T) => Promise<void>)
 async function verifyFiles(root: string, manifest: NpmBundleManifest): Promise<void> {
   await eachFile(manifest.files, async (file) => {
     const location = join(root, ...file.path.split('/'))
-    const info = await lstat(location)
+    const failed = `[bundled-npm] Cached npm file failed verification: ${file.path}`
+    let info
+    try {
+      info = await lstat(location)
+    } catch (error) {
+      if (isGone(error)) throw new CacheDamage(failed)
+      throw error
+    }
     if (
       !info.isFile() ||
       info.size !== file.size ||
-      hash(await readFile(location)) !== file.sha256
+      hash(await readCached(location, failed)) !== file.sha256
     ) {
-      throw new Error(`[bundled-npm] Cached npm file failed verification: ${file.path}`)
+      throw new CacheDamage(failed)
     }
   })
-  const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as {
+  const metadata = '[bundled-npm] npm package metadata does not match its manifest'
+  const pkg = parseCached<{
     version?: unknown
     bundleDependencies?: unknown
     bundledDependencies?: unknown
-  }
+  }>(await readCached(join(root, 'package.json'), metadata), metadata)
   const bundled = pkg.bundleDependencies ?? pkg.bundledDependencies ?? []
   if (
     pkg.version !== manifest.version ||
     !Array.isArray(bundled) ||
     JSON.stringify([...bundled].sort()) !== JSON.stringify([...manifest.bundledDependencies].sort())
   ) {
-    throw new Error('[bundled-npm] npm package metadata does not match its manifest')
+    throw new CacheDamage(metadata)
   }
 }
 
 async function verifiedCache(root: string, manifest: NpmBundleManifest): Promise<boolean> {
   // Check absence before reading the marker: another process may atomically
-  // publish a complete directory between these reads. Existing caches stay strict.
+  // publish a complete directory between these reads. An existing cache is verified whole.
   try {
     await lstat(root)
   } catch (error) {
     if (isMissing(error)) return false
     throw error
   }
-  let marker: { sha256?: unknown; version?: unknown }
-  try {
-    marker = JSON.parse(await readFile(join(root, MARKER), 'utf8')) as typeof marker
-  } catch (error) {
-    if (isMissing(error)) throw new Error(`[bundled-npm] Incomplete npm cache: ${root}`)
-    throw error
-  }
+  const incomplete = `[bundled-npm] Incomplete npm cache: ${root}`
+  const marker = parseCached<{ sha256?: unknown; version?: unknown }>(await readCached(join(root, MARKER), incomplete), incomplete)
   if (marker.sha256 !== manifest.sha256 || marker.version !== manifest.version) {
-    throw new Error(`[bundled-npm] npm cache identity mismatch: ${root}`)
+    throw new CacheDamage(`[bundled-npm] npm cache identity mismatch: ${root}`)
   }
   await verifyFiles(root, manifest)
   return true
+}
+
+// A cache that no longer matches the archive (a file quarantined by antivirus, removed by a cleaner or by hand, a
+// marker gone) is moved out of the way whole and the archive, verified above, extracted again. ❌ Throwing instead made
+// every engine install fail until the user found and deleted the directory. Damaged code is never launched.
+async function setAside(cache: string, cacheBase: string, damage: CacheDamage): Promise<void> {
+  log.warn({ damage: damage.message }, 'npm cache damaged; extracting it again')
+  const aside = join(cacheBase, `.npm-damaged-${randomUUID()}`)
+  try {
+    await retryWindowsFileLock(() => rename(cache, aside))
+  } catch (error) {
+    if (isMissing(error)) return // Another process set it aside first.
+    throw error
+  }
+  try {
+    await retryWindowsFileLock(() => rm(aside, { recursive: true, force: true }))
+  } catch (error) {
+    log.warn({ aside, err: String(error) }, 'could not remove the damaged npm cache')
+  }
 }
 
 async function prepare(appRoot: string, cacheBase: string): Promise<string | null> {
@@ -105,7 +152,12 @@ async function prepare(appRoot: string, cacheBase: string): Promise<string | nul
     throw new Error('[bundled-npm] Offline npm archive checksum mismatch')
   const cache = join(cacheBase, `${manifest.version}-${manifest.sha256}`)
   const cli = join(cache, 'bin', 'npm-cli.js')
-  if (await verifiedCache(cache, manifest)) return cli
+  try {
+    if (await verifiedCache(cache, manifest)) return cli
+  } catch (error) {
+    if (!(error instanceof CacheDamage)) throw error
+    await setAside(cache, cacheBase, error)
+  }
   const zip = await JSZip.loadAsync(archive)
   const entries = Object.values(zip.files).filter((entry) => !entry.dir)
   if (

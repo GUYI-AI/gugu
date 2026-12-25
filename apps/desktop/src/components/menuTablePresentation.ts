@@ -1,12 +1,13 @@
-import { Archive, ArrowUpRight, BellOff, CheckCircle, Copy, ExternalLink, EyeOff, GitFork, LogOut, MessageCircle, PanelLeft, PanelLeftClose, Pencil, PenLine, Pin, PinOff, RotateCcw, Trash } from '@/lib/icons'
+import { Archive, ArrowUpRight, BellOff, CheckCircle, Copy, ExternalLink, EyeOff, GitFork, LogOut, MailUnread, MessageCircle, PanelLeft, PanelLeftClose, Pencil, ListChecks, PenLine, Pin, PinOff, RotateCcw, Settings2, Trash } from '@/lib/icons'
 import { i18n } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { MenuIcon, MenuLabel } from '../session/shared/menu-table'
 
 const ICONS = {
-  read: CheckCircle, pin: Pin, unpin: PinOff, sidebar: PanelLeft, 'sidebar-off': PanelLeftClose, rename: Pencil,
+  read: CheckCircle, unread: MailUnread, pin: Pin, unpin: PinOff, sidebar: PanelLeft, 'sidebar-off': PanelLeftClose, rename: Pencil,
   bell: BellOff, archive: Archive, fork: GitFork, copy: Copy, reload: RotateCcw, trash: Trash, chat: MessageCircle,
   alias: PenLine, leave: LogOut, hide: EyeOff, window: ExternalLink, go: ArrowUpRight,
+  select: ListChecks, model: Settings2,
 } satisfies Record<MenuIcon, unknown>
 
 /** A menu-table icon (the tab menu takes the component). */

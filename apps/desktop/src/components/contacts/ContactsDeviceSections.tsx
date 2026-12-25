@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ListRow } from '../ui/ListRow'
 import { SectionLabel } from '../ui/SectionLabel'
-import { Monitor, Server, User, UserPlus, Users, type IconComponent } from '@/lib/icons'
+import { Monitor, Plug, Server, User, UserPlus, Users, type IconComponent } from '@/lib/icons'
 import { Chip } from '../ui/Chip'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import type { ContactsSection } from './contactsSections'
@@ -14,8 +14,8 @@ import { cn } from '@/lib/cn'
 
 const REQUESTS = 'new-requests'
 const iconOf = (section: ContactsSection) =>
-  section.kind === 'people' ? User : section.kind === 'groups' ? Users
-    : section.scope === 'local' ? Monitor : Server
+  section.kind === 'people' || section.kind === 'organization' ? User : section.kind === 'groups' ? Users
+    : section.scope === 'local' ? Monitor : section.scope === 'external' ? Plug : Server
 const navIcon = (Icon: IconComponent) => <span className="grid h-[var(--avatar-sm)] w-[var(--avatar-sm)] shrink-0 place-items-center text-[var(--muted-fg)]"><Icon size={18} /></span>
 
 /** 一个分组一行:裸图标、名字、右端计数(还不知道就不写)。 */
@@ -43,8 +43,8 @@ export function ContactsSectionRow({ section, selected, onSelect, mobile = false
       leading={navIcon(Icon)}
       title={section.title}
       meta={<>
-        {/* The phone says a device is offline beside its count (白石 12-17); online says nothing. */}
-        {mobile && section.offline ? <span className={cn(sidebarCountClass, 'mr-2 text-[var(--muted-fg)]')}>{ct('panel.deviceOffline')}</span> : null}
+        {/* A device that is offline says so beside its count (白石 12-17); online says nothing. */}
+        {section.offline ? <span className={cn(sidebarCountClass, 'mr-2 text-[var(--muted-fg)]')}>{ct('panel.deviceOffline')}</span> : null}
         <span className={cn(sidebarCountClass, 'text-[var(--faint-fg)]')}>{section.count}</span>
       </>}
       trailing={trailing}

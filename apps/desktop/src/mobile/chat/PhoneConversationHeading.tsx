@@ -1,6 +1,7 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CapsuleHalo } from '@renderer/features/tabs/tab-bar/capsule-halo'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { Avatar } from '@/components/Avatar'
 import { ChatManagementActions } from '@/components/chat/ChatManagementActions'
@@ -29,7 +30,6 @@ type HeadingProps = {
   identity?: Identity
 }
 
-/** The phone topic capsule shows its own identity; the card can still show its source. */
 export function PhoneConversationHeading({ name, topic = false, centered = false, label, onOpen, identity }: HeadingProps) {
   if (identity) return <ConversationChip key={identity.chat.id} identity={identity} name={name} label={label} onOpen={onOpen} />
   return <Button
@@ -56,18 +56,24 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
     seed={owner.peer_user_id ?? owner.id} isAgent={isAgent}
     variant={owner.kind === 'group' ? 'group' : 'default'} />
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger aria-label={label} data-phone-header-capsule="" data-phone-topic-capsule={topic || undefined} className="gg-phone-conversation-heading gg-room-chip window-no-drag-region">
-      {topic
-        ? <span className="shrink-0" data-phone-topic-avatar=""><Avatar name={name} size={24} avatarUrl={chat.avatar ?? null} seed={chat.id} variant="group" /></span>
-        : portrait(24)}
-      <span className="min-w-0 text-start">
-        <span className="block truncate">{topic ? name : title}</span>
-        {!topic && sourceName && <span className="block truncate" data-phone-header-source="">{sourceName}</span>}
-      </span>
-      <ChevronDown size={16} aria-hidden className="shrink-0" />
-    </Popover.Trigger>
+    {topic
+      // In the head of its drawer: the topic's name, and under it the conversation it came from.
+      ? <Popover.Trigger aria-label={label} data-phone-topic-title="" className="gg-phone-topic-title">
+        <span className="gg-phone-topic-head-name">
+          {title !== name && <Hash aria-hidden />}
+          <span className="truncate">{name}</span>
+          <ChevronDown aria-hidden data-chevron="" />
+        </span>
+        {sourceName && <span className="gg-phone-topic-source" data-phone-header-source="">{portrait(12)}<span className="truncate">{sourceName}</span></span>}
+      </Popover.Trigger>
+      : <Popover.Trigger aria-label={label} data-phone-header-capsule="" className="gg-phone-conversation-heading gg-room-chip window-no-drag-region">
+        {portrait(24)}
+        <span className="min-w-0 text-start"><span className="block truncate">{title}</span></span>
+        <ChevronDown size={16} aria-hidden className="shrink-0" />
+        <CapsuleHalo />
+      </Popover.Trigger>}
     {open && <Popover.Portal>
-      <Popover.Positioner align="center" sideOffset={8} collisionPadding={12}>
+      <Popover.Positioner align={topic ? 'start' : 'center'} sideOffset={8} collisionPadding={12}>
         <Popover.Popup aria-label={label} className="gg-room-card">
           <div className="flex items-center gap-3">
             {portrait(52)}

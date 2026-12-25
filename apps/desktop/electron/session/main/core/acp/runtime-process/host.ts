@@ -27,6 +27,7 @@ import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context
 import { withLaunchedReview, type ClaudeReviewRunContext } from '@main/core/agents/claude-reviewer';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
 import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } from '@main/core/sessions/committed-turn-observer';
+import { forgetInstructionsAfterCompaction, noteInstructionsCarried } from '@main/core/sessions/instructions-turns';
 import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
@@ -175,6 +176,9 @@ export type AcpAnnounceSessionInput = {
   notice?: { code: SessionNoticeCode; detail: string; effectiveValue?: string };
   /** #6387 扩展的「附带」,见 SessionManager.announce。 */
   turnContext?: { key: string; text: string };
+  voiceCallId?: string;
+  voiceCallActive?: boolean;
+  voiceCallPrompt?: string;
   /** #7103 这一轮取票被咕咕拒的原因码 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
   credentialRefusal?: string | null;
 };
@@ -270,6 +274,10 @@ const acpWorker = lazyWorker(
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
+          void forgetInstructionsAfterCompaction(event).catch((error: unknown) =>
+            log.error('Committed turn: a compaction was not noted for the owner instructions', { sessionId: event.sessionId, error }));
+          void noteInstructionsCarried(event).catch((error: unknown) =>
+            log.error('Committed turn: carried owner instructions were not noted', { sessionId: event.sessionId, error }));
           void runningTurns.committed(event).catch((error: unknown) =>
             log.error('Committed turn: could not finish saving it', { sessionId: event.sessionId, turnId: event.turn.id, error }));
         },
@@ -296,8 +304,12 @@ const acpWorker = lazyWorker(
           publishNativeMessagePreviewChanged();
           // A restarted worker has no surviving adapter processes or session records.
           void releaseEmdashPlatformSession(null);
-          // Nor the turns it was running: they never commit.
-          void commitLeftRunningTurns().catch((error: unknown) => log.error('Running turns of the old worker were not committed', { error: String(error) }));
+          // Nor the turns it was running: they never commit. A session starts on the restarted worker only after
+          // (`acpWorkerLease`): a turn of it read before the line of the turn that died would have that turn stored
+          // from its record alone, and drawn twice once the line came (`TurnFold.awaitsLine`).
+          // Chained: after two restarts in a row, a lease waits for both commits, not only the last.
+          leftTurnsCommitted = leftTurnsCommitted.then(() => commitLeftRunningTurns()).then(() => {},
+            (error: unknown) => log.error('Running turns of the old worker were not committed', { error: String(error) }));
         })
       );
       // 起来之后才告诉订阅者:订阅者会再 `get()`,那要等这里返回 ⇒ 只排出去、❌ 在这里 await。
@@ -321,6 +333,25 @@ export function onAcpRuntimeSpawned(listener: (runtime: object) => void): () => 
 }
 
 let rendererWireDispose: (() => void) | null = null;
+/** The running turns of the workers before each restart, committed (`commitLeftRunningTurns`). */
+let leftTurnsCommitted: Promise<void> = Promise.resolve();
+/** How long a lease waits for those commits: one that hangs must not keep every session from starting. */
+export const LEFT_TURNS_COMMIT_WAIT_MS = 5000;
+
+/** Waits for the left turns' commits, at most `LEFT_TURNS_COMMIT_WAIT_MS`; past it, says so and goes on. */
+async function awaitLeftTurnsCommitted(sessionId: string): Promise<void> {
+  const started = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), LEFT_TURNS_COMMIT_WAIT_MS); });
+  try {
+    if (await Promise.race([leftTurnsCommitted.then(() => 'done' as const), late]) === 'late') {
+      log.error('Running turns of the old worker not committed in time; the session starts without them', {
+        sessionId, waitedMs: Date.now() - started });
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function initializeAcpRuntimeProcess(): Promise<AcpRuntimeHandle> {
   rendererWireDispose ??= exposeRendererWire();
@@ -339,11 +370,13 @@ type AcpWorkerLease = {
 
 /**
  * The ACP worker as a session-life process lease: its raw client (no start-owning wrapper), whether its process is
- * running now, and the two facts that end every session it hosts — a restart, or an exit without restart.
+ * running now, and the two facts that end every session it hosts — a restart, or an exit without restart. After a
+ * restart it is handed out once the old worker's running turns are committed, or `LEFT_TURNS_COMMIT_WAIT_MS` passed.
  */
-export async function acpWorkerLease(): Promise<AcpWorkerLease> {
+export async function acpWorkerLease(sessionId: string): Promise<AcpWorkerLease> {
   rendererWireDispose ??= exposeRendererWire();
   const handle = await acpWorker.get();
+  await awaitLeftTurnsCommitted(sessionId);
   return {
     client: handle.client as AcpRuntimeProcessClient,
     running: () => handle.process.pid !== undefined,
@@ -911,4 +944,9 @@ function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
 
 function runtimeWireValidationPolicy() {
   return import.meta.env.DEV ? 'full' : 'inputs';
+}
+
+export async function announceAgentVoiceCall(sessionId: string, active: boolean, voiceCallId: string, prompt?: string): Promise<boolean> {
+  const client = await getAcpRuntimeClient();
+  return (await client.announceSession({ sessionId, voiceCallId, voiceCallActive: active, ...(prompt ? { voiceCallPrompt: prompt } : {}) })).delivered;
 }

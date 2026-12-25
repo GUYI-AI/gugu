@@ -451,6 +451,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncSettledTurn: () => undefined,
     syncRuntime: () => undefined,
     syncQueuedPrompts: (prompts) => {
       queuedPrompts = prompts.map(({ id, text }) => ({ id, text }));
@@ -471,7 +472,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       const existing = settlements.get(itemId);
       return !!existing?.questions && !existing.resultRecorded && existing.state !== 'cancelled';
     },
-    dispose: () => {
+    dispose: async () => {
       timeline.disposed += 1;
     },
   };
@@ -673,6 +674,13 @@ describe('session timeline service', () => {
     // P4: the row says its conversation (the person's private chat with its agent) — what every machine and the phone read
     // for the task's Apps; a session with no agent has none.
     expect([byId.get('conv-1')?.chatId, byId.get('conv-2')?.chatId]).toEqual(['dm-1', undefined]);
+  });
+
+  it('a session this Gugu home cannot name is left out of the machine\'s list, and the others load (@@@session-outside-home)', async () => {
+    // Bound elsewhere: its own name was cleared at binding and this home's roster has no record for it.
+    state.rows = [row(), row({ id: 'conv-orphan', config: { agentDisplayName: undefined } })];
+    expect((await service.listSessions()).sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
+    expect(service.listSessionStates().sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
   });
 
   it('心跳摘要那一份(listSessionStates)不读名录、不报 agent', () => {
@@ -1342,6 +1350,17 @@ describe('session timeline service', () => {
     }
   });
 
+  it('acknowledges a cached timeline as current only at the same epoch and sequence', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    const subscribe = (cursor: RecordCursor) =>
+      service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor }, vi.fn());
+    const head = timeline.getCursor();
+    expect(await subscribe(UNKNOWN)).toMatchObject({ ok: true, value: { current: false } });
+    expect(await subscribe({ ...head, seq: head.seq + 1 })).toMatchObject({ ok: true, value: { current: false } });
+    expect(await subscribe(head)).toMatchObject({ ok: true, value: { current: true } });
+  });
+
   it('同一个 subscriptionId 再订阅会顶掉前一条,不留下双份监听', async () => {
     const { timeline } = makeTimeline();
     service.setSessionTimelineFactory(async () => timeline);
@@ -1372,6 +1391,33 @@ describe('session timeline service', () => {
     expect(timeline.disposed).toBe(0);
     expect(timeline.listenerCount()).toBe(1);
     service.unsubscribe('sub-1');
+  });
+
+  it('keeps a held reader of a restarted session receiving: its timeline closed under it, it follows the next one', async () => {
+    const opened: Array<ReturnType<typeof makeTimeline>> = [];
+    service.setSessionTimelineFactory(async () => {
+      const fake = makeTimeline();
+      opened.push(fake);
+      return fake.timeline;
+    });
+    state.rows = [row({ runtime: 'acp' })];
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, (event) => events.push(event as never));
+    const { closeEntry } = await import('./timeline-entries');
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+
+    // `restartSession`: the open timeline closed while the reader holds it, then the row changed (here it names the next
+    // run already; a row naming none opens on its journal, which this file's journal never has).
+    await closeEntry('conv-1');
+    expect(opened[0]!.timeline.disposed).toBe(1);
+    state.rows = [row({ runtime: 'acp', providerSessionId: 'sess-2' })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { providerSessionState: null, providerSessionId: 'sess-2' } });
+    await awaitFact('reader on the next timeline', () => opened[1]?.timeline.listenerCount() === 1 || undefined);
+
+    opened[1]!.emit({ ok: true, batch: { from: 0, cursor: { epoch: 'e2', seq: 1 }, turns: [], removedTurnIds: [], settlements: [] } });
+    expect(events.at(-1)?.result).toMatchObject({ ok: true });
+    service.unsubscribe('sub-1');
+    expect(opened[1]!.timeline.listenerCount()).toBe(0);
   });
 
   it('follows a pty session onto the record a model switch forked it to', async () => {

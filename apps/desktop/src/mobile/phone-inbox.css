@@ -18,6 +18,8 @@
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-header[data-mobile] {
   min-height: calc(var(--phone-header-height) - var(--phone-header-inset));
   padding-bottom: 0;
+  /* The round edge of the last button lines up with the times in the rows below. */
+  padding-inline-end: 12px;
 }
 [data-phone-shell] .gg-phone-inbox-title {
   display: flex;
@@ -25,7 +27,9 @@
   align-items: baseline;
   gap: 8px;
 }
-[data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
+/* The title takes the height of the running button's hit area whether or not the button is there: ❌ only when it is
+   (the title jumped up by 12px while an agent ran). */
+[data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; margin-block: calc((var(--phone-header-hit-size) - 1lh) / 2); }
 [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down {
   min-inline-size: 10px;
   font-size: calc(var(--phone-meta) * .9);
@@ -108,9 +112,10 @@
   align-items: center;
   isolation: isolate;
   gap: 4px;
-  padding: 0 12px 8px;
-  min-height: 40px;
-  height: auto;
+  /* The trigger and every active filter's chip: one 33 px box with its face centred, so they stand level. */
+  padding: 0 12px;
+  block-size: 33px;
+  min-block-size: 33px;
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
   font-weight: 500;
@@ -119,19 +124,12 @@
   border: 0;
   box-shadow: none;
 }
-[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before { inset: 0 0 8px; }
+[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before { inset: 2.5px 0; }
 [data-phone-shell] .gg-phone-filters button[data-filter] { font-weight: 600; padding-inline-end: 8px; }
 [data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only) svg { width: 16px; height: 16px; }
 @media (min-width: 331px) {
   [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters { padding-block-end: 0; }
-  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not(.gg-phone-running-only, [data-phone-filter-trigger]) { min-height: 33px; padding-block-start: 7px; }
 }
-[data-phone-shell] .gg-phone-filters > button[data-phone-filter-trigger] {
-  block-size: 33px;
-  min-block-size: 33px;
-  padding-block: 0;
-}
-[data-phone-shell] .gg-phone-filters > button[data-phone-filter-trigger]::before { inset: 2.5px 0; }
 /* @@@filter-row-running — in the compact inbox the running count sits beside the filter pill. Its box is the pill row's
    (33 px, face centred like the trigger's), so the row keeps its height. The 44 px hit area grows only up, into the
    empty title space, never over the first conversation row below. */
@@ -162,6 +160,13 @@
   padding-inline: 8px;
   border-radius: 12px;
 }
+/* 文字从 68 起,和它替换的消息列表同一条线(16 + 40 的脸 + 12),切过去不跳。 */
+[data-phone-shell] [data-phone-root-list='chats'] [data-notification-scroll] .gg-list-row[data-mobile] > .gg-list-row-leading {
+  width: 40px;
+  height: 40px;
+}
+/* 点开的那组:缩进一个脸加间距(52),脸对齐上一层的文字。 */
+[data-phone-shell] [data-phone-root-list='chats'] [data-notification-scroll] .gg-list-row[data-group-member][data-mobile] { padding-inline-start: 60px; }
 [data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-title {
   font-weight: 500;
   font-size: var(--phone-name);
@@ -179,6 +184,8 @@
   font-weight: 400;
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-avatar-unread .gg-chip[data-shape='count'] {
+  /* One digit stays round when the text grows: as wide as the chip is high. */
+  min-width: max(18px, var(--lh-caption));
   font-size: var(--phone-meta);
   line-height: var(--phone-meta-line);
 }
@@ -199,7 +206,7 @@
   top: 0;
   box-shadow: 0 0 0 1px var(--bg);
 }
-[data-phone-shell] [data-phone-notification-controls] { padding: 0 12px; gap: 8px; }
+[data-phone-shell] [data-phone-notification-controls] { padding: 0 16px; gap: 8px; }
 [data-phone-shell] [data-phone-notification-pill] {
   position: relative;
   isolation: isolate;
@@ -229,6 +236,8 @@
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
+/* The heading of a group starts where its choices do. */
+:root[data-phone-root] .gg-phone-filter-menu [data-slot='dropdown-menu-label'] { padding-inline: var(--spacing-lg); }
 :root[data-phone-root] .gg-phone-plus-menu {
   min-width: min(252px, calc(100vw - 16px));
 }
@@ -244,7 +253,9 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-phone-shell] :is(.gg-phone-filters button, .gg-phone-nav-item, [data-phone-root-list] .gg-pane-actions button):active { transform: scale(.96); }
 }
-[data-phone-shell] [data-notification-scroll] [data-read] .gg-list-row-title { color: var(--muted-fg); }
+/* 没看过和看过只差粗细,和电脑上一样(上面名字的 500 是消息列表的)。 */
+[data-phone-shell] [data-phone-root-list] [data-notification-scroll] .gg-list-row[data-mobile][data-emphasis] .gg-list-row-title { font-weight: var(--font-weight-semibold); }
+[data-phone-shell] [data-phone-root-list] [data-notification-scroll] .gg-list-row[data-mobile][data-read] .gg-list-row-title { font-weight: var(--font-weight-regular); }
 [data-phone-shell] [data-notification-original-list] [data-chat-row].gg-list-row > .gg-list-row-leading {
   width: 40px;
   height: 40px;

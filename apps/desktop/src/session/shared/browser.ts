@@ -1,3 +1,5 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
+
 export const BROWSER_PARTITION_PREFIX = 'persist:gugu-browser';
 /** 改名前的分区前缀。只用来把磁盘上的旧分区目录搬到新名字下(见 browser-partition-cleanup.ts)。 */
 export const LEGACY_BROWSER_PARTITION_PREFIX = 'persist:emdash-browser';
@@ -136,7 +138,7 @@ export type BrowserDiagnosticsEntry = {
 };
 
 export const BROWSER_DEFAULT_URL = 'about:blank';
-const BROWSER_DEFAULT_SEARCH_URL = 'https://www.google.com/search';
+const BROWSER_DEFAULT_SEARCH_URL = CN_BUILD ? 'https://cn.bing.com/search' : 'https://www.google.com/search';
 
 const BROWSER_RESERVED_SCHEMES = new Set(['about', 'data', 'file', 'http', 'https', 'javascript']);
 

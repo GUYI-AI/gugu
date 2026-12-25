@@ -82,7 +82,8 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
     close()
     input.current?.blur()
   }
-  const actions = (controls?: ReactNode, attachable = true) => <PhoneComposerActions controls={controls}>
+  const actions = (controls?: ReactNode, attachable = true, voiceCall?: ReactNode) => <PhoneComposerActions controls={controls}>
+    {voiceCall}
     <PhoneComposerExpressionButton open={expressionsOpen} disabled={!enabled} controls={panelOpen ? panelId : undefined} onClick={() => toggle('expressions')} />
     {attachable && <PhoneComposerControl label={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}
       icon={<PhoneGlyphSwap swapped={attachOpen} main={<Plus />} alt={<PhoneChatKeyboard aria-hidden />} />}

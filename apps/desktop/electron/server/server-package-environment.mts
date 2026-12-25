@@ -8,7 +8,8 @@ type ServerInstallation = ServerPackageIdentity & { updateOwner: 'controller' | 
 export const SERVER_PACKAGE_IDENTITY = 'server-build.json'
 export const SERVER_INSTALLATION = 'installation.json'
 
-function backendIdentity(value: string): string {
+/** The form a package and an installation record a backend in: origin and path, no trailing slash. */
+export function backendIdentity(value: string): string {
   const url = new URL(value)
   if (url.username || url.password || url.search || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new Error('Invalid server backend identity')
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`

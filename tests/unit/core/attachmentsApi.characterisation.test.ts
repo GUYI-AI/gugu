@@ -288,3 +288,23 @@ it('uses the successor permit when ordinary registration finds different bytes',
   expect(f.operations.map(({ body }) => body.request_id)).toEqual([scope.request_id, nextId])
   expect(f.upload).toHaveBeenCalledTimes(2)
 })
+
+it.each(['not_configured', 'unavailable'])('recovers a temporary %s bucket failure while requesting an upload', async (code) => {
+  let asks = 0
+  const f = endpointFixture(() => ++asks === 1
+    ? Response.json({ error: code, message: 'Supabase attachment storage request failed' }, { status: 503 })
+    : Response.json(basicPlan))
+  await expect(withUploadedAttachment(f.endpoint, file, scope, async key => key)).resolves.toBe(stagingKey)
+  expect(asks).toBe(2)
+  expect(f.upload).toHaveBeenCalledTimes(1)
+})
+
+it('a transfer settings hint on the upload response stops retries even if the message changes', async () => {
+  const f = endpointFixture(() => Response.json({
+    error: 'not_configured', details: 'file_transfer_not_configured', message: 'Missing transfer parameter',
+  }, { status: 503 }))
+  await expect(withUploadedAttachment(f.endpoint, file, scope, async key => key))
+    .rejects.toMatchObject({ code: 'file_transfer_not_configured' })
+  expect(f.operations).toHaveLength(1)
+  expect(f.upload).not.toHaveBeenCalled()
+})

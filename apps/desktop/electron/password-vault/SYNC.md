@@ -46,13 +46,13 @@ commitment later, or `N` to take whatever `nonce_A` the cloud shows after `nonce
 other half after seeing ours and make the codes agree on its own key. Anything else than the recorded round starts a new
 round with fresh nonces. Each attempt then matches with probability 10⁻⁶ and needs a visible request. Servers added through SSH skip the code: the desktop reads `pk` over SSH and seals directly.
 
-## Cloud (identity schema, gugu-supabase)
+## Cloud (identity schema, gugu-backend)
 
 `password_vault_heads` (epoch, revision) · `password_vault_devices` (device, pk, commit, nonces, scope, status) ·
 `password_vault_shares` · `password_vault_items` (id, version, epoch, wrapped key, ciphertext, tombstone, revision) ·
 `password_vault_log` (signed membership entries, numbered without gaps; each lands in the same transaction as its change).
 Tables are closed to API roles; owner-checked `SECURITY DEFINER` RPCs only. Saves carry `expected_version`; a mismatch
-is refused (`40001`) and the client pulls before the person retries. Every write (each joining step included) bumps the
+is refused (`PT409`) and the client pulls before the person retries. Every write (each joining step included) bumps the
 head revision; clients poll it every 5 s (3 s while a code is on screen) and fetch what changed since their revision.
 
 ## Local

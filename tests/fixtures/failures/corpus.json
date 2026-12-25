@@ -1,0 +1,1663 @@
+{
+ "generated": "2026-12-19",
+ "redaction": "sk-*, bearer tokens, JWTs, emails -> <redacted>; third-party relay host -> relay.example; local paths -> repo-relative or \"agent transcript <id>:<line>\"",
+ "evidence_levels": {
+  "observed": "seen in a real run (transcript of a real session, host log, or gugu UI text dump)",
+  "observed-relayed": "quoted verbatim by a person/agent who saw it; original capture not on this host",
+  "observed-rig": "seen through the real app, but the failing side was a rig mock/fake whose text we authored",
+  "observed-test-run": "real Node/CLI output, produced inside a test run",
+  "fixture-captured": "repo test fixture whose comment says it was captured from a real run",
+  "fixture": "repo test fixture, synthetic",
+  "code": "literal in product source, not seen at runtime",
+  "doc": "provider documentation or public issue"
+ },
+ "cases": [
+  {
+   "id": "anth-429-five-hour",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "You've hit your 5-hour limit · resets 2:10pm (UTC)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 804eb41f-994f-4c79-961d-16b362f6cc55.jsonl:316",
+   "meta": {
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "apiError": "usage_limit_reached",
+    "apiErrorParams": {
+     "rate_limit_info": {
+      "status": "rejected",
+      "resetsAt": 1796479800,
+      "rateLimitType": "five_hour",
+      "overageStatus": "rejected",
+      "overageDisabledReason": "org_level_disabled",
+      "isUsingOverage": false
+     }
+    },
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-12-05T13:54:30.784Z",
+   "note": "Claude subscription 5-hour window. Current CLI form of the old \"Claude AI usage limit reached|<ts>\".",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-429-weekly",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "You've hit your weekly limit · resets Nov 20, 6pm (UTC)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:83736",
+   "meta": {
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "apiError": "usage_limit_reached",
+    "apiErrorParams": {
+     "rate_limit_info": {
+      "status": "rejected",
+      "resetsAt": 1795197600,
+      "rateLimitType": "seven_day",
+      "overageStatus": "rejected",
+      "overageDisabledReason": "org_level_disabled",
+      "isUsingOverage": false
+     }
+    },
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-17T00:00:14.440Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-429-weekly-no-date",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "You've hit your weekly limit · resets 6pm (UTC)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:310957",
+   "meta": {
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "apiError": "usage_limit_reached",
+    "apiErrorParams": {
+     "rate_limit_info": {
+      "status": "rejected",
+      "resetsAt": 1797616800,
+      "rateLimitType": "seven_day",
+      "overageStatus": "rejected",
+      "overageDisabledReason": "org_level_disabled",
+      "isUsingOverage": false
+     }
+    },
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-12-18T02:00:42.584Z",
+   "note": "Same day reset: no date in the text.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-429-rate-limit-error",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: Request rejected (429) · This request would exceed your rate limit.",
+   "evidence": "observed-rig",
+   "source": "failure test rig (render on test machine rig) ; body from failure test rig",
+   "http": {
+    "status": 429,
+    "headers": {
+     "x-should-retry": "false",
+     "retry-after": "3600",
+     "anthropic-ratelimit-unified-status": "rejected",
+     "anthropic-ratelimit-unified-representative-claim": "five_hour"
+    },
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "rate_limit_error",
+      "message": "This request would exceed your rate limit."
+     }
+    }
+   },
+   "note": "Text seen in the real app; the HTTP 429 came from the rig mock (mock429.mjs), so the body is rig-authored in Anthropic shape.",
+   "replay": {
+    "kind": "http",
+    "status": 429,
+    "headers": {
+     "x-should-retry": "false",
+     "retry-after": "3600",
+     "anthropic-ratelimit-unified-status": "rejected",
+     "anthropic-ratelimit-unified-representative-claim": "five_hour"
+    },
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "rate_limit_error",
+      "message": "This request would exceed your rate limit."
+     }
+    },
+    "body_from": "captured"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-429-rate-limit-doc",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": null,
+   "evidence": "doc",
+   "source": "doc:https://platform.claude.com/docs/en/api/errors",
+   "http": {
+    "status": 429,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "rate_limit_error",
+      "message": "You have reached your API usage limits: ...",
+      "details": {
+       "error_code": "enforced_spend_limit_reached"
+      }
+     },
+     "request_id": "req_018EeWyXxfu5pfWkrYcMdjWG"
+    }
+   },
+   "note": "Doc example body (spend-limit 429). Claude Code labels these \"Request rejected (429)\" / \"Server is temporarily limiting requests\" (doc:https://code.claude.com/docs/en/errors.md).",
+   "replay": {
+    "kind": "http",
+    "status": 429,
+    "headers": {},
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "rate_limit_error",
+      "message": "You have reached your API usage limits: ...",
+      "details": {
+       "error_code": "enforced_spend_limit_reached"
+      }
+     },
+     "request_id": "req_018EeWyXxfu5pfWkrYcMdjWG"
+    },
+    "body_from": "captured"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-401-oauth-expired",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "evidence": "observed",
+   "source": "transcript:agent transcript e70470c7-3e64-4376-8578-938a0d26f7b6.jsonl:17",
+   "meta": {
+    "error": "authentication_failed",
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-12-19T10:51:51.844Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-401-login-expired",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "Login expired · Please run /login",
+   "evidence": "observed",
+   "source": "transcript:agent transcript af24826a-0ca0-41b2-a50f-632269badc9e.jsonl:18",
+   "meta": {
+    "error": "authentication_failed",
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-12-04T07:00:37.530Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-401-invalid-api-key",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "Invalid API key · Please run /login",
+   "evidence": "fixture",
+   "source": "packages/session-chat-ui/src/tests/turn-outcome-phone-fit.contract.test.tsx:10 (current fixture spells it \"Invalid API key. Please run /login\"; the \"·\" form was in an earlier revision of the same test, seen in transcript output)",
+   "note": "No real observation found. Claude Code lists \"Invalid API key\" under Authentication (doc:https://code.claude.com/docs/en/errors.md).",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-401-doc",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: 401 Invalid authentication credentials",
+   "evidence": "doc",
+   "source": "doc:https://code.claude.com/docs/en/errors.md",
+   "http": {
+    "status": 401,
+    "body_note": "type authentication_error per doc:https://platform.claude.com/docs/en/api/errors; no verbatim body example there"
+   },
+   "replay": {
+    "kind": "http",
+    "status": 401,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "authentication_error",
+      "message": "invalid x-api-key"
+     }
+    },
+    "body_from": "doc envelope + doc sentence"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-403-oauth-org-not-allowed",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly), or use an Anthropic API key instead",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 7254d83c-5dfe-42f7-9f82-1b833670e0c7.jsonl:1109",
+   "meta": {
+    "error": "oauth_org_not_allowed",
+    "apiErrorStatus": 403,
+    "apiErrorCode": "oauth_not_allowed_for_organization",
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-24T01:00:13.919Z",
+   "note": "403 on a Claude subscription with a past-due payment.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-403-permission-doc",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": null,
+   "evidence": "doc",
+   "source": "doc:https://platform.claude.com/docs/en/api/errors",
+   "http": {
+    "status": 403,
+    "body_note": "403 - permission_error: Your API key does not have permission to use the specified resource. (doc prose; no body example)"
+   },
+   "replay": {
+    "kind": "http",
+    "status": 403,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "permission_error",
+      "message": "Your API key does not have permission to use the specified resource."
+     }
+    },
+    "body_from": "doc envelope + doc sentence"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-400-credit-balance",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "Credit balance too low · Add funds: https://console.anthropic.com/settings/billing",
+   "evidence": "doc",
+   "source": "doc:https://github.com/anthropics/claude-code/issues/867",
+   "http": {
+    "status": 400,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "invalid_request_error",
+      "message": "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."
+     }
+    }
+   },
+   "note": "Quoted by a user in the public issue (log line \"Error: 400 {...}\"). Current CLI index lists \"Credit balance is too low\" (doc:https://code.claude.com/docs/en/errors.md). Not observed on our fleet.",
+   "replay": {
+    "kind": "http",
+    "status": 400,
+    "headers": {},
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "invalid_request_error",
+      "message": "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."
+     }
+    },
+    "body_from": "captured"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-400-prompt-too-long",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "Prompt is too long",
+   "evidence": "fixture-captured",
+   "source": "packages/session-core/src/session-record/sources/claude-jsonl.test.ts:811",
+   "http": {
+    "status": 400,
+    "body": {
+     "error": {
+      "type": "<nil>",
+      "message": "prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)"
+     },
+     "type": "error"
+    }
+   },
+   "meta": {
+    "claude_jsonl_errorDetails": "400 {\"error\":{\"type\":\"<nil>\",\"message\":\"prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)\"},\"type\":\"error\"}",
+    "error": "invalid_request",
+    "apiErrorStatus": 400
+   },
+   "note": "Fixture comment: \"claude 2.1.293 (test machine 2026-11-05)\" — captured from a real run through a gateway (type \"<nil>\" is the gateway's). The text is Claude Code's short form; the body sits in errorDetails.",
+   "replay": {
+    "kind": "http",
+    "status": 400,
+    "headers": {},
+    "body": {
+     "error": {
+      "type": "<nil>",
+      "message": "prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)"
+     },
+     "type": "error"
+    },
+    "body_from": "captured"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-529-overloaded",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: Repeated 529 Overloaded errors",
+   "evidence": "doc",
+   "source": "doc:https://code.claude.com/docs/en/errors.md",
+   "http": {
+    "status": 529,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "overloaded_error",
+      "message": "Overloaded"
+     }
+    }
+   },
+   "note": "Body as quoted in public Claude Code reports (doc:https://claudeissues.com/issue/4153-bug-report-claudecode-api-error-529-type-error-error-type-overloaded-error-messa). Not observed on our fleet.",
+   "replay": {
+    "kind": "http",
+    "status": 529,
+    "headers": {},
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "overloaded_error",
+      "message": "Overloaded"
+     }
+    },
+    "body_from": "captured"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-500-api-error",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: 500 Internal server error",
+   "evidence": "doc",
+   "source": "doc:https://code.claude.com/docs/en/errors.md",
+   "http": {
+    "status": 500,
+    "body_note": "500 - api_error: An unexpected error has occurred internal to Anthropic’s systems. (doc:https://platform.claude.com/docs/en/api/errors)"
+   },
+   "replay": {
+    "kind": "http",
+    "status": 500,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "Internal server error"
+     }
+    },
+    "body_from": "doc envelope + doc sentence"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-timeout",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "Request timed out",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d/subagents/agent-a5138a01b4037eb1b.jsonl:380",
+   "meta": {
+    "error": "server_error",
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-27T14:32:56.789Z",
+   "replay": {
+    "kind": "hang"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-stream-cut",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: Connection lost mid-response. The response above may be incomplete.",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d.jsonl:35872",
+   "meta": {
+    "error": "server_error",
+    "streamCutCause": "stream_truncated",
+    "truncatedAfterOutput": true,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-19T09:15:11.233Z",
+   "note": "Stream ended mid-answer; earlier text of the turn stays.",
+   "replay": {
+    "kind": "stream-cut"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "anth-conn-econnreset",
+   "subject": "turn",
+   "provider": "network",
+   "raw": "API Error: Connection dropped (ECONNRESET). Check the proxy set in https_proxy, then try again.",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:163795",
+   "meta": {
+    "error": "server_error",
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-26T01:34:28.403Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-conn-error-retry-frame",
+   "subject": "turn",
+   "provider": "network",
+   "raw": "Connection error.",
+   "evidence": "observed",
+   "source": "transcript:agent transcript be7b2654-9b3a-4eea-b3df-22cbab1eb658.jsonl:675",
+   "meta": {
+    "claude_code_system_api_error": {
+     "message": "Connection error.",
+     "formatted": "Connection dropped (ECONNRESET)",
+     "connection": {
+      "code": "ECONNRESET",
+      "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+      "isSSLError": false
+     },
+     "isNetworkDown": false,
+     "rateLimits": null,
+     "noResponse": null
+    },
+    "retryInMs": 622,
+    "retryAttempt": 1,
+    "maxRetries": 10
+   },
+   "observed_at": "2026-12-15T01:26:28.749Z",
+   "note": "\"Connection error.\" is the SDK message on a retry frame (type system/api_error), not the final turn text; the final text after retries is the ECONNRESET case above.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-conn-stream-no-response",
+   "subject": "turn",
+   "provider": "network",
+   "raw": "Connection error. {\"code\": \"StreamNoResponse\", \"message\": \"No response from API within the first-byte window\", \"isSSLError\": false}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:118501",
+   "observed_at": "2026-11-22T16:04:49.978Z",
+   "note": "Log line of a retry frame (first-byte timeout).",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-conn-self-signed",
+   "subject": "turn",
+   "provider": "network",
+   "raw": "API Error: Unable to connect to API: Self-signed certificate detected",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 07f77e25-962c-4a88-b878-5538497b314b.jsonl:80",
+   "observed_at": "2026-11-03T03:50:04.817Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-400-media-removed",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: an image in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:195295",
+   "meta": {
+    "error": "invalid_request",
+    "apiError": "media_removed",
+    "apiErrorParams": {
+     "media": "image",
+     "media_reason": "unprocessable"
+    },
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-29T11:45:15.070Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-refusal-safeguards",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: Opus 5.5's safeguards flagged this session (https://www.anthropic.com/legal/aup). You may be seeing this for the first time: Opus 5.5 is more capable and has stronger safeguards as a result. We're improving these safeguards to reduce the amount of incorrectly flagged messages. Claude Code can't respond to your last message with Opus 5.5.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nDetails: `[frontier_llm]`\n\nMessage ID: msg_011Ci8PtrNei91MemZn5Qv7G",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:310982",
+   "meta": {
+    "error": "invalid_request",
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-12-18T02:23:12.844Z",
+   "note": "Refusal, not an HTTP error; included because it arrives on the same channel.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-content-filter",
+   "subject": "turn",
+   "provider": "anthropic",
+   "raw": "API Error: Output blocked by content filtering policy",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d/subagents/agent-a11cf4c34762538cc.jsonl:29",
+   "meta": {
+    "error": "unknown",
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-02T23:17:18.532Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "anth-not-logged-in",
+   "subject": "turn",
+   "provider": "engine",
+   "raw": "Not logged in · Please run /login",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 3b8b3d73-40e7-4ded-b40c-c120fd49b174.jsonl:2815",
+   "observed_at": "2026-11-25T09:17:25.679Z",
+   "note": "Turn failed in the gugu desktop session; UI around it read \"Failed / sign-in needed / Restore prompt / Claude Code is not signed in on this computer\".",
+   "trigger": "fixture"
+  },
+  {
+   "id": "gw-400-gugu-credits",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 400 咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。 (request id: 202611220814121285464818268d9d6y91h2fxg)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 90a2a42e-eb71-4e66-8e4b-06adb92e0e32.jsonl:498",
+   "observed_at": "2026-11-22T08:14:14.926Z",
+   "note": "Gugu gateway: account out of Gugu credits.",
+   "replay": {
+    "kind": "http",
+    "status": 400,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。 (request id: 202611220814121285464818268d9d6y91h2fxg)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-403-preconsume",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 403 Not enough quota to pre-consume for this request: 积分 0.094398 remaining, 积分 0.184120 required (request id: 202612010843152352102048268d9d67APZuOMh)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:205844",
+   "observed_at": "2026-12-01T08:43:15.427Z",
+   "note": "new-api pre-consume quota refusal (Gugu credits).",
+   "replay": {
+    "kind": "http",
+    "status": 403,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "Not enough quota to pre-consume for this request: 积分 0.094398 remaining, 积分 0.184120 required (request id: 202612010843152352102048268d9d67APZuOMh)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-400-model-unreachable",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 400 咕咕 Claude Opus 5.5 暂时连不上。换个模型，或稍后再发一次。 (request id: 202611261257139661833898268d9d6obXR8agj)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d.jsonl:48885",
+   "meta": {
+    "error": "unknown",
+    "apiErrorStatus": 400,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-26T12:57:16.086Z",
+   "note": "Gugu gateway rewrite of \"no channel available\" for a platform model.",
+   "replay": {
+    "kind": "http",
+    "status": 400,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "咕咕 Claude Opus 5.5 暂时连不上。换个模型，或稍后再发一次。 (request id: 202611261257139661833898268d9d6obXR8agj)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-503-no-channel-codex",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "unexpected status 503 Service Unavailable: 分组 GPT-codex 下模型 gpt-6-astra 无可用渠道（distributor） (request id: 202611220001225509359638268d9d6eFIuSMeG) (x-api-gateway-request-id: 01a2008e-b64c-755b-997a-17ce7e66eeea), url: http://[REDACTED_IP]:420\nnone",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 768c37d2-e9e4-468d-9af9-9b41469226f9.jsonl:1273",
+   "observed_at": "2026-11-22T00:05:57.042Z",
+   "note": "Codex through the gateway; JSON-RPC error code -32603 around it.",
+   "replay": {
+    "kind": "http",
+    "status": 503,
+    "body": {
+     "error": {
+      "message": "分组 GPT-codex 下模型 gpt-6-astra 无可用渠道（distributor） (request id: 202611220001225509359638268d9d6eFIuSMeG) (x-api-gateway-request-id: 01a2008e-b64c-755b-997a-17ce7e66eeea), url: http://[REDACTED_IP]:420\nnone",
+      "type": "api_error",
+      "param": null,
+      "code": null
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-429-channels-exhausted",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: Request rejected (429) · 重试渠道均失败（共 10 次尝试）: Rate limited. Please try again later. (request id: 202612180248272053265618268d9d6YDW12YOu) | Rate limited. Please try again later. (request id: 202612180248299632933248268d9d6b5473Lbm) | 重试渠道均失败（共 3 次尝试）: Rate limited. Please try again later. (request id: 202612180248308825682148268d9d6F5oRmJhC) | 重试渠道均失败（共 3 次尝试）: Rate limited. Please try again later. (request id: 202612180248393656954448268d9d6YZjiKgwD) (request id: 202612180248263498819038268d9d6VazYiPyh) (x-api-gateway-request-id: 01a2870c-e413-7155-9c64-ced351cb27e2) (request id: 202612180248178081398328268d9d6h72SgjGU)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:311122",
+   "meta": {
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "apiErrorIsTransient": false,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-12-18T02:48:40.823Z",
+   "note": "new-api retried every channel, each rate-limited.",
+   "replay": {
+    "kind": "http",
+    "status": 429,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "rate_limit_error",
+      "message": "重试渠道均失败（共 10 次尝试）: Rate limited. Please try again later. (request id: 202612180248272053265618268d9d6YDW12YOu) | Rate limited. Please try again later. (request id: 202612180248299632933248268d9d6b5473Lbm) | 重试渠道均失败（共 3 次尝试）: Rate limited. Please try again later. (request id: 202612180248308825682148268d9d6F5oRmJhC) | 重试渠道均失败（共 3 次尝试）: Rate limited. Please try again later. (request id: 202612180248393656954448268d9d6YZjiKgwD) (request id: 202612180248263498819038268d9d6VazYiPyh) (x-api-gateway-request-id: 01a2870c-e413-7155-9c64-ced351cb27e2) (request id: 202612180248178081398328268d9d6h72SgjGU)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-429-upstream-throttled",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: Request rejected (429) · 这个模型的上游正在限流。稍等一会儿再发一次，或换个模型。 (request id: 202612050419107041864158268d9d60hjujmuc)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 34606a44-64ca-4e4f-85c8-b9e043abf8e9.jsonl:1872",
+   "observed_at": "2026-12-05T04:39:09.311Z",
+   "replay": {
+    "kind": "http",
+    "status": 429,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "rate_limit_error",
+      "message": "这个模型的上游正在限流。稍等一会儿再发一次，或换个模型。 (request id: 202612050419107041864158268d9d60hjujmuc)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-403-channels-ratelimited-azure",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "Please run /login · API Error: 403 重试渠道均失败（共 9 次尝试）: 该渠道已达到请求速率限制，请稍后重试 (request id: 202611200719179680196668268d9d6CfKdlz5X) | 该渠道已达到请求速率限制，请稍后重试 (request id: 20261120071919970796958268d9d6YTt6i9us) | 该渠道已达到请求速率限制，请稍后重试 (request id: 202611200719202638274408268d9d6rEr6qstx) | 重试渠道均失败（共 1 次尝试）: 555420: The deployment request could not be completed. Anthropic independently manages customer access and use for Claude on Azure. If you believe this action is in error, you can submit an appeal… | 555420: The deployment request could not be completed. Anthropic independently manages customer access and use for Claude on Azure. If you believe this action is in error, you can submit an appeal to Anthropic here: https://***.co… | 重试渠道均失败（共 1 次尝试）: 555420: The deployment request could not be completed. Anthropic independently manages customer access and use for Claude on Azure. If you believe this action is in error, you can submit an appeal… | 您的 IP 不在令牌允许访问的列表中 (request id: 20261120071925729249720695aea8eUjSbu7fF) (request id: 202611200719178340088798268d9d6HfZ98DtS) (x-api-gateway-request-id: 01a1f7d2-ec0a-76db-9795-905acac9d995) (request id: 202611200719171844182138268d9d6br1Dd6mE)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 9363a94e-1f43-4ee1-b537-44063c82a8a7.jsonl:1234",
+   "meta": {
+    "error": "authentication_failed",
+    "apiErrorStatus": 403,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-20T07:19:28.869Z",
+   "note": "Claude Code prefixes \"Please run /login ·\" to any 403.",
+   "replay": {
+    "kind": "http",
+    "status": 403,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "重试渠道均失败（共 9 次尝试）: 该渠道已达到请求速率限制，请稍后重试 (request id: 202611200719179680196668268d9d6CfKdlz5X) | 该渠道已达到请求速率限制，请稍后重试 (request id: 20261120071919970796958268d9d6YTt6i9us) | 该渠道已达到请求速率限制，请稍后重试 (request id: 202611200719202638274408268d9d6rEr6qstx) | 重试渠道均失败（共 1 次尝试）: 555420: The deployment request could not be completed. Anthropic independently manages customer access and use for Claude on Azure. If you believe this action is in error, you can submit an appeal… | 555420: The deployment request could not be completed. Anthropic independently manages customer access and use for Claude on Azure. If you believe this action is in error, you can submit an appeal to Anthropic here: https://***.co… | 重试渠道均失败（共 1 次尝试）: 555420: The deployment request could not be completed. Anthropic independently manages customer access and use for Claude on Azure. If you believe this action is in error, you can submit an appeal… | 您的 IP 不在令牌允许访问的列表中 (request id: 20261120071925729249720695aea8eUjSbu7fF) (request id: 202611200719178340088798268d9d6HfZ98DtS) (x-api-gateway-request-id: 01a1f7d2-ec0a-76db-9795-905acac9d995) (request id: 202611200719171844182138268d9d6br1Dd6mE)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-403-service-error",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "Please run /login · API Error: 403 咕咕:咕咕服务出错。请稍后重新发送",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d/subagents/agent-a729a7051a662439e.jsonl:189",
+   "meta": {
+    "error": "authentication_failed",
+    "apiErrorStatus": 403,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-27T16:35:22.558Z",
+   "replay": {
+    "kind": "http",
+    "status": 403,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "咕咕:咕咕服务出错。请稍后重新发送"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-403-service-error-2",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "Please run /login · API Error: 403 咕咕:咕咕这边出错了,稍后再发一次",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d.jsonl:35117",
+   "meta": {
+    "error": "authentication_failed",
+    "apiErrorStatus": 403,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-18T14:10:32.603Z",
+   "replay": {
+    "kind": "http",
+    "status": 403,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "咕咕:咕咕这边出错了,稍后再发一次"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-503-cpu-overloaded",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 503 system cpu overloaded (current: 98.7%, threshold: 90%). This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:36287).",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d/subagents/agent-a01d47ddca17b6094.jsonl:74",
+   "meta": {
+    "error": "server_error",
+    "apiErrorStatus": 503,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-11-27T13:24:24.151Z",
+   "replay": {
+    "kind": "http",
+    "status": 503,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "system cpu overloaded (current: 98.7%, threshold: 90%)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-400-system-block",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 400 messages.1: system content must contain at least one block (request id: 202612092231479569131418268d9d6EU8VsL2H) (request id: 202612092230589239544718268d9d6pH05GAGV) (x-api-gateway-request-id: 01a25cee-6bf3-75a2-b110-d407def14e27) (request id: 202612092230583150840478268d9d60K41WPVp)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 1a3e8f27-4057-419b-a108-2ee2d03e9f5d.jsonl:64711",
+   "meta": {
+    "error": "unknown",
+    "apiErrorStatus": 400,
+    "channel": "claude-code isApiErrorMessage (synthetic assistant line)"
+   },
+   "observed_at": "2026-12-09T22:31:50.029Z",
+   "note": "Upstream validation error passed through the gateway with stacked request ids.",
+   "replay": {
+    "kind": "http",
+    "status": 400,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "messages.1: system content must contain at least one block (request id: 202612092231479569131418268d9d6EU8VsL2H) (request id: 202612092230589239544718268d9d6pH05GAGV) (x-api-gateway-request-id: 01a25cee-6bf3-75a2-b110-d407def14e27) (request id: 202612092230583150840478268d9d60K41WPVp)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-403-not-claude-code",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 403 this channel only serves official Claude Code CLI requests; your request was not recognized as Claude Code (request id: 20261201085131772821069E1RiBTEV) (request id: 202612010851315793907278268d9d6H4uxVcWw)",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:206099",
+   "observed_at": "2026-12-01T08:51:34.709Z",
+   "replay": {
+    "kind": "http",
+    "status": 403,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "this channel only serves official Claude Code CLI requests; your request was not recognized as Claude Code (request id: 20261201085131772821069E1RiBTEV) (request id: 202612010851315793907278268d9d6H4uxVcWw)"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-422-deserialize",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 422 Failed to deserialize the JSON body into the target type: messages[266].content: unknown variant tool_definition, expected tool_reference",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:167970",
+   "observed_at": "2026-11-27T20:48:44.256Z",
+   "replay": {
+    "kind": "http",
+    "status": 422,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "Failed to deserialize the JSON body into the target type: messages[266].content: unknown variant tool_definition, expected tool_reference"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "relay-400-account-unavailable",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 400 当前绑定账号暂不可用，系统将自动处理，请稍后重试（请求 ID: req_r2xQ6pveCN9ptgjb0PSG4k）",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 2a9039b6-f295-4a6d-b79a-a1620e06bd0a.jsonl:67",
+   "observed_at": "2026-12-19T11:38:25.230Z",
+   "note": "Third-party Claude relay (reclaude).",
+   "replay": {
+    "kind": "http",
+    "status": 400,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "当前绑定账号暂不可用，系统将自动处理，请稍后重试（请求 ID: req_r2xQ6pveCN9ptgjb0PSG4k）"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "relay-400-session-bound",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session（请求 ID: req_nwT2cDbkkbH81KvKXm189i）",
+   "evidence": "observed",
+   "source": "transcript:agent transcript b78cf378-7701-42c3-821c-574c17e894ea.jsonl:4453",
+   "observed_at": "2026-12-19T14:05:57.522Z",
+   "replay": {
+    "kind": "http",
+    "status": 400,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "此 session 已绑定另外的ai账号，请执行/new 开启新 session（请求 ID: req_nwT2cDbkkbH81KvKXm189i）"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "relay-503-activating",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 503 账号凭证正在激活中（通常 1 分钟内完成），请稍后重试；若持续出现请联系客服（请求 ID: req_Yx4TTgu7kcm0aNVj8beXrK）. This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 7004ec1a-45b1-44ca-a753-d4f0bfa7424f.jsonl:258",
+   "observed_at": "2026-12-19T17:19:06.673Z",
+   "replay": {
+    "kind": "http",
+    "status": 503,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "账号凭证正在激活中（通常 1 分钟内完成），请稍后重试；若持续出现请联系客服（请求 ID: req_Yx4TTgu7kcm0aNVj8beXrK）"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "relay-502-unreachable",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 502 Cannot reach the reclaude gateway. Check your network and try again. This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:131436",
+   "observed_at": "2026-11-23T17:30:52.883Z",
+   "replay": {
+    "kind": "http",
+    "status": 502,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "Cannot reach the reclaude gateway. Check your network and try again"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "relay-512-order",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "API Error: 512 订单状态异常. This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:131436",
+   "observed_at": "2026-11-23T17:30:52.883Z",
+   "replay": {
+    "kind": "http",
+    "status": 512,
+    "body": {
+     "type": "error",
+     "error": {
+      "type": "api_error",
+      "message": "订单状态异常"
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "relay-401-device-revoked",
+   "subject": "session",
+   "provider": "gateway",
+   "raw": "{\"error\":{\"code\":\"device_revoked\",\"status\":401,\"message\":\"此设备已被解绑，请在终端重新运行 reclaude 完成登录（请勿在 Claude Code 内使用 /login 登录）（请求 ID: req_Q89KwUvebhd7RsQA7ZrVUd）\"}}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:86386",
+   "observed_at": "2026-11-20T21:19:42.223Z",
+   "note": "Relay daemon log line (status 401 + JSON body), not a turn text.",
+   "http": {
+    "status": 401,
+    "body": {
+     "error": {
+      "code": "device_revoked",
+      "status": 401,
+      "message": "此设备已被解绑，请在终端重新运行 reclaude 完成登录（请勿在 Claude Code 内使用 /login 登录）（请求 ID: req_Q89KwUvebhd7RsQA7ZrVUd）"
+     }
+    }
+   },
+   "trigger": "fixture"
+  },
+  {
+   "id": "gw-codex-502-gugu-proxy",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "unexpected status 502 Bad Gateway: 咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。, url: http://127.0.0.1:35663/r/b3fe29be-f493-5483-87cd-ef6b398eb824/openai-responses/responses\\ncode=-32603, codexErrorInfo=other",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:293722",
+   "observed_at": "2026-12-14T09:10:34.265Z",
+   "note": "Codex lastTurnError through the Gugu local proxy; JSON-escaped newline kept as \\n.",
+   "replay": {
+    "kind": "http",
+    "status": 502,
+    "body": {
+     "error": {
+      "message": "咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。, url: http://127.0.0.1:35663/r/b3fe29be-f493-5483-87cd-ef6b398eb824/openai-responses/responses\\ncode=-32603, codexErrorInfo=other",
+      "type": "api_error",
+      "param": null,
+      "code": null
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-codex-401-relay",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "ERROR: unexpected status 401 Unauthorized: 无效的令牌 (request id: 202611250932547390906018268d9d6vPk327O3), url: https://relay.example/v1/responses, cf-ray: a5ffa618790f39ca-FRA",
+   "evidence": "observed",
+   "source": "transcript:agent transcript dd0efddf-9b8f-4922-a4ef-bf8ce1a96f5a.jsonl:998",
+   "observed_at": "2026-11-25T09:32:55.454Z",
+   "replay": {
+    "kind": "http",
+    "status": 401,
+    "body": {
+     "error": {
+      "message": "无效的令牌 (request id: 202611250932547390906018268d9d6vPk327O3), url: https://relay.example/v1/responses, cf-ray: a5ffa618790f39ca-FRA",
+      "type": "api_error",
+      "param": null,
+      "code": null
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "gw-codex-429-retry-limit",
+   "subject": "turn",
+   "provider": "gateway",
+   "raw": "exceeded retry limit, last status: 429 Too Many Requests",
+   "evidence": "observed-relayed",
+   "source": "transcript:agent transcript a6d000f0-43bf-463c-bb4b-0bb11a6ab706.jsonl:35325",
+   "observed_at": "2026-11-08T13:36:22.356Z",
+   "note": "Quoted by a lane in chat (20 Codex sessions on Gugu GPT-6 Luna, ~15 failed at once).",
+   "trigger": "fixture"
+  },
+  {
+   "id": "oai-codex-usage-limit",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 19th, 2026 4:32 AM.\\ncode=-32603, codexErrorInfo=usageLimitExceeded",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 035939eb-a16c-4cc5-a2a1-a252e8f5287d.jsonl:47937",
+   "observed_at": "2026-12-14T07:47:04.628Z",
+   "note": "Codex (ChatGPT plan); codexErrorInfo=usageLimitExceeded. JSON-escaped newline kept as \\n.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "oai-realtime-insufficient-quota",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": "{\"type\":\"error\",\"event_id\":\"event_EwowoJIEmPdF98aXGSfSy\",\"error\":{\"type\":\"insufficient_quota\",\"code\":\"credit_balance_exhausted\",\"message\":\"You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.\",\"param\":null,\"event_id\":null}}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 925ef723-c53b-4be1-a410-5c01fd3a4a15.jsonl:725",
+   "observed_at": "2026-12-19T13:40:06.901Z",
+   "note": "Realtime websocket error event via the Gugu voice relay (not HTTP).",
+   "meta": {
+    "parsed": {
+     "type": "error",
+     "event_id": "event_EwowoJIEmPdF98aXGSfSy",
+     "error": {
+      "type": "insufficient_quota",
+      "code": "credit_balance_exhausted",
+      "message": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.",
+      "param": null,
+      "event_id": null
+     }
+    }
+   },
+   "trigger": "fixture"
+  },
+  {
+   "id": "oai-429-no-credits",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": "429 You have no credits remaining",
+   "evidence": "observed-relayed",
+   "source": "transcript:agent transcript b78cf378-7701-42c3-821c-574c17e894ea.jsonl:2783",
+   "observed_at": "2026-12-19T12:48:10.852Z",
+   "note": "Gateway log status line for OpenAI transcription, quoted in chat.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "oai-codex-401-incorrect-key",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": "unexpected status 401 Unauthorized: Incorrect API key provided: <redacted>., url: http://127.0.0.1:39973/v1/responses",
+   "evidence": "fixture-captured",
+   "source": "packages/session-core/src/acp/transport/codex-http-status.test.ts:6",
+   "meta": {
+    "codexErrorInfo": {
+     "httpConnectionFailed": {
+      "httpStatusCode": 401
+     }
+    },
+    "additionalDetails": null
+   },
+   "note": "Fixture comment: \"The turn error app-server sent ... (Codex 0.172, d22, 2026-11-26)\"; key stub redacted.",
+   "replay": {
+    "kind": "http",
+    "status": 401,
+    "body": {
+     "error": {
+      "message": "Incorrect API key provided: <redacted>.",
+      "type": "api_error",
+      "param": null,
+      "code": null
+     }
+    },
+    "body_from": "message from raw"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "oai-401-doc",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": null,
+   "evidence": "doc",
+   "source": "doc:https://developers.openai.com/api/docs/guides/error-codes",
+   "http": {
+    "status": 401,
+    "body_note": "401 - Incorrect API key provided / 401 - Invalid Authentication (doc table; no JSON body example)"
+   },
+   "replay": {
+    "kind": "http",
+    "status": 401,
+    "body": {
+     "error": {
+      "message": "Incorrect API key provided: sk-<redacted>.",
+      "type": "invalid_request_error",
+      "param": null,
+      "code": "invalid_api_key"
+     }
+    },
+    "body_from": "doc envelope + doc sentence"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "oai-429-rate-limit-doc",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": null,
+   "evidence": "doc",
+   "source": "doc:https://developers.openai.com/api/docs/guides/error-codes",
+   "http": {
+    "status": 429,
+    "body_note": "429 - Rate limit reached for requests (doc table; no JSON body example)"
+   },
+   "replay": {
+    "kind": "http",
+    "status": 429,
+    "body": {
+     "error": {
+      "message": "Rate limit reached for requests",
+      "type": "requests",
+      "param": null,
+      "code": "rate_limit_exceeded"
+     }
+    },
+    "body_from": "doc envelope + doc sentence"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "oai-429-quota-doc",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": null,
+   "evidence": "doc",
+   "source": "doc:https://developers.openai.com/api/docs/guides/error-codes",
+   "http": {
+    "status": 429,
+    "body_note": "429 - Credit balance exhausted; error.type can be insufficient_quota (doc). Real body: see oai-realtime-insufficient-quota."
+   },
+   "replay": {
+    "kind": "http",
+    "status": 429,
+    "body": {
+     "error": {
+      "message": "You exceeded your current quota, please check your plan and billing details.",
+      "type": "insufficient_quota",
+      "param": null,
+      "code": "insufficient_quota"
+     }
+    },
+    "body_from": "doc envelope + doc sentence"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "oai-5xx-doc",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": null,
+   "evidence": "doc",
+   "source": "doc:https://developers.openai.com/api/docs/guides/error-codes",
+   "http": {
+    "status": 500,
+    "body_note": "500 - The server had an error while processing your request; 503 - Model temporarily overloaded (doc table)"
+   },
+   "replay": {
+    "kind": "http",
+    "status": 500,
+    "body": {
+     "error": {
+      "message": "The server had an error while processing your request. Sorry about that!",
+      "type": "server_error",
+      "param": null,
+      "code": null
+     }
+    },
+    "body_from": "doc envelope + doc sentence"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "oai-codex-stream-disconnected",
+   "subject": "turn",
+   "provider": "openai",
+   "raw": "stream disconnected before completion",
+   "evidence": "fixture",
+   "source": "phrase only: Codex bridge tests and lane notes in transcripts",
+   "note": "No full real Codex line found locally (no ~/.codex/sessions on this host). Full Codex text normally appends the cause after a colon; not captured.",
+   "replay": {
+    "kind": "stream-cut"
+   },
+   "trigger": "replay-provider"
+  },
+  {
+   "id": "eng-exit-code-1-stderr",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "Claude Code process exited with code 1. stderr: libfaketime: In ft_shm_init(), sem_open failed and recreation attempts failed: \\nFile exists\\n\\nlibfaketime: sem_name was /faketime_sem_2386263, created locally: false",
+   "evidence": "observed",
+   "source": "transcript:agent transcript ad3f8ab2-d7ee-4b38-82e2-7c3ce29da0cc.jsonl:703",
+   "observed_at": "2026-12-12T04:55:31.556Z",
+   "note": "As painted in the gugu session start-failure view (prefix \"...began: \", suffix \"code=-32603\"). libfaketime noise came from a test rig.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "eng-no-login-stderr",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "Claude Code process exited with code 1.\nstderr: Syncing config…\nError: no valid login on this machine, and this is not running in a terminal, so a browser login cannot be opened; nothing was started.",
+   "evidence": "observed-rig",
+   "source": "failure test rig (fake CLI) ; seen through the real app 2026-12-19",
+   "note": "stderr authored by the rig fake CLI; the \"Claude Code process exited with code 1.\" wrapper is real SDK text.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "eng-spawn-enoent",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "spawn /nonexistent/agent-binary ENOENT",
+   "evidence": "observed-test-run",
+   "source": "transcript:agent transcript b2237a77-7b44-4001-891a-299e41df7532.jsonl:899",
+   "observed_at": "2026-12-05T14:24:50.017Z",
+   "note": "Harness model probe in a CI run; Node error.message.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "eng-spawn-enoent-codex",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle",
+   "evidence": "fixture",
+   "source": "apps/desktop/src/session/renderer/features/sessions/session-start-failed-view.test.tsx:150",
+   "trigger": "fixture"
+  },
+  {
+   "id": "eng-adapter-exit",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "session/acp-exit: adapter process exited unexpectedly {'connectionKey': 'claude:c63ef276-6cf2-4472-9123-e310c69172fa:session:729a268d-1c2d-4adb-adbe-a22ef1f7fbb2', 'providerId': 'claude', 'exitCode': 0, 'sig\ntask 03:02:41 warn None idle reclaim: released idle session resources {'projectId': '6ee96d1a-1990-4d35-8055-945c58bd67f0', 'sessionId': '729a268d-1c2d-4adb-adbe-a22ef1f7fbb2', 'runtime': 'acp', 'idleMs': 618281}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 34606a44-64ca-4e4f-85c8-b9e043abf8e9.jsonl:625",
+   "observed_at": "2026-12-05T03:23:11.063Z",
+   "note": "Host log; adapter exited with code 0 mid-session.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "eng-acp-process-died",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "The Claude Agent process exited unexpectedly. Please start a new session.",
+   "evidence": "code",
+   "source": "gugu-acp src/acp-agent.ts:9097",
+   "trigger": "fixture"
+  },
+  {
+   "id": "eng-acp-cli-missing",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "The Claude CLI is missing: expected ${path}. Keep ${CLI_FILE_NAME} from the release archive in the same directory as claude-agent-acp, or set CLAUDE_CODE_EXECUTABLE to a Claude CLI binary.",
+   "evidence": "code",
+   "source": "gugu-acp src/claude-cli.ts:38",
+   "note": "Template; ${...} filled at runtime.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "eng-acp-login-required",
+   "subject": "session",
+   "provider": "engine",
+   "raw": "Sign in with an API key or a Console account to use this integration.",
+   "evidence": "code",
+   "source": "gugu-acp src/hide-claude-auth.ts:59",
+   "note": "ACP authRequired message.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "dlv-fetch-offline",
+   "subject": "delivery",
+   "provider": "network",
+   "raw": "bad 7 [[87,\"net::ERR_INTERNET_DISCONNECTED\",\"/rest/v1/account_revision_heads\"],[88,\"net::ERR_INTERNET_DISCONNECTED\",\"/auth/v1/token\"]",
+   "evidence": "observed",
+   "source": "transcript:agent transcript d5a4b620-595f-4a2f-9757-2c6a369af5c1.jsonl:2196",
+   "observed_at": "2026-12-05T08:29:50.121Z",
+   "note": "CDP network capture while offline; renderer sees \"TypeError: Failed to fetch\" for these.",
+   "trigger": "offline"
+  },
+  {
+   "id": "dlv-typeerror-failed-to-fetch",
+   "subject": "delivery",
+   "provider": "network",
+   "raw": "TypeError: Failed to fetch",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 8cc1f20b-08fc-4fea-9054-86f4d69ba8dc.jsonl:1121",
+   "observed_at": "2026-11-28T07:44:37.648Z",
+   "trigger": "offline"
+  },
+  {
+   "id": "dlv-send-500-stmt-timeout",
+   "subject": "delivery",
+   "provider": "gugu-server",
+   "raw": "error: command RPC HTTP 500: canceling statement due to statement timeout",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 0cccdee7-6e61-49f8-afb5-5aa483d41294.jsonl:1120",
+   "observed_at": "2026-11-24T09:04:04.485Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "dlv-insert-500-57014",
+   "subject": "delivery",
+   "provider": "gugu-server",
+   "raw": "{\"code\":\"57014\",\"details\":null,\"hint\":null,\"message\":\"canceling statement due to statement timeout\"}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:63389",
+   "observed_at": "2026-11-10T04:30:59.901Z",
+   "http": {
+    "status": 500,
+    "body": {
+     "code": "57014",
+     "details": null,
+     "hint": null,
+     "message": "canceling statement due to statement timeout"
+    }
+   },
+   "replay": {
+    "kind": "http",
+    "status": 500,
+    "body": {
+     "code": "57014",
+     "details": null,
+     "hint": null,
+     "message": "canceling statement due to statement timeout"
+    },
+    "body_from": "captured"
+   },
+   "trigger": "route"
+  },
+  {
+   "id": "dlv-404-rpc-missing",
+   "subject": "delivery",
+   "provider": "gugu-server",
+   "raw": "Error: send_widget 404 {\"code\":\"PGRST202\",\"details\":\"Searched for the function chat.send_widget with parameters p_app, p_data, p_message_id, p_reply_to_message_id, p_sender_user_id, p_text, p_thread_root_id, p_view or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":\"Perha",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 6ee0b5d5-d867-45c9-b82b-d7b1f8d6b5c9.jsonl:424",
+   "observed_at": "2026-11-24T12:51:49.376Z",
+   "note": "Truncated at the source (tool output was cut).",
+   "trigger": "fixture"
+  },
+  {
+   "id": "dlv-413-storage",
+   "subject": "delivery",
+   "provider": "gugu-server",
+   "raw": "The object exceeded the maximum allowed size",
+   "evidence": "observed-relayed",
+   "source": "packages/core/src/shared/types/transcripts.ts:37",
+   "http": {
+    "status": 413,
+    "body_note": "Supabase Storage EntityTooLarge: \"The entity being uploaded is too large.\" (doc:https://supabase.com/docs/guides/storage/debugging/error-codes); full JSON body not captured"
+   },
+   "note": "Message quoted in a code comment from a real chat-media upload rejection (10 MB bucket limit).",
+   "trigger": "fixture"
+  },
+  {
+   "id": "read-504-pgrst003",
+   "subject": "read",
+   "provider": "gugu-server",
+   "raw": "pull_agent_inbox_v2 failed: HTTP 504 {\"code\":\"PGRST003\",\"details\":null,\"hint\":null,\"message\":\"Timed out acquiring connection from connection pool.\"}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript dd6a7685-ceff-4815-804e-8d0240d425b6.jsonl:108",
+   "observed_at": "2026-11-24T10:38:17.225Z",
+   "http": {
+    "status": 504,
+    "body": {
+     "code": "PGRST003",
+     "details": null,
+     "hint": null,
+     "message": "Timed out acquiring connection from connection pool."
+    }
+   },
+   "replay": {
+    "kind": "http",
+    "status": 504,
+    "body": {
+     "code": "PGRST003",
+     "details": null,
+     "hint": null,
+     "message": "Timed out acquiring connection from connection pool."
+    },
+    "body_from": "captured"
+   },
+   "trigger": "route"
+  },
+  {
+   "id": "read-503-pgrst002",
+   "subject": "read",
+   "provider": "gugu-server",
+   "raw": "{\"code\":\"PGRST002\",\"details\":null,\"hint\":null,\"message\":\"Could not query the database for the schema cache. Retrying.\"}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript a22dce42-9bfe-44b6-9ee1-c01dbee593ee.jsonl:883",
+   "observed_at": "2026-12-19T12:38:06.736Z",
+   "http": {
+    "status": 503,
+    "body": {
+     "code": "PGRST002",
+     "details": null,
+     "hint": null,
+     "message": "Could not query the database for the schema cache. Retrying."
+    }
+   },
+   "replay": {
+    "kind": "http",
+    "status": 503,
+    "body": {
+     "code": "PGRST002",
+     "details": null,
+     "hint": null,
+     "message": "Could not query the database for the schema cache. Retrying."
+    },
+    "body_from": "captured"
+   },
+   "trigger": "route"
+  },
+  {
+   "id": "read-500-sync-snapshot",
+   "subject": "read",
+   "provider": "gugu-server",
+   "raw": "{\"code\":\"57014\",\"message\":\"canceling statement due to statement timeout\"}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:101194",
+   "observed_at": "2026-11-21T22:23:00.986Z",
+   "note": "sync_snapshot at account open, phone page.",
+   "http": {
+    "status": 500,
+    "body": {
+     "code": "57014",
+     "message": "canceling statement due to statement timeout"
+    }
+   },
+   "replay": {
+    "kind": "http",
+    "status": 500,
+    "body": {
+     "code": "57014",
+     "message": "canceling statement due to statement timeout"
+    },
+    "body_from": "captured"
+   },
+   "trigger": "route"
+  },
+  {
+   "id": "read-chatstore-stmt",
+   "subject": "read",
+   "provider": "gugu-server",
+   "raw": "[ChatStore] conversation line error Error: canceling statement due to statement timeout",
+   "evidence": "observed",
+   "source": "transcript:agent transcript eed52d09-3eea-4014-842f-43888059c452.jsonl:249102",
+   "observed_at": "2026-12-12T06:45:23.638Z",
+   "trigger": "fixture"
+  },
+  {
+   "id": "read-401-jwt-expired",
+   "subject": "read",
+   "provider": "gugu-server",
+   "raw": "{\"code\":\"PGRST303\",\"details\":null,\"hint\":null,\"message\":\"JWT expired\"}",
+   "evidence": "observed",
+   "source": "transcript:agent transcript 746bce71-96bd-43ee-9b0b-7d8d9e90133f.jsonl:1930",
+   "observed_at": "2026-12-06T17:11:24.021Z",
+   "http": {
+    "status": 401,
+    "body": {
+     "code": "PGRST303",
+     "details": null,
+     "hint": null,
+     "message": "JWT expired"
+    }
+   },
+   "replay": {
+    "kind": "http",
+    "status": 401,
+    "body": {
+     "code": "PGRST303",
+     "details": null,
+     "hint": null,
+     "message": "JWT expired"
+    },
+    "body_from": "captured"
+   },
+   "trigger": "route"
+  },
+  {
+   "id": "read-members-fetch",
+   "subject": "read",
+   "provider": "network",
+   "raw": "TypeError: Failed to fetch",
+   "evidence": "observed",
+   "source": "transcript:agent transcript a49290a4-470f-49b3-866c-549e7181f62d.jsonl:9054",
+   "observed_at": "2026-11-22T11:06:07.196Z",
+   "note": "UI text dump of the members panel: raw error and the panel line, as two strings.",
+   "meta": {
+    "ui_line_beside_it": "Could not load the member list. Close and reopen Members to try again."
+   },
+   "trigger": "offline"
+  },
+  {
+   "id": "team-409-team-credits-exhausted",
+   "subject": "access",
+   "provider": "gugu-server",
+   "raw": "团队积分已用完，请联系管理员充值。",
+   "evidence": "source",
+   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
+   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "expect": {
+    "reason": "team-credits-exhausted"
+   },
+   "trigger": "fixture",
+   "replay": {
+    "kind": "http",
+    "status": 409,
+    "body": {
+     "ok": false,
+     "error": {
+      "code": "credits_exhausted",
+      "reason_code": "team_credits_exhausted",
+      "message": "团队积分已用完，请联系管理员充值。"
+     },
+     "request_id": "00000000-0000-4000-8000-000000000000"
+    }
+   }
+  },
+  {
+   "id": "team-409-team-member-monthly-cap-reached",
+   "subject": "access",
+   "provider": "gugu-server",
+   "raw": "你本月的团队积分上限已满，请联系管理员调整上限，或下月再试。",
+   "evidence": "source",
+   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
+   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "expect": {
+    "reason": "team-monthly-cap-reached"
+   },
+   "trigger": "fixture",
+   "replay": {
+    "kind": "http",
+    "status": 409,
+    "body": {
+     "ok": false,
+     "error": {
+      "code": "credits_exhausted",
+      "reason_code": "team_member_monthly_cap_reached",
+      "message": "你本月的团队积分上限已满，请联系管理员调整上限，或下月再试。"
+     },
+     "request_id": "00000000-0000-4000-8000-000000000000"
+    }
+   }
+  },
+  {
+   "id": "dlv-denial-dm-friendship",
+   "subject": "delivery",
+   "provider": "gugu-server",
+   "raw": "dm_friendship_required",
+   "evidence": "source",
+   "source": "gugu-backend supabase/migrations/20261119174000_human_dm_friendship_required.sql:26-27,57-58 (RAISE … ERRCODE 42501, HINT dm_friendship_required)",
+   "note": "A send in a DM between two people no longer friends: Gugu's own denial, named by its code, so it is said in Gugu's words, not as the code.",
+   "denial": {
+    "code": "42501",
+    "hint": "dm_friendship_required"
+   },
+   "trigger": "fixture"
+  }
+ ],
+ "how": "turn cases with replay: tests/fixtures/failures/replay-provider.mjs answers as the case; read/delivery cases with replay: answer the matching Supabase route with it; offline: take the network down; fixture: the raw text is fed to the layer that receives it (tests/unit/failures/failureCorpus.test.ts). raw null = the engine words it from the replay."
+}

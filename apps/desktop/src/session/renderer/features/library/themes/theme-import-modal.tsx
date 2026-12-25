@@ -49,7 +49,7 @@ export function ThemeImportModal({ onSuccess, onClose }: BaseModalProps<void>) {
       <DialogHeader>
         <DialogTitle>{translate('themes.importTitle')}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="gap-3 pt-0">
+      <DialogContentArea>
         <Input
           data-autofocus
           value={link}
@@ -61,7 +61,7 @@ export function ThemeImportModal({ onSuccess, onClose }: BaseModalProps<void>) {
           aria-invalid={error !== null}
         />
         <p className="text-xs text-foreground-muted">{translate('themes.importHint')}</p>
-        {error && <p role="alert" className="text-sm text-[var(--danger-fg)]">{error}</p>}
+        {error && <p role="alert" className="text-foreground-destructive">{error}</p>}
       </DialogContentArea>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>

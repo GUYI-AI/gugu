@@ -8,7 +8,9 @@ import { useSyncExternalStore } from 'react'
 
 const ENTRY = '__GUGU_OWNED_AGENT_ENTRY__'
 const CHANGED = 'gugu:owned-agent-entries'
-export type OwnedAgentOpenReceipt = { resolve(): void; reject(error: unknown): void }
+/** `shown`: the agent's page has come over what a phone showed (a draft may still be on its way into it). Without `reject` a
+ *  failure is told to the person, as it is without a receipt. */
+export type OwnedAgentOpenReceipt = { shown?(): void; resolve?(): void; reject?(error: unknown): void }
 /** Where the agent's task opens instead of in front: `beside` what the screen view shows (a Ctrl/Cmd-click), or in a `window` of its own (a double-click). */
 export type OwnedAgentPlace = 'beside' | 'window'
 type Entry = { open(chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace): boolean; owns(peerId: string): boolean }
@@ -54,11 +56,15 @@ export function isArchivedOwnedAgent(peer: Pick<ContactUser, 'type' | 'owner_use
 export async function ownedAgentConversation(agentId: string, deps: {
   rows: readonly SessionDirectoryRow[]
   localContext: () => Promise<SessionpageAgentContext | null>
+  /** The agent ran on a phone: only that phone's app kept its conversation, so a reinstall leaves none to find. */
+  onPhone: () => boolean | Promise<boolean>
 }): Promise<{ kind: 'local'; projectId: string; sessionId: string } | ({ kind: 'remote' } & SessionDirectoryRow)> {
   const local = await deps.localContext()
   if (local && !local.projectionError) return { kind: 'local', projectId: local.projectId, sessionId: local.sessionId }
   const rows = deps.rows.filter(row => row.session.agent?.userId === agentId)
   rows.sort((a, b) => (b.session.lastInteractedAt ?? '').localeCompare(a.session.lastInteractedAt ?? ''))
   if (rows[0]) return { kind: 'remote', ...rows[0] }
-  throw new Error(local?.projectionError ?? 'Agent conversation is not in the account session directory')
+  if (local?.projectionError) throw new Error(local.projectionError)
+  throw Object.assign(new Error('Agent conversation is not in the account session directory'),
+    { code: await deps.onPhone() ? 'phone_agent_conversation_missing' : 'agent_conversation_missing' })
 }

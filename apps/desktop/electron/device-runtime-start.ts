@@ -19,6 +19,7 @@ import { platformRelaySessionsRestored } from './sessionpage/sessionpage-platfor
 import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-search'
 import {
   setSessionIntegrationBridge,
+  setSessionSignInForwarder,
   setSessionIntegrationSkillBridge,
   setSessionWebSearchBridge,
 } from './capability-bundle'
@@ -46,6 +47,7 @@ interface DeviceRuntimeStartDeps {
   setPrimaryGuguMcpHost: (host: DesktopGuguMcpHost) => void
   stableMcpPersistence: (name: string) => GuguMcpHostPersistence
   integrationMcpServersFor: (grantKey: string, subjectId: string) => Promise<AcpMcpServer[]>
+  signedInMcpServerFor: (grantKey: string, subjectId: string, name: string) => Promise<{ url: string; headers: Record<string, string> }>
   /** main.ts `const integrationMcpLogger`. */
   integrationMcpLogger: ReturnType<typeof createLogger>
   /** main.ts `let deviceRuntimeHost`: created here when still empty, then started now or when the window has loaded. */
@@ -64,7 +66,7 @@ interface DeviceRuntimeStartDeps {
   heartbeatRowSources: () => Pick<HostLoopOptions, 'sessionDigest' | 'deviceActions'>
   /** main.ts `const deviceLabelOption`. */
   deviceLabelOption: { label?: () => string }
-  localCapabilitiesOnce: () => Promise<DeviceCapabilities>
+  localCapabilities: () => DeviceCapabilities
   /** device-heartbeat-host's per-owner resolver: the host asks it for this computer's device id. */
   localDeviceId: HostLoopOptions['resolveDeviceId']
   createDeviceSessionpageBridge: () => NonNullable<HostLoopOptions['runtimeBridge']>
@@ -84,9 +86,9 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   if (deps.accountProcessesOwnDevice) return
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
-    integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
+    integrationMcpServersFor, signedInMcpServerFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
-    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
+    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilities, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler, restartForAccount,
   } = deps
@@ -95,6 +97,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   if (primaryGuguMcpHost() == null) setPrimaryGuguMcpHost(createDesktopGuguMcpHost(stableMcpPersistence('gugu-mcp')))
   // 一个收口:任何一家拿得到咕咕自己那台 MCP,就同样拿得到已连接的集成(见 setSessionIntegrationBridge)。
   setSessionIntegrationBridge(integrationMcpServersFor)
+  setSessionSignInForwarder(signedInMcpServerFor)
   setSessionWebSearchBridge(platformWebSearchForSession)
   // #7210 连上的官方命令行带的 skills,同一个收口:会话要能开,读不出来只让它们缺席、在日志里说出来。
   setSessionIntegrationSkillBridge(() =>
@@ -133,9 +136,8 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     // (gugu_devices_default_label)。服务器的 hostname 多是 `ip-172-31-…` 这类认不出的串,不拿它当默认名。
     // 之后的心跳改不动名字(preserve 触发器),只有用户在界面上改名才改。桌面沿用 hostname。
     ...deviceLabelOption,
-    // 心跳带的终端 / 运行时清单用这份一次探测的结果:不传的话每 30 秒的心跳都在主进程里再起十来个子进程
-    // 探一遍(which tmux / codex …),每次 spawn 都同步卡住 PTY 所在的事件循环。
-    capabilities: localCapabilitiesOnce,
+    // 心跳带的智能体清单:依赖管理器这一刻已经查到的,❌ 等它查完、❌ 自己再查一遍(gugu-dev#2902)。
+    capabilities: localCapabilities,
     resolveDeviceId: localDeviceId,
     runtimeBridge: createDeviceSessionpageBridge(),
     onAgentRosterRemoved: onLocalAgentRosterRemoved,

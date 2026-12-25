@@ -4,4 +4,7 @@
 // bundled into a shared chunk that runs first, and main reads the kind while it loads (createDeviceHeartbeatHost).
 // build-electron-app.mts checks the built main.js for this order.
 process.env.GUGU_DEVICE_KIND = 'desktop'
+// Only the window gives an account's process the machine's home (account-processes.ts): one inherited from whatever
+// started this app (an agent's terminal) is another installation's.
+delete process.env.GUGU_MACHINE_HOME
 void import('./main')

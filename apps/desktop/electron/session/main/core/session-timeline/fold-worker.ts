@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
@@ -44,6 +46,8 @@ type Live = {
   stop: () => void;
 };
 const sessions = new Map<string, Live | Promise<Live>>();
+/** Live folds closing, by key, until all they were writing is written: a drop of the archive waits for them (`dropArchive`). */
+const closing = new Map<string, Promise<void>>();
 const feeds = new Map<number, Live>();
 let nextFeed = 0;
 
@@ -82,7 +86,8 @@ port.onMessage((received) => {
     const known = sessions.get(message.open.checkpoint);
     if (known) void Promise.resolve(known).then((live) => { followRecord(live, message.open); attach(message.id, live); }, (error: unknown) => fail(message.id, error));
     else enqueue(message.open.checkpoint, 'open', () => openLive(message.id, message.open));
-  } else if ('close' in message) close(message.feed);
+  } else if ('drop' in message) enqueue(message.drop, 'open', () => dropArchive(message.id, message.drop));
+  else if ('close' in message) void close(message.feed).then(() => send({ id: message.id, result: null }), (error: unknown) => fail(message.id, error));
   else if ('hostEnds' in message) {
     const live = feeds.get(message.feed);
     if (live) { live.hostEnds = message.hostEnds; live.opened.fold.hostEndsChanged(); }
@@ -160,7 +165,11 @@ const recordOf = ({ locator }: FoldRequest) => locator
  * @@@follow-record - an open of a pty session folded live names its record as the session's row does now: once that is
  * another (the agent forked onto a new one, a model switch), the live fold folds again from it. An ACP session's open
  * names none (`locator` null): its journal names its records, and the fold goes on to the next itself (`fold.ts`).
- * Deleted once every session's journal names its records. ❌ Attached as it is: a
+ * Deleted once every session's journal names its records, with the rest of the pty-only path: `followRecord` and
+ * `TurnFold.recordRenamed`, `recordMoved` and `knownRecordPath` (`timeline-entries.ts`), `TimelineEntry.row`, the row-id
+ * branch in `subscriptions.ts`, the pty locator from `locateRow`, the ACP/pty forks in `indexSource` and `acquire`, and
+ * the `!providerSessionId && journalHasTurns` clause in `opensOnJournal`. ❌ A new ACP/pty fork beside these: an ACP
+ * session follows its journal's `source` lines only. ❌ Attached as it is: a
  * reader following the move (`subscriptions.ts`) opens while the old reader still holds the fold, and both would go on
  * reading the record it was opened on for as long as it lives. ❌ Followed from an index fold: an entry held past its
  * eviction (`journal-fill.ts`) still folds with the locator it was opened on, and would move the fold back.
@@ -179,16 +188,52 @@ function attach(id: number, live: Live): void {
   send({ id, opened: pushOf(live, feed, {}, true) });
 }
 
-function close(feed: number): void {
+/** Settles once the feed is closed: when it was the fold's last, its checkpoint and stored turns are written by then. */
+async function close(feed: number): Promise<void> {
   const live = feeds.get(feed);
   if (!live) return;
   feeds.delete(feed);
   live.feeds.delete(feed);
   if (live.feeds.size > 0) return;
+  await closeLive(live);
+}
+
+/** The live fold closed, with every feed still reading it; settles once all it was writing (`write` chains on) is written. */
+function closeLive(live: Live): Promise<void> {
   sessions.delete(live.key);
+  for (const feed of live.feeds.keys()) feeds.delete(feed);
   if (live.timer) clearTimeout(live.timer);
   live.stop();
-  void live.opened.write().catch(() => {}).finally(() => live.opened.fold.dispose());
+  const closed = (async () => {
+    await live.opened.write().catch(() => {});
+    await live.opened.fold.dispose();
+  })();
+  // A last feed's close is not one of the session's jobs: a drop that comes meanwhile finds no live fold, only this.
+  const all = Promise.all([closing.get(live.key), closed]).then(() => {});
+  closing.set(live.key, all);
+  void all.then(() => { if (closing.get(live.key) === all) closing.delete(live.key); });
+  return closed;
+}
+
+/**
+ * The session's archive removed (a restart), as one of the session's jobs: no fold of it runs meanwhile, and none run
+ * before writes after. A live fold is closed first; a reader still on it is failed, and opens the next one.
+ */
+async function dropArchive(id: number, checkpoint: string): Promise<void> {
+  try {
+    const known = sessions.get(checkpoint);
+    if (known) {
+      const live = await known;
+      const readers = [...live.feeds.keys()];
+      await closeLive(live);
+      for (const feed of readers) send({ feed, failed: { name: 'Error', message: 'the session\'s archive was removed' } });
+    }
+    await closing.get(checkpoint);
+    await rm(dirname(checkpoint), { recursive: true, force: true });
+    send({ id, result: null });
+  } catch (error) {
+    fail(id, error);
+  }
 }
 
 /** A change is pushed once this turn of the event loop is done: a batch of record lines is one push. */
@@ -196,15 +241,18 @@ function changed(live: Live, change: FoldChange): void {
   const first = live.queued === null;
   live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}),
     ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}) };
-  if (first) setImmediate(() => {
-    const next = live.queued!;
-    live.queued = null;
-    for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
-  });
+  if (first) setImmediate(() => flush(live));
   live.timer ??= setTimeout(() => {
     live.timer = null;
     void live.opened.write().catch((error: unknown) => send({ warning: `checkpoint not written: ${String(error)}` }));
   }, CHECKPOINT_DELAY_MS);
+}
+
+function flush(live: Live): void {
+  const next = live.queued;
+  if (!next) return;
+  live.queued = null;
+  for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
 }
 
 function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): FeedPush {
@@ -240,6 +288,7 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),
     missing: fold.missingRefs(),
+    partial: fold.partialLines(),
   };
 }
 
@@ -290,7 +339,12 @@ async function call(id: number, feed: number, asked: FeedCall): Promise<void> {
     else if ('recordedPicture' in asked) {
       const { toolCallId, index } = asked.recordedPicture;
       result = await fold.readRecordedPicture({ kind: 'execute-tool-call', id: '', seq: 0, toolCallId } as unknown as TranscriptItem, index);
-    } else { await fold.catchUp(); result = null; }
+    } else {
+      await fold.catchUp();
+      // What this read found goes first: a caller answered reads the feed as of the catch-up (`journal-fill.ts`).
+      flush(live);
+      result = null;
+    }
     send({ id, result });
   } catch (error) {
     fail(id, error);

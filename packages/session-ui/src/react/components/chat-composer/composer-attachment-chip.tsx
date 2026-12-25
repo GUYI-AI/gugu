@@ -23,7 +23,7 @@ import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
  * 其余几何一个不改,颜色换成本仓 token(见 chat-composer.css.ts)。
  */
 import { metadataSeparator } from '@gugu/session-shared/format';
-import { Check, Folder, X, type IconComponent } from '../../../icons';
+import { Check, Folder, Lock, X, type IconComponent } from '../../../icons';
 import { FileMark } from '../../../file-mark';
 import { useMessages } from '../../localization/message-provider';
 import { attachmentPreviewKind } from './composer-attachment-preview';
@@ -70,6 +70,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
     <div
       data-slot="composer-attachment"
       data-state={state}
+      data-kind={att.kind === 'image' ? 'image' : 'file'}
       data-viewable={previewKind ?? undefined}
       role={previewKind ? 'button' : undefined}
       tabIndex={previewKind ? 0 : undefined}
@@ -94,16 +95,18 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
       onKeyUp={previewKind ? (event) => { if (event.target === event.currentTarget && event.key === ' ') onView?.(att, event.currentTarget); } : undefined}
       className={styles.attachmentChip}
     >
-      <span className={styles.attachmentIconCell}>{cell}</span>
+      {/* The picture listens for itself: inside one shared target, a phone gives every tap near the × to the ×, the middle of a 56px photo included. */}
+      <span className={styles.attachmentIconCell} onClick={previewKind ? () => {} : undefined}>{cell}</span>
       {!previewKind && <span className={stripStyles.mobileName}>{att.name}: {att.meta}</span>}
-      <span className={styles.attachmentLabel}>
+      <span className={styles.attachmentLabel} data-slot="composer-attachment-label">
         <span className={styles.attachmentName}>{att.name}</span>
         {(att.meta || canRetry || onReadOnlyChange) && (
           <span className={styles.attachmentMeta({ error: state === 'error' })} title={state === 'error' ? att.meta : undefined}>
-            {att.meta}
+            {/* One short state on the chip; a failure's own reason has its line under the files (ComposerAttachmentStrip). */}
+            <span className={styles.attachmentMetaText}>{state === 'error' ? translate('composer.attachmentUploadFailed') : att.meta}</span>
             {canRetry && (
-              <>
-                {att.meta ? metadataSeparator(locale) : null}
+              <span data-slot="composer-attachment-retry">
+                {metadataSeparator(locale)}
                 <button
                   type="button"
                   className={styles.attachmentRetry}
@@ -115,14 +118,15 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
                 >
                   {translate('composer.retryAttachment')}
                 </button>
-              </>
+              </span>
             )}
-            {onReadOnlyChange && <>
-              {att.meta || canRetry ? metadataSeparator(locale) : null}
-              <button type="button" data-slot="composer-attachment-read-only" className={styles.attachmentRetry} aria-pressed={att.readOnly === true}
+            {onReadOnlyChange && state !== 'error' && <>
+              {att.readOnly && att.meta ? metadataSeparator(locale) : null}
+              <button type="button" data-slot="composer-attachment-read-only" className={styles.attachmentReadOnly} aria-pressed={att.readOnly === true}
                 title={translate('composer.readOnlyHint')} disabled={readOnlyLocked}
                 onClick={event => { event.stopPropagation(); onReadOnlyChange(att.id); }}>
-                {translate('composer.readOnly')}
+                {att.readOnly && <Lock aria-hidden className={styles.attachmentReadOnlyIcon} />}
+                {translate(att.readOnly ? 'composer.readOnly' : 'composer.makeReadOnly')}
               </button>
             </>}
           </span>

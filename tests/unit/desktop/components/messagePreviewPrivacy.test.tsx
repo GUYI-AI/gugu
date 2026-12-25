@@ -5,17 +5,17 @@ import { createReactHarness } from '../../../support/testHarness'
 import { foldedPreviewTurn } from '../../../support/foldedPreviewFixture'
 import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview'
 
-const fixture = vi.hoisted(() => ({ preview: null as MessagePreviewPayload | null, retracted: false }))
+const fixture = vi.hoisted(() => ({ preview: null as MessagePreviewPayload | null, retracted: false, row: {} as { content?: string; content_type?: string } }))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentMessagePreview', () => ({ useAgentMessagePreview: () => ({ status: 'live', preview: fixture.preview }) }))
 vi.mock('../../../../apps/desktop/src/hooks/useShownAgentName', () => ({ useShownAgentName: (value: { name: string } | Array<{ name: string }>) => Array.isArray(value) ? value.map(row => row.name) : value.name }))
 vi.mock('../../../../apps/desktop/src/components/Avatar', () => ({ Avatar: () => <span>Worker</span> }))
-vi.mock('../../../../apps/desktop/src/store/chatContext', async original => ({ ...await original<object>(), useChatStore: () => ({ messages: [{ id: '6417511d-8f36-4cbc-8cbb-81ce9f97df72', sender_user_id: '11111111-1111-4111-8111-111111111111', content: 'someone@example.com', retracted_at: fixture.retracted ? '2026-01-01' : null }], identitiesById: {} }) }))
+vi.mock('../../../../apps/desktop/src/store/chatContext', async original => ({ ...await original<object>(), useChatStore: () => ({ messages: [{ id: '6417511d-8f36-4cbc-8cbb-81ce9f97df72', sender_user_id: '11111111-1111-4111-8111-111111111111', content: 'someone@example.com', retracted_at: fixture.retracted ? '2026-01-01' : null, ...fixture.row }], identitiesById: {} }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/chat/actor-identity', () => ({ chatActor: (id: string) => ({ id, name: id.startsWith('user:111') ? 'Worker' : 'Owner', type: id.startsWith('user:111') ? 'agent' : 'human' }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/chat/chat-name', () => ({ chatDisplayName: () => 'Test group' }))
 vi.mock('../../../../apps/desktop/src/lib/chatSummariesBridge', () => ({ subscribeChatNames: () => () => undefined, chatNamesVersion: () => 0, useChatSummaries: () => new Map([['group', { kind: 'group' }]]), readChatSummary: () => ({ kind: 'group' }), resolveChatId: (id: string) => id }))
 const { MessagePreviewCard } = await import('../../../../apps/desktop/src/components/MessagePreviewCard')
 let h: ReturnType<typeof createReactHarness>
-beforeEach(() => { h = createReactHarness(); fixture.retracted = false })
+beforeEach(() => { h = createReactHarness(); fixture.retracted = false; fixture.row = {} })
 afterEach(() => h.cleanup())
 
 const renderPreview = async (projection: MessagePreviewProjection, version = true) => {
@@ -54,6 +54,18 @@ it('does not show a retracted prompt even when the row with its body is still in
   expect(h.container.innerHTML).not.toContain('someone@example.com')
 })
 
+it.each([
+  ['card', { v: 1, type: 'task', text: 'Tidy the release notes', deviceId: 'device', machineLabel: 'Mac', agentUserId: 'agent', agentName: 'Worker', sessionId: 'session', projectId: 'project' }],
+  ['widget', { v: 2, text: 'Tidy the release notes', app: 'app', view: 'view' }],
+])('shows what a %s message says instead of its stored JSON', async (content_type, stored) => {
+  fixture.row = { content_type, content: JSON.stringify(stored) }
+  await renderPreview({
+    running: true, now: null, ended: null, activityVersion: 1,
+    entries: [{ kind: 'prompt', id: 'prompt', messageId: 'msg:6417511d-8f36-4cbc-8cbb-81ce9f97df72', activityVersion: 1, activity: null }],
+  })
+  expect(h.container.querySelector('.mp-prompt-body')?.textContent).toBe('Tidy the release notes')
+})
+
 it('coalesces only adjacent tool blocks and keeps the presentation of truncated text between them', async () => {
   await renderPreview({
     running: true, now: 'reading', ended: null, activityVersion: 1,
@@ -71,4 +83,31 @@ it('coalesces only adjacent tool blocks and keeps the presentation of truncated 
   expect(blocks[1]?.textContent).toBe('…visible tail')
   expect(blocks[2]?.textContent).toContain('4')
   expect(h.container.querySelector('[data-preview-now="reading"]')).not.toBeNull()
+})
+
+it('shows a reply written in Markdown as its words', async () => {
+  await renderPreview({
+    running: true, now: null, ended: null, activityVersion: 1,
+    entries: [{ kind: 'text', id: 'reply', truncated: true, at: null, activity: null, activityVersion: 1,
+      text: '727 |\n| East | 9 |\n\n## By store\n**West** fell most.\n| Store | Q3 |\n|---|--:|\n| West | 22.3% |' }],
+  })
+  expect(h.container.querySelector('.mp-text')?.textContent).toBe('…727 East 9 By store West fell most. Store Q3 West 22.3%')
+})
+
+it('shows the lines of a reply that is only code', async () => {
+  await renderPreview({
+    running: true, now: null, ended: null, activityVersion: 1,
+    entries: [{ kind: 'text', id: 'code', truncated: false, at: null, activity: null, activityVersion: 1,
+      text: '```sql\nselect 1\n```' }],
+  })
+  expect(h.container.querySelector('.mp-text')?.textContent).toBe('select 1')
+})
+
+it('says a reply that is only a picture is one, without its address', async () => {
+  await renderPreview({
+    running: true, now: null, ended: null, activityVersion: 1,
+    entries: [{ kind: 'text', id: 'picture', truncated: false, at: null, activity: null, activityVersion: 1, text: '![](https://example.test/a.png)' }],
+  })
+  expect(h.container.querySelector('.mp-text')?.textContent).not.toContain('example.test')
+  expect(h.container.querySelector('.mp-text')?.textContent).toMatch(/\[图片\]|\[Image\]|quoteLine\.image/)
 })

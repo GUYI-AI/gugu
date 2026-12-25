@@ -6,6 +6,7 @@ import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
+import { panelHeaderBarClass } from '@renderer/lib/ui/panel-header-bar'
 import { useTranslation } from 'react-i18next'
 import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { dismissCommentLine, openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
@@ -39,6 +40,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { CsvTable } from '@renderer/lib/editor/csv-renderer'
 import { createFileZoomView, FileZoomViewContext, useFileZoom, type FileZoomKind } from '../preview/file-content-zoom'
 import { ZoomMenuRow } from '../preview/ZoomMenuRow'
+import { PreviewNotice } from '../preview/PreviewNotice'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
@@ -48,7 +50,10 @@ import { isDom } from '@shared/dom-realm'
 // pdf.js, docx-preview and the sheet parser load with the first document opened, not with the chat.
 const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').then((m) => ({ default: m.DocumentPreviewContent })))
 
+import { DesktopFileMenu } from './DesktopFileMenu'
+
 interface MessageFilePreviewPanelProps {
+  fileSource?: import('@gugu/core/shared/ui/attachmentModels').AttachmentSource
   viewerRef?: Ref<HTMLElement>
   file: Pick<AttachmentMeta, 'fileName' | 'sizeBytes' | 'mimeType'>
   /** 视频:<video> 按需分段取的那个链接(❌ 整段读进内存)。 */
@@ -112,6 +117,17 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const selection = usePreviewSelection(selectionRoot, props, dismiss, translate('apps.manageForkAction'))
   const { zoom, setZoom } = useFileZoom(kind === 'markdown' ? 'markdown' : 'text-code', textRef, undefined, zoomView)
   usePinchZoom(textRef, delta => setZoom(value => pinchZoom(value, delta, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM)))
+  // A file's actions are in one ⋯ on the desktop, in its tab and beside a conversation alike; beside it, downloading stays one click, as on the phone.
+  const desktopMenu = () => actions.length || onOpenExternal || props.fileSource || READING_ZOOM[kind] ? <DropdownMenu>
+    <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal className="size-3.5" /></DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      <DesktopFileMenu source={props.fileSource} items={actions}>{items => <>
+        {items.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
+        {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
+        {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
+      </>}</DesktopFileMenu>
+    </DropdownMenuContent>
+  </DropdownMenu> : null
   const fileToolbar = (() => tabbed && !mobile && pane && tabId
       ? <FileToolbar host={pane} tabId={tabId} path={<span className="flex min-w-0 flex-1 items-center justify-end overflow-hidden whitespace-nowrap">
         <span className="flex min-w-0 flex-[0_2_auto] items-center justify-end overflow-hidden text-xs text-[var(--text-secondary)]">
@@ -119,18 +135,9 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
         </span>
         <span className="min-w-0 flex-1 truncate" title={file.fileName}>{file.fileName}</span>
         {connection ? <span className="ml-2 flex min-w-0 shrink text-xs text-[var(--text-secondary)]">{connection}</span> : null}
-      </span>} actions={annotationAction} mode={onEdit || isTextKind(kind) ? 'preview' : undefined} canEdit={!!onEdit} onModeChange={(next) => { if (next === 'source') onEdit?.() }} menu={<DropdownMenu>
-        <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal className="size-3.5" /></DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {actions.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
-          {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
-          {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
-        </DropdownMenuContent>
-      </DropdownMenu>} /> : null)()
+      </span>} actions={annotationAction} mode={onEdit || isTextKind(kind) ? 'preview' : undefined} canEdit={!!onEdit} onModeChange={(next) => { if (next === 'source') onEdit?.() }} menu={desktopMenu()} /> : null)()
+  const meta = fileMeta(file)
   function renderMobileHeader() {
-    // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
-    const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
-    const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
     return <PaneHeader mobile data-phone-header-row="" className="gg-phone-file-head" title={selection.buttons || <span className="gg-pane-title-stack">
       <h2 className="gg-pane-title">{file.fileName}</h2>
       {(meta || connection) ? <span data-testid="message-file-preview-meta" className="gg-pane-meta">
@@ -141,48 +148,42 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
         {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
   }
   function renderHeader() {
-    // The tab already owns the file title and close action. A second header would repeat both.
-    if (tabbed && !mobile) return null
     if (mobile) return renderMobileHeader()
-    return <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-        {onBack ? <IconButton size="md" aria-label={t('common.back')} onClick={onBack}><ChevronLeft size={18} /></IconButton> : <FileMark name={file.fileName} mime={file.mimeType} size={18} />}
-        <span className="flex min-w-0 flex-col">
-          <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--fg)', fontSize: 'var(--font-title)' }}>{file.fileName}</strong>
-          {connection ? <span className="flex min-w-0 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
-        </span>
-      </div>
-      {annotationAction}
-      <IconButton size="md" aria-label={t(onBack ? 'common.close' : 'chatArea.filePreview.close')} title={t(onBack ? 'common.close' : 'chatArea.filePreview.close')} onClick={onClose}><X size={18} /></IconButton>
-    </header>
-  }
-  function renderActions() {
-    return fileToolbar || mobile ? fileToolbar : <><div style={{ display: 'flex', gap: 8, padding: '10px 18px', flexShrink: 0 }}>
-      {actions.map((item) => <Button key={item.key} variant="secondary" size="sm" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon size={15} />{item.label}</Button>)}
-      {onOpenExternal ? <Button variant="secondary" size="sm" aria-label={t('chatArea.filePreview.openExternal')} title={t('chatArea.filePreview.openExternal')} onClick={onOpenExternal}><ExternalLink size={15} />{t('chatArea.filePreview.openExternal')}</Button> : null}
-      {tabbed && connection ? <span className="flex min-w-0 items-center text-[length:var(--font-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
+    if (fileToolbar) return fileToolbar
+    // The tab already owns the file title and close action. A second header would repeat both.
+    if (tabbed) return <div className={`${panelHeaderBarClass} justify-end gap-1`}>
+      {connection ? <span className="mr-auto flex min-w-0 pl-2 text-xs text-[var(--text-secondary)]">{connection}</span> : null}
+      {annotationAction}{desktopMenu()}
     </div>
-    {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
+    return <PaneHeader divider className="gg-file-preview-head" title={file.fileName} titleLeading={onBack ? undefined : <FileMark name={file.fileName} mime={file.mimeType} size={20} />}
+      subtitle={meta || connection ? <>{meta}{meta && connection ? ' ' : null}{connection}</> : null}
+      leading={onBack ? <IconButton size="sm" aria-label={t('common.back')} onClick={onBack}><ChevronLeft /></IconButton> : undefined}
+      actions={<>{annotationAction}{actions.filter(item => item.key === 'download').map(item => <IconButton key={item.key} size="sm" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}{desktopMenu()}
+        <IconButton size="sm" aria-label={t(onBack ? 'common.close' : 'chatArea.filePreview.close')} title={t(onBack ? 'common.close' : 'chatArea.filePreview.close')} onClick={onClose}><X /></IconButton></>} />
   }
   function renderDocumentMenu() {
     return !mobile && selectable && documentKinds.has(kind) ? <DocumentSelectionMenu key={`${selection.key}:menu`} body={selectionRoot} kind={kind} content={content} selectable={selectable} agent={selection.agent} onSelection={selection.onSelection} /> : null
   }
   function renderLoading() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
-    return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
-      {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" aria-label={loadingLabel ?? t('chatArea.filePreview.loading')} value={loadingFraction} max={1} /> : null}
-    </div>
+    const label = loadingLabel ?? t('chatArea.filePreview.loading')
+    return loadingQuiet ? quietPreview : <PreviewNotice name={file.fileName} mime={file.mimeType} testId="message-file-preview-loading" progress={loadingFraction} label={label}>{label}</PreviewNotice>
   }
   function renderContent() {
     if (loading) return renderLoading()
-    const unreadable = unreadableAction ? <div>{unreadableAction}</div> : null
     // Offer a manual read again only after automatic recovery is exhausted.
-    if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
-      {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
+    if (failure) return <PreviewNotice alert name={file.fileName} mime={file.mimeType}
+      action={onReadAgain ? <Button size="sm" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadableAction}>{failure}</PreviewNotice>
     if (kind === 'video') return <PreviewVideo src={videoUrl} startAt={videoStartAt} onLoaded={onVideoLoaded} onWaiting={onVideoWaiting} onPlay={onVideoPlay} onError={onVideoError} />
-    if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
+    if (kind === 'unsupported') {
+      const download = actions.find(item => item.key === 'download')
+      return <PreviewNotice name={file.fileName} mime={file.mimeType} action={unreadableAction ?? <>
+        {download ? <Button size="sm" disabled={download.disabled} onClick={download.onSelect}>{download.label}</Button> : null}
+        {onOpenExternal ? <Button size="sm" onClick={onOpenExternal}>{t('chatArea.filePreview.openExternal')}</Button> : null}
+      </>}>{t('chatArea.filePreview.unsupported')}</PreviewNotice>
+    }
     if (typeof content !== 'string') return null
-    if (kind === 'audio') return <PreviewAudio src={content} name={file.fileName} onError={() => setUndrawable(content)} />
+    if (kind === 'audio') return <PreviewAudio src={content} name={file.fileName} mime={file.mimeType} onError={() => setUndrawable(content)} />
     // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
     if (kind === 'image') {
       const picture = <img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} className="max-h-full max-w-full object-contain" />
@@ -191,13 +192,12 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       </div>
     }
     if (!isTextKind(kind)) return null
-    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent titleSelection={mobile} onSelection={selection.onSelection} agent={selection.agent} key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : mobile && kind === 'text' ? '8px 20px' : '16px 18px', zoom }} />
+    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent titleSelection={mobile} onSelection={selection.onSelection} agent={selection.agent} key={content} content={content} kind={kind} selectable={selectable} style={{ zoom }} />
   }
   return <FileZoomViewContext.Provider value={zoomView}>
     <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} data-phone-text-preview={mobile && kind === 'text' ? '' : undefined} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg)' }}>
       {renderHeader()}
       {selection.dialog}
-      {renderActions()}
       {renderDocumentMenu()}
       <div key={selection.key} ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
         {renderContent()}
@@ -209,11 +209,16 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   </FileZoomViewContext.Provider>
 }
 
+/** An extension and a known size. An unread size must not look like an empty file. */
+function fileMeta({ fileName, sizeBytes }: MessageFilePreviewPanelProps['file']): string {
+  const extension = /\.([A-Za-z0-9]{1,8})$/.exec(fileName)?.[1]?.toUpperCase()
+  return [extension, sizeBytes > 0 ? formatAttachmentSize(sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
+}
+
 const lazyKinds = new Set<DocumentPreviewKind>(['html', 'pdf', 'docx', 'pptx', 'xlsx'])
 /** Documents whose words are selected as text (an html page in its frame, a pdf's text layer): the same menu as a text file's. */
 const documentKinds = new Set<DocumentPreviewKind>(['html', 'pdf'])
-const statusStyle: React.CSSProperties = { padding: '20px 18px', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 1.6 }
-const quietPreview = <div style={statusStyle} data-testid="message-file-preview-loading" data-quiet="" />
+const quietPreview = <div data-testid="message-file-preview-loading" data-quiet="" />
 const isTextKind = (kind: DocumentPreviewKind) => kind === 'text' || kind === 'markdown'
 
 function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { selectable, kind, content, mobile }: MessageFilePreviewPanelProps, dismiss: () => void, label: string) {
@@ -416,11 +421,12 @@ function htmlCommentTarget({ x, y }: { x: number; y: number }, text: string, bod
   return { at: rect ?? new DOMRect(x, y, 0, 0), text, places: [] }
 }
 
-function PreviewAudio({ src, name, onError }: { src: string; name: string; onError: () => void }) {
+function PreviewAudio({ src, name, mime, onError }: { src: string; name: string; mime?: string; onError: () => void }) {
   const audio = useRef<HTMLAudioElement>(null)
   useReleaseMediaOnUnmount(audio)
-  return <div className="p-4">
-    <audio ref={audio} aria-label={name} src={src} controls preload="metadata" onError={onError} className="block w-full" />
+  return <div className="gg-preview-notice">
+    <FileMark name={name} mime={mime} size={40} />
+    <audio ref={audio} aria-label={name} src={src} controls preload="metadata" onError={onError} />
   </div>
 }
 

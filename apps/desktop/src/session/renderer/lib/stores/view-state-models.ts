@@ -1,6 +1,6 @@
 /**
  * Every kind of view-state entry that reaches the disk, with its caps (client state model: a persisted model declares its
- * limits). The whole store is handed to the renderer synchronously before its first frame.
+ * limits). The renderer reads the whole store before it draws the account.
  *
  * maxBytes bounds a model's entries together (key plus serialized value, in UTF-16 units), not each one: a single entry
  * may use all of it (one long draft is kept whole). Over maxEntries or maxBytes, a model drops its least recently written
@@ -31,6 +31,7 @@ const VIEW_STATE_MODELS: readonly ViewStateModel[] = [
   // A row hidden from the list on this device (useLocalConversationHiding): key and activity mark about 130 characters.
   // Over the cap the oldest hide drops and its row is listed again.
   { name: 'hidden row', match: /^view:.*\/hidden$/, maxEntries: 128, maxBytes: 20 * 1024 },
+  { name: 'unread reminder', match: /^view:.*\/unread-reminder$/, maxEntries: 256, maxBytes: 32 * 1024 },
   { name: 'recent tools', match: /^view:.*\/recent-tools$/, maxEntries: 24, maxBytes: 4 * 1024 },
   { name: 'recent searches', match: /^view:.*\/search-recent$/, maxEntries: 32, maxBytes: 4 * 1024 },
   { name: 'recent tasks', match: /^view:[^/]*\/\/recent-tasks$/, maxEntries: 2, maxBytes: 2 * 1024 },

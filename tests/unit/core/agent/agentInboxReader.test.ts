@@ -19,9 +19,7 @@ import {
   discloseInboxRowsFailed,
   resetAgentInboxReaderStateForTests,
   type AgentInboxFetchInput,
-  type AgentInboxInjectionVerdict,
   type AgentInboxInjectionInput,
-  type AgentInboxDeliveryTiming,
   type AgentInboxReaderDeps,
   type AgentInboxUnreadRow,
   unreadRowFromRpc,
@@ -31,6 +29,7 @@ import {
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
 import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
+import { forgetInstructionsTold, recordInstructionsTold } from '@gugu/core/local/agent/agentInstructions'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -187,28 +186,56 @@ class FakeCloud {
   }
 }
 
-/** `keys`: the fields the reader handed over, so a test can say which are absent. */
+/** `keys`: the fields the reader handed over, so a test can say which are absent. `handovers`: every row id the reader
+ *  handed the host, including ones the host already held (a cursor mutation shows here, not in `injections`). */
 type Injection = { messageId?: string; keys?: string[] } & Pick<AgentInboxInjectionInput, 'text'>
+
+/**
+ * The host's durable session queue: a unit whose sources it already holds is found, not made again; the agent takes
+ * each unit at once here, and taking it is what settles its rows (the host calls markInboxRowsRead).
+ */
+function hostQueue(
+  deps: () => AgentInboxReaderDeps,
+  onNew: (input: AgentInboxInjectionInput) => void = () => {},
+  onEvery: (input: AgentInboxInjectionInput) => void = () => {},
+): AgentInboxReaderDeps['inject'] {
+  const queued = new Set<string>()
+  return async (input) => {
+    onEvery(input)
+    const ids = (input.sources ?? []).map(({ row }) => row.id)
+    if (!ids.length || !ids.every((id) => queued.has(id))) {
+      onNew(input)
+      for (const id of ids) queued.add(id)
+    }
+    const completion = markInboxRowsRead(input.agentUserId, input.sources ?? [], deps()).catch(() => undefined)
+    return { verdict: 'enqueued', completion }
+  }
+}
+
+/** The agent takes a queued unit (the host settles its rows: markInboxRowsRead) and runs its turn, which may fail. */
+function agentTakes(deps: AgentInboxReaderDeps, input: AgentInboxInjectionInput, turn: Promise<void>): Promise<void> {
+  return Promise.all([markInboxRowsRead(input.agentUserId, input.sources ?? [], deps), turn]).then(() => undefined)
+}
 
 function makeDeps(
   cloud: FakeCloud,
   overrides: Partial<AgentInboxReaderDeps> = {},
-): { deps: AgentInboxReaderDeps; injections: Injection[]; wakes: string[] } {
+): { deps: AgentInboxReaderDeps; injections: Injection[]; handovers: string[]; wakes: string[] } {
   const injections: Injection[] = []
+  const handovers: string[] = []
   const wakes: string[] = []
   const deps: AgentInboxReaderDeps = {
     accessToken: 'owner-token',
-    inject: async (input) => {
-      injections.push({ messageId: input.sourceMessageId, text: input.text, keys: Object.keys(input) })
-      return 'accepted' as AgentInboxInjectionVerdict
-    },
+    inject: hostQueue(() => deps, (input) => { injections.push({ messageId: input.sourceMessageId, text: input.text, keys: Object.keys(input) }) },
+      (input) => { handovers.push(...(input.sources ?? []).map(({ row }) => row.id)) }),
     wake: (agentUserId) => { wakes.push(agentUserId) },
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
     failureAutoReply: async () => true,
+    readInstructions: async () => ({ text: '', hash: '' }),
     ...overrides,
   }
-  return { deps, injections, wakes }
+  return { deps, injections, handovers, wakes }
 }
 
 /** P-E4 的段级断言:每条消息在合并输入里保有**自己**的 msg id 段(<gugu_delivery … msg="msg:<id>" …>)。 */
@@ -228,7 +255,6 @@ function assertPerMessageAttribution(text: string, ids: string[]): void {
 
 // Model the host's durable failed-source membership without writing a false agent read.
 function installTerminalRejections(deps: AgentInboxReaderDeps) {
-  deps.queuesInbox ??= () => true
   const rejected = new Map<string, Set<string>>()
   const previous = deps.claimedSources
   const record = deps.recordFailure
@@ -298,7 +324,7 @@ describe('archived session admission', () => {
     const cloud = cloudForArchive(); cloud.addChat(chat, 'group'); cloud.post(row(1, end))
     let state = restored
     const { deps, injections, wakes } = makeDeps(cloud, { sessionArchival: () => state,
-      deliveryTiming: async () => { state = { ...restored, archivedAt: '2026-10-28T09:02:00Z' }; return null } })
+      claimedSources: async () => { state = { ...restored, archivedAt: '2026-10-28T09:02:00Z' }; return new Map() } })
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0, verdict: 'not-now' })
     expect(injections).toEqual([]); expect(wakes).toEqual([]); expect(cloud.markReadCalls).toEqual([])
   })
@@ -536,26 +562,19 @@ beforeEach(() => {
 })
 
 describe('inbox batch request budgets', () => {
-  function appBatch(timing: AgentInboxDeliveryTiming) {
+  function appBatch() {
     const key = '63000000-0000-4000-8000-000000000001'
     const rows = [1, 2].map((seq) => appInboxUnreadRow('notes', {
       key, seq, actor_user_id: HUMAN, actor_name: 'Ada', actor_is_agent: false, created_at: '2026-08-29T00:00:00Z',
       ref: `note:${key}`, context: 'A note', arrival: 'Answer with notes__reply.', content: `App message ${seq}`,
     }))
     const ackApp = vi.fn(async () => {})
-    const d = makeDeps(new FakeCloud(), { fetchAppUnread: async () => rows, ackApp, deliveryTiming: () => timing })
+    const d = makeDeps(new FakeCloud(), { fetchAppUnread: async () => rows, ackApp })
     return { ...d, key, ackApp }
   }
 
-  it('f1: acknowledges only the maximum App sequence in a merged admission', async () => {
-    const d = appBatch('next-tool-call')
-    await pullAgentInbox(AGENT, d.deps)
-    expect(d.injections).toHaveLength(1)
-    expect(d.ackApp.mock.calls).toEqual([[{ source: 'notes', agentUserId: AGENT, key: d.key, seq: 2 }]])
-  })
-
-  it('f2: idle App admissions still acknowledge each admitted row immediately', async () => {
-    const d = appBatch('idle-only')
+  it('f2: each App row is its own admission and is acknowledged once the agent takes it', async () => {
+    const d = appBatch()
     await pullAgentInbox(AGENT, d.deps)
     expect(d.injections).toHaveLength(2)
     expect(d.ackApp.mock.calls).toEqual([
@@ -587,11 +606,11 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
     const deps: AgentInboxReaderDeps = {
       accessToken: 'test',
       fetchUnread: async () => rows.filter((row) => !read.has(row.id)),
-      inject: async (input) => { injected.push(input); return 'accepted' },
+      inject: hostQueue(() => deps, (input) => { injected.push(input) }),
       markRead: async ({ messageId }) => { read.add(messageId) },
     }
     const result = await pullAgentInbox(AGENT, deps)
-    expect(result).toMatchObject({ pulled: 2, injected: 2, verdict: 'accepted' })
+    expect(result).toMatchObject({ pulled: 2, injected: 2, verdict: 'enqueued' })
     expect([...read]).toEqual(['10000000-0000-4000-8000-00000000001e', '10000000-0000-4000-8000-000000000021'])
     const delivered = injected.map((input) => input.text).join('\n')
     expect(delivered).toContain('from="Gugu" from_id="system:gugu"')
@@ -613,10 +632,10 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
     const deps: AgentInboxReaderDeps = {
       accessToken: 'test',
       fetchUnread: async () => rows,
-      inject: async (input) => { injected.push(input); return 'accepted' },
+      inject: hostQueue(() => deps, (input) => { injected.push(input) }),
       markRead: async () => {},
     }
-    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 1, injected: 1, verdict: 'accepted' })
+    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 1, injected: 1, verdict: 'enqueued' })
     const text = injected[0]!.text
     expect(text).toContain(`from="部署告警" from_id="webhook:${hook.id}" from_type="webhook"`)
     expect(text).not.toContain('user:null')
@@ -686,7 +705,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.identities.set(OTHER_AGENT, { guguNumber: null, displayName: 'Codex 2', isAgent: true })
     const { deps, injections } = makeDeps(cloud)
 
-    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'accepted' })
+    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'enqueued' })
     expect(injections[0]!.text).toContain(
       '<message_context><![CDATA["@Codex 2" = user:agent-0000-0000-0000-000000000003 (agent)]]></message_context>',
     )
@@ -769,7 +788,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.identities.set(AGENT, { guguNumber: null, displayName: 'Codex 7', isAgent: true })
     const { deps, injections } = makeDeps(cloud)
 
-    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'accepted' })
+    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'enqueued' })
     expect(injections[0]!.text).toContain(`"@Codex 7" = user:${AGENT} (agent, you)`)
     expect(injections[0]!.text).toContain('<![CDATA[@Codex 7 tell Codex 6 your lucky number]]>')
     expect(injections[0]!.text).not.toContain(`session_message to=user:${AGENT}`)
@@ -790,7 +809,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
 
     const result = await pullAgentInbox(AGENT, deps)
 
-    expect(result).toMatchObject({ injected: 3, verdict: 'accepted' })
+    expect(result).toMatchObject({ injected: 3, verdict: 'enqueued' })
     expect(injections).toHaveLength(3)
     expect(batches).toEqual([{ agentUserId: AGENT, rows: 3, units: 3 }])
     for (const injection of injections) {
@@ -875,7 +894,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
       const batches: Array<{ agentUserId: string; rows: number; units: number }> = []
       const { deps, injections } = makeDeps(cloud, { onBatch: (batch) => batches.push(batch) })
 
-      await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 3, injected: 3, verdict: 'accepted' })
+      await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 3, injected: 3, verdict: 'enqueued' })
       expect(batches).toEqual([{ agentUserId: AGENT, rows: 3, units: 3 }])
       expect(injections.map((entry) => entry.messageId)).toEqual(['10000000-0000-4000-8000-000000000017', '10000000-0000-4000-8000-000000000008', '10000000-0000-4000-8000-000000000018'])
       expect(injections.every((entry) => entry.keys?.includes('text') && !entry.keys.includes('attachments'))).toBe(true)
@@ -958,7 +977,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     expect(unreadRowFromRpc(row).widgetId).toBeNull()
   })
 
-  it.each([false, true])('next-tool-call rows merge only for a direct transport (queue-backed=%s)', async queueBacked => {
+  it('hands each row to the host queue as its own unit, each with its own attribution', async () => {
     const cloud = new FakeCloud()
     cloud.addChat('00000000-0000-4000-8000-00000000000f', 'group')
     cloud.join('00000000-0000-4000-8000-00000000000f', AGENT, { listenMode: 'active' })
@@ -969,15 +988,12 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     const batches: Array<{ agentUserId: string; rows: number; units: number }> = []
     const { deps, injections } = makeDeps(cloud, {
       onBatch: (batch) => batches.push(batch),
-      deliveryTiming: async (): Promise<AgentInboxDeliveryTiming> => 'next-tool-call',
-      claimedSources: () => new Map(), // A source ledger exists on native transports too; it is not an admission capability.
-      queuesInbox: () => queueBacked,
+      claimedSources: () => new Map(),
     })
 
-    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 3, injected: 3, verdict: 'accepted' })
-    expect(batches).toEqual([{ agentUserId: AGENT, rows: 3, units: queueBacked ? 3 : 1 }])
-    expect(injections).toHaveLength(queueBacked ? 3 : 1)
-    if (!queueBacked) expect(injections[0]!.text).toContain('<gugu_deliveries count="3"')
+    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 3, injected: 3, verdict: 'enqueued' })
+    expect(batches).toEqual([{ agentUserId: AGENT, rows: 3, units: 3 }])
+    expect(injections).toHaveLength(3)
     assertPerMessageAttribution(injections.map(entry => entry.text).join('\n'), ['10000000-0000-4000-8000-00000000001b', '10000000-0000-4000-8000-00000000001c', '10000000-0000-4000-8000-00000000001d'])
   })
 
@@ -1014,7 +1030,7 @@ describe('入群门:agent 只收在场之后的消息(#5258)', () => {
     expect(injections).toEqual([])
 
     cloud.post({ chatId: '00000000-0000-4000-8000-00000000000b', id: '10000000-0000-4000-8000-000000000014', seq: 4, senderUserId: HUMAN, senderType: 'human', content: 'so, what do you think?' })
-    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'accepted' })
+    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'enqueued' })
     expect(injections.map((entry) => entry.messageId)).toEqual(['10000000-0000-4000-8000-000000000014'])
     expect(injections[0]!.text).not.toContain('history 1')
   })
@@ -1087,15 +1103,15 @@ describe('P-E1 游标幂等:崩溃重启重拉,恰好一次注入', () => {
   it('必失败对照(变异=游标读缓存):重拉不经真游标 ⇒ 重复注入,必须红', async () => {
     const cloud = seed()
     const cached = await cloud.fetchUnread({ agentUserId: AGENT })
-    const { deps, injections } = makeDeps(cloud, {
+    const { deps, handovers } = makeDeps(cloud, {
       // 变异:fetch 无视云端游标,永远返回首次快照。
       fetchUnread: async () => structuredClone(cached),
     })
     await pullAgentInbox(AGENT, deps)
     resetAgentInboxReaderStateForTests()
     await pullAgentInbox(AGENT, deps)
-    // 红:同一条稳定 id 被注入了两次 —— 这正是「重拉去重改坏」时判据要抓住的坏结果。
-    expect(injections.map((entry) => entry.messageId)).toEqual(['10000000-0000-4000-8000-00000000000f', '10000000-0000-4000-8000-00000000000f'])
+    // 红:同一条稳定 id 被交给宿主两次 —— 这正是「重拉去重改坏」时判据要抓住的坏结果(宿主队列按来源认出它,不再排第二份)。
+    expect(handovers).toEqual(['10000000-0000-4000-8000-00000000000f', '10000000-0000-4000-8000-00000000000f'])
   })
 })
 
@@ -1114,7 +1130,8 @@ describe('P-E2 推进时机窗口(只落已裁决的 after 支)', () => {
       markRead: async () => { throw kill },
       postDisclosure: async (input) => { disclosures.push({ chatId: input.chatId, key: input.key, reason: input.reason }) },
     })
-    await expect(pullAgentInbox(AGENT, crashDeps)).rejects.toThrow('SIGKILL between inject and advance')
+    // The host's queue settles the rows: the reader's pull is done once the unit is queued, and the kill stays the host's.
+    await expect(pullAgentInbox(AGENT, crashDeps)).resolves.toMatchObject({ injected: 1, verdict: 'enqueued' })
     expect(firstInjections).toHaveLength(1)
     expect(cloud.watermark('00000000-0000-4000-8000-000000000003', AGENT)).toBe(0)
     // The agent has the message: a read receipt that did not land is never said in the chat.
@@ -1206,7 +1223,7 @@ describe('P-E7 nudge 风暴:恰好一次注入', () => {
       inject: async (input) => {
         injections.push({ messageId: input.sourceMessageId, text: input.text })
         await gate
-        return 'accepted'
+        return { verdict: 'enqueued', completion: markInboxRowsRead(input.agentUserId, input.sources ?? [], deps) }
       },
     })
     const storm = Promise.all(Array.from({ length: 10 }, () => pullAgentInbox(AGENT, deps)))
@@ -1218,7 +1235,7 @@ describe('P-E7 nudge 风暴:恰好一次注入', () => {
     expect(cloud.markReadCalls).toHaveLength(1)
     // #6264:每个被合并的触发拿到的结果如实报出那一次真实投递,❌ 不被空手的 rerun 覆盖成 0。
     for (const result of results) {
-      expect(result).toMatchObject({ pulled: 1, injected: 1, verdict: 'accepted' })
+      expect(result).toMatchObject({ pulled: 1, injected: 1, verdict: 'enqueued' })
     }
   })
 
@@ -1230,7 +1247,7 @@ describe('P-E7 nudge 风暴:恰好一次注入', () => {
       inject: async (input) => {
         injections.push({ messageId: input.sourceMessageId, text: input.text })
         await gate
-        return 'accepted'
+        return 'enqueued'
       },
     })
     // 裸 pull ×2(绕过 single-flight)= 变异体。两个读者都在游标推进前读到同一批。
@@ -1248,7 +1265,7 @@ describe('P-E7 nudge 风暴:恰好一次注入', () => {
 
   it('必失败对照②(游标推进被注释):跨触发重复注入,必须红', async () => {
     const cloud = seed()
-    const { deps, injections } = makeDeps(cloud, {
+    const { deps, handovers } = makeDeps(cloud, {
       markRead: async () => { /* 变异:推进被注释掉 */ },
     })
     await pullAgentInbox(AGENT, deps)
@@ -1256,7 +1273,7 @@ describe('P-E7 nudge 风暴:恰好一次注入', () => {
     // 任何一次重启/另一个触发面就把坏结果显形 —— 这正是「游标才是真值」的证明。
     resetAgentInboxReaderStateForTests()
     await pullAgentInbox(AGENT, deps)
-    expect(injections.map((entry) => entry.messageId)).toEqual(['10000000-0000-4000-8000-00000000000f', '10000000-0000-4000-8000-00000000000f'])
+    expect(handovers).toEqual(['10000000-0000-4000-8000-00000000000f', '10000000-0000-4000-8000-00000000000f'])
   })
 })
 
@@ -1295,9 +1312,10 @@ describe('三态判决与失败面', () => {
       const cloud = seed()
       const { deps, wakes } = makeDeps(cloud, { inject: async input => {
         const result = await api.promptDetached({ sessionId: 'conv-1', prompt: { text: input.text, origin: 'communication' } })
-        return result.declined ? 'not-live' : {
-          verdict: 'accepted', completion: api.waitPromptDetached({ requestId: result.requestId }).then(() => undefined),
-        }
+        // The host's queue: the agent took the prompt, which settles its rows; the turn runs on as the completion.
+        return result.declined ? 'not-live' : { verdict: 'enqueued', completion: Promise.all([
+          markInboxRowsRead(input.agentUserId, input.sources ?? [], deps), api.waitPromptDetached({ requestId: result.requestId }),
+        ]).then(() => undefined) }
       } })
       expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ verdict: 'not-live', injected: 0 })
       expect(cloud.markReadCalls).toEqual([])
@@ -1306,7 +1324,7 @@ describe('三态判决与失败面', () => {
       expect((await runtime.startSession(makeStartInput({ providerSessionId: 'session-1' }))).success).toBe(true)
       const delivered = await pullAgentInbox(AGENT, deps)
       await delivered.completion
-      expect(delivered).toMatchObject({ verdict: 'accepted', injected: 1 })
+      expect(delivered).toMatchObject({ verdict: 'enqueued', injected: 1 })
       expect(cloud.markReadCalls).toHaveLength(1)
       expect(notices).not.toHaveBeenCalled()
       expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
@@ -1333,9 +1351,10 @@ describe('三态判决与失败面', () => {
       h.agent.prompt.mockRejectedValueOnce(new Error(cause))
       const { deps } = makeDeps(cloud, { inject: async input => {
         const result = await api.promptDetached({ sessionId: 'conv-1', prompt: { text: input.text, origin: 'communication' } })
-        return result.declined ? 'not-live' : {
-          verdict: 'accepted', completion: api.waitPromptDetached({ requestId: result.requestId }).then(() => undefined),
-        }
+        // The host's queue: the agent took the prompt, which settles its rows; the turn runs on as the completion.
+        return result.declined ? 'not-live' : { verdict: 'enqueued', completion: Promise.all([
+          markInboxRowsRead(input.agentUserId, input.sources ?? [], deps), api.waitPromptDetached({ requestId: result.requestId }),
+        ]).then(() => undefined) }
       }, postDisclosure: async input => { notices.push(input) } })
       const accepted = await pullAgentInbox(AGENT, deps)
       await accepted.completion!.catch(() => {})
@@ -1447,7 +1466,7 @@ describe('三态判决与失败面', () => {
     const completion = new Promise<void>((_, reject) => { fail = reject })
     const notices: Array<{ reason: string }> = []
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, completion) }),
       postDisclosure: async (input) => { notices.push(input) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
@@ -1488,7 +1507,7 @@ describe('三态判决与失败面', () => {
     const cloud = seed()
     const notices: Array<{ reason: string }> = []
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error(message))) }),
       postDisclosure: async (input) => { notices.push(input) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
@@ -1501,36 +1520,35 @@ describe('三态判决与失败面', () => {
     ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }, 'fiveHourQuota'],
     ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }, 'quota'],
     ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }, 'quota'],
-  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data, reason) => {
+  ])('keeps the %s quota reason on the persisted chat row and says the error as written', async (_engine, data, reason) => {
     const cloud = seed()
     const written: ReturnType<typeof deliveryDisclosureMessage>[] = []
     const message = errorDetail({ name: 'RequestError', message: 'HTTP 429 Too Many Requests', data })
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error(message))) }),
       postDisclosure: async input => { written.push(deliveryDisclosureMessage(input)) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
     await admitted.completion!.catch(() => {})
     expect(written).toHaveLength(1)
     expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason })
-    expect(written[0]!.content).toContain('Quota resets at 2026-12-02T17:50:00.000Z')
-    expect(written[0]!.content).not.toContain('HTTP 429')
+    expect(written[0]!.content).toBe(message)
   })
 
   it.each([
     ['HTTP 429 Retry-After: 30', 'rateLimited'],
     ['HTTP 429 apiError=usage_limit_reached, resetsAt=1796233800bad', 'quota'],
-  ])('does not publish a reset time without a provider reset instant: %s', async (message, reason) => {
+  ])('keeps the provider text without adding a reset time: %s', async (message, reason) => {
     const written = vi.fn()
     const { deps } = makeDeps(seed(), {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error(message))) }),
       postDisclosure: async input => { written(deliveryDisclosureMessage(input)) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
     await admitted.completion!.catch(() => {})
     const row = written.mock.calls[0]?.[0]
     expect(parseSystemNotice(row)).toEqual({ kind: 'turn-failure', reason })
-    expect(row.content).not.toContain('Quota resets at')
+    expect(row.content).toBe(message)
   })
 
   it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('answers a group source\'s human author only when it addressed the agent: $named', async ({ named }) => {
@@ -1538,7 +1556,7 @@ describe('三态判决与失败面', () => {
     cloud.rows[0]!.toUserIds = named ? [...named] : null
     const notices: Array<Parameters<NonNullable<AgentInboxReaderDeps['postDisclosure']>>[0]> = []
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 too many requests')) }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error('HTTP 429 too many requests'))) }),
       postDisclosure: async row => { notices.push(row) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
@@ -1553,7 +1571,7 @@ describe('三态判决与失败面', () => {
     cloud.rows[0]!.toUserIds = [AGENT]
     const notices: unknown[] = []
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 rate_limit_error: You\'ve hit your 5-hour limit')) }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error('HTTP 429 rate_limit_error: You\'ve hit your 5-hour limit'))) }),
       postDisclosure: async row => { notices.push(row) },
       failureAutoReply: async () => false,
     })
@@ -1569,7 +1587,7 @@ describe('三态判决与失败面', () => {
     const cloud = seed()
     const notices: unknown[] = []
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('API Error: 400 Invalid request parameters.')) }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error('API Error: 400 Invalid request parameters.'))) }),
       postDisclosure: async (input) => { notices.push(input) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
@@ -1582,7 +1600,7 @@ describe('三态判决与失败面', () => {
     let fail!: (error: Error) => void
     const completion = new Promise<void>((_, reject) => { fail = reject })
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion }),
+      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, completion) }),
       postDisclosure: async () => { throw new Error('write refused') },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
@@ -1601,16 +1619,16 @@ describe('三态判决与失败面', () => {
       inject: async (input) => {
         injections.push(input.sourceMessageId!)
         machineQueue.push(input.sourceMessageId!)
-        return { verdict: 'accepted', completion: Promise.resolve() }
+        return { verdict: 'enqueued', completion: agentTakes(deps, input, Promise.resolve()) }
       },
     })
 
-    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ verdict: 'accepted', injected: 1 })
+    await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ verdict: 'enqueued', injected: 1 })
     expect(cloud.markReadCalls).toEqual([{ chatId: '00000000-0000-4000-8000-000000000003', messageId: '10000000-0000-4000-8000-00000000000f' }])
     expect(machineQueue).toEqual(['10000000-0000-4000-8000-00000000000f'])
 
-    // The ACP machine drains its queued prompt at TurnEnded; the reader already advanced the
-    // durable cloud cursor at admission, so the next trigger has nothing to pull.
+    // The ACP machine drains its queued prompt at TurnEnded; taking it already advanced the
+    // durable cloud cursor, so the next trigger has nothing to pull.
     machineQueue.shift()
     await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ verdict: 'idle', injected: 0 })
     expect(injections).toEqual(['10000000-0000-4000-8000-00000000000f'])
@@ -1668,16 +1686,17 @@ describe('#6036 unread scan pagination', () => {
   it.each(['throw', 'not-live', 'not-now', 'read-failure'] as const)('a %s scan leaves its rows unread; the retry starts from unread truth', async (failure) => {
     const cloud = seed(0)
     cloud.post({ chatId: '00000000-0000-4000-8000-000000000003', id: '10000000-0000-4000-8000-00000000000d', seq: 2, senderUserId: HUMAN, senderType: 'human', toUserIds: [AGENT], content: 'follow-up' })
+    // read-failure: the host's queue takes the rows and its receipt fails; the reader's pull is done at enqueue.
     const first = makeDeps(cloud, {
-      inject: async () => {
+      ...(failure === 'read-failure' ? {} : { inject: async () => {
         if (failure === 'throw') throw new Error('provider unavailable')
-        return failure === 'read-failure' ? 'accepted' : failure
-      },
+        return failure
+      } }),
       markRead: async () => { throw new Error('receipt unavailable') },
       postDisclosure: async () => {},
     })
-    if (failure === 'throw' || failure === 'read-failure') await expect(pullAgentInbox(AGENT, first.deps)).rejects.toThrow('unavailable')
-    else expect((await pullAgentInbox(AGENT, first.deps)).verdict).toBe(failure)
+    if (failure === 'throw') await expect(pullAgentInbox(AGENT, first.deps)).rejects.toThrow('unavailable')
+    else expect((await pullAgentInbox(AGENT, first.deps)).verdict).toBe(failure === 'read-failure' ? 'enqueued' : failure)
     expect(cloud.readRows.size).toBe(0)
     const retry = makeDeps(cloud)
     await pullAgentInbox(AGENT, retry.deps)
@@ -1690,10 +1709,11 @@ describe('#6036 unread scan pagination', () => {
     const accepted: string[] = []
     let fail = true
     const { deps } = makeTerminalDeps(cloud, {
-      inject: async ({ sourceMessageId: messageId }) => {
+      inject: async (input) => {
+        const messageId = input.sourceMessageId
         if (messageId === '30000000-0000-4000-8000-000000000081' && fail) throw new Error('second page failure')
         accepted.push(messageId!)
-        return 'accepted'
+        return { verdict: 'enqueued', completion: agentTakes(deps, input, Promise.resolve()) }
       },
       postDisclosure: async () => {},
     })
@@ -1734,14 +1754,14 @@ describe('#6036 unread scan pagination', () => {
 describe('#6264 合并触发的合账', () => {
   it('前后几轮累加行数与注入数,空手的 rerun 不改写判决', () => {
     expect(combineCoalescedPulls(
-      { pulled: 1, injected: 1, verdict: 'accepted' },
+      { pulled: 1, injected: 1, verdict: 'enqueued' },
       { pulled: 0, injected: 0, verdict: 'idle' },
-    )).toEqual({ pulled: 1, injected: 1, verdict: 'accepted' })
+    )).toEqual({ pulled: 1, injected: 1, verdict: 'enqueued' })
   })
 
   it('后一轮有事实时以后一轮的判决为准', () => {
     expect(combineCoalescedPulls(
-      { pulled: 2, injected: 2, verdict: 'accepted' },
+      { pulled: 2, injected: 2, verdict: 'enqueued' },
       { pulled: 1, injected: 0, verdict: 'not-live' },
     )).toEqual({ pulled: 3, injected: 2, verdict: 'not-live' })
   })
@@ -1827,12 +1847,12 @@ describe('admission of an attachment send', () => {
     for (const entry of [row(1), row(3), row(4, otherChat)]) cloud.post(entry)
     const { deps, injections } = makeDeps(cloud, { fetchUnread })
 
-    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 1, verdict: 'accepted' })
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 1, verdict: 'enqueued' })
     expect(injections.map(input => input.messageId)).toEqual([row(4).id])
     expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([row(4).id])
 
     cloud.post(row(2))
-    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 3, verdict: 'accepted' })
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 3, verdict: 'enqueued' })
     expect(injections.map(input => input.messageId)).toEqual([row(4).id, row(1).id, row(3).id])
     assertPerMessageAttribution(injections[1]!.text, [row(1).id, row(2).id])
     expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([row(4).id, row(1).id, row(2).id, row(3).id])
@@ -1846,7 +1866,7 @@ describe('admission of an attachment send', () => {
       cloud.post(row(3))
       const { deps, injections } = makeDeps(cloud, { fetchUnread })
 
-      expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0, verdict: 'accepted' })
+      expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0, verdict: 'enqueued' })
       await vi.advanceTimersByTimeAsync(59_999)
       expect(injections).toEqual([])
       await vi.advanceTimersByTimeAsync(51)
@@ -1862,7 +1882,7 @@ describe('admission of an attachment send', () => {
     cloud.post(row(1))
     cloud.post(row(2))
     const inject = vi.fn(async (_input: AgentInboxInjectionInput) => 'enqueued' as const)
-    const { deps } = makeDeps(cloud, { fetchUnread, queuesInbox: () => true, inject })
+    const { deps } = makeDeps(cloud, { fetchUnread, inject })
 
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 2, verdict: 'enqueued' })
     expect(inject).toHaveBeenCalledOnce()
@@ -1895,7 +1915,7 @@ describe('partial batch admission', () => {
     const cloud = seedBatch()
     const work = Promise.withResolvers<void>()
     const inject = vi.fn<AgentInboxReaderDeps['inject']>()
-      .mockResolvedValueOnce({ verdict: 'accepted', completion: work.promise })
+      .mockImplementationOnce(async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, work.promise) }))
       .mockResolvedValueOnce('not-live')
     const { deps, wakes } = makeDeps(cloud, { inject })
 
@@ -1928,7 +1948,9 @@ describe('partial batch admission', () => {
   it('continues later admissions when recording the rejected row fails without a busy error', async () => {
     const cloud = seedBatch()
     const refused = new Error('provider refused the row')
-    const inject = vi.fn<AgentInboxReaderDeps['inject']>().mockResolvedValue('accepted').mockRejectedValueOnce(refused)
+    const inject = vi.fn<AgentInboxReaderDeps['inject']>()
+      .mockImplementation(async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.resolve()) }))
+      .mockRejectedValueOnce(refused)
     const recordFailure = vi.fn<NonNullable<AgentInboxReaderDeps['recordFailure']>>().mockRejectedValueOnce(new Error('failure store unavailable'))
     const postDisclosure = vi.fn(async () => {})
     const { deps } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
@@ -1997,7 +2019,7 @@ describe('group rules on the next delivery (the session context said what the se
     const d = rig({ text: 'Rule A' }, { inject: async (input) => {
       if (!live) return 'not-live'
       d.injections.push({ messageId: input.sourceMessageId, text: input.text })
-      return 'accepted'
+      return { verdict: 'enqueued', completion: agentTakes(d.deps, input, Promise.resolve()) }
     } })
     recordSessionContextRules(AGENT, [])
     d.post(1)
@@ -2005,5 +2027,105 @@ describe('group rules on the next delivery (the session context said what the se
     live = true
     await pullAgentInbox(AGENT, d.deps)
     expect(d.told()).toEqual(['Rule A'])
+  })
+})
+
+describe('the owner\'s instructions on the next delivery (the session context said which text the session has)', () => {
+  const room = '72000000-0000-4000-8000-000000000001'
+  const msg = (seq: number) => `73000000-0000-4000-8000-${String(seq).padStart(12, '0')}`
+  const at = (text: string) => ({ text, hash: `h:${text}` })
+
+  function rig(now: { text: string; hash: string }, overrides: Partial<AgentInboxReaderDeps> = {}) {
+    const cloud = new FakeCloud()
+    cloud.addChat(room, 'group')
+    cloud.join(room, AGENT)
+    const post = (seq: number) => cloud.post({ chatId: room, id: msg(seq), seq, senderUserId: HUMAN, senderType: 'human', content: `m${seq}` })
+    const readInstructions = vi.fn(async () => ({ ...now }))
+    const d = makeDeps(cloud, { readChatFacts: async () => ({ kind: 'group', source_chat_id: null, group_prompt: '' }),
+      readInstructions, postDisclosure: async () => {}, ...overrides })
+    // Told inside the delivery's envelope: what the envelope's reader draws is still only the message.
+    const told = () => d.injections.map((entry) => {
+      expect(readDeliveryEnvelope(entry.text)?.body).toMatch(/^m\d+$/)
+      return /^<gugu_delivery [^>]*>\n {2}<owner_instructions><!\[CDATA\[([\s\S]*?)\]\]><\/owner_instructions>/.exec(entry.text)?.[1] ?? null
+    })
+    return { ...d, post, readInstructions, told }
+  }
+
+  it('a session with no context read on this host is told nothing here, and nothing is read', async () => {
+    const d = rig(at('Answer in French.'))
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    expect({ told: d.told(), reads: d.readInstructions.mock.calls.length }).toEqual({ told: [null], reads: 0 })
+  })
+
+  it('tells changed instructions once, in the delivery, then nothing while they stay; emptied ones are taken back', async () => {
+    const now = at('Answer in French.')
+    const d = rig(now)
+    recordSessionContextRules(AGENT, [])
+    recordInstructionsTold(AGENT, now.hash)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    Object.assign(now, at('Answer in German.'))
+    d.post(2)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(4)
+    await pullAgentInbox(AGENT, d.deps)
+    Object.assign(now, at(''))
+    d.post(5)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Answer in German.', null, null, 'Your owner removed their instructions; follow none from before.'])
+  })
+
+  it('a delivery the session did not take leaves them untold for the next one', async () => {
+    let live = false
+    const d = rig(at('Answer in French.'), { inject: async (input) => {
+      if (!live) return 'not-live'
+      d.injections.push({ messageId: input.sourceMessageId, text: input.text })
+      return { verdict: 'enqueued', completion: agentTakes(d.deps, input, Promise.resolve()) }
+    } })
+    recordSessionContextRules(AGENT, [])
+    recordInstructionsTold(AGENT, '')
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    live = true
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Answer in French.'])
+  })
+
+  it('a session that lost them (compacted) is told the same text again; never-written instructions are not told', async () => {
+    const now = at('Answer in French.')
+    const d = rig(now)
+    recordSessionContextRules(AGENT, [])
+    recordInstructionsTold(AGENT, now.hash)
+    forgetInstructionsTold(AGENT)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    Object.assign(now, { text: '', hash: '' })
+    forgetInstructionsTold(AGENT)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Answer in French.', null])
+  })
+
+  it('reading them is no request: one delivery calls the cloud the same with or without instructions', async () => {
+    const calls = async (text: string) => {
+      resetAgentInboxReaderStateForTests()
+      const d = rig(text ? at(text) : { text: '', hash: '' })
+      const called: string[] = []
+      // Every cloud read and write of the reader goes through its deps: count them all but the local file read.
+      for (const [key, value] of Object.entries(d.deps)) {
+        if (typeof value !== 'function' || key === 'readInstructions') continue
+        ;(d.deps as unknown as Record<string, unknown>)[key] = (...args: unknown[]) => { called.push(key); return (value as (...a: unknown[]) => unknown)(...args) }
+      }
+      recordSessionContextRules(AGENT, [])
+      recordInstructionsTold(AGENT, '')
+      d.post(1)
+      await pullAgentInbox(AGENT, d.deps)
+      return { called, told: d.told() }
+    }
+    const without = await calls(''), withThem = await calls('Answer in French.')
+    expect(withThem.told).toEqual(['Answer in French.'])
+    expect(withThem.called).toEqual(without.called)
   })
 })

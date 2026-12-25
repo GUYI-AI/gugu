@@ -1,5 +1,5 @@
 {
-  "repository": "GUYI-AI/gugu-supabase",
-  "ref": "36e0ffca54b6805880e04f9688c75cd87aeb48da",
-  "status": "gugu-supabase#675 (a read position stays at or before the last committed message; it also contains #666, which gives seats from before join points were kept a join point of 0) is merged into dev at 36e0ffca."
+  "repository": "GUYI-AI/gugu-backend",
+  "ref": "f790fc56455df4df23dda0ce3290bc2120cc3384",
+  "status": "Accounts that sign in with a phone number can use the server (gugu-backend#8); gugu-backend dev through #14."
 }

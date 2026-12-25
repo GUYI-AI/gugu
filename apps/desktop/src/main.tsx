@@ -7,7 +7,10 @@ import './lib/diagnostics/errorCaptureBootstrap'
 import './lib/insecure-context-shims'
 // 没更新过的老 Android WebView(Chrome 91)没有 structuredClone,首屏渲染即抛;同样 import 即装。
 import './lib/platform/legacy-webview-shims'
+// A phone may be pointed at a self-hosted server from its sign-in screen.
+import './mobile/own-server/installPhoneOwnServer'
 import { installPasswordSaveCards } from './lib/diagnostics/passwordSaveCards'
+import { installPasswordVaultUi } from './lib/diagnostics/passwordVaultUi'
 import React from 'react'
 import { MotionConfig } from 'framer-motion'
 import App from './App'
@@ -76,6 +79,7 @@ installScrollbarAutoHide()
 followConnection()
 installStorageUnreachableNotice()
 installSelectionEnd()
+installPasswordVaultUi()
 installPasswordSaveCards()
 
 // @@@1238-platform-attr / @@@822 — surface the OS to CSS. Mac keeps native traffic lights (titleBarStyle:hiddenInset);

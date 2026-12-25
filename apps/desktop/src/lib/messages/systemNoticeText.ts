@@ -1,15 +1,14 @@
 import type { ChatCallPreview, ChatItem } from '@gugu/core/shared/types/chat'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { i18n } from '@/i18n'
-import { agentFailureText } from '../agentTurnFailure'
 import { displayAgentReferences } from '../mentionMdast'
-import { markdownPlainText, type PreviewLinkName } from '../markdownPlainText'
+import { firstFencedLine, markdownPlainText, type PreviewLinkName } from '../markdownPlainText'
 import { sendGroupPreview } from '../sendGroupPreview'
 
 // @@@system-notice-text A system row in the reader's language. The server stores one Chinese sentence in content for
 // agents and old clients; the marker says what kind of row it is (systemNotice.ts), so old rows read right too. Only
 // the names, and for member-managed which sentence, come from content. A sentence not recognised stays as written.
-// The sentences matched here are written by these gugu-supabase functions: member-joined by chat.insert_group_member,
+// The sentences matched here are written by these gugu-backend functions: member-joined by chat.insert_group_member,
 // agent-flood by chat.apply_agent_flood_rule and chat.enforce_agent_flood_passive, member-managed (left / removed /
 // made admin / admin revoked / owner transferred) by chat.announce_group_management, topic-opened by chat.create_topic,
 // webhook-changed (added / disabled / enabled again / deleted) by chat_private.announce_group_webhook.
@@ -47,8 +46,6 @@ export function systemNoticeText(notice: SystemNotice | null, content: string): 
   switch (notice?.kind) {
     case 'migration-placeholder':
       return say('group.notice.migrationPlaceholder')
-    case 'turn-failure':
-      return agentFailureText(notice.reason, content)
     case 'agent-flood':
       return content.startsWith('这条话题') ? say('group.notice.agentFloodTopic') : say('group.notice.agentFloodGroup')
     case 'member-joined': {
@@ -78,7 +75,9 @@ export function chatPreviewText(
   resolveLink?: PreviewLinkName,
 ): string {
   if (call ? call.is_sticker : chat.last_message_is_sticker) return say('attachmentView.types.image')
+  // A message that is only code or only a picture has no words: its first line of code, or that it is a picture.
   const preview = (text: string) => markdownPlainText(text, { chartLabel: say('chatPreview.chart'), resolveLink, chatId: call?.chat_id ?? chat.id })
+    || firstFencedLine(text) || (/!\[[^\]]*\]\(/.test(text) ? say('quoteLine.image') : '')
   if (call) return preview(call.preview)
   return sendGroupPreview(chat.last_message_send_group_size) ?? (chat.last_message_notice ? systemNoticeText(chat.last_message_notice, chat.last_message_preview ?? '')
     : preview(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`)))

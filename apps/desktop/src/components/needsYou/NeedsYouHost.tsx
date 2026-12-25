@@ -6,6 +6,7 @@ import { isNeedsYou } from '@gugu/core/shared/agentStatusPresentation'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { sessionPresentation, sessionReading } from '@/lib/agent-wait/watch-status'
 import { followLink } from '@/lib/guguLinks'
+import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
 import { Bell, ChevronLeft } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
 import { addEntry, batchEntries, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, subscribeEntries, unreadCount, type NotificationEntry } from '@/lib/notification-center'
@@ -22,7 +23,9 @@ import { Popover } from '../ui/Popover'
 import { menuSurfaceClassName } from '../ui/Menu'
 import { NOTIFICATION_LIST_SLOT_PREFIX, NOTIFICATION_TOGGLE_SLOT_PREFIX } from './NotificationSlot'
 import { NotificationGroupRow, NotificationRow } from './NotificationRow'
-import { bellItems } from './bellGroups'
+import { bellItems, readOnOpen, type BellItem } from './bellGroups'
+import { Approval, RequestCell, UpdateCell } from './BellActions'
+import { isRequest, listedSession, programOf, waitingOn, waitsForApproval, type BellDone } from './bellAnswers'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
 import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
@@ -38,8 +41,8 @@ import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
 
-const entryRowEstimate = () => 56
-const mobileEntryRowEstimate = () => 72
+const entryRowEstimate = () => 50
+const mobileEntryRowEstimate = () => 64
 installShellSlots()
 const EMPTY_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 const unread = (session: NeedsYouSession) => isNeedsYou(sessionPresentation(session.session, true), session.session.unseen === true)
@@ -91,16 +94,65 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
     if (!known) return
     const now = Date.now()
     for (const request of passwords) {
-      addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now,
-        title: t(request.kind === 'save' ? 'passwords.notifySave' : 'passwords.notifyUse'), detail: request.origin })
+      addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now, title: request.agentName,
+        agent: { userId: request.agent.replace(/^user:/, ''), deviceId: request.deviceId, sessionId: request.sessionId },
+        detail: t(request.kind === 'save' ? 'passwords.bellSave' : 'passwords.bellUse', { site: siteOf(request.origin) }) })
     }
     for (const device of devices) {
-      addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: t('passwords.notifyDevice', { name: device.label || t('passwords.newDevice') }) })
+      addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: device.label || t('passwords.newDevice'),
+        detail: t('passwords.bellDevice') })
     }
   }), [passwords, devices, known, t])
 }
+/** An origin as a person reads a site: without the secure scheme every one of them has. */
+const siteOf = (origin: string) => origin.replace(/^https:\/\//, '')
 /** A device asking for the passwords: one pairing attempt per code (its prompt carries no request id). */
 const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${device.deviceId}${device.code ? `/${device.code}` : ''}`
+
+/**
+ * One line with what it can be answered with (@@@bell-actions). `onToggle` opens it in place, `onOpen` goes to what it
+ * is about.
+ */
+function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }: {
+  item: Extract<BellItem, { kind: 'entry' }>
+  hosts: readonly NeedsYouHostList[]
+  mobile: boolean
+  open: boolean
+  done: BellDone | undefined
+  onDone: (key: string, done: BellDone) => void
+  onToggle: () => void
+  onOpen: () => void
+}) {
+  const { entry, folded, member } = item
+  const row = listedSession(entry, hosts)
+  const remember = useCallback((next: BellDone) => onDone(entry.key, next), [entry.key, onDone])
+  const line = { entry, folded, member: !!member, mobile, waiting: waitingOn(entry, row) }
+  // Once asked while this list is open, the line keeps its opened part whatever the session does next.
+  if (row && (done !== undefined || waitsForApproval(entry, row))) {
+    return <Approval row={row} mobile={mobile} open={open} done={done} onDone={remember} onOpenSession={onOpen}>
+      {({ openable, answered, trailing, fold }) => <>
+        <NotificationRow {...line} answered={answered} trailing={trailing} expanded={openable ? open : undefined} onOpen={openable ? onToggle : onOpen} />
+        {fold}
+      </>}
+    </Approval>
+  }
+  const program = programOf(entry)
+  const cell = isRequest(entry) ? <RequestCell entry={entry} />
+    : program ? <UpdateCell program={program} started={done === 'updating'} onStart={() => remember('updating')} />
+      : undefined
+  return <NotificationRow {...line} trailing={cell} onOpen={onOpen} />
+}
+
+/** A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
+ *  Cancel): its row puts the card back in front of the person. A card that is gone still opens its web page. */
+function openCardRow(entry: NotificationEntry): void {
+  const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
+  const notice = persistentNotices.read().find(card => card.key === noticeKey)
+  markEntryRead(entry.key)
+  if (notice?.action) notice.action.onClick()
+  else if (!notice && entry.link) openExternalLinkInBrowser(entry.link)
+  else persistentNotices.reopen(noticeKey)
+}
 
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
 export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
@@ -127,7 +179,10 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const [marking, setMarking] = useState(0)
   const [readError, setReadError] = useState<string | null>(null)
-  useEffect(() => { setReadError(null) }, [open])
+  const [done, setDone] = useState<ReadonlyMap<string, BellDone>>(() => new Map())
+  const remember = useCallback((key: string, next: BellDone) => setDone(previous => previous.get(key) === next ? previous : new Map(previous).set(key, next)), [])
+  // What was answered here is said while the list stays open; next time the line is as the centre holds it.
+  useEffect(() => { setReadError(null); setDone(new Map()) }, [open])
   const readOnHosts = useCallback(async (items: NeedsYouSession[]) => {
     setMarking(count => count + 1)
     const results = await Promise.allSettled(items.map(markNeedsYouSessionSeen))
@@ -146,6 +201,8 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
     if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
+    // A message that was not delivered: its chat, where it is sent again.
+    if (entry.chatId) return followLink({ kind: 'chat', chatId: entry.chatId })
     if (entry.kind === 'agent' && entry.agent) {
       const { deviceId, sessionId, userId } = entry.agent
       const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)
@@ -166,24 +223,17 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       if (device) return openPasswordDevicePrompt(device.deviceId)
       return
     }
-    if (entry.kind === 'card') {
-      const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
-      const notice = persistentNotices.read().find(card => card.key === noticeKey)
-      markEntryRead(entry.key)
-      // A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
-      // Cancel): its row puts the card back in front of the person.
-      if (notice?.action) notice.action.onClick()
-      else persistentNotices.reopen(noticeKey)
-    }
+    if (entry.kind === 'card') openCardRow(entry)
   }
-  // A group is read as one (@@@bell-error-groups): opening it, or opening one of its members, reads all of it, here and on
-  // the hosts, as Mark all read does for its rows.
+  // What one line holds is read as one (@@@bell-lines, and a group's, @@@bell-error-groups): opening it reads all of it,
+  // here and on the hosts, as Mark all read does.
   const readGroup = (entries: readonly NotificationEntry[]) => {
-    for (const entry of entries) markEntryRead(entry.key)
+    batchEntries(() => { for (const entry of entries) markEntryRead(entry.key) })
     const ids = new Set(entries.map(entry => `${entry.agent?.deviceId}/${entry.agent?.sessionId}`))
     void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)))
   }
-  const toggleGroup = (key: string, entries: readonly NotificationEntry[]) => {
+  // A line or a group opens in place; opening it reads it.
+  const toggleOpen = (key: string, entries: readonly NotificationEntry[]) => {
     const opening = !expanded.has(key)
     setExpanded(previous => { const next = new Set(previous); if (opening) next.add(key); else next.delete(key); return next })
     if (opening) readGroup(entries)
@@ -195,10 +245,14 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const list = (head: ReactNode) => <>
     <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2" data-phone-notification-controls={mobile ? '' : undefined}>
       {head}
-      {notificationCount > 0 && <Button size="sm" variant="ghost" data-phone-notification-pill={mobile ? '' : undefined} data-testid="notification-mark-all-read" disabled={marking > 0} onClick={markAll}>{t('chatList.markAllRead', { ns: 'messaging' })}</Button>}
+      {/* Keep the action's space when the last unread entry clears so the list stays put. */}
+      <Button size="sm" variant="ghost" data-phone-notification-pill={mobile ? '' : undefined} data-testid="notification-mark-all-read"
+        className={notificationCount === 0 ? 'invisible' : undefined} disabled={notificationCount === 0 || marking > 0} onClick={markAll}>
+        {t('chatList.markAllRead', { ns: 'messaging' })}
+      </Button>
     </div>
     {showEmpty ? <div className="grid min-h-0 flex-1 place-items-center px-4 pb-4" data-testid="notification-list">
-      <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? 'w-[104px]' : 'w-[88px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
+      <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? undefined : 'w-[116px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
     </div> : <div ref={setScroller} data-testid="notification-list" data-notification-scroll="" data-phone-nav-clearance="" data-growing-list="" role="listbox" aria-label={title} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
       {/* The rows carry their own 8 px; what the list says about itself starts in the same column as the title and rows. */}
       <div className="px-2">
@@ -208,10 +262,10 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       </div>
       <GrowingList scroller={scroller} count={items.length} getKey={index => { const item = items[index]!; return item.kind === 'group' ? item.key : item.entry.key }} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
         const item = items[index]!
-        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
-        const { entry, member } = item
-        const group = member ? items.find(other => other.kind === 'group' && other.key === member) : undefined
-        return <NotificationRow entry={entry} member={!!member} mobile={mobile} onOpen={() => { if (group?.kind === 'group') readGroup(group.entries.filter(other => other !== entry)); openEntry(entry) }} />
+        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleOpen(item.key, item.entries)} />
+        const { entry, folded } = item
+        return <EntryLine item={item} hosts={hosts} mobile={mobile} open={expanded.has(entry.key)} done={done.get(entry.key)} onDone={remember}
+          onToggle={() => toggleOpen(entry.key, readOnOpen(item))} onOpen={() => { if (folded.length) readGroup(readOnOpen(item)); openEntry(entry) }} />
       }} />
     </div>}
   </>
@@ -229,7 +283,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
         {mobile ? <Hint label={title} side="bottom">{bell}</Hint> : <Popover.Root open={open} onOpenChange={setSidebarNotificationsOpen}>
           <Hint label={title} side="bottom"><Popover.Trigger render={bell} /></Hint>
           <Popover.Portal><Popover.Positioner side="right" align="end" sideOffset={8} collisionPadding={8}>
-            <Popover.Popup aria-label={title} data-testid="notification-popover" className={`${menuSurfaceClassName} flex max-h-[min(560px,80vh)] w-[360px] flex-col`}>
+            <Popover.Popup aria-label={title} data-testid="notification-popover" data-notification-popover="" className={`${menuSurfaceClassName} flex max-h-[min(560px,80vh)] w-[360px] flex-col`}>
               {list(<Popover.Title className="m-0 text-[length:var(--font-body)] font-medium">{title}</Popover.Title>)}
             </Popover.Popup>
           </Popover.Positioner></Popover.Portal>
@@ -241,7 +295,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     return createPortal(list(
       <Button size="sm" variant="ghost" data-phone-notification-pill="" data-testid="notification-back"
         aria-label={t('chatArea.backToList', { ns: 'messaging' })} title={t('chatArea.backToList', { ns: 'messaging' })} onClick={() => setSidebarNotificationsOpen(false)}>
-        <ChevronLeft size={16} />{t('shell.chats', { ns: 'main' })}
+        <ChevronLeft size={16} />{t('shell.messagesMobile', { ns: 'main' })}
       </Button>), element, key)
   })}</>
 })

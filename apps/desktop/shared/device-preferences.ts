@@ -1,13 +1,20 @@
 /**
  * @@@device-preferences — this device's own preferences: theme, language, sidebar tint, tray badge, chat notifications,
  * meeting reminder. One store per shell, chosen once (src/lib/devicePreferences.ts), ❌ "read one, else the other":
- * - desktop: main's app setting `devicePreferences`. Main applies theme, language and tray badge from it itself; the
- *   renderer gets it before its first frame in the first-frame answer (shared/first-frame.ts).
+ * - desktop: main's file, read and written over the window's own channels below, whichever process holds the account's
+ *   data. Main applies theme, language and tray badge from it itself; the renderer gets it before its first frame in the
+ *   first-frame answer (shared/first-frame.ts).
  * - web / phone: localStorage, under the keys below, one key per preference as the desktop also kept them before.
  * The desktop's old keys are moved into main once: preload sends what they hold with its first-frame request, main
  * adopts what it has no value of its own for, and preload deletes the keys main settled.
  * Dependency-free: preload, main and the renderer import it.
  */
+
+/** The window's channels: the preferences as stored; store these (answers them as stored). */
+export const DEVICE_PREFERENCES_READ_CHANNEL = 'device-preferences:read'
+export const DEVICE_PREFERENCES_WRITE_CHANNEL = 'device-preferences:write'
+/** The page tells the window the account's settings that take effect in it (window-settings.ts). */
+export const WINDOW_SETTINGS_CHANNEL = 'window:account-settings'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 export type LocalePreference = 'system' | 'zh-CN' | 'en-US'

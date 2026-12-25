@@ -15,3 +15,10 @@ export const UNRECORDED_PROMPT = 'guguUnrecorded';
  */
 export const SESSION_CONTEXT_SENT = 'guguSessionContextSent';
 export type SessionContextSent = { digest: string; providerSessionId: string };
+
+/**
+ * A user message's `_meta` key: this prompt carried the host's turn context (`SessionCell.setTurnContext`), as the text
+ * whose digest is the value. That context is on the wire only, never a transcript row: the host learns from this which
+ * turn carried what it handed over.
+ */
+export const TURN_CONTEXT_SENT = 'guguTurnContextSent';
