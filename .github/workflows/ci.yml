@@ -374,6 +374,8 @@ jobs:
       - run: pnpm build:renderer:ci
       - name: Check the bundle against the engine floor
         run: node scripts/checks/check-engine-floor.mts dist
+      - name: Build the China edition
+        run: GUGU_REGION=cn pnpm build:renderer:ci
   desktop-build-linux:
     name: Desktop app build (ubuntu-24.04)
     needs: changes
