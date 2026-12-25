@@ -17,6 +17,7 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
       privateLogin: unknown
     }) => 'server-agent'),
     installPasswordBetaHost: vi.fn(),
+    bindHostPasswordVault: vi.fn(),
     passwordBetaAgent: 'desktop-agent',
     serverSessionPrivateLogin: vi.fn(),
     passwordRequestPresentation: () => ({ agentName: 'Agent', sessionTitle: 'Session' }),
@@ -47,7 +48,7 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
     notifyPasswordVault: vi.fn(),
     emdash, getSessionpageAuth, localDeviceId, bindPasswordBetaAgent, crossMachine,
     crossMachineRequester: { call }, PASSWORD_AGENT_RPC: 'password-agent',
-    deviceKind: () => kind, callWindow, PASSWORD_WINDOW_CALL: 'password-window', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
+    deviceKind: () => kind, callWindow, PASSWORD_WINDOW_CALL: 'password-window', passwordVaultOfWindow: 'window-vault', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
     process: { env: { ...(serverMode ? { GUGU_SERVER_MODE: '1' } : {}), ...(accountProcesses ? { GUGU_ACCOUNT_PROCESS_MODE: '1' } : {}) } },
     mainWindow: null, SERVER_MODE: serverMode, desktopClosureBootReady: closureReady,
     desktopClosureHost: () => ({ isSealed }),
@@ -117,6 +118,8 @@ describe('password vault host wiring', () => {
     const f = install(serverMode, true, kind, accountProcesses)
     const host = f.emdash.createServerPasswordAgent.mock.calls[0]?.[0]
     expect(host?.privateLogin ? 'its own browser' : 'the open tab').toBe(where)
+    // Connectors and Apps use the window's vault from an account's own process; a server has none.
+    expect(f.emdash.bindHostPasswordVault.mock.calls).toEqual(serverMode && kind === 'desktop' ? [['window-vault']] : [])
     expect(f.bindPasswordBetaAgent).toHaveBeenCalledExactlyOnceWith(host ? 'server-agent' : 'desktop-agent')
   })
 
