@@ -88,18 +88,19 @@ describe('working a page', () => {
   }
 
   it('leaves an address that does not answer, with the page prepared before it opens the next one', async () => {
-    const { answer: _answer, ...answers } = loading()
-    const view = open(answers, true)
+    const { answer, ...answers } = loading()
+    const view = open({ ...answers, 'Page.navigate': answer }, true)
     await view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)
     expect(send.mock.calls.map(([method]) => method)).toEqual(['Page.enable', 'Target.setAutoAttach', 'Emulation.setTouchEmulationEnabled', 'Page.navigate'])
   })
 
-  it('reads the page after a goto whose own time ended before the page was ready', async () => {
+  it('does not say a page opened that answers nothing, and reads it once it does', async () => {
     const { answer, ...answers } = loading()
     const view = open({ ...answers, 'Accessibility.getFullAXTree': () => ({ nodes: [node(1, 'RootWebArea', '', undefined, [2]), node(2, 'button', 'Pour', 1)] }) })
     const first = new AbortController()
-    await view.act({ kind: 'navigate', url: 'https://tea.example/' }, first.signal)
-    first.abort(new Error('too late'))
+    const goto = view.act({ kind: 'navigate', url: 'https://tea.example/' }, first.signal)
+    setTimeout(() => first.abort(new Error('too late')), 400)
+    await expect(goto).rejects.toThrow('too late')
     const read = view.act({ kind: 'ax', full: true }, signal)
     answer()
     expect(await read).toContain('button "Pour"')

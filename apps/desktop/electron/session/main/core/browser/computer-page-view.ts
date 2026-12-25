@@ -137,7 +137,7 @@ export function computerPageView(page: WebContents, options: {
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
     if (!prepared) { prepared = prepare(); prepared.catch(() => { /* Told to each action that waits for it. */ }) }
     // While an address does not answer, Chrome does not answer Page.enable either. A goto is what leaves such an address,
-    // so it goes out behind the preparation without waiting for its answers.
+    // so it goes out behind the preparation without waiting for its answers, and waits for them before it says it opened.
     if (action.kind !== 'navigate') await until(prepared, signal)
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
     if (action.kind === 'dialog') {
@@ -296,6 +296,7 @@ export function computerPageView(page: WebContents, options: {
       navigate: async action => {
         const { errorText } = await cdp('Page.navigate', { url: action.url }) as { errorText?: string }
         if (errorText) throw new Error(`The page did not open: ${errorText}`)
+        await until(prepared!, signal)
       },
       history: async action => {
         if (action.go === 'reload') { await cdp('Page.reload'); return }
