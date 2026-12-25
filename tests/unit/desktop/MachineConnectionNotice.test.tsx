@@ -60,7 +60,7 @@ describe('machine connection notice', () => {
 
   it.each([
     ['en-US', 'Cannot reach d22 right now.', 'Showing the last available content.', 'temporarily unavailable.'],
-    ['zh-CN', '暂时连不上 d22。', '显示的是上次的内容。', '暂时看不到。'],
+    ['zh-CN', '暂时连不上d22。', '显示的是上次的内容。', '暂时看不到。'],
   ])('distinguishes unreachable, cached and unavailable (%s)', async (lang, unreachable, cached, unavailable) => {
     const render = mount(lang)
     await render([{ ...d22, offline: false, cached: true }])

@@ -322,7 +322,8 @@ export const ProjectsPage = observer(function ProjectsPage({
       ) : null}
       {failure && <ReadFailed kind="page" data-testid="machine-connection-empty" message={failure.title} reason={failure.reason} advice={failure.hint}
         onRetry={() => retrySessions(issues.map(issue => issue.id))} />}
-      <MachineConnectionNotice hidden={result} issues={issues} content="sessions" onRetry={retrySessions} />
+      <MachineConnectionNotice hidden={result} issues={issues} content="sessions" onRetry={retrySessions}
+        cause={phoneOnline ? undefined : tCommon('machineNotice.phoneDown')} />
 
       {!result && nothingYet && (waitingForMachines || refreshing) ? (
         <AgentWatchLoading label={waitingForMachines ? t('agentWatch.machines.loading') : t('agentWatch.projects.loading')} />

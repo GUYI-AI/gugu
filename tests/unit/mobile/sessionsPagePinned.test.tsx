@@ -474,6 +474,18 @@ describe('ProjectsPage — 所有机器一页', () => {
     })
   })
 
+  it('手机自己没网、有上次的内容:横条说手机没连上网,❌ 点电脑的名', async () => {
+    phoneNetwork.online = false
+    try {
+      write('thinkpad', [summary('live-1', 1)])
+      updateDeviceSessions('thinkpad', { loading: false, error: '此刻连不上「ThinkPad」。' })
+      await renderPage([device({ device_id: 'thinkpad', label: 'ThinkPad' })])
+      const banner = harness.container.querySelector('[data-testid="machine-connection-notice"]')
+      expect(banner?.textContent).toMatch(/手机没连上网。.*上次的内容|This phone is not connected.*last available content/)
+      expect(banner?.textContent).not.toContain('ThinkPad')
+    } finally { phoneNetwork.online = true }
+  })
+
   it('电脑都关着、又没读到过:页面直接说谁离线、怎么办,❌ 说读取失败', async () => {
     shell.phone = true
     await renderPage([device({ device_id: 'thinkpad', label: 'ThinkPad', is_online: false, status: 'offline' })])

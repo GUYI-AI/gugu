@@ -411,7 +411,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await expect.element(banner).not.toHaveTextContent('12000');
     await banner.getByRole('button', { expanded: false }).click();
     await expect.element(banner.getByText('off离线。')).toBeVisible();
-    await expect.element(banner.getByText('暂时连不上 d22。')).toBeVisible();
+    await expect.element(banner.getByText('暂时连不上d22。')).toBeVisible();
 
     click('session-history-machine');
     const offline = screen.getByTestId('session-history-machine-dev-off');

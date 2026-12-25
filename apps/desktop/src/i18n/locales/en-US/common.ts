@@ -53,6 +53,7 @@ export default {
     "pageOfflineHint": "Turn this computer on, connect it to the network, then try again",
     "pageOfflineHintMany": "Turn these computers on, connect them to the network, then try again",
     "singleUnreachable": "Cannot reach {{device}} right now.",
+    "phoneDown": "This phone is not connected.",
     "manyOffline": "{{count}} devices offline: {{names}}.",
     "manyUnreachable": "{{count}} devices cannot be reached right now: {{names}}.",
     "moreNames": "{{names}}, and others",
