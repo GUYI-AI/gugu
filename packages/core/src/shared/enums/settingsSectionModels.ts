@@ -25,7 +25,7 @@ export type ActiveSection =
   | 'apps'
   // Legacy route only: the assistant's chat tools, part of its connected apps (in its App).
   | 'channels'
-  // #7199 手机当设备:云端的个人助理能用这台手机做哪些事。只在手机壳上(桌面的「这台电脑能做的事」在「设备」里)。
+  // #7199 手机当设备:云端的个人助理能用这台手机做哪些事。只在手机壳上(桌面的在「本机控制」里)。
   | 'phone'
   // Settings the session page holds (its own components draw them, product spec); only where a task host runs.
   | 'sessions'
