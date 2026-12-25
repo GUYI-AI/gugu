@@ -156,10 +156,16 @@ export async function consentTimeline() {
 }
 
 export async function notificationPreferences() {
-  const [{ appSettingsService }, { systemNotificationsUsable }] = await Promise.all([
-    import('./settings/settings-service'), import('./agent-hooks/system-notifications'),
+  const [{ appSettingsService }, { systemNotificationsUsable }, { windowWorkspaceRequest }] = await Promise.all([
+    import('./settings/settings-service'), import('./agent-hooks/system-notifications'), import('./apps/app-workspace-account'),
   ]);
-  const notificationSettings = () => appSettingsService.get('notifications').then(({ enabled, sound }) => ({ enabled, sound }));
+  // They are the account's: a window whose accounts run in their own processes asks the one it shows.
+  const notificationSettings = async (): Promise<{ enabled: boolean; sound: boolean }> => {
+    const window = windowWorkspaceRequest();
+    if (window) return window.notifications();
+    const { enabled, sound } = await appSettingsService.get('notifications');
+    return { enabled, sound };
+  };
   return { notificationSettings, systemUsable: systemNotificationsUsable };
 }
 

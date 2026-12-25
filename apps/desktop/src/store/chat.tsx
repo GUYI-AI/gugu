@@ -24,7 +24,7 @@ import { bindMessageWindows, seedCacheFromDisk } from './chatDiskWindow'
 import { platform } from '../platform'
 import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chatOutboxWiring'
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
-import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
+import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftStore } from './chatContext'
 import { attachChatLine } from '../lib/chatLineChannel'
 import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
@@ -58,8 +58,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const [activeChatId, setActiveChatIdState] = useActiveChatTransitionState()
   const [chatsLoad, setChatsLoad] = useState<ListLoad>(NOT_READ) // failed = 最近一次读失败了(#2118:空着不是「没有」)
   const { track: trackMessageRead, noteFreshRead: noteFreshMessageRead, failureOf: messageReadFailureOf } = useMessageReadFailures() // #7199 读失败按会话、按最新一次读记
-  const { dropTextDraft, ...textDraftContext } = useTextDraftStore(userId)
-  const draftMentionContext = useDraftMentionsStore(userId), draftQuoteContext = useDraftQuotesStore(), draftWhisperContext = useDraftWhispersStore()
+  const { dropTextDraft, ...draftContext } = useDraftStore(userId)
   // @@@draft-attachment (#1872) - per-chat queued-attachment store (state/set/get/drop live in the hook).
   const { dropDraftAttachments, ...draftAttachmentContext } = useDraftAttachmentsStore()
   const onRemovedRef = useRef<(chatId: string) => void>(() => undefined)
@@ -570,8 +569,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         leaveGroup,
         setChatNotificationLevel,
         setAlias, markRead,
-        ...textDraftContext,
-        ...draftMentionContext, ...draftQuoteContext, ...draftWhisperContext,
+        ...draftContext,
         ...draftAttachmentContext,
       }}
     >

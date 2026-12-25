@@ -1,3 +1,4 @@
+import { ownAccounts } from '@gugu/core/region';
 import {
   agentConfigContract,
   agentConfigRuntimeContract,
@@ -265,11 +266,11 @@ export function withHostResolvedCli(
     listConnections: (input) => connectionOperation(() => listHarnessConnections(input.providerId)),
     listCustomModels: () => connectionOperation(listCustomModels),
     lookupCustomModelEfforts: ({ ids }) => connectionOperation(() => lookupCustomModelEfforts(ids)),
-    saveCustomModel: (input) => connectionOperation(() => saveCustomModel(input)),
+    saveCustomModel: (input) => ownAccountOperation(() => saveCustomModel(input)),
     removeCustomModel: ({ connectionId }) => connectionOperation(() => removeCustomModel(connectionId)),
     testCustomModel: (input) => connectionOperation(() => testCustomModel(input)),
     detectCustomModelProtocols: (input) => connectionOperation(() => detectCustomModelProtocols(input)),
-    createConnection: (input) => connectionOperation(() =>
+    createConnection: (input) => ownAccountOperation(() =>
       input.providerId === 'codex' ? beginCodexAccountLogin(input) : createHarnessConnection(input)),
     renameConnection: (input) => connectionOperation(() => renameHarnessConnection(input)),
     // 读模型清单在宿主里做:key 只发给那个地址本身(#2507)。
@@ -332,6 +333,7 @@ export function withHostResolvedCli(
     startLogin: async (input, options) => {
       const { providerId, connectionId } = input;
       const starting = (async () => {
+        ownAccounts.assertAllowed();
         const runContext = await runContextFor({ ...input, connectionId: harnessLoginConnectionId(providerId, connectionId), forLogin: true });
         if (providerId === 'codex') log.info('Codex subscription sign-in started', { connectionId: runContext.connectionId });
         return client.startLogin({ ...input, runContext }, options);
@@ -385,6 +387,11 @@ export function withHostResolvedCli(
     },
   };
 }
+
+const ownAccountOperation = <T>(operation: () => Promise<T>) => connectionOperation(async () => {
+  ownAccounts.assertAllowed();
+  return operation();
+});
 
 async function connectionOperation<T>(operation: () => Promise<T>): Promise<Result<T, AgentConfigAuthError>> {
   try { return ok(await operation()); }

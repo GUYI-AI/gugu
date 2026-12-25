@@ -686,6 +686,21 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('a first message its host refuses is drawn as failed, once, with its file and its resend, ❌ as still going', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    const text = 'Which products fall?\n\n[sales.csv](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
+    runInAction(() => store.chatState.session.setPendingPrompt({ id: 'first', text: 'Which products fall?', sentAt: 5000, starting: 'starting', held: true }));
+    Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [{ id: 'first', sessionId: store.runtimeSessionId,
+      accountId: 'test-owner', deviceId: null, text, createdAt: 5000, queued: false, admission: 'rejected', failure: { code: 'send-failed', message: 'refused' } }] });
+    inputsChanged();
+    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    expect(store.chatState.session.state.pendingMessages).toMatchObject([{ id: 'first', text, delivery: { state: 'failed', retryable: true } }]);
+    expect(store.affordances.isWorking).toBe(false);
+    store.dispose();
+  });
+
   it('a refused sender input or a settled, discardable host row can be let go; nothing else can', async () => {
     const { store } = storeFor();
     store.bootstrap();

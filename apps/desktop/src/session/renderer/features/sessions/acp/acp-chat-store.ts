@@ -39,6 +39,8 @@ import { permissionWaitKind, type AcpPermissionRequest } from '@gugu/session-cor
 import type { AgentState, HistoryPage, PermissionWaitKind, SessionState } from '@gugu/session-core/acp';
 import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
+import { cancelWaitingInput } from '@/lib/agents/cancelWaitingInput';
+import { draftReturn } from './keep-composer-draft';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
 import { creationMessageId, lifeAtRest, lifeIsStarting, startPhase, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
@@ -712,6 +714,12 @@ export class AcpChatStore {
       : discardSessionLifeRow(this.runtimeSessionId, itemId));
   }
 
+  cancelWaitingSend(itemId: string): void {
+    const row = sessionLifeView(this.runtimeSessionId)?.pending.items.find(item => item.messageId === itemId);
+    if (row) void cancelWaitingInput({ id: itemId, text: row.text, discard: () => discardSessionLifeRow(this.runtimeSessionId, itemId),
+      giveBack: draftReturn(this) });
+  }
+
   beginMessageEdit(itemId: string): void { editRevert.beginMessageEdit(this, itemId); }
 
   changeMessageEdit(itemId: string, text: string): void { editRevert.changeMessageEdit(this, itemId, text); }
@@ -928,7 +936,9 @@ export class AcpChatStore {
     starting: PendingPrompt['starting'],
   ): boolean {
     const ordinarySender = sender.filter(row => row.admission !== 'rejected');
-    if (prior?.delivery || ordinarySender.some(row => row.queued === false)) {
+    // The first words, drawn before any row had them, are refused too: the refused row draws them from here, with its resend.
+    const refused = sender.some(row => row.id === prior?.id && row.admission === 'rejected');
+    if (prior?.delivery || refused || ordinarySender.some(row => row.queued === false)) {
       const transcript = this.chatState.transcript.state;
       const pending = projectSessionPendingInput(prior, sender, view?.pending.items ?? [],
         [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])], this._hostEmitsInserts(), view !== null && lifeAtRest(view));

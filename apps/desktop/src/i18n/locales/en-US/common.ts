@@ -48,7 +48,12 @@ export default {
   },
   "machineNotice": {
     "singleOffline": "{{device}} is offline.",
+    "pageOffline": "{{names}} is offline",
+    "pageOfflineMany": "{{names}} are offline",
+    "pageOfflineHint": "Turn this computer on, connect it to the network, then try again",
+    "pageOfflineHintMany": "Turn these computers on, connect them to the network, then try again",
     "singleUnreachable": "Cannot reach {{device}} right now.",
+    "phoneDown": "This phone is not connected.",
     "manyOffline": "{{count}} devices offline: {{names}}.",
     "manyUnreachable": "{{count}} devices cannot be reached right now: {{names}}.",
     "moreNames": "{{names}}, and others",
@@ -77,6 +82,7 @@ export default {
     "connecting": "Connecting",
     "unreachable": "Temporarily unreachable",
     "deviceOffline": "Device offline",
+    "computerOffline": "Computer offline",
     "lastSeen": "Last online {{time}}",
     "retry": "Reconnect"
   },
@@ -125,6 +131,7 @@ export default {
   },
   "link": {
     "down": "Not connected",
+    "phoneDown": "This phone is not connected",
     "waiting": "Waiting for the network…",
     "waitingHint": "It loads once connected"
   },

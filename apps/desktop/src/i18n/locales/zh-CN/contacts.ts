@@ -38,6 +38,7 @@ export default {
     "guguNumber": "咕咕号",
     "listSeparator": "，",
     "loadFailed": "加载失败",
+    "saveTimedOut": "保存超时，请重试。",
     "loading": "加载中…",
     "noMatches": "无匹配结果",
     "person": "个人",
@@ -347,7 +348,9 @@ export default {
     "source": "来源",
     "unconfigured": "未配置",
     "findMessages": "查找该成员的消息",
-    "findMessagesShort": "查找消息",
+    "findMessagesShort": "查找",
+    "addFriendShort": "加好友",
+    "sendMessageShort": "发消息",
     "viewProfile": "查看 {{name}} 的资料",
     "whisper": "悄悄话"
   },

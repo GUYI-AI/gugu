@@ -106,22 +106,23 @@ export class NavigationHistoryStore {
   }
 
   back(apply: (entry: HistoryEntry) => void): void {
-    if (!this.canGoBack) return;
-    this.index--;
-    this.navigating = true;
-    try {
-      apply(this.entries[this.index]!);
-    } finally {
-      this.navigating = false;
-    }
+    if (this.canGoBack) this._moveTo(this.index - 1, () => apply(this.entries[this.index]!));
   }
 
   forward(apply: (entry: HistoryEntry) => void): void {
-    if (!this.canGoForward) return;
-    this.index++;
+    if (this.canGoForward) this._moveTo(this.index + 1, () => apply(this.entries[this.index]!));
+  }
+
+  /** Back past every step `left` matches (all of them: before the first step). `apply` shows the page returned to. */
+  leave(left: (entry: HistoryEntry) => boolean, apply: () => void): void {
+    this._moveTo(this.entries.findLastIndex((entry, index) => index <= this.index && !left(entry)), apply);
+  }
+
+  private _moveTo(index: number, apply: () => void): void {
+    this.index = index;
     this.navigating = true;
     try {
-      apply(this.entries[this.index]!);
+      apply();
     } finally {
       this.navigating = false;
     }

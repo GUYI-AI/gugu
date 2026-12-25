@@ -1,32 +1,60 @@
 import { app, clipboard, shell } from 'electron'
 import type { DeviceRuntimeHost } from '@gugu/core'
-import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
+import { deviceKind } from '../shared/device-kind'
+import { createAccountDeviceActionsRuntime, createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime, type WindowDeviceActionsRuntime } from './device-actions/runtime'
+import { DEVICE_ACTIONS_WINDOW_CALL } from './device-actions/window-actions'
+import { callWindow, onWindowAttached } from './server/window-calls'
 import { createLogger } from './lib/logger'
 import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
 import { resourceReadings } from './sessionpage/host-api/resources'
 
-/** Read the device ID on demand and the current host when grants change. */
+/** Read the device ID on demand and the current host when what this computer can do changes. */
 interface DeviceActionsRuntimeHostDeps {
   localDeviceId: () => Promise<string | null>
   deviceRuntimeHost: () => DeviceRuntimeHost | null
-  SERVER_MODE: boolean
 }
 
 /** Build on demand. Resource monitoring and shutdown only read the existing instance. */
 export function createDeviceActionsRuntimeHost(deps: DeviceActionsRuntimeHostDeps) {
-  let instance: DeviceActionsRuntime | null = null
+  // An account process of the desktop is not a server: its computer has a clipboard and a screen, and the window has them.
+  const inWindow = !(process.env.GUGU_SERVER_MODE === '1' && deviceKind() === 'desktop')
+  let window: WindowDeviceActionsRuntime | null = null
+  let account: DeviceActionsRuntime | null = null
+  const windowDeviceActions = () => window ??= announced(deps, buildDeviceActionsRuntime(deps))
   return {
-    deviceActionsRuntime: () => instance ??= buildDeviceActionsRuntime(deps),
-    deviceActionsRuntimeInstance: () => instance,
+    deviceActionsRuntime: (): DeviceActionsRuntime => inWindow ? windowDeviceActions() : account ??= announced(deps, buildAccountRuntime(deps)),
+    /** Only where the window is (Settings → Device control, and what its account processes ask). */
+    windowDeviceActions,
+    deviceActionsRuntimeInstance: (): DeviceActionsRuntime | null => window ?? account,
   }
 }
 
-function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceActionsRuntime {
-  const { localDeviceId, deviceRuntimeHost, SERVER_MODE } = deps
-  const log = createLogger('device-actions')
-  const runtime = createDeviceActionsRuntime({
-    deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error("Local device identity is unavailable"); return id },
+/** The device row says what changed at once: callers do not wait for the next 30-second heartbeat (#7199). */
+function announced<T extends DeviceActionsRuntime>(deps: DeviceActionsRuntimeHostDeps, runtime: T): T {
+  runtime.onCapabilityChanged(() => { void deps.deviceRuntimeHost()?.notifyHostInfoChanged() })
+  return runtime
+}
+
+/** What both kinds of runtime are told about this process. */
+const common = ({ localDeviceId }: DeviceActionsRuntimeHostDeps) => ({
+  deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error("Local device identity is unavailable"); return id },
+  nativeDir: nativeComponentsDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
+  isPackaged: app.isPackaged,
+  log: createLogger('device-actions'),
+})
+
+function buildAccountRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceActionsRuntime {
+  return createAccountDeviceActionsRuntime({
+    ...common(deps),
+    call: (question) => callWindow(DEVICE_ACTIONS_WINDOW_CALL, question),
+    onAttached: onWindowAttached,
+  })
+}
+
+function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): WindowDeviceActionsRuntime {
+  return createDeviceActionsRuntime({
+    ...common(deps),
     userData: app.getPath('userData'),
     deps: {
       clipboardRead: async () => await clipboard.readText(),
@@ -55,13 +83,7 @@ function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceAc
         return { mimeType: small.type, data: Buffer.from(small.bytes).toString('base64'), width: small.width, height: small.height }
       },
     },
-    nativeDir: nativeComponentsDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-    isPackaged: app.isPackaged,
-    serverMode: SERVER_MODE,
+    serverMode: deviceKind() === 'server',
     openSystemSettings: (url) => shell.openExternal(url),
-    log,
   })
-  // #7199 Advertise grants as soon as they change, so callers do not wait for the next 30-second heartbeat.
-  runtime.onGrantsChanged(() => { void deviceRuntimeHost()?.notifyHostInfoChanged() })
-  return runtime
 }

@@ -38,6 +38,7 @@ export default {
     "guguNumber": "Gugu ID",
     "listSeparator": ", ",
     "loadFailed": "Could not load",
+    "saveTimedOut": "Saving timed out. Try again.",
     "loading": "Loading…",
     "noMatches": "No matches",
     "person": "People",
@@ -348,6 +349,8 @@ export default {
     "unconfigured": "Not configured",
     "findMessages": "Find this member's messages",
     "findMessagesShort": "Search",
+    "addFriendShort": "Add",
+    "sendMessageShort": "Chat",
     "viewProfile": "View {{name}} profile",
     "whisper": "Whisper"
   },

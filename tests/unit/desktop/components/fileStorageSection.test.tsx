@@ -26,6 +26,9 @@ vi.mock('../../../../apps/desktop/src/lib/fileStorage', () => ({
     ;(await import('../../../../apps/desktop/src/lib/ownSettings')).ownSettings.set(['user'], row())
   },
 }))
+// The devices here are the ones a test puts in the replica. Left real, the read loads the chat service on demand, can
+// still be loading it when this file ends, and then asks the backend from inside the next file of the same worker.
+vi.mock('../../../../apps/desktop/src/store/devicesRead', () => ({ readDevices: async (_owner: string, cache: { previous: () => unknown[] }) => cache.previous() }))
 vi.mock('../../../../apps/desktop/src/components/settings/FileStorageDashboard', () => ({ FileStorageDashboard: () => null }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<object>(), useTranslation: () => ({ t: (key: string) => key }) }))
