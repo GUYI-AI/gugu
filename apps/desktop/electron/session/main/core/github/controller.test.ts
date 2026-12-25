@@ -25,10 +25,6 @@ vi.mock('@main/core/github/services/github-device-flow-service-instance', () => 
   },
 }));
 
-vi.mock('@main/core/github/services/repo-service', () => ({
-  repoService: {},
-}));
-
 vi.mock('@main/lib/events', () => ({
   events: {
     emit: mocks.emit,

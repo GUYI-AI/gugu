@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- @@@region-android-manifest — 国内版第一版不带「手机当设备」和手机里内嵌的智能体,
-     为它们声明的权限和组件一并拿掉。build.gradle 只在 GUGU_REGION=cn 时把这一份叠到 main 上。 -->
+<!-- @@@region-android-manifest — 国内版第一版不带「手机当设备」,
+     为它声明的权限和组件一并拿掉。build.gradle 只在 GUGU_REGION=cn 时把这一份叠到 main 上。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <application>
-        <service android:name=".GuguAgentHostService" tools:node="remove" />
         <service android:name=".GuguNotificationListener" tools:node="remove" />
         <activity android:name=".HealthRationaleActivity" tools:node="remove" />
         <activity-alias android:name="ViewPermissionUsageActivity" tools:node="remove" />

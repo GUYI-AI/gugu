@@ -4,11 +4,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-  cn: false, root: '', oldSessions: false, rootMoved: false, unresolvable: '', unreadableSource: '', kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
+  root: '', oldSessions: false, rootMoved: false, unresolvable: '', unreadableSource: '', kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
   missingProviders: new Set<string>(), checkSpace: vi.fn(), planHistory: vi.fn(), append: vi.fn(), recorded: [] as string[],
   importHome: vi.fn(), reference: vi.fn(), signedIn: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
 }));
-vi.mock('@gugu/core/shared/region', () => ({ get CN_BUILD() { return state.cn; } }));
 vi.mock('@gugu/session-plugins/agents', () => ({
   pluginRegistry: {
     getAll: () => ['codex', 'claude'].map((id) => ({ metadata: { id, name: id }, capabilities: { sessionBundle: { configRoot: {} } } })),
@@ -70,7 +69,7 @@ vi.mock('./codex-native-history', () => ({
 }));
 
 beforeEach(async () => {
-  vi.resetModules(); state.cn = false; state.kv.clear(); state.markers.clear(); state.oldSessions = false; state.rootMoved = false; state.unresolvable = ''; state.unreadableSource = ''; vi.clearAllMocks();
+  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; state.rootMoved = false; state.unresolvable = ''; state.unreadableSource = ''; vi.clearAllMocks();
   state.missingProviders.clear(); state.recorded = [];
   state.planHistory.mockResolvedValue({ paths: [], issues: [], skipped: [], sessions: 0, sessionBytes: 0 });
   state.probe.mockResolvedValue(undefined); state.signedIn.mockResolvedValue(true); state.checkSpace.mockResolvedValue(undefined);
@@ -153,17 +152,6 @@ it('leaves upgrade automatic imports in place and never offers the first-install
   expect(state.importHome).toHaveBeenCalledTimes(2);
   expect(state.report).not.toHaveBeenCalled();
   expect(await api.scanAgentHomes(undefined, false, true)).toEqual([]);
-});
-
-it('imports nothing on an upgrade of the China build, and still carries Gugu\'s own chats', async () => {
-  state.cn = true;
-  state.kv.set('inventory', { codex: true, claude: true });
-  const api = await import('./agent-homes');
-  api.initializeAgentHomeUpgrade(true);
-  await state.prepare!('codex'); await state.prepare!('claude');
-  expect(state.importHome).not.toHaveBeenCalled();
-  expect(state.kv.get('carriedFromHarnessHome')).toEqual(['codex', 'claude']);
-  expect(state.report).not.toHaveBeenCalled();
 });
 
 it('treats an old task database as an upgrade even without the earlier profile record', async () => {
@@ -327,15 +315,4 @@ it('records the first-run answer, and a file sign-in that could not be linked be
   expect(await afterCommit()).toEqual({ signInSource: 'terminal' });
   state.reference.mockRejectedValueOnce(Object.assign(new Error('no link right'), { code: 'EPERM' }));
   expect(await afterCommit()).toEqual({ signInSource: 'gugu' });
-});
-
-it('refuses to import or re-import configuration in the China build, the server command included', async () => {
-  state.cn = true;
-  const api = await import('./agent-homes');
-  await expect(api.importHarnessHome('codex', ['settings'])).rejects.toThrow('does not import');
-  await expect(api.importHarnessHome('codex', [], true)).rejects.toThrow('does not import');
-  await expect(api.reimportHarnessHome('codex', [])).rejects.toThrow('does not import');
-  const cli = await import('./agent-home-cli-import');
-  await expect(cli.reimportTerminalAgentHome({} as never, ['settings'])).rejects.toThrow('does not import');
-  expect(state.importHome).not.toHaveBeenCalled();
 });

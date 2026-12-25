@@ -41,7 +41,7 @@ vi.mock('@main/core/sessions/session-service', () => ({ sessionService: {
   },
 } }));
 vi.mock('../session-history/local-session-group', () => ({ localGroupsOf: async () => () => ({ key: host.cwd, label: 'Test' }) }));
-vi.mock('./host-source', () => ({ offersLocalSessions: () => true, hasLocalSessionSource: () => true, getLocalSessionSource: () => ({
+vi.mock('./host-source', () => ({ hasLocalSessionSource: () => true, getLocalSessionSource: () => ({
   list: async () => ({
     rows: (await scanCodexTasks(host.source)).rows.map(row => ({
       engine: 'codex', providerSessionId: row.id, title: row.title, cwd: row.cwd,

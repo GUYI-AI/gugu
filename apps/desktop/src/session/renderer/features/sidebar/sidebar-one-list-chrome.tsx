@@ -10,7 +10,6 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { TourBubble } from '@/components/productTour/TourBubble';
 import { Hint } from '@/components/ui/Tooltip';
 import { MeSlot } from '@/components/me/MeSlot';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { requestShellChatAction, useTourOnScreen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
@@ -223,7 +222,7 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
           body: shortcut ? translate('sidebar.introCollapseBody', { shortcut }) : translate('sidebar.introCollapseBodyNoShortcut'),
         }
       : tip === 'history'
-        ? { title: translate('sidebar.introHistoryTitle'), body: CN_BUILD ? translate('sidebar.introHistoryBodyNoImport') : translate('sidebar.introHistoryBody', { tools: importableTools(locale) }) }
+        ? { title: translate('sidebar.introHistoryTitle'), body: translate('sidebar.introHistoryBody', { tools: importableTools(locale) }) }
         : null;
   return (
     <>
@@ -296,8 +295,14 @@ function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
   const controls = bell?.previousElementSibling as HTMLElement | null;
   rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
     x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (foot.clientWidth - 12 - control.offsetWidth),
-    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
+    y: -(FOOT_BOTTOM_PX + railSlotPx(foot) + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
   }));
+}
+
+/** How tall MeSlot stands as the rail's column: what the shell draws into it (my avatar and what sits above it), one gap apart. */
+function railSlotPx(foot: HTMLElement) {
+  const drawn = [...(foot.querySelector('[data-me-slot]')?.children ?? [])].map((child) => (child as HTMLElement).offsetHeight).filter((height) => height > 1);
+  return drawn.length ? drawn.reduce((sum, height) => sum + FOOT_RAIL_GAP_PX + height) : ME_TRIGGER_PX;
 }
 
 /**
