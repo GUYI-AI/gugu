@@ -19,6 +19,8 @@ let opened: string[] = []
 const refusals: (() => unknown)[] = []
 vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: unknown, reject: () => unknown) => {
   opened.push(JSON.stringify(view)); refusals.push(reject) } }))
+const tab = vi.hoisted(() => ({ browserOfTab: vi.fn(async (_sessionId: string, link: string): Promise<string | undefined> => link.endsWith('/tab/second') ? 'browser-2' : undefined) }))
+vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault-asks', () => ({ loadSessionTabs: async () => tab }))
 const agentId = '11111111-1111-4111-8111-111111111111', owner = '99999999-9999-4999-8999-999999999999'
 const caller: RemoteCaller = { deviceId: '77777777-7777-4777-8777-777777777777', sessionId: '66666666-6666-4666-8666-666666666661', agentId, agentName: '研究助理', sessionTitle: '登录' }
 const item: PasswordItem = { reference: { id: '22222222-2222-4222-8222-222222222222', version: 1, epoch: 'e' }, origin: 'https://site.example', name: '',
@@ -197,6 +199,21 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     vi.mocked(host.privateLogin!).mockResolvedValueOnce({ status: 'not_filled', error: 'not in a form' })
     await call('password_fill', request)
     expect(await call('password_fill', { action: 'start', requestId })).toEqual({ status: 'not_filled', error: 'not in a form' })
+  })
+
+  it('fills in the tab whose link the Agent passes, and says what to pass for anything else', async () => {
+    const calls: unknown[] = []
+    const { agent, context } = server(() => ({}), { privateLogin: null, call: async (_device, payload) => { calls.push(payload); return { result: { status: 'filled' } } } })
+    const call = await tools(agent, context), request = { action: 'request', url: 'https://site.example/login', ...fill }
+    const link = `gugu-session://${caller.sessionId}/tab/second`
+    expect(await call('password_fill', { ...request, tabLink: link })).toEqual({ status: 'filled' })
+    expect(tab.browserOfTab).toHaveBeenLastCalledWith(caller.sessionId, link, expect.any(AbortSignal))
+    expect(calls).toEqual([expect.objectContaining({ op: 'fill', browserId: 'browser-2' })])
+    const other = `gugu-session://${caller.sessionId}/tab/gone`
+    expect(await call('password_fill', { ...request, tabLink: other })).toEqual({ status: 'invalid_request', retry: false, error: expect.stringContaining('the link cua gives') })
+    // The page's address, which an Agent with one tab gave here: refused by the argument's own form.
+    expect(await call('password_fill', { ...request, tabLink: request.url })).toContain('gugu-session://')
+    expect(calls).toHaveLength(1)
   })
 
   it('says what the person can do when no computer with the passwords answers, and not when one said no', async () => {

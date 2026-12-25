@@ -286,7 +286,8 @@ describe('password_run of an Agent whose account has its own process: the window
     // Another machine of the account: by its device RPC, passed on by the account's process, or straight to the vault's.
     expect(await window.answerPasswordWindowCall({ rpc: PASSWORD_AGENT_RPC, user: a, payload: asked }, a)).toMatchObject({ error: { code: 'PASSWORD_UNAVAILABLE' } })
     expect(await window.passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](asked, { request: { user_id: a } })).toMatchObject({ error: { code: 'PASSWORD_UNAVAILABLE' } })
-    await expect(window.answerPasswordWindowCall(asked, b)).rejects.toThrow(/该账号不在前台/)
+    // An account the window does not show: its link refuses it (server/ssh-link-ipc.ts), and so does the vault behind that.
+    expect(await window.answerPasswordWindowCall(asked, b)).toMatchObject({ error: { code: 'PASSWORD_UNAVAILABLE' } })
     expect(await cards()).toEqual([])
   })
 })

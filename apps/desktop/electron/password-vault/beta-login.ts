@@ -16,7 +16,7 @@ import type { LocalPasswordVault } from './service'
 import type { VaultBrowserSink, VaultFillPlan, VaultFillValue } from './contracts'
 import { openPasswordRequest } from './beta-messages'
 import { credentialWebsiteOrigin } from '../foundation/credential-website'
-import { invalid, resolveFill, type FillInvalid, type FillRequest, type FillSource } from './fill-plan'
+import { busy, invalid, resolveFill, type FillBusy, type FillInvalid, type FillRequest, type FillSource } from './fill-plan'
 export type { FillEntry, FillInvalid, FillRequest } from './fill-plan'
 
 /** How the card names a value for the person's own lookups: `account`, `password`, or the field's id. */
@@ -114,7 +114,7 @@ export class BetaPasswordLogin {
   has(requestId: string): boolean { return !!this.attempts.get(requestId)?.remote }
   /** `remote`: an Agent of the account's process, as that process names it (this one has no session of it). */
   async request(who: () => PasswordIdentity | undefined, grant: AbortSignal, item: PasswordItem | undefined, input: FillRequest,
-    remote?: { agentName: string; sessionTitle: string }): Promise<{ requestId: string; status: string; view?: PasswordApproval } | FillInvalid> {
+    remote?: { agentName: string; sessionTitle: string }): Promise<{ requestId: string; status: string; view?: PasswordApproval } | FillInvalid | FillBusy> {
     const resolved = resolveFill(item, input.fill)
     if ('status' in resolved) return resolved
     let origin: string
@@ -122,8 +122,8 @@ export class BetaPasswordLogin {
     const fills = input.fill.map(entry => entry.into)
     // Its own website and its sites are where it belongs; anywhere else only with the person's approval of this use.
     const elsewhere = !!item && origin !== item.origin && !item.sites.includes(origin)
-    if (!this.vault || this.preparing || this.host.denied()
-      || [...this.attempts.values()].some(use => ['pending', 'running'].includes(use.result))) throw unavailable()
+    if (!this.vault || this.host.denied()) throw unavailable()
+    if (this.preparing || [...this.attempts.values()].some(use => ['pending', 'running'].includes(use.result))) return busy()
     this.preparing = true
     let registered: Attempt | undefined
     try {
@@ -132,8 +132,7 @@ export class BetaPasswordLogin {
       const signal = anySignal([grant, this.host.signal])
       const assertCurrent = () => { signal.throwIfAborted(); this.host.assertCurrent(); if (this.host.denied()) throw unavailable() }
       assertCurrent()
-      // The Agent's browser tools do not name their tabs, so without an id this is the task's tab showing the website
-      // (most recently viewed first).
+      // Without a tab named by the Agent: the task's tab showing the website (most recently viewed first).
       const pages = browsers.browsersOfSession(identity.sessionId)
       const browserId = input.browserId ?? pages.find(page => { try { return new URL(page.webContents.getURL()).origin === origin } catch { return false } })?.browserId
       const source = pages.find(page => page.browserId === browserId)?.webContents
