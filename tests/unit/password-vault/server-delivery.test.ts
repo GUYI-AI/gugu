@@ -205,10 +205,10 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     const { agent, context } = server(() => ({}), { privateLogin: null, call: async (_device, payload) => { calls.push(payload); return { result: { status: 'filled' } } } })
     const call = await tools(agent, context), request = { action: 'request', url: 'https://site.example/login', ...fill }
     const link = `gugu-session://${caller.sessionId}/tab/second`
-    expect(await call('password_fill', { ...request, tab: link })).toEqual({ status: 'filled' })
+    expect(await call('password_fill', { ...request, tabLink: link })).toEqual({ status: 'filled' })
     expect(tab.browserOfTab).toHaveBeenLastCalledWith(caller.sessionId, link, expect.any(AbortSignal))
     expect(calls).toEqual([expect.objectContaining({ op: 'fill', browserId: 'browser-2' })])
-    expect(await call('password_fill', { ...request, tab: 'browser-2' })).toEqual({ status: 'invalid_request', retry: false, error: expect.stringContaining('the link cua gives') })
+    expect(await call('password_fill', { ...request, tabLink: 'browser-2' })).toEqual({ status: 'invalid_request', retry: false, error: expect.stringContaining('the link cua gives') })
     expect(calls).toHaveLength(1)
   })
 
