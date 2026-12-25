@@ -40,6 +40,7 @@ import { passwordNotifications, passwordRequestDetail, usePasswordVault, openPas
 import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
+import { UI_EVENTS } from '@/lib/uiEvents'
 
 const entryRowEstimate = () => 50
 const mobileEntryRowEstimate = () => 64
@@ -199,6 +200,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const openEntry = (entry: NotificationEntry) => {
     if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
+    if (entry.section) return void window.dispatchEvent(new CustomEvent(UI_EVENTS.openOrganization, { detail: { section: entry.section } }))
     if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
     // A message that was not delivered: its chat, where it is sent again.
     if (entry.chatId) return followLink({ kind: 'chat', chatId: entry.chatId })
