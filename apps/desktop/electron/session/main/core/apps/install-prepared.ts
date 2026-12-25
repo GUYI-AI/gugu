@@ -73,6 +73,7 @@ export function notGivenNoteOf(done: { notGivenAt?: { id: string; name: string }
 export async function installPrepared(prepared: PreparedInstall, consent: InstallConsent, dependencies: InstallDependencies = {}): Promise<PreparedOutcome> {
   const { manifest, manifestDigest } = prepared;
   requireAppPlatform(manifest, 'desktop');
+  appsService().requireAllowed(manifest.id, prepared.origin);
   const given = await import('./app-given');
   const first = appsService().isFirstInstallOf(manifest.id, prepared.places.identity);
   const grant = await given.installGrant(manifest, first, prepared.places.chatId, prepared.places.identity);

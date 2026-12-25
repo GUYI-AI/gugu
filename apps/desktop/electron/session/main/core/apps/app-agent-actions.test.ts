@@ -47,6 +47,8 @@ vi.mock('@main/core/apps/apps-root', () => ({
     variants: () => ({ active: 'upstream', variants: [] }),
     inspectDirectory,
     installFromDirectory,
+    // No account answer in these cases: every App may be installed.
+    requireAllowed: () => undefined,
     list,
     revokedPermissions,
     origins,

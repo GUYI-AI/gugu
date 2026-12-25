@@ -33,6 +33,7 @@ export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-wi
 export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
 export { setTaskPageWindow } from '@main/core/apps/task-page-window'
 export { setAppPolicy } from '@main/core/apps/app-policy'
+export { appWithheldMessage } from '@main/core/apps/apps-root'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'

@@ -17,3 +17,8 @@ export async function listMarketApps(locale: string): Promise<MarketApp[] | null
     .map(({ manifest, iconUrl }) => ({ id: manifest.id, name: localizedManifestText(manifest, locale).name, iconUrl }))
     .sort((a, b) => a.name.localeCompare(b.name, locale))
 }
+
+/** The account's answer about its Apps was just changed from here: this device asks again now (the others within minutes). */
+export async function refreshAppPolicy(): Promise<void> {
+  await appsHere?.refreshPolicy()
+}

@@ -63,3 +63,8 @@ export function appsService(): AppsService {
   service ??= new AppsService(appsRoot(), appRefusals);
   return service;
 }
+
+/** Why the account may not use this App, installed here or not, for a reader outside the session host's bundle. */
+export function appWithheldMessage(appId: string): string | undefined {
+  return appsService().withheld(appId)?.message;
+}

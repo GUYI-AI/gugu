@@ -190,6 +190,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         manifest, enabled, withheld, givesAgents: givesAgentTools(manifest),
       })),
       market: () => cloudAppMarket().entries(),
+      withheld: emdash.appWithheldMessage,
     })
     setSessionAppCatalog({
       tools: (grantKey, agentUserId, name, forJs) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name, forJs),

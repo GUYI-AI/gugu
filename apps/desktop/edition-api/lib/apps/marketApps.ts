@@ -1,1 +1,1 @@
-export { listMarketApps, type MarketApp } from '@/components/appSlot/marketApps'
+export { listMarketApps, refreshAppPolicy, type MarketApp } from '@/components/appSlot/marketApps'

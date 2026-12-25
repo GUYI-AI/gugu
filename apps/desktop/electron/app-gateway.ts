@@ -124,7 +124,7 @@ function onApp(app: CatalogInstalledApp): Pick<AppSearchHit, 'state' | 'next' | 
 }
 
 /** A market App not installed here, as its app_search row: how to install it, or why this computer cannot. */
-function marketApp(entry: CloudMarketEntry & { firstPublishedAt: string }): AppSearchHit {
+function marketApp(entry: CloudMarketEntry & { firstPublishedAt: string }, withheld: string | undefined): AppSearchHit {
   const { id } = entry.manifest
   const asks = declaredPermissions(entry.manifest)
   return {
@@ -132,8 +132,8 @@ function marketApp(entry: CloudMarketEntry & { firstPublishedAt: string }): AppS
     version: entry.version,
     publishedAt: entry.publishedAt,
     firstPublishedAt: entry.firstPublishedAt,
-    state: 'market',
-    next: entry.compat
+    state: withheld ? 'off' : 'market',
+    next: withheld ? `Not installed. ${withheld}` : entry.compat
       ? `Not installed, and this computer cannot install it: ${compatRefusal(id, entry.version, entry.compat)}`
       : `Not installed. To use it here for a group or topic, catalog_call app_install { market: "${id}", approval_chat_id: <that chat> }. Else use { market: "${id}" }. ` +
         (asks.length > 0 ? `The call itself asks your owner to confirm ${asks.join(', ')}.` : 'No declared permissions.'),
@@ -180,14 +180,14 @@ async function skillsReached(deps: { programs: () => AppPrograms; skills?: () =>
 }
 
 /** The installed Apps' rows with the market's dates, then the market's Apps not installed here; a market not reached is said, never dropped. */
-async function withMarketApps(deps: { market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]> },
+async function withMarketApps(deps: { market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]>; withheld?: (appId: string) => string | undefined },
   installed: readonly CatalogInstalledApp[], apps: AppSearchHit[]): Promise<{ apps: AppSearchHit[]; market?: string }> {
   try {
     const market = await deps.market()
     // An installed App the market carries sorts by the market's dates too (newest / updated).
     const dated = new Map(market.map((entry) => [entry.manifest.id, { publishedAt: entry.publishedAt, firstPublishedAt: entry.firstPublishedAt }]))
     const offered = market.filter((entry) => !entry.deprecated && !installed.some((app) => app.manifest.id === entry.manifest.id))
-    return { apps: [...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })), ...offered.map(marketApp)] }
+    return { apps: [...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })), ...offered.map((entry) => marketApp(entry, deps.withheld?.(entry.manifest.id)))] }
   } catch (error) {
     return { apps, market: `not reached (${error instanceof Error ? error.message : String(error)}); only the Apps installed here were searched` }
   }
@@ -208,6 +208,8 @@ export function createAppCatalog(deps: {
   apps: () => readonly CatalogInstalledApp[]
   /** The market's Apps, from the index in hand (main: `cloudExtensionMarket().entries()`). */
   market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]>
+  /** Why the account may not use a market App (main: `appWithheldMessage`). */
+  withheld?: (appId: string) => string | undefined
 }) {
   const native = new Map<string, Set<string>>()
   /** #6634 问题 16 Why each program whose tools/list failed at its last listing is not in the catalog; gone once it lists. */

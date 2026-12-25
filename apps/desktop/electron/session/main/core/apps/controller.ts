@@ -45,6 +45,7 @@ import { EXTENSION_ARCHIVE_MIME, packInstalledApp } from '@main/core/apps/app-ar
 import { installAppFromAttachment, type AttachmentInstall } from '@main/core/apps/app-attachment-install';
 import { installAppFromMarket, type MarketInstall } from '@main/core/apps/app-market-install';
 import { autoUpdateApps } from '@main/core/apps/auto-update-apps';
+import { appsUseChanged } from '@main/core/apps/app-use-changed';
 import { cloudAppMarket } from '@main/core/apps/market-catalog-root';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
@@ -729,12 +730,12 @@ export const appsController = createRPCController({
     }
   },
 
-  /** 再装一次还没装上的那几个(有人打开了它们会开的文件):答在这一趟装完以后。 */
   /** The account's answer about its Apps was just changed from this window: asked again now. */
   refreshAppPolicy: async () => {
     await refreshAppPolicy();
   },
 
+  /** 再装一次还没装上的那几个(有人打开了它们会开的文件):答在这一趟装完以后。 */
   retryFirstRun: async () => {
     try {
       const { runFirstRunApps } = await import('./first-run-apps');
@@ -1004,21 +1005,7 @@ export const appsController = createRPCController({
     try {
       const service = appsService();
       service.setEnabled(args.extensionId, args.enabled);
-      if (!args.enabled) {
-        void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after being disabled:', error));
-      }
-      if (forgetQuit(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      // 后台与**启用状态**同生死,不与 tab 同生死:停用即销毁,启用即拉起。
-      syncAppBackgrounds();
-      // Switched back on, it is brought up to date at once, as VS Code checks on an enablement change
-      // (https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts#L1157-L1161 ).
-      if (args.enabled) void autoUpdateApps();
-      else await onAppWindow({ kind: 'disable', appId: args.extensionId });
-      if (service.get(args.extensionId).manifest.permissions?.capabilities?.includes('chat:unread')) {
-        events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
-      }
-      // 摩擦单 F87: who opens which group file changed with it — open group pages list again.
-      refreshAppLists();
+      await appsUseChanged([args.extensionId]);
       return { success: true, data: { disabled: service.disabledIds() } };
     } catch (error) {
       log.error('Failed to switch extension:', error);

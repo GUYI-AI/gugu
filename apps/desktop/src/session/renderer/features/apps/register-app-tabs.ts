@@ -1,7 +1,4 @@
 import { log } from '@renderer/utils/logger';
-import { rpc } from '@renderer/lib/ipc';
-import { platform } from '@/platform';
-import { UI_EVENTS } from '@/lib/uiEvents';
 import { sessionTabRegistry } from '@renderer/features/sessions/session-tab-registry';
 import { createAppTabProvider } from './app-tab-provider';
 import { installedApps, marketUpdates, peekInstalledApps, LOCAL_HOST, type InstalledApps } from './installed-apps';
@@ -38,10 +35,6 @@ function ensureFollowing(): void {
 }
 
 export function wireInstalledAppTabs(): void {
-  // Only this computer's main process is asked: a phone's App store hears the edition itself.
-  if (platform.kind === 'electron') window.addEventListener(UI_EVENTS.accountAppsChanged, () => {
-    void rpc.extensions.refreshAppPolicy().catch((error: unknown) => log.warn('The account\'s App list was not asked again:', error));
-  });
   void registerInstalledAppTabs().catch((error: unknown) => log.warn('Installed extensions could not be read:', error));
 }
 

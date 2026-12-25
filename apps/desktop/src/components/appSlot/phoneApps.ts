@@ -174,6 +174,12 @@ function withheld(id: string) {
   return withheldBy(edition.apps.refusals(), id, shipped.some((manifest) => manifest.id === id))
 }
 
+/** Refuses an install the account may not use: before anyone is asked about it, and again as its files land. */
+function requireAllowed(id: string): void {
+  const refused = withheld(id)
+  if (refused) throw new Error(refused.message)
+}
+
 /** Whether this App is used here: the person's switch is on, and the account may use it. */
 function isEnabled(id: string): boolean {
   return !(index.disabled ?? []).includes(id) && !withheld(id)
@@ -632,6 +638,7 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
     }
     // A deadline, because the consent window only starts after this.
     const { files, manifest, manifestDigest, sha256: digest } = await readPackage(await packageBytes(found.file))
+    requireAllowed(manifest.id)
     const installed = installedHere(manifest.id)
     // Asked only about what this phone can grant (`grantableBy`): the rest is not on its pages' gugu, and a sheet about it
     // asks the person for nothing they could use here. The whole manifest is what is stored.
@@ -729,6 +736,7 @@ async function installFromMarket(args: {
   try {
     await writable()
     const { extensionId: appId, version } = args.ref
+    requireAllowed(appId)
     const key = (version: string) => `${appId}@${version}`
     let pkg = args.consent?.kind === 'given' && version ? held.get(key(version)) : undefined
     let signed = false
@@ -812,8 +820,7 @@ async function store(
   files: ReadonlyMap<string, Uint8Array>,
   meta: { publisher: Publisher; sha256: string; manifestDigest: string; origin: 'attachment' | 'market'; marketSource?: MarketCodeSource },
 ): Promise<void> {
-  const refused = withheld(manifest.id)
-  if (refused) throw new Error(refused.message)
+  requireAllowed(manifest.id)
   let committed = false
   const stage = `stage-${hex(crypto.getRandomValues(new Uint8Array(8)).buffer)}`
   const pages: string[] = []
@@ -1131,6 +1138,7 @@ export const phoneApps = {
   /** Why this page load could not read the list of Apps here (null: it could); nothing is changed until it can. */
   unreadable: (): string | null => unreadable,
   firstRun,
+  withheld,
   installAttachment,
   installFromMarket,
   market,

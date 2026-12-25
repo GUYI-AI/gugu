@@ -517,8 +517,7 @@ export class AppsService {
     const variants = this.variantsFile.read();
     const variantState = variants[manifest.id];
     this.requireInstallVariant(manifest.id, origin, origins, variantState, variant);
-    const withheld = withheldBy(this.refusals(), manifest.id, origin === 'preinstalled');
-    if (withheld) throw new Error(withheld.message);
+    this.requireAllowed(manifest.id, origin);
     assertConsentedInstall(manifestDigest, consentedDigest);
 
     fs.mkdirSync(this.rootDir, { recursive: true });
@@ -890,6 +889,12 @@ export class AppsService {
   /** Whether this App is used here: the person's switch is on, and the account may use it. */
   isEnabled(appId: string): boolean {
     return !this.disabledFile.read().includes(appId) && !this.withheld(appId);
+  }
+
+  /** Refuses an install the account may not use: before anyone is asked about it, and again as its files land. */
+  requireAllowed(appId: string, origin: AppOrigin): void {
+    const withheld = withheldBy(this.refusals(), appId, origin === 'preinstalled');
+    if (withheld) throw new Error(withheld.message);
   }
 
   /** Why the account may not use this App, whatever the person's switch says (`withheldBy`). */
