@@ -51,8 +51,6 @@ interface Window {
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
     showNotification: (payload: { title: string; body?: string; chatId?: string | null }) => Promise<unknown>
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
-    prepareAccountIdentityMigration: (ownerId: string) => Promise<void>
-    finishAccountIdentityMigration: (ownerId: string) => Promise<void>
     accountProcessMode?: boolean
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>

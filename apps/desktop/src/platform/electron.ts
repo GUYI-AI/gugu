@@ -248,16 +248,6 @@ export const electronPlatform: AppPlatform = {
   async shareToApps() {
     throw unavailable('Share to other apps')
   },
-  async prepareAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.prepareAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.prepareAccountIdentityMigration(ownerId)
-  },
-  async finishAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.finishAccountIdentityMigration(ownerId)
-  },
   // Present only when main decides sign-outs (accounts in their own processes): the coordinator picks its way by it.
   commitAccountSignOut: globalThis.window?.electronAPI?.commitAccountSignOut,
   listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,

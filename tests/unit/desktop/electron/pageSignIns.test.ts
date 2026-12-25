@@ -26,8 +26,8 @@ async function register(signedIn: () => string | null) {
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const pageSignIns = createPageSignIns(userData)
   registerAccountSessionIpcHandlers({
-    state: { mainWindow: window as never, mainRendererDocument: 1, deviceRuntimeHost: null },
-    identityMigrationPause: { reconnected: async () => {} } as never, accountId: signedIn,
+    state: { mainWindow: window as never, deviceRuntimeHost: null },
+    accountId: signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns,
     accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,

@@ -1,7 +1,6 @@
 import { importItemMetadata } from './metadata';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { appShutdownSignal } from '@main/app/app-shutdown';
-import { assertImportOffered } from '@main/core/import-offered';
 import {
   isOutsideImportCategory, isEnvironmentImportSource,
   type OutsideImportCategory, type EnvironmentImportItem, type EnvironmentImportRequest,
@@ -31,7 +30,6 @@ export function cancelEnvironmentImport(id: string): void {
 }
 
 export async function importEnvironmentCategory(request: EnvironmentImportRequest): Promise<{ items: EnvironmentImportItem[] }> {
-  assertImportOffered();
   check(request?.source, request?.category);
   if (typeof request.requestId !== 'string' || !request.requestId || request.requestId.length > 128
     || !Array.isArray(request.selection) || request.selection.length > 10_000

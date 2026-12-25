@@ -29,8 +29,10 @@ export function refreshGitHubAccountState(): void {
   void refreshTag(CONNECTIONS);
 }
 
-export function useGitHubAccounts(): Reading<GitHubAccountSummary[]> {
-  const host = keepLibraryHost(useLibraryHost());
+/** `on` names a machine other than the one the surrounding page is showing. */
+export function useGitHubAccounts(on?: LibraryHost): Reading<GitHubAccountSummary[]> {
+  const around = useLibraryHost();
+  const host = keepLibraryHost(on ?? around);
   return useReplica(githubAccounts, askable(host) ? [host.key] : null);
 }
 

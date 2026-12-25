@@ -4,6 +4,7 @@ export default {
     "reload": "Reload"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "Import rules, skills, and MCP servers from this computer",
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
     "description": "Import rules, skills, MCP servers, and model configurations from this computer"
@@ -880,7 +881,7 @@ export default {
       "importAll": "Import all",
       "syncTitle": "Sync settings",
       "autoSync": "Automatic sync",
-      "syncDescription": "Automatically import new content. Review updates to existing content before importing.",
+      "syncDescription": "Automatically import new content. Terminal configuration changed only on this computer updates by itself; review other updates to existing content.",
       "syncPrerequisite": "Import data from an app to enable sync",
       "syncScope": "Sync scope",
       "customize": "Customize",

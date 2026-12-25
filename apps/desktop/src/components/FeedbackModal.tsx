@@ -275,8 +275,13 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
   const diagnostics = () => (
     <div data-testid="feedback-attachments" className="max-[719px]:mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
-      <div className="mb-1 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
-      <div className="mb-1">{t('feedback.attachments.contents')}</div>
+      {/* 标题和「可能含什么」共用一格:手机上这一格本来就是两行高,说明另起一行会把下面的开关挤出屏幕。 */}
+      <div className="mb-1">
+        <div>
+          <div className="mb-1 max-[719px]:mb-0 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
+          <div>{t('feedback.attachments.contents')}</div>
+        </div>
+      </div>
       {attachments === 'failed' && <div className="text-[var(--danger)]">{t('feedback.attachments.failed')}</div>}
       {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
       {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (

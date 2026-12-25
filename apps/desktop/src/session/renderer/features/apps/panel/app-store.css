@@ -908,7 +908,7 @@
   .mk-market-header { gap: 8px; }
 }
 
-/* ── 点开一项:清单收到左边,它的页在右边(照 Obsidian 的插件浏览)。「应用」的市场页和「专家」的卡片是同一套两栏,
+/* ── 点开一项:清单收到左边,它的页在右边(照 Obsidian 的插件浏览)。「应用」的市场页和「自定义专家」是同一套两栏,
    清单一栏的宽只有 --mk-browse-list-width 一个来源(@@@browse-columns);「应用」窄了只放市场页 ── */
 :is(.mk-browse, .mk-browse-pair)[data-browsing] {
   display: grid;

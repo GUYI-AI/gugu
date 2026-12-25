@@ -88,6 +88,7 @@
     "build:cc-switch": "node scripts/build/build-cc-switch-bundle.mjs",
     "lint:source": "pnpm preflight:node && node scripts/checks/native-history-reads.cjs && node scripts/checks/check-jsonl-readline.mts && pnpm run --workspace-concurrency=8 \"/^lint:source:/\"",
     "lint:source:arch-ratchet": "node scripts/checks/arch-ratchet.mts check",
+    "lint:source:team-edition-files": "node scripts/checks/team-edition-files.mjs",
     "lint:source:eslint": "pnpm lint:eslint",
     "lint:source:translation-keys": "vitest run --project gugu tests/unit/desktop/translationKeys.test.ts",
     "lint:source:source-ast": "node scripts/checks/source-ast.mts",
