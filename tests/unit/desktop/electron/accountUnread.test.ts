@@ -85,6 +85,19 @@ describe('account unread (the account process badge)', () => {
     expect(f.reports.at(-1)).toBe(2)
   })
 
+  it('asks by id in several reads when more are named than one answers', async () => {
+    const server = createServer()
+    const ids = Array.from({ length: 201 }, (_, i) => `d${i}`)
+    for (const id of ids) server.add(id, 'dm')
+    const f = follow(server)
+    f.unread.joined(); await settle()
+    for (const id of ids) f.hear(server.message(id, 'peer', false))
+    await settle()
+    expect(f.reads.slice(1).map(read => read?.length)).toEqual([200, 1])
+    expect(f.reports.at(-1)).toBe(pageCount(server, {}))
+    expect(f.failures).toEqual([])
+  })
+
   it('reads what was said during a read after it, so nothing between subscribing and the answer is lost', async () => {
     const server = createServer()
     server.add('d1', 'dm')
