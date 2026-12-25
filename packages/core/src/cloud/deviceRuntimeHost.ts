@@ -472,11 +472,34 @@ class DeviceRuntimeLoop {
     if (reason !== 'cloud-removed') for (const agent of removed) await this.options.onAgentRosterRemoved?.(agent, reason)
   }
 
-  private readonly onGoneAgent = (agentUserId: string): Promise<void> =>
-    this.dropLocalAgentByGuguUserId(agentUserId)
+  /**
+   * A status write was refused: this account may no longer write for the agent, and the refusal does not say why. The
+   * cloud's record does. A removed identity's row stays for the reconcile, due now, which ends the agent's session with
+   * the receipt: dropped here, the row would leave that session running where no reconcile finds it. Any other answer
+   * drops the row alone. No answer drops nothing: the next write asks again.
+   */
+  private async onGoneAgent(client: DeviceRuntimeIdentityClient, agentUserId: string): Promise<void> {
+    const row = (await this.readPresences(client, [agentUserId]))[agentUserId]
+    const presence = row?.status === 'presence' ? parseAgentPresencePayload({ presence: row.presence }) : null
+    if (presence?.accountStatus !== 'removed') return this.dropLocalAgentByGuguUserId(agentUserId)
+    // One that failed is already tried again on its own beat.
+    if (this.cloudReconciled) this.reconcileNow()
+  }
+
+  /** Share the periodic reconcile, including its owner checks and one trailing pass during an active read. */
+  private reconcileNow(): void {
+    this.lastActivityReconcileAt = null
+    this.scheduleActivityPublish()
+  }
+
+  private async readPresences(client: DeviceRuntimeIdentityClient, agentUserIds: string[]): Promise<Partial<Record<string, { status?: string; presence?: unknown }>>> {
+    const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: agentUserIds })
+    if (error) throw new Error(error.message)
+    return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+  }
 
   private makeRuntimeStateReporter(client: DeviceRuntimeIdentityClient) {
-    const report = createAgentRuntimeStateReporter(client, { onGoneAgent: this.onGoneAgent }, this.options.operationTimeouts)
+    const report = createAgentRuntimeStateReporter(client, { onGoneAgent: agentUserId => this.onGoneAgent(client, agentUserId) }, this.options.operationTimeouts)
     const generation = this.lifecycleGeneration
     return (state: AgentRuntimeStateWrite) => this.publishRuntimeState(async () => {
       const recent = await this.recentActionsForAgent(state.agentUserId)
@@ -1262,11 +1285,7 @@ class DeviceRuntimeLoop {
       for (let i = 0; i < agentUserIds.length; i += PRESENCE_BATCH_SIZE) chunks.push(agentUserIds.slice(i, i + PRESENCE_BATCH_SIZE))
       // The batches are read side by side; their rows are applied in order once all have answered (a failed batch
       // applies none: the reconcile is retried as a whole).
-      const replies = await mapWithConcurrency(chunks, async (chunk) => {
-        const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
-        if (error) throw new Error(error.message)
-        return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
-      })
+      const replies = await mapWithConcurrency(chunks, (chunk) => this.readPresences(client, chunk))
       if (!this.isRunningGeneration(generation)) return false
       for (const [index, chunk] of chunks.entries()) {
         const results = replies[index]!
@@ -1528,9 +1547,7 @@ class DeviceRuntimeLoop {
       },
       notifyAgentRemoval: () => {
         if (this.stopped || !this.activeOwnerUserId) return
-        // Share the periodic reconcile, including its owner checks and one trailing pass during an active read.
-        this.lastActivityReconcileAt = null
-        this.scheduleActivityPublish()
+        this.reconcileNow()
       },
       notifyHostInfoChanged: this.notifyHostInfoChanged,
       start: this.start,
