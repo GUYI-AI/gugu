@@ -11,6 +11,7 @@ async function* lines(...values: string[]): AsyncGenerator<string> { for (const 
 const answers = {
   'page-sign-in': async () => ({ accessToken: 'a', refreshToken: 'r' }),
   'voice-call': async () => ({ delivered: true }), 'device-slept': async () => ({}), 'host-resumed': async () => ({}),
+  'busy-sessions': async () => ({ sessions: [] }), 'stop-terminals': async () => ({ running: null }),
 }
 
 // The account process stops itself through its own stop, never a signal to itself: on Windows process.kill(own pid) is

@@ -230,7 +230,7 @@ export function draftPermissionMode({
       : defaultPermissionMode;
   // 不支持自动批准的 agent 不显示这个选择框(permissionModeOptions 为 null)。底排上没有那颗控件
   // ⇒ 不存在「用户选中的档」这回事 ⇒ 跟默认值(`defaultPermissionMode`)走。
-  // ⚠️ ❌ 不许在这里退回硬编码档:#5608 曾把这一支写成恒 'edit',于是 pi 这类「无阶梯但
+  // ⚠️ ❌ 不许在这里退回硬编码档:#5608 曾把这一支写成恒 'edit',于是 pi 这类(当时)「无阶梯但
   //    acp 腿有自治物化」的家默认落 approval-required,每个工具都弹一次 yes 卡
   //    (owner 2026-09-19:「正常 pi 应该是默认是 full access」),而设置开关对它完全失效。
   //    ladder-less 家的「中位档」没有用户可见的入口,硬编码等于替用户做了看不见的选择;
@@ -242,12 +242,13 @@ export function draftPermissionMode({
     : defaultPermissionMode;
   // 换到一个没有这一档的 agent 时,记住的档落到这家**实际能兑现**的档 —— 否则界面上没有这一档可选,
   // 载荷里却带着它,又成了「显示的和实际跑的不是一回事」。
-  // · 档位表**完整**的家(`modesExhaustive`):与终端腿 argv(注册表)同一条规则
+  // · 档位表**完整**的家(`modesExhaustive`):只看这条腿兑现得了的档,与终端腿 argv(注册表)同一条规则
   //   (`resolveDeclaredPermissionMode`,不比所选更松、离它最近;#6221)。一档都落不到时,这里挑的只是
   //   **看得见的初始选中项**,取这家最严的一档 —— 用户看得见、可改;真要以它启动也经同一条规则,不会更松。
   // · 其余家保持现状:没有这一档就落回 edit(#6231 逐家实测后再收)。
   const exhaustiveModes = capabilities?.autoApprove.modesExhaustive
-    ? capabilities.autoApprove.modes
+    ? Object.fromEntries(Object.entries(capabilities.autoApprove.modes ?? {})
+        .filter(([, entry]) => !entry.legs || entry.legs.includes(sessionpageSurface))) as ProviderPermissionModeMap
     : undefined;
   const permissionMode: GuguPermissionMode = grokStructuralFullAccess
     ? wantedPermissionMode

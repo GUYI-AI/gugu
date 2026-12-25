@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { Trans, useTranslation } from 'react-i18next'
 import { authService } from '../lib/auth'
+import { AccountKeptError } from '../lib/accountKeptError'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
@@ -144,9 +145,9 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
         // While resend is disabled, ask the user to check the digits.
         failure = result.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : result.error ?? t('auth.verifyFailed')
       } else if (result.session) {
-        await sessionCoordinator.acceptInteractiveSession(attempt, result.session).catch(() => {
+        await sessionCoordinator.acceptInteractiveSession(attempt, result.session).catch((error: unknown) => {
           // The coordinator already logs why the local save failed.
-          failure = t('auth.sessionStorageFailed')
+          failure = error instanceof AccountKeptError ? error.message : t('auth.sessionStorageFailed')
         })
       }
       if (failure === undefined) return

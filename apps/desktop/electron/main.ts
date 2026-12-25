@@ -33,6 +33,7 @@ import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
 import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
   app,
@@ -325,6 +326,8 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
+import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
+import { interruptCopy } from '../shared/host-localization'
 import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
@@ -364,6 +367,8 @@ const autonomyDebugLogger = createLogger('autonomy-debug')
 const sessionpageActivityLogger = createLogger('sessionpage/activity')
 // 应用重启(设置 → 设备动作里的「重启」)这条路上的日志必须落盘 —— 进程都没了,stdout 没人接。
 const relaunchLogger = createLogger('relaunch')
+/** An account left either way waits this long for its terminals to stop. */
+const TERMINALS_LEFT_MS = 5_000
 const integrationMcpLogger = createLogger('sessionpage/integration-mcp')
 // @@@devtools-lock — 锁定态本身与它被突破时都要落盘:装机包上出问题时,日志文件是唯一的现场。
 const devtoolsLockLogger = createLogger('devtools-lock')
@@ -485,7 +490,14 @@ if (SERVER_MODE) {
     deviceSlept: sleep => recordDeviceSleep(sleep),
     // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
     hostResumed: () => { powerMonitor.emit('resume') },
+    busySessions: () => sessionBridge().sessionsLeavingInterrupts(),
+    stopTerminals: () => sessionBridge().stopTerminalsBeforeLeaving(),
   })
+}
+function sessionBridge() {
+  const bridge = loadEmdashBridge()
+  if (!bridge) throw new Error('The session host is not up')
+  return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
@@ -715,7 +727,11 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   showAuthExpiredNotification,
   serverAuth: () => state.serverAuth,
   serverDeviceRemovedHandler,
-  restartForAccount: () => SERVER_MODE ? exitOnSignal('SIGTERM', EXIT_RESTART) : scheduleDesktopRelaunch(relaunchLogger),
+  restartForAccount: () => {
+    if (SERVER_MODE) return void exitOnSignal('SIGTERM', EXIT_RESTART)
+    // The window has taken the other account already: the restart comes either way.
+    void terminalsGivenTimeToStop().then(() => scheduleDesktopRelaunch(relaunchLogger))
+  },
 }))
 
 const { localCapabilities, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
@@ -937,7 +953,33 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
+const stopTerminals = async () => accountProcessHost ? accountProcessHost.stopTerminals() : sessionBridge().stopTerminalsBeforeLeaving()
+/** Before an account is left: its Claude terminals stop. When they did not, the window says so and the account is not left. */
+async function terminalsStopped(): Promise<boolean> {
+  try {
+    const running = await stopTerminals()
+    if (running === null) return true
+    showTerminalStillRunning(state.mainWindow, hostCopy(), running)
+  } catch (error) {
+    relaunchLogger.error({ error: String(error) }, 'Terminals of the account could not be stopped')
+    showTerminalStillRunning(state.mainWindow, hostCopy(), null)
+  }
+  return false
+}
+/** An account left either way: its Claude terminals get this long to stop. One that did not is logged, and holds nothing up. */
+async function terminalsGivenTimeToStop(): Promise<void> {
+  const stopped = stopTerminals().then((running) => running === null ? null : `Claude in ${running} would not stop`, String)
+  const left = await Promise.race([stopped, sleep(TERMINALS_LEFT_MS, 'not stopped in time', { ref: false })])
+  if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
+}
 registerAccountSessionIpcHandlers({
+  terminalsStopped,
+  terminalsGivenTimeToStop,
+  mayLeaveAccount: async () => {
+    const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
+    if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+    return terminalsStopped()
+  },
   state,
   accountId,
   humanAuthSessionIpc,
@@ -981,7 +1023,9 @@ const updateHost = createUpdateHost({
   focusMainWindow,
   noteQuitIntent,
   sendUiEvent,
-  loadEmdashBridge,
+  // The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
+  busyAgents: async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
+    : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
 
