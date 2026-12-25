@@ -77,6 +77,7 @@ export default {
     "connecting": "Connecting",
     "unreachable": "Temporarily unreachable",
     "deviceOffline": "Device offline",
+    "computerOffline": "Computer offline",
     "lastSeen": "Last online {{time}}",
     "retry": "Reconnect"
   },

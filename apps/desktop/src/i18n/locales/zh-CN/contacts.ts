@@ -38,6 +38,7 @@ export default {
     "guguNumber": "咕咕号",
     "listSeparator": "，",
     "loadFailed": "加载失败",
+    "saveTimedOut": "保存超时，请重试。",
     "loading": "加载中…",
     "noMatches": "无匹配结果",
     "person": "个人",

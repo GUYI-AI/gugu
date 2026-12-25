@@ -139,9 +139,9 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
     ])
     const parts = (id: string) => [...(row(projectSection(), id)?.querySelectorAll('.gg-aw-item-part') ?? [])].map((el) => el.textContent)
     expect(parts('named')).toHaveLength(2)
-    expect(parts('named')[0]).toBe('codex')
+    expect(parts('named')[0]).toBe('Codex')
     expect(parts('bare')).toHaveLength(2)
-    expect(parts('bare')[0]).toBe('codex')
+    expect(parts('bare')[0]).toBe('Codex')
   })
 
   it('shows the pinned section with count zero when there are other sessions', async () => {
@@ -291,7 +291,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     expect(phoneRow.dataset.supported).toBe('true')
     expect(metaOf('phone-task')).toMatch(/手机智能体|Phone Agent/)
     expect(metaOf('phone-task').toLowerCase()).not.toContain('pi')
-    expect(metaOf('desktop-task')).toContain('codex')
+    expect(metaOf('desktop-task')).toContain('Codex')
     // A directory's working flag cannot replace this identified agent's unobserved presence.
     expect(phoneRow.querySelector('img[data-face="agent"]')?.getAttribute('alt')).toMatch(/确认中|Checking/)
     await act(async () => phoneRow.click())

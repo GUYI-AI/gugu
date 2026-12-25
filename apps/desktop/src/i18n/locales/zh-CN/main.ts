@@ -354,7 +354,8 @@ export default {
     },
     "machines": {
       "loading": "正在读取设备列表…",
-      "empty": "此账号下暂无设备。在电脑上安装咕咕并登录同一账号后，该设备将显示在此处。",
+      "emptyTitle": "暂无设备",
+      "empty": "在电脑上安装咕咕并登录同一账号后，该设备将显示在此处。",
       "loadFailed": "读取设备列表失败",
       "sessionCount": "{{count}} 个智能体",
       "online": "在线",

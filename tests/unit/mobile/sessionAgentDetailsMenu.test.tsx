@@ -5,6 +5,7 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { DropdownMenu } from '../../../apps/desktop/src/components/ui/Menu'
 import { SessionActions, SessionMenuButton, type SessionMenuTarget } from '../../../apps/desktop/src/components/session-watch/SessionsPage'
 import { UI_EVENTS } from '../../../apps/desktop/src/lib/uiEvents'
+import { updateSession } from '../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
 import { createReactHarness } from '../../support/testHarness'
 
 // The phone session page's ⋯ (gd#2363): for an agent of mine, 「详情」 heads the menu, a separator below it, and it asks
@@ -55,4 +56,66 @@ it('has no 详情 when the agent is not mine', async () => {
   const menu = await openMenu(null)
   expect(menu.querySelector('[data-testid="agent-watch-session-agent-details"]')).toBeNull()
   expect(menu.querySelector('[role="menuitem"]')?.getAttribute('data-testid')).toBe('agent-watch-session-pin')
+})
+
+async function openRename() {
+  await harness.render(<Page detailsAgentId={null} />)
+  await act(async () => document.querySelector<HTMLElement>('[data-testid="menu-button"]')!.click())
+  await act(async () => document.querySelector<HTMLElement>('[data-testid="agent-watch-session-rename"]')!.click())
+}
+const field = () => document.querySelector<HTMLInputElement>('[data-testid="agent-watch-session-rename-input"]')
+const type = (value: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value)
+  field()!.dispatchEvent(new Event('input', { bubbles: true }))
+})
+const save = () => act(async () => document.querySelector<HTMLElement>('[data-testid="agent-watch-session-rename-save"]')!.click())
+
+it('renames a session in the shared name dialog and closes it', async () => {
+  vi.mocked(updateSession).mockResolvedValue({} as never)
+  await openRename()
+  expect(field()!.value).toBe('Codex 3')
+  await type('  Winter theme ')
+  await save()
+  expect(updateSession).toHaveBeenCalledExactlyOnceWith('device-1', { conversationId: 's1', title: 'Winter theme' })
+  expect(field()).toBeNull()
+})
+
+it('stays open while it saves', async () => {
+  let done = () => {}
+  vi.mocked(updateSession).mockReset().mockReturnValue(new Promise((resolve) => { done = () => resolve({} as never) }))
+  await openRename()
+  await type('Winter theme')
+  await save()
+  const escape = () => act(async () => { field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  await escape()
+  expect(field()).not.toBeNull()
+  await act(async () => done())
+  expect(field()).toBeNull()
+})
+
+it('gives up on a save that never answers after 15 seconds: says so, keeps the name and lets the person leave', async () => {
+  vi.mocked(updateSession).mockReset().mockReturnValue(new Promise(() => {}))
+  await openRename()
+  await type('Winter theme')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await save()
+    await act(async () => { await vi.advanceTimersByTimeAsync(14_000) })
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+  } finally { vi.useRealTimers() }
+  expect(document.querySelector('[role="alert"]')).not.toBeNull()
+  expect(field()!.value).toBe('Winter theme')
+  expect(field()!.disabled).toBe(false)
+  await act(async () => { field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  expect(field()).toBeNull()
+})
+
+it('keeps the dialog and the typed name when the computer refuses, and says why', async () => {
+  vi.mocked(updateSession).mockReset().mockRejectedValue(new Error('This name is taken'))
+  await openRename()
+  await type('Winter theme')
+  await save()
+  expect(field()!.value).toBe('Winter theme')
+  expect(document.querySelector('[role="alert"]')!.textContent).toContain('This name is taken')
 })

@@ -77,6 +77,7 @@ export default {
     "connecting": "连接中",
     "unreachable": "暂时连不上",
     "deviceOffline": "设备离线",
+    "computerOffline": "电脑离线",
     "lastSeen": "最后在线 {{time}}",
     "retry": "重新连接"
   },
