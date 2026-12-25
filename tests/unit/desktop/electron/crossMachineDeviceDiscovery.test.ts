@@ -2,6 +2,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { expect, it, vi } from 'vitest'
 import { sharedDeviceActionCaller } from '../../../../apps/desktop/electron/cross-machine-host'
 import type { DeviceActionsRuntime } from '../../../../apps/desktop/electron/device-actions/runtime'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/foundation/host-locale-store'
 import { makeIdentityClient } from '../../../../apps/desktop/electron/supabase'
 
 vi.mock('electron', () => ({ app: {} }))
@@ -34,4 +35,7 @@ it('describes no devices when the discovery query returns a null JSON body', asy
 
   await expect(caller.describe()).resolves.toEqual([])
   expect(fetchDevices).toHaveBeenCalledTimes(1)
+
+  installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
+  await expect(caller.describe('nope')).rejects.toThrow('Your account has no device nope.')
 })
