@@ -57,12 +57,14 @@ vi.mock('@/lib/supabase', async (original) => {
     const chain = { not: () => chain, is: () => chain, order: () => chain, eq: () => chain, single: () => chain, abortSignal: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
     return chain;
   };
+  const identityDb = {
+    from: (table: string) => ({ select: (columns: string) => reply(columns === 'body' ? { body: db.body } : table === 'experts' ? db.experts : db.uses) }),
+    rpc: async (name: string, args: Record<string, unknown>) => { db.calls.push([name, args]); return { data: null, error: null }; },
+  };
   return {
     ...await original<object>(),
-    dataClient: { schema: () => ({
-      from: (table: string) => ({ select: (columns: string) => reply(columns === 'body' ? { body: db.body } : table === 'experts' ? db.experts : db.uses) }),
-      rpc: async (name: string, args: Record<string, unknown>) => { db.calls.push([name, args]); return { data: null, error: null }; },
-    }) },
+    identityDb,
+    dataClient: { schema: () => identityDb },
     chatDb: { rpc: async (name: string) => ({ data: name === 'market_install_counts' ? db.counts : [], error: null }) },
   };
 });
