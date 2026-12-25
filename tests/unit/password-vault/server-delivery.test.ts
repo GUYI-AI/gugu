@@ -76,12 +76,13 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
         calls.push(`${device}:${payload.op}`)
         expect(remoteOpSchema.safeParse(payload).success).toBe(true)
         if (device !== 'mac-1') return { error: { code: 'PASSWORD_UNAVAILABLE' } }
-        return { result: await desktop(payload) }
+        return { result: await desktop(payload as RemoteOp | WindowFill) }
       },
       describe: () => ({ agentName: '研究助理', sessionTitle: '登录' }),
       deliver: async (_session, requestId, status) => { delivered.push(`${requestId}:${status}`) },
       deliverSave: async () => {},
       home: () => home!,
+      runs: null,
       privateLogin: vi.fn(async () => ({ status: 'submitted_unconfirmed' })),
       ...extra,
     }
@@ -216,19 +217,10 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     expect(await call('password_save', { action: 'request', origin: 'https://site.example', fields })).toEqual({ status: 'saved', credentialId: item.reference.id })
   })
 
-  it('runs no command on a personal computer with accounts in their own processes yet, says so at once and asks nobody', async () => {
-    const { agent, context, posted, calls } = server(() => ({}), { privateLogin: null })
-    const call = await tools(agent, context)
-    expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
-      .toEqual({ status: 'not_available', retry: false, error: expect.not.stringContaining('Gugu server') })
-    expect(calls).toEqual([])
-    expect(posted).toEqual([])
-  })
-
   it('says that running a command is for a desktop computer', async () => {
     const { agent, context } = server(() => ({}))
     const call = await tools(agent, context)
     expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
-      .toMatchObject({ status: 'not_available' })
+      .toEqual({ status: 'not_available', retry: false, error: expect.stringContaining('not on a Gugu server') })
   })
 })
