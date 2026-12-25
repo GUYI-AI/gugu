@@ -20,15 +20,12 @@ import type { SshPrompt } from '../session/shared/ssh-prompt'
 import { useDevicesStore } from '../store/devicesContext'
 import { canRestartServerUpdate } from '../lib/deviceRowModel'
 import { useSessionMessages } from '../session/renderer/localization/use-session-messages'
-import { SshPromptCard, SshPromptFrame } from './settings/addServer/SshPromptCard'
-import { Button } from './ui/Button'
-import { InlineAction } from './settings/addServer/InlineAction'
+import { SshPromptCard } from './settings/addServer/SshPromptCard'
 import { CommandBlock } from './settings/addServer/CommandBlock'
 import { MissingDownloadSite } from './settings/addServer/SelfHostingGuide'
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Server } from '@/lib/icons'
 import { useToast } from './toastContext'
-import { useNotice, type NoticeSpec } from '@/lib/notices'
+import { persistentNotices, useNotice, type NoticeSpec } from '@/lib/notices'
 import { messageForUser } from '@/lib/userFacingError'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
 
@@ -42,6 +39,17 @@ import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblem
 // 后台开的连接从不自己弹问(BatchMode),所以人不点就不会被突然问密码;收起之后同一台同一种原因不再出现。
 //  · 版本对不上、那台机器上有 agent 在跑(它在等空闲再换):问人「现在重启更新」,收起 = 稍后。远程隧道的机器也在这里问
 //    (它的心跳报「装好了、等空闲」+ 协议太旧),可确认时走设备行的显式目标重启,只有人点的请求才不等空闲。
+
+const BROKEN: readonly SshLinkFailure[] = ['updateFailed', 'refused', 'notRunning', 'notSignedIn', 'notInstalled']
+
+/**
+ * Red: the machine cannot be used until this is put right. Orange: the connection is held for the person to check. A
+ * sign-in, or an update on its way, is no failure and keeps the machine's own icon.
+ */
+function tierOf(reason: SshLinkFailure): 'warning' | 'error' | undefined {
+  if (reason === 'hostKeyChanged') return 'warning'
+  return BROKEN.includes(reason) ? 'error' : undefined
+}
 
 export function SshLinkSignIn() {
   const { t } = useTranslation('settings')
@@ -120,7 +128,6 @@ function MachineNotice({ machine, problem, linkRead, prompt }: { machine: Device
   function card(shown: SshLinkNotice): NoticeSpec {
     const confirmableUpdate = !ssh && update?.state === 'ready' && canRestartServerUpdate(update, machine.capabilities) ? update : null
 
-    const dismiss = () => setDismissed(shown.reason)
     const askRestart = () => {
       const question = { busyAgents: null }
       setConfirmRestart(question)
@@ -142,75 +149,47 @@ function MachineNotice({ machine, problem, linkRead, prompt }: { machine: Device
         setDismissed(shown.reason)
       } catch (error) { failed(error) }
     }
+    // Pressed by its row in the bell, the card is off the deck and a second failure would look like the first: put it back.
+    const retryUpdate = () => {
+      persistentNotices.reopen(`ssh-link:${shown.deviceId}`)
+      void requestSshServerUpgrade(shown.deviceId, { force: true })
+    }
     const reinstall = shown.reason === 'updateFailed' ? sshReinstallCommand(shown.deviceId) : null
-
-    // The machine name and server icon belong to the notice title. Keep its body and actions flat.
-    const description = () => (
-      <div data-testid="ssh-link-sign-in">
-        {pendingRestart ? (
-          // 版本对不上、那台机器在等 agent 空闲:与 SSH 提问同一副卡(机器名一行 + 一句 + 底行按钮),「现在」先当面确认一次。
-          <SshPromptFrame
-            testId={confirmRestart ? 'ssh-link-update-confirm' : 'ssh-link-update-ask'}
-            actions={
-              confirmRestart ? (
-                <>
-                  <Button size="sm" onClick={() => setConfirmRestart(null)} data-testid="ssh-link-update-cancel">{t('devices.cancel')}</Button>
-                  <Button size="sm" variant="primary" autoFocus disabled={confirmRestart.busyAgents === null} onClick={restartNow} data-testid="ssh-link-update-confirm-now">{t('devices.link.confirmRestart')}</Button>
-                </>
-              ) : (
-                <>
-                  <Button size="sm" onClick={dismiss} data-testid="ssh-link-update-later">{t('devices.link.later')}</Button>
-                  <Button size="sm" variant="primary" autoFocus onClick={askRestart} data-testid="ssh-link-update-now">{t('devices.link.updateNow')}</Button>
-                </>
-              )
-            }
-          >
-            <p className="m-0 text-[length:var(--font-body)] leading-[1.5]">
-              {confirmRestart
-                ? t(typeof confirmRestart.busyAgents === 'number' ? 'devices.update.updateNowConfirmCount' : 'devices.update.updateNowConfirm', { name: shown.name, count: confirmRestart.busyAgents ?? undefined })
-                : confirmableUpdate
-                  ? translate('remoteHost.notice.updateReady', { device: shown.name, version: confirmableUpdate.version })
-                  : t(shown.reason === 'confirmationRequired' ? 'devices.link.confirmationRequired' : 'devices.link.waitingIdle', { name: shown.name })}
-            </p>
-          </SshPromptFrame>
-        ) : question ?? (
-          <div>
-            <p className="m-0 min-w-0 flex-1 text-[length:var(--font-body)] leading-[1.5]">
-              {shown.reason === 'updating' ? (
-                <span className="inline-flex items-center gap-2 text-muted-foreground" data-testid="ssh-link-busy">
-                  <LoadingIndicator size="inline" />
-                  {t('devices.link.updating', { name: shown.name })}
-                </span>
-              ) : reinstall && typeof reinstall !== 'string' ? (
-                <MissingDownloadSite />
-              ) : reinstall ? (
-                <span className="flex flex-col gap-2" data-testid="ssh-link-reinstall">
-                  {t('devices.link.reinstall', { name: shown.name })}
-                  <CommandBlock command={reinstall} testId="ssh-link-reinstall-command" />
-                </span>
-              ) : (
-                <>
-                  {t(shown.reason === 'hostKeyChanged' ? 'devices.recovery.hostKeyChanged.body' : `devices.link.${shown.reason}`, { name: shown.name })}
-                  {['hostKeyChanged', 'notSignedIn', 'notInstalled', 'notRunning', 'refused'].includes(shown.reason) && <>
-                    {' '}<InlineAction onClick={() => { dismiss(); openDeviceRecovery(shown.deviceId) }}>{shown.reason === 'hostKeyChanged' ? t('devices.recovery.hostKeyChanged.action') : translate('remoteHost.ssh.settings')}</InlineAction>
-                  </>}
-                  {shown.reason === 'updateFailed' ? (
-                    <>
-                      {' '}
-                      <InlineAction onClick={() => void requestSshServerUpgrade(shown.deviceId, { force: true })} testId="ssh-link-upgrade-retry">
-                        {t('devices.link.retryUpdate')}
-                      </InlineAction>
-                    </>
-                  ) : null}
-                </>
-              )}
-            </p>
-          </div>
-        )}
-      </div>
-    )
+    const tier = question ? undefined : tierOf(shown.reason)
+    const base = { ongoing: true, shownInline: inPlace && !prompt, tier, icon: tier ? undefined : <Server size={16} />,
+      // Every card of a machine has its name for a title. A version match on its way (waiting, restarting, updating) is one matter.
+      matter: ['outdated', 'waitingIdle', 'confirmationRequired', 'updating'].includes(shown.reason) ? 'update' : shown.reason } as const
     // ✕ only reads the card (lib/notices): cancelling a prompt is the prompt's own Cancel.
-    return { ongoing: true, shownInline: inPlace && !prompt,
-      title: prompt ? t('devices.recovery.promptTitle', { name: shown.name }) : shown.name, icon: <Server size={16} />, description: description() }
+    if (question) return { ...base, title: t('devices.recovery.promptTitle', { name: shown.name }), testId: 'ssh-link-sign-in', description: question }
+
+    const sentence = () => pendingRestart
+      ? confirmRestart
+        ? t(typeof confirmRestart.busyAgents === 'number' ? 'devices.update.updateNowConfirmCount' : 'devices.update.updateNowConfirm', { name: shown.name, count: confirmRestart.busyAgents ?? undefined })
+        : confirmableUpdate
+          ? translate('remoteHost.notice.updateReady', { device: shown.name, version: confirmableUpdate.version })
+          : t(shown.reason === 'confirmationRequired' ? 'devices.link.confirmationRequired' : 'devices.link.waitingIdle', { name: shown.name })
+      : typeof reinstall === 'string' ? t('devices.link.reinstall', { name: shown.name })
+        : t(shown.reason === 'hostKeyChanged' ? 'devices.recovery.hostKeyChanged.body' : `devices.link.${shown.reason}`, { name: shown.name })
+    const said = sentence()
+    const more = reinstall ? typeof reinstall === 'string' ? <div className="pt-1"><CommandBlock command={reinstall} testId="ssh-link-reinstall-command" /></div> : <MissingDownloadSite /> : undefined
+    const recover = ['hostKeyChanged', 'notSignedIn', 'notInstalled', 'notRunning', 'refused'].includes(shown.reason)
+    // 版本对不上、那台机器在等 agent 空闲:「现在」先当面确认一次,所以铃铛那一行只把卡片放回来(onCard)。
+    const action = (): NoticeSpec['action'] => pendingRestart
+      ? confirmRestart
+        ? { label: t('devices.link.confirmRestart'), onClick: () => void restartNow(), busy: confirmRestart.busyAgents === null, onCard: true, testId: 'ssh-link-update-confirm-now' }
+        : { label: t('devices.link.updateNow'), onClick: askRestart, onCard: true, testId: 'ssh-link-update-now' }
+      : recover ? { label: shown.reason === 'hostKeyChanged' ? t('devices.recovery.hostKeyChanged.action') : translate('remoteHost.ssh.settings'), onClick: () => { persistentNotices.close(`ssh-link:${shown.deviceId}`); openDeviceRecovery(shown.deviceId) }, testId: 'ssh-link-recover' }
+        : shown.reason === 'updateFailed' && !reinstall ? { label: t('devices.link.retryUpdate'), onClick: retryUpdate, testId: 'ssh-link-upgrade-retry' }
+          : undefined
+    return {
+      ...base,
+      title: shown.name,
+      description: <>{said}{more}</>,
+      bell: { name: shown.name, what: said },
+      waiting: shown.reason === 'updating',
+      testId: pendingRestart ? confirmRestart ? 'ssh-link-update-confirm' : 'ssh-link-update-ask' : 'ssh-link-sign-in',
+      action: action(),
+      cancel: confirmRestart ? { label: t('devices.cancel'), onClick: () => setConfirmRestart(null), testId: 'ssh-link-update-cancel' } : undefined,
+    }
   }
 }

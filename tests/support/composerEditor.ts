@@ -32,3 +32,10 @@ export function readComposer(element: Element | null): string {
 export function selectComposer(element: Element, from: number, to = from): void {
   (element as ComposerElement).editor.commands.setTextSelection({ from: from + 1, to: to + 1 })
 }
+
+export function pasteText(element: Element, text: string): void {
+  const data = new DataTransfer()
+  data.setData('text/plain', text)
+  ;(element as HTMLElement).focus()
+  element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+}

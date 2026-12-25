@@ -17,12 +17,13 @@ import { getPlugin } from '../plugin-registry';
 import { parseCliVersion, parseCompat, type CompatCheck, type VersionedCompat } from './pairing';
 import { versionProbeArgs } from '@gugu/session-core/deps/runtime';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
+import { homePath } from '@gugu/core/local/state/localData';
 
 const COMPAT_PACKAGE = '@gugu-acp/compat';
 const BUNDLED_BRIDGE_ALIAS = '@agentclientprotocol/claude-agent-acp';
 
 export function claudeBridgeCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(resolveGuguHome(env), 'acp-bridges');
+  return homePath(resolveGuguHome(env), 'acp-bridges');
 }
 
 const versionMemo = new Map<string, string | null>();

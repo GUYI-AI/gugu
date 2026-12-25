@@ -1,4 +1,5 @@
 import { isUserFacingModelId } from '@gugu/session-core/acp/client'
+import { modelRoute } from '@gugu/core/region'
 import { customModelEffortResultSchema, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model'
 import { egress } from '@gugu/core/shared/egress'
 import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
@@ -35,6 +36,7 @@ import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { withServerClock } from '@gugu/core/shared/serverClock'
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
 import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
+import { homePath } from '@gugu/core/local/state/localData'
 
 // Protocol membership is decided by the shared protocol table, so adding a
 // protocol never means editing a literal union in this file.
@@ -563,7 +565,7 @@ type AccessLedgerEntry = {
 const ACCESS_LEDGER_DIR = 'platform-access'
 
 function accessLedgerDir(): string {
-  return join(resolveGuguHome(process.env), ACCESS_LEDGER_DIR)
+  return homePath(resolveGuguHome(process.env), ACCESS_LEDGER_DIR)
 }
 
 function accessLedgerPath(accessSessionId: string): string {
@@ -809,10 +811,11 @@ export async function resolveAgentModelLaunch(input: {
   access: IssuedModelAccess | null
 }> {
   // 同上:存下来的协议可能是旧的,签令牌前按引擎重新算 —— 白名单与计费那一栏都看它。
-  const selection = agentModelSelectionForProtocol(
+  const protocol = platformProtocolForEngine(input.engineId)
+  const selection = modelRoute.launchSelection(agentModelSelectionForProtocol(
     input.selection ?? await agentLevelModelSelection(input.agentUserId, input.env),
-    platformProtocolForEngine(input.engineId),
-  )
+    protocol,
+  ), input.engineId, protocol)
   if (selection.source === 'default') return { selection, model: null, env: {}, access: null }
   if (selection.source === 'byok') return { selection, model: selection.modelId, env: {}, access: null }
 

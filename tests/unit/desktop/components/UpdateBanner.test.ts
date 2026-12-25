@@ -26,7 +26,7 @@ const floating = () => createElement(Fragment, null, createElement(NoticeHost), 
 let harness: ReturnType<typeof createReactHarness>
 const bannerId = `[data-testid="${AUTOMATION_TEST_IDS.updateBanner}"]`
 const banner = () => harness.container.querySelector(bannerId)?.closest('.gugu-notice-card') ?? null
-const content = () => banner()?.querySelector(bannerId) ?? null
+const content = () => harness.container.querySelector(bannerId)
 const downloadBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateDownloadButton}"]`) as HTMLButtonElement | null
 const installBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateInstallButton}"]`) as HTMLButtonElement | null
 const retryBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateRetryButton}"]`) as HTMLButtonElement | null
@@ -182,7 +182,7 @@ describe('#1342 replacement download and installation state', () => {
       onReady: () => {}, rejectTarget: () => false,
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
-      busyAgents: () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
+      busyAgents: async () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
     })
     await query()
     updateState.mockImplementation(async () => host.current)
@@ -240,7 +240,7 @@ describe('#1342 replacement download and installation state', () => {
       onReady: () => {}, rejectTarget: () => false,
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
-      busyAgents: () => 2, confirmInterrupt,
+      busyAgents: async () => 2, confirmInterrupt,
       logInfo: () => {}, logWarn: () => {},
     })
     const metadata = { version: '9.0.0', files: [{ url: 'ready.zip', sha512: 'ready-digest' }] }

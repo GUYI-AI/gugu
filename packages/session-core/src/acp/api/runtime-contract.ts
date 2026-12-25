@@ -103,11 +103,6 @@ export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
    */
   recordedDeliveryIds: z.array(z.string()).nullable().optional(),
   /**
-   * #980 不重放时回合序号从几开始数(只由宿主给出):库里已存回合的运行时序号最大值 + 1。
-   * 运行时回合 id 由序号派生,不接着数就会和上一次运行留在库里的同名回合撞上。缺席 = 0。
-   */
-  turnIndexBase: z.number().int().nonnegative().optional(),
-  /**
    * The digest of the session context this agent session was last sent (`SESSION_CONTEXT_SENT`, kept by the host
    * with the prompt receipts). Only the host gives it. The same context is not sent again; a changed one is.
    */

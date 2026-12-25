@@ -4,6 +4,7 @@ export default {
   moveFirst: 'Move to front', addSticker: 'Add sticker', rename: 'Rename', delete: 'Delete', menu: 'Sticker options',
   saved: 'Saved to stickers', alreadySaved: 'Already in your stickers', deleted: 'Sticker deleted',
   undo: 'Undo', deleteUndone: 'Sticker restored', undone: 'Save undone', sendNow: 'Send {{name}}',
+  readFailed: 'Your stickers could not be loaded',
   emptyResults: 'No matching stickers', retry: 'Refresh library',
   statuses: {
     busy: 'Other images are being prepared. Try again shortly.',

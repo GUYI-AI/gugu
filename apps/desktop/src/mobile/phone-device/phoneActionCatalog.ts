@@ -17,7 +17,6 @@ import type { PermissionState } from '@capacitor/core'
 import {
   DEVICE_ACTION_CONFIRMED_ARG,
   DEVICE_ACTION_PROTOCOL_VERSION,
-  type DeviceActionConfirmPolicy,
   type DeviceActionErrorCode,
   type DeviceActionManifestEntry,
   type DeviceActionRisk,
@@ -70,19 +69,25 @@ export class PhoneActionFailure extends Error {
 /** The questions in the App language: this catalog also runs outside the page, where there is no i18n. */
 export type PhoneQuestions = HostCatalog['phoneHost']['questions']
 
-export interface PhoneActionDefinition {
+export interface PhoneActionBase {
   name: string
   group: PhoneActionGroup
   title: string
   description: (ctx: PhoneCatalogContext) => string
   risk: DeviceActionRisk
-  confirm: DeviceActionConfirmPolicy
   input_schema: Record<string, unknown>
   requires: PhoneRequirement
-  /** confirm = always 时:要人点头的那一句(参数不对就抛 invalid_args,❌ 拿坏参数去问人)。 */
-  confirmQuestion?: (args: Record<string, unknown>, text: PhoneQuestions) => { question: string; details?: unknown }
   run: (args: Record<string, unknown>) => Promise<unknown>
 }
+
+/** 要人点头的那一句(参数不对就抛 invalid_args,❌ 拿坏参数去问人)。 */
+type PhoneConfirmQuestion = (args: Record<string, unknown>, text: PhoneQuestions) => { question: string; details?: unknown }
+
+/** An action that always asks must say what it asks; one that never asks has no question. Leaving it out does not compile. */
+export type PhoneActionDefinition = PhoneActionBase & (
+  | { confirm: 'always'; confirmQuestion: PhoneConfirmQuestion }
+  | { confirm: 'never'; confirmQuestion?: never }
+)
 
 interface PhoneCatalogContext {
   /** 手机所在时区(IANA)与此刻的 UTC 偏移,写进日历动作的说明:助理在云电脑上,时区未必一样。 */
@@ -182,11 +187,35 @@ function quotable(value: string, { quotes: [ours, nested] }: PhoneQuestions): st
     .map((character) => nested[ours.indexOf(character)] ?? character).join('')
 }
 
+/**
+ * A day as a person writes it: "Dec 28", with the year when it is not this one. The month names are in the catalog,
+ * not from Intl: the host's Node on the phone may carry no language data.
+ */
+function dayText([year, month, day]: readonly [number, number, number], text: PhoneQuestions): string {
+  const values = { year: String(year), month: text.months[month], day: String(day) }
+  return hostText(year === new Date().getFullYear() ? text.day : text.dayWithYear, values)
+}
+
+const localDayText = (d: Date, text: PhoneQuestions) => dayText([d.getFullYear(), d.getMonth(), d.getDate()], text)
+
+/** A moment on the phone's clock: "Dec 28, 15:00". */
+function whenText(ms: number, text: PhoneQuestions): string {
+  const d = new Date(ms)
+  return hostText(text.dayTime, { day: localDayText(d, text), time: clock(d) })
+}
+
+const clock = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+
 function describeWhen(args: Record<string, unknown>, text: PhoneQuestions): string {
-  if (args.all_day === true) return hostText(text.allDayOn, { date: utcDate(utcDayStart(args.start, 'start')) })
+  if (args.all_day === true) {
+    const d = new Date(utcDayStart(args.start, 'start'))
+    return hostText(text.allDayOn, { date: dayText([d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()], text) })
+  }
   const start = parseInstant(args.start, 'start')
   const end = args.end === undefined || args.end === null ? null : parseInstant(args.end, 'end')
-  return end === null ? localIso(start) : `${localIso(start)} – ${localIso(end)}`
+  if (end === null) return whenText(start, text)
+  const sameDay = new Date(start).toDateString() === new Date(end).toDateString()
+  return `${whenText(start, text)} – ${sameDay ? clock(new Date(end)) : whenText(end, text)}`
 }
 
 const isDndMode = (value: unknown): value is DndMode => value === 'off' || value === 'priority' || value === 'alarms' || value === 'silent'
@@ -321,8 +350,8 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
       requiredText(args, 'event_id')
       const changes: string[] = []
       if (typeof args.title === 'string') changes.push(hostText(text.changeTitle, { value: quotable(args.title, text) }))
-      if (args.start !== undefined) changes.push(hostText(text.changeStart, { value: localIso(parseInstant(args.start, 'start')) }))
-      if (args.end !== undefined) changes.push(hostText(text.changeEnd, { value: localIso(parseInstant(args.end, 'end')) }))
+      if (args.start !== undefined) changes.push(hostText(text.changeStart, { value: whenText(parseInstant(args.start, 'start'), text) }))
+      if (args.end !== undefined) changes.push(hostText(text.changeEnd, { value: whenText(parseInstant(args.end, 'end'), text) }))
       if (typeof args.location === 'string') changes.push(hostText(text.changeLocation, { value: quotable(args.location, text) }))
       if (typeof args.description === 'string') changes.push(text.changeNotes)
       if (changes.length === 0) invalid('没有要改的字段')
@@ -652,14 +681,13 @@ const PRESERVE_BLANK_FIELDS: Record<string, readonly string[]> = {
   // These update fields explicitly clear saved text; omission would mean no change.
   'calendar.events.update': ['title', 'location', 'description'],
 }
-export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = PHONE_ACTION_DEFINITIONS.map((action) => ({
-  ...action,
-  run: (args: Record<string, unknown>) => action.run(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])),
-  ...(action.confirmQuestion ? {
-    confirmQuestion: (args: Record<string, unknown>, text: PhoneQuestions) =>
-      action.confirmQuestion!(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name]), text),
-  } : {}),
-}))
+export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = PHONE_ACTION_DEFINITIONS.map((action) => {
+  const clean = (args: Record<string, unknown>) => normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])
+  const run = (args: Record<string, unknown>) => action.run(clean(args))
+  return action.confirm === 'always'
+    ? { ...action, run, confirmQuestion: (args, text) => action.confirmQuestion(clean(args), text) }
+    : { ...action, run }
+})
 
 export function phoneActionByName(name: string): PhoneActionDefinition | undefined {
   return PHONE_ACTIONS.find((action) => action.name === name)
@@ -667,7 +695,7 @@ export function phoneActionByName(name: string): PhoneActionDefinition | undefin
 
 /** What a call has to ask the person first; null = nothing to ask, or the person already agreed. */
 export function phoneConfirmation(action: PhoneActionDefinition | undefined, args: Record<string, unknown>, text: PhoneQuestions): DeviceActionOutcome | null {
-  if (!action?.confirmQuestion || args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
+  if (action?.confirm !== 'always' || args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
   try {
     const confirm = action.confirmQuestion(args, text)
     return { ok: false, code: 'needs_confirmation', message: confirm.question, confirm }

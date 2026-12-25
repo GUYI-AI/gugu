@@ -13,6 +13,11 @@ import { useTranslation } from 'react-i18next'
 import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 import { retryPhoneHostPublication } from './phoneHostPublication'
 import { PhoneAgentSetup } from './PhoneAgentSetup'
+import { PhoneNotificationSetup } from './PhoneNotificationSetup'
+import { finishNotificationSetup, firstNotificationRows, notificationSetupDone, type NotificationRows } from './notificationStep'
+import { usePhoneMaker } from './usePhoneMaker'
+import { holdAlertPermissionAsk } from '@/lib/devices/systemPermissions'
+import { useDevicePreferences } from '@/lib/devices/devicePreferences'
 import { PhoneInstallationContext } from './PhoneInstallationContext'
 import { phoneAgentSetupRequest, readPhoneAgentSetup, savePhoneAgentSetup, subscribePhoneAgentSetup, type PhoneAgentSetupProgress } from './PhoneAgentSetupState'
 
@@ -32,11 +37,8 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   const dismissedBeforeIdentity = useRef<string | null>(null)
   const currentSetup = setup?.ownerId === ownerId && setup.request === retry && (!ios || setup.installId === binding?.installationId) ? setup : null
   const phoneHost = platform.kind === 'capacitor' && (platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost)
-  const readsInstallation = phoneHost && !ios
-  const installation = useReplica(phoneInstallation, readsInstallation ? [] : null)
-  // Native installation owns setup progress. A restored WebView identifier is not installation proof.
-  const installId = !phoneHost ? null : ios ? binding?.installationId ?? null : installation.state === 'value' ? installation.value.installId : null
-  const installFailure = readsInstallation && installation.state === 'error' ? installation.error : null
+  const { installId, updated, installFailure } = useInstallationId(phoneHost || phoneAsksNotifications(), ios, binding?.installationId, retry)
+  const notify = useNotificationPage(installId, updated, !!installFailure)
 
   useEffect(() => {
     if (!phoneHost) return
@@ -66,7 +68,6 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
     setError(messageForUser(installFailure))
     setView('shown')
   }, [installFailure])
-  useEffect(() => { if (retry > 0 && readsInstallation) void phoneInstallation.refresh() }, [retry, readsInstallation])
   useEffect(() => {
     if (requested <= (handled.current.get(ownerId) ?? 0)) return
     if (ios && !binding) { setView('shown'); return }
@@ -97,23 +98,29 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
     setView('hidden')
   }
 
+  // Notifications first, then the agent guide, in one layer.
+  const setupShown = !notify.pending && !notify.page && platform.capabilities.phoneAgentHost && view === 'shown'
   return <PhoneInstallationContext.Provider value={currentSetup ? ownerId : null}>
     {children}
-    {platform.capabilities.phoneAgentHost && view === 'shown' && (
-      <Sheet onClose={dismiss} ariaLabel={t('devices.phoneActions.setupTitle')} titleId="phone-agent-setup-heading" fullScreenMobile testId="phone-agent-setup">
-        {currentSetup ? (
-          <PhoneAgentSetup
-            key={`${ownerId}:${currentSetup.installId}`}
-            ownerId={ownerId}
-            onFinish={() => { if (save(currentSetup, { step: 'tools', dismissed: true, completed: true })) setView('hidden') }}
-            onLater={dismiss}
-            onOpenPermissions={() => { setView('permissions'); openPhonePermissions(() => setView('shown')) }}
-            saveError={error}
-          />
-        ) : renderUnavailable()}
+    {(notify.page || setupShown) && (
+      <Sheet onClose={notify.page ? notify.finish : dismiss} ariaLabel={t(notify.page ? 'devices.phoneActions.notify.askTitle' : 'devices.phoneActions.setupTitle')} titleId="phone-agent-setup-heading" fullScreenMobile focusFrame={!!notify.page} testId="phone-agent-setup">
+        {renderPage()}
       </Sheet>
     )}
   </PhoneInstallationContext.Provider>
+
+  function renderPage() {
+    if (notify.page) return <PhoneNotificationSetup start={notify.page.rows} maker={notify.page.maker} onDone={notify.finish} />
+    if (!currentSetup) return renderUnavailable()
+    return <PhoneAgentSetup
+      key={`${ownerId}:${currentSetup.installId}`}
+      ownerId={ownerId}
+      onFinish={() => { if (save(currentSetup, { step: 'tools', dismissed: true, completed: true })) setView('hidden') }}
+      onLater={dismiss}
+      onOpenPermissions={() => { setView('permissions'); openPhonePermissions(() => setView('shown')) }}
+      saveError={error}
+    />
+  }
 
   function renderUnavailable() {
     return <SettingsPage className="gg-phone-setup gg-phone-setup-unavailable">
@@ -132,4 +139,57 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
       </div>
     </SettingsPage>
   }
+}
+
+const phoneAsksNotifications = (): boolean => platform.kind === 'capacitor' && platform.systemPermissions.includes('notifications')
+
+/** Native installation owns setup progress. A restored WebView identifier is not installation proof. */
+function useInstallationId(needed: boolean, ios: boolean, hostInstallation: string | undefined, retry: number) {
+  const reads = needed && !ios
+  const installation = useReplica(phoneInstallation, reads ? [] : null)
+  useEffect(() => { if (retry > 0 && reads) void phoneInstallation.refresh() }, [retry, reads])
+  return {
+    installId: !needed ? null : ios ? hostInstallation ?? null : installation.state === 'value' ? installation.value.installId : null,
+    // Android records it; an iPhone has no row it cannot read, so there it would change nothing.
+    updated: reads && installation.state === 'value' && !!installation.value.info.updated_install,
+    installFailure: reads && installation.state === 'error' ? installation.error : null,
+  }
+}
+
+/** The first-run notification page of this installation: once per installation, whoever signs in, as permissions belong to the
+ * phone. `pending`: not decided yet; `page`: what to show. It holds the chat's permission box. */
+function useNotificationPage(installation: string | null, updated: boolean, unreadable: boolean) {
+  const installId = phoneAsksNotifications() ? installation : null
+  const maker = usePhoneMaker()
+  const { chatMessages, chatSound } = useDevicePreferences(), silent = !chatSound
+  const [decided, setDecided] = useState<{ installId: string; rows: NotificationRows | null } | null>(null)
+  // Already gone through on this installation: known in the same render, so the usual start waits for nothing.
+  const done = !!installId && notificationSetupDone(installId)
+  useEffect(() => {
+    if (!installId || !maker || done) return
+    let current = true
+    const decide = async () => {
+      // Chat notifications switched off in Gugu: nothing on this phone is missing for them.
+      const rows = chatMessages ? await firstNotificationRows(silent, maker, updated) : null
+      if (!current) return
+      if (!rows) finishNotificationSetup(installId)
+      setDecided({ installId, rows })
+    }
+    void decide().catch(error => {
+      rendererLogger('actions/PhoneAgentSetupGate').error({ error: error }, 'cannot read what notifications still need')
+      if (current) setDecided({ installId, rows: null })
+    })
+    return () => { current = false }
+  }, [installId, maker, done]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = done ? null : decided && decided.installId === installId ? decided.rows : undefined
+  // For as long as this phone has the page, the system's box is asked from it alone, not again by the first chat opened.
+  const held = phoneAsksNotifications() && !unreadable
+  useEffect(() => { holdAlertPermissionAsk(held) }, [held])
+  const finish = () => {
+    if (!installId) return
+    // Closed first: web storage that cannot be written must not keep the page open.
+    setDecided({ installId, rows: null })
+    finishNotificationSetup(installId)
+  }
+  return { pending: !!installId && rows === undefined, page: rows && maker ? { rows, maker } : null, finish }
 }

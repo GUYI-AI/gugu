@@ -2,6 +2,8 @@ import { act } from 'react'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { PASTED_TEXT_AS_FILE_MIN_CHARS } from '@gugu/session-ui/react/components'
+import { pasteText } from '../../../../../../../tests/support/composerEditor'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
@@ -71,11 +73,11 @@ afterEach(async () => {
   document.body.replaceChildren()
 })
 
-async function show(onBeforeSend?: () => void) {
+async function show(onBeforeSend?: () => void, opensFiles?: boolean) {
   const onSend = vi.fn(async (_text: string, _annotations?: unknown[]) => {})
   harness = createReactHarness()
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="device" sessionId="task" agentName="Test agent" agentUserId="agent" sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={onSend} onBeforeSend={onBeforeSend} pendingSends={[]} sending={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={onSend} onBeforeSend={onBeforeSend} opensFiles={opensFiles} pendingSends={[]} sending={false}
     agentWorking={false} onStop={() => {}} stopping={false} onLoadOlder={async () => {}} />)
   return onSend
 }
@@ -189,6 +191,17 @@ it('retains the full draft and pending attachment when the old host cannot hand 
   expect(document.querySelector('[data-slot="composer-attachment"]')?.textContent).toContain('keep-pending.bin')
   expect(status()).toBeNull()
   expect(sendFailure).toHaveBeenCalledWith(expect.objectContaining({ key: expect.stringContaining('message-failure:'), description: 'Please update the task host' }))
+})
+
+it('to an agent that opens no file, a long paste goes as words', async () => {
+  const onSend = await show(undefined, false)
+  const long = 'x'.repeat(PASTED_TEXT_AS_FILE_MIN_CHARS + 1)
+  await act(async () => pasteText(page.getByTestId('prompt-editor').element(), long))
+  await until('the words are in the box', () => document.querySelector('[data-testid="prompt-editor"]')?.textContent === long)
+  expect(document.querySelector('[data-slot="composer-attachment"]')).toBeNull()
+  await send()
+  await until('they went', () => onSend.mock.calls.length === 1)
+  expect(onSend.mock.calls[0]![0]).toBe(long)
 })
 
 it('an agent born in a group: the composer\'s files go into that group\'s folder, ❌ the agent\'s DM', async () => {

@@ -68,7 +68,7 @@ interface SessionTitleNamerDeps {
 }
 
 /** 模型回的 content:字符串,或 [{type:'text', text}] 一串。 */
-function contentText(payload: unknown): string | null {
+export function contentText(payload: unknown): string | null {
   const content = (payload as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]?.message?.content
   if (typeof content === 'string') return content
   if (Array.isArray(content)) {
@@ -80,10 +80,10 @@ function contentText(payload: unknown): string | null {
 }
 
 /** 网关替模型回的「不给」(gugu-speak 渠道的错误码):积分用完、这一档要会员。 */
-const GATEWAY_REFUSAL_CODES = new Set(['credits_exhausted', 'membership_required'])
+export const GATEWAY_REFUSAL_CODES = new Set(['credits_exhausted', 'membership_required'])
 
 /** 签票被拒、但这是账号此刻的档位或额度,不是故障。 */
-const QUIET_TICKET_REASONS: ReadonlySet<ModelAccessFailureReason> = new Set<ModelAccessFailureReason>([
+export const QUIET_TICKET_REASONS: ReadonlySet<ModelAccessFailureReason> = new Set<ModelAccessFailureReason>([
   'membership-required',
   'team-monthly-cap-reached',
   'team-credits-exhausted',

@@ -572,4 +572,4 @@ export { codexNotifyConfigValue, stripLegacyCodexNotify } from './impl/codex/hoo
 export { CODEX_PLATFORM_DISABLE_APPS_ARGS } from './impl/codex/platform-provider-args';
 
 export { antigravityCustomModelLaunch } from './impl/antigravity/api-key-connection';
-export { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './impl/codex/platform-models';
+export { codexPlatformModelFacts, GUGU_CODEX_CONVERTED_CONNECTION_ENV, GUGU_PLATFORM_MODELS_ENV } from './impl/codex/platform-models';

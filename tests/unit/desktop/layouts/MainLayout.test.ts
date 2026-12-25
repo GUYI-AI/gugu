@@ -1552,7 +1552,7 @@ it.each(['group', 'topic'] as const)('keeps a private annotated image private in
   } })) })
   expect(chatStoreMock.setDraftWhisper).toHaveBeenCalledWith(target, 'agent')
   expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
-  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }) })])
+  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }), onlyTo: 'agent' })])
 })
 
 // Links and notifications retain the topic address. A file with no conversation to open from opens in the shared source

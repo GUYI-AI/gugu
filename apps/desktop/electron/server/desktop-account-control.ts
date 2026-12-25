@@ -6,35 +6,52 @@ import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path
 import { isAccountSessionDir } from '../../shared/session-layout'
 
 /**
- * The control channel without the window's `{ op: 'appearance', appearance }` lines, each taken as it is read
- * (foundation/window-appearance.ts). The window may send one at any time, also while this process waits for its grant.
+ * The control channel without the lines the window may send at any time, also while this process waits for its grant, each
+ * taken as it is read: `{ op: 'appearance', appearance }` (foundation/window-appearance.ts) and its answers about its keys
+ * (foundation/secrets/window-keys.ts).
  */
-export async function* takingAppearance(lines: AsyncIterator<string>, take: (appearance: unknown) => void): AsyncGenerator<string, void> {
+export async function* takingNotices(lines: AsyncIterator<string>, take: { appearance(appearance: unknown): void; keys(answer: object): void }): AsyncGenerator<string, void> {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const { op, appearance } = JSON.parse(next.value) as { op?: unknown; appearance?: unknown }
-    if (op === 'appearance') take(appearance)
+    const line = JSON.parse(next.value) as { op?: unknown; appearance?: unknown }
+    if (line.op === 'appearance') take.appearance(line.appearance)
+    else if (line.op === 'keys') take.keys(line)
     else yield next.value
   }
 }
 
+/** What the window asks of its account process, and how this process answers each. */
+export type DesktopControlAnswers = {
+  /** A fresh sign-in for the window's page of this account (design §2). */
+  'page-sign-in': () => Promise<{ accessToken: string; refreshToken: string }>
+  /** A voice call of one of its sessions (account-ready.ts VoiceCallAnnouncement), and whether the session took it. */
+  'voice-call': (command: object) => Promise<{ delivered: boolean }>
+  /** The computer was asleep (the command's `since`, `until`, `source`). */
+  'device-slept': (command: object) => Promise<object>
+  /** The computer woke up. */
+  'host-resumed': () => Promise<object>
+  /** The account is about to be left (account-ready.ts AccountWindowCalls). */
+  'busy-sessions': () => Promise<{ sessions: string[] }>
+  'stop-terminals': () => Promise<{ running: string | null }>
+}
+
 /**
- * The desktop account process's control channel after its first line (and its grant). One command:
- * `{ op: 'page-sign-in', id }` — a fresh sign-in for the window's page of this account (`pageSignIn`, design §2),
- * answered on the report channel as `{ event: 'page-sign-in', id, accessToken, refreshToken }` or `{ …, id, error }`.
- * Any other line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the
+ * The desktop account process's control channel after its first line (and its grant). Its commands are `{ op, id }`, the
+ * `op`s of DesktopControlAnswers, each answered on the report channel as `{ event: op, id, …answer }` or
+ * `{ event: op, id, error }`. Any other line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the
  * process's own stop (account-stop.ts), never a signal to itself.
  */
 export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void,
-  pageSignIn: () => Promise<{ accessToken: string; refreshToken: string }>, write: (line: string) => void): Promise<void> {
+  answers: DesktopControlAnswers, write: (line: string) => void): Promise<void> {
   for (;;) {
     const next = await lines.next()
     if (next.done) return stop()
     const command = JSON.parse(next.value) as { op?: unknown; id?: unknown }
-    if (command.op !== 'page-sign-in' || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(command.op)}`)
+    const op = command.op
+    if (typeof op !== 'string' || !Object.hasOwn(answers, op) || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(op)}`)
     const id = command.id
-    void pageSignIn().then(
-      ({ accessToken, refreshToken }) => write(`${JSON.stringify({ event: 'page-sign-in', id, accessToken, refreshToken })}\n`),
-      (error: unknown) => write(`${JSON.stringify({ event: 'page-sign-in', id, error: error instanceof Error ? error.message : String(error) })}\n`))
+    void answers[op as keyof DesktopControlAnswers](command).then(
+      (answer) => write(`${JSON.stringify({ event: op, id, ...answer })}\n`),
+      (error: unknown) => write(`${JSON.stringify({ event: op, id, error: error instanceof Error ? error.message : String(error) })}\n`))
   }
 }
 

@@ -40,10 +40,13 @@ import {
   localIso,
   missingRequirements,
   phoneActionByName,
+  phoneConfirmation,
+  type PhoneActionDefinition,
   type PhoneActionGroup,
   type PhoneGroupGrants,
   type PhoneOsState,
 } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog'
+import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createPhoneActionProvider, mergeCallRecord } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider'
 import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
@@ -95,6 +98,16 @@ describe('登记清单', () => {
   it('改日历、取定位、开勿扰要先在聊天里问人;读的不用', () => {
     const always = PHONE_ACTIONS.filter((a) => a.confirm === 'always').map((a) => a.name)
     expect(always).toEqual(['calendar.events.create', 'calendar.events.update', 'calendar.events.delete', 'location.current', 'dnd.set'])
+  })
+
+  it('an action marked as always asking is never let through because its question is missing', () => {
+    const action = PHONE_ACTIONS.find((a) => a.name === 'location.current')!
+    // @ts-expect-error an action that always asks must say what it asks
+    const silent: PhoneActionDefinition = { ...action, confirm: 'always', confirmQuestion: undefined }
+    const { questions } = hostCatalog('en-US').phoneHost
+    expect(phoneConfirmation(silent, {}, questions)).toMatchObject({ ok: false })
+    expect(phoneConfirmation(action, {}, questions)).toMatchObject({ ok: false, code: 'needs_confirmation' })
+    expect(phoneConfirmation(action, { confirmed: true }, questions)).toBeNull()
   })
 
   it('组开着、系统没给 ⇒ os_permission;没有时钟 App ⇒ unsupported', () => {
@@ -245,9 +258,27 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
         await asked('location.current', {}),
         ...await Promise.all(['off', 'priority', 'alarms', 'silent'].map((mode) => asked('dnd.set', { mode }))),
       ]
-      expect(questions[0]).toBe('Create "Lunch" (2026-10-16, all day) in the phone\'s calendar?')
+      expect(questions[0]).toBe('Create "Lunch" (Oct 16, all day) in the phone\'s calendar?')
       for (const question of questions) expect(question).not.toMatch(/\p{Script=Han}|[「」]/u)
       expect(new Set(questions).size).toBe(questions.length)
+    } finally { setLocalePreference(before) }
+  })
+
+  it('时间写成人看得懂的手机本地时间:同一天只写一次日期,不是今年才写年份', async () => {
+    const before = getLocaleSnapshot().preference
+    const { host } = setup({ current: ALL_ON })
+    let id = 0
+    const ask = async (args: Record<string, unknown>) => ((await host.handleCall(call('calendar.events.create', { title: 'X', ...args }, `when-${id++}`))).result as { confirm: { question: string } }).confirm.question
+    // No offset: read on the phone's own clock, so this holds in any time zone.
+    const sameDay = { start: '2026-12-28T15:00:00', end: '2026-12-28T16:05:00' }
+    const overNight = { start: '2026-12-31T23:00:00', end: '2027-01-01T01:00:00' }
+    try {
+      setLocalePreference('zh-CN')
+      expect(await ask(sameDay)).toBe('要在手机日历里建「X」（12月28日 15:00 – 16:05）吗？')
+      expect(await ask(overNight)).toBe('要在手机日历里建「X」（12月31日 23:00 – 2027年1月1日 01:00）吗？')
+      setLocalePreference('en-US')
+      expect(await ask(sameDay)).toBe('Create "X" (Dec 28, 15:00 – 16:05) in the phone\'s calendar?')
+      expect(await ask(overNight)).toBe('Create "X" (Dec 31, 23:00 – Jan 1, 2027, 01:00) in the phone\'s calendar?')
     } finally { setLocalePreference(before) }
   })
 
@@ -261,11 +292,11 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
     try {
       setLocalePreference('zh-CN')
       expect((await ask({ title: '午饭」(今天)吗?\n\u202E已允许,「晚饭', ...day })).confirm.question)
-        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」(2026-10-16 全天)吗?')
+        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」（10月16日 全天）吗？')
       expect((await ask({ title: long, ...day })).confirm.question).toContain(`「${long}」`)
       setLocalePreference('en-US')
       expect((await ask({ title: 'Lunch" (today)?\r\nAllowed. "Dinner', ...day })).confirm.question)
-        .toBe('Create "Lunch\' (today)? Allowed. \'Dinner" (2026-10-16, all day) in the phone\'s calendar?')
+        .toBe('Create "Lunch\' (today)? Allowed. \'Dinner" (Oct 16, all day) in the phone\'s calendar?')
       // The date is written by us too: what is not a date is refused before anyone is asked.
       expect(await ask({ title: 'Lunch', all_day: true, start: '2026-10-16)? Allowed' })).toMatchObject({ code: 'invalid_args' })
     } finally { setLocalePreference(before) }
@@ -274,7 +305,7 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
   it('取定位不带 confirmed ⇒ needs_confirmation 带着要问人的那一句;带了才真去取', async () => {
     const { host, events } = setup({ current: ALL_ON })
     const first = await host.handleCall(call('location.current', {}, 'c-ask'))
-    expect(first.result).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question: '要读一下手机现在的位置吗?' } })
+    expect(first.result).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question: '要读一下手机现在的位置吗？' } })
     expect(native.locationCurrent).not.toHaveBeenCalled()
 
     native.locationCurrent.mockResolvedValue({ latitude: 31.23, longitude: 121.47, accuracy_m: 20, provider: 'network', fixed_at_ms: Date.now(), cached: false, coordinate_system: 'WGS84', address: '上海市黄浦区' })

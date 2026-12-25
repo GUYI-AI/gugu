@@ -6,7 +6,7 @@ import { log } from '@main/lib/logger'
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol'
 import { parseExtensionTabKind } from '@shared/extensions/manifest'
 import type { ComputerPaneRequest, ComputerPaneTab } from '@shared/events/appEvents'
-import { computerTabLink } from '@gugu/core/shared/ui/guguLink'
+import { computerTabLink, parseComputerTabLink } from '@gugu/core/shared/ui/guguLink'
 import { ownAppPageResource } from '../apps/app-page-resources'
 import { bindings } from '../app-pages/bindings'
 import { agentRecord, sessionActions } from '../session-extension-services'
@@ -15,6 +15,8 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
 import { holdTaskPage } from './held-task-page'
+import { pageDialogsOf } from './browser-page-dialogs'
+import { leavingEnded, mayLeave } from './page-leaving'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
 import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Chats } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
@@ -130,7 +132,7 @@ async function serverTabs(sessionId: string, signal: AbortSignal): Promise<Local
   ]
 }
 
-async function projectOf(caller: ComputerTabCaller): Promise<string> {
+async function projectOf(caller: Pick<ComputerTabCaller, 'sessionId'>): Promise<string> {
   const session = await agentRecord(caller.sessionId)
   if (!session) throw new Error('This session has no tabs on this computer')
   return session.projectId
@@ -192,7 +194,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
   let view: ReturnType<typeof computerPageView>
   try {
     view = computerPageView(page, runtime
-      ? { ready: runtime.ready, capture: params => runtime.capture(params) }
+      ? { ready: runtime.ready, capture: params => runtime.capture(params), leaving: pageDialogsOf(page) }
       : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
         ...(own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
   } catch (error) { runtime?.dispose(); throw error }
@@ -221,11 +223,18 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
       runtime?.setActive(true)
       show('driving')
       worked?.()
+      const go = action.kind === 'navigate' ? () => page.loadURL(action.url)
+        : action.kind === 'history' ? { reload: () => page.reload(), back: () => page.navigationHistory.goBack(), forward: () => page.navigationHistory.goForward() }[action.go] : undefined
+      if (go) mayLeave(page, go)
       try {
         const answer = await view.act(action, request), binding = tab.kind === 'app' && action.kind === 'logs' ? bindings.get(page.id) : undefined
         if (!binding?.reports.length) return answer
         return [...binding.reports.splice(0).map(said => `App reported ${said}`), ...(answer === NO_LOGS ? [] : [answer])].join('\n')
-      } finally { runtime?.setActive(false); show('lent') }
+      } finally {
+        // The call ends as soon as the page is known to ask, in the middle of the turn in which Electron asks here.
+        if (go) setImmediate(leavingEnded, page, go)
+        runtime?.setActive(false); show('lent')
+      }
     },
   }
 }
@@ -349,6 +358,14 @@ async function openBrowserTab(caller: Caller, url: string, signal: AbortSignal):
   const row = rows.find(candidate => candidate.scope === 'session' && candidate.browserId === browserId)
   if (!row) throw new Error('The new tab was closed before it could be used')
   return computerTabLink({ kind: 'session', id: caller.sessionId, tabId: row.tabId })
+}
+
+/** The browser in a web tab beside this session, by the tab's link; none when the session has no such tab. A Gugu server has no tabs to tell apart. */
+export async function browserOfTab(sessionId: string, link: string, signal: AbortSignal): Promise<string | undefined> {
+  const address = parseComputerTabLink(link)
+  if (address?.kind !== 'session' || address.id !== sessionId || onServer()) return undefined
+  const rows = await readPanes({ projectId: await projectOf({ sessionId }), sessionId, chatIds: [] }, signal)
+  return rows.find(row => row.scope === 'session' && row.scopeId === sessionId && row.tabId === address.tabId)?.browserId
 }
 
 /** Main/session host only. The sessionpage bridge binds immutable identity and its lifetime. */

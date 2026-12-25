@@ -116,7 +116,7 @@ describe('gugu.markdown(): the shared dialect', () => {
     const copy = blocks[0]!.querySelector('[data-gg-copy]');
     expect(copy?.getAttribute('aria-label')).toBe('复制');
     click(copy);
-    expect(gugu.clipboard.writeText).toHaveBeenCalledWith('pnpm release\n');
+    expect(gugu.clipboard.writeText).toHaveBeenCalledWith('pnpm release');
     await until('the copy button marks itself copied', () => copy?.hasAttribute('data-copied') === true);
     expect(gugu.openLink).not.toHaveBeenCalled();
     // A page without the host's clipboard draws no copy button (there is no other way to the clipboard).

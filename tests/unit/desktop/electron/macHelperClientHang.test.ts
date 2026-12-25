@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
 
 // A keychain read can wait minutes at macOS's dialogs. The helper answers each request on its own, so other calls go on
 // meanwhile; a read the person cancelled may still answer later, and that reply is dropped, never logged (it holds a secret).
@@ -32,7 +35,7 @@ describe('mac helper client while a keychain read waits', () => {
     chmodSync(binary, 0o755)
     const logged: unknown[] = []
     const log = { info: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg), warn: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg) }
-    return { helper: createMacHelperClient({ binary, missingMessage: 'missing', log }), logged }
+    return { helper: createMacHelperClient({ binary, missingMessage: () => 'missing', log }), logged }
   }
 
   // The helper starts on its first call: over 2 s on a busy CI Mac. Started here, so no time or limit below includes it.
@@ -60,7 +63,7 @@ describe('mac helper client while a keychain read waits', () => {
   })
 
   it('refuses at once, without starting anything, when the helper is missing', async () => {
-    const helper = createMacHelperClient({ binary: path.join(tmpdir(), 'no-such-dir-mac-helper', 'gugu-mac-helper'), missingMessage: 'missing' })
+    const helper = createMacHelperClient({ binary: path.join(tmpdir(), 'no-such-dir-mac-helper', 'gugu-mac-helper'), missingMessage: () => 'missing' })
     expect(helper.available()).toMatchObject({ ok: false })
     await expect(helper.call('system.ping', {}, { timeoutMs: 600_000 })).rejects.toMatchObject({ name: 'NativeCallError', code: 'unsupported' })
     helper.dispose()
@@ -86,7 +89,7 @@ describe('mac helper client while a keychain read waits', () => {
       const keychain = helper.call('keychain.genericPassword', { service: 'Chrome Safe Storage', account: 'Chrome' }, { signal: cancel.signal, timeoutMs: 600_000 })
       const settled = keychain.then(value => ({ value }), (error: Error) => ({ error: error.message }))
       cancel.abort()
-      expect(await settled).toEqual({ error: '已取消' })
+      expect(await settled).toEqual({ error: 'Cancelled' })
       // The helper now answers the cancelled read (its secret) and then this call: the client stays usable.
       await expect(helper.call('test.release', {}, { timeoutMs: 5_000 })).resolves.toEqual({ method: 'test.release' })
       await new Promise(resolve => setTimeout(resolve, 100))

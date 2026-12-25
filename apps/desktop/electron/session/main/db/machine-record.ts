@@ -8,6 +8,7 @@ import { CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME } from './default-path';
 import { sessionDataAccountId, sessionDataDir } from './session-data-dir';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { isAccountSessionDir } from '../../../../shared/session-layout';
+import { dataPath, type DataName } from '@gugu/core/local/state/localData';
 
 // @@@machine-record - What belongs to this computer rather than to an account (device preferences, dependency choices)
 // lives in a JSON file under userData: the session database holds one account's data (session-data-dir.ts). On a computer
@@ -22,7 +23,7 @@ interface MachineRecordAdoption<T> {
 export class MachineRecord<T extends Record<string, unknown>> {
   private loaded: { path: string; value: Partial<T> } | undefined;
 
-  constructor(private readonly file: string, private readonly adopt: () => MachineRecordAdoption<T>) {}
+  constructor(private readonly file: DataName, private readonly adopt: () => MachineRecordAdoption<T>) {}
 
   get<K extends keyof T & string>(key: K): T[K] | null {
     return (this.load()[key] as T[K] | undefined) ?? null;
@@ -37,7 +38,7 @@ export class MachineRecord<T extends Record<string, unknown>> {
   }
 
   private path(): string {
-    return join(app.getPath('userData'), this.file);
+    return dataPath(app.getPath('userData'), this.file);
   }
 
   private load(): Partial<T> {

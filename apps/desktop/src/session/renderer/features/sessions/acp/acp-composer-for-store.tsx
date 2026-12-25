@@ -27,8 +27,6 @@ import { sessionLifeView } from '../stores/session-life-views';
 import { useSessionPromptEditor } from './use-session-prompt-editor';
 import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './session-quote-draft';
 import { composerTurnText } from './inline-image-turn';
-import { continueSessionTurn } from './continue-session-turn';
-import { reloadWorkingModel } from './reload-working-model';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
@@ -736,7 +734,7 @@ export const ComposerForStore = observer(function ComposerForStore({
 
   /**
    * #7092 从没起来过(首启失败,如会员模型被拒)的会话换模型:没有活会话可热切,也没有这一轮可打断 ⇒
-   * 不弹重开确认。宿主只把新选择记进会话记录(`notStarted`),这里接着按正常首启再起一次。
+   * 不弹重开确认。宿主把新选择记进会话记录,再按正常首启起一次。
    */
   const switchBeforeFirstStart = useCallback(
     async (target: RestartTarget) => {
@@ -749,12 +747,11 @@ export const ComposerForStore = observer(function ComposerForStore({
         }
         setInputFailure(null);
         platformCatalog.retry();
-        if (result.notStarted) store.retry();
       } finally {
         setReloading(false);
       }
     },
-    [store, platformCatalog, reportInputFailure, translate]
+    [store.sessionId, platformCatalog, reportInputFailure, translate]
   );
 
   /**
@@ -765,7 +762,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 到不了的直接说 —— 每一种都有下一步。
    */
   // #3992 owner 2026-11-26「直接省事不问就好了……切模型后可以程序化让他续跑」, #4846 for every setting that needs a reload:
-  // a reply running by then is interrupted and continued under the new setting (`reloadWorkingModel`). One path for the
+  // a reply running by then is interrupted and continued by its host under the new setting. One path for the
   // model, permission and context restarts; only whether it asks first differs (a model switch doesn't).
   const applyReload = useCallback(async (target: RestartTarget) => {
     // "A reply is running" is what the stop button reads (`affordances.canCancel`), less a stop already under way; the
@@ -775,18 +772,13 @@ export const ComposerForStore = observer(function ComposerForStore({
     if (reply) toast({ tier: 'info', title: translate('chat.reloadContinuing', { target: target.label }), position: 'bottom-right' });
     setReloading(true);
     try {
-      const reload = () => requestSessionReload(reloadRequestFor(target, store.sessionId));
-      const result = reply
-        ? await reloadWorkingModel({
-            reload,
-            turnOutcome: () => store.chatState.transcript.state.committedTurns.find(turn => turn.id === reply.id)?.outcome?.kind,
-            continueTurn: () => continueSessionTurn(store, translate('transcript.continueTurnPrompt')),
-          })
-        : await reload();
+      const result = await requestSessionReload({
+        ...reloadRequestFor(target, store.sessionId),
+        ...(reply ? { continueWith: { text: translate('transcript.continueTurnPrompt'), messageId: crypto.randomUUID(), turnReferenceId: reply.referenceId } } : {}),
+      });
       if (result.ok) {
         setInputFailure(null);
         platformCatalog.retry();
-        if (result.notStarted) store.retry();
         return true;
       }
       reportInputFailure(

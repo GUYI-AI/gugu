@@ -1,7 +1,10 @@
-import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
+import type { ProjectionAction, ProjectionPageAction, ProjectionPresentation } from '@shared/extensions/projection-presentation';
+
+export type ProjectionPageCaption = (page: ProjectionPageAction, phase: 'running' | 'done') => string;
 
 /** A passive layer on the existing picture node; it never handles input or opens another watch. */
-export function installProjectionPresentation(surface: HTMLElement) {
+export function installProjectionPresentation(surface: HTMLElement, pageCaption: ProjectionPageCaption) {
+  const captionOf = (action: ProjectionAction) => 'page' in action ? pageCaption(action.page, action.phase) : action.label;
   const layer = document.createElement('div');
   layer.dataset.projectionPresentation = '';
   layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
@@ -25,7 +28,7 @@ export function installProjectionPresentation(surface: HTMLElement) {
     target.hidden = !current.targetLabel;
     target.textContent = current.targetLabel ?? '';
     action.hidden = !current.action;
-    action.replaceChildren(...current.action?.phase === 'running' ? [running] : [], current.action?.label ?? '');
+    action.replaceChildren(...current.action?.phase === 'running' ? [running] : [], current.action ? captionOf(current.action) : '');
     if (current.action) action.dataset.phase = current.action.phase; else delete action.dataset.phase;
     cursor.hidden = !current.cursor;
     if (!current.cursor) return;

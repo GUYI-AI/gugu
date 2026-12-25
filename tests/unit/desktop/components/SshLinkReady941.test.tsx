@@ -309,7 +309,7 @@ it('opens the affected device from a changed identity notice for the shared fing
   const opened = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, opened)
   try {
-    await clickElement(document.querySelector<HTMLButtonElement>('[data-testid=ssh-link-sign-in] button')!)
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-testid=ssh-link-recover]')!)
     expect(opened.mock.calls[0]?.[0].detail).toEqual({ section: 'devices', deviceId: 'remote' })
   } finally { window.removeEventListener(UI_EVENTS.openSettings, opened) }
 })

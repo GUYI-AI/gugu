@@ -1,3 +1,4 @@
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation';
 import { platform } from '@/platform';
 import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
@@ -370,7 +371,7 @@ function CopyReportButton({
       resetRef.current = window.setTimeout(() => {
         setCopied(false);
         resetRef.current = null;
-      }, 1500);
+      }, COPY_CONFIRMATION_MS);
     } catch (error) {
       rendererLogger('actions/resource-monitor-view').error({ error: error }, 'action failed');
       toast({ title: translate('session.copyFailed'), description: messageForUser(error), tier: 'error' });

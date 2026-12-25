@@ -40,6 +40,7 @@ import { passwordNotifications, passwordRequestDetail, usePasswordVault, openPas
 import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
+import { UI_EVENTS } from '@/lib/uiEvents'
 
 const entryRowEstimate = () => 50
 const mobileEntryRowEstimate = () => 64
@@ -143,12 +144,12 @@ function EntryLine({ item, hosts, passwords, mobile, open, done, onDone, onToggl
 }
 
 /** A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
- *  Cancel): its row puts the card back in front of the person. A card that is gone still opens its web page. */
+ *  Cancel), or whose action must be read first (`onCard`: a restart): its row puts the card back in front of the person. A card that is gone still opens its web page. */
 function openCardRow(entry: NotificationEntry): void {
   const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
   const notice = persistentNotices.read().find(card => card.key === noticeKey)
   markEntryRead(entry.key)
-  if (notice?.action) notice.action.onClick()
+  if (notice?.action && !notice.action.onCard) notice.action.onClick()
   else if (!notice && entry.link) openExternalLinkInBrowser(entry.link)
   else persistentNotices.reopen(noticeKey)
 }
@@ -199,6 +200,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const openEntry = (entry: NotificationEntry) => {
     if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
+    if (entry.section) return void window.dispatchEvent(new CustomEvent(UI_EVENTS.openOrganization, { detail: { section: entry.section } }))
     if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
     // A message that was not delivered: its chat, where it is sent again.
     if (entry.chatId) return followLink({ kind: 'chat', chatId: entry.chatId })
