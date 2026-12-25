@@ -5,8 +5,11 @@ export type ProjectionPresentation = {
   frame: ProjectionPicture & { target: ProjectionTarget };
   targetLabel?: string;
   cursor?: { x: number; y: number; click?: string };
-  action?: { id: string; label: string; phase: 'running' | 'done' | 'failed' | 'paused' };
+  /** `page`: one of the host's own browser page actions; the viewer writes it in its own language in place of `label`. */
+  action?: { id: string; label: string; phase: 'running' | 'done' | 'failed' | 'paused'; page?: ProjectionPageAction };
 };
+export const PROJECTION_PAGE_ACTIONS = ['operate', 'move', 'scroll', 'click', 'type', 'key', 'navigate', 'reload', 'view'] as const;
+export type ProjectionPageAction = typeof PROJECTION_PAGE_ACTIONS[number];
 export type ProjectionPresentationPacket = {
   type: 'presentation';
   /** The host stamps these; an App cannot choose another resource or viewer generation. */
@@ -51,7 +54,10 @@ export function projectionPresentation(raw: unknown): ProjectionPresentation | n
     const action = object(value.action);
     if (!text(action.id, 128) || !text(action.label, 200)
       || !['running', 'done', 'failed', 'paused'].includes(action.phase as string)) throw new Error('Invalid projection presentation action');
-    admitted.action = { id: action.id, label: action.label, phase: action.phase as NonNullable<ProjectionPresentation['action']>['phase'] };
+    // An action a newer host names and this viewer does not know keeps its label.
+    const page = PROJECTION_PAGE_ACTIONS.find(known => known === action.page);
+    admitted.action = { id: action.id, label: action.label, phase: action.phase as NonNullable<ProjectionPresentation['action']>['phase'],
+      ...(page ? { page } : {}) };
   }
   return admitted;
 }

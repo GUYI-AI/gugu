@@ -3,7 +3,7 @@ import { ProjectionInputNotSent } from './projection-input-queue';
 import { projectionClient } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installLocalTouchViewing } from './projection-local-touch';
-import { installProjectionPresentation } from './projection-presentation-view';
+import { installProjectionPresentation, type ProjectionPageCaption } from './projection-presentation-view';
 type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
 
@@ -16,6 +16,8 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   localTouchViewing?: boolean;
   /** Shared host pictures can display App decorations; App pages may keep their own existing chrome. */
   decorations?: boolean;
+  /** Writes the host's own page actions in the viewer's language. */
+  pageCaption?: ProjectionPageCaption;
 } = {}) {
   const surface = document.createElement('div');
   surface.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none';
@@ -30,7 +32,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   input.autocomplete = 'off';
   input.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;resize:none';
   surface.append(image, input);
-  const presentation = options.decorations ? installProjectionPresentation(surface) : null;
+  const presentation = options.decorations ? installProjectionPresentation(surface, options.pageCaption) : null;
   root.append(surface);
   let frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null = null;
   let ready = false;

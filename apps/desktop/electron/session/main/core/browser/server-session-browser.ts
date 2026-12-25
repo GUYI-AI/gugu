@@ -194,7 +194,8 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
   }
-  // A headless server has no person's language to read: its captions use the product default.
+  // A headless server has no person's language to read: viewers write the captions in theirs, and one too old for that
+  // shows the product default.
   readonly feedback = browserPageFeedback(this, () => FALLBACK_LOCALE);
   private session: string | null = null;
   private readonly children = new Set<string>();

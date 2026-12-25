@@ -52,6 +52,10 @@ describe('the page picture is Chrome\'s screencast', () => {
       expect(f.calls('Page.stopScreencast')).toHaveLength(f.calls('Page.startScreencast').length - 1);
       f.paint();
       expect(f.frames.at(-1)?.feedback).toMatchObject({ cursor: { x: 24, y: 36, click: expect.any(String) } });
+      // The viewer writes the caption in its own language, so the picture says which action it is.
+      f.model.dispatched('Input.insertText', { text: 'a' }, new Promise(() => {}));
+      f.paint(); f.paint();
+      expect(f.frames.at(-1)?.feedback?.action).toMatchObject({ page: 'type', phase: 'running' });
     } finally { f.capture.stop(); }
   });
 
