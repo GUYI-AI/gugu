@@ -53,6 +53,11 @@ export function readPhoneDeviceSettings(userId: string | null): PhoneDeviceSetti
   return userId ? read(userId) : DEFAULT_PHONE_DEVICE_SETTINGS
 }
 
+/** Has this account ever chosen anything about this phone here: until then, off is not a choice. */
+export function phoneSettingsSaved(userId: string): boolean {
+  return localStorage.getItem(KEY_PREFIX + userId) !== null
+}
+
 export function setPhoneDeviceEnabled(userId: string, enabled: boolean): void {
   write(userId, { ...read(userId), enabled })
 }
@@ -121,7 +126,7 @@ function clearInstallationChoices(): void {
   for (const owner of owners) {
     const next = { enabled: false, hostEnabled: false, groups: allOff() }
     cache.set(owner, next)
-    try { localStorage.setItem(KEY_PREFIX + owner, JSON.stringify(next)) }
+    try { if (phoneSettingsSaved(owner)) localStorage.setItem(KEY_PREFIX + owner, JSON.stringify(next)) }
     catch (error) { failure ??= error }
   }
   for (const listener of [...listeners]) listener()

@@ -445,7 +445,10 @@ export default {
         "failed": "Phone Agent could not start",
         "waiting": "Verifying this phone",
         "retryHint": "Try restarting the phone Agent.",
-        "interruptedHint": "The last run was interrupted. Continue in the original agent."
+        "interruptedHint": "The last run was interrupted. Continue in the original agent.",
+        "turnOnTitle": "Turn on the phone agent?",
+        "turnOnHint": "It is off now. Once it is on, your message is sent.",
+        "turnOn": "Turn on"
       },
       "notificationsAndDnd": "Notifications and Do Not Disturb",
       "readFailed": "Could not read system permissions",

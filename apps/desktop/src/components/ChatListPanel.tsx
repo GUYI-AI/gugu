@@ -25,6 +25,7 @@ import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls, latestLine
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
+import { useNewAccount } from '../lib/ownedAgents'
 import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
@@ -32,6 +33,7 @@ import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls
 import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
 import { phoneRunningRows } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
+import { PhoneFirstScreen } from '@/mobile/chat/PhoneFirstScreen'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
@@ -164,11 +166,15 @@ export function ChatListPanel({
   const sidebarView = useSidebarChatView()
   const { t } = useTranslation('messaging')
   const { t: tMain } = useTranslation('main')
-  const { chats: imChats, identitiesById, profilesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
+  const { chats: imChats, identitiesById, profilesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, chatsRead, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'chatsRead', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
   // The list read failed with nothing to show: that is a failure, not "no conversations" (same rule as the contacts sections).
   const listReadFailed = chatsLoadFailed && imChats.length === 0
   const chats = useNativeAgentChats(useLiveSidebarChats(imChats, identitiesById, profilesById))
   useOwnedAgentEntries()
+  // The phone's list with nothing in it: a new account starts from the examples there. null: not known yet, ❌ either drawn.
+  const phoneList = mobile && !inSidebar
+  const newAccount = useNewAccount(!phoneList ? false : chatsRead ? imChats.length + chats.length === 0 : null)
+  const reading = loadingChats || (phoneList && !listReadFailed && chats.length === 0 && (!chatsRead || newAccount === null))
   const membershipProjection = useMemo(createChatMembershipProjection, [])
   const membership = membershipProjection(chats, identitiesById)
   // #2548 the desktop sidebar is one list: the task page's left sidebar publishes that it is mounted (never on the phone).
@@ -577,10 +583,19 @@ export function ChatListPanel({
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
     sessionPage.openChat(chatId, false)
   }
+  const empty = (
+    <div style={EMPTY_STATE_WRAP_STYLE}>
+      <PaneEmptyState
+        icon={<MessageCircle size={26} color="var(--faint-fg)" />}
+        caption={t('chatList.empty')}
+        hint={t(mobile ? 'chatList.emptyHintMobile' : 'chatList.emptyHint')}
+      />
+    </div>
+  )
   const list = (
     <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined} data-selecting={mobile && selection.active ? '' : undefined} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
-      {loadingChats && (
+      {reading && (
         <div style={LOADING_STATE_STYLE}>
           <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork>
         </div>
@@ -592,16 +607,8 @@ export function ChatListPanel({
         <ContactsSectionState status="error" isEmpty align="center" failed={t('panel.chatsUnread', { ns: 'contacts' })} onRetry={() => refreshChats()} />
       )}
 
-      {!inSidebar && !lead && !filtering && !runningOnly && !loadingChats && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
-        <div
-          style={EMPTY_STATE_WRAP_STYLE}
-        >
-          <PaneEmptyState
-            icon={<MessageCircle size={26} color="var(--faint-fg)" />}
-            caption={t('chatList.empty')}
-            hint={t(mobile ? 'chatList.emptyHintMobile' : 'chatList.emptyHint')}
-          />
-        </div>
+      {!inSidebar && !lead && !filtering && !runningOnly && !reading && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
+        newAccount && onOpenSessionCreate ? <PhoneFirstScreen onOpen={onOpenSessionCreate} usual={empty} /> : empty
       )}
       {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (oneList && filtering && !hasSidebarLines && head.length === 0 && tail.length === 0) || (mobile && (filtering || runningOnly) && !visibleChats.length)) && (
         <div style={NO_RESULTS_STYLE}>
