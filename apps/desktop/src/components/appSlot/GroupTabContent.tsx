@@ -11,7 +11,7 @@ import { useAuth } from '../../store/auth'
 import { useOnChange } from '../../hooks/useOnChange'
 import { declaredMenuCommands, declaredToolbarCommands, runAppCommand } from '../../session/renderer/features/apps/app-commands'
 import { appSurfaceStore, appTabTitle } from '../../session/renderer/features/apps/app-surface-store'
-import { useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
+import { useInstalledApps, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import type { AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { displayNameOf, openerAhead, openerChoice } from '../../session/shared/extensions/file-openers'
 import { installPackageOf, packageKey, type SharedPackage } from '../appBundle/sharedPackages'
@@ -21,8 +21,7 @@ import { folderChatOf } from '../../lib/guguLinks'
 import { usePrivateChatFolderChat } from '../../lib/sessionConversation'
 import { Unknown } from '../ui/Unknown'
 import { marketOffers } from './marketOffers'
-import { parseExtensionTabKind, type ExtensionManifest } from '../../session/shared/extensions/manifest'
-import type { AppOrigin } from '../../session/shared/extensions/upgrade'
+import { parseExtensionTabKind } from '../../session/shared/extensions/manifest'
 import { availableInstallOffers, type AppInstallOffer, type MarketOffer } from '../appBundle/installOffers'
 import { groupUpdateFor } from '@renderer/lib/apps/app-card-state'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
@@ -75,12 +74,12 @@ interface Offer {
  * ranks (`openerAhead`), over this chat's shared packages and then the market's Apps (one shared in the chat is the
  * group's own: the market's copy of the same App is not offered beside it). An installed App is only offered if newer.
  */
-function offerFor(typedName: string, shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: ExtensionManifest[], all: readonly ExtensionManifest[], origins: Readonly<Record<string, AppOrigin>>, locale: string): Offer | null {
-  const offers = availableInstallOffers(shared, market, all, origins)
-  const best = openerAhead(typedName, installed, offers.map(offer => offer.manifest), 'chat')
+function offerFor(typedName: string, shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: InstalledApps): Offer | null {
+  const offers = availableInstallOffers(shared, market, installed)
+  const best = openerAhead(typedName, enabledApps(installed), offers.map(offer => offer.manifest), 'chat')
   if (!best) return null
   const offer = offers.find(candidate => candidate.manifest.id === best.extensionId)
-  return offer ? { appName: appNameOf(best, locale), from: offer.from } : null
+  return offer ? { appName: appNameOf(best, installed.locale), from: offer.from } : null
 }
 
 const PHONE_GROUP_FOLDER_MENU = 'gugu.workspace.phone-folder-menu'
@@ -168,7 +167,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const marketKnown = marketReading.state !== 'unknown'
   // Decided once all three are known.
   const offer = useMemo(() => appsHere && typedName && shared && marketKnown && installed
-    ? offerFor(typedName, shared, market, enabledApps(installed), installed.manifests, installed.origins, installed.locale) : null,
+    ? offerFor(typedName, shared, market, installed) : null,
   [typedName, shared, market, marketKnown, installed])
   useEffect(() => setOfferFailed(null), [typedName, chatId])
   useEffect(() => setRawShown(false), [item.itemId, chatId])

@@ -68,7 +68,7 @@ export function UnavailableTabContent({ tab, host }: { tab: ResolvedTab; host: T
 /** An installed App that is off here, with what the account says of it when the account is why. */
 function offHere(installed: Reading<InstalledApps>, manifest: ExtensionManifest | undefined) {
   if (!manifest || installed.state !== 'value' || installed.value.isEnabled(manifest.id)) return null;
-  return { manifest, refusal: installed.value.withheld[manifest.id]?.message };
+  return { manifest, refusal: installed.value.withheld(manifest.id)?.message };
 }
 
 /**

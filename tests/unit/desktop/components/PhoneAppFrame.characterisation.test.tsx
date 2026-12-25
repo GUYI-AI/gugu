@@ -27,7 +27,7 @@ vi.mock('@renderer/features/apps/installed-apps', () => ({
     state: 'value',
     value: {
       isEnabled: () => fixtures.installed === 'enabled',
-      withheld: fixtures.installed === 'withheld' ? { sample: { label: 'Not offered', message: 'Sample is not offered here.' } } : {},
+      withheld: () => (fixtures.installed === 'withheld' ? { label: 'Not offered', message: 'Sample is not offered here.' } : null),
       manifestFor: () => ({ version: fixtures.version, entry: 'index.html', contributes: { tabs: [{ name: 'main' }] } }),
     },
   },

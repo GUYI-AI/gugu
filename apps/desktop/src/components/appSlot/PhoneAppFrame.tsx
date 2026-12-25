@@ -249,7 +249,7 @@ type WorkingCopyPreview = {
 
 /** What stands where the page was: the edition's words when it withholds the App, else `unavailable`. */
 function missingLine(installed: ReturnType<typeof useInstalledApps>, appId: string, unavailable: string): string {
-  return (installed.state === 'value' ? installed.value.withheld[appId]?.message : undefined) ?? unavailable
+  return (installed.state === 'value' ? installed.value.withheld(appId)?.message : undefined) ?? unavailable
 }
 
 function usePhoneAppPage(appId: string, tabName: string) {

@@ -13,6 +13,8 @@ const { AppsService } = await import('./apps-service');
 
 const refusal = { label: 'Not available', message: 'This account may not use Reader.' };
 const refused = new Set<string>();
+/** Set while the account's answer is not known: every App gugu does not ship. */
+let all: typeof refusal | null;
 let base: string;
 let service: InstanceType<typeof AppsService>;
 
@@ -33,8 +35,9 @@ const install = (origin: 'market' | 'preinstalled') => {
 
 beforeEach(() => {
   refused.clear();
+  all = null;
   base = mkdtempSync(path.join(tmpdir(), 'gugu-withheld-'));
-  service = new AppsService(path.join(base, 'apps'), (id) => (refused.has(id) ? refusal : null));
+  service = new AppsService(path.join(base, 'apps'), () => ({ all, apps: Object.fromEntries([...refused].map((id) => [id, refusal])) }));
 });
 
 describe('an App the account may not use', () => {
@@ -58,8 +61,17 @@ describe('an App the account may not use', () => {
     expect(service.list().extensions).toEqual([]);
   });
 
+  it('is every App but the shipped ones while the account\'s answer is not known', () => {
+    install('market');
+    all = refusal;
+
+    expect(service.withheld('reader')).toEqual(refusal);
+    expect(service.withheld('constructor')).toEqual(refusal);
+  });
+
   it('is never one that ships with the product', () => {
     refused.add('reader');
+    all = refusal;
     install('preinstalled');
 
     expect(service.isEnabled('reader')).toBe(true);

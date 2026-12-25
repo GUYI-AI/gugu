@@ -40,7 +40,7 @@ vi.mock('@renderer/features/apps/app-shared-slot', () => ({
 }));
 // What is installed here, as the replica reads it (`loaded` false: not read yet).
 vi.mock('@renderer/features/apps/installed-apps', () => {
-  const apps = { mainTabOf: () => mocks.main, get allTabContributions() { return mocks.tabs; }, get withheld() { return mocks.withheld; } };
+  const apps = { mainTabOf: () => mocks.main, get allTabContributions() { return mocks.tabs; }, withheld: (id: string) => mocks.withheld[id] ?? null };
   return {
     LOCAL_HOST: 'local',
     installedApps: { refresh: async () => undefined },

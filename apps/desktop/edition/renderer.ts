@@ -7,7 +7,7 @@ const ownSpace = { kind: 'personal', name: null } as const
 /** The personal edition: every account is its own, so each surface adds nothing. */
 export const edition: RendererEdition = {
   id: 'personal',
-  apps: { withheld: () => null, subscribe: () => () => {}, refresh: async () => {} },
+  apps: { refusals: () => ({ all: null, apps: {} }), subscribe: () => () => {}, refresh: async () => {} },
   shell: {
     start: () => () => {},
     Overlays: nothing,

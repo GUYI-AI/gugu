@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { AppWithheld } from '@gugu/edition-api/contract/shared'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -115,10 +116,11 @@ export const MobileAppsSection = observer(function MobileAppsSection({
           const id = item.manifest.id
           const text = localizedManifestText(item.manifest, locale)
           const open = () => setDetail(item)
+          const withheld = store?.withheld(id)
           return <PhoneMarketRow key={id} testId={`phone-market-app-${id}`} name={text.name} description={text.subtitle}
             icon={<AppMonogram name={text.name} iconDataUrl={item.cloud.iconUrl} size="md" />} onOpen={open}
-            action={installedIds.has(id) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
-              : item.cloud.withheld ? <span className="phone-market-status">{item.cloud.withheld.label}</span>
+            action={withheld ? <span className="phone-market-status">{withheld.label}</span>
+              : installedIds.has(id) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
               : <PhoneMarketAction label={t('phoneMarket.install')} name={text.name} onClick={open} />} />
         })}
         {!rows.length && <SettingsNote role="status">{t('phoneMarket.noResults')}</SettingsNote>}
@@ -133,7 +135,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
       {error ?? translate('apps.marketUnavailable')}
       {onCloseRequestedDetail && <Button onClick={() => { setError(null); onCloseRequestedDetail() }}>{translate('common.cancel')}</Button>}
     </SettingsNote>}
-    {detail && <PhoneMarketAppDetail item={detail} devices={devices} onClose={closeDetail} fromSettings={marketFrom !== null} />}
+    {detail && <PhoneMarketAppDetail item={detail} withheld={store?.withheld(detail.manifest.id)} devices={devices} onClose={closeDetail} fromSettings={marketFrom !== null} />}
     {manage && <PhoneAppManage extensionId={manage} updateVersion={offered.state === 'value' ? offered.value.offered[manage] : undefined}
       gone={offered.state === 'value' && offered.value.gone.includes(manage)}
       onClose={() => { setManage(null); onCloseRequestedDetail?.() }}
@@ -146,8 +148,9 @@ export const MobileAppsSection = observer(function MobileAppsSection({
   </>
 })
 
-function PhoneMarketAppDetail({ item, devices, onClose, fromSettings }: {
+function PhoneMarketAppDetail({ item, withheld, devices, onClose, fromSettings }: {
   item: MarketListItem
+  withheld?: AppWithheld | null
   devices: readonly Device[]
   onClose(): void
   fromSettings: boolean
@@ -157,7 +160,6 @@ function PhoneMarketAppDetail({ item, devices, onClose, fromSettings }: {
   const [choosing, setChoosing] = useState(false)
   const rows = usePhoneAppInstallTargets(item.manifest.id, devices)
   const name = localizedManifestText(item.manifest, locale).name
-  const withheld = item.cloud.withheld
   return <Sheet fullScreenMobile onClose={onClose} testId="phone-app-product" ariaLabel={name}>
     <div className={`${sessionSkinClassName(theme)} phone-app-product`}>
       <SessionUiTheme theme={theme} skin>

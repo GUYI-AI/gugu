@@ -22,19 +22,24 @@ export interface SharedEdition {
 export type WrapDataClient = <T extends DataClient>(client: T, accessToken: () => Promise<string | null>, fetcher: typeof fetch) => T
 
 /**
- * Apps an account may not use, besides the person's own switches. Asked only about Apps gugu does not ship, wherever one
- * is about to be used or put in.
+ * Which Apps the signed-in account may not use, besides the person's own switches: those in `apps`, by id, and every
+ * other one when `all` says so (the account's answer is not known yet). Never applies to an App gugu ships.
  */
-export interface AppPolicy {
-  /** Why the signed-in account may not use this App: a short label for a list, a sentence for whoever tried; null when it may. */
-  withheld(appId: string): AppWithheld | null
-  /** `listener` runs when an answer changed; returns the stop. */
-  subscribe(listener: () => void): () => void
-  /** Ask again now: the person has just changed the answer here. */
-  refresh(): Promise<void>
+export interface AppRefusals {
+  all: AppWithheld | null
+  apps: Readonly<Record<string, AppWithheld>>
 }
 
+/** Why an account may not use an App: a short label for a list, a sentence for whoever tried. */
 export interface AppWithheld {
   label: string
   message: string
+}
+
+export interface AppPolicy {
+  refusals(): AppRefusals
+  /** `listener` runs when the answer changed; returns the stop. */
+  subscribe(listener: () => void): () => void
+  /** Ask again now: the person has just changed the answer here. */
+  refresh(): Promise<void>
 }

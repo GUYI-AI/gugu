@@ -1,4 +1,4 @@
-import type { AppPolicy, AppWithheld } from '@gugu/edition-api/contract/shared';
+import type { AppPolicy, AppRefusals } from '@gugu/edition-api/contract/shared';
 
 /**
  * @@@app-policy-source - The edition is bundled with the process's entry, not with the session host, so the host is
@@ -6,8 +6,8 @@ import type { AppPolicy, AppWithheld } from '@gugu/edition-api/contract/shared';
  */
 let policy: AppPolicy | null = null;
 
-export function appWithheld(appId: string): AppWithheld | null {
-  return policy?.withheld(appId) ?? null;
+export function appRefusals(): AppRefusals | undefined {
+  return policy?.refusals();
 }
 
 export async function refreshAppPolicy(): Promise<void> {

@@ -34,9 +34,6 @@ export const appsQuitChangedChannel = defineEvent<{ quit: string[] }>('extension
  */
 export const marketRefreshedChannel = defineEvent<MarketRefreshed>('extensions.market.refreshed');
 
-/** The account's answer about which Apps may be used changed: what the market says of its Apps is read again. */
-export const appsPolicyChangedChannel = defineEvent<Record<string, never>>('extensions.policy.changed');
-
 /**
  * 主进程 → 每个连着这台机器的窗口:这台机器上一个 App 的程序发了一条通知(owner 10-16「程序跟着数据」)。本机的页面由主进程直接收;
  * 别的桌面上绑在这台机器某条会话上的页面,由那台桌面的界面收下、交给它的主进程送到那几张页(`programNotifiedElsewhere`)。

@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import { edition } from '@gugu/edition/renderer'
+import { withheldBy } from '../../session/shared/extensions/withheld'
 import { CN_BUILD } from '@gugu/core/shared/region'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
@@ -168,9 +169,14 @@ let shipped: ExtensionManifest[] = []
 let shippedIcons: Record<string, string> = {}
 let shippedAppIcons: Record<string, string> = {}
 
-/** Why the account may not use this App here, or null: one gugu ships is never withheld (as on the desktop). */
-function withheldHere(id: string): { label: string; message: string } | null {
-  return shipped.some((manifest) => manifest.id === id) ? null : edition.apps.withheld(id)
+/** Why the account may not use this App here, or null (`withheldBy`, as on the desktop). */
+function withheld(id: string) {
+  return withheldBy(edition.apps.refusals(), id, shipped.some((manifest) => manifest.id === id))
+}
+
+/** Whether this App is used here: the person's switch is on, and the account may use it. */
+function isEnabled(id: string): boolean {
+  return !(index.disabled ?? []).includes(id) && !withheld(id)
 }
 let index: Index = { version: 1, installed: {}, serve: {} }
 
@@ -197,10 +203,6 @@ function listed(): InstalledAppsList {
   // Each installed App read with the desktop's one check, as the desktop reads its folders: one this build no longer runs
   // (installed under an older apiVersion, say) is not opened — listed as invalid with its refusal as it is, still removable.
   const checked = installed.map((record) => ({ record, parsed: safeParseExtensionManifest(record.manifest) }))
-  const withheld = Object.fromEntries(installed.flatMap((record) => {
-    const refusal = withheldHere(record.manifest.id)
-    return refusal ? [[record.manifest.id, refusal]] : []
-  }))
   return {
     extensions: [...shipped, ...checked.flatMap(({ parsed }) => (parsed.ok ? [parsed.manifest] : []))],
     invalid: checked.flatMap(({ record, parsed }) => (parsed.ok ? [] : [{ dirName: record.manifest.id, reason: parsed.issues.join('; ') }])),
@@ -211,7 +213,7 @@ function listed(): InstalledAppsList {
     dock: [],
     hiddenTabs: {},
     disabled: index.disabled ?? [],
-    ...(Object.keys(withheld).length ? { withheld } : {}),
+    refusals: edition.apps.refusals(),
     autoUpdateOff: index.autoUpdateOff ?? [],
     // Quit from the rail (#7050): the phone has no rail, and no background to stop.
     quit: [],
@@ -778,7 +780,7 @@ function notOverGugusCopy(id: string, over: { manifestDigest: string } | undefin
   if (!over) return 'it is not put in again without asking'
   const record = index.installed[id]
   if (record?.origin !== 'market') return 'it is not the market\'s copy'
-  if ((index.disabled ?? []).includes(id) || withheldHere(id)) return 'it is switched off'
+  if (!isEnabled(id)) return 'it is switched off'
   if (record.manifestDigest !== over.manifestDigest) return 'it changed since it was looked at'
   return null
 }
@@ -810,8 +812,8 @@ async function store(
   files: ReadonlyMap<string, Uint8Array>,
   meta: { publisher: Publisher; sha256: string; manifestDigest: string; origin: 'attachment' | 'market'; marketSource?: MarketCodeSource },
 ): Promise<void> {
-  const withheld = withheldHere(manifest.id)
-  if (withheld) throw new Error(withheld.message)
+  const refused = withheld(manifest.id)
+  if (refused) throw new Error(refused.message)
   let committed = false
   const stage = `stage-${hex(crypto.getRandomValues(new Uint8Array(8)).buffer)}`
   const pages: string[] = []
@@ -882,9 +884,8 @@ async function marketUpdates(): Promise<Result<MarketUpdatesSummary>> {
 async function autoUpdateOnce(): Promise<AppsAutoUpdated> {
   const pass: AppsAutoUpdated = { updated: [], asks: [] }
   const off = new Set(index.autoUpdateOff ?? [])
-  const disabled = new Set(index.disabled ?? [])
   const eligible = Object.values(index.installed)
-    .filter((record) => record.origin === 'market' && !disabled.has(record.manifest.id) && !off.has(record.manifest.id) && !withheldHere(record.manifest.id))
+    .filter((record) => record.origin === 'market' && isEnabled(record.manifest.id) && !off.has(record.manifest.id))
     .map((record) => ({ id: record.manifest.id, version: record.manifest.version }))
   if (eligible.length === 0) return pass
   const offers = await market.entries()
@@ -1142,7 +1143,7 @@ export const phoneApps = {
     const record = index.installed[id]
     return record ? {
       origin: record.origin ?? 'attachment', marketSource: record.marketSource ?? null, manifestDigest: record.manifestDigest,
-      version: record.manifest.version, enabled: !(index.disabled ?? []).includes(id) && !withheldHere(id),
+      version: record.manifest.version, enabled: isEnabled(id),
     } : null
   },
   /** Where an App installed here came from: from the market, or from a chat (null: not installed here). */
@@ -1152,7 +1153,6 @@ export const phoneApps = {
   },
   uninstall,
   setEnabled,
-  withheld: withheldHere,
   setAutoUpdate,
   onAutoUpdated,
   setOpenWithDefault,

@@ -10,7 +10,7 @@ type Manifest = {
   platforms?: readonly ('desktop' | 'phone')[]
   contributes: { tabs: readonly { name: string; widget?: { height: number } }[] }
 }
-type Installed = { manifestFor(id: string): Manifest | undefined; isEnabled(id: string): boolean; withheld: Record<string, { label: string; message: string }> }
+type Installed = { manifestFor(id: string): Manifest | undefined; isEnabled(id: string): boolean; withheld(id: string): { label: string; message: string } | null }
 const fixture = vi.hoisted(() => ({
   reading: { state: 'unknown' } as Reading<Installed>,
   readOriginal: vi.fn(() => undefined),
@@ -47,7 +47,7 @@ async function renderWidget(content = JSON.stringify(widget)) {
   return container.innerHTML
 }
 
-function installed(app: Manifest, enabled: boolean, withheld: Installed['withheld'] = {}) {
+function installed(app: Manifest, enabled: boolean, withheld: Installed['withheld'] = () => null) {
   fixture.reading = { state: 'value', stale: false, error: null, value: { manifestFor: () => app, isEnabled: () => enabled, withheld } }
 }
 
@@ -93,7 +93,7 @@ it.each([
 })
 
 it('says in the edition\'s words why a withheld App\'s widget is unavailable', async () => {
-  installed(manifest, false, { vote: { label: 'Not offered', message: 'Vote is not offered here.' } })
+  installed(manifest, false, () => ({ label: 'Not offered', message: 'Vote is not offered here.' }))
   expect(await renderWidget()).toContain('Vote is not offered here.')
   expect(fixture.readOriginal).not.toHaveBeenCalled()
 })

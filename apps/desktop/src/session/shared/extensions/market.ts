@@ -117,8 +117,6 @@ export interface CloudMarketEntry {
    * 用户看到的是「1.1.0(有 1.3.0,需要新版咕咕)」,而不是被藏起来。
    */
   newerNeedsApp: string | null;
-  /** Not in the index: set by the host that answers, when the account may not use this App. */
-  withheld?: { label: string; message: string };
   /** 这一版的代码在哪(索引仓里那一行的仓、提交、目录)。 */
   source: MarketCodeSource;
   /** 官方精选:近期安装数据不够时,界面侧的共享首页编排用它补齐。官方定的事,写在索引仓那条记录上,❌ 由 App 自己说。 */
