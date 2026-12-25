@@ -6,7 +6,7 @@ import {
 } from '@main/core/provider-accounts/provider-account-registry';
 import type { GitHubTokenSource } from '@shared/github';
 import { normalizeRepositoryHost } from '@shared/repository-ref';
-import { unreadableAsNone } from '@main/core/secrets/secret-unreadable';
+import { unreadableAsNone } from '../../../../../foundation/secrets/secret-unreadable';
 
 export const GITHUB_PROVIDER_ID = 'github';
 
