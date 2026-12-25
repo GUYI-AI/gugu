@@ -5,7 +5,8 @@ vi.mock('../supabase', () => ({ supabase: { auth } }))
 
 import { CN_CONSENT_VERSION, cnConsentAccepted, cnConsentChecked, recordCnConsent, setCnConsentChecked } from './cnConsent'
 
-const account = (metadata: Record<string, unknown> = {}) => ({ user_metadata: metadata })
+let accounts = 0
+const account = (metadata: Record<string, unknown> = {}) => ({ id: `account-${++accounts}`, user_metadata: metadata })
 
 describe('China edition agreement', () => {
   beforeEach(() => {

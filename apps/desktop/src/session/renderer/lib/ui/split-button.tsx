@@ -68,7 +68,7 @@ export function SplitButton({
   }
 
   return (
-    <div className={cn('flex items-center', className)}>
+    <div data-slot="split-button" className={cn('flex items-center', className)}>
       <Button
         variant={variant}
         size={size}

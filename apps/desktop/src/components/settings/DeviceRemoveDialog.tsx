@@ -5,6 +5,8 @@ import { boundAgentsBlock, type BoundAgentsState, type DeviceRowModel } from '..
 import { Button } from '../ui/Button'
 import { AskSheet, AskText } from '../ui/Ask'
 import { Checkbox } from '@renderer/lib/ui/checkbox'
+import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
+import { useTheme } from '@/store/theme'
 
 // #6264「移除这台机器」的确认页。移除是「这个账号不再用这台机器」,所以要按机器的种类说清后果
 // (移除语义写在确认页上):
@@ -23,6 +25,7 @@ function BoundAgentsConfirm({
   removesVersion?: boolean
 }) {
   const { t } = useTranslation('settings')
+  const { theme } = useTheme()
   if (state.loading) return <AskText>{t('devices.checkingAgents')}</AskText>
   if (state.agents.length === 0) return null
   const countKey = removesVersion ? 'devices.remove.version.boundAgents' : 'devices.boundAgents'
@@ -35,7 +38,7 @@ function BoundAgentsConfirm({
         ))}
       </div>
       <label className="gg-askbox-check cursor-pointer">
-        <Checkbox checked={state.cascadeChecked} onCheckedChange={onCascadeChange} />
+        <SessionUiTheme theme={theme}><Checkbox checked={state.cascadeChecked} onCheckedChange={onCascadeChange} /></SessionUiTheme>
         <span className="min-w-0">{t('devices.cascadeConfirm', { count: state.agents.length })}</span>
       </label>
     </>

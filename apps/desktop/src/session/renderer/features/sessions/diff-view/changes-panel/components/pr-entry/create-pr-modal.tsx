@@ -1,6 +1,6 @@
 import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
 import type { GitBranchRef } from '@gugu/session-core/git';
-import { ChevronDown, CircleAlert } from '@/lib/icons'
+import { ChevronDown } from '@/lib/icons'
 import { GitBranch, GitPullRequest } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import { useMemo, useState } from 'react';
@@ -10,7 +10,7 @@ import { ProjectBranchSelector } from '@renderer/lib/components/project-branch-s
 import { RemoteSelectContent } from '@renderer/lib/components/remote-select-content';
 import { rpc } from '@renderer/lib/ipc';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { Alert, AlertDescription, AlertTitle } from '@renderer/lib/ui/alert';
+import { Button } from '@renderer/lib/ui/button';
 import { ComboboxTrigger, ComboboxValue } from '@renderer/lib/ui/combobox';
 import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import {
@@ -23,7 +23,6 @@ import { Checkbox } from '@renderer/lib/ui/checkbox';
 import { Field, FieldGroup, FieldLabel } from '@renderer/lib/ui/field';
 import { Input } from '@renderer/lib/ui/input';
 import { Select, SelectTrigger } from '@renderer/lib/ui/select';
-import { Separator } from '@renderer/lib/ui/separator';
 import { SplitButton } from '@renderer/lib/ui/split-button';
 import { Textarea } from '@renderer/lib/ui/textarea';
 import { log } from '@renderer/utils/logger';
@@ -56,6 +55,7 @@ export const CreatePrModal = observer(function CreatePrModal({
   workspaceId,
   suggestedTitle,
   onSuccess,
+  onClose,
 }: Props) {
   const { translate } = useSessionMessages();
   const [title, setTitle] = useState(suggestedTitle || branchName);
@@ -155,19 +155,18 @@ export const CreatePrModal = observer(function CreatePrModal({
   };
 
   return (
-    <div className="flex max-h-[70vh] flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-col">
       <DialogHeader>
         <DialogTitle>{translate('pr.createTitle')}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="space-y-4">
+      <DialogContentArea className="gap-4">
         {!hasGitHubRemote && (
-          <p className="text-foreground-muted text-sm">
+          <p className="text-foreground-muted">
             {translate('pr.noGitHubRemote')}
           </p>
         )}
-        {/* 三个字段收进一块密度面板,不各自画框(design.md:prefer a change of density over a
-            box —— 2026-09-22,原三个 `rounded-md border border-border` 盒子改这样)。 */}
-        <div className="flex flex-col items-center gap-1 rounded-lg bg-background-1 p-1">
+        {/* 三个字段不各自画框:字与下面的输入框同一条左边,悬浮的底色往外多出 8(与审阅栏的行同一条规则)。 */}
+        <div className="-mx-2 flex flex-col">
           <BranchDisplay
             label={translate('pr.headBranch')}
             branchName={branchName}
@@ -176,7 +175,7 @@ export const CreatePrModal = observer(function CreatePrModal({
             <Select value={targetRemote.remote.name} onValueChange={handleTargetRemoteChange}>
               <SelectTrigger
                 showChevron={false}
-                className="hover:bg-row-hover flex min-h-[58px] w-full items-center justify-between gap-2 rounded-sm p-2 text-left outline-none data-[size=default]:h-auto"
+                className="hover:bg-row-hover flex min-h-[58px] w-full items-center justify-between gap-2 rounded-sm border-transparent p-2 text-left outline-none data-[size=default]:h-auto"
               >
                 <div className="flex flex-col gap-0.5 text-left text-sm">
                   <span className="text-xs text-foreground-passive">{translate('pr.target')}</span>
@@ -189,7 +188,7 @@ export const CreatePrModal = observer(function CreatePrModal({
                     <span className="min-w-0 truncate">{targetRemote.remote.name}</span>
                   </span>
                 </div>
-                <ChevronDown className="size-4 shrink-0 text-foreground-muted" />
+                <ChevronDown className="-me-[3px] size-4 shrink-0 text-foreground-muted" />
               </SelectTrigger>
               <RemoteSelectContent remotes={targetRemotes.map(({ remote }) => remote)} />
             </Select>
@@ -214,12 +213,11 @@ export const CreatePrModal = observer(function CreatePrModal({
                     <ComboboxValue placeholder={translate('pr.baseBranchPlaceholder')} />
                   </span>
                 </div>
-                <ChevronDown className="size-4 shrink-0 text-foreground-muted" />
+                <ChevronDown className="-me-[3px] size-4 shrink-0 text-foreground-muted" />
               </ComboboxTrigger>
             }
           />
         </div>
-        <Separator />
         <FieldGroup>
           <Field>
             <FieldLabel>{translate('pr.title')}</FieldLabel>
@@ -236,7 +234,7 @@ export const CreatePrModal = observer(function CreatePrModal({
             <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              rows={1}
+              className="max-h-[30dvh]"
               disabled={!hasGitHubRemote}
             />
           </Field>
@@ -246,17 +244,16 @@ export const CreatePrModal = observer(function CreatePrModal({
           </label>
         </FieldGroup>
         {error && (
-          <Alert variant="destructive">
-            <CircleAlert />
-            <AlertTitle>{translate('pr.createFailed')}</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
+          <p role="alert" className="whitespace-pre-wrap text-foreground-destructive [overflow-wrap:anywhere]">
+            {translate('pr.createFailed')}
+            <span className="block text-xs">{error}</span>
+          </p>
         )}
       </DialogContentArea>
       <DialogFooter>
+        <Button variant="outline" onClick={onClose}>{translate('common.cancel')}</Button>
         {needsPush ? (
           <SplitButton
-            size="sm"
             loading={isCreating}
             loadingLabel={translate('pr.creating')}
             disabled={!hasGitHubRemote || !selectedBase?.branch || !title.trim()}
@@ -276,7 +273,6 @@ export const CreatePrModal = observer(function CreatePrModal({
           />
         ) : (
           <ConfirmButton
-            size="sm"
             onClick={() => void doCreate(false)}
             disabled={!hasGitHubRemote || !selectedBase?.branch || !title.trim() || isCreating}
           >
