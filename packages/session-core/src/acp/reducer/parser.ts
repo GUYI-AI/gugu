@@ -39,7 +39,7 @@ export class AcpTranscriptParser {
     this.deps = { ...deps };
   }
 
-  /** #980 接回时没有重放:回合从宿主给的序号接着数(见 `ReducerDeps.turnIndexBase`)。 */
+  /** See `ReducerDeps.turnIndexBase`. */
   setTurnIndexBase(base: number): void {
     this.deps = { ...this.deps, turnIndexBase: base };
   }

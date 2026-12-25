@@ -783,10 +783,9 @@ export class SessionManager implements InboundRouter {
         if (latest) record.cell.applySessionMeta(latest);
       }
       // #980 不重放(宿主说不要,或这一家只会 resume)⇒ 补投去重的那份「agent 收到过什么」由宿主从记录里读好
-      // 带进来,没带 = 读不出来;回合序号从宿主给的库尾接着数。
+      // 带进来,没带 = 读不出来。
       if (input.replayHistory === false || !reattach.replays) {
         record.cell.useRecordedDeliveries(input.recordedDeliveryIds ?? null);
-        record.cell.continueTurnIndexAt(input.turnIndexBase ?? 0);
       }
 
       const loadingCell = record.cell;
