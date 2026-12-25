@@ -296,7 +296,7 @@ export default {
       "other": "其他"
     },
     "otherPlaceholder": "简要描述你的职业",
-    "helpImprove": "帮助改进咕咕：出错时自动发送错误摘要，不含对话和文件内容",
+    "helpImprove": "帮助改进咕咕：自动发送错误摘要和使用步骤，不含对话和文件内容",
     "helpImproveFailed": "设置保存失败，请重试。",
     "installLocalOutdated": "本机 {{command}} {{version}} 版本过低，正在另行安装…",
     "installLocalBroken": "本机 {{command}} 不可用，正在另行安装…",
@@ -770,7 +770,7 @@ export default {
       "terminal": "允许以终端（TUI）模式启动智能体",
       "terminalDescription": "开启后，新建智能体时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
       "helpImprove": "帮助改进咕咕",
-      "helpImproveDescription": "出错时自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间），不含对话和文件内容。",
+      "helpImproveDescription": "自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间）和使用步骤（如在首页点了什么、引擎是否装好、智能体是否建成、用时），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
       "trayBadge": "托盘角标",
       "trayBadgeAria": "在托盘图标上显示未读数",

@@ -184,6 +184,8 @@ const sessionMainVite: ElectronOptions['vite'] = {
     __GUGU_REGION__: JSON.stringify(guguRegion),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    __GUGU_PRODUCT_EVENTS_HOST__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_HOST ?? ''),
+    __GUGU_PRODUCT_EVENTS_KEY__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_KEY ?? ''),
     __GUGU_OFFICIAL_SERVER_PACKAGES__: JSON.stringify(hasOfficialServerPackages(bakedSupabaseUrl)),
     // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
