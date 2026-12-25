@@ -1,7 +1,7 @@
 import { askPeople, type DisplayIdentity } from './displayIdentity'
-import { readOwnedDisplayIdentities } from './identityReadAdapter'
+import { readEverOwnedAgent, readOwnedDisplayIdentities } from './identityReadAdapter'
 import { openedImRepository } from './imRepository'
-import { replica, type Replica } from './replica'
+import { refreshFailure, replica, useReplica, valueOf, type Replica } from './replica'
 
 /** My agents in use, each with their row held. One that changed is read by its id and put in its place (`placeOwnedAgents`). */
 export const ownedAgents = replica({
@@ -17,6 +17,27 @@ export const ownedAgents = replica({
   },
 })
 
+/** Did I ever have an agent, removed and archived ones included. Yes stays yes; `always`: with no network it fails instead of waiting. */
+const everOwnedAgent = replica({
+  name: 'everOwnedAgent',
+  scope: 'account',
+  fresh: Infinity,
+  networkMode: 'always',
+  persist: { maxBytes: 200, maxEntries: 1 },
+  read: (owner: string) => readEverOwnedAgent(owner),
+})
+
+/**
+ * Is this account new: `listEmpty` (its list is read and has nothing), and it never had an agent. null: not known yet. A
+ * read that failed is a no, and a no agent kept from the last run is asked again: nobody whose agents are archived,
+ * removed or out of reach is taken for new. Asked while the list is still being read too, so that a no comes at once.
+ */
+export function useNewAccount(listEmpty: boolean | null): boolean | null {
+  const reading = useReplica(everOwnedAgent, listEmpty === false ? null : [])
+  if (listEmpty === false || valueOf(reading) === true || refreshFailure(reading)) return false
+  return listEmpty && reading.state === 'value' && !reading.stale ? true : null
+}
+
 /** A change told with its value goes into the value held; a read on its way may predate the change, so it is asked once more. */
 export function tell<V>(model: Replica<[], V>, change: (held: V) => V): void {
   if (model.isFetching()) void model.refresh()
@@ -25,6 +46,8 @@ export function tell<V>(model: Replica<[], V>, change: (held: V) => V): void {
 
 /** These people were read by id (`rows`: who answered): mine and in use are in the list, the rest of those asked are not. */
 export function placeOwnedAgents(owner: string, asked: readonly string[], rows: readonly DisplayIdentity[]): void {
-  const mine = rows.filter((row) => row.type === 'agent' && row.owner_user_id === owner && !row.removed_at && !row.session_archived_at).map((row) => row.id)
+  const owned = rows.filter((row) => row.type === 'agent' && row.owner_user_id === owner)
+  if (owned.length) everOwnedAgent.at().set(true)
+  const mine = owned.filter((row) => !row.removed_at && !row.session_archived_at).map((row) => row.id)
   tell(ownedAgents, (held) => [...held.filter((id) => mine.includes(id) || !asked.includes(id)), ...mine.filter((id) => !held.includes(id))])
 }
