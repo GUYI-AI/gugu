@@ -57,6 +57,7 @@ import { planFromAuthJson, type ReportedCodexPlan } from '@gugu/session-plugins/
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
 import { dataPath } from '@gugu/core/local/state/localData';
+import { readDeviceRuntimeOwner } from '@gugu/core';
 
 /** Subscription selection and credential routing for installed harnesses. */
 
@@ -612,6 +613,7 @@ function claudeSignInHomes(): NonNullable<ClaudeAuthSlotPaths['homes']> {
   if (isAccountSessionDir(userData, account || null)) {
     const accounts = dirname(userData);
     return { shared: signIns(dirname(accounts)), mixed: async () => false,
+      sharedOwner: readDeviceRuntimeOwner({ ...process.env, GUGU_HOME: agentHomesHome(process.env) }),
       list: async () => (await accountsIn(accounts)).map((name) => ({ account: name, root: signIns(join(accounts, name)) })) };
   }
   const shared = signIns(userData);

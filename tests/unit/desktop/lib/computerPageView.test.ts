@@ -11,11 +11,11 @@ const signal = new AbortController().signal
 const node = (id: number, role: string, name: string, parent?: number, children: number[] = []) => ({
   nodeId: String(id), parentId: parent && String(parent), childIds: children.map(String), ignored: false, role: { value: role }, name: { value: name }, backendDOMNodeId: id,
 })
-function open(answers: Record<string, (params: Record<string, never>, session?: string) => unknown>) {
+function open(answers: Record<string, (params: Record<string, never>, session?: string, signal?: AbortSignal) => unknown>, touch = false) {
   send.mockReset()
-  send.mockImplementation(async (method: string, params: Record<string, never>, session?: string) => answers[method]?.(params, session) ?? {})
+  send.mockImplementation(async (method: string, params: Record<string, never>, session?: string, signal?: AbortSignal) => answers[method]?.(params, session, signal) ?? {})
   const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false })
-  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}) })
+  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch })
 }
 const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
 
@@ -76,5 +76,47 @@ describe('working a page', () => {
     await view.act({ kind: 'dialog', accept: false }, signal)
     expect(sent('Page.handleJavaScriptDialog')[0]![1]).toEqual({ accept: false })
     await expect(view.act({ kind: 'dialog', accept: true }, signal)).rejects.toThrow('shows no dialog')
+  })
+
+  /** A page at an address that does not answer: Chrome answers `Page.enable` once the page is somewhere else. */
+  const loading = () => {
+    let answer = () => {}
+    return { answer: () => answer(), 'Page.enable': (_params: object, _session?: string, signal?: AbortSignal) => new Promise((resolve, reject) => {
+      answer = () => resolve({})
+      signal?.addEventListener('abort', () => reject(signal.reason))
+    }) }
+  }
+
+  it('leaves an address that does not answer, with the page prepared before it opens the next one', async () => {
+    const { answer, ...answers } = loading()
+    const view = open({ ...answers, 'Page.navigate': answer }, true)
+    await view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)
+    expect(send.mock.calls.map(([method]) => method)).toEqual(['Page.enable', 'Target.setAutoAttach', 'Emulation.setTouchEmulationEnabled', 'Page.navigate'])
+  })
+
+  it('does not say a page opened that answers nothing, and reads it once it does', async () => {
+    const { answer, ...answers } = loading()
+    const view = open({ ...answers, 'Accessibility.getFullAXTree': () => ({ nodes: [node(1, 'RootWebArea', '', undefined, [2]), node(2, 'button', 'Pour', 1)] }) })
+    const first = new AbortController()
+    const goto = view.act({ kind: 'navigate', url: 'https://tea.example/' }, first.signal)
+    setTimeout(() => first.abort(new Error('too late')), 400)
+    await expect(goto).rejects.toThrow('too late')
+    const read = view.act({ kind: 'ax', full: true }, signal)
+    answer()
+    expect(await read).toContain('button "Pour"')
+  })
+
+  it('stops waiting for a page that does not get ready when the action is stopped', async () => {
+    const { answer: _answer, ...answers } = loading()
+    const view = open(answers), stopped = new AbortController()
+    const read = view.act({ kind: 'ax', full: true }, stopped.signal)
+    stopped.abort(new Error('stopped'))
+    await expect(read).rejects.toThrow('stopped')
+  })
+
+  it('tells of the question a page asks before it is left', async () => {
+    const view = open({ 'Page.navigate': () => new Promise(() => setTimeout(() => heard.tell('Page.javascriptDialogOpening', { type: 'beforeunload', message: '' }))) })
+    await expect(view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)).rejects.toThrow('beforeunload')
+    await expect(view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)).rejects.toThrow('answerDialog')
   })
 })

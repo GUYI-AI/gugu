@@ -965,6 +965,7 @@ export class LocalSessionProvider implements SessionProvider {
         tmuxEnabled,
         tmuxSessionName,
         attachOnly: start === 'reattach',
+        showEnd: true,
       },
     });
 

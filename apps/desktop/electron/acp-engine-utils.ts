@@ -36,7 +36,7 @@ import { runAppAction } from './mcp/app-tool-host'
 import { registerGuguGuideTools } from './mcp/gugu-guide-tool'
 import { registerGuguHtmlPreviewTool } from './mcp/gugu-html-preview-tool'
 import { registerGuguComputerTools } from './mcp/gugu-computer-tool'
-import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
+import { agentHomesHome, type ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { GUGU_LISTED_TOOLS, registerGuguCatalogTools, type CatalogTool } from './mcp/gugu-catalog-tools'
 import { registerGuguAppSearchTool, type AppSearchHit } from './mcp/gugu-app-search-tool'
 import { buildAgentIdentityBlock } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -44,6 +44,9 @@ import type { McpServerOwner } from '@gugu/session-core/mcp'
 import type { FileActor, FileContext, FileRef, ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { GuguMcpRequestTracker } from './gugu-mcp-host'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { deviceKind } from '../shared/device-kind'
+import { PAGE_PICTURE_WINDOW_CALL, pagePicturesInWindow } from './page-picture-window'
+import { callWindow } from './server/window-calls'
 import { nodeScaleImage } from '@gugu/core/local/files/nodeImagePreview'
 
 export type AcpMcpServer =
@@ -212,6 +215,8 @@ export type GuguMcpContext = GuguMcpContextBase & (
       anonKey: string
       agentId: string
       guguHome: string
+      /** The computer's Gugu home, where it is not the account's own (`agentHomesHome`). */
+      machineHome?: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       canReadOwnedStickerLibrary?: (signal?: AbortSignal) => Promise<boolean>
       getEditionToolAuth?: (signal: AbortSignal) => Promise<RuntimeAuth | null>
@@ -332,8 +337,11 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   registerGuguGuideTools(server)
   // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
   registerGuguHtmlPreviewTool(server, async (request, signal) => {
-    const render = await import('./html-render-preview')
-    if (!('card' in request)) return render.previewHtmlRender(request, signal)
+    // An account process of the desktop opens no window: its window draws the picture (page-picture-window.ts).
+    const pictures = process.env.GUGU_SERVER_MODE === '1' && deviceKind() === 'desktop'
+      ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask))
+      : (await import('./html-render-preview')).pagePictures
+    if (!('card' in request)) return pictures.html(request, signal)
     const context = getContext(), catalog = appsFor(context)
     if (context.kind !== 'social' || !catalog || !context.grantKey || !context.agentId) {
       throw new Error('App card preview needs a Gugu identity in an authorized session')
@@ -343,7 +351,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     const allowed = (await catalog.apps(context.grantKey, false)).apps.find(hit => hit.manifest.id === app && hit.state === 'on')
     lifetime.throwIfAborted()
     if (!allowed?.widgetViews?.some(tab => tab.view === view)) throw new Error('App card is not available to this session')
-    return render.previewAppCard(request, context.agentId, lifetime, async (chatId, itemId) => {
+    return pictures.card(request, context.agentId, lifetime, async (chatId, itemId) => {
       lifetime.throwIfAborted()
       const current = getContext()
       if (current.kind !== 'social' || current.forkOf !== undefined || current.agentId !== context.agentId ||
@@ -538,6 +546,7 @@ export async function buildSocialBridge(
       anonKey,
       agentId: agentUserId,
       guguHome: resolveGuguHome(context.env),
+      machineHome: agentHomesHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,
       ...(deps.readExecution ? { readExecution: deps.readExecution } : {}),

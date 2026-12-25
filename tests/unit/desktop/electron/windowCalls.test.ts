@@ -6,6 +6,7 @@
 import net from 'node:net'
 import os from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
+import { lookAgainWhenWindowConnects } from '../../../../apps/desktop/electron/sessionpage/owned-agents-changed'
 import { callAccountApp } from '../../../../apps/desktop/electron/server/account-app-calls'
 import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
 import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
@@ -88,6 +89,23 @@ describe('the account process asks the window of this computer', () => {
     await callWindow('computerPage', {})
     dropLinks()
     await expect(lost.promise).resolves.toBe(ACCOUNT)
+  }, TIMEOUT)
+
+  it('passes an agent\'s removal on, and looks again after a link that was down when the news came', async () => {
+    const told: unknown[] = [], looked: boolean[] = [], home = { accountId: 'owner', deviceId: DEVICE, down: false }
+    cleanups.push(lookAgainWhenWindowConnects(async (removed) => { looked.push(removed) }, () => undefined))
+    const { socketPath, dropLinks } = await accountProcess({}, async (input) => { told.push(input) })
+    const { links } = windowOf(socketPath), news = { kind: 'ownedAgentsChanged', accountId: 'owner', removed: true } as const
+    await links.open(DEVICE)
+    await vi.waitFor(() => expect(looked).toEqual([true]))
+    await callAccountApp(links, home, news)
+    expect(told).toEqual([news])
+    dropLinks()
+    // Nobody hears this one: it fails where it was sent, and the page logs it.
+    await vi.waitFor(() => expect(callAccountApp(links, home, news)).rejects.toThrow())
+    expect(told).toHaveLength(1)
+    await links.open(DEVICE)
+    await vi.waitFor(() => expect(looked).toEqual([true, true]))
   }, TIMEOUT)
 
   it('carries the window\'s failure back with its code', async () => {
