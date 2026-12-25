@@ -208,7 +208,10 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     expect(await call('password_fill', { ...request, tabLink: link })).toEqual({ status: 'filled' })
     expect(tab.browserOfTab).toHaveBeenLastCalledWith(caller.sessionId, link, expect.any(AbortSignal))
     expect(calls).toEqual([expect.objectContaining({ op: 'fill', browserId: 'browser-2' })])
-    expect(await call('password_fill', { ...request, tabLink: 'browser-2' })).toEqual({ status: 'invalid_request', retry: false, error: expect.stringContaining('the link cua gives') })
+    const other = `gugu-session://${caller.sessionId}/tab/gone`
+    expect(await call('password_fill', { ...request, tabLink: other })).toEqual({ status: 'invalid_request', retry: false, error: expect.stringContaining('the link cua gives') })
+    // The page's address, which an Agent with one tab gave here: refused by the argument's own form.
+    expect(await call('password_fill', { ...request, tabLink: request.url })).toContain('gugu-session://')
     expect(calls).toHaveLength(1)
   })
 
