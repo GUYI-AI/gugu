@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhoneAgentHostState } from '../../../../apps/desktop/src/mobile/local-agent/nativeAgent'
 
 const test = vi.hoisted(() => ({
+  watch: null as null | ((changed: () => void) => () => void),
   withLifecycle: false, active: true, appState: null as null | ((active: boolean) => void),
   authSignal: null as null | (() => void), accessToken: 'test-access',
   ownerId: 'mode-owner', authenticated: true, state: { ownerId: '', deviceId: '', status: 'ready', ready: true, sessions: [] } as PhoneAgentHostState,
@@ -10,7 +11,7 @@ const test = vi.hoisted(() => ({
   deviceInfo: vi.fn(), checkPermissions: vi.fn(), warn: vi.fn(),
 }))
 // Exercise the external store directly; no React tree is involved in lifecycle ordering.
-vi.mock('react', () => ({ useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot() }))
+vi.mock('react', () => ({ useSyncExternalStore: (subscribe: typeof test.watch, getSnapshot: () => unknown) => { test.watch = subscribe; return getSnapshot() } }))
 vi.mock('../../../../apps/desktop/src/mobile/local-agent/nativeAgent', () => ({
   phoneAgentAvailable: () => true,
   nativeAgent: { configure: test.configure, stopHost: test.stopHost, grants: test.grants, hostState: test.hostState },
@@ -49,6 +50,7 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider', 
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost', () => ({ createPhoneDeviceRpcHost: test.rpcHost }))
 
 import { disconnectPhoneDevice, startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
+import { phoneHostFailed } from '../../../../apps/desktop/src/mobile/local-agent/phoneHostFailed'
 import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHostEnabled, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 
 /** The OS state as the one holder (the phoneOsState replica) has it. */
@@ -171,6 +173,31 @@ describe('one phone endpoint owns registration and RPC', () => {
     stop()
     await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS)
     expect(test.hostState).toHaveBeenCalledTimes(2)
+  })
+
+  it('turned on again after a stop: starting, then ready, and never a failure in between', async () => {
+    vi.useFakeTimers()
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    test.state = { ...test.state, status: 'ready', ready: true }
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(readSnapshot().host?.status).toBe('ready')
+    // The native side keeps saying "stopped" until it is configured again.
+    test.stopHost.mockImplementation(async () => { test.state = { ...test.state, status: 'stopped', ready: false } })
+    await stopPhoneAgentHost(test.ownerId)
+    test.configure.mockImplementation(async () => test.state = { ...test.state, status: 'starting' })
+    const seen: string[] = []
+    const unwatch = test.watch!(() => {
+      const { host, link } = readSnapshot()
+      seen.push(phoneHostFailed(host, link.state === 'error') ? 'failed' : host?.status ?? 'nothing yet')
+    })
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(2_000)
+    test.state = { ...test.state, status: 'ready', ready: true }
+    await vi.advanceTimersByTimeAsync(2_000)
+    unwatch()
+    expect(seen.filter((state, index) => state !== seen[index - 1])).toEqual(['nothing yet', 'starting', 'ready'])
   })
 
   it('parks a retry completing after inactivity; foreground reads once and starts one timer', async () => {

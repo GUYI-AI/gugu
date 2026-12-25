@@ -9,6 +9,7 @@ import { useAuth } from '@/store/auth'
 import { iosHostRuntime, useIOSHostRuntimeSnapshot } from '../ios-host/iosHostRuntime'
 import { enablePhoneAgentHost, restartPhoneAgentHost, usePhoneDevice } from '../phone-device/phoneDeviceRuntime'
 import { phoneSettingsSaved, usePhoneDeviceSettings } from '../phone-device/phoneDeviceSettings'
+import { phoneHostFailed } from './phoneHostFailed'
 import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 
 /**
@@ -25,8 +26,8 @@ export function usePhoneAgentSwitch() {
   const { phase, host: iosHost } = useIOSHostRuntimeSnapshot()
   const [start, setStart] = useState<{ error?: string } | null>(null)
   const on = ios ? phase !== 'stopped' : settings.hostEnabled
-  const failed = on && (ios ? phase === 'failed' || iosHost?.status === 'failed'
-    : link.state === 'error' || (host?.ownerId === ownerId && host.status === 'failed'))
+  const failed = on && (ios ? phoneHostFailed(iosHost, phase === 'failed')
+    : phoneHostFailed(host?.ownerId === ownerId ? host : null, link.state === 'error'))
   /** An iPhone turns it on by itself at sign-in; Android has nothing saved until asked. Off otherwise is the person's choice. */
   const agreed = (owner: string) => on || (!ios && !phoneSettingsSaved(owner)) || new Promise<boolean>((resolve) => showModal('confirmActionModal', {
     title: t('turnOnTitle'), description: t('turnOnHint'), confirmLabel: t('turnOn'), variant: 'default',

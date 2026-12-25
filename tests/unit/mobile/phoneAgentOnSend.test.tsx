@@ -126,11 +126,16 @@ it('words changed while the phone starts are not sent by themselves', async () =
   await until('sent', () => made.mock.calls.length === 1)
 })
 
-it('it does not start: said, and another send starts it again', async () => {
+it.each([
+  ['could not be reached', { link: { state: 'error' }, host: null }],
+  ['interrupted part-way', { link: { state: 'connecting' }, host: { ownerId: OWNER, status: 'interrupted', ready: false } }],
+  ['stopped', { link: { state: 'connecting' }, host: { ownerId: OWNER, status: 'stopped', ready: false } }],
+])('it does not start (%s): said, and another send starts it again', async (_how, phone) => {
   card(); await draw()
   await until('the send', () => !!send() && !send().disabled)
   await clickElement(send())
-  io.phone = { link: { state: 'error' }, host: null }; await draw()
+  await until('starting', () => part('phone-agent-starting')?.textContent === '正在启动手机智能体')
+  io.phone = phone; await draw()
   await until('the failure', () => part('phone-agent-starting')?.textContent === '手机智能体启动失败')
   await clickElement(send())
   expect(io.restart).toHaveBeenCalledTimes(1)
