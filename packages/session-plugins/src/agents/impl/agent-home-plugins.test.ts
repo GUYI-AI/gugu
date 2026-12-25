@@ -885,6 +885,41 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     }
   });
 
+  it.each(['unchanged', 'updated'] as const)('keeps a Kimi plugin file edited or removed in Gugu, the terminal\'s %s', async (terminal) => {
+    const file = 'plugins/managed/tool/skills/use/SKILL.md';
+    for (const edit of ['edited', 'removed'] as const) {
+      const home = await earlier('kimi', ['agents']);
+      if (edit === 'edited') await put(home.configRoot, file, 'mine');
+      else await rm(join(home.configRoot, file));
+      if (terminal === 'updated') await put(home.userConfigRoot, file, 'theirs v2');
+      await sync(home);
+      await sync(home);
+      expect(await exists(home.configRoot, file) && await text(home.configRoot, file), edit)
+        .toBe(edit === 'edited' ? 'mine' : false);
+      expect((await diffAgentHome(home)).entries.find(({ path }) => path === 'tool')?.state).toBe('bothChanged');
+    }
+  });
+
+  it('takes a Gugu registry it cannot read at the upgrade for unknown, not removed', async () => {
+    const home = await earlier('codex', ['settings']);
+    const good = await text(home.configRoot, 'config.toml');
+    await put(home.configRoot, 'config.toml', `${good}\n[broken\n`);
+    await diffAgentHome(home);
+    await put(home.configRoot, 'config.toml', good);
+    await sync(home);
+    expect((await diffAgentHome(home)).entries.find(({ path }) => path === 'tool@market')?.state).toBe('unchanged');
+  });
+
+  it('switches a plugin off without replacing what the person added to its record', async () => {
+    const home = await current('codex');
+    const added = (await text(home.configRoot, 'config.toml')).replace('enabled = true', 'enabled = true\nnote = "mine"');
+    await put(home.configRoot, 'config.toml', added);
+    await install(home, 'codex', { tool: false });
+    await sync(home);
+    const config = toml.parse(await text(home.configRoot, 'config.toml')) as { plugins: Record<string, unknown> };
+    expect(config.plugins['tool@market']).toEqual({ enabled: false, note: 'mine' });
+  });
+
   async function guguSettings(home: ResolvedAgentHome, edit: (plugins: Record<string, boolean>) => void) {
     const settings = await json(home.configRoot, 'settings.json');
     edit(settings.enabledPlugins);
