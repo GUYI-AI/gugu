@@ -603,14 +603,18 @@ export async function selectedCustomModelEndpoint(providerId: string, ref: Custo
   return (await readSelectedCustomModel(providerId, ref, 'new')).endpoint.baseUrl;
 }
 
-export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string) {
-  if (!ref.modelId) return undefined;
+/**
+ * A session's recorded effort as a launch passes it on: `null` when its custom model does not offer it here (Persistent
+ * after a move to a CLI or a connection without it, or a level unchecked since), so the word never reaches the CLI.
+ */
+export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string): Promise<string | null> {
+  if (!ref.modelId) return effort;
   const row = await registry.getAccount(namespace, ref.connectionId);
   const meta = row?.meta?.customModel;
   const entry = meta?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
   const converted = Boolean(meta && matchForHarness(providerId, { ...meta, keySaved: true }, ref.modelId).matched.converted);
   const [entryWithCatalog] = await launchEntries(providerId, await enrichModelEntries([entry]), converted);
-  return customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(effort) ? effort : undefined;
+  return customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(effort) ? effort : null;
 }
 
 /** Whether a new session on this custom model may start with Fast: the same rule the composer offers it by. */
