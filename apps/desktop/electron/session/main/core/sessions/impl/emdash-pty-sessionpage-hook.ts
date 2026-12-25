@@ -17,7 +17,6 @@ export interface EmdashPtySessionpageStartInfo {
    *  needs the ids to place (and later reap) the agent it provisions; `cwd` is the task WORKTREE path, which
    *  identifies neither. Mirrors what the ACP injector already receives (emdash-mcp-injector.ts). */
   projectId: string;
-  sourceSessionId?: string;
   /** spec session-graph: the workspace this session is bound to. Carried for the same reason `projectId`
    *  is — the host's session tools verify that the caller's bound workspace is still the
    *  session's current one, and `cwd` is a path, not an id. The ACP injector already receives it; a PTY start
