@@ -62,7 +62,8 @@
 .mk-face-picture > div { width: 160px; transform-origin: 0 0; scale: var(--shrink); }
 .mk-face-picture > div, .mk-face-strip { --icon-size: 160px; overflow: hidden; border-radius: var(--radius-circle); }
 /* A skill's picture is a rounded square in its list; here the circle is its edge. */
-:is(.mk-face-picture, .mk-face-strip) .mk-icon { border-radius: 0; font-size: 64px; }
+:is(.mk-face-picture, .mk-face-strip) .mk-icon.mk-icon,
+:is(.mk-face-picture, .mk-face-strip) .mk-icon.mk-icon > * { border-radius: 0; font-size: 64px; }
 .mk-face-label { display: flex; max-width: 100%; align-items: center; padding-inline-start: 6px; font-size: var(--font-caption); line-height: var(--lh-caption); }
 .mk-face-label > button { flex: none; padding: 4px; color: var(--foreground-passive); }
 .mk-face-label > button:hover { color: var(--foreground); }

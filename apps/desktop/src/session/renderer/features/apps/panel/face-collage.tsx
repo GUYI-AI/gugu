@@ -14,7 +14,8 @@ function strip(index: number, count: number) {
   return {
     // 1px under the next strip, so no line of background shows between two.
     clipPath: `inset(0 calc(${100 - width * (index + 1)}% - 1px) 0 ${width * index}%)`,
-    transform: `translateX(${(width * (index + 0.5) - 50) * 0.62}%)`,
+    // A little larger: a round picture, moved, would leave a notch at the circle's top and bottom.
+    transform: `translateX(${(width * (index + 0.5) - 50) * 0.62}%) scale(1.05)`,
   };
 }
 

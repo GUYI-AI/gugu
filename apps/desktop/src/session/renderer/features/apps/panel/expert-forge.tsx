@@ -169,7 +169,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
           <X className="size-4" aria-hidden />
         </button>
         <div className="min-h-0 flex-1 overflow-auto">
-          <FaceCollage faces={faces} joined={done} onRemove={toggle} />
+          <FaceCollage faces={faces} joined={done && faces.length > 0} onRemove={toggle} />
           <pre className="mk-forge-prompt" data-testid="expert-forge-prompt">{text}</pre>
         </div>
         <form className="mk-forge-compose" onSubmit={(event) => { event.preventDefault(); void copyTextWithFeedback(text).then(() => setCopied(text), () => {}); }}>
