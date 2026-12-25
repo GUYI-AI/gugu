@@ -922,6 +922,7 @@ export default {
     },
     "attachment": "[附件]",
     "copied": "已复制",
+    "copiedFirstImage": "已复制第 1 张图",
     "selectTextFailed": "无法打开选择文本",
     "selectionClose": "返回",
     "forwarded": "↪ 转发",

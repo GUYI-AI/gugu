@@ -307,7 +307,7 @@ export default {
       "other": "Other"
     },
     "otherPlaceholder": "Briefly describe your occupation",
-    "helpImprove": "Help improve Gugu: send an error summary automatically when something goes wrong. Your chats and files are never included.",
+    "helpImprove": "Help improve Gugu: automatically send error summaries and usage steps. Your chats and files are never included.",
     "helpImproveFailed": "Could not save this setting. Try again.",
     "installLocalOutdated": "Your {{command}} {{version}} is too old. Installing another copy…",
     "installLocalBroken": "Your {{command}} won't run. Installing another copy…",
@@ -787,7 +787,7 @@ export default {
       "terminal": "Allow starting agents in terminal (TUI) mode",
       "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
-      "helpImproveDescription": "When something goes wrong, automatically send an error summary (error type, code location, version, system, time of the error). Your chats and files are never included.",
+      "helpImproveDescription": "Automatically send error summaries (error type, code location, version, system, time of the error) and usage steps (such as what was pressed on the home page, whether an agent engine installed, whether an agent was created, and how long it took). Your chats and files are never included.",
       "helpImproveFailed": "Could not save. Try again.",
       "trayBadge": "Tray badge",
       "trayBadgeAria": "Show the unread count on the tray icon",

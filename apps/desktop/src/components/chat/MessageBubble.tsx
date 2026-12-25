@@ -30,7 +30,7 @@ import { memberShownName, type MemberProfileOpener } from '../memberProfileModel
 import { readReceiptLabel } from './chatPresentation'
 import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
-import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
+import { chatMenuFile, messageFileActions, useMessageFileHandlers, firstPictureCopy } from './messageFileActions'
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { messageExpression } from './messageStickerPresentation'
@@ -183,7 +183,7 @@ export const MessageBubble = memo(function MessageBubble({
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
       ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
       onCopy: menuCopy(about, said, words, { picture: copyAttachment,
-        ownPicture: () => mediaAttachment ? messageFileActions(chatMenuFile([msg], msg.id, streaming), { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }).copyAttachment : undefined,
+        ownPicture: () => mediaAttachment ? firstPictureCopy(album ?? [msg], streaming, { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }, t('message.copiedFirstImage')) : undefined,
         paste: (content) => { void handleCopyText(aiCopyText(content, writtenByAgent(msg, memberProfile?.type, isAgent), t('message.aiNote'), target.kind === 'selection' ? target.at : undefined)); close() } }),
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
       ...messageLinkActions(target.kind === 'link' ? target.link : null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), closingAfter(close)),

@@ -43,7 +43,9 @@ export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: st
   command: string; cwd: string; secrets: { env: string; credential: string; credentialId: string; field?: string }[] }
 export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
 /** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
-export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string }
+export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string
+  /** Allowed, but the command never started (a check at that moment refused it, or it could not start). */
+  notRun?: true }
 /** What the card draws of a run request. The Agent reads it too, so no request, session or device id is in it. */
 export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>
 export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'

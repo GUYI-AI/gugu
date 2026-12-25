@@ -7,13 +7,13 @@ const RUN_MS = 5 * 60_000
 const OUTPUT_BYTES = 4 * 1024 * 1024
 /** After bash exits: time for its last output to arrive. */
 const DRAIN_MS = 500
-const STOPPED = 'The command was stopped: the vault was locked, the account changed or its credential was edited.'
+const LOCKED = 'the vault was locked, the account changed or its credential was edited.'
 
 /** One approved command in bash, with the person's own shell environment and the released values on top. */
-export function runPasswordCommand(command: string, cwd: string, secrets: Record<string, string>, signal: AbortSignal): Promise<RunOutput> {
+export function runPasswordCommand(command: string, cwd: string, secrets: Record<string, string>, signal: AbortSignal, started: () => void): Promise<RunOutput> {
   if (process.platform === 'win32') return Promise.reject(new Error('password_run is not available on Windows yet.'))
   // Locked while the values were being released: nothing starts.
-  if (signal.aborted) return Promise.reject(new Error(STOPPED))
+  if (signal.aborted) return Promise.reject(new Error(`The command was not started: ${LOCKED}`))
   return new Promise((resolve, reject) => {
     const child = spawn('/bin/bash', ['-c', command], { cwd,
       // The base env leaves PATH to its caller; this process's own already holds the login shell's.
@@ -42,9 +42,10 @@ export function runPasswordCommand(command: string, cwd: string, secrets: Record
         child.stdout.destroy(); child.stderr.destroy()
       }, DRAIN_MS)
     })
-    const aborted = () => stop(STOPPED)
+    const aborted = () => stop(`The command was stopped: ${LOCKED}`)
     signal.addEventListener('abort', aborted, { once: true })
     const done = () => { clearTimeout(timer); signal.removeEventListener('abort', aborted) }
+    child.on('spawn', started)
     child.on('error', error => { done(); reject(error) })
     child.on('close', (exitCode, exitSignal) => {
       done()
