@@ -1,5 +1,7 @@
 import { Agent, Dispatcher, ProxyAgent, WebSocket as UndiciWebSocket, fetch as undiciFetch } from 'undici'
 import { EgressError, causeCode, type EgressBackend, type EgressErrorKind } from '@gugu/core/shared/egress'
+import { hostLocaleInstalled } from '../host-locale-store'
+import { egressErrorText } from './error-text'
 import { ProxyRouteError, type ProxyRoute, type RoutesFor } from './proxy-route'
 export { installSystemCertificates } from './certificates'
 
@@ -90,6 +92,8 @@ export function nodeEgressBackend(options: NodeBackendOptions): EgressBackend & 
   return {
     name: options.name,
     classify: classifyNodeError,
+    // Workers have no language installed; the renderer puts their `egress <kind>` into the person's own.
+    explain: kind => hostLocaleInstalled() ? egressErrorText(kind) : undefined,
     log: options.log,
     async closeConnections() {
       const active = [...dispatchers.values()]

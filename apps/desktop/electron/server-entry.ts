@@ -32,9 +32,11 @@ import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopA
 import { accountAuth, accountServing, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 import { takeWindowAppearance } from './foundation/window-appearance'
+import { HostLocaleStore, environmentLanguages, installHostLocaleStore } from './foundation/host-locale-store'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
+installHostLocaleStore(new HostLocaleStore(environmentLanguages))
 installNodeEgress()
 
 const stderr = (line: string): void => void process.stderr.write(`${line}\n`)
