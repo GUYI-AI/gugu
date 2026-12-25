@@ -8,7 +8,7 @@ import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { registerSessionLocaleResources, translateSessionMessage } from '@renderer/localization/locale-store'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { queryClient as replicaClient } from '@/lib/replica'
+import { followRendererSession, queryClient as replicaClient } from '@/lib/replica'
 import { modalStore } from '@renderer/lib/modal/modal-store'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
 import '@/styles/tokens.css'
@@ -52,6 +52,7 @@ let host: HTMLDivElement | null = null
 let store: InstanceType<typeof AcpChatStore> | null = null
 let client: QueryClient | null = null
 
+followRendererSession('SIGNED_IN', 'reader')
 beforeEach(() => { replicaClient.clear() })
 
 afterEach(() => {
