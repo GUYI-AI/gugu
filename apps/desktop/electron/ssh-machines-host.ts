@@ -11,7 +11,8 @@ import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
-import type { DeviceActionsRuntime } from './device-actions/runtime'
+import type { WindowDeviceActionsRuntime } from './device-actions/runtime'
+import { DEVICE_ACTIONS_WINDOW_CALL } from './device-actions/window-actions'
 import { desktopServerChannel } from './foundation/server-channel'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
@@ -52,7 +53,7 @@ interface SshMachinesDeps {
   rendererAccountKnown: Promise<void>
   readAuth: () => Promise<RuntimeAuth | null>
   requireAuth: () => Promise<RuntimeAuth>
-  deviceActionsRuntime: () => DeviceActionsRuntime
+  windowDeviceActions: () => WindowDeviceActionsRuntime
   /** Installs the shared cross-machine requester on first use. */
   crossMachine: () => unknown
   /** This computer's own account process's socket when `deviceId` is its device (ssh-link-ipc.ts); null: accounts run in the window. */
@@ -64,7 +65,7 @@ interface SshMachinesDeps {
 /** Called once, at module load of main.ts, right after the auto-updater's switches. */
 export function installSshMachines(deps: SshMachinesDeps): void {
   const {
-    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime, crossMachine, localAccountSocket, localAccountOf,
+    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, windowDeviceActions, crossMachine, localAccountSocket, localAccountOf,
   } = deps
   // #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
   // 装哪条通道跟这台桌面连的库走:连生产库装正式版,别的库装 Beta(❌ 跟 tier 走:开发构建的 tier 也是 production)。
@@ -128,7 +129,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       }
     }
     // #7199 第二步:设置 → 本机控制。
-    deviceActionsRuntime().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
+    windowDeviceActions().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
     const links = registerSshLinkIpc({
       ipcMain,
       getWindow: () => state.mainWindow,
@@ -158,10 +159,14 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         localAccountSocket,
         ...(localAccountOf ? { localAccountOf } : {}),
         answerWindowCall: (method: string, params: unknown, account: string) => {
+          if (method === DEVICE_ACTIONS_WINDOW_CALL) return windowDeviceActions().accounts.answer(params, account)
           if (!state.emdashBridge) throw new Error('The session module is not loaded')
           return state.emdashBridge.answerWindowCall(method, params, account)
         },
-        accountLinkLost: (account: string) => state.emdashBridge?.giveBackAccountPages(account),
+        accountLinkLost: (account: string) => {
+          windowDeviceActions().accounts.accountGone(account)
+          state.emdashBridge?.giveBackAccountPages(account)
+        },
       } : {}),
     })
     state.sshLinks = links

@@ -74,6 +74,8 @@ export function createDeviceActionsProvider(input: {
   deps: FamilyDeps
   /** 给人看的分组名(不可用说明里用):缺省用 id。 */
   groupTitle?(group: string): string
+  /** The system refused a group, or allows it again: what `capability` says changed. */
+  onBlockedChanged?(): void
 }): DeviceActionsProvider {
   const { store, deps } = input
   const platform = deps.platform
@@ -111,10 +113,12 @@ export function createDeviceActionsProvider(input: {
 
   const permissionKeys = (def: ActionDef) => def.osPermissionScope === 'action' ? [def.name] : groupsOf(def.group)
   const markOs = (keys: readonly string[], outcome: Outcome): Outcome => {
+    const before = keys.map((g) => osBlocked.get(g))
     for (const g of keys) {
       if (outcome.ok) osBlocked.delete(g)
       else if (outcome.code === 'os_permission') osBlocked.set(g, outcome.message)
     }
+    if (keys.some((g, i) => osBlocked.get(g) !== before[i])) input.onBlockedChanged?.()
     return outcome
   }
 
