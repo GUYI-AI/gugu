@@ -114,6 +114,7 @@ it.each([
   { name: 'a reply that is one inline command', words: '`git status`', copied: 'git status' },
   { name: 'words with code among them', words: 'Run `git status` first.', copied: 'Run `git status` first.\n[AI]' },
   { name: 'a reply that is one indented block', words: '    npm ci\n    npm test', copied: 'npm ci\nnpm test' },
+  { name: 'an indented block with a blank line in it', words: '    npm ci\n\n\n    npm test\n\n', copied: 'npm ci\n\n\nnpm test' },
   { name: 'a fence inside a list', words: '1. ```sh\n   make\n   ```\n2. `make test`', copied: 'make\nmake test' },
   { name: 'a fence inside a quote', words: '> ```sh\n> ls\n> ```', copied: 'ls' },
   { name: 'a list of words', words: '1. Build it\n2. `make test`', copied: '1. Build it\n2. `make test`\n[AI]' },

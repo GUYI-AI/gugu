@@ -1,4 +1,5 @@
 import type { RuntimeAuth } from '@gugu/core'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { z } from 'zod'
 
 export const GENERATE_IMAGE_TOOL = 'generate_image'
@@ -14,7 +15,7 @@ const IMAGE_SIZES = [
 /** The fields this tool sets on every request itself: the price is estimated for them, so options cannot change them. */
 const IMAGE_FIXED_FIELDS = ['model', 'prompt', 'size', 'n', 'response_format', 'output_format', 'image'] as const
 
-export const imageGenerationArgs = z.object({
+const imageArgs = z.object({
   prompt: z.string().trim().min(1).max(4000).describe('Describe the picture: subject, style, composition, colours'),
   size: z.enum(IMAGE_SIZES).optional().describe('Width x height in pixels: 1K, 2K or 4K, square, landscape or portrait; defaults to 1024x1024. Larger costs more, and not every model draws every size'),
   image_path: z.string().trim().min(1).optional()
@@ -26,6 +27,19 @@ export const imageGenerationArgs = z.object({
       { message: `options cannot set ${IMAGE_FIXED_FIELDS.join(', ')}` })
     .optional().describe('Model-specific fields, passed as they are; not size or format.'),
 }).strict()
+
+/**
+ * China edition only. A generated picture carries a visible AI notice in the bottom-right corner, which a round crop cuts
+ * off a face; `for_avatar` moves it. The image route reads the position from `extra_fields` and can only move it.
+ */
+export const imageGenerationArgs = CN_BUILD
+  ? imageArgs.extend({ for_avatar: z.boolean().optional().describe('true when the picture is to be a face (an avatar): its AI-generated notice is then drawn bottom-centre, where a round crop keeps it.') })
+  : imageArgs
+
+/** The same request with the notice placed for a round crop. */
+export function facePlacement(options: Record<string, unknown> | undefined): Record<string, unknown> {
+  return { ...options, extra_fields: { ...(options?.extra_fields as object | undefined), aigc_label_position: 'bottom_center' } }
+}
 
 /** One generated picture, as the gateway's image route answered it: its bytes and their type. */
 export type GeneratedImage = { bytes: Uint8Array; contentType: 'image/png' | 'image/jpeg' | 'image/webp' }
