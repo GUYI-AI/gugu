@@ -5,7 +5,7 @@ import type { VaultFillValue } from './contracts'
  * code from that value's TOTP seed; `value`: a value the Agent already knows (a username), never a secret; `into`: a CSS
  * selector for the input on the page. A value neither saved nor given is asked of the person on the card. */
 export type FillEntry = { field: string; into: string; code?: boolean; value?: string }
-export interface FillRequest { browserId?: string; url: string; fill: FillEntry[]; form?: string; submit?: string }
+export interface FillRequest { browserId?: string; url: string; fill: FillEntry[] }
 export type FillInvalid = { status: 'invalid_request'; retry: false; error: string }
 /** Where a value comes from: the vault, the Agent (`given`), or the person on the card (`missing`). */
 export type FillSource = 'saved' | 'given' | 'missing'

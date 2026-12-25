@@ -30,7 +30,7 @@ function setup() {
     app, serverAuth, startServerUsageSync, localDeviceId, loadEmdashBridge, createServerActivityHost,
     createLogger: () => logger, supabase: { schema: vi.fn(() => 'public-client') },
     process: { env: { GUGU_SERVER_ACCOUNT: 'account' } },
-    join: posix.join,
+    dataPath: posix.join,
     signalExit: { stopping: vi.fn() },
     killEnginesOnCrash: vi.fn(),
     startServerActivity: vi.fn(),

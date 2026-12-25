@@ -8,6 +8,7 @@ import { marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketSnapshotStore } from '@shared/extensions/market-snapshot';
 import { DownloadSiteMarketBackend } from './download-site';
 import { CloudAppMarket } from './market-catalog';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 // The native host and the renderer read the same build input in vite.config.mts.
 declare const __GUGU_MARKET_URL__: string;
@@ -45,7 +46,7 @@ let market: CloudAppMarket | null = null;
  * 「文件夹不见了」失败,而用户什么都没做错。
  */
 function marketDir(): string {
-  return path.join(app.getPath('userData'), 'extension-market');
+  return dataPath(app.getPath('userData'), 'extension-market');
 }
 
 /**

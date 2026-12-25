@@ -211,7 +211,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const avatarField = () => <SettingsGroup className="gg-account-profile-photo" presentation="summary">
     <SettingsRow
       title={user?.nickname ?? t('account.avatar')}
-      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : t('account.avatar')}
+      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : undefined}
       leading={(
         // 头像即按钮:ui/Button 的 ghost(键盘可达、读屏读得出),盒子与侧栏头像按钮同一组数。
         <Button

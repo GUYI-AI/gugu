@@ -1,3 +1,6 @@
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
@@ -32,7 +35,7 @@ vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));
 
-import { spawnPtySession } from './hydrateSession';
+import { releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 
 const providerSessionIdOf = (fixture: Awaited<ReturnType<typeof openFixture>>, id: string) =>
   (
@@ -169,5 +172,53 @@ describe('spawnPtySession 的启动认领', () => {
     await expect(spawnPtySession('project-1', 'dangling')).resolves.toBe(true);
     expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
     expect(providerSessionStateOf(fixture, 'dangling')).toBeUndefined();
+  });
+
+  describe('an engine that ended before it was up for messages', () => {
+    let root: string;
+    beforeEach(async () => {
+      root = await mkdtemp(join(tmpdir(), 'claim-'));
+      vi.stubEnv('GUGU_HOME', root);
+      vi.stubEnv('HOME', root);
+      vi.stubEnv('CLAUDE_CONFIG_DIR', join(root, 'claude'));
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'claude', config = json_remove(config, '$.initialPrompt') WHERE id = 'started'`);
+    });
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    it('gives the claim back when nothing was said in it and no startup prompt went with it', async () => {
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBeNull();
+      await spawnPtySession('project-1', 'fresh');
+      await releaseUnusedClaim('fresh');
+      expect(providerSessionIdOf(fixture, 'fresh')).toBe('fresh');
+      await releaseUnusedClaim('dangling');
+      expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
+    });
+
+    it('keeps the conversation a person already typed in the terminal', async () => {
+      const record = join(root, 'claude', 'projects', '-repo', 'started.jsonl');
+      await mkdir(dirname(record), { recursive: true });
+      await writeFile(record, `${JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 'started', message: { role: 'user', content: 'typed early' } })}\n`);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it('keeps the id of a harness whose records are in no file of their own', async () => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'hermes' WHERE id = 'started'`);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    // Root reads every folder, whatever its mode.
+    it.skipIf(process.getuid?.() === 0)('keeps the id when a folder its record may be in cannot be read', async () => {
+      const folder = join(root, 'claude', 'projects', '-repo');
+      await mkdir(folder, { recursive: true });
+      await chmod(folder, 0o000);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
   });
 });

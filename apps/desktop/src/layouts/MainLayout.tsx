@@ -1,3 +1,4 @@
+import { useUnsentNotices } from '@/lib/unsentNotices'
 import { messageForUser, serverDenial } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
@@ -66,7 +67,7 @@ import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
-import { AgentSettingsHost } from '../components/AgentSettingsHost'
+import { AgentDetailsHost } from '../components/AgentDetailsHost'
 import { ContactsProvider } from '../store/contacts'
 import { DevicesProvider } from '../store/devices'
 import { ServerLoginApproveHost } from '../mobile/server-login/ServerLoginApproveHost'
@@ -208,6 +209,7 @@ function composeFromApp(
         id: crypto.randomUUID(),
         file: new File([image.bytes], image.name, { type: image.type }),
         kind: 'image' as const,
+        ...(detail.whisperTo ? { onlyTo: detail.whisperTo } : {}),
       }))
       setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
     }
@@ -1189,7 +1191,7 @@ function renderMainShell(view: ShellView) {
       {renderShellSettings(view)}
       <RemoteMachinesHost key={user.id} enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
-      <AgentSettingsHost />
+      <AgentDetailsHost />
       {renderPhoneAppSheet(view)}
       <AppForwardHost />
       <ChatFileForwardHost />
@@ -1392,6 +1394,7 @@ function InnerLayout({
   const [chooseDmContact, setChooseDmContact] = useState(false)
   const pendingRequestCount = usePendingRequestCount()
   const readChats = useChatStoreReader()
+  useUnsentNotices(user.id)
   const {
     activeChatId,
     setActiveChatId,

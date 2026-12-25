@@ -14,6 +14,9 @@ import { useToast } from '../toastContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
+import { useContactAliases } from '@/hooks/useContactAliases'
+import { shownAs } from '@/lib/contactDisplayName'
+import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { useChatStoreReader } from '@/store/chatContext'
 import { annotateCaption, type AnnotateDocument } from './annotateModel'
 import { annotationItem, hasAnnotationSource } from './annotateSource'
@@ -23,6 +26,7 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
   const { toast } = useToast()
   const mobile = useMobileShell()
   const readChat = useChatStoreReader()
+  const aliases = useContactAliases()
   const { copied, confirm } = useCopyConfirmation(doc)
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const running = useRef(false)
@@ -35,6 +39,15 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
     try { await operation() }
     catch (failure) { setError(messageForUser(failure)) }
     finally { running.current = false; setBusy(false) }
+  }
+  // A whisper's annotation never joins what the box already holds for other readers.
+  const refuseOtherReaders = (chatId: string, peer: string) => {
+    const box = readChat()
+    const to = box.draftWhispers[chatId]
+    if (to === peer) return
+    const comments = sessionAnnotations.forConversation({ kind: 'chat', chatId }).items
+    if (!box.drafts[chatId]?.trim() && !box.draftAttachments[chatId]?.length && !comments.length) return
+    throw new Error(to ? t('boxForOther', { name: shownAs(box.identitiesById[to]?.display_name ?? to, aliases[to]) }) : t('boxForEveryone'))
   }
   const putInComposer = () => run(async () => {
     if (item.replace) {
@@ -56,7 +69,9 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
       images: [{ name: filename, type: 'image/png', bytes: await blob.arrayBuffer() }],
     })
     // The annotated image is the new content; the original is not quoted (owner 11-07).
-    composeChatDraft({ ...detail, ...(delivery?.isWhisper ? { whisperTo: delivery.toUserIds[0] } : {}) })
+    const peer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
+    if (peer) refuseOtherReaders(detail.chatId, peer)
+    composeChatDraft({ ...detail, ...(peer ? { whisperTo: peer } : {}) })
     onDone()
   })
   const copy = () => run(async () => { await writeImageBlobToClipboard(await output()); if (mobile) confirm(); else toast(t('copied'), 'success') })
