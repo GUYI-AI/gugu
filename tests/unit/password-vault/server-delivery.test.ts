@@ -10,7 +10,7 @@ import { registerPasswordBetaTools } from '../../../apps/desktop/electron/mcp/pa
 import { bindPasswordBetaAgent } from '../../../apps/desktop/electron/password-vault/beta-runtime-port'
 import { BetaRemoteLogins } from '../../../apps/desktop/electron/password-vault/beta-remote'
 import { createServerPasswordAgent, type ServerPasswordHost } from '../../../apps/desktop/electron/password-vault/server-agent'
-import { PasswordAccountNotShownError, remoteOpSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import { PasswordAccountNotShownError, remoteOpSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp, type WindowFill } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { sealTo } from '../../../apps/desktop/electron/password-vault/sync-crypto'
 import type { PasswordItem } from '../../../packages/core/src/shared/passwordBetaProtocol'
 
@@ -64,7 +64,7 @@ describe('「本机送」 on the desktop: requests from a server', () => {
 describe('「本机送」 on the server: the password tools ask the desktop', () => {
   let home: string | undefined
   afterEach(async () => { if (home) await rm(home, { recursive: true, force: true }); home = undefined })
-  function server(desktop: (op: RemoteOp) => unknown, extra: Partial<ServerPasswordHost> = {}) {
+  function server(desktop: (op: RemoteOp | WindowFill) => unknown, extra: Partial<ServerPasswordHost> = {}) {
     const posted: string[] = [], delivered: string[] = []
     const context = { kind: 'social', expectedOwnerUserId: owner, subjectId: agentId, nativeSessionId: '66666666-6666-4666-8666-666666666661', agentId,
     } as unknown as GuguMcpContext
@@ -123,7 +123,7 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
 
   it('「拒绝」 where the server asked turns down that request on the desktop, as its caller', async () => {
     home = await mkdtemp(path.join(tmpdir(), 'server-home-'))
-    const ops: RemoteOp[] = []
+    const ops: { op: string }[] = []
     const { agent, context } = server(op => { ops.push(op); return op.op === 'request'
       ? { requestId: '33333333-3333-4333-8333-333333333334', status: 'pending', view: { kind: 'login', requestId: '33333333-3333-4333-8333-333333333334' } }
       : op.op === 'reject' ? {} : { status: 'pending' } })
@@ -198,6 +198,17 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     expect(await call('password_fill', { action: 'start', requestId })).toEqual({ status: 'not_filled', error: 'not in a form' })
   })
 
+  it('says what the person can do when no computer with the passwords answers, and not when one said no', async () => {
+    const away = { status: 'unavailable', retry: false, error: expect.stringContaining('open Gugu on that computer') }
+    const asks: [string, Record<string, unknown>][] = [['password_credentials', { site: 'site.example' }], ['password_fill', { action: 'request', credentialId: item.reference.id, url: 'https://site.example/login', ...fill }],
+      ['password_save', { action: 'request', origin: 'https://site.example', account: 'dora' }]]
+    const off = server(() => ({}), { call: async () => { throw new Error('no answer') } }), none = server(() => ({}), { desktops: async () => [] })
+    for (const { agent, context } of [off, none]) { const call = await tools(agent, context); for (const [name, args] of asks) expect(await call(name, args)).toEqual(away) }
+    const no = server(() => ({}), { call: async device => { if (device === 'mac-1') return { error: { code: 'PASSWORD_UNAVAILABLE' } }; throw new Error('no answer') } })
+    const call = await tools(no.agent, no.context)
+    for (const [name, args] of asks) expect(await call(name, args)).not.toHaveProperty('error', away.error)
+  })
+
   it('takes as many values to save as the tool does', async () => {
     const { agent, context } = server(() => ({ status: 'saved', credentialId: item.reference.id }))
     const call = await tools(agent, context)
@@ -205,13 +216,9 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     expect(await call('password_save', { action: 'request', origin: 'https://site.example', fields })).toEqual({ status: 'saved', credentialId: item.reference.id })
   })
 
-  it('on a personal computer it cannot sign in for yet, says so at once and asks nobody', async () => {
-    const { agent, context, posted, calls } = server(() => ({ requestId: '44444444-4444-4444-8444-444444444446', status: 'pending', view: {} }), { privateLogin: null })
+  it('runs no command on a personal computer with accounts in their own processes yet, says so at once and asks nobody', async () => {
+    const { agent, context, posted, calls } = server(() => ({}), { privateLogin: null })
     const call = await tools(agent, context)
-    for (const values of [fill, { fill: [{ field: 'API Key', into: '#key' }] }]) {
-      expect(await call('password_fill', { action: 'request', credentialId: item.reference.id, url: 'https://site.example/login', ...values }))
-        .toEqual({ status: 'not_available', retry: false, error: expect.stringContaining('themselves in the tab') })
-    }
     expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
       .toEqual({ status: 'not_available', retry: false, error: expect.not.stringContaining('Gugu server') })
     expect(calls).toEqual([])

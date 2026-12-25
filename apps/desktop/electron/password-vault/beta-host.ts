@@ -11,7 +11,7 @@ import { createBetaPasswordAccess } from '../permissions/password-beta-access'
 import { parsePermissionPolicy, type PermissionPolicy } from '../permissions/rules'
 import { decidePasswordUsePermission } from '../permissions/password-policy'
 import { createLogger } from '../lib/logger'
-import { guguMcpToolScope, passwordNativeMcpIdentity } from '../mcp/password-native-identity'
+import { passwordNativeMcpIdentity, type PasswordIdentity } from '../mcp/password-native-identity'
 import type { GuguMcpContext } from '../acp-engine-utils'
 import { createVaultStorage } from './host'
 import { systemVaultKeyProtector } from './system-keys'
@@ -24,7 +24,7 @@ import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
 import { BetaPasswordRuns, type BetaRunHost, type RunInput } from './beta-run'
-import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, type RemoteCaller, type RemoteOp } from './server-delivery'
+import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, passwordVaultUnavailable, windowFillSchema, windowRelaySchema, type RemoteCaller, type RemoteOp } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
 import { PasswordAccountLifetime } from './account-lifetime'
@@ -83,7 +83,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const assertCurrent = () => { controller.signal.throwIfAborted(); if (accounts.isClosing(ownerId) || accounts.current && accounts.current.ownerId !== ownerId) throw unavailable() }
   const protection = async () => { if ((await protectedPrivateStorageStatus(PASSWORD_VAULT_STORAGE)).status !== 'ready') throw unavailable() }
   await protection()
-  const access = createBetaPasswordAccess({ signal: controller.signal, toolScope: guguMcpToolScope,
+  const access = createBetaPasswordAccess({ signal: controller.signal,
     readPolicy: async (owner, signal) => {
       if (await host.account() !== ownerId || owner !== ownerId) throw unavailable()
       assertCurrent()
@@ -263,7 +263,25 @@ async function agentSave(value: Account, caller: { agentId: string; sessionId: s
   const pending = await value.saves.request(context, caller, origin, item, input, remote)
   return remote ? pending : { requestId: pending.requestId, status: pending.status }
 }
-type Caller = { value: Account; identity: NonNullable<ReturnType<typeof passwordNativeMcpIdentity>>; subjects: string[] }
+/** password_fill for one Agent: which credential it is, then the request on its own tab (beta-login.ts). */
+async function agentFill(value: Account, who: () => PasswordIdentity | undefined, subjects: string[], signal: AbortSignal, input: FillInput,
+  remote?: { agentName: string; sessionTitle: string }) {
+  const items = await value.vault.list(person)
+  let item = input.credentialId ? items.find(entry => entry.reference.id === input.credentialId) : undefined
+  if (input.credentialId && !item) throw unavailable()
+  if (!item) {
+    // The page's website picks it: the only one saved for it, or the only one of those usable without asking.
+    let origin: string
+    try { origin = httpsOrigin(new URL(input.url).origin) } catch { return { status: 'invalid_request', retry: false, error: 'url must be an https page.' } }
+    const here = items.filter(entry => entry.origin === origin || entry.sites.includes(origin))
+    const usable = here.filter(entry => passwordGrantLevel(entry.grants, subjects))
+    item = here.length === 1 ? here[0] : usable.length === 1 ? usable[0] : undefined
+    // Several saved: the Agent picks. None: the person fills the values in on the card.
+    if (!item && here.length) return { status: 'choose', retry: false, candidates: searchCredentials(here.map(entry => agentCredential(entry, subjects))).items }
+  }
+  return value.login.request(who, signal, item, input, remote)
+}
+type Caller = { value: Account; identity: PasswordIdentity; subjects: string[] }
 /** One Agent operation, admitted like every other (accounts.use): only for the Agent's own account. */
 function asCaller<R>(context: GuguMcpContext, operation: (caller: Caller) => Promise<R>): Promise<R> {
   const identity = passwordNativeMcpIdentity(context)
@@ -275,22 +293,8 @@ export const passwordBetaAgent = Object.freeze({
   start: (context: GuguMcpContext, requestId: string) => accounts.use(async value => value.login.start(context, requestId)),
   list: (context: GuguMcpContext, search: CredentialSearch = {}) => asCaller(context, async ({ value, subjects }) =>
     searchCredentials((await value.vault.list(person)).map(item => agentCredential(item, subjects)), search)),
-  request: (context: GuguMcpContext, signal: AbortSignal, input: FillInput) => asCaller(context, async ({ value, subjects }) => {
-    const items = await value.vault.list(person)
-    let item = input.credentialId ? items.find(entry => entry.reference.id === input.credentialId) : undefined
-    if (input.credentialId && !item) throw unavailable()
-    if (!item) {
-      // The page's website picks it: the only one saved for it, or the only one of those usable without asking.
-      let origin: string
-      try { origin = httpsOrigin(new URL(input.url).origin) } catch { return { status: 'invalid_request', retry: false, error: 'url must be an https page.' } }
-      const here = items.filter(entry => entry.origin === origin || entry.sites.includes(origin))
-      const usable = here.filter(entry => passwordGrantLevel(entry.grants, subjects))
-      item = here.length === 1 ? here[0] : usable.length === 1 ? usable[0] : undefined
-      // Several saved: the Agent picks. None: the person fills the values in on the card.
-      if (!item && here.length) return { status: 'choose', retry: false, candidates: searchCredentials(here.map(entry => agentCredential(entry, subjects))).items }
-    }
-    return value.login.request(context, signal, item, input)
-  }),
+  request: (context: GuguMcpContext, signal: AbortSignal, input: FillInput) => asCaller(context, ({ value, subjects }) =>
+    agentFill(value, () => passwordNativeMcpIdentity(context), subjects, signal, input)),
   status: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
     ({ status: value.login.status(requestId, identity.sessionId) })),
   run: (context: GuguMcpContext, input: RunInput) => asCaller(context, async ({ value, identity }) =>
@@ -305,14 +309,28 @@ export const passwordBetaAgent = Object.freeze({
  * The account process of this computer asks the vault for one of its Agents (`password` over the window's own link,
  * server/window-calls.ts; `account` is that link's): answered as the device RPC above, and only for the account this
  * window shows. Another account's request is refused before any vault is opened: never answered from the shown
- * account's vault.
+ * account's vault. Filling in is asked only here (server-delivery.ts windowFillSchema): the Agent's tab is this window's.
  */
 export async function answerPasswordWindowCall(payload: unknown, account: string): Promise<{ result?: unknown; error?: unknown }> {
   if (!native) throw unavailable()
   const shown = await native.account()
   if (!shown) throw unavailable()
   if (account !== shown) throw new PasswordAccountNotShownError()
-  return passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](payload, { request: { user_id: account } })
+  const relayed = windowRelaySchema.safeParse(payload)
+  // Another machine of the account: only what its device RPC takes, and only for the account whose process passed it on.
+  if (relayed.success) return relayed.data.user !== account ? passwordVaultUnavailable()
+    : passwordBetaRemoteHandlers()[relayed.data.rpc](relayed.data.payload, { request: { user_id: account } })
+  const asked = windowFillSchema.safeParse(payload)
+  if (!asked.success) return passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](payload, { request: { user_id: account } })
+  const { op: _op, caller: { agentId, sessionId, agentName, sessionTitle }, toolScope, ...input } = asked.data
+  const identity = Object.freeze({ ownerId: account, subjectId: agentId, sessionId, toolScope })
+  try {
+    return { result: await accounts.use(value => agentFill(value, () => identity, [`agent:${agentId}`], value.controller.signal, input, { agentName, sessionTitle }), account) }
+  } catch { return passwordVaultUnavailable() }
+}
+/** The link to that account's process is gone, and with it the Agents whose unanswered fills wait here. */
+export function passwordAccountProcessLost(account: string): void {
+  if (accounts.current?.ownerId === account) accounts.current.login.processLost()
 }
 
 /**
@@ -337,25 +355,24 @@ export function passwordBetaRemoteHandlers() {
       try {
         const op = remoteOpSchema.parse(payload)
         return await accounts.use(value => answerRemote(value, op), ctx.request.user_id)
-      } catch { return remoteFail() }
+      } catch { return passwordVaultUnavailable() }
     },
   }
 }
-// Remote callers receive one fixed error. Do not expose the underlying operation's failure.
-const remoteFail = () => ({ error: { code: 'PASSWORD_UNAVAILABLE', message: 'Password vault unavailable' } })
-
 /** One remote Agent operation for the account it was asked for, inside its admission (accounts.use). */
-async function answerRemote(value: Account, op: RemoteOp): Promise<{ result: unknown } | ReturnType<typeof remoteFail>> {
+async function answerRemote(value: Account, op: RemoteOp): Promise<{ result: unknown } | ReturnType<typeof passwordVaultUnavailable>> {
   const caller: RemoteCaller = op.caller, subjects = [`agent:${caller.agentId}`]
   const items = () => value.vault.list(person)
   switch (op.op) {
     case 'list': return { result: (await items()).map(item => agentCredential(item, subjects)) }
     case 'request': {
       const item = (await items()).find(entry => entry.reference.id === op.credentialId)
-      if (!item || item.origin !== httpsOrigin(op.origin)) return remoteFail()
+      if (!item || item.origin !== httpsOrigin(op.origin)) return passwordVaultUnavailable()
       return { result: value.remote.request(caller, item, !!passwordGrantLevel(item.grants, subjects)) }
     }
-    case 'status': return { result: { status: value.remote.status(op.requestId, caller) } }
+    // A request this desktop does not know ended with the Gugu that knew it (restarted since): said as such, not as a failure.
+    case 'status': return { result: { status: value.login.has(op.requestId) ? value.login.status(op.requestId, caller.sessionId)
+      : value.remote.has(op.requestId) ? value.remote.status(op.requestId, caller) : 'invalidated' } }
     case 'release': return { result: { sealed: await value.remote.release(op.requestId, caller, item =>
       value.vault.releaseToServer(item.reference, plain => sealTo(op.serverKey, plain), { agentId: caller.agentId, sessionId: caller.sessionId, requestId: op.requestId })) } }
     case 'save': {
@@ -364,9 +381,10 @@ async function answerRemote(value: Account, op: RemoteOp): Promise<{ result: unk
       return { result: await agentSave(value, { agentId: caller.agentId, sessionId: caller.sessionId }, subjects, input, null,
         { agentName: caller.agentName, sessionTitle: caller.sessionTitle, remote: caller.deviceId }) }
     }
-    case 'saveStatus': return { result: value.saves.status(op.requestId, caller.sessionId) }
+    case 'saveStatus': return { result: value.saves.has(op.requestId) ? value.saves.status(op.requestId, caller.sessionId) : { status: 'invalidated' } }
     case 'reject':
-      if (value.remote.has(op.requestId)) { value.remote.status(op.requestId, caller); value.remote.decide(op.requestId, 'reject') }
+      if (value.login.has(op.requestId)) { value.login.status(op.requestId, caller.sessionId); value.login.decide(op.requestId, 'reject') }
+      else if (value.remote.has(op.requestId)) { value.remote.status(op.requestId, caller); value.remote.decide(op.requestId, 'reject') }
       else { value.saves.status(op.requestId, caller.sessionId); value.saves.reject(op.requestId) }
       return { result: {} }
   }
