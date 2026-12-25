@@ -26,6 +26,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
   const inFlight = useRef<RestartAttempt | null>(null)
   const observed = useRef<RestartAttempt | null>(null)
   const restarted = useRef<RestartAttempt | null>(null)
+  const recheck = useRef(() => {})
   const baseline = useRef<{ key: string; view: LifeView } | null>(null)
   const route = useMemo(() => phoneLifeRoute(deviceId, local), [deviceId, local])
   // Held while the hook lives: the baseline and an attempt's answers are views of one mirror entry, so their versions
@@ -75,6 +76,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
       // A session whose first turn ran restarts with nothing to run: resting with nothing pending settles it.
       if (next.kind === 'dormant' && !next.pending.count && restarted.current === attempt) void settle()
     }
+    recheck.current = look
     const stop = life.subscribe(look)
     void readLifeVia(route, sessionId).then(look, look)
     look()
@@ -93,6 +95,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
       if (fresh) {
         await host.sessions.restartSession(projectId, sessionId)
         restarted.current = request
+        // The host may have pushed its final resting view before this acknowledgement; no other push need follow.
+        recheck.current()
       } else await host.sessions.lifeStart(sessionId, 'retry')
     } catch (cause) {
       // Once the host has progressed, its lifecycle settles this attempt even if the RPC acknowledgement is lost.

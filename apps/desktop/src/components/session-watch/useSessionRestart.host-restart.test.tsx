@@ -17,6 +17,7 @@ import type { LifeView } from '@/session/shared/core/sessions/session-life'
 const host = vi.hoisted(() => ({
   view: null as unknown,
   restarts: 0,
+  restart: async () => {},
   push: (_view: unknown) => {},
   link: (_open: boolean) => {},
 }))
@@ -26,7 +27,7 @@ vi.mock('./sessionpage-rpc', () => ({
     sessions: {
       getUnarchivedSession: async () => [{ providerSessionState: 'missing', firstUtterance: 'hello' }],
       lifeView: async () => host.view,
-      restartSession: async () => { host.restarts += 1 },
+      restartSession: async () => { host.restarts += 1; await host.restart() },
       lifeStart: async () => {},
     },
   }),
@@ -52,10 +53,11 @@ function view(version: number, kind: LifeView['kind'], message?: string): LifeVi
 }
 
 let latest: ReturnType<typeof useSessionRestart> | null = null
+const ready = vi.fn()
 function Probe() {
   latest = useSessionRestart({
     deviceId: 'device-restart', projectId: 'project-restart', sessionId: 's-restart',
-    missing: true, online: true, local: false, onReady: () => {},
+    missing: true, online: true, local: false, onReady: ready,
   })
   return null
 }
@@ -80,6 +82,27 @@ describe('a restart from the session page across a host restart', () => {
     })
     await flush()
     expect(latest!.error).toContain('Resource not found')
+    expect(latest!.busy).toBe(false)
+    act(() => root.unmount())
+  })
+
+  it('settles when the host rests before it acknowledges the restart, with no push after', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    ready.mockClear()
+    host.view = view(9, 'dormant')
+    let acknowledge = () => {}
+    host.restart = () => new Promise<void>(resolve => { acknowledge = resolve })
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(<Probe />) })
+    await flush()
+    let started = Promise.resolve()
+    await act(async () => { started = latest!.startFresh() })
+    await act(async () => { host.push(view(10, 'dormant')) })
+    await flush()
+    expect(ready).not.toHaveBeenCalled()
+    await act(async () => { acknowledge(); await started })
+    await flush()
+    expect(ready).toHaveBeenCalledOnce()
     expect(latest!.busy).toBe(false)
     act(() => root.unmount())
   })
