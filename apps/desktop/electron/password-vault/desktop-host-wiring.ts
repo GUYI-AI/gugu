@@ -80,7 +80,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     device: localDeviceId,
     deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
     deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
-    runCommand: (command, cwd, env, signal) => emdash.runPasswordCommand(command, cwd, env, signal),
+    runCommand: (command, cwd, env, signal, started) => emdash.runPasswordCommand(command, cwd, env, signal, started),
     runRefusal: sessionId => emdash.passwordRunRefusal(sessionId),
     deliverRun: (result, output) => emdash.deliverPasswordRunResult(result, output),
     readPolicy: createPasswordBetaPolicyReader(getSessionpageAuth),

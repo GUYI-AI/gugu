@@ -16,7 +16,7 @@ export type RunEnded = PasswordRunResult & { request: PasswordRunRequest }
 type Source = { env: string; reference: CredentialReference; key: string }
 /** Who asks, as the owner's password permission rules name them. */
 export type RunCaller = { agentId: string; sessionId: string; toolScope: string }
-type Run = { view: PasswordRunRequest; caller: RunCaller; folder: string; sources: Source[]; status: 'pending' | 'running' | 'ended'; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
+type Run = { view: PasswordRunRequest; caller: RunCaller; folder: string; sources: Source[]; status: 'pending' | 'running' | 'ended'; started?: true; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
 
 export interface BetaRunHost {
   deviceId: string
@@ -31,7 +31,8 @@ export interface BetaRunHost {
   denied(caller: RunCaller): Promise<boolean>
   /** A delivery that failed: said out loud, the Agent never heard how its request ended. */
   undelivered(result: RunEnded, error: unknown): void
-  execute(command: string, cwd: string, env: Record<string, string>, signal: AbortSignal): Promise<RunOutput>
+  /** `started`: called once the command's process is up. */
+  execute(command: string, cwd: string, env: Record<string, string>, signal: AbortSignal, started: () => void): Promise<RunOutput>
   /** Tells the Agent how the request ended, with the masked output of a run; ends the request's Ask. */
   deliver(result: RunEnded, output?: RunOutput | { error: string }): Promise<void>
 }
@@ -158,7 +159,7 @@ export class BetaPasswordRuns {
       // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere. Read after
       // the values are out, right before the command starts: no wait between this check and the start.
       if (folder(view.cwd) !== run.folder) throw new Error('The folder on the card is no longer the same folder; nothing ran.')
-      const raw = await this.host.execute(view.command, view.cwd, env, run.abort.signal)
+      const raw = await this.host.execute(view.command, view.cwd, env, run.abort.signal, () => { run.started = true })
       output = { ...raw, stdout: maskValues(raw.stdout, values), stderr: maskValues(raw.stderr, values) }
     } catch (error) {
       output = { error: maskValues(error instanceof Error ? error.message : String(error), values) }
@@ -183,7 +184,7 @@ export class BetaPasswordRuns {
     if (run.status === 'ended') return
     clearTimeout(run.timer)
     run.status = 'ended'
-    const result: RunEnded = { request: run.view, decision, ...(run.note ? { note: run.note } : {}) }
+    const result: RunEnded = { request: run.view, decision, ...(run.note ? { note: run.note } : {}), ...(output && 'error' in output && !run.started ? { notRun: true as const } : {}) }
     void this.host.deliver(result, output).catch((error: unknown) => this.host.undelivered(result, error))
     this.host.changed()
   }
