@@ -6,7 +6,7 @@ import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
 import { Illustration } from '@/components/ui/Illustration';
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
-import { expertMatches, expertUpdate, isInstalled, marketExpertId, type Expert, type ExpertCategory } from '@/lib/experts';
+import { expertMatches, expertUpdate, isInstalled, type Expert, type ExpertCategory } from '@/lib/experts';
 import { messageForUser } from '@/lib/userFacingError';
 import { Button } from '@renderer/lib/ui/button';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -261,11 +261,11 @@ function WhatsNew({ version, text }: { version: string; text: string | null }) {
   );
 }
 
-/** What an agent carrying it is told, word for word: read when asked for. */
+/** What an agent carrying it is told, word for word: the installed version's, or the market's of one not installed. Read when asked for. */
 function FullText({ expert }: { expert: Expert }) {
   const { translate } = useSessionMessages();
   const [open, setOpen] = useState(false);
-  const reading = useReplica(expertBody, open ? [expert.market ? marketExpertId(expert.market.id) : expert.id, expert.market?.version ?? ''] : null);
+  const reading = useReplica(expertBody, open ? [expert.id, expert.installedVersion ?? expert.market?.version ?? ''] : null);
   const text = valueOf(reading);
   return (
     <section>

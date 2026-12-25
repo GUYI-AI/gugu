@@ -28,7 +28,7 @@ const offer = (id: string, values: Partial<MarketExpert> = {}): MarketExpert => 
   avatarUrl: `https://site.test/${id}.webp`, whatsNew: null, skills: [], ...values,
 });
 // Only the database's replies and the download site's are fixtures; the catalog, its search and the page are real.
-const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], counts: [] as unknown[], refused: null as null | Record<string, unknown>, calls: [] as [string, Record<string, unknown>][] }));
+const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], counts: [] as unknown[], body: '', refused: null as null | Record<string, unknown>, calls: [] as [string, Record<string, unknown>][] }));
 const site = vi.hoisted(() => ({ experts: [] as unknown[], down: false }));
 vi.mock('@/components/appSlot/hereHost', () => ({ HERE_HOST: 'local' }));
 vi.mock('../apps-api', async (original) => ({
@@ -54,13 +54,13 @@ vi.mock('@/lib/copyTextWithFeedback', () => ({ copyTextWithFeedback: clipboard.w
 vi.mock('@/components/ui/Illustration', () => ({ Illustration: () => null }));
 vi.mock('@/lib/supabase', async (original) => {
   const reply = (data: unknown) => {
-    const chain = { not: () => chain, is: () => chain, order: () => chain, abortSignal: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
+    const chain = { not: () => chain, is: () => chain, order: () => chain, eq: () => chain, single: () => chain, abortSignal: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
     return chain;
   };
   return {
     ...await original<object>(),
     dataClient: { schema: () => ({
-      from: (table: string) => ({ select: () => reply(table === 'experts' ? db.experts : db.uses) }),
+      from: (table: string) => ({ select: (columns: string) => reply(columns === 'body' ? { body: db.body } : table === 'experts' ? db.experts : db.uses) }),
       rpc: async (name: string, args: Record<string, unknown>) => { db.calls.push([name, args]); return { data: null, error: null }; },
     }) },
     chatDb: { rpc: async (name: string) => ({ data: name === 'market_install_counts' ? db.counts : [], error: null }) },
@@ -198,6 +198,23 @@ it('全文 shows the market\'s text word for word, read only when asked', async 
   await click(dialog()!.querySelector('[data-testid=expert-market-full-text]'));
   await until('the text is read', () => !!dialog()!.querySelector('[data-testid=expert-market-text]'));
   expect(dialog()!.querySelector('[data-testid=expert-market-text]')!.textContent).toBe('# reviewer\nbody');
+});
+
+it('全文 of an installed one is the installed version\'s, until the update is taken', async () => {
+  db.experts = [copy('reviewer')];
+  db.body = '# reviewer as installed';
+  site.experts = [offer('reviewer', { version: '1.1.0' })];
+  await render();
+  await until('the experts are listed', () => cards().length > 0);
+  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
+  await click(dialog()!.querySelector('[data-testid=expert-market-full-text]'));
+  const text = () => dialog()!.querySelector('[data-testid=expert-market-text]')?.textContent;
+  await until('the text is read', () => text() !== undefined);
+  expect(text()).toBe('# reviewer as installed');
+  db.experts = [copy('reviewer', '1.1.0')];
+  db.body = '# reviewer\nbody';
+  await click(dialog()!.querySelector('[data-testid=expert-market-update]'));
+  await until('the new text is read', () => text() === '# reviewer\nbody');
 });
 
 it('上架 copies a prompt naming the account\'s own expert; the market\'s have no such button', async () => {

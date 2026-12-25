@@ -100,23 +100,35 @@ describe('expert tools', () => {
   })
 
   it('expert_get reads a saved expert or the market\'s, naming its skills; with skill, that skill\'s text', async () => {
-    const restRpc = async () => [own]
-    const restGet = async (path: string) => { expect(path).toBe('expert_skills?expert_id=eq.qa&select=name,description,body&order=sort_order'); return [{ name: 'csv', description: 'tables', body: '# csv' }] }
-    const get = async (args: unknown) => JSON.parse(String(await callTool(CONTEXT, 'expert_get', args, { restRpc, restGet, expertMarket })))
+    const restRpc = async (name: string, body: unknown) => {
+      if (name === 'experts_as') return [own]
+      expect([name, body]).toEqual(['expert_skills_as', { p_as_user_id: CONTEXT.agentId, p_expert_id: 'qa' }])
+      return [{ name: 'csv', description: 'tables', body: '# csv' }]
+    }
+    const get = async (args: unknown) => JSON.parse(String(await callTool(CONTEXT, 'expert_get', args, { restRpc, expertMarket })))
     expect(await get({ expert_id: 'qa' })).toMatchObject({ id: 'qa', body: MEMBER.body, mine: true, skills: [{ name: 'csv', description: 'tables' }] })
     expect(await get({ expert_id: 'qa', skill: 'csv' })).toEqual({ name: 'csv', description: 'tables', body: '# csv' })
     expect(await get({ expert_id: 'market:reviewer' })).toMatchObject({ id: 'market:reviewer', body: DOCUMENT.body, mine: false, skills: [{ name: 'checklist', description: 'when reviewing' }] })
     expect(await get({ expert_id: 'market:reviewer', skill: 'checklist' })).toMatchObject({ body: '# checklist' })
-    await expect(callTool(CONTEXT, 'expert_get', { expert_id: 'qa', skill: 'nope' }, { restRpc, restGet, expertMarket })).rejects.toThrow('has no skill nope')
-    await expect(callTool(CONTEXT, 'expert_get', { expert_id: 'market:reviewer' }, { restRpc, restGet })).rejects.toThrow('does not read the expert market')
+    await expect(callTool(CONTEXT, 'expert_get', { expert_id: 'qa', skill: 'nope' }, { restRpc, expertMarket })).rejects.toThrow('has no skill nope')
+    await expect(callTool(CONTEXT, 'expert_get', { expert_id: 'market:reviewer' }, { restRpc })).rejects.toThrow('does not read the expert market')
   })
 
   it('expert_use of a market expert installs it for the account first and puts on the account\'s copy', async () => {
     const calls: [string, Record<string, unknown>][] = []
-    const restRpc = async (name: string, body: Record<string, unknown>) => { calls.push([name, body]); return name === 'install_market_expert' ? 'copy' : name === 'experts_as' ? [{ ...own, id: 'copy' }] : null }
+    const restRpc = async (name: string, body: Record<string, unknown>) => { calls.push([name, body]); return name === 'install_market_expert' ? 'copy' : name === 'experts_as' ? [body.p_ids ? { ...own, id: 'copy' } : own] : null }
     await callTool(CONTEXT, 'expert_use', { expert_id: 'market:reviewer' }, { restRpc, expertMarket })
-    expect(calls.map(([name]) => name)).toEqual(['install_market_expert', 'use_expert', 'experts_as'])
-    expect(calls[0]![1]).toMatchObject({ p_market_id: 'reviewer', p_version: '1.1.0', p_expert: { name: '代码审查专家', avatar: DOCUMENT.avatarUrl, body: DOCUMENT.body, skills: DOCUMENT.skills, localized: { 'en-US': { quick_prompts: ['4', '5', '6'] } } } })
+    expect(calls.map(([name]) => name)).toEqual(['experts_as', 'install_market_expert', 'use_expert', 'experts_as'])
+    expect(calls[1]![1]).toMatchObject({ p_market_id: 'reviewer', p_version: '1.1.0', p_expert: { name: '代码审查专家', avatar: DOCUMENT.avatarUrl, body: DOCUMENT.body, skills: DOCUMENT.skills, localized: { 'en-US': { quick_prompts: ['4', '5', '6'] } } } })
+    expect(calls[2]![1]).toMatchObject({ p_expert_id: 'copy' })
+  })
+
+  it('expert_use of a market expert the account has puts on that copy as it is: only a person updates it', async () => {
+    const calls: [string, Record<string, unknown>][] = []
+    const copy = { ...own, id: 'copy', market_id: 'reviewer', market_version: '1.0.0' }
+    const restRpc = async (name: string, body: Record<string, unknown>) => { calls.push([name, body]); return name === 'experts_as' ? [copy] : null }
+    await callTool(CONTEXT, 'expert_use', { expert_id: 'market:reviewer' }, { restRpc, expertMarket: async () => { throw new Error('read the market') } })
+    expect(calls.map(([name]) => name)).toEqual(['experts_as', 'use_expert', 'experts_as'])
     expect(calls[1]![1]).toMatchObject({ p_expert_id: 'copy' })
   })
 

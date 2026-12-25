@@ -2726,6 +2726,18 @@ async function marketExpertOf(expertId, deps) {
   return (await deps.expertMarket()).expert(marketIdOf(expertId))
 }
 
+/**
+ * The account's copy of a market expert, which is what an agent carries: installed now if there is none, as when a person
+ * picks it. A copy there is stays at its version, for its other agents carry it too and only a person updates it.
+ */
+async function accountCopyOf(expertId, deps) {
+  const rows = await expertRows(deps, deps.context.agentId, { kind: 'expert' })
+  const copy = rows.find((row) => row.market_id === marketIdOf(expertId))
+  if (copy) return copy.id
+  const market = await marketExpertOf(expertId, deps)
+  return deps.restRpc('install_market_expert', { p_market_id: market.id, p_version: market.version, p_expert: marketExpertCopy(market) }, 'identity')
+}
+
 function marketExpertRow({ id, name, profession, category, description, tags, quickPrompts }) {
   return { id: `market:${id}`, name, profession, category, description, tags, quick_prompts: quickPrompts }
 }
@@ -2736,7 +2748,7 @@ async function savedExpertOf(expertId, deps) {
   const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
   return {
     row: withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'),
-    skills: await deps.restGet(`expert_skills?expert_id=eq.${enc(expertId)}&select=name,description,body&order=sort_order`, 'identity'),
+    skills: await deps.restRpc('expert_skills_as', { p_as_user_id: deps.context.agentId, p_expert_id: expertId }, 'identity'),
   }
 }
 
@@ -2784,10 +2796,7 @@ async function handleExpert(args, deps) {
     return JSON.stringify(skill)
   }
   if (args.action === 'use') {
-    // One of the market's is installed for the account first, as when a person picks it: what an agent carries is the account's copy.
-    const expertId = args.expert_id !== null && marketIdOf(args.expert_id)
-      ? await marketExpertOf(args.expert_id, deps).then((market) => deps.restRpc('install_market_expert', { p_market_id: market.id, p_version: market.version, p_expert: marketExpertCopy(market) }, 'identity'))
-      : args.expert_id
+    const expertId = args.expert_id !== null && marketIdOf(args.expert_id) ? await accountCopyOf(args.expert_id, deps) : args.expert_id
     await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: expertId, p_team_id: null }, 'identity')
     if (expertId === null) return 'Expert taken off: from now on you follow no expert.'
     const [expert] = await expertRows(deps, deps.context.agentId, { ids: [expertId] })
@@ -4105,7 +4114,7 @@ export const TOOL_DEFS = [
   {
     name: 'expert_use',
     writer: true,
-    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. One of the market\'s is installed for your owner first. Only when your owner asks.',
+    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. One of the market\'s is installed for your owner first; one already installed is used at its version. Only when your owner asks.',
     schema: z.object({ expert_id: z.string().nullable() }),
     handler: (args, deps) => handleExpert({ ...args, action: 'use' }, deps),
   },
