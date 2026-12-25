@@ -888,7 +888,6 @@ export function createMailFamily(): ActionFamily {
       platforms: ['darwin'],
       iconApp: '/System/Applications/Mail.app',
       settingsUrl: MAC_PRIVACY('Privacy_Automation'),
-      osPermission: '系统设置 → 隐私与安全性 → 自动化 → 咕咕 → 打开「邮件」',
       async probe(ctx) {
         await launchHidden(ctx)
         // 第一次会弹「允许咕咕控制邮件吗」:等人点(-1712 在 2 分钟左右回来),所以给足时间。
