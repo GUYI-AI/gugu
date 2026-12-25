@@ -70,10 +70,12 @@ export function useLastShownControls(machine: string | null, from: string | null
   const args: [string, string] | null = from ? [machine ?? 'local', from] : null;
   const kept = valueOf(useReplica(lastShownControls, args, { read: false }));
   const entry = useEntry(lastShownControls, args);
-  const changed = now !== null && JSON.stringify(now) !== JSON.stringify(kept);
+  const words = now && JSON.stringify(now);
+  // Follows what this box read, ❌ what is kept: two boxes on one entry that read differently would rewrite each other
+  // for ever.
   useEffect(() => {
-    if (changed) entry?.set(now);
-  });
+    if (now) entry?.set(now);
+  }, [entry, words]);
   return useMemo(() => {
     if (!reading || !kept) return undefined;
     const { agent, model } = kept;

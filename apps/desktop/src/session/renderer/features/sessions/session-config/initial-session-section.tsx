@@ -1162,6 +1162,7 @@ function useInitialSessionOrigin(
   const preferredSessionpageLeg = remoteGeneralOnly ? 'acp' : sessionpageLegOfView(sessionViewPreference);
   const {
     providerId,
+    providerOverride,
     setProviderOverride,
     error: providerError,
     chosenByUser: providerChosenByUser,
@@ -1179,7 +1180,7 @@ function useInitialSessionOrigin(
   return {
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
     terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
-    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
+    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, providerOverride, setProviderOverride,
     providerError, providerChosenByUser, providerKnown, agentsReading, agents,
   };
 }
@@ -1640,12 +1641,17 @@ function useInitialRemoteInstall(
   return { remoteInstall, visibleHarnessNotice: replacesNotice ? null : notice };
 }
 
-/** `InitialSessionState.controlsFrom`: the defaults, the start memory, and `box` — what this box itself asks for. */
-function useInitialSessionControlsFrom(memory: ReturnType<typeof useInitialSessionOrigin>['memory'], box: unknown[]): string | null {
+/**
+ * `InitialSessionState.controlsFrom`: the defaults, the start memory, and `box` — what this box itself asks for. The agent
+ * is the box's own pick, else the remembered one: two boxes open side by side share the memory, not the pick.
+ */
+function useInitialSessionControlsFrom(
+  memory: ReturnType<typeof useInitialSessionOrigin>['memory'], picked: AgentProviderId | null, box: unknown[],
+): string | null {
   const { settings: defaultAgent } = useAppSettingsKey('defaultAgent');
   if (!memory || defaultAgent.state !== 'value') return null;
   const started = memory.lastStarted;
-  return JSON.stringify([box, defaultAgent.value.value, memory.lastPicked,
+  return JSON.stringify([picked ?? rememberedProviderOf(memory), box, defaultAgent.value.value, memory.lastPicked,
     started && [started.provider, started.providerChosenByUser, started.model, started.platformModel, started.effort]]);
 }
 
@@ -1666,7 +1672,7 @@ export function useInitialSessionState(
   const {
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
     terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
-    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
+    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, providerOverride, setProviderOverride,
     providerError, providerChosenByUser, providerKnown, agentsReading, agents,
   } = useInitialSessionOrigin(initialProvider, options, draft);
   const {
@@ -1783,7 +1789,7 @@ export function useInitialSessionState(
     selectedCustom, unattended, platformModel, capabilities, providerId, sessionpageSurface,
     harnessCatalogState, runtimeModel, model, fastModeDraft, customFastSupported,
   });
-  const controlsFrom = useInitialSessionControlsFrom(memory, [
+  const controlsFrom = useInitialSessionControlsFrom(memory, providerOverride, [
     initialProvider ?? options.preferredProvider, unattended, preferredSessionpageLeg,
     modelOverrides, platformModelOverrides, effortOverrides, pickedEffortOverride,
   ]);

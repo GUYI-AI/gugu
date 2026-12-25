@@ -65,6 +65,22 @@ describe('useLastShownControls', () => {
     expect(drawn?.model?.name).toBe('sonnet');
   });
 
+  it('writes once for each box when two on one entry read differently', async () => {
+    let renders = 0;
+    function Counted({ now }: { now: ShownControls }) {
+      // Stops feeding after a while, so that a rewrite loop ends and is counted.
+      useLastShownControls('other-computer', 'defaults', renders++ < 50 ? now : null, false);
+      return null;
+    }
+    const opus = read('opus');
+    const sonnet = read('sonnet');
+    await act(async () => { root.render(<><Counted now={opus} /><Counted now={sonnet} /></>); });
+    for (let turn = 0; turn < 10; turn++) await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(renders).toBeLessThan(10);
+    await reopen('defaults');
+    expect(drawn?.model?.name).toBe('sonnet');
+  });
+
   it('draws nothing after what picks them changed, or for another account', async () => {
     await show('defaults', read('opus'));
     await reopen('other defaults');
