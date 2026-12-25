@@ -7,8 +7,8 @@ import { SessionActions, SessionMenuButton, type SessionMenuTarget } from '../..
 import { UI_EVENTS } from '../../../apps/desktop/src/lib/uiEvents'
 import { createReactHarness } from '../../support/testHarness'
 
-// The phone session page's ⋯ (gd#2363): for an agent of mine, 「智能体设置」 heads the menu, a separator below it, and it asks
-// the shell for the same settings modal as desktop's details page (UI_EVENTS.openAgentSettings → AgentSettingsHost).
+// The phone session page's ⋯ (gd#2363): for an agent of mine, 「详情」 heads the menu, a separator below it, and it asks
+// the shell for the same details as desktop (UI_EVENTS.openAgentDetails → AgentDetailsHost).
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   updateSession: vi.fn(),
   cancelPhoneSessionTurn: vi.fn(),
@@ -21,38 +21,38 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => harness.cleanup())
 
-function Page({ settingsAgentId }: { settingsAgentId: string | null }) {
+function Page({ detailsAgentId }: { detailsAgentId: string | null }) {
   const [menu] = useState(() => DropdownMenu.createHandle<SessionMenuTarget>())
   return <>
     <SessionMenuButton menu={menu} target={target} size="md" testId="menu-button" />
-    <SessionActions menu={menu} settingsAgentId={settingsAgentId} />
+    <SessionActions menu={menu} detailsAgentId={detailsAgentId} />
   </>
 }
 
-async function openMenu(settingsAgentId: string | null) {
-  await harness.render(<Page settingsAgentId={settingsAgentId} />)
+async function openMenu(detailsAgentId: string | null) {
+  await harness.render(<Page detailsAgentId={detailsAgentId} />)
   await act(async () => harness.container.querySelector<HTMLButtonElement>('[data-testid="menu-button"]')!.click())
   const menu = document.querySelector('[role="menu"]')
   expect(menu).not.toBeNull()
   return menu!
 }
 
-it('heads the menu with 智能体设置 and a separator for my agent, and asks the shell to open its settings', async () => {
+it('heads the menu with 详情 and a separator for my agent, and asks the shell to open its details', async () => {
   const menu = await openMenu('agent-1')
   const first = menu.querySelector('[role="menuitem"]')
-  expect(first?.getAttribute('data-testid')).toBe('agent-watch-session-agent-settings')
+  expect(first?.getAttribute('data-testid')).toBe('agent-watch-session-agent-details')
   expect(first?.nextElementSibling?.getAttribute('data-slot')).toBe('menu-separator')
   expect(menu.querySelector('[data-testid="agent-watch-session-pin"]')).not.toBeNull()
   const asked: unknown[] = []
   const listen = (event: Event) => asked.push((event as CustomEvent).detail)
-  window.addEventListener(UI_EVENTS.openAgentSettings, listen)
+  window.addEventListener(UI_EVENTS.openAgentDetails, listen)
   await act(async () => (first as HTMLElement).click())
-  window.removeEventListener(UI_EVENTS.openAgentSettings, listen)
+  window.removeEventListener(UI_EVENTS.openAgentDetails, listen)
   expect(asked).toEqual([{ agentUserId: 'agent-1' }])
 })
 
-it('has no 智能体设置 when the agent is not mine', async () => {
+it('has no 详情 when the agent is not mine', async () => {
   const menu = await openMenu(null)
-  expect(menu.querySelector('[data-testid="agent-watch-session-agent-settings"]')).toBeNull()
+  expect(menu.querySelector('[data-testid="agent-watch-session-agent-details"]')).toBeNull()
   expect(menu.querySelector('[role="menuitem"]')?.getAttribute('data-testid')).toBe('agent-watch-session-pin')
 })

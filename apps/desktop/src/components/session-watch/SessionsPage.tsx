@@ -9,7 +9,7 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { Button } from '@/components/ui/Button'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChevronDown, ChevronUp, MoreHorizontal, Settings } from '@/lib/icons'
+import { ChevronDown, ChevronUp, Info, MoreHorizontal } from '@/lib/icons'
 import { Sheet } from '@/components/ui/Sheet'
 import { confirmArchive } from '@/session/renderer/features/sessions/archive-session-flow'
 import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu'
@@ -59,14 +59,14 @@ export function SessionActions({
   onArchived,
   appItems,
   canManage = true,
-  settingsAgentId,
+  detailsAgentId,
 }: {
   menu: SessionMenuHandle
   onArchived?: () => void
   appItems?: ReactNode
   canManage?: boolean
-  /** 「智能体设置」 heads the menu for this agent (an agent of mine): the same settings modal as desktop's details page. */
-  settingsAgentId?: string | null
+  /** 「详情」 heads the menu for this agent (an agent of mine). */
+  detailsAgentId?: string | null
 }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
@@ -105,10 +105,10 @@ export function SessionActions({
       <DropdownMenu.Root handle={menu} modal={false}>
         {({ payload: target }) => target ? (
           <DropdownMenu.Content aria-label={target.session.title}>
-            {settingsAgentId ? <>
-              <MenuItem icon={<Settings size={15} />} data-testid="agent-watch-session-agent-settings"
-                onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: settingsAgentId } }))}>
-                {t('agentWatch.sessions.agentSettings')}
+            {detailsAgentId ? <>
+              <MenuItem icon={<Info size={15} />} data-testid="agent-watch-session-agent-details"
+                onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: detailsAgentId } }))}>
+                {t('agentWatch.sessions.agentDetails')}
               </MenuItem>
               {appItems || canManage ? <MenuSeparator /> : null}
             </> : null}

@@ -4,7 +4,7 @@ import { openFixture, type FixtureDb } from '@tooling/utils/db';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ fixture: null as FixtureDb | null, started: true, start: vi.fn() }));
+const h = vi.hoisted(() => ({ fixture: null as FixtureDb | null, started: true, live: true, start: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { return h.fixture!.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -19,7 +19,10 @@ vi.mock('./set-session-id', () => ({ clearProviderSessionId: vi.fn(), setProvide
 vi.mock('./live-model-switch', () => ({ announceSessionModel: vi.fn(), recordLiveModelSwitch: vi.fn() }));
 vi.mock('./switched-model-memory', () => ({ armSwitchedModelMemory: vi.fn() }));
 vi.mock('../usage/model-source-recorder', () => ({ lastModelSource: () => 'gugu' }));
-vi.mock('../session-timeline/live-options', () => ({ readSessionOptions: async () => ({}) }));
+vi.mock('../session-timeline/live-options', () => {
+  class SessionOptionsError extends Error { constructor(readonly code: string) { super(code); } }
+  return { SessionOptionsError, readSessionOptions: async () => { if (!h.live) throw new SessionOptionsError('session_not_live'); return {}; } };
+});
 vi.mock('../acp/controller', () => ({ getAcpRuntimeClient: vi.fn() }));
 vi.mock('../acp/session-summary-reader', () => ({ endRunningReply: vi.fn() }));
 vi.mock('./session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn(), read: () => ({ kind: 'idle' }), start: h.start, startAndAwait: h.start }) }));
@@ -72,5 +75,14 @@ it.each(['acp', 'pty', 'unstarted'])('drops the previous level when resetting to
   `).run(runtime, runtime);
   await reloadEmdashSession({ sessionId: 's', reason: 'model-switch', resetModel: true });
   expect(stored()).not.toHaveProperty('effort');
+  await expect(sessionPlatformModel('s')).resolves.toBeUndefined();
+});
+
+it('resetting a session that is not running to the harness default takes, instead of saying it failed', async () => {
+  h.started = true;
+  h.live = false;
+  await reloadEmdashSession({ sessionId: 's', reason: 'model-switch', resetModel: true });
+  h.live = true;
+  expect(h.start).toHaveBeenCalledOnce();
   await expect(sessionPlatformModel('s')).resolves.toBeUndefined();
 });
