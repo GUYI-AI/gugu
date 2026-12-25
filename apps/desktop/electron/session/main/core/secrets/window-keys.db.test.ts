@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openFixture, type FixtureDb } from '@tooling/utils/db';
 import { appSecrets, providerAccounts } from '@main/db/schema';
@@ -21,6 +21,18 @@ vi.mock('electron', async () => await import('../../../headless/electron-shim'))
 vi.mock('@main/lib/logger', () => {
   const say = (...line: unknown[]) => void state.logged.push(line);
   return { log: { info: say, warn: say, error: say, debug: say } };
+});
+
+/** A provider that ends each refresh token as it gives the next one. */
+const provider = vi.hoisted(() => ({ good: 'refresh-0', renewed: 0, during: () => {} }));
+vi.mock('../integrations/mcp-oauth-flow', async (original) => {
+  const actual = await original<typeof import('../integrations/mcp-oauth-flow')>();
+  return { ...actual, refreshMcpCredentials: async (current: { tokens: { refresh_token?: string } }) => {
+    if (current.tokens.refresh_token !== provider.good) throw new actual.McpReauthorizationRequiredError();
+    provider.good = `refresh-${++provider.renewed}`;
+    provider.during();
+    return { ...current, tokens: { ...current.tokens, access_token: `access-${provider.renewed}`, refresh_token: provider.good }, obtainedAt: Date.now() };
+  } };
 });
 
 const home = mkdtempSync(join(tmpdir(), 'gugu-window-keys-'));
@@ -59,7 +71,9 @@ const { providerAccountRegistry: registry } = await import('../provider-accounts
 const { integrationCredentialStore } = await import('../integrations/integration-credential-store-instance');
 const { saveCustomModel, listCustomModels } = await import('../agents/custom-models');
 const { createHarnessConnection } = await import('../agents/harness-connections');
-const { saveSignIn, signInHeader } = await import('../mcp-library/sign-in');
+const { forgetSignIn, saveSignIn, signInHeader } = await import('../mcp-library/sign-in');
+const { mcpLibraryService } = await import('../mcp-library/service');
+const { integrationConnectionService } = await import('../integrations/integration-connection-service');
 const { GITHUB_PROVIDER_ID, upsertGitHubAccount } = await import('../github/accounts/github-accounts');
 const { answerWindowCall, setAppHostWindowChannel } = await import('../apps/app-bridge-relay');
 
@@ -207,6 +221,91 @@ describe('sealing again what an earlier Beta sealed', () => {
     await expect(store.setSecret('kept', 'value')).rejects.toMatchObject({ name: 'SecureStorageUnavailableError' });
     await expect(store.getSecret('kept')).resolves.toBe('secret');
   });
+});
+
+describe.each([['an MCP connector of the library', 'library'], ['a connection', 'connection']] as const)('renewing the sign-in of %s', (_name, kind) => {
+  const KEPT_AT = 'notion';
+  const expired = { serverUrl: URL_OF_MCP, redirectUrl: 'http://127.0.0.1/callback', clientInformation: { client_id: 'c' },
+    tokens: { access_token: 'access-0', refresh_token: 'refresh-0', token_type: 'bearer', expires_in: 3600 }, obtainedAt: 1 };
+  const save = (signIn: object) => kind === 'library' ? saveSignIn('docs', signIn as never)
+    : integrationCredentialStore.upsertAccount(KEPT_AT, { accountId: 'me', credentials: { ...signIn } as never });
+  const use = async () => kind === 'library' ? (await signInHeader('docs', URL_OF_MCP)).replace('Bearer ', '')
+    : ((await integrationConnectionService.getFreshAccount(KEPT_AT, 'me'))?.credentials as { tokens: { access_token: string } } | undefined)?.tokens.access_token;
+  /** What the next start of the app would find. */
+  const saved = async () => JSON.stringify((await Promise.all(rows().map((row) => store.openSealed(row.secret)))).map((text) => (JSON.parse(text) as typeof expired).tokens.access_token));
+  let encrypt: ReturnType<typeof vi.spyOn> | undefined;
+  beforeEach(async () => {
+    Object.assign(provider, { good: 'refresh-0', renewed: 0, during: () => {} });
+    await save(expired);
+    asEarlierBeta();
+  });
+  afterEach(() => { encrypt?.mockRestore(); });
+
+  it('does not start without a system keychain, says so, and goes on once there is one', async () => {
+    const before = rows();
+    keychain.available = false;
+    await expect(use()).rejects.toThrow('This computer has no system keyring, so the sign-in cannot be saved.');
+    if (kind === 'connection') {
+      await expect(integrationConnectionService.checkConnection(KEPT_AT, {} as never, 'me')).resolves.toMatchObject({ connected: false, errorType: 'secure_storage_unavailable' });
+    }
+    expect([provider.renewed, rows()]).toEqual([0, before]);
+    keychain.available = true;
+    await expect(use()).resolves.toBe('access-1');
+    await expect(saved()).resolves.toBe('["access-1"]');
+  });
+
+  it('does not start while the window does not answer, and goes on once it does', async () => {
+    const before = rows();
+    keychain.silent = true;
+    await expect(use()).rejects.toThrow('The saved keys cannot be reached right now. Try again.');
+    expect([provider.renewed, rows()]).toEqual([0, before]);
+    keychain.silent = false;
+    await expect(use()).resolves.toBe('access-1');
+    await expect(saved()).resolves.toBe('["access-1"]');
+  });
+
+  it('one that did not save is used from memory, not renewed again, and saved as soon as it can be', async () => {
+    provider.during = () => { encrypt = vi.spyOn(keychain, 'encryptString').mockImplementation(() => { throw new Error('the keychain went away'); }); };
+    await expect(use()).resolves.toBe('access-1');
+    await expect(use()).resolves.toBe('access-1');
+    expect(provider.renewed).toBe(1);
+    await expect(saved()).resolves.toBe('["access-0"]');
+    encrypt!.mockRestore();
+    await vi.waitFor(async () => expect(await saved()).toBe('["access-1"]'), { timeout: 5_000 });
+    await expect(use()).resolves.toBe('access-1');
+    expect(provider.renewed).toBe(1);
+  });
+
+  it('one that did not save gives way to the person signing in again, and to removing it', async () => {
+    provider.during = () => { encrypt = vi.spyOn(keychain, 'encryptString').mockImplementationOnce(() => { throw new Error('the keychain went away'); }); };
+    await expect(use()).resolves.toBe('access-1');
+    await save({ ...expired, tokens: { ...expired.tokens, access_token: 'signed-in-again' }, obtainedAt: Date.now() });
+    await expect(use()).resolves.toBe('signed-in-again');
+    await new Promise((resolve) => { setTimeout(resolve, 1_200); });
+    await expect(saved()).resolves.toBe('["signed-in-again"]');
+    if (kind === 'library') await forgetSignIn('docs'); else await integrationCredentialStore.delete(KEPT_AT, 'me');
+    expect(rows()).toEqual([]);
+  });
+
+  it('is saved when the keys of an earlier Beta are being sealed by the system at the same moment', async () => {
+    for (let n = 0; n < 40; n += 1) db.insert(appSecrets).values({ key: `other-${n}`, secret: sealedByKeyFile(JSON.stringify(expired)) }).run();
+    const resealed = store.resealByWindow();
+    await expect(use()).resolves.toBe('access-1');
+    await resealed;
+    expect(rows().every((row) => bySystem(row.secret))).toBe(true);
+    expect(JSON.parse(await saved()) as string[]).toContain('access-1');
+  });
+});
+
+it('the check of a library connector says there is no keychain, not that the sign-in ran out', async () => {
+  const at = Date.now();
+  vi.spyOn(mcpLibraryService, 'list').mockResolvedValue([{ name: 'docs', url: URL_OF_MCP, transport: 'http', auth: 'oauth' } as never]);
+  await saveSignIn('docs', { serverUrl: URL_OF_MCP, redirectUrl: 'http://127.0.0.1/callback', clientInformation: { client_id: 'c' },
+    tokens: { access_token: 'a', refresh_token: 'refresh-0', token_type: 'bearer', expires_in: 1 }, obtainedAt: at - 60_000 } as never);
+  asEarlierBeta();
+  keychain.available = false;
+  const said = await (mcpLibraryService as unknown as { checkSignedIn(server: object): Promise<unknown> }).checkSignedIn({ name: 'docs', url: URL_OF_MCP });
+  expect(said).toMatchObject({ status: 'failed', failure: { said: expect.stringContaining('no system keyring') as string } });
 });
 
 describe('the window\'s answers', () => {

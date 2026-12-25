@@ -21,6 +21,7 @@ vi.mock('@main/core/secrets/encrypted-app-secrets-store', () => ({
     getSecret: async (key: string) => secrets.get(key) ?? null,
     setSecret: async (key: string, value: string) => void secrets.set(key, value),
     deleteSecret: async (key: string) => void secrets.delete(key),
+    readyToSave: async () => {},
   },
 }));
 const openExternal = vi.fn<(url: string) => Promise<void>>();

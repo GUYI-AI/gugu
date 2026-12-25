@@ -4,9 +4,11 @@ import { db as appDb, type AppDb, type DrizzleTx } from '@main/db/client';
 import { appSecrets } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { openSecret, sealSecret } from '../../../../foundation/secrets/system-cipher';
-import { windowKeys } from '../../../../foundation/secrets/window-keys';
+import { windowKeys, type WindowKeys } from '../../../../foundation/secrets/window-keys';
 
 export class EncryptedAppSecretsStore {
+  private resealing: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly db = appDb,
     private readonly safeStorageApi = safeStorage,
@@ -49,14 +51,22 @@ export class EncryptedAppSecretsStore {
   }
 
   /**
-   * An account's process, at its start and before anything reads a secret: each one it sealed with its key file is sealed
-   * by the system instead, one by one, and written only once the new one opens and if the row is still the one read. What
+   * An account's process, beside its start: each secret it sealed with its key file is sealed by the system instead, one
+   * by one, and written only once the new one opens and if the row is still the one read. Both kinds open meanwhile. What
    * is left (no keychain here, a window that did not answer, the process killed) still opens with the file, and is tried
    * at the next start. Goes, with `openByKeyFile`, once no Beta before this one is upgraded from.
    */
-  async resealByWindow(): Promise<void> {
+  resealByWindow(): Promise<void> {
     const keys = windowKeys();
-    if (!keys) return;
+    return (this.resealing = keys ? this.reseal(keys) : Promise.resolve());
+  }
+
+  /** Throws when a secret cannot be saved now. Until the reseal is over a row can change under a conditional write. */
+  async readyToSave(): Promise<void> {
+    await Promise.all([this.resealing, this.seal('ready')]);
+  }
+
+  private async reseal(keys: WindowKeys): Promise<void> {
     let left = 0;
     try {
       const own = this.db.select().from(appSecrets).all().flatMap(row => { const secret = this.openByKeyFile(row.secret); return secret === null ? [] : [{ row, secret }]; });

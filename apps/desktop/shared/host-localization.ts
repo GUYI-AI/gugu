@@ -38,6 +38,7 @@ const HOST_CATALOG = {
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
       secretsAway: '暂时读不出保存的密钥，请重试。',
+      signInNotKept: '这台电脑没有系统钥匙串，存不了登录。装好并解锁钥匙串，再重启咕咕。',
       agentNotOnDevice: '这个智能体不在当前设备上运行。',
       modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
@@ -430,6 +431,7 @@ const HOST_CATALOG = {
     },
     hostErrors: {
       secretsAway: 'The saved keys cannot be reached right now. Try again.',
+      signInNotKept: 'This computer has no system keyring, so the sign-in cannot be saved. Install and unlock one, then restart Gugu.',
       agentNotOnDevice: 'This agent does not run on this device.',
       modelSessionUnknown: "The default model was updated, but the agent's current session could not be determined ({detail}). Try again later.",
       modelRuntimeUnavailable: 'The default model was updated, but the task runtime is not available, so the current session was not switched.',

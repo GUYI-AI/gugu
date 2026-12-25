@@ -258,7 +258,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
     // A report is never logged as it came: a page sign-in carries tokens.
     reports.on('line', (line: string) => {
-      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; count?: unknown; id?: unknown; method?: unknown; args?: unknown }
+      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; count?: unknown; id?: unknown; method?: unknown; value?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {

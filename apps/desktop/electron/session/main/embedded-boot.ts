@@ -405,7 +405,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER, installAppBridgeRelay)
 
   await initializeSessionHostDatabase()
-  await encryptedAppSecretsStore.resealByWindow()
+  void encryptedAppSecretsStore.resealByWindow()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
