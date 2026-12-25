@@ -306,6 +306,8 @@ async function runDesktopAccount(): Promise<void> {
     'voice-call': async (command) => ({ delivered: await accountWindowCalls().announceVoiceCall(command as VoiceCallAnnouncement) }),
     'device-slept': async (command) => { accountWindowCalls().deviceSlept(command as ConfirmedSleep); return {} },
     'host-resumed': async () => { accountWindowCalls().hostResumed(); return {} },
+    'busy-sessions': async () => ({ sessions: await accountWindowCalls().busySessions() }),
+    'stop-terminals': async () => ({ running: await accountWindowCalls().stopTerminals() }),
   }, report)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
