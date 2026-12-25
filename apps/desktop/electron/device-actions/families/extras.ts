@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
 import { fail, ok, str, type ActionFamily } from '../catalog'
+import { ask } from '../questions'
 
 const SHORTCUTS = '/usr/bin/shortcuts'
 
@@ -93,7 +94,7 @@ export function createExtrasFamily(): ActionFamily {
           additionalProperties: false,
         },
         validate: (args) => (str(args, 'name') ? null : 'name is required'),
-        question: (args) => `要在这台电脑上运行快捷指令「${str(args, 'name')}」吗？`,
+        question: (args) => ask('shortcutRun', { name: str(args, 'name') }),
         async run(args, ctx) {
           const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'gugu-shortcut-'))
           try {

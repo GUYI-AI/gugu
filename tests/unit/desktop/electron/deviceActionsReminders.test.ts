@@ -8,12 +8,14 @@ import type { FamilyDeps } from '../../../../apps/desktop/electron/device-action
 import { createRemindersFamily } from '../../../../apps/desktop/electron/device-actions/families/reminders'
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError, type MacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
 
 type Answer = (method: string, params: Record<string, unknown>) => unknown
 
 let dir: string
 beforeEach(() => {
+  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-rem-'))
 })
 afterEach(() => {

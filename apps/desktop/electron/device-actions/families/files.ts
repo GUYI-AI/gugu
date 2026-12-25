@@ -33,6 +33,7 @@ import {
 import { MacScriptPermissionError } from '../mac-scripts'
 import { NativeCallError } from '../native/mac-helper-client'
 import { expandHome, grantedRootTitles, resolveInsideRoots, resolveTargetInsideRoots, rootDir, type FileRoot } from '../paths'
+import { ask, inParens } from '../questions'
 
 type Resolved = { ok: true; path: string } | { ok: false; message: string }
 type NamedRoot = Exclude<FileRoot, 'files.other'>
@@ -530,11 +531,11 @@ async function defaultFindRipgrep(): Promise<string | null> {
 }
 
 /** 安全相关的扩展属性:改它 / 删它会改变 macOS 对这个文件的把关(去掉 quarantine = 打开下载来的程序前不再检查)。 */
-const SECURITY_XATTRS: Record<string, string> = {
-  'com.apple.quarantine': 'macOS 打开这个下载来的文件前做的安全检查',
-  'com.apple.provenance': 'macOS 记的这个文件的来源',
-  'com.apple.macl': '系统记的哪些 App 可以打开它',
-  'com.apple.rootless': '系统完整性保护',
+const SECURITY_XATTRS: Record<string, 'attributeQuarantine' | 'attributeProvenance' | 'attributeAccess' | 'attributeSystemProtection' | undefined> = {
+  'com.apple.quarantine': 'attributeQuarantine',
+  'com.apple.provenance': 'attributeProvenance',
+  'com.apple.macl': 'attributeAccess',
+  'com.apple.rootless': 'attributeSystemProtection',
 }
 
 /** 「连接」时真读一次那个文件夹:第一次会弹「允许咕咕访问…文件夹」,读得到才算连上。 */
@@ -573,12 +574,12 @@ function rootGroup(root: FileRoot): ActionGroupDef {
 }
 
 /** 目标已经有东西:没说 overwrite 就拒;说了也先问人(被替换的进废纸篓)。 */
-function conflict(args: Args, verb: string, from: string, to: string, existing: fs.Stats): Outcome | null {
+function conflict(args: Args, question: 'fileMoveOver' | 'fileCopyOver', from: string, to: string, existing: fs.Stats): Outcome | null {
   if (args.overwrite !== true) return bad(`${to} already exists. To replace it, call again with overwrite: true (the person will be asked first; the replaced item goes to the Trash).`)
   if (args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
   return askFirst(
     `${to} already exists. Ask the person, then call again with overwrite: true and confirmed: true.`,
-    `「${to}」已经有了${existing.isDirectory() ? '（是个文件夹）' : `（${sizeText(existing.size)}）`}，要用${verb}的「${from}」替换它吗？被替换的那个会移到废纸篓。`,
+    ask(question, { to, from, existing: inParens(existing.isDirectory() ? ask('fileIsFolder') : sizeText(existing.size)) }),
     { source: from, destination: to, destinationType: typeOf(existing) },
   )
 }
@@ -829,7 +830,7 @@ const fileActions = {
       if (existing && mode === 'overwrite' && args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
         return askFirst(
           `${where.path} already exists (${sizeText(existing.size)}). Ask the person, then call again with confirmed: true to replace it.`,
-          `要覆盖「${where.path}」吗？现有 ${sizeText(existing.size)}（${isoLocal(existing.mtime)} 改过），会换成新的 ${sizeText(data.length)}。`,
+          ask('fileOverwrite', { path: where.path, size: sizeText(existing.size), modified: isoLocal(existing.mtime), newSize: sizeText(data.length) }),
           { path: where.path, existingSize: existing.size, existingModified: isoLocal(existing.mtime), newSize: data.length },
         )
       }
@@ -1000,7 +1001,7 @@ const fileActions = {
       // 只改大小写(a.txt → A.txt):目标「存在」其实就是它自己。
       const same = existing !== null && existing.ino === srcStat.ino && existing.dev === srcStat.dev
       if (existing && !same) {
-        const stop = conflict(args, '移过来', src.path, dst.path, existing)
+        const stop = conflict(args, 'fileMoveOver', src.path, dst.path, existing)
         if (stop) return stop
       }
       const parent = await lstatOrNull(path.dirname(dst.path))
@@ -1058,7 +1059,7 @@ const fileActions = {
       if (isDir && bool(args, 'recursive') === false) return bad(`${str(args, 'source')} is a folder: pass recursive: true to copy it`)
       const existing = await lstatOrNull(dst.path)
       if (existing) {
-        const stop = conflict(args, '复制过来', src.path, dst.path, existing)
+        const stop = conflict(args, 'fileCopyOver', src.path, dst.path, existing)
         if (stop) return stop
       }
       const parent = await lstatOrNull(path.dirname(dst.path))
@@ -1109,9 +1110,9 @@ const fileActions = {
     },
     question(args) {
       const paths = trashPaths(args)
-      if (paths.length === 1) return `要把「${paths[0]}」移到废纸篓吗？`
+      if (paths.length === 1) return ask('trashOne', { path: paths[0]! })
       const shown = paths.slice(0, 10).map((p) => `· ${p}`).join('\n')
-      return `要把这 ${paths.length} 项移到废纸篓吗？\n${shown}${paths.length > 10 ? `\n…等共 ${paths.length} 项` : ''}`
+      return ask('trashMany', { count: paths.length, list: shown + (paths.length > 10 ? ask('trashMore', { count: paths.length }) : '') })
     },
     async run(args, ctx) {
       const granted = ctx.granted()
@@ -1544,10 +1545,9 @@ const fileActions = {
       })
       if (hits.length === 0) return ok({ filesModified: 0, note: `no file in the connected locations has the tag "${from}"` })
       if (args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
-        const what = action === 'rename' ? `把 ${hits.length} 个文件上的标签「${from}」改成「${str(args, 'newName')}」` : `去掉 ${hits.length} 个文件上的标签「${from}」`
         return askFirst(
           `${hits.length} file(s) carry the tag "${from}". Ask the person, then call again with confirmed: true.`,
-          `要${what}吗？`,
+          action === 'rename' ? ask('tagRename', { count: hits.length, from, to: str(args, 'newName') }) : ask('tagRemove', { count: hits.length, from }),
           { files: hits.slice(0, 20), total: hits.length },
         )
       }
@@ -1659,11 +1659,11 @@ const fileActions = {
           ...(bytes.subarray(0, 8).toString('latin1') === 'bplist00' ? { note: 'binary property list' } : {}),
         })
       }
-      const security = SECURITY_XATTRS[name] ?? (name.startsWith('com.apple.cs.') ? '代码签名相关的信息' : undefined)
+      const security = SECURITY_XATTRS[name] ?? (name.startsWith('com.apple.cs.') ? 'attributeCodeSignature' : undefined)
       if (security && args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
         return askFirst(
           `${name} is a security attribute. Ask the person, then call again with confirmed: true.`,
-          `要${action === 'set' ? '改写' : '删掉'}「${where.path}」的 ${name}（${security}）吗？`,
+          ask(action === 'set' ? 'attributeSet' : 'attributeRemove', { path: where.path, name, what: ask(security) }),
           { path: where.path, name, action },
         )
       }

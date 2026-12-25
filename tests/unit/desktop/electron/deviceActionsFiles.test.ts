@@ -10,6 +10,7 @@ import { execFileAsync, type ExecResult } from '../../../../apps/desktop/electro
 import { createFilesFamily } from '../../../../apps/desktop/electron/device-actions/families/files'
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError, type MacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
 import { PrivatePermissionRecords } from '../../../../apps/desktop/electron/permissions/private-records'
 import { defaultPermissionPolicy } from '../../../../apps/desktop/electron/permissions/rules'
@@ -27,6 +28,7 @@ const H = (rel: string) => path.join(home, rel)
 const hasRipgrep = (() => { try { execFileSync('rg', ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 
 beforeEach(() => {
+  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-files-'))
   home = path.join(dir, 'home')
   trashDir = path.join(dir, 'trash')
