@@ -7,6 +7,7 @@ import { followRendererSession, queryClient, refreshFailure, replica } from '@/l
 const ME = 'lapsed-member'
 let answer: () => Promise<string>
 const profile = replica({ name: 'test-session-lapse', scope: 'account', read: () => answer() })
+const lasting = replica({ name: 'test-session-lapse-lasting', scope: 'account', fresh: Infinity, read: () => answer() })
 const refused = () => Promise.reject(new Error('unauthenticated'))
 const signIn = () => followRendererSession('SIGNED_IN', ME)
 const lapse = () => followRendererSession('REFRESH_EXPIRED', null)
@@ -23,7 +24,7 @@ it('does not hand the next session a refresh the ended one was refused', async (
 
   lapse()
   signIn()
-  expect(refreshFailure(profile.peek())).toBeNull()
+  expect(profile.peek()).toMatchObject({ state: 'value', value: 'first', error: null })
   answer = async () => 'second'
   expect(await profile.fetch()).toBe('second')
 })
@@ -51,6 +52,39 @@ it('does not let a read still on its way from the ended session fail the next on
   await old
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(profile.peek().state).toBe('unknown')
+})
+
+it('marks a kept value whose refresh was refused to be read again, however long it stays fresh', async () => {
+  signIn()
+  answer = async () => 'first'
+  await lasting.fetch()
+  answer = refused
+  await expect(lasting.reread()).rejects.toThrow('unauthenticated')
+
+  lapse()
+  signIn()
+  expect(lasting.peek()).toMatchObject({ state: 'value', value: 'first', stale: true, error: null })
+  answer = async () => 'second'
+  expect(await lasting.fetch()).toBe('second')
+})
+
+it.each([
+  ['a refresh', () => profile.prefetch()],
+  ['a reread', () => expect(profile.reread()).rejects.toThrow('unauthenticated')],
+])('keeps the value when %s of the ended session fails after the person is back', async (_name, start) => {
+  signIn()
+  answer = async () => 'kept'
+  await profile.fetch()
+  let fail!: (error: Error) => void
+  answer = () => new Promise((_resolve, reject) => { fail = reject })
+  const old = start()
+
+  lapse()
+  signIn()
+  fail(new Error('unauthenticated'))
+  await old
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(profile.peek()).toMatchObject({ state: 'value', value: 'kept', error: null })
 })
 
 it('keeps what was read for the same person', async () => {

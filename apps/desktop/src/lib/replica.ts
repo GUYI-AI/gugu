@@ -486,10 +486,12 @@ let lapsed = false
 
 /**
  * The same person is back after their session ended (expired, revoked, the account disabled): what was read stands, but a
- * read the ended session was refused, or one still on its way from it, is not this session's answer. Those entries are
- * read from nothing.
+ * read the ended session was refused, or one still on its way from it, is not this session's answer. Where nothing was
+ * read the entry is read from nothing; a value is kept, its failure cleared, and marked to be read again.
  */
 function forgetEndedSessionReads(id: string): void {
+  // A `reread` on its way holds no entry's fetch: taken out of the line, its answer is put nowhere.
+  for (const hash of rereads.keys()) if ((JSON.parse(hash) as QueryKey)[1] === id) rereads.delete(hash)
   const ended = (query: Query) => definitions.has(String(query.queryKey[0])) && query.queryKey[1] === id
     && (query.state.error !== null || lastFailure.has(query.queryHash) || query.state.fetchStatus !== 'idle')
   for (const query of queryClient.getQueryCache().findAll({ predicate: ended })) {
@@ -497,7 +499,13 @@ function forgetEndedSessionReads(id: string): void {
     failing.delete(query.queryHash)
     readAgainAfter.get(query.queryHash)?.settle()
     readAgainAfter.delete(query.queryHash)
-    query.reset() // stops the read on its way without an outcome
+    if (query.state.data === undefined) {
+      query.reset() // stops the read on its way without an outcome
+    } else {
+      void query.cancel({ silent: true })
+      query.setState({ status: 'success', error: null, errorUpdatedAt: 0, fetchFailureCount: 0, fetchFailureReason: null, fetchStatus: 'idle' })
+      query.invalidate()
+    }
   }
 }
 
