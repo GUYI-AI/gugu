@@ -29,8 +29,12 @@ export function togglePage(viewId: 'automations' | 'session-history'): void {
   const page = navigation.returnViewId;
   history.leave(
     (entry) => entry.kind === 'view' && navigation.isOverPage(entry.viewId),
-    // The screen may have changed under the page (a session archived): return to what it shows now.
-    () => screenLayout.layout && (!page || isScreenView(page)) ? returnToScreen() : navigation.navigate(page ?? 'home')
+    () => {
+      if (page && !isScreenView(page)) navigation.navigate(page);
+      // The screen may have changed under the page: return to what it shows now, empty if its only session was archived.
+      else if (screenLayout.layout) returnToScreen();
+      else navigation.navigate(page ? 'screen' : 'home');
+    }
   );
 }
 

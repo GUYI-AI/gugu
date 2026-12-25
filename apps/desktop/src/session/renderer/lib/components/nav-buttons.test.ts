@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { setupNavigationGuards } from '@renderer/app/view-registry';
+import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 import { appState } from '@renderer/lib/stores/app-state';
 import { navigateBack, togglePage } from './nav-buttons';
 
@@ -57,6 +58,32 @@ describe('the page toggles at the foot of the sidebar (已安排, 会话历史)'
     togglePage('automations');
     expect(view()).toBe('session');
     expect(navigation.viewParamsStore.session).toEqual(session('a'));
+  });
+
+  it('the session it was opened from archived meanwhile: the empty screen, or what else the screen shows', () => {
+    openSession('a', true);
+    togglePage('automations');
+    leaveSessionView('a');
+    expect(view()).toBe('automations');
+    togglePage('automations');
+    expect(view()).toBe('screen');
+
+    openSession('b', true);
+    screenLayout.showBeside(session('c'));
+    togglePage('session-history');
+    leaveSessionView('b');
+    togglePage('session-history');
+    expect(view()).toBe('session');
+    expect(navigation.viewParamsStore.session).toEqual(session('c'));
+  });
+
+  it('returns to the group it was opened from', () => {
+    screenLayout.show({ kind: 'chat', chatId: 'group' });
+    navigation.navigate('chat', { chatId: 'group' });
+    togglePage('session-history');
+    togglePage('session-history');
+    expect(view()).toBe('chat');
+    expect(navigation.viewParamsStore.chat).toEqual({ chatId: 'group' });
   });
 
   it('launched onto one, with no step to go back to: its button still leaves it', () => {
