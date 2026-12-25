@@ -552,18 +552,24 @@ module.exports = {
     // ad-hoc 包,它自己也会被判成 'other' 而走 dmg 路径,不会自食其果。
     target: t.macZip ? [{ target: 'dmg' }, { target: 'zip' }] : [{ target: 'dmg' }],
     // #7199 原生组件(beforePack 编好的那一份),与顶层 extraResources 合并(app-builder-lib fileMatcher.getFileMatchers)。
-    extraResources: [{ from: 'mac-native/${arch}', to: 'mac-native', filter: ['**/*'] }],
+    // @@@permission-prompt-languages - the text below is what every Mac language reads; Chinese comes from
+    // build-resources/mac-permission-prompts. macOS never falls back from Traditional to Simplified, so both get the file.
+    extraResources: [
+      { from: 'mac-native/${arch}', to: 'mac-native', filter: ['**/*'] },
+      { from: 'build-resources/mac-permission-prompts', to: 'zh_CN.lproj' },
+      { from: 'build-resources/mac-permission-prompts', to: 'zh_TW.lproj' },
+    ],
     // #7199 这台电脑能做的事:系统授权弹窗里说的「为什么要」。缺了这些键,日历 / 通讯录 / 定位的授权请求直接被拒(或进程被系统杀掉),
     // 「允许咕咕控制邮件」这类自动化授权在 hardened runtime 下也不会弹。
     extendInfo: {
-      NSCalendarsUsageDescription: '你的助理要查看、新建你在「日历」里的日程(只在你于 咕咕 → 设置 → 设备 里连上「日历」之后)。',
-      NSCalendarsFullAccessUsageDescription: '你的助理要查看、新建你在「日历」里的日程(只在你于 咕咕 → 设置 → 设备 里连上「日历」之后)。',
-      NSRemindersUsageDescription: '你的助理要查看、新建你在「提醒事项」里的提醒(只在你于 咕咕 → 设置 → 设备 里连上「提醒事项」之后)。',
-      NSRemindersFullAccessUsageDescription: '你的助理要查看、新建你在「提醒事项」里的提醒(只在你于 咕咕 → 设置 → 设备 里连上「提醒事项」之后)。',
-      NSContactsUsageDescription: '你的助理要查找、管理你的联系人(只在你于 咕咕 → 设置 → 设备 里连上「通讯录」之后)。',
-      NSLocationUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
-      NSLocationWhenInUseUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
-      NSMicrophoneUsageDescription: '用于语音输入，把你说的话转成文字；也用于你主动录制的语音笔记。',
+      NSCalendarsUsageDescription: 'Your agents can view and add events in your calendars, only after you connect Calendar in Gugu → Settings → Device control.',
+      NSCalendarsFullAccessUsageDescription: 'Your agents can view and add events in your calendars, only after you connect Calendar in Gugu → Settings → Device control.',
+      NSRemindersUsageDescription: 'Your agents can view and add reminders, only after you connect Reminders in Gugu → Settings → Device control.',
+      NSRemindersFullAccessUsageDescription: 'Your agents can view and add reminders, only after you connect Reminders in Gugu → Settings → Device control.',
+      NSContactsUsageDescription: 'Your agents can find and manage your contacts, only after you connect Contacts in Gugu → Settings → Device control.',
+      NSLocationUsageDescription: 'Your agents can use this computer’s location to answer questions such as “What’s nearby?”, only after you connect Location in Gugu → Settings → Device control.',
+      NSLocationWhenInUseUsageDescription: 'Your agents can use this computer’s location to answer questions such as “What’s nearby?”, only after you connect Location in Gugu → Settings → Device control.',
+      NSMicrophoneUsageDescription: 'Used for voice input, which turns what you say into text, and for voice notes you choose to record.',
       NSAppleEventsUsageDescription: 'Allow your agents and installed Apps to communicate with desktop applications when you ask them to.'
     },
     ...macSigning
