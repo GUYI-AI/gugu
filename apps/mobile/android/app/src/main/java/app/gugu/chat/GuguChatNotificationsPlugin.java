@@ -108,15 +108,14 @@ public final class GuguChatNotificationsPlugin extends Plugin {
         if (intent == null || !ChatConversationNotifications.ACTION_OPEN.equals(intent.getAction())) return;
         String chatId = intent.getStringExtra(ChatConversationNotifications.EXTRA_CHAT_ID);
         String accountId = intent.getStringExtra(ChatConversationNotifications.EXTRA_ACCOUNT_ID);
-        boolean unread = intent.getBooleanExtra(ChatConversationNotifications.EXTRA_UNREAD, false);
+        String messageId = intent.getStringExtra(ChatConversationNotifications.EXTRA_MESSAGE_ID);
         intent.removeExtra(ChatConversationNotifications.EXTRA_CHAT_ID);
         intent.removeExtra(ChatConversationNotifications.EXTRA_ACCOUNT_ID);
-        intent.removeExtra(ChatConversationNotifications.EXTRA_UNREAD);
+        intent.removeExtra(ChatConversationNotifications.EXTRA_MESSAGE_ID);
         intent.setAction(Intent.ACTION_MAIN);
-        JSObject data;
-        if (unread) data = new JSObject().put("unread", true);
-        else if (chatId == null || chatId.isEmpty() || chatId.length() > ChatConversationNotification.MAX_ID_CHARS) return;
-        else data = new JSObject().put("chatId", chatId);
+        if (chatId == null || chatId.isEmpty() || chatId.length() > ChatConversationNotification.MAX_ID_CHARS) return;
+        JSObject data = new JSObject().put("chatId", chatId);
+        if (messageId != null && !messageId.isEmpty() && messageId.length() <= ChatConversationNotification.MAX_ID_CHARS) data.put("messageId", messageId);
         if (accountId != null && accountId.length() <= ChatConversationNotification.MAX_ID_CHARS) data.put("accountId", accountId);
         // Kept until the renderer first listens: a tap that cold-starts the app is not lost.
         notifyListeners("opened", data, true);
