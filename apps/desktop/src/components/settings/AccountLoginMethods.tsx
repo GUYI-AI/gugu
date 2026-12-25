@@ -133,16 +133,14 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const phoneMethod = (stored: string) => mobile
     ? <SettingsRow title={t('loginMethods.phone')} control={<span className="gg-settings-row-value">{displayPhone(stored, true)}</span>} />
     : <SettingsRow title={t('loginMethods.phone')} description={displayPhone(stored)} />
-  // The China edition offers no Google: the row is there only for an account that already has it.
-  const googleMethod = (current: LoginMethodsView, cannotUnlink: boolean) => (!CN_BUILD || current.google) && <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
-    action={current.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
-      : accountGoogleAvailable() ? button(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
     return <>
       {emailMethod(current)}
-      {googleMethod(current, cannotUnlink)}
+      <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
+        action={current.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
+          : accountGoogleAvailable() ? button(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">
@@ -189,7 +187,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
       control={reading.state === 'error' && <ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />
   </SettingsGroup>
 
-  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={CN_BUILD ? undefined : t('loginMethods.intro')}
+  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={t('loginMethods.intro')}
     footer={<>
       {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
       {message && <SettingsNote role="status">{message}</SettingsNote>}

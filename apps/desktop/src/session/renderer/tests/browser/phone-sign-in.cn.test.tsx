@@ -18,8 +18,7 @@ vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { beginInteract
 const googleIdle = { phase: 'idle', busy: false }
 vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: false, subscribe: () => () => {}, getSnapshot: () => googleIdle } }))
 const phoneUser = { id: 'u1', email: '', phone: '8613800138000', app_metadata: { provider: 'phone' }, user_metadata: {}, identities: [] }
-const linked = vi.hoisted(() => ({ user: null as null | object }))
-vi.mock('@/lib/accountLinkingAdapter', () => ({ createAccountLinking: () => ({ read: async () => linked.user ?? phoneUser, dispose: () => {}, hasPendingUnlink: () => false }),
+vi.mock('@/lib/accountLinkingAdapter', () => ({ createAccountLinking: () => ({ read: async () => phoneUser, dispose: () => {}, hasPendingUnlink: () => false }),
   accountGoogleAvailable: () => false, cancelAccountGoogle: async () => {} }))
 const { LoginPage } = await import('@/pages/LoginPage')
 const { AccountLoginMethods } = await import('@/components/settings/AccountLoginMethods')
@@ -199,20 +198,4 @@ it('asks for an SMS code, not an email one, to delete the account', async () => 
   await until('the dialog is there', () => !!document.querySelector('input[autocomplete="one-time-code"]'))
   expect(document.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!.placeholder).toBe('短信验证码')
   await shot('deletion')
-})
-
-it('names no Google on the account page of an email account', async () => {
-  linked.user = { id: 'u2', email: 'lin@example.com', app_metadata: { provider: 'email' }, user_metadata: {},
-    identities: [{ provider: 'email', identity_data: { email: 'lin@example.com' } }] }
-  await page.viewport(760, 320)
-  document.documentElement.setAttribute('data-theme', 'light')
-  host.style.padding = '16px'
-  host.style.background = 'var(--bg)'
-  host.style.color = 'var(--fg)'
-  followRendererSession('SIGNED_IN', 'u2')
-  root.render(<AccountLoginMethods userId="u2" onEmailChanged={() => {}} />)
-  await until('the email is read', () => host.textContent!.includes('lin@example.com'))
-  expect(host.textContent).not.toContain('Google')
-  await shot('account-email')
-  linked.user = null
 })
