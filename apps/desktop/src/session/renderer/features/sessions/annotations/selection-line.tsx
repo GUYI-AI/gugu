@@ -73,14 +73,14 @@ function SelectionLine({ line }: { line: Line }) {
   }, [line]);
   const { box } = line, width = line.placement === 'bottom' ? Math.min(560, window.innerWidth - 16) : Math.min(320, Math.max(0, box.width - 16));
   const above = Math.max(0, Math.min(line.at.top, box.bottom) - box.top - 16);
-  return <div className={cn('gugu-skin fixed', annotationAboveClass)} style={{
+  return <div className={cn('fixed', annotationAboveClass)} style={{
     zIndex: 'var(--z-popover)', width,
     ...(line.placement === 'bottom' ? { left: (window.innerWidth - width) / 2, bottom: `calc(${inset}px + max(8px, env(safe-area-inset-bottom)))` } : {
       left: Math.max(box.left + 8, Math.min(line.at.left, box.right - width - 8)),
       top: box.top + 8, height: above,
     }),
   }}>
-    <div data-occludes-browser-page data-selection-line>
+    <div data-occludes-browser-page data-selection-line className="gugu-skin">
       <AnnotationEditor number={line.number} needsText onCancel={() => close(line)} onSave={(text) => { line.save(text); close(line); }} />
     </div>
   </div>;
