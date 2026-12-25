@@ -5,8 +5,8 @@ import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ fixture: null as FixtureDb | null, started: true, live: true, kind: 'dormant', start: vi.fn(), endReply: vi.fn(async () => false),
-  reconfigure: vi.fn(async (_id: string, steps: { endReply: () => Promise<boolean>; record: () => Promise<void>; continueWith?: unknown }) => {
-    const cut = await steps.endReply(); await steps.record(); return cut;
+  reconfigure: vi.fn(async (id: string, steps: { endReply: () => Promise<boolean>; record: () => Promise<void>; continueWith?: unknown }) => {
+    const cut = await steps.endReply(); await steps.record(); h.start(id, 'reconfigure'); return cut;
   }) }));
 vi.mock('@main/db/client', () => ({ get db() { return h.fixture!.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));

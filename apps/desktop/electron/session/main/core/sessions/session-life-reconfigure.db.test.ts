@@ -46,7 +46,6 @@ function host() {
     await life.reconfigure('s', { continueWith: GO_ON,
       endReply: options.endReply ?? (async () => { log.push('reply ended'); agent(false); return options.cut ?? true; }),
       record: async () => { log.push('settings written'); await options.record?.(); } });
-    life.start('s', 'reconfigure');
   };
   return { life, log, faults, send, finish, change, waiting: () => life.read('s').pending.items };
 }
@@ -132,6 +131,33 @@ it.each(['while the reply is being ended', 'after a failed start'] as const)('th
   expect(h.log).not.toContain('go on');
   // Their own messages are still theirs.
   expect([...h.log.filter(entry => entry === 'one' || entry === 'two'), ...h.waiting().map(row => row.text)]).toEqual(['one', 'two']);
+});
+
+it('stopped by the person while its settings change, the session stays stopped, and their messages wait for them', async () => {
+  const h = await replying();
+  let stopped: Promise<void> | undefined;
+  await h.change({ endReply: async () => { stopped = h.life.interrupt('s', { k: 'interrupt', reason: 'user-stop' }); return true; } });
+  await stopped; await h.life.quiescent('s');
+  expect(h.log).not.toContain('start');
+  expect(h.life.read('s')).toMatchObject({ kind: 'dormant', hold: 'user-stop' });
+  expect(h.waiting()).toMatchObject([{ text: 'one', held: true }, { text: 'two', held: true }]);
+});
+
+it('Stop in the conversation while the settings change ends that reply for good; what waits behind it goes', async () => {
+  const h = await replying();
+  await h.change({ endReply: async () => { h.life.stopTurn('s'); return true; } });
+  await h.life.quiescent('s'); await answerAll(h);
+  expect(h.log.filter(entry => entry !== 'teardown' && entry !== 'settings written')).toEqual(['start', 'one', 'two']);
+});
+
+it('a session stopped earlier and running again still restarts for new settings', async () => {
+  const h = await replying();
+  await h.life.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  h.life.start('s', 'retry'); await h.life.quiescent('s');
+  h.log.length = 0;
+  await h.change({ cut: false }); await h.life.quiescent('s');
+  expect(h.log).toContain('start');
+  expect(h.life.read('s').kind).toBe('ready');
 });
 
 it.each(['while the reply is being ended', 'after a failed start'] as const)('the person writes something new %s: it takes the place of carrying the reply on', async when => {

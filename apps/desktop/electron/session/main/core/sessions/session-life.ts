@@ -692,12 +692,14 @@ export class SessionLife {
    * @@@reconfigure-in-one-stop - the session is `stopping` from this call until `record` has written the new settings, so
    * nothing waiting is sent to the engine that is going away, or on half-written settings. `endReply` ends the running
    * reply before the engine stops, and says whether it was cut short: then `continueWith` goes ahead of what waits.
-   * However this ends, the stop settles as every stop does, and what waits starts the session again.
+   * However this ends, the stop settles as every stop does, and what waits starts the session again. Stopped by the
+   * person meanwhile, it stays stopped.
    */
   async reconfigure(sessionId: string, { endReply, record, continueWith }: {
     endReply: () => Promise<boolean>; record: () => Promise<void>; continueWith?: ReplyContinuation;
   }): Promise<void> {
     const entry = this.entry(sessionId);
+    const heldBefore = this.read(sessionId).hold === 'user-stop';
     if (continueWith) entry.continuation = continueWith;
     const ended = this.chain(sessionId, entry, endReply);
     this.send(sessionId, { k: 'interrupt', reason: 'reconfigure' });
@@ -708,6 +710,7 @@ export class SessionLife {
         if (cut && entry.continuation) this.enqueue({ sessionId, ...entry.continuation, kind: 'ordinary', turn: { kind: 'prompt', origin: 'manual', continues: true } });
       } finally { entry.continuation = undefined; }
     });
+    if (heldBefore || this.read(sessionId).hold !== 'user-stop') this.start(sessionId, 'reconfigure');
   }
 
   /** The person's stop, or a message of theirs, takes the place of the line that would carry on their cut reply. */
@@ -936,6 +939,7 @@ export class SessionLife {
 
   /** Stop retires insert cancellation attempts before idle; the queued messages themselves still drain at idle. */
   stopTurn(sessionId: string): void {
+    this.dropContinuation(sessionId);
     const entry = this.entries.get(sessionId);
     if (entry && retireInsertCancellations(entry)) this.publish(sessionId, entry);
   }

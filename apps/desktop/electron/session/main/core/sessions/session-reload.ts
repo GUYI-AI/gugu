@@ -538,7 +538,6 @@ async function reloadEmdashSessionNow(input: {
       }
     },
   })
-  life.start(sessionId, 'reconfigure')
   const currentConfigRows = await db.select({ config: sessions.config })
     .from(sessions).where(eq(sessions.id, sessionId))
   const currentConfig = currentConfigRows[0]?.config
