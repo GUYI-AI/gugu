@@ -429,7 +429,8 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
 
   await resumeHostUpdate(updateInterrupted, lastExit, app.getVersion())
   // Only arms a timer after boot: no maintenance SQL, connection or worker here.
-  setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures))
+  // A process with no window has no OS idle clock (the shim reads 0): it takes a headless host's rule, quiet requests.
+  setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures && !HEADLESS_SERVER))
 }
 
 const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown(appHostShutdown.stopBackgrounds, appHostShutdown.stopPrograms)

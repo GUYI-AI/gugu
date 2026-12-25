@@ -4,7 +4,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>()
-vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, fn: never) => handlers.set(channel, fn), on: () => {} } }))
+const listeners = new Map<string, () => void>()
+vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, fn: never) => handlers.set(channel, fn), on: (channel: string, fn: never) => listeners.set(channel, fn) } }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/platform-models', () => ({ loadCustomModels: async () => ({}) }))
 
 const webContents = { mainFrame: {} }
@@ -13,11 +14,12 @@ const own = { sender: webContents, senderFrame: webContents.mainFrame }
 beforeEach(() => handlers.clear())
 
 type Leave = (next: null) => Promise<void>
-async function register(leave: Leave | null, clear: (reason: unknown) => Promise<void> = async () => {}, signedIn = 'account-a') {
+async function register(leave: Leave | null, clear: (reason: unknown) => Promise<void> = async () => {}, signedIn = 'account-a', deviceNotices = () => null as { notifyScheduledTasksChanged(): void } | null) {
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const forgetAccount = vi.fn(async () => {})
   registerAccountSessionIpcHandlers({
-    state: { mainWindow: window as never, deviceRuntimeHost: null },
+    state: { mainWindow: window as never },
+    deviceNotices,
     accountId: () => signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave, pageSignIn: async () => ({ accessToken: 'a', refreshToken: 'r' }) }, pageSignIns: null,
     desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
@@ -59,4 +61,12 @@ it('refuses when the accounts run in this process', async () => {
   const clear = vi.fn(async () => {})
   await expect((await register(null, clear)).handle(own, 'account-a')).rejects.toThrow('not decided ahead')
   expect(clear).not.toHaveBeenCalled()
+})
+
+// The window may run no device runtime of its own (accounts in their own processes): what it is told goes on.
+it('passes the page\'s scheduled-task change to whatever runs the tasks', async () => {
+  const notifyScheduledTasksChanged = vi.fn()
+  await register(null, async () => {}, 'account-a', () => ({ notifyScheduledTasksChanged }))
+  listeners.get('device-runtime:scheduled-tasks-changed')!()
+  expect(notifyScheduledTasksChanged).toHaveBeenCalledOnce()
 })

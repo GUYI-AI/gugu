@@ -1,6 +1,8 @@
 import { app, clipboard, shell } from 'electron'
 import type { DeviceRuntimeHost } from '@gugu/core'
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
+import { windowDeviceActions } from './device-actions/window-relay'
+import { isDesktopAccountProcess } from '../shared/device-kind'
 import { createLogger } from './lib/logger'
 import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
@@ -9,7 +11,7 @@ import { resourceReadings } from './sessionpage/host-api/resources'
 /** Read the device ID on demand and the current host when grants change. */
 interface DeviceActionsRuntimeHostDeps {
   localDeviceId: () => Promise<string | null>
-  deviceRuntimeHost: () => DeviceRuntimeHost | null
+  deviceRuntimeHost: () => Pick<DeviceRuntimeHost, 'notifyHostInfoChanged'> | null
   SERVER_MODE: boolean
 }
 
@@ -25,7 +27,7 @@ export function createDeviceActionsRuntimeHost(deps: DeviceActionsRuntimeHostDep
 function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceActionsRuntime {
   const { localDeviceId, deviceRuntimeHost, SERVER_MODE } = deps
   const log = createLogger('device-actions')
-  const runtime = createDeviceActionsRuntime({
+  const local = createDeviceActionsRuntime({
     deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error("Local device identity is unavailable"); return id },
     userData: app.getPath('userData'),
     deps: {
@@ -62,6 +64,7 @@ function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceAc
     log,
   })
   // #7199 Advertise grants as soon as they change, so callers do not wait for the next 30-second heartbeat.
-  runtime.onGrantsChanged(() => { void deviceRuntimeHost()?.notifyHostInfoChanged() })
+  const runtime = isDesktopAccountProcess() ? windowDeviceActions(local) : local
+  runtime.onCapabilityChanged(() => { void deviceRuntimeHost()?.notifyHostInfoChanged() })
   return runtime
 }

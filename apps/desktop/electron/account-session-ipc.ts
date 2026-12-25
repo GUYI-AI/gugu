@@ -14,7 +14,9 @@ import { readPageSpace, type PageSignIns } from './account-process/page-sign-ins
 
 /** What the handlers use from main.ts. Sign-in and window state change after registration: those are read at call time. */
 interface AccountSessionIpcDeps {
-  state: Readonly<{ mainWindow: BrowserWindow | null; deviceRuntimeHost: DeviceRuntimeHost | null }>
+  state: Readonly<{ mainWindow: BrowserWindow | null }>
+  /** What is told that scheduled tasks changed: this process's device runtime, or each account process's. */
+  deviceNotices: () => Pick<DeviceRuntimeHost, 'notifyScheduledTasksChanged'> | null
   accountId: () => string | null
   humanAuthSessionIpc: {
     write(mirror: Parameters<typeof writeHumanAuthSession>[0]): Promise<unknown>
@@ -110,7 +112,7 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   })
   // 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
   ipcMain.on('device-runtime:scheduled-tasks-changed', () => {
-    deps.state.deviceRuntimeHost?.notifyScheduledTasksChanged()
+    deps.deviceNotices()?.notifyScheduledTasksChanged()
   })
   // @@@local-device-self - The renderer should not ask the cloud whether its own machine
   ipcMain.handle('device:get-self-snapshot', () => deps.getLocalDeviceSelfSnapshot())

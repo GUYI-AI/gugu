@@ -28,6 +28,7 @@ import { execFileAsync, runJxa } from './mac-scripts'
 import { createMacHelperClient, type MacHelperClient } from './native/mac-helper-client'
 import { createDeviceActionsProvider } from './provider'
 
+type Awaitable<T> = T | Promise<T>
 type Log = { info(fields: Record<string, unknown>, msg: string): void; warn(fields: Record<string, unknown>, msg: string): void }
 
 /** 主进程注入的、只有 Electron 才有的能力。 */
@@ -38,7 +39,7 @@ export interface DeviceActionsRuntime {
   /** 挂进这台设备的设备 RPC 处理器(主账号那条频道)。 */
   rpcHandlers(): DeviceRpcHandlers
   /** 本机自己调本机(agent 跑在这台电脑上):不经频道(频道 self:false,自己发的收不到),直接交给同一个 host。 */
-  callLocal(type: string, payload: unknown): Promise<DeviceRpcResponse<unknown>>
+  callLocal(type: string, payload: unknown, publishEvent?: (payload: unknown) => unknown): Promise<DeviceRpcResponse<unknown>>
   /** 本机自调时,host 推的事件也交给这里(调用方的 onEvent)。 */
   setLocalEventSink(sink: ((payload: unknown) => void) | null): void
   /**
@@ -47,14 +48,14 @@ export interface DeviceActionsRuntime {
    */
   readLocal(action: string, args: Record<string, unknown>): Promise<Outcome>
   /** The group this action still needs connected, and its names, when connecting it is all that is missing (provider.ungrantedGroup). */
-  ungrantedGroup(action: string): { group: string; groupTitle: Record<'zh-CN' | 'en-US', string> } | null
+  ungrantedGroup(action: string): Awaitable<{ group: string; groupTitle: Record<'zh-CN' | 'en-US', string> } | null>
   /** Connect a group — the settings page's 「连接」 and an agent's approved ask alike (macOS permission included). */
   connect(group: string): Promise<DeviceActionsConnectResult>
   registerIpc(ipcMain: IpcMain, getWindows: () => Array<{ isDestroyed(): boolean; webContents: { send(channel: string): void } }>): void
   /** 原生助手(只 Mac;没编进来时 null):资源监视器借它读进程 footprint,❌ 另起一个。 */
   macHelper(): MacHelperClient | null
-  /** 授权变了(之后要重新登记这台电脑的动作)。 */
-  onGrantsChanged(listener: () => void): () => void
+  /** 能做什么变了(授权、系统权限):之后要重新登记这台电脑的动作。 */
+  onCapabilityChanged(listener: () => void): () => void
   dispose(): void
 }
 
@@ -82,7 +83,7 @@ export function createDeviceActionsRuntime(input: {
   /** 原生组件目录(见 nativeComponentsDir);没有时为 null。 */
   nativeDir: string | null
   isPackaged: boolean
-  /** 咕咕 server(无界面,云电脑):不登记任何动作 —— 它不是谁的电脑,没有人能在它上面点「连接」。 */
+  /** 无界面进程不自己做任何动作:咕咕 server 不是谁的电脑,没有人能在它上面点「连接」;账号进程的动作交给窗口(window-relay.ts)。 */
   serverMode: boolean
   openSystemSettings(url: string): Promise<void>
   log: Log
@@ -218,9 +219,10 @@ export function createDeviceActionsRuntime(input: {
       // Only stops re-sending a finished result of a call that also came from another device.
       [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload, true),
     }),
-    async callLocal(type, payload) {
-      if (type === DEVICE_ACTION_RPC_TYPE) return host.handleCall(payload)
-      if (type === DEVICE_ACTION_RESULT_ACK_RPC_TYPE) return host.handleResultAck(payload)
+    // `publishEvent`: a caller in this computer's account process (window-relay.ts), answered there and not by this process's sink.
+    async callLocal(type, payload, publishEvent) {
+      if (type === DEVICE_ACTION_RPC_TYPE) return host.handleCall(payload, publishEvent && { publishEvent })
+      if (type === DEVICE_ACTION_RESULT_ACK_RPC_TYPE) return host.handleResultAck(payload, !!publishEvent)
       return { error: { code: 'unknown_method', message: `unknown device RPC type: ${type}` } }
     },
     setLocalEventSink(sink) {
@@ -283,7 +285,16 @@ export function createDeviceActionsRuntime(input: {
       }
       store.onChange(changed)
     },
-    onGrantsChanged: (listener) => store.onChange((kind) => { if (kind === 'grants') listener() }),
+    // A run can find an OS permission gone (marked before it is recorded), so any change of the store is looked at.
+    onCapabilityChanged(listener) {
+      let last = JSON.stringify(actions.capability())
+      return store.onChange(() => {
+        const next = JSON.stringify(actions.capability())
+        if (next === last) return
+        last = next
+        listener()
+      })
+    },
     dispose() {
       host.dispose()
       helper?.dispose()

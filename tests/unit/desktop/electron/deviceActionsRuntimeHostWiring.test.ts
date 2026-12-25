@@ -4,10 +4,10 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
 function setup() {
-  type Runtime = { onGrantsChanged: (listener: () => void) => void }
+  type Runtime = { onCapabilityChanged: (listener: () => void) => void }
   let readRuntime: () => Runtime | null = () => null
   const runtime = {
-    onGrantsChanged: vi.fn((_listener: () => void) => expect(readRuntime()).toBeNull()),
+    onCapabilityChanged: vi.fn((_listener: () => void) => expect(readRuntime()).toBeNull()),
   }
   const createDeviceActionsRuntime = vi.fn(() => runtime)
   const notifyHostInfoChanged = vi.fn()
@@ -16,6 +16,7 @@ function setup() {
     createDeviceActionsRuntime,
     nativeComponentsDir: vi.fn(),
     createLogger: vi.fn(),
+    isDesktopAccountProcess: () => false,
     process: { platform: 'linux' },
   }
   const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
@@ -33,14 +34,14 @@ function setup() {
   const getRuntime: () => Runtime = runInNewContext(outputText + '\ndeviceActionsRuntime', {
     ...hostExports,
     installResourceMonitorHost: (read: () => Runtime | null) => { readRuntime = read },
-    state: { deviceRuntimeHost: { notifyHostInfoChanged } },
+    deviceNotices: () => ({ notifyHostInfoChanged }),
     SERVER_MODE: false,
   })
   return { createDeviceActionsRuntime, getRuntime, peek: () => readRuntime(), runtime, notifyHostInfoChanged }
 }
 
 describe('desktop device actions runtime wiring', () => {
-  it('only builds on demand and stores the instance after attaching its grants listener', () => {
+  it('only builds on demand and stores the instance after attaching its capability listener', () => {
     const f = setup()
     expect(f.peek()).toBeNull()
     expect(f.createDeviceActionsRuntime).not.toHaveBeenCalled()
@@ -48,8 +49,8 @@ describe('desktop device actions runtime wiring', () => {
     expect(f.peek()).toBe(f.runtime)
     expect(f.getRuntime()).toBe(f.runtime)
     expect(f.createDeviceActionsRuntime).toHaveBeenCalledTimes(1)
-    expect(f.runtime.onGrantsChanged).toHaveBeenCalledTimes(1)
-    f.runtime.onGrantsChanged.mock.calls[0][0]()
+    expect(f.runtime.onCapabilityChanged).toHaveBeenCalledTimes(1)
+    f.runtime.onCapabilityChanged.mock.calls[0][0]()
     expect(f.notifyHostInfoChanged).toHaveBeenCalledTimes(1)
   })
 

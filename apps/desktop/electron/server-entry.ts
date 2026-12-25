@@ -28,8 +28,8 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
-import { accountAuth, accountServing, accountWindowCalls, type VoiceCallAnnouncement, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
+import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, reportErrorSummaryToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { accountAuth, accountServing, accountWindowCalls, type VoiceCallAnnouncement, type WindowNotice, onAccountDevice, onAccountUnread, onAccountErrorSummary, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
 import { takeWindowAppearance } from './foundation/window-appearance'
@@ -333,10 +333,12 @@ async function runDesktopAccount(): Promise<void> {
     'voice-call': async (command) => ({ delivered: await accountWindowCalls().announceVoiceCall(command as VoiceCallAnnouncement) }),
     'device-slept': async (command) => { accountWindowCalls().deviceSlept(command as ConfirmedSleep); return {} },
     'host-resumed': async () => { accountWindowCalls().hostResumed(); return {} },
+    'window-notice': async (command) => { accountWindowCalls().windowNotice((command as { value: WindowNotice }).value); return {} },
   }, report)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
   onAccountUnread((count) => reportUnreadToWindow(count, report))
+  onAccountErrorSummary((summary) => reportErrorSummaryToWindow(summary, report))
   applyAccountEnv(input.account, process.env, input.directory, input.directory)
   if (grant) await redeemDesktopGrant(grant, input.account, input.directory)
   await reportRegisteredDevice(input.account)

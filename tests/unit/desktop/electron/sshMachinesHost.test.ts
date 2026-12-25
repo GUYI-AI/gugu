@@ -42,7 +42,7 @@ const machine = (deviceId: string, ownerUserId: string): SshMachine => ({
 const runtime: DeviceActionsRuntime = {
   capability: vi.fn(), rpcHandlers: vi.fn(), callLocal: vi.fn(), setLocalEventSink: vi.fn(),
   readLocal: vi.fn(), ungrantedGroup: vi.fn(), connect: vi.fn(), registerIpc: vi.fn(),
-  macHelper: vi.fn(), onGrantsChanged: vi.fn(), dispose: vi.fn(),
+  macHelper: vi.fn(), onCapabilityChanged: vi.fn(), dispose: vi.fn(),
 }
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -67,6 +67,7 @@ describe('SSH links at desktop startup', () => {
         crossMachine: vi.fn(),
         localAccountSocket: null,
         localAccountOf: null,
+        tellAccount: null,
       }
       installSshMachines(deps)
       await nextTurn()

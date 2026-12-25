@@ -43,7 +43,7 @@ import {
   powerMonitor,
   protocol,
 } from 'electron'
-import { deviceKind } from '../shared/device-kind'
+import { deviceKind, isDesktopAccountProcess } from '../shared/device-kind'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
@@ -71,7 +71,8 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountAuth, serveAccountWindowCalls } from './account-ready'
+import { reportAccountErrorSummary, serveAccountAuth, serveAccountWindowCalls } from './account-ready'
+import { takeWindowActionEvent, takeWindowCapability } from './device-actions/window-relay'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -485,6 +486,11 @@ if (SERVER_MODE) {
     deviceSlept: sleep => recordDeviceSleep(sleep),
     // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
     hostResumed: () => { powerMonitor.emit('resume') },
+    windowNotice: (notice) => {
+      if (notice.notice === 'deviceActions') takeWindowCapability(notice.capability)
+      else if (notice.notice === 'deviceActionEvent') takeWindowActionEvent(notice.payload)
+      else state.deviceRuntimeHost?.[notice.notice]()
+    },
   })
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
@@ -513,7 +519,17 @@ const accountProcessHost = createDesktopAccountProcessHost({
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_UNREAD_CHANNEL, Object.fromEntries(accountUnread))
   },
   appearance: () => ({ locale: currentHostLocale(), dark: readWindowTone() === 'dark' }),
+  deviceActions: () => deviceActionsRuntime().capability(),
+  // Consent is the shown account's, and so is what is sent under it.
+  errorReported: (account, summary) => { if (account === accountId()) ipcMain.emit('error-summary:from-account', summary) },
 })
+/** What this window tells its device runtime; with accounts in their own processes, it has none and each account's is told. */
+const deviceNotices = (): Pick<DeviceRuntimeHost, 'notifyScheduledTasksChanged' | 'notifyAgentRemoval' | 'notifyHostInfoChanged'> | null =>
+  accountProcessHost ? {
+    notifyScheduledTasksChanged: () => accountProcessHost.windowChanged({ notice: 'notifyScheduledTasksChanged' }),
+    notifyAgentRemoval: () => accountProcessHost.windowChanged({ notice: 'notifyAgentRemoval' }),
+    notifyHostInfoChanged: async () => accountProcessHost.windowChanged({ notice: 'deviceActions', capability: deviceActionsRuntime().capability() }),
+  } : state.deviceRuntimeHost
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
 // Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
 ipcMain.handle(ACCOUNT_UNREAD_CHANNEL, () => Object.fromEntries(accountUnread))
@@ -676,7 +692,7 @@ const serverTunnelHost = createServerTunnelHost({
 const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
 
 const { deviceActionsRuntime, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
-  localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => state.deviceRuntimeHost, SERVER_MODE,
+  localDeviceId: () => localDeviceId(), deviceRuntimeHost: deviceNotices, SERVER_MODE,
 })
 installResourceMonitorHost(deviceActionsRuntimeInstance)
 
@@ -797,7 +813,7 @@ const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
-  recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
+  recordings: deviceKind() === 'server' ? {} : createRecordingStreamHandlers({
     directory: join(app.getPath('userData'), 'recordings'),
     ownerId: async () => (await readAuth())?.userId ?? null,
     logged: event => recordingLog.info(event, 'phone recording chunk staged'),
@@ -896,6 +912,7 @@ const errorSummaryConsent = registerErrorSummaryConsent({
 })
 registerErrorSummaryReporting({
   serverMode: SERVER_MODE,
+  handOver: isDesktopAccountProcess() ? reportAccountErrorSummary : undefined,
   tier: __GUGU_TIER__,
   distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => state.pushedHumanAuth === undefined ? undefined : accountId(),
@@ -945,6 +962,7 @@ registerAccountSessionIpcHandlers({
   getLocalDeviceSelfSnapshot,
   serverMode: SERVER_MODE,
   handleShellChannel,
+  deviceNotices,
 })
 
 registerDialogIpcHandlers({ mainWindow: () => state.mainWindow })
@@ -968,6 +986,7 @@ installSshMachines({
   crossMachine,
   localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
   localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
+  tellAccount: accountProcessHost && ((account, notice) => accountProcessHost.tellAccount(account, notice)),
 })
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
@@ -1192,6 +1211,7 @@ registerSessionpageAgentIpcHandlers({
   sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
   localDeviceId,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
+  deviceNotices,
   readAuth,
   // My agents changed (renamed, made or removed anywhere): their tasks take the cloud names, and naming takes the numbers used.
   ownedAgentsChanged: async () => {

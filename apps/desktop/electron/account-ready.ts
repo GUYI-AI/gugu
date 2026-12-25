@@ -1,5 +1,7 @@
 import type { RuntimeAuth } from '@gugu/core'
+import type { DeviceActionsCapability } from '@gugu/core/shared/deviceActions'
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
+import type { ErrorSummary } from '../shared/error-summary'
 
 /**
  * @@@account-ready - When an account process is serving: its attach socket is open (sessionpage-boot-continuation.ts),
@@ -17,6 +19,16 @@ export function accountAuth(): Promise<RuntimeAuth | null> { return auth ? auth(
 export type VoiceCallAnnouncement = { sessionId: string; active: boolean; callId: string; prompt?: string }
 
 /**
+ * What changed in the window that its account processes act on: what it would tell a device runtime of its own (by that
+ * method's name), what this computer can do for device actions, and what a call handed to it published (window-relay.ts).
+ */
+export type WindowNotice =
+  | { notice: 'notifyScheduledTasksChanged' }
+  | { notice: 'notifyAgentRemoval' }
+  | { notice: 'deviceActions'; capability: DeviceActionsCapability | null }
+  | { notice: 'deviceActionEvent'; payload: unknown }
+
+/**
  * What the window passes on to its account process: the sessions are there, and it hears no power events of its own
  * (server/server-electron-shim.ts ServerPowerMonitor). The window does (main.ts).
  */
@@ -27,6 +39,7 @@ export type AccountWindowCalls = {
   deviceSlept(sleep: ConfirmedSleep): void
   /** The computer woke up. */
   hostResumed(): void
+  windowNotice(notice: WindowNotice): void
 }
 let windowCalls: AccountWindowCalls | null = null
 /** How this account process takes the window's calls (main.ts, server mode). */
@@ -77,4 +90,16 @@ export function reportAccountUnread(count: number): void {
 export function onAccountUnread(sink: (count: number) => void): void {
   unreadSink = sink
   if (knownUnread !== null) sink(knownUnread)
+}
+
+let errorSink: ((summary: ErrorSummary) => void) | null = null
+
+/** An error of this account process, already reduced to what may be sent; the window holds consent and sends it. */
+export function reportAccountErrorSummary(summary: ErrorSummary): void {
+  errorSink?.(summary)
+}
+
+/** Where those go (the desktop account process: to the window, server-entry.ts). */
+export function onAccountErrorSummary(sink: (summary: ErrorSummary) => void): void {
+  errorSink = sink
 }

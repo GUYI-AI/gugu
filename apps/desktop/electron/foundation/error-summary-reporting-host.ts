@@ -37,7 +37,22 @@ export function registerErrorSummaryReporting(deps: {
   tier: string
   distribution: string
   owner: () => string | null | undefined
+  /** The desktop's account process: consent and sending are the window's, so its errors are captured and handed there. */
+  handOver?: (summary: ErrorSummary) => void
 }) {
+  const safely = (action: () => void) => { try { action() } catch { /* No recursive error-reporting failures. */ } }
+  const metadata = () => ({ version: app.getVersion(), system: process.platform, time: new Date().toISOString() })
+  const summaryOf = (error: unknown, type?: string) => errorSummaryFromError(error, metadata(), type, errorSummaryStackLocations(error))
+  if (deps.handOver) {
+    const handOver = deps.handOver
+    const hand = (summary: ErrorSummary | null) => { if (summary) handOver(summary) }
+    process.prependListener('uncaughtExceptionMonitor', error => safely(() => hand(summaryOf(error))))
+    process.prependListener('unhandledRejection', error => safely(() => hand(summaryOf(error))))
+    migrationBus.on(migrationFailureEvent, (error: unknown, area: keyof typeof migrationLocations) => safely(() => {
+      if (Object.hasOwn(migrationLocations, area)) hand(errorSummaryFromError(error, metadata(), undefined, [migrationLocations[area]]))
+    }))
+    return
+  }
   const eligible = !deps.serverMode && (deps.tier === 'beta' || deps.tier === 'production') && deps.distribution === 'published'
   const destination = errorSummaryDestination(!ownServer() && typeof __GUGU_ERROR_REPORTING_ENDPOINT__ === 'string' ? __GUGU_ERROR_REPORTING_ENDPOINT__ : '')
   // No endpoint means no queue reads/writes, hooks, timers or reporting requests.
@@ -85,15 +100,13 @@ export function registerErrorSummaryReporting(deps: {
       await response.body?.cancel()
     },
   })
-  const safely = (action: () => void) => { try { action() } catch { /* No recursive error-reporting failures. */ } }
-  const metadata = () => ({ version: app.getVersion(), system: process.platform, time: new Date().toISOString() })
   const captureScope = () => {
     const current = context()
     return current.allowed ? current.scope : undefined
   }
   const reportError = (error: unknown, type?: string) => safely(() => {
     if (captureScope() === undefined) return
-    reporter.report(errorSummaryFromError(error, metadata(), type, errorSummaryStackLocations(error)))
+    reporter.report(summaryOf(error, type))
   })
   // Device upgrade starts before the renderer restores its account. Retain at most one
   // sanitized summary per phase in memory and resolve it against the first known consent.
@@ -136,6 +149,12 @@ export function registerErrorSummaryReporting(deps: {
       if (summary) reporter.report({ ...summary, ...metadata() })
     })
   })
+  // Errors of this computer's account processes (account-process/account-processes.ts `errorReported`).
+  ipcMain.on('error-summary:from-account', (candidate: unknown) => safely(() => {
+    if (captureScope() === undefined) return
+    const summary = sanitizeErrorSummary(candidate)
+    if (summary) reporter.report(summary)
+  }))
   // Read before ordinary fatal/rejection loggers format and cache the raw stack.
   process.prependListener('uncaughtExceptionMonitor', error => reportError(error))
   process.prependListener('unhandledRejection', error => reportError(error))

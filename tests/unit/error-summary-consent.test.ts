@@ -190,4 +190,35 @@ describe('help improve Gugu consent', () => {
       for (const listener of process.listeners('unhandledRejection')) if (!rejections.includes(listener)) process.removeListener('unhandledRejection', listener)
     }
   })
+
+  // The desktop's account process has no consent of its own and sends nothing: it hands its errors to the window.
+  it('hands an account process\'s error to the window, which sends it under the shown account\'s choice', async () => {
+    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    const fetch = vi.fn(async () => ({ ok: true, body: null }))
+    vi.stubGlobal('fetch', fetch)
+    const before = process.listeners('uncaughtExceptionMonitor')
+    const rejections = process.listeners('unhandledRejection')
+    const added = <T,>(now: T[], then: T[]) => now.filter((listener) => !then.includes(listener))
+    try {
+      const handed: unknown[] = []
+      registerErrorSummaryReporting({ serverMode: true, tier: 'beta', distribution: 'published', owner: () => owner, handOver: (summary) => handed.push(summary) })
+      const [onRejection] = added(process.listeners('unhandledRejection'), rejections) as ((error: unknown) => void)[]
+      onRejection!(new TypeError('private raw error'))
+      expect(handed).toEqual([expect.objectContaining({ type: 'TypeError', version: '0.3.2', system: process.platform })])
+      expect(JSON.stringify(handed)).not.toContain('private raw error')
+      expect(fetch).not.toHaveBeenCalled()
+
+      start()
+      registerErrorSummaryReporting({ serverMode: false, tier: 'beta', distribution: 'published', owner: () => owner })
+      ipcMain.emit('error-summary:from-account', handed[0])
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+      ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
+      ipcMain.emit('error-summary:from-account', handed[0])
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(fetch).toHaveBeenCalledTimes(1)
+    } finally {
+      for (const listener of added(process.listeners('uncaughtExceptionMonitor'), before)) process.removeListener('uncaughtExceptionMonitor', listener)
+      for (const listener of added(process.listeners('unhandledRejection'), rejections)) process.removeListener('unhandledRejection', listener)
+    }
+  })
 })

@@ -13,3 +13,11 @@ export function deviceKind(env: NodeJS.ProcessEnv = process.env): DeviceKind {
     ? 'This process\'s entry did not declare its device kind (GUGU_DEVICE_KIND)'
     : `GUGU_DEVICE_KIND is ${declared}: neither server nor desktop`)
 }
+
+/**
+ * The desktop's account process (accounts in their own processes): this computer's device, in a process with no window
+ * (GUGU_SERVER_MODE). What only a window or the OS desktop can do there is asked of the window (server/window-calls.ts).
+ */
+export function isDesktopAccountProcess(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.GUGU_SERVER_MODE === '1' && deviceKind(env) === 'desktop'
+}

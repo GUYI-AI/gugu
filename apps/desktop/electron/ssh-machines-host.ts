@@ -13,6 +13,9 @@ import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
+import { answerWindowRelay } from './device-actions/window-relay'
+import type { WindowNotice } from './account-ready'
+import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { desktopServerChannel } from './foundation/server-channel'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
@@ -46,7 +49,11 @@ interface SshMachinesDeps {
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
     /** The loaded session module: it answers this window's account process (window-calls.ts). */
-    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; giveBackAccountPages(account: string): void } | null
+    readonly emdashBridge: {
+      answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>
+      giveBackAccountPages(account: string): void
+      passwordBetaRemoteHandlers(): DeviceRpcHandlers
+    } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
@@ -59,12 +66,15 @@ interface SshMachinesDeps {
   localAccountSocket: ((deviceId: string) => string | null) | null
   /** Which of this computer's account processes `deviceId` is, shown or not (ssh-link-ipc.ts); null: accounts run in the window. */
   localAccountOf: ((deviceId: string) => string | null) | null
+  /** Tells one account's process something from this window; null: accounts run in the window. */
+  tellAccount: ((account: string, notice: WindowNotice) => void) | null
 }
 
 /** Called once, at module load of main.ts, right after the auto-updater's switches. */
 export function installSshMachines(deps: SshMachinesDeps): void {
   const {
     serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime, crossMachine, localAccountSocket, localAccountOf,
+    tellAccount,
   } = deps
   // #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
   // 装哪条通道跟这台桌面连的库走:连生产库装正式版,别的库装 Beta(❌ 跟 tier 走:开发构建的 tier 也是 production)。
@@ -158,6 +168,13 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         localAccountSocket,
         ...(localAccountOf ? { localAccountOf } : {}),
         answerWindowCall: (method: string, params: unknown, account: string) => {
+          // What the account process handed over because only the window can do it (device-actions/window-relay.ts).
+          if (method === 'deviceRpc' || method === 'deviceGrant') return answerWindowRelay(method, params, {
+            account,
+            runtime: deviceActionsRuntime(),
+            handlers: { ...deviceActionsRuntime().rpcHandlers(), ...state.emdashBridge?.passwordBetaRemoteHandlers() },
+            publishEvent: (payload) => tellAccount?.(account, { notice: 'deviceActionEvent', payload }),
+          })
           if (!state.emdashBridge) throw new Error('The session module is not loaded')
           return state.emdashBridge.answerWindowCall(method, params, account)
         },

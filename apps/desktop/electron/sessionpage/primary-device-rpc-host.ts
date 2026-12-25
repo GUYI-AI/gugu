@@ -1,10 +1,14 @@
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
+import { PASSWORD_SAVE_CARD_RPC } from '@gugu/core/shared/passwordCardCipher'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
+import { deviceKind, isDesktopAccountProcess } from '../../shared/device-kind'
 import type { createDesktopFileAccess } from '../desktopFileAccess'
 import type { DeviceActionsRuntime } from '../device-actions/runtime'
+import { windowDeviceRpc } from '../device-actions/window-relay'
 import type { OpenTopicPublisher } from '../device-rpc-responder'
 import { createLogger } from '../lib/logger'
 import type { createProjectionDeviceRuntime } from '../projection-device-runtime'
+import { PASSWORD_AGENT_RPC } from '../password-vault/server-delivery'
 import { serverUpdateRpcHandlers } from '../server/server-updater'
 import { emdashAgentRegistry } from './emdash-agent-registry'
 import { readSessionpageOpenTarget } from './sessionpage-agent-mapping'
@@ -50,8 +54,10 @@ export function createPrimaryDeviceRpcHost({
     const base = projectionDeviceRuntime.track(bridge.createSessionpageSessionDeviceRpcHandlers(io
       ? { preview: messagePreviewHostDeps(io), projection: projectionDeviceRuntime.options } : undefined))
     // #7199 第二步:别的机器上的 agent 调这台电脑的单个动作(请执行 / 结果收到)。
-    // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer from.
-    const passwords = process.env.GUGU_SERVER_MODE === '1' ? {} : bridge.passwordBetaRemoteHandlers()
+    // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer
+    // from; the desktop's account process hands the request to the window, which keeps it.
+    const passwords = isDesktopAccountProcess() ? windowDeviceRpc([PASSWORD_AGENT_RPC, PASSWORD_SAVE_CARD_RPC])
+      : deviceKind() === 'server' ? {} : bridge.passwordBetaRemoteHandlers()
     return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...recordings, ...passwords, ...(io ? voiceCallRpc : {}) } }
   }
 }

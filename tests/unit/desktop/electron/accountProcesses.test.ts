@@ -73,6 +73,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   const command = JSON.parse(line)
   if (input.signOut) process.exit(4)
+  if (command.op === 'window-notice') {
+    fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
+    if (command.value.notice === 'notifyAgentRemoval') fs.writeSync(3, JSON.stringify({ event: 'error-summary', summary: { type: 'TypeError', of: input.account } }) + '\\n')
+    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id }) + '\\n')
+  }
   if (command.op === 'voice-call' || command.op === 'device-slept' || command.op === 'host-resumed') {
     fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
     return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'session-a' } : {}) }) + '\\n')
@@ -264,6 +269,28 @@ describe('account processes', () => {
   })
 
   // Cold review of #6082: a report is never logged as it came, since a page sign-in carries tokens.
+  // The account processes keep no copy of what the window has: each is told it as it starts, then each change.
+  it('tells a starting process what the window has, then a change to every account or to one, and takes its error summaries', async () => {
+    const errors: unknown[] = []
+    const capability = { v: 1, actions: [] }
+    const host = createAccountProcesses({ ...deps, firstNotice: () => ({ notice: 'deviceActions', capability }), errorReported: (account, summary) => errors.push([account, summary]) })
+    const told = (account: string) => existsSync(path.join(dir(account), 'told.log'))
+      ? readFileSync(path.join(dir(account), 'told.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line).value) : []
+    try {
+      await Promise.all([host.ensure(A, mint), host.ensure(B, mint)])
+      await vi.waitFor(() => expect([told(A), told(B)]).toEqual([[{ notice: 'deviceActions', capability }], [{ notice: 'deviceActions', capability }]]))
+      host.tellAccount(B, { notice: 'deviceActionEvent', payload: { call_id: 'c1' } })
+      await vi.waitFor(() => expect(told(B)).toHaveLength(2))
+      expect(told(A)).toHaveLength(1)
+      host.windowChanged({ notice: 'notifyAgentRemoval' })
+      await vi.waitFor(() => expect(errors).toHaveLength(2))
+      expect(told(A).at(-1)).toEqual({ notice: 'notifyAgentRemoval' })
+      expect(errors).toEqual(expect.arrayContaining([[A, { type: 'TypeError', of: A }], [B, { type: 'TypeError', of: B }]]))
+    } finally {
+      await host.stopAll()
+    }
+  })
+
   it('names no part of a report it cannot take, a malformed page sign-in or a torn line', async () => {
     const accessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret-part'
     deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', id: 7, accessToken, refreshToken: 'refresh-secret' }) }

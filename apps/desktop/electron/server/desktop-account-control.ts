@@ -27,6 +27,8 @@ export type DesktopControlAnswers = {
   'device-slept': (command: object) => Promise<object>
   /** The computer woke up. */
   'host-resumed': () => Promise<object>
+  /** Something changed in the window (account-ready.ts WindowNotice, the command's `value`). */
+  'window-notice': (command: object) => Promise<object>
 }
 
 /**
@@ -125,6 +127,11 @@ export function reportServingToWindow(serving: Promise<AccountReadiness>, write:
 /** The account's unread badge, on the report channel: first, then on each change (server/account-unread.ts). */
 export function reportUnreadToWindow(count: number, write: (line: string) => void): void {
   write(`${JSON.stringify({ event: 'unread', count })}\n`)
+}
+
+/** An error summary of this process (account-ready.ts reportAccountErrorSummary), on the report channel. */
+export function reportErrorSummaryToWindow(summary: object, write: (line: string) => void): void {
+  write(`${JSON.stringify({ event: 'error-summary', summary })}\n`)
 }
 
 /** The account's device row, on the report channel, once known (account-ready.ts reportAccountDevice). */

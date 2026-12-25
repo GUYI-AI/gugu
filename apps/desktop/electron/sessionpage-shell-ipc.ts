@@ -139,6 +139,8 @@ interface SessionpageAgentIpcDeps {
   localDeviceId: () => Promise<string | null>
   /** Getter: a main.ts `let`, assigned when the device runtime host starts. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
+  /** What is told that an agent was removed: this process's device runtime, or each account process's. */
+  deviceNotices: () => Pick<DeviceRuntimeHost, 'notifyAgentRemoval'> | null
   readAuth: () => Promise<RuntimeAuth | null>
   /** The window's account log said one of my agents changed (@@@owned-agents-changed). */
   ownedAgentsChanged: () => Promise<void>
@@ -153,11 +155,12 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     sessionpagePlatformRecovery,
     localDeviceId,
     deviceRuntimeHost,
+    deviceNotices,
     readAuth,
     ownedAgentsChanged,
   } = deps
   ipcMain.handle('sessionpage:owned-agents-changed', (_event, change?: unknown) => {
-    if (change === 'removed') deviceRuntimeHost()?.notifyAgentRemoval()
+    if (change === 'removed') deviceNotices()?.notifyAgentRemoval()
     return ownedAgentsChanged()
   })
   deps.handleShellChannel(AGENT_CONTEXT_CHANNEL, async (_event, agentUserId: unknown) => {

@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
+import { deviceKind, isDesktopAccountProcess } from '../../../../apps/desktop/shared/device-kind'
 
 type PreviewOptions = {
   preview: {
@@ -29,7 +30,12 @@ function loadDeviceRpcWiring() {
     deviceActionsRuntime: () => ({ rpcHandlers: () => ({ action: vi.fn() }) }),
     tunnelRpcHandlers: () => ({ tunnel: vi.fn() }),
     desktopFiles: { handlers: vi.fn(() => ({ file: vi.fn() })) },
-    process: { env: { GUGU_SERVER_MODE: '0' } },
+    process: { env: { GUGU_SERVER_MODE: '0', GUGU_DEVICE_KIND: 'desktop' } },
+    deviceKind: (): string => deviceKind(globals.process.env),
+    isDesktopAccountProcess: (): boolean => isDesktopAccountProcess(globals.process.env),
+    windowDeviceRpc: vi.fn((types: string[]) => Object.fromEntries(types.map((type) => [type, vi.fn()]))),
+    PASSWORD_AGENT_RPC: 'password.agent',
+    PASSWORD_SAVE_CARD_RPC: 'password.save-card',
     MESSAGE_PREVIEW_EVENT,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/primary-device-rpc-host.ts', import.meta.url), 'utf8')
@@ -76,10 +82,21 @@ describe('primary device RPC wiring', () => {
   it('keeps SSH dispatch independent of realtime and does not register a vault on servers', () => {
     const f = loadDeviceRpcWiring()
     f.process.env.GUGU_SERVER_MODE = '1'
+    f.process.env.GUGU_DEVICE_KIND = 'server'
     const result = f.createHandlers()
     expect(f.createSessionpageSessionDeviceRpcHandlers).toHaveBeenCalledExactlyOnceWith(undefined)
     expect(f.desktopFiles.handlers).toHaveBeenCalledExactlyOnceWith('ssh')
     expect(f.passwordBetaRemoteHandlers).not.toHaveBeenCalled()
     expect(result.handlers).not.toHaveProperty('vault')
+  })
+
+  // The desktop's account process is the device a phone and the account's servers call; the vault stays in the window.
+  it('hands a vault request to the window in the desktop account process', () => {
+    const f = loadDeviceRpcWiring()
+    f.process.env.GUGU_SERVER_MODE = '1'
+    const result = f.createHandlers()
+    expect(f.passwordBetaRemoteHandlers).not.toHaveBeenCalled()
+    expect(f.windowDeviceRpc).toHaveBeenCalledExactlyOnceWith(['password.agent', 'password.save-card'])
+    expect(Object.keys(result.handlers)).toEqual(expect.arrayContaining(['password.agent', 'password.save-card']))
   })
 })

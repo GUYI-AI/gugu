@@ -12,7 +12,7 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
 import { ifPresent, removeStoredFile, signOutRecordBeside } from '../server/stored-path'
 import { sessionDataDirFor } from '../../shared/session-layout'
 import type { WindowAppearance } from '../foundation/window-appearance'
-import type { VoiceCallAnnouncement } from '../account-ready'
+import type { VoiceCallAnnouncement, WindowNotice } from '../account-ready'
 import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
 
 /**
@@ -53,6 +53,8 @@ export type AccountProcessesDeps = {
   makeDirectory: (accountId: string) => void | Promise<void>
   /** What the window is drawn in now (`appearanceChanged` says it moved). */
   appearance: () => WindowAppearance
+  /** What each process is told as it starts to serve, of what the window has that it keeps no copy of. */
+  firstNotice?: () => WindowNotice
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
@@ -63,6 +65,8 @@ export type AccountProcessesDeps = {
   /** A process reported its account's unread badge (server/account-unread.ts): first, then on each change; null once
    * that process ended (no number while none counts, design §3). */
   unreadReported?: (accountId: string, count: number | null) => void
+  /** A process handed over an error summary (account-ready.ts reportAccountErrorSummary). */
+  errorReported?: (accountId: string, summary: unknown) => void
   /** A process that served ended by itself: nobody stopped it. */
   exited?: (accountId: string) => void
 }
@@ -95,7 +99,7 @@ type Proc = {
  */
 type PageSignInTokens = { accessToken: string; refreshToken: string }
 /** What the window asks of a serving process, and what it answers: the report of the same event and id. */
-const QUESTIONS = ['page-sign-in', 'voice-call', 'device-slept', 'host-resumed'] as const
+const QUESTIONS = ['page-sign-in', 'voice-call', 'device-slept', 'host-resumed', 'window-notice'] as const
 type Question = (typeof QUESTIONS)[number]
 type Answer = { accessToken?: unknown; refreshToken?: unknown; delivered?: unknown; error?: unknown }
 type Entry = Proc & {
@@ -232,7 +236,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
     // A report is never logged as it came: a page sign-in carries tokens.
     reports.on('line', (line: string) => {
-      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; count?: unknown; id?: unknown }
+      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; count?: unknown; id?: unknown; summary?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
@@ -248,6 +252,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         entry.asked.get(report.id)?.resolve(report)
         return
       }
+      if (report.event === 'error-summary') return deps.errorReported?.(accountId, report.summary)
       if (report.event === 'unread' && typeof report.count === 'number') {
         if (entry.stopping) return
         return deps.unreadReported?.(accountId, report.count)
@@ -315,22 +320,29 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     return entry
   }
 
+  type Told = 'device-slept' | 'host-resumed' | 'window-notice'
+
   /**
-   * Tells every running process what happened to the computer, one still coming up once it serves. One that did not take
-   * it is logged: nothing waits for this.
+   * Tells the account's process something, once it serves. One that did not take it is logged: nothing waits for this.
    */
-  function tellAll(op: 'device-slept' | 'host-resumed', args: object = {}): void {
-    for (const accountId of intents.keys()) {
-      const entry = liveRun(accountId)?.entry
-      if (!entry || entry.stopping) continue
-      // One that never serves ran no sessions.
-      entry.ready.then(async () => {
-        const { error } = await ask(entry, op, NOTICE_ANSWER_MS, args)
-        if (error !== undefined) throw new Error(String(error))
-      }, noop).catch((error: unknown) => {
-        if (!entry.stopping && entries.get(accountId) === entry) deps.log.error(`the account process did not take ${op}`, { accountId, error: String(error) })
-      })
-    }
+  function tellEntry(accountId: string, entry: Entry, op: Told, args: object): void {
+    // One that never serves ran no sessions.
+    entry.ready.then(async () => {
+      const { error } = await ask(entry, op, NOTICE_ANSWER_MS, args)
+      if (error !== undefined) throw new Error(String(error))
+    }, noop).catch((error: unknown) => {
+      if (!entry.stopping && entries.get(accountId) === entry) deps.log.error(`the account process did not take ${op}`, { accountId, error: String(error) })
+    })
+  }
+
+  function tell(accountId: string, op: Told, args: object = {}): void {
+    const entry = liveRun(accountId)?.entry
+    if (entry && !entry.stopping) tellEntry(accountId, entry, op, args)
+  }
+
+  /** Tells every running process what happened to the computer. */
+  function tellAll(op: Told, args: object = {}): void {
+    for (const accountId of intents.keys()) tell(accountId, op, args)
   }
 
   /** Closes the process's control channel, which stops it; killed if it outstays. Done once it has ended. */
@@ -407,6 +419,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (intent.cancelled) throw stopped()
       const entry = start(accountId, mint, over)
       entries.set(accountId, entry)
+      if (deps.firstNotice) tellEntry(accountId, entry, 'window-notice', { value: deps.firstNotice() })
       intent.entry = entry
       return entry
     })()
@@ -484,6 +497,12 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
     /** The computer woke up: each account's process catches up on what it missed. */
     hostResumed: (): void => tellAll('host-resumed'),
+
+    /** Something changed in the window: every account's process is told (account-ready.ts WindowNotice). */
+    windowChanged: (notice: WindowNotice): void => tellAll('window-notice', { value: notice }),
+
+    /** The same for one account's process: what concerns only it. */
+    tellAccount: (accountId: string, notice: WindowNotice): void => tell(accountId, 'window-notice', { value: notice }),
 
     /** The window is drawn differently: every account's running process is told. One yet to start reads it in its first line. */
     appearanceChanged(): void {
