@@ -30,12 +30,12 @@ const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'SHLVL', 
  * 选了平台模型,后来选自己订阅的终端就仍带着平台的地址和 Key。
  *
  * 名字在运行时从这个 shell 自己的环境里取(这次 spawn 的真实环境,值 ❌ 进命令行 —— 里面有 MCP 授权,
- * 命令行谁都看得见;名字不是秘密)。服务器还没起时这一句失败无妨:那时 new-session 起的服务器全局环境就是这次的。
+ * 命令行谁都看得见;名字不是秘密)。按字节认(`LC_ALL=C`):值里有非 UTF-8 字节时名字照样取得到。服务器还没起时这一句失败无妨:那时 new-session 起的服务器全局环境就是这次的。
  * 只在咕咕自己的服务器(有 socketLabel)上改这个选项,❌ 动用户自己的 tmux。
  */
 function tmuxTakeClientEnvironment(tmux: string): string {
   const own = TMUX_OWN_ENV.join('|');
-  const names = `$({ env; ${tmux} show-environment -g 2>/dev/null; } | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | grep -Ev '^(${own})$' | sort -u | tr '\\n' ' ')`;
+  const names = `$({ env; ${tmux} show-environment -g 2>/dev/null; } | LC_ALL=C sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | LC_ALL=C grep -Ev '^(${own})$' | sort -u | tr '\\n' ' ')`;
   return `${tmux} set-option -g update-environment "${names}" 2>/dev/null; `;
 }
 

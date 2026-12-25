@@ -22,10 +22,10 @@ afterEach(() => {
 
 const base = { PATH: process.env.PATH!, HOME: '/', LANG: 'C.UTF-8', TERM: 'xterm' };
 /** Opens a terminal the way the app does and reads the environment its program got. Without a tty only the attach fails. */
-async function terminal(name: string, env: Record<string, string>): Promise<Map<string, string>> {
+async function terminal(name: string, env: Record<string, string>, before = ''): Promise<Map<string, string>> {
   const out = join(dir, name);
   const line = buildTmuxShellLine(`gugu-${name}`, `env > ${out}.part; mv ${out}.part ${out}; sleep 60`, { binary, socketLabel: label });
-  spawnSync('/bin/sh', ['-c', line], { env: { ...base, TMUX_TMPDIR: dir, ...env } });
+  spawnSync('/bin/sh', ['-c', `${before}${line}`], { env: { ...base, TMUX_TMPDIR: dir, ...env } });
   await expect.poll(() => existsSync(out)).toBe(true);
   return new Map(readFileSync(out, 'utf8').split('\n').filter(Boolean).map((row) => [row.slice(0, row.indexOf('=')), row.slice(row.indexOf('=') + 1)]));
 }
@@ -45,4 +45,11 @@ it.runIf(available)('gives a terminal its own values after one without them', as
   expect(given.get('ANTHROPIC_BASE_URL')).toBe('http://second');
   expect(given.get('ANTHROPIC_API_KEY')).toBe('made-up');
   expect(given.has('OWN')).toBe(false);
+});
+
+it.runIf(available)('reads the names whatever bytes the values hold', async () => {
+  await terminal('first', { OWN: 'first' });
+  const second = await terminal('second', { OWN: 'second' }, "BYTES=$(printf 'a\\377b'); export BYTES; ");
+  expect(second.has('BYTES')).toBe(true);
+  expect(second.get('OWN')).toBe('second');
 });
