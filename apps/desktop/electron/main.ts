@@ -91,7 +91,6 @@ import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectron
 import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
-import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
 import './wechat/handoff' // load order only: used by ./wechat/handoff-host
 import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start

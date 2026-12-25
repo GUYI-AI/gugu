@@ -127,10 +127,6 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     const fresh = await deps.accountProcesses.pageSignIn(accountId)
     return { access_token: fresh.accessToken, refresh_token: fresh.refreshToken }
   })
-  // 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
-  ipcMain.on('device-runtime:scheduled-tasks-changed', () => {
-    deps.state.deviceRuntimeHost?.notifyScheduledTasksChanged()
-  })
   // @@@local-device-self - The renderer should not ask the cloud whether its own machine
   ipcMain.handle('device:get-self-snapshot', () => deps.getLocalDeviceSelfSnapshot())
 }
