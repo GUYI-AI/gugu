@@ -108,7 +108,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
       .run(cid);
   });
   afterEach(() => {
-    for (const notification of notifications.instances) notification.emit('close');
+    for (const notification of notifications.instances) notification.emit('close', {});
     setAgentNotificationOpener(undefined);
     fixture.close();
     mocks.db = undefined;

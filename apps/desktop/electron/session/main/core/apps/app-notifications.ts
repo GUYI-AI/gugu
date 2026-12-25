@@ -96,8 +96,19 @@ function refusalReason(systemError: string): string {
   return `the system did not show the notification: ${systemError}`;
 }
 
-// Retain banners until close/click/refusal, including device banners without an App tag.
-const live = new Set<import('electron').Notification>();
+/**
+ * @@@live-banners - Every banner whose click still counts, oldest first, with what ends it: a click, the person closing it,
+ * the system's refusal, a replacement, another account shown (endBanners), or MAX_LIVE newer ones. A banner that slipped
+ * into the system's notification list is not over: Windows says `close` with `timedOut` for that, macOS says nothing, and
+ * a click there still arrives.
+ */
+const live = new Map<import('electron').Notification, (reason: string) => void>();
+const MAX_LIVE = 100;
+
+/** The window shows another account: no click on the banners so far counts any more, and whoever waits for one is told. */
+export function endBanners(): void {
+  for (const end of [...live.values()]) end('The account changed before the system showed the notification');
+}
 
 function showSystemBanner(
   Notification: typeof import('electron').Notification,
@@ -105,16 +116,20 @@ function showSystemBanner(
   { title, body, silent }: { title: string; body: string; silent: boolean },
 ) {
   const banner = new Notification({ title, body, silent });
-  live.add(banner);
   const click = Promise.withResolvers<boolean>();
   const shown = Promise.withResolvers<void>();
   const release = (clicked: boolean) => {
     live.delete(banner);
     click.resolve(clicked);
   };
-  banner.once('close', () => {
+  const end = (reason: string) => {
     release(false);
-    shown.reject(new Error('The notification closed before the system showed it'));
+    shown.reject(new Error(reason));
+  };
+  live.set(banner, end);
+  if (live.size > MAX_LIVE) live.values().next().value?.('Too many newer notifications');
+  banner.on('close', ({ reason }) => {
+    if (reason !== 'timedOut') end('The notification closed before the system showed it');
   });
   banner.once('click', () => release(true));
   banner.once('show', () => {

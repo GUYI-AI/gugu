@@ -13,7 +13,7 @@ vi.mock('electron', async () => {
   return { Notification: class extends EventEmitter {
     constructor(readonly options: unknown) { super(); f.banners.push(this); }
     show() {}
-    close() { this.emit('close'); }
+    close() { this.emit('close', {}); }
   } };
 });
 vi.mock('./apps-root', () => ({ windowAppSelection: () => f.selection, appsService: () => f.service }));
@@ -198,9 +198,43 @@ it('a waiting agent is not brought up by a click after the account changed, nor 
   f.selection = { accountId: 'a' };
   const closed = agentBannerClicked(waiting);
   await vi.waitFor(() => expect(f.banners).toHaveLength(2));
-  f.banners[1]!.emit('close');
+  f.banners[1]!.emit('close', { reason: 'userCanceled' });
   await expect(closed).resolves.toBe(false);
   expect(f.focus).not.toHaveBeenCalled();
+});
+
+it.each(['agent', 'App'])('still opens what an %s banner names when it is clicked in the notification list, after it timed out', async (kind) => {
+  const { shown } = await setup();
+  const { agentBannerClicked } = await import('./app-notification-window');
+  const clicked = kind === 'agent' ? agentBannerClicked(waiting) : null;
+  if (!clicked) await shown({ chat });
+  await vi.waitFor(() => expect(f.banners).toHaveLength(1));
+  f.banners[0]!.emit('close', { reason: 'timedOut' });
+  await new Promise(resolve => setImmediate(resolve));
+  f.banners[0]!.emit('click');
+  if (clicked) await expect(clicked).resolves.toBe(true);
+  else await vi.waitFor(() => expect(f.background).toHaveBeenCalledExactlyOnceWith(app, event, null));
+  expect(f.focus).toHaveBeenCalledOnce();
+});
+
+it('ends every banner still waiting when another account is shown', async () => {
+  const { agentBannerClicked } = await agentSetup();
+  const { endBanners } = await import('./app-notifications');
+  const clicked = [agentBannerClicked(waiting), agentBannerClicked(waiting)];
+  await vi.waitFor(() => expect(f.banners).toHaveLength(2));
+  for (const banner of f.banners) banner.emit('close', { reason: 'timedOut' });
+  endBanners();
+  await expect(Promise.all(clicked)).resolves.toEqual([false, false]);
+});
+
+it('keeps the latest hundred banners and lets the older ones go', async () => {
+  const { agentBannerClicked } = await agentSetup();
+  const ended: number[] = [];
+  const clicked = Array.from({ length: 101 }, (_, index) => agentBannerClicked(waiting).then((pressed) => { if (!pressed) ended.push(index); return pressed; }));
+  await vi.waitFor(() => expect(f.banners).toHaveLength(101));
+  await vi.waitFor(() => expect(ended).toEqual([0]));
+  f.banners[1]!.emit('click');
+  await expect(clicked[1]).resolves.toBe(true);
 });
 
 it('says why a waiting agent could not be shown, and shows nothing on a Gugu server', async () => {
