@@ -6,6 +6,7 @@ import type { AuthUser } from '@/store/auth'
 import { i18n } from '@/i18n'
 import { clearViewState } from '@/lib/viewStateTable'
 import { followRendererSession } from '@/lib/replica'
+import { edition } from '@gugu/edition/renderer'
 
 const fixtures = vi.hoisted(() => ({
   updateNickname: vi.fn(),
@@ -102,6 +103,12 @@ it('rejects a blank name without applying profile changes', async () => {
   expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe(i18n.t('account.nameRequired', { ns: 'settings' }))
   expect(fixtures.updateNickname).not.toHaveBeenCalled()
   expect(fixtures.updateUser).not.toHaveBeenCalled()
+})
+
+it('offers the occupation editor to an account an organization manages too', async () => {
+  vi.spyOn(edition.account, 'useManaged').mockReturnValue(true)
+  await harness.render(<Editor />)
+  expect(harness.container.querySelector('#settings-account-occupation')).not.toBeNull()
 })
 
 it('requires a description before saving a custom occupation', async () => {
