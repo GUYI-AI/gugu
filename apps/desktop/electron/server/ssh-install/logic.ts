@@ -444,8 +444,8 @@ export const NO_INTERNET_MARK = '__GUGU_NO_INTERNET__'
 const ALIVE_MARK = '__GUGU_ALIVE__'
 /**
  * @@@install-error-mark - `__GUGU_INSTALL_ERROR__ <code>` on stderr, on the line before the sentence for a person.
- * The code is all the desktop reads; the sentence is in the desktop's language. install.sh prints it when GUGU_LANG is
- * set. An install.sh from before the mark fails with sentences only, and the scripts below report it as `old_script`.
+ * The desktop reads the code; the sentence is in the desktop's language. install.sh prints both when GUGU_LANG is set.
+ * An install.sh from before the mark fails with sentences only, and the scripts below report it as `old_script`.
  */
 const INSTALL_ERROR_MARK = '__GUGU_INSTALL_ERROR__'
 type InstallErrorCode = 'download' | 'other_backend' | 'cannot_run' | 'old_script' | 'other'
@@ -937,7 +937,11 @@ export function classifyInstallFailure(
 /** 那台机器是不是下载站连不上(→ 改走本机下载后传过去)。 */
 export function isNoInternet(result: { code: number | null; stdout: string; stderr: string }): boolean {
   if (result.code === NO_INTERNET_EXIT && result.stdout.includes(NO_INTERNET_MARK)) return true
-  return installError(result.stderr)?.code === 'download'
+  const code = installError(result.stderr)?.code
+  // For an install.sh from before the mark. Delete once the script on the stable download site prints the mark: a stable
+  // release can put the desktop out before the script.
+  if (code === 'old_script') return /查不到版本信息|下载失败:/.test(result.stderr)
+  return code === 'download'
 }
 
 /** 下载脚本的机器可读行 → 版本 / 总量 / 已下字节(每段输出里取最新的)。 */

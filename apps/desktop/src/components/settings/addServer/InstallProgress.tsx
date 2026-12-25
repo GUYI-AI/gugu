@@ -60,7 +60,7 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
 ])
 
 /** A retry hits the same refusal: another account holds the machine, or the download site serves the wrong thing. */
-const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend', 'installerOutdated', 'noDownloadSite'])
+const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend', 'noDownloadSite'])
 
 export function InstallProgress({
   state,
