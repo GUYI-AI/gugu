@@ -369,7 +369,8 @@ export default {
     },
     "machines": {
       "loading": "Loading machines…",
-      "empty": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. The machine will appear here.",
+      "emptyTitle": "No machines",
+      "empty": "Install Gugu on a computer and sign in with the same account. The machine will appear here.",
       "loadFailed": "Could not load the machine list",
       "sessionCount_one": "{{count}} agent",
       "sessionCount_other": "{{count}} agents",
