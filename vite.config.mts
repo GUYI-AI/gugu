@@ -70,17 +70,6 @@ const buildTag = process.env.GUGU_BUILD_TAG ?? ''
 // @@@obfuscate-own-chunks (#7195) — 默认关。只作用于本次渲染层 rollup 构建,不碰主进程 / preload / worker 那些单独的构建。
 const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER)
 
-// @@@region - `GUGU_REGION=cn` builds the mainland China edition (packages/core/src/shared/region.ts).
-const guguRegion = process.env.GUGU_REGION ?? ''
-if (guguRegion !== '' && guguRegion !== 'cn') throw new Error(`Unknown GUGU_REGION '${guguRegion}' — expected cn or unset`)
-// The China edition's site, market and server downloads (apps/desktop/electron/regions.json). Empty stays empty, never
-// the other edition's: development runs before the names exist, and packaging refuses them (electron-builder.cjs).
-// The esbuild bundles below need the constant too: without it they read '' (the other edition) and say nothing.
-const regionDefine = { __GUGU_REGION__: JSON.stringify(guguRegion) }
-const cnRegion = guguRegion === 'cn'
-  ? JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/regions.json', import.meta.url)), 'utf-8')).cn
-  : null
-
 // @@@5813 更新说明的取件地址 —— 官网帮助中心里这个端的那一份。内容的家在官网,应用只是读者。
 //
 // ⚠️ 这组地址**只给 web / 手机壳用**:它们的 origin 是普通 https,站点对这一支发了
@@ -93,7 +82,7 @@ const updateFeeds = JSON.parse(
   readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
 ) as { market: string }
 // The App market's base URL for the page (phoneApps.ts), baked from the same file so the renderer never imports it.
-const marketUrl = cnRegion ? cnRegion.feeds.market : updateFeeds.market
+const marketUrl = updateFeeds.market
 const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
 
 // @@@env-registry (#2782) - 必须在下面读 process.env 之前跑：GUGU_DB_TARGET 选中的那套整体写进
@@ -103,10 +92,6 @@ const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
 // @@@db-announce `pnpm dev` 是裸 vite，此前整条路上没有任何一层说过「这次连的是哪个库」。
 // product spec 要求未声明时也必须把库显示出来，不允许悄悄连上。
 activateDbEnv()
-if (cnRegion) {
-  process.env.GUGU_SITE_ORIGIN ??= cnRegion.siteOrigin
-  process.env.GUGU_SERVER_DOWNLOAD_BASE ??= cnRegion.feeds.serverDownload
-}
 
 const guguTarget = process.env.GUGU_TARGET ?? 'electron'
 const isElectronTarget = guguTarget === 'electron'
@@ -115,6 +100,9 @@ const viteOwnsElectronProcess =
 // @@@gugu-tier - build-time deployment tier; `pnpm build:beta` sets GUGU_TIER=beta. Inlined into the
 // main and renderer bundles as __GUGU_TIER__: the home and external link scheme share this tier.
 const guguTier = process.env.GUGU_TIER ?? 'production'
+// @@@region - `GUGU_REGION=cn` builds the mainland China edition (packages/core/src/shared/region.ts).
+const guguRegion = process.env.GUGU_REGION ?? ''
+if (guguRegion !== '' && guguRegion !== 'cn') throw new Error(`Unknown GUGU_REGION '${guguRegion}' — expected cn or unset`)
 const guguBuildDistribution = process.env.GUGU_BUILD_DISTRIBUTION ?? 'local'
 if (guguBuildDistribution !== 'local' && guguBuildDistribution !== 'published') {
   throw new Error(
@@ -281,7 +269,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
           ))],
           outfile: resolve(outDir, 'codex-app-server-acp.mjs'),
           ...NODE_ESM_BUNDLE,
-          define: regionDefine,
         })
         // Hermes over `hermes serve` (Hermes Desktop's backend): ACP to Gugu, the serve gateway's JSON-RPC to the
         // user's own hermes over the local transport (@gugu/core/local/loopback).
@@ -292,7 +279,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
           ))],
           outfile: resolve(outDir, 'hermes-serve-acp.mjs'),
           ...NODE_ESM_BUNDLE,
-          define: regionDefine,
         })
         // #6335 咕咕 MCP 的 stdio ⇄ HTTP 中继:Antigravity 终端腿的 `agy` 按托管 mcp_config.json 起它
         // (理由见文件抬头)。SDK 一并打进单文件 —— 它由 agy 在用户机器上起,旁边没有 node_modules。
@@ -302,7 +288,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
             import.meta.url,
           ))],
           outfile: resolve(outDir, 'gugu-mcp-stdio-relay.mjs'),
-          define: regionDefine,
           bundle: true,
           platform: 'node',
           format: 'esm',
@@ -485,7 +470,6 @@ async function buildAppRuntime(outDir: string): Promise<void> {
     // Served by the host, never bundled: the entry imports the modules by URL.
     external: ['/_gugu/*'] as string[],
     logLevel: 'warning',
-    define: regionDefine,
   } as const
   await esbuild.build({ ...common, entryPoints: [src('gugu-entry.ts')], outfile: resolve(outDir, 'gugu.js'), format: 'iife' })
   // The host's look, which gugu.js writes into every App page right after itself (app-runtime/ui): ui.js, and ui.css
@@ -600,7 +584,6 @@ function phoneAppsPlugin(outDir: string) {
         await esbuild.build({
           entryPoints: [fileURLToPath(new URL(`./apps/desktop/src/session/app-runtime/${name}-entry.ts`, import.meta.url))],
           outfile: resolve(runtimeDir, `${name}.js`),
-          define: regionDefine,
           bundle: true,
           platform: 'browser',
           target: APP_PAGE_TARGET,
