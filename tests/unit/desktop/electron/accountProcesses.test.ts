@@ -17,7 +17,7 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 // process holds the account's lock (fake.lock, its pid) from its first line, before any grant, while it runs; reports `needs-grant` on file descriptor 3 when no
 // sign-in is stored and takes the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later,
 // and `device` (its own pid in the id: each process is told apart) FAKE_DEVICE_MS after that, and exits by itself
-// FAKE_CRASH_MS after that if set. Of the commands it takes `appearance` (appended to appearances.log); the end of stdin stops it (143), FAKE_STOP_MS later, or never
+// FAKE_CRASH_MS after that if set. Of the commands it answers `busy-agents` with FAKE_BUSY (never when unset) and takes `appearance` (appended to appearances.log); the end of stdin stops it (143), FAKE_STOP_MS later, or never
 // (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log. FAKE_RAW_REPORT is reported in place of `ready`.
 // A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
 // work whether or not its stdin is still open — unless the account's lock is held by a live process (9): if the
@@ -73,6 +73,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   const command = JSON.parse(line)
   if (input.signOut) process.exit(4)
+  if (command.op === 'busy-agents') {
+    if (process.env.FAKE_BUSY) fs.writeSync(3, JSON.stringify({ event: 'busy-agents', id: command.id, busyAgents: JSON.parse(process.env.FAKE_BUSY) }) + '\\n')
+    return
+  }
   if (command.op === 'appearance') return fs.appendFileSync(path.join(input.directory, 'appearances.log'), JSON.stringify(command.appearance) + '\\n')
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
@@ -112,7 +116,7 @@ beforeEach(() => {
     log: { info: () => undefined, error: () => undefined },
     appearance: () => ({ locale: 'zh-CN', dark: false }),
     makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '', FAKE_BUSY: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -234,12 +238,37 @@ describe('account processes', () => {
     await expect(createAccountProcesses(deps).ensure(B, mint)).rejects.toThrow('cannot serve: EADDRINUSE')
   })
 
+  // Quitting to update stops every account's process, so what each one has running is what the restart interrupts.
+  it('counts the busy sessions of every account\'s process, the ones in the background too', async () => {
+    expect(await processes.busyAgents()).toBe(0)
+    deps.env = { ...deps.env, FAKE_BUSY: '1' }
+    await processes.ensure(A, mint)
+    deps.env = { ...deps.env, FAKE_BUSY: '2' }
+    // Still coming up when asked: waited for, not counted as none.
+    void processes.ensure(B, mint)
+    await vi.waitFor(() => expect(starts(B)).toHaveLength(1))
+    expect(await processes.busyAgents()).toBe(3)
+    await processes.stop(A)
+    expect(await processes.busyAgents()).toBe(2)
+  })
+
+  it('gives no count, rather than none, when a running process does not say', async () => {
+    deps.busyAnswerMs = 200
+    processes = createAccountProcesses(deps)
+    await processes.ensure(A, mint)
+    await expect(processes.busyAgents()).rejects.toThrow('did not')
+    await processes.stop(A)
+    deps.env = { ...deps.env, FAKE_BUSY: 'null' }
+    await processes.ensure(A, mint)
+    await expect(processes.busyAgents()).rejects.toThrow('could not count its sessions: no session host')
+  })
+
   // Cold review of #6082: a report is never logged as it came, since a page sign-in carries tokens.
   it('names no part of a report it cannot take, a malformed page sign-in or a torn line', async () => {
     const accessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret-part'
     deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', id: 7, accessToken, refreshToken: 'refresh-secret' }) }
     const malformed = await createAccountProcesses(deps).ensure(A, mint).then(() => null, (error: Error) => error.message)
-    expect(malformed).toContain('page sign-in for no request')
+    expect(malformed).toContain('page-sign-in for no request')
     deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', accessToken }).slice(0, -5) }
     const torn = await createAccountProcesses(deps).ensure(B, mint).then(() => null, (error: Error) => error.message)
     expect(torn).toContain('unreadable report')

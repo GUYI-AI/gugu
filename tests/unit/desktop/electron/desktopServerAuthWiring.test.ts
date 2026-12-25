@@ -16,7 +16,11 @@ function setup(SERVER_MODE: boolean) {
   const getSupabaseAnonKey = vi.fn(() => 'test-key')
   const process = { pid: 72, kill: vi.fn() }
   const SERVER_LOGIN_ACTION = 'signed-out-help'
+  const sessions = vi.fn(() => ({ busyAgents: 2 }))
+  const loadEmdashBridge = vi.fn((): { sessionpageVersionSwitchActivity: typeof sessions } | null => ({ sessionpageVersionSwitchActivity: sessions }))
+  const serveAccountBusyAgents = vi.fn((_read: () => number | null) => {})
   const globals = {
+    serveAccountBusyAgents, loadEmdashBridge,
     SERVER_MODE, createServerAuthProvider, getSupabaseUrl, getSupabaseAnonKey, SERVER_LOGIN_ACTION,
     createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout, stopAccountProcess: vi.fn(), serveAccountAuth: vi.fn(), readAuth: vi.fn(),
   }
@@ -47,6 +51,17 @@ describe('desktop server authentication wiring', () => {
     expect(f.serverAuth).toBeNull()
     expect(f.createServerAuthProvider).not.toHaveBeenCalled()
     expect(f.getSupabaseUrl).not.toHaveBeenCalled()
+    expect(f.serveAccountBusyAgents).not.toHaveBeenCalled()
+  })
+
+  // What the account process tells the window that asks before a restart: its own session host's count.
+  it('counts busy sessions from the session host when asked, and none without one', () => {
+    const f = setup(true)
+    const [read] = f.serveAccountBusyAgents.mock.calls[0]
+    expect(f.loadEmdashBridge).not.toHaveBeenCalled()
+    expect(read()).toBe(2)
+    f.loadEmdashBridge.mockReturnValue(null)
+    expect(read()).toBeNull()
   })
 
   it('adopts the provider and invalidates device projections before the delayed expiry exit', () => {

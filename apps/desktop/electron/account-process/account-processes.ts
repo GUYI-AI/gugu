@@ -23,8 +23,9 @@ import type { WindowAppearance } from '../foundation/window-appearance'
  * process keeps its own key there, as a server's account does (electron-shim.ts @@@host-secret-key).
  *
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, appearance }`,
- * then `{ op: 'grant', grant }` when the process asks for one, and `{ op: 'appearance', appearance }` whenever what the
- * window is drawn in changes (foundation/window-appearance.ts); its end stops the process. A sign-out is a process of its
+ * then `{ op: 'grant', grant }` when the process asks for one, `{ op: 'appearance', appearance }` whenever what the
+ * window is drawn in changes (foundation/window-appearance.ts), and `{ op, id }` for what the window asks of it (a page
+ * sign-in, its busy sessions), answered by id on its report channel; its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
@@ -55,6 +56,7 @@ export type AccountProcessesDeps = {
   readyTimeoutMs?: number
   /** How long a process may take to stop (or a sign-out to finish) before it is killed. */
   stopTimeoutMs?: number
+  busyAnswerMs?: number
   /** A process reported its device row (`device(accountId)` has it from now on). */
   deviceReported?: (accountId: string) => void
   /** A process reported its account's unread badge (server/account-unread.ts): first, then on each change; null once
@@ -91,11 +93,14 @@ type Proc = {
  * until then. Stopping, no grant goes to it, and its start no longer comes up.
  */
 type PageSignInTokens = { accessToken: string; refreshToken: string }
+/** What the window asks of a serving process, and what it answers: the report of the same event and id. */
+type Question = 'page-sign-in' | 'busy-agents'
+type Answer = { accessToken?: unknown; refreshToken?: unknown; busyAgents?: unknown; error?: unknown }
 type Entry = Proc & {
   ready: Promise<RunningAccount>
   device: string | null
-  /** Page sign-ins asked of it (`pageSignIn`), by id, until it answers on its report channel. */
-  pageSignIns: Map<string, PromiseWithResolvers<PageSignInTokens>>
+  /** What was asked of it (`ask`), by id, until it answers on its report channel. */
+  asked: Map<string, PromiseWithResolvers<Answer>>
 }
 
 /**
@@ -136,6 +141,9 @@ export const ACCOUNT_READY_TIMEOUT_MS = 60_000
 
 /** A stop (or sign-out) gets this long before the process is killed: quitting, inside the app's quit phase. */
 export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
+
+/** The person has pressed a button and waits: how long the processes get to say what they have running (`busyAgents`). */
+const BUSY_ANSWER_MS = 10_000
 
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
@@ -220,7 +228,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
     // A report is never logged as it came: a page sign-in carries tokens.
     reports.on('line', (line: string) => {
-      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown; count?: unknown; id?: unknown; accessToken?: unknown; refreshToken?: unknown }
+      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; count?: unknown; id?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
@@ -231,11 +239,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         entry.device = report.deviceId
         return deps.deviceReported?.(accountId)
       }
-      if (report.event === 'page-sign-in') {
-        if (typeof report.id !== 'string') return fail(new Error('it reported a page sign-in for no request'))
-        const asked = entry.pageSignIns.get(report.id)
-        if (typeof report.accessToken === 'string' && typeof report.refreshToken === 'string') asked?.resolve({ accessToken: report.accessToken, refreshToken: report.refreshToken })
-        else asked?.reject(new Error(`The account process gave the page no sign-in: ${String(report.error)}`))
+      if (report.event === 'page-sign-in' || report.event === 'busy-agents') {
+        if (typeof report.id !== 'string') return fail(new Error(`it answered ${report.event} for no request`))
+        entry.asked.get(report.id)?.resolve(report)
         return
       }
       if (report.event === 'unread' && typeof report.count === 'number') {
@@ -258,7 +264,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       ended,
       ready: ready.promise,
       device: null,
-      pageSignIns: new Map(),
+      asked: new Map(),
       stopping: false,
       stop() {
         entry.stopping = true
@@ -269,7 +275,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     void ended.then((outcome) => {
       reports.close()
       deps.unreadReported?.(accountId, null)
-      for (const asked of entry.pageSignIns.values()) asked.reject(new Error('The account process ended before it gave the page a sign-in'))
+      for (const asked of entry.asked.values()) asked.reject(new Error('The account process ended before it answered'))
       if (entries.get(accountId) === entry) entries.delete(accountId)
       entry.device = null
       const byItself = !entry.stopping, served = settled
@@ -278,6 +284,37 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (byItself && served) deps.exited?.(accountId)
     })
     return entry
+  }
+
+  /** Asks the serving process `op` on its control channel; fails when no answer comes within `ms`. */
+  async function ask(entry: Entry, op: Question, ms: number): Promise<Answer> {
+    const id = randomBytes(8).toString('hex'), answer = Promise.withResolvers<Answer>()
+    entry.asked.set(id, answer)
+    const timer = setTimeout(() => answer.reject(new Error(`The account process did not answer ${op} within ${ms} ms`)), ms)
+    timer.unref()
+    try {
+      await writeLine(entry.child, { op, id })
+      return await answer.promise
+    } finally {
+      clearTimeout(timer)
+      entry.asked.delete(id)
+    }
+  }
+
+  /** How many sessions stopping this process would interrupt. One that never served ran none. */
+  async function busyAgentsOf(entry: Entry, ms: number): Promise<number> {
+    const late = Promise.withResolvers<never>()
+    const timer = setTimeout(() => late.reject(new Error(`The account process did not say within ${ms} ms what it has running`)), ms)
+    timer.unref()
+    try {
+      return await Promise.race([late.promise, entry.ready.then(async () => {
+        const { busyAgents, error } = await ask(entry, 'busy-agents', ms)
+        if (typeof busyAgents !== 'number') throw new Error(`The account process could not count its sessions: ${String(error ?? 'no session host')}`)
+        return busyAgents
+      }, () => 0)])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /** Closes the process's control channel, which stops it; killed if it outstays. Done once it has ended. */
@@ -419,17 +456,22 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       await run.ready
       const entry = run.entry
       if (!entry || entry.stopping) throw new Error(`The process of ${accountId} is stopping`)
-      const id = randomBytes(8).toString('hex'), asked = Promise.withResolvers<PageSignInTokens>()
-      entry.pageSignIns.set(id, asked)
-      const timer = setTimeout(() => asked.reject(new Error('The account process gave the page no sign-in within 30 s')), 30_000)
-      timer.unref()
-      try {
-        await writeLine(entry.child, { op: 'page-sign-in', id })
-        return await asked.promise
-      } finally {
-        clearTimeout(timer)
-        entry.pageSignIns.delete(id)
-      }
+      const { accessToken, refreshToken, error } = await ask(entry, 'page-sign-in', 30_000)
+      if (typeof accessToken !== 'string' || typeof refreshToken !== 'string') throw new Error(`The account process gave the page no sign-in: ${String(error)}`)
+      return { accessToken, refreshToken }
+    },
+
+    /**
+     * How many sessions stopping every account's process (quitting) would interrupt, each as its own process counts them.
+     * Fails when a running one does not say: an unknown count is not none.
+     */
+    async busyAgents(): Promise<number> {
+      const counts = await Promise.all([...intents.keys()].map(async (accountId) => {
+        const entry = liveRun(accountId)?.entry
+        // Not spawned yet, or already stopping: a restart interrupts nothing of it.
+        return !entry || entry.stopping ? 0 : busyAgentsOf(entry, deps.busyAnswerMs ?? BUSY_ANSWER_MS)
+      }))
+      return counts.reduce((total, count) => total + count, 0)
     },
 
     /** The window is drawn differently: every account's running process is told. One yet to start reads it in its first line. */

@@ -13,6 +13,11 @@ let auth: (() => Promise<RuntimeAuth | null>) | null = null
 export function serveAccountAuth(read: () => Promise<RuntimeAuth | null>): void { auth = read }
 export function accountAuth(): Promise<RuntimeAuth | null> { return auth ? auth() : Promise.resolve(null) }
 
+let busy: (() => number | null) | null = null
+/** How this account process counts the sessions a restart would interrupt (main.ts, server mode), for the window. */
+export function serveAccountBusyAgents(read: () => number | null): void { busy = read }
+export function accountBusyAgents(): number | null { return busy?.() ?? null }
+
 let settle: ((readiness: AccountReadiness) => void) | null = null
 const settled = new Promise<AccountReadiness>((resolve) => { settle = resolve })
 

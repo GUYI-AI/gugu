@@ -121,3 +121,14 @@ it('projects the real turn ending when the intermediate ready state was coalesce
     ]);
   }
 });
+
+it('parks a turn that another follows, and goes idle when none does', () => {
+  const working = summary({ lifecycle: 'working' });
+  const continuing = summary({ continuing: true });
+  expect(deriveAcpAgentStatusActions(working, continuing)).toMatchObject([
+    { kind: 'event', event: { type: 'stop', payload: { backgroundTasks: 1 } } },
+  ]);
+  expect(deriveAcpAgentStatusActions(continuing, summary())).toMatchObject([
+    { kind: 'event', event: { type: 'background', payload: { backgroundTasks: 0 } } },
+  ]);
+});

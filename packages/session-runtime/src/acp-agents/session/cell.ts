@@ -275,6 +275,7 @@ export class SessionCell {
   private lastFailureProvisional = false;
   /** 宿主要求关掉这条会话(stop / 删除 / 换运行时)。之后线断了是我们断的,在飞的那一轮是被停下,不是失败。 */
   private retrying: SessionState['retrying'] = null;
+  private continuing = false;
   private closeRequested = false;
   private preparationRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private preparationRetryDelay = 1500;
@@ -388,6 +389,7 @@ export class SessionCell {
 
   get sessionState(): SessionState {
     const state = { ...this.machine.sessionState(this.transcript.activeTurn?.id ?? null), retrying: this.retrying ? { ...this.retrying } : null };
+    if (this.continuing && state.lifecycle === 'ready') state.continuing = true;
     return this.reverting ? { ...state, canSubmit: false } : state;
   }
 
@@ -1705,6 +1707,7 @@ export class SessionCell {
   }
 
   private openTurnCompletion(): void {
+    this.continuing = false;
     if (this.activeTurnCompletion) return;
     this.activeTurnCompletion = new Promise<Result<SessionPromptResult, AcpSendPromptError>>((resolve) => {
       this.resolveActiveTurnCompletion = resolve;
@@ -1830,6 +1833,12 @@ export class SessionCell {
       return;
     }
     if (event.state === 'unknown') return;
+    // Set before the turn settles, so no reading shows it ended and not continuing. Only an idle report changes it:
+    // the next turn's start clears it with the work already open (`openTurnCompletion`).
+    if (event.state === 'idle' && (event._meta?.guguContinues === true) !== this.continuing) {
+      this.continuing = !this.continuing;
+      this.deps.callbacks?.onSessionStateChanged?.();
+    }
     if (event.retrying !== undefined) {
       this.retrying = event.retrying ? { ...event.retrying } : null;
       this.deps.callbacks?.onSessionStateChanged?.();
