@@ -34,19 +34,24 @@ it('a person and an agent in a group get the same card: width, action layout and
   const p = await card(person)
   const a = await card(agent)
   expect(a.width).toBe(p.width)
-  // Whisper and Find messages are the same buttons, same size and same glyphs, for both kinds.
-  expect(a.actions.slice(0, 2)).toEqual(p.actions.slice(0, 2))
+  // Whisper and Find messages are the same buttons and glyphs for both kinds; the row is shared equally, so its width follows the count.
+  const look = (one: typeof p) => one.actions.slice(0, 2).map(({ text, height, svg }) => ({ text, height, svg }))
+  expect(look(a)).toEqual(look(p))
+  for (const one of [a, p]) expect(Math.max(...one.actions.map(b => b.width)) - Math.min(...one.actions.map(b => b.width))).toBeLessThanOrEqual(1)
   // Rows stay per kind (@@@1344(a)): a person in a group shows Group role and Gugu ID, an agent in a group does not.
   expect(p.fields).toEqual(expect.arrayContaining(['role', 'id']))
   expect(a.fields).not.toContain('role')
   expect(a.fields).not.toContain('id')
 })
 
-it("someone else's agent has no Share; a person's Share is the same third button", async () => {
+it("someone else's agent has no Share; a person's Share sits on the Gugu ID row", async () => {
   await page.viewport(1100, 800)
+  const share = () => harness.container.querySelector('[data-profile-field="id"] [data-testid="member-profile-share-button"]')
   const p = await card(person)
+  expect(share()?.getAttribute('aria-label')).toBe('Share')
   const a = await card(agent)
-  expect(p.actions.map((b) => b.text)).toEqual(['Whisper', 'Search', 'Share'])
+  expect(share()).toBeNull()
+  expect(p.actions.map((b) => b.text)).toEqual(['Whisper', 'Search'])
   expect(a.actions.map((b) => b.text)).toEqual(['Whisper', 'Search'])
 })
 
