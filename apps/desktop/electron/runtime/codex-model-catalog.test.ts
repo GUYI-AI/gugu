@@ -42,19 +42,22 @@ describe('a connection through the format converter', () => {
   });
 });
 
-describe('Persistent on a model codex already knows', () => {
-  const ladder = [{ effort: 'low', description: 'low' }, { effort: 'high', description: 'high' }];
-  const listed = (efforts: string[]) =>
-    codexModelCatalog([{ id: 'gpt-5.5-relay', displayName: 'relay', contextWindow: null, efforts }],
-      [{ slug: 'gpt-5.5', supported_reasoning_levels: ladder }])
+describe('declared levels on a model codex already knows', () => {
+  const ladder = (...efforts: string[]) => efforts.map((effort) => ({ effort, description: effort }));
+  const listed = (slug: string, efforts: string[], table: { slug: string; supported_reasoning_levels: unknown }[]) =>
+    codexModelCatalog([{ id: slug, displayName: slug, contextWindow: null, efforts }], table)
       .models[0]!.supported_reasoning_levels.map((level: { effort: string }) => level.effort);
 
-  it('is added when declared, so codex accepts the change to it', () => {
-    expect(listed(['high', 'persistent'])).toEqual(['low', 'high', 'persistent']);
+  it('adds none, which no ladder lists, so thinking can be switched off', () => {
+    const table = [{ slug: 'gpt-5.6-terra', supported_reasoning_levels: ladder('low', 'high') }];
+    expect(listed('gpt-5.6-terra', ['none', 'low', 'high'], table)).toEqual(['low', 'high', 'none']);
   });
 
-  it('is the only level added: codex 0.136.0 does not start on a ladder naming `max`', () => {
-    expect(listed(['high', 'max'])).toEqual(['low', 'high']);
-    expect(listed([])).toEqual(['low', 'high']);
+  it('leaves out a level this codex does not know: 0.136.0 does not start on a ladder naming max', () => {
+    const old = [{ slug: 'gpt-5.5', supported_reasoning_levels: ladder('low', 'high', 'xhigh') }];
+    expect(listed('gpt-5.5', ['high', 'max'], old)).toEqual(['low', 'high', 'xhigh']);
+    // A later table names max on another model, so this codex reads it.
+    const later = [...old, { slug: 'gpt-5.6-sol', supported_reasoning_levels: ladder('low', 'max') }];
+    expect(listed('gpt-5.5', ['high', 'max'], later)).toEqual(['low', 'high', 'xhigh', 'max']);
   });
 });
