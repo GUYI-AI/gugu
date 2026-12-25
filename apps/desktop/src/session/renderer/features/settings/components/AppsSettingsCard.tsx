@@ -6,6 +6,7 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-request';
 import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkills';
 import { SkillMarket } from '@renderer/features/apps/skill-market/SkillMarket';
+import { skillPlace } from '@renderer/features/apps/skill-market/skill-market';
 import { hasMarket, installedShown, closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
@@ -56,6 +57,7 @@ import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketInstall
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/apps/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/apps/panel/connector-market-page';
+import { connectorPlace } from '@renderer/features/apps/panel/connector-market-catalog';
 import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-market';
 import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
@@ -177,7 +179,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       moveAppsLocation((here) => ({ ...here, installed: undefined, detail: undefined }));
     }
   };
-  const [skillCategory, setSkillCategory] = useState('all');
   const [agentCategory, setAgentCategory] = useState<AgentMarketFilter>('all');
   const [chip, setChip] = useState<'all' | MarketCategory>('all');
   // 刚在产品页里装好的那一个:那一页头下面说一句「装好了」和去哪找它。
@@ -192,6 +193,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   });
 
   const scroller = () => scrollingAncestor(rootRef.current);
+  // The connector and skill markets keep their own words, pages and scroll (@@@market-listing).
+  const place = installedShown(location) ? null : tab === 'connectors' ? connectorPlace : tab === 'skills' ? skillPlace : null;
   const [query, setQuery] = useState('');
   // 搜索词打到服务端去,所以敲字要缓一拍 —— 每个字符一趟请求是在替用户刷自己的清单接口。
   const debouncedQuery = useDebounce(tab === 'market' ? query.trim() : '', 250);
@@ -327,7 +330,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // An App's page opens at its top; the list comes back as far down as it was left.
   useLayoutEffect(() => {
     const scrolled = scroller();
-    if (scrolled) scrolled.scrollTop = detailId ? 0 : location.scroll ?? 0;
+    if (scrolled && (detailId || !place)) scrolled.scrollTop = detailId ? 0 : location.scroll ?? 0;
   }, [detailId, tab]);
   useBrowseList(rootRef, scroller, browsing?.subject.manifest.id ?? skillId, shelf.status === 'ready' ? shelf.items.length : 0);
 
@@ -948,8 +951,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       containerClassName="w-full min-w-0"
       placeholder={searchPlaceholder}
       aria-label={searchPlaceholder}
-      value={query}
-      onChange={(event) => { setQuery(event.target.value); if (tab === 'skills' && event.target.value) setSkillCategory('all'); }}
+      value={place ? place.query : query}
+      onChange={(event) => (place ? place.search : setQuery)(event.target.value)}
     />
   );
 
@@ -1171,10 +1174,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         <fieldset disabled={!!notice?.readOnly} className="contents">
           {listing && installedPage}
 
-          {shownTab === 'skills' && <SkillMarket query={query} category={skillCategory} onCategory={(next) => { setSkillCategory(next); setQuery(''); }} selected={skillId}
+          {shownTab === 'skills' && <SkillMarket selected={skillId}
             onOpen={(id) => (skillId ? replacePage : openPage)({ page: 'skill', extensionId: id })} onBack={() => closeAppsDetail({ ...location, detail: undefined })} />}
 
-          {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
+          {shownTab === 'connectors' && <ConnectorMarketPage />}
 
           {shownTab === 'experts' && (
             <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert}
