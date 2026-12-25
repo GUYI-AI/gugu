@@ -1,4 +1,3 @@
-import { hideBlocked, useHiddenSenders } from '@/lib/safety'
 import { readableTopic } from '../lib/readableTopic'
 import { useReplica, valueOf } from '../lib/replica'
 import { subscribeTopicLineChanges } from '../lib/topicLineChanges'
@@ -38,11 +37,8 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
   const state = useSyncExternalStore(subscribe, read)
   const actions = useMemo(() => actionsOf(chatId, viewport), [actionsOf, chatId, viewport])
   const { messageWindow, memberReadSeqs, memberJoinSeqs } = state
-  const hidden = useHiddenSenders()
-  const messages = useMemo(() => hideBlocked(messageWindow.messages, hidden), [messageWindow.messages, hidden])
-  const shownWindow = useMemo(() => messages === messageWindow.messages ? messageWindow : { ...messageWindow, messages }, [messageWindow, messages])
-  const { hasOlder: hasMoreOlder } = messageWindow
-  return { ...actions, setFollowingTail, messages, messageWindow: shownWindow, memberReadSeqs, memberJoinSeqs, hasMoreOlder,
+  const { messages, hasOlder: hasMoreOlder } = messageWindow
+  return { ...actions, setFollowingTail, messages, messageWindow, memberReadSeqs, memberJoinSeqs, hasMoreOlder,
     loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading, messageWindowReady: state.openSettled,
     messagesError: access.errorOf(chatId) }
 }

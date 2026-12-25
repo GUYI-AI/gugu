@@ -34,7 +34,6 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
 import { CN_BUILD } from '@gugu/core/shared/region'
-import { useIsBlocked } from '@/lib/safety'
 import { ContactSafetyActions } from '../safety/SafetyActions'
 import { useIpRegionField } from '../safety/useSafety'
 import { useGroupMemberships } from './groupMemberships'
@@ -107,7 +106,6 @@ function HumanDetail({
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
   const hasFields = Boolean(contact.email || bio)
-  const blocked = useIsBlocked(contact.id)
   const ip = useIpRegionField(contact.id)
 
   return (
@@ -136,12 +134,12 @@ function HumanDetail({
       </div>}
 
       <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
-        {blocked ? null : <ActionButton
+        <ActionButton
           primary
           icon={phoneDirectory ? null : <MessageCircle size={15} />}
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
-        />}
+        />
         {CN_BUILD ? <ContactSafetyActions person={{ id: contact.id, name }} isAgent={false} phone={phoneDirectory} /> : null}
       </div>
 
