@@ -10,7 +10,6 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { TourBubble } from '@/components/productTour/TourBubble';
 import { Hint } from '@/components/ui/Tooltip';
 import { MeSlot } from '@/components/me/MeSlot';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { requestShellChatAction, useTourOnScreen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
@@ -223,7 +222,7 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
           body: shortcut ? translate('sidebar.introCollapseBody', { shortcut }) : translate('sidebar.introCollapseBodyNoShortcut'),
         }
       : tip === 'history'
-        ? { title: translate('sidebar.introHistoryTitle'), body: CN_BUILD ? translate('sidebar.introHistoryBodyNoImport') : translate('sidebar.introHistoryBody', { tools: importableTools(locale) }) }
+        ? { title: translate('sidebar.introHistoryTitle'), body: translate('sidebar.introHistoryBody', { tools: importableTools(locale) }) }
         : null;
   return (
     <>

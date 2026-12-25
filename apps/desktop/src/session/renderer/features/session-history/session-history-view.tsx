@@ -3,7 +3,6 @@ import { devicesModel } from '@/store/devicesCache';
 import { metadataSeparator } from '@/i18n/format'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { MachineConnectionEmpty, MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { machineUnavailableReason, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { isImeComposing } from '@/lib/ime';
@@ -131,8 +130,6 @@ type StatusFilter = SessionHistoryStatusFilter;
 
 /** 滚到底一次多要这么多目录(每台机器)。 */
 const BATCH_SIZE = 50;
-/** The China edition lists no other app's sessions: there is no source to pick and nothing is ever not imported. */
-const STATUS_FILTERS = SESSION_HISTORY_STATUSES.filter((value) => !CN_BUILD || value !== 'not-imported');
 /**
  * 一节展开后先露几条、「再加载」每次多几条(owner 2026-11-27 00:59「几百条在这儿不成超长串了」:各节默认收起,
  * 点节头才展开,先带回 20 条,节底「再加载 20 条（还有 N 条没展开）」)。随目录页每节也只带回这么多:
@@ -885,32 +882,28 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
               </DropdownMenuTrigger>
               {/* 档名带引擎名和「本机未导入」,窄了会折成两行:给够宽度,档名不换行。 */}
               <DropdownMenuContent align="start" className="whitespace-nowrap">
-                {!CN_BUILD && (
-                  <>
-                  <DropdownMenuGroup label={translate('sessionHistory.colSource')}>
-                    <DropdownMenuRadioGroup value={source} onValueChange={(value: SourceFilter) => setSource(value)}>
-                      <DropdownMenuRadioItem value="all" data-testid="session-history-filter-source-all">
-                        {translate('sessionHistory.sourceAll')}
+                <DropdownMenuGroup label={translate('sessionHistory.colSource')}>
+                  <DropdownMenuRadioGroup value={source} onValueChange={(value: SourceFilter) => setSource(value)}>
+                    <DropdownMenuRadioItem value="all" data-testid="session-history-filter-source-all">
+                      {translate('sessionHistory.sourceAll')}
+                    </DropdownMenuRadioItem>
+                    {SESSION_HISTORY_SOURCES.map((value) => (
+                      <DropdownMenuRadioItem key={value} value={value} data-testid={`session-history-filter-source-${value}`}>
+                        {/* 本机引擎这几档里全是还没导入的(导入过的已经是咕咕会话),档名上说清楚。 */}
+                        {value === 'gugu'
+                          ? translate('sessionHistory.filterDefault')
+                          : translate('sessionHistory.sourceLocal', { engine: sourceLabel(value, translate) })}
                       </DropdownMenuRadioItem>
-                      {SESSION_HISTORY_SOURCES.map((value) => (
-                        <DropdownMenuRadioItem key={value} value={value} data-testid={`session-history-filter-source-${value}`}>
-                          {/* 本机引擎这几档里全是还没导入的(导入过的已经是咕咕会话),档名上说清楚。 */}
-                          {value === 'gugu'
-                            ? translate('sessionHistory.filterDefault')
-                            : translate('sessionHistory.sourceLocal', { engine: sourceLabel(value, translate) })}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  </>
-                )}
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
                 <DropdownMenuGroup label={translate('sessionHistory.colStatus')}>
                   <DropdownMenuRadioGroup value={status} onValueChange={(value: StatusFilter) => setStatus(value)}>
                     <DropdownMenuRadioItem value="all" data-testid="session-history-filter-status-all">
                       {translate('sessionHistory.statusAll')}
                     </DropdownMenuRadioItem>
-                    {STATUS_FILTERS.map((value) => (
+                    {SESSION_HISTORY_STATUSES.map((value) => (
                       <DropdownMenuRadioItem key={value} value={value} data-testid={`session-history-filter-status-${value}`}>
                         {translate(STATUS_MESSAGE_KEY[value])}
                       </DropdownMenuRadioItem>
@@ -1213,7 +1206,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                   : translate('sessionImport.emptyHintIndexing')}
               </span>
             ) : null}
-            {!CN_BUILD && localPage && localPage.local === null ? <span>{translate('sessionHistory.localUnavailable')}</span> : null}
+            {localPage && localPage.local === null ? <span>{translate('sessionHistory.localUnavailable')}</span> : null}
           </div>
 
           {actionError ? (
