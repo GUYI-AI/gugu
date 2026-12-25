@@ -10,7 +10,8 @@ export function InlineAction({ onClick, testId, children }: { onClick: () => voi
       className={cn(
         'inline h-auto min-h-0 whitespace-normal max-[719px]:min-h-0 border-0 p-0 align-baseline',
         'text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--primary)]',
-        'hover:underline hover:not-data-disabled:bg-transparent',
+        // --primary is the ink of the text around it: the line is what says it can be pressed.
+        'underline decoration-[var(--faint-fg)] underline-offset-[3px] hover:decoration-current hover:not-data-disabled:bg-transparent',
       )}
       onClick={onClick}
       data-testid={testId}

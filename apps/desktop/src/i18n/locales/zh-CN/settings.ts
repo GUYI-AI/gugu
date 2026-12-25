@@ -742,7 +742,6 @@ export default {
         "waiting": "等待机器上线…",
         "appeared": "{{name}} 已添加"
       },
-      "installingOn": "正在添加 {{target}}",
       "steps": {
         "connect": "连接",
         "detect": "识别系统",
