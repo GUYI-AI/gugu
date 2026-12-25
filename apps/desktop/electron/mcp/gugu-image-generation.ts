@@ -36,6 +36,9 @@ export const imageGenerationArgs = CN_BUILD
   ? imageArgs.extend({ for_avatar: z.boolean().optional().describe('true when the picture is to be a face (an avatar): its AI-generated notice is then drawn bottom-centre, where a round crop keeps it.') })
   : imageArgs
 
+/** The model skips an optional argument it is not told about where it chooses the tool. */
+export const FACE_HINT = CN_BUILD ? ' Whenever the picture will be anyone\'s avatar or face, you must set for_avatar: true.' : ''
+
 /** The same request with the notice placed for a round crop. */
 export function facePlacement(options: Record<string, unknown> | undefined): Record<string, unknown> {
   return { ...options, extra_fields: { ...(options?.extra_fields as object | undefined), aigc_label_position: 'bottom_center' } }

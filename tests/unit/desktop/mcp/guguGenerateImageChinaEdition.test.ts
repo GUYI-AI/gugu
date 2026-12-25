@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@gugu/core/shared/region', () => ({ CN_BUILD: true }))
 // @ts-expect-error — the injected MCP server is an untyped .mjs; the runtime import works.
-import { callTool } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { callTool, TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import { EXPERT_GUIDE } from '../../../../apps/desktop/electron/mcp/expert-guide'
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
@@ -34,7 +34,8 @@ describe('generate_image for a face', () => {
     expect(await drawn({ prompt: 'a fox', for_avatar: false })).toEqual({ prompt: 'a fox', size: '1024x1024' })
   })
 
-  it('is what the expert guide asks for', () => {
+  it('is asked for where the tool is chosen, and by the expert guide', () => {
+    expect((TOOL_DEFS as Array<{ name: string; description: string }>).find((tool) => tool.name === 'generate_image')!.description).toContain('for_avatar: true')
     expect(EXPERT_GUIDE.text).toContain('generate_image (for_avatar: true)')
   })
 })
