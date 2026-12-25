@@ -17,3 +17,5 @@ export const modelRoute: ModelRoute = {
     if (!Object.keys(env).length) throw fail();
   },
 };
+
+export { ownAccounts } from './ownAccounts';
