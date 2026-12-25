@@ -2,7 +2,7 @@ import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { currentAuthSessionSignal } from './authSessionLoss'
 import { displayIdentityFromRow, type DisplayIdentity } from './displayIdentity'
 import { identityDb } from './supabase'
-export const DISPLAY_IDENTITY_SELECT = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, agent_public, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, local_path, created_at, updated_at, onboarded_at'
+export const DISPLAY_IDENTITY_SELECT = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, local_path, created_at, updated_at, onboarded_at'
 async function readActiveDisplayIdentities(query: PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<DisplayIdentity[]> {
   const { data, error } = await query
   if (error) throw new Error(error.message)

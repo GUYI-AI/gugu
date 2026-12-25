@@ -102,19 +102,7 @@ export default {
     "none": "Status unavailable"
   },
   "agentShare": {
-    "guguNumber": "Gugu ID",
-    "close": "Close",
-    "dialog": "Share {{name}}",
-    "generatePoster": "Create contact poster",
-    "inviteLink": "Invite link",
-    "numberUnassigned": "Not assigned",
     "copied": "Copied",
-    "copyRow": "Copy {{label}}",
-    "makePublic": "Make public",
-    "makingPublic": "Making public…",
-    "makePublicHint": "Make it public to get a Gugu ID and invite link.",
-    "makePublicFailed": "Could not make the agent public",
-    "makePrivateFailed": "Could not turn off public sharing"
   },
   "dialog": {
     "close": "Close dialog",

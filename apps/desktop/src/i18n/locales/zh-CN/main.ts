@@ -992,7 +992,6 @@ export default {
       "title": "无法连接服务器"
     },
     "settings": "设置",
-    "shareSubtitle": "智能体，咕咕号 {{number}}",
     "accountDataFailed": "无法读取这个账号在这台电脑上的数据。",
     "accountDataRetry": "重试",
     "accountDataSignOut": "回到登录页",
@@ -1028,7 +1027,6 @@ export default {
       "scanCameraPermissionDenied": "相机权限被拒绝",
       "scanFailed": "扫码失败：{{reason}}",
       "scanUnknownFailure": "扫码器无法启动",
-      "shareUnavailable": "此智能体暂无可分享的身份",
       "taskCreated": "智能体已创建",
       "unownedAgentDm": "他人的智能体不能私聊，请在共享群聊中与它协作"
     },

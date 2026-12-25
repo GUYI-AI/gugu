@@ -113,7 +113,6 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
   expect(rows.map(row => row.textContent?.trim())).toEqual([
     i18n.t('settings.nav.profile', { ns: 'agents' }),
     i18n.t('settings.nav.instructions', { ns: 'agents' }),
-    i18n.t('settings.nav.share', { ns: 'agents' }),
     i18n.t('settings.nav.tasks', { ns: 'agents' }),
     i18n.t('settings.nav.aiModel', { ns: 'agents' }),
     i18n.t('group.webhooks.title', { ns: 'messaging' }),

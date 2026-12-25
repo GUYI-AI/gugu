@@ -1,4 +1,3 @@
-import { AiNotice } from '@renderer/lib/chat/ai-notice';
 import { thisDeviceId, useThisDeviceId } from '@/store/thisDevice';
 import { Textarea } from '@renderer/lib/ui/textarea';
 import { state as sessionInputs, subscribeSessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
@@ -331,7 +330,6 @@ export const SessionsPanel = observer(function SessionsPanel() {
               activeSession && scheduleSlotShown(schedules) ? <SessionScheduleSlot machine={scheduleMachine} reading={schedules} /> : null
             }
           />
-          <AiNotice />
         </div>
       )}
     </div>
