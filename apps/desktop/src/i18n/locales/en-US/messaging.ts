@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
@@ -16,7 +15,7 @@ export default {
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
-    "pigeonPack": "Pigeon stickers",
+    "pigeonPack": "Gugu stickers",
     "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
     "loading": "Loading…"
@@ -382,7 +381,6 @@ export default {
       "mentions": "Only notify the {{count}} mentioned",
       "directed": "Only notify these {{count}}",
       "everyone": "Notify everyone",
-      "passive": "No agents notified. Mention one to notify them.",
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
@@ -997,9 +995,8 @@ export default {
       "questionInSession": "Answer in the agent"
     },
     "unread": "Unread",
-    "aiSent": CN_BUILD ? "AI generated" : "AI sent",
-    "aiNote": "(AI-generated content)",
-    "agentSentForYou": CN_BUILD ? "Sent for you by {{agent}} · AI generated" : "Sent for you by {{agent}}",
+    "aiSent": "AI sent",
+    "agentSentForYou": "Sent for you by {{agent}}",
     "openSendingAgent": "Open {{agent}}’s chat",
     "sendingAgentRemoved": "The sending Agent has been removed",
     "openSendingAgentFailed": "Could not open the sending Agent’s chat",
@@ -1043,36 +1040,6 @@ export default {
     },
     "searchChats": "Search chats",
     "title": "Send to"
-  },
-  "safety": {
-    "report": "Report",
-    "ipRegion": "IP location",
-    "reportMessage": "Report message",
-    "reportUser": "Report user",
-    "reportAgent": "Report agent",
-    "reportGroup": "Report group",
-    "reason": "Reason",
-    "reasonsFailed": "The reasons didn't load. Try again.",
-    "note": "Details",
-    "notePlaceholder": "Details (optional)",
-    "submit": "Submit",
-    "submitted": "Report sent",
-    "submitFailed": "The report wasn't sent. Try again.",
-    "rejectedLabel": "Failed review",
-    "albumImagesRejected": "{{count}} failed review",
-    "albumFilesRejected": "{{count}} failed review",
-    "refused": {
-      "content_rejected": "This message breaks the content rules and wasn't sent. Edit it and send again.",
-      "account_restricted": "Your account is restricted, so you can't do this right now.",
-      "friendship_unavailable": "You can't message this person.",
-      "group_unavailable": "This group has been shut down."
-    },
-    "denied": {
-      "content_rejected": "This breaks the content rules. Edit it and try again.",
-      "account_restricted": "Your account is restricted, so you can't do this right now.",
-      "friendship_unavailable": "You can't add this person.",
-      "group_unavailable": "This group has been shut down."
-    }
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>: ",

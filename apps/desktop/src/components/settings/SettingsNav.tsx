@@ -1,5 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { useIpRegionField } from '../safety/useSafety'
 import { useSettingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
@@ -169,12 +167,6 @@ function warmSettingsSection(key: string): void {
   if (key === 'model' && platformModels.peek().state === 'unknown') void platformModels.prefetch()
 }
 
-/** China edition: my own IP region, under my number. */
-function IpRegionLine({ userId }: { userId: string }) {
-  const field = useIpRegionField(userId)
-  return field ? <div className="gg-settings-identity-id">{field.label} {field.value}</div> : null
-}
-
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
   const sections = useSettingsSectionsForAccount(availableSections, edition.account.useManaged(), mobile)
@@ -229,7 +221,6 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 </span>
               ) : t('settings.guguNumberUnassigned')}
             </div>
-            {CN_BUILD ? <IpRegionLine userId={user.id} /> : null}
           </div>
         )}
 

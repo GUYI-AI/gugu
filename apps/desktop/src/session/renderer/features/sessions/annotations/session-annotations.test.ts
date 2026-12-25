@@ -148,6 +148,18 @@ describe('submitted annotation language', () => {
   });
 });
 
+describe('the file a comment is on', () => {
+  it('goes with the send as fileItemId; a computer path has none', () => {
+    const draft = new SessionAnnotations();
+    const item = '0b6f6a3e-5a8f-4d8e-9a43-2a7d0c1e9f10';
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item}` }, places: [{ at: { line: '3' } }], annotation: 'Why?' });
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item.toUpperCase()}#line=9` }, places: [], annotation: 'And here' });
+    draft.add({ kind: 'file', file: { name: 'local.md', target: '/home/me/local.md' }, places: [], annotation: 'Local' });
+    const sent = annotatedSend('', draft.items).annotations!;
+    expect(sent.map(a => a.fileItemId)).toEqual([item, item, undefined]);
+  });
+});
+
 describe('the conversation annotation draft', () => {
   it('shares a chat draft across tab and composer without aliasing any task or other chat', () => {
     const id = crypto.randomUUID();
@@ -188,6 +200,22 @@ describe('the conversation annotation draft', () => {
     sessionAnnotations.forSession('one').add(page());
     expect(sessionAnnotations.forSession('one').items).toHaveLength(1);
     expect(sessionAnnotations.forSession('two').items).toHaveLength(0);
+  });
+
+  it('counts a comment as sent when it was only opened and cancelled while Send waited', async () => {
+    const draft = new SessionAnnotations();
+    const first = draft.add(page('First'));
+    const second = draft.add(page('Second'));
+    const sent = draft.items;
+    await sendComposerInput(annotatedSend('', sent), { hasFailedAttachments: () => false, attachedFiles: () => 0,
+      committed: () => draft.submitted(sent), deliver: async (_text, _annotations, accept) => {
+        // Cancelling writes back the words the box opened with, typed over or not.
+        draft.update(first.id, 'First');
+        draft.update(second.id, 'Half a thought');
+        draft.update(second.id, 'Second');
+        accept();
+      } });
+    expect(draft.items).toEqual([]);
   });
 
   it('edits and deletes one item while preserving the others and their reference numbers', () => {

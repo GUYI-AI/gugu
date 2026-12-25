@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -15,7 +14,6 @@ export default {
     "cancelling": "正在取消…",
     "continueLocalCleanup": "继续清理本机",
     "code": "邮箱验证码",
-    "smsCode": "短信验证码",
     "resend": "重新发送",
     "cancel": "取消",
     "deleting": "正在注销账号…",
@@ -111,7 +109,6 @@ export default {
     "unlinked": "未绑定",
     "linkGoogle": "绑定 Google",
     "unlinkGoogle": "解绑 Google",
-    "phone": "手机号",
     "sameEmailNote": "登录邮箱与 Google 地址相同，请先更换邮箱再解绑。",
     "working": "正在处理…",
     "retry": "重试",
@@ -374,7 +371,7 @@ export default {
       "manual": "在设备上手动运行",
       "verified": "我已通过独立渠道核对，指纹一致",
       "trust": "更新信任并连接",
-      "promptTitle": "SSH 登录 · {{name}}",
+      "promptTitle": "SSH 登录，{{name}}",
       "backToTask": "返回智能体",
       "heartbeat": "设备心跳",
       "reportedUpdate": "上次上报的更新",
@@ -639,7 +636,6 @@ export default {
       "confirmationRequired": "更新「{{name}}」上的咕咕需要重启，你可以选择重启时间。",
       "waitingIdle": "「{{name}}」有智能体在运行，空闲后自动更新。",
       "updateNow": "现在重启更新",
-      "later": "稍后",
       "updateNowConfirm": "现在重启「{{name}}」上的咕咕？正在运行的智能体可能被中断。",
       "confirmRestart": "重启",
       "reinstall": "「{{name}}」上的咕咕 server 版本过旧，无法自动更新。请在该设备上重新运行安装命令：",
@@ -893,7 +889,7 @@ export default {
       "signInNoAccount": "打开咕咕并以此账号登录，该设备将显示在上方。",
       "steps": {
         "mac1": "打开下载的 .dmg，将「咕咕」拖入「应用程序」。",
-        "mac3": "如需让助理在该 Mac 上创建日程、读取文件，请在其咕咕中打开「设置 → 设备 → 这台电脑能做的事」并连接。",
+        "mac3": "如需让助理在该 Mac 上创建日程、读取文件，请在其咕咕中打开「设置 → 本机控制」并连接。",
         "windows1": "运行下载的安装程序。",
         "desktop3": "智能体可在这台电脑上运行；助理调用日历、文件等功能目前仅支持 Mac。",
         "linux1": "授予运行权限：右键文件 →「属性」→ 打开「允许作为程序执行」，或在终端运行下面的命令。",
@@ -1138,7 +1134,7 @@ export default {
     "invalidTier": "无法读取会员信息，请更新应用后重试"
   },
   "model": {
-    "membersOnly": CN_BUILD ? '当前账号无法使用以下模型' : "开通会员后可用",
+    "membersOnly": "开通会员后可用",
     "noMatch": "没有匹配的模型",
     "providerName": "咕咕",
     "providedDescription": "咕咕账号自带",

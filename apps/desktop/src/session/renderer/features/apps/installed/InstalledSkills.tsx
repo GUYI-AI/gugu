@@ -15,7 +15,7 @@ import { useOpenWebLink } from '@/hooks/useOpenWebLink'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
-import { hasMarket, openAppsLocation } from '@renderer/features/apps/apps-location'
+import { openAppsLocation } from '@renderer/features/apps/apps-location'
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
 import { SHARED_SKILLS_GROUP, SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
@@ -158,8 +158,8 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
       icon: market ? marketFace(skill.name, market.repo) : skillIcon,
       // One from the market says so and leads back to its page there.
       open: open(skill, market ? <span className="gg-installed-skill-meta">{t('installedManager.skillFrom.library')}
-        {hasMarket('skills') && <MarketButton size="xs" variant="link" onClick={() => openAppsLocation({ tab: 'skills', detail: { page: 'skill', extensionId: market.id } })}>
-          {t('installedManager.viewInMarket')}</MarketButton>}</span> : t('installedManager.skillFrom.library')),
+        <MarketButton size="xs" variant="link" onClick={() => openAppsLocation({ tab: 'skills', detail: { page: 'skill', extensionId: market.id } })}>
+          {t('installedManager.viewInMarket')}</MarketButton></span> : t('installedManager.skillFrom.library')),
       enabled: skill.enabled,
       setEnabled: async (value) => {
         try { await library.setEnabled(skill.id, value) }
