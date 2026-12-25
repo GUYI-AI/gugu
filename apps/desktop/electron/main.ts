@@ -515,6 +515,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
   copy: () => hostCopy().accountProcess,
   homeChanged: (home) => {
     state.emdashBridgeModule?.setWindowAppAccount(home?.accountId ?? null)
+    windowDeviceActions().accounts.shown(home?.accountId ?? null)
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
@@ -688,8 +689,8 @@ const serverTunnelHost = createServerTunnelHost({
 })
 const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
 
-const { deviceActionsRuntime, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
-  localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => state.deviceRuntimeHost, SERVER_MODE,
+const { deviceActionsRuntime, windowDeviceActions, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
+  localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => state.deviceRuntimeHost,
 })
 installResourceMonitorHost(deviceActionsRuntimeInstance)
 
@@ -1009,7 +1010,7 @@ installSshMachines({
   rendererAccountKnown: rendererAccountKnown.promise,
   readAuth,
   requireAuth,
-  deviceActionsRuntime,
+  windowDeviceActions,
   crossMachine,
   localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
   localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),

@@ -131,6 +131,7 @@ export const DATA = {
   'extension-market': 'again',
   'extension-sessions': 'again',
   migrations: 'again',
+  'pictures-to-scale': 'again',
   'project-kind-migration.json': 'again',
   run: 'again',
   'session-journal-export.done': 'again',

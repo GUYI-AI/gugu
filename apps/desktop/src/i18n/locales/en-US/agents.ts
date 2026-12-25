@@ -1,5 +1,5 @@
 export default {
-  "cardActions": { "mention": "@ Mention", "openSession": "Open session" },
+  "cardActions": { "mention": "Mention", "openSession": "Open", "openSessionTitle": "Open session" },
   "common": {
     "add": "Add",
     "back": "Back",

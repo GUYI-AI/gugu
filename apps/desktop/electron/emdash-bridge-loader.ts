@@ -17,6 +17,7 @@ import {
 import { createLogger } from './lib/logger'
 import { deviceKind } from '../shared/device-kind'
 import { callWindow, onWindowAttached } from './server/window-calls'
+import { clearPicturesToScale } from './imagePreview'
 import {
   APP_HOST_ACTION_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
@@ -95,6 +96,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       : process.env.GUGU_SERVER_MODE === '1' ? request => callWindow('appIcon', request) : 'window')
     const desktopAccount = deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1'
     if (desktopAccount) {
+      clearPicturesToScale()
       emdashBridge.setNotificationWindow(input => callWindow('appNotification', input))
       emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
       emdashBridge.setPageLink(request => callWindow('appBridge', request))
