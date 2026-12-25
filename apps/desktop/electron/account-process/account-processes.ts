@@ -12,6 +12,8 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
 import { ifPresent, removeStoredFile, signOutRecordBeside } from '../server/stored-path'
 import { sessionDataDirFor } from '../../shared/session-layout'
 import type { WindowAppearance } from '../foundation/window-appearance'
+import type { VoiceCallAnnouncement } from '../account-ready'
+import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -25,7 +27,7 @@ import type { WindowAppearance } from '../foundation/window-appearance'
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, appearance }`,
  * then `{ op: 'grant', grant }` when the process asks for one, `{ op: 'appearance', appearance }` whenever what the
  * window is drawn in changes (foundation/window-appearance.ts), and `{ op, id }` for what the window asks of it (a page
- * sign-in), answered by id on its report channel; its end stops the process. A sign-out is a process of its
+ * sign-in, a voice call, the computer's sleep and wake), answered by id on its report channel; its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
@@ -93,8 +95,9 @@ type Proc = {
  */
 type PageSignInTokens = { accessToken: string; refreshToken: string }
 /** What the window asks of a serving process, and what it answers: the report of the same event and id. */
-type Question = 'page-sign-in'
-type Answer = { accessToken?: unknown; refreshToken?: unknown; error?: unknown }
+const QUESTIONS = ['page-sign-in', 'voice-call', 'device-slept', 'host-resumed'] as const
+type Question = (typeof QUESTIONS)[number]
+type Answer = { accessToken?: unknown; refreshToken?: unknown; delivered?: unknown; error?: unknown }
 type Entry = Proc & {
   ready: Promise<RunningAccount>
   device: string | null
@@ -140,6 +143,11 @@ export const ACCOUNT_READY_TIMEOUT_MS = 60_000
 
 /** A stop (or sign-out) gets this long before the process is killed: quitting, inside the app's quit phase. */
 export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
+
+/** A call's lease is renewed every few seconds and runs out after 15 (agent-voice-call): a slower answer is no use. */
+const VOICE_CALL_ANSWER_MS = 5_000
+/** A computer just woken is busy: its processes get this long to take what happened. */
+const NOTICE_ANSWER_MS = 30_000
 
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
@@ -235,8 +243,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         entry.device = report.deviceId
         return deps.deviceReported?.(accountId)
       }
-      if (report.event === 'page-sign-in') {
-        if (typeof report.id !== 'string') return fail(new Error(`it answered ${report.event} for no request`))
+      if (QUESTIONS.includes(report.event as Question)) {
+        if (typeof report.id !== 'string') return fail(new Error(`it answered ${String(report.event)} for no request`))
         entry.asked.get(report.id)?.resolve(report)
         return
       }
@@ -283,17 +291,45 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   }
 
   /** Asks the serving process `op` on its control channel; fails when no answer comes within `ms`. */
-  async function ask(entry: Entry, op: Question, ms: number): Promise<Answer> {
+  async function ask(entry: Entry, op: Question, ms: number, args: object = {}): Promise<Answer> {
     const id = randomBytes(8).toString('hex'), answer = Promise.withResolvers<Answer>()
     entry.asked.set(id, answer)
     const timer = setTimeout(() => answer.reject(new Error(`The account process did not answer ${op} within ${ms} ms`)), ms)
     timer.unref()
     try {
-      await writeLine(entry.child, { op, id })
+      await writeLine(entry.child, { ...args, op, id })
       return await answer.promise
     } finally {
       clearTimeout(timer)
       entry.asked.delete(id)
+    }
+  }
+
+  /** The process of the account's latest run, once it serves. */
+  async function serving(accountId: string): Promise<Entry> {
+    const run = liveRun(accountId)
+    if (!run) throw new Error(`No process of ${accountId} runs`)
+    await run.ready
+    const entry = run.entry
+    if (!entry || entry.stopping) throw new Error(`The process of ${accountId} is stopping`)
+    return entry
+  }
+
+  /**
+   * Tells every running process what happened to the computer, one still coming up once it serves. One that did not take
+   * it is logged: nothing waits for this.
+   */
+  function tellAll(op: 'device-slept' | 'host-resumed', args: object = {}): void {
+    for (const accountId of intents.keys()) {
+      const entry = liveRun(accountId)?.entry
+      if (!entry || entry.stopping) continue
+      // One that never serves ran no sessions.
+      entry.ready.then(async () => {
+        const { error } = await ask(entry, op, NOTICE_ANSWER_MS, args)
+        if (error !== undefined) throw new Error(String(error))
+      }, noop).catch((error: unknown) => {
+        if (!entry.stopping && entries.get(accountId) === entry) deps.log.error(`the account process did not take ${op}`, { accountId, error: String(error) })
+      })
     }
   }
 
@@ -431,15 +467,23 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
      * the window kept no longer renews. Its latest run's process, once it serves; refused when none runs.
      */
     async pageSignIn(accountId: string): Promise<PageSignInTokens> {
-      const run = liveRun(accountId)
-      if (!run) throw new Error(`No process of ${accountId} runs to give its page a sign-in`)
-      await run.ready
-      const entry = run.entry
-      if (!entry || entry.stopping) throw new Error(`The process of ${accountId} is stopping`)
-      const { accessToken, refreshToken, error } = await ask(entry, 'page-sign-in', 30_000)
+      const { accessToken, refreshToken, error } = await ask(await serving(accountId), 'page-sign-in', 30_000)
       if (typeof accessToken !== 'string' || typeof refreshToken !== 'string') throw new Error(`The account process gave the page no sign-in: ${String(error)}`)
       return { accessToken, refreshToken }
     },
+
+    /** A voice call of one of the account's sessions, told to the session where it runs: whether the session took it. */
+    async announceVoiceCall(accountId: string, call: VoiceCallAnnouncement): Promise<boolean> {
+      const { delivered, error } = await ask(await serving(accountId), 'voice-call', VOICE_CALL_ANSWER_MS, call)
+      if (typeof delivered !== 'boolean') throw new Error(`The account process did not take the voice call: ${String(error)}`)
+      return delivered
+    },
+
+    /** The computer was asleep: each account's process records it in its own activity, and stops counting it as idle. */
+    deviceSlept: (sleep: ConfirmedSleep): void => tellAll('device-slept', sleep),
+
+    /** The computer woke up: each account's process catches up on what it missed. */
+    hostResumed: (): void => tellAll('host-resumed'),
 
     /** The window is drawn differently: every account's running process is told. One yet to start reads it in its first line. */
     appearanceChanged(): void {

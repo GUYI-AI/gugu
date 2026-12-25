@@ -8,7 +8,10 @@ const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
 
-const answers = { 'page-sign-in': async () => ({ accessToken: 'a', refreshToken: 'r' }) }
+const answers = {
+  'page-sign-in': async () => ({ accessToken: 'a', refreshToken: 'r' }),
+  'voice-call': async () => ({ delivered: true }), 'device-slept': async () => ({}), 'host-resumed': async () => ({}),
+}
 
 // The account process stops itself through its own stop, never a signal to itself: on Windows process.kill(own pid) is
 // TerminateProcess(1), which skipped every handler and left the process with exit code 1 where Mac and Linux exit 143.
@@ -98,6 +101,14 @@ describe('the desktop account process control channel', () => {
     await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop, answers, () => {}))
       .rejects.toThrow('unknown command sign-out')
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('hands a command\'s own fields to its answer', async () => {
+    const written: string[] = []
+    const voice = vi.fn(async (_command: object) => ({ delivered: false }))
+    await followDesktopControl(lines('{"op":"voice-call","id":"one","sessionId":"s","active":true,"callId":"c"}'), vi.fn(), { ...answers, 'voice-call': voice }, line => { written.push(line) })
+    await vi.waitFor(() => expect(written).toEqual(['{"event":"voice-call","id":"one","delivered":false}\n']))
+    expect(voice).toHaveBeenCalledWith({ op: 'voice-call', id: 'one', sessionId: 's', active: true, callId: 'c' })
   })
 
   // Design §2: the window's page of this account no longer renews its kept sign-in; this process grants a fresh one.

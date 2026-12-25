@@ -73,6 +73,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   const command = JSON.parse(line)
   if (input.signOut) process.exit(4)
+  if (command.op === 'voice-call' || command.op === 'device-slept' || command.op === 'host-resumed') {
+    fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
+    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'session-a' } : {}) }) + '\\n')
+  }
   if (command.op === 'appearance') return fs.appendFileSync(path.join(input.directory, 'appearances.log'), JSON.stringify(command.appearance) + '\\n')
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
@@ -232,6 +236,31 @@ describe('account processes', () => {
     await expect(createAccountProcesses(deps).ensure(A, mint)).rejects.toThrow('exited before it served')
     deps.env = { ...deps.env, FAKE_EXIT: '', FAKE_FAIL: '1' }
     await expect(createAccountProcesses(deps).ensure(B, mint)).rejects.toThrow('cannot serve: EADDRINUSE')
+  })
+
+  // The window hears the computer's power events and holds the voice call; the sessions are in the accounts' processes.
+  const told = (account: string) => existsSync(path.join(dir(account), 'told.log'))
+    ? readFileSync(path.join(dir(account), 'told.log'), 'utf8').trim().split('\n').map(line => ({ ...JSON.parse(line), id: undefined })) : []
+
+  it('tells a voice call to its account\'s process alone, and answers what the session said', async () => {
+    await processes.ensure(A, mint)
+    await processes.ensure(B, mint)
+    await expect(processes.announceVoiceCall(A, { sessionId: 'session-a', active: true, callId: 'call-1' })).resolves.toBe(true)
+    await expect(processes.announceVoiceCall(A, { sessionId: 'elsewhere', active: true, callId: 'call-2' })).resolves.toBe(false)
+    expect(told(A)[0]).toEqual({ op: 'voice-call', sessionId: 'session-a', active: true, callId: 'call-1' })
+    expect(told(B)).toEqual([])
+    await processes.stop(A)
+    await expect(processes.announceVoiceCall(A, { sessionId: 'session-a', active: false, callId: 'call-1' })).rejects.toThrow('No process of acct-a runs')
+  })
+
+  it('tells every account\'s process of the computer\'s sleep and wake, one still coming up too', async () => {
+    await processes.ensure(A, mint)
+    void processes.ensure(B, mint)
+    await vi.waitFor(() => expect(starts(B)).toHaveLength(1))
+    processes.deviceSlept({ since: 1_000, until: 61_000, source: 'native-power' })
+    processes.hostResumed()
+    const both = [{ op: 'device-slept', since: 1_000, until: 61_000, source: 'native-power' }, { op: 'host-resumed' }]
+    await vi.waitFor(() => { expect(told(A)).toEqual(both); expect(told(B)).toEqual(both) })
   })
 
   // Cold review of #6082: a report is never logged as it came, since a page sign-in carries tokens.

@@ -21,6 +21,12 @@ export async function* takingAppearance(lines: AsyncIterator<string>, take: (app
 export type DesktopControlAnswers = {
   /** A fresh sign-in for the window's page of this account (design §2). */
   'page-sign-in': () => Promise<{ accessToken: string; refreshToken: string }>
+  /** A voice call of one of its sessions (account-ready.ts VoiceCallAnnouncement), and whether the session took it. */
+  'voice-call': (command: object) => Promise<{ delivered: boolean }>
+  /** The computer was asleep (the command's `since`, `until`, `source`). */
+  'device-slept': (command: object) => Promise<object>
+  /** The computer woke up. */
+  'host-resumed': () => Promise<object>
 }
 
 /**
@@ -36,9 +42,9 @@ export async function followDesktopControl(lines: AsyncIterator<string>, stop: (
     if (next.done) return stop()
     const command = JSON.parse(next.value) as { op?: unknown; id?: unknown }
     const op = command.op
-    if (op !== 'page-sign-in' || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(op)}`)
+    if (typeof op !== 'string' || !Object.hasOwn(answers, op) || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(op)}`)
     const id = command.id
-    void answers[op]().then(
+    void answers[op as keyof DesktopControlAnswers](command).then(
       (answer) => write(`${JSON.stringify({ event: op, id, ...answer })}\n`),
       (error: unknown) => write(`${JSON.stringify({ event: op, id, error: error instanceof Error ? error.message : String(error) })}\n`))
   }
