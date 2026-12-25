@@ -1,3 +1,4 @@
+import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveSessionRuntimeCompatible } from '@gugu/session-core/agents/plugins';
 import { ensureHooksInstalled } from '@main/core/agent-hooks/hook-config-service';
@@ -39,6 +40,13 @@ vi.mock('@main/worker-manifest', async (importOriginal) => ({
   ...await importOriginal<typeof import('@main/worker-manifest')>(),
   guguMcpStdioRelayEntryPath: () => '/fixtures/mcp-relay.cjs',
 }));
+
+const region = vi.hoisted(() => ({ china: false }));
+vi.mock('@gugu/core/region', async () => {
+  const overseas = await import('../../../../../../../../packages/core/src/region-global');
+  const china = await import('../../../../../../../../packages/core/src/region-cn');
+  return { ...overseas, get modelRoute() { return region.china ? china.modelRoute : overseas.modelRoute; } };
+});
 
 const executable = '/fixtures/kimi';
 const session: Session = {
@@ -91,6 +99,7 @@ function provider(tmux = false) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  region.china = false;
   vi.stubEnv('GUGU_MCP_STDIO_RELAY_ENTRY', '/fixtures/mcp-relay.cjs');
   vi.mocked(resolveLocalAgentRunContext).mockResolvedValue({
     cli: { kind: 'resolved', path: executable },
@@ -123,6 +132,17 @@ describe('local session startup through the terminal provider', () => {
     expect(spawnLocalPty).not.toHaveBeenCalled();
   });
 
+  it.each([[false, true], [true, false]])(
+    'China edition %s: a terminal session left on the harness model runs on the person’s own account %s',
+    async (china, ownAccount) => {
+      region.china = china;
+      const boundary = new Error('Stop before fixture PTY spawn');
+      setEmdashPtySessionpageHook(async () => { throw boundary; });
+      const build = vi.spyOn(pluginRegistry.get('claude')!.behavior.prompt!, 'buildCommand');
+      await expect(provider().startSession({ ...session, providerId: 'claude' })).rejects.toBe(boundary);
+      expect(build).toHaveBeenCalledWith(expect.objectContaining({ ownAccount }));
+    });
+
   it('clears the checking stage and allows a second attempt after a failed version probe', async () => {
     const runner = provider();
     const firstFailure = new Error('first version probe failed');
@@ -147,7 +167,7 @@ describe('local session startup through the terminal provider', () => {
   });
 
   it('rejects a task-chat envelope before resolving, spilling or spawning a keystroke-only prompt', async () => {
-    const resolveEnvelope = vi.fn(async () => 'unused envelope');
+    const resolveEnvelope = vi.fn(async () => (text: string) => `unused envelope ${text}`);
     setEmdashPtyChatStartupEnvelope(resolveEnvelope);
     const taskChatSession = { ...session, taskChatId: 'group-1', initialMessageId: 'source-message' };
 
@@ -158,6 +178,28 @@ describe('local session startup through the terminal provider', () => {
     expect(resolveEnvelope).not.toHaveBeenCalled();
     expect(spillLargePrompt).not.toHaveBeenCalled();
     expect(spawnLocalPty).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when a long first message cannot be written, and a retry lands the same message', async () => {
+    const landed: string[] = [];
+    setEmdashPtyChatStartupEnvelope(async ({ messageId, text }) => {
+      landed.push(`${messageId}: ${text}`);
+      return (body) => `<envelope>${body}</envelope>`;
+    });
+    const noSpace = new Error('ENOSPC: no space left on device');
+    const atSpawn = new Error('stop before launching an actual engine');
+    vi.mocked(spillLargePrompt)
+      .mockRejectedValueOnce(noSpace)
+      .mockImplementationOnce(async (text, render) => ({ prompt: render!(text), cleanup: async () => {} }));
+    setEmdashPtySessionpageHook(async () => { throw atSpawn; });
+    const chatSession: Session = { ...session, providerId: 'claude', startupOrigin: 'chat-page', initialMessageId: 'first-message' };
+    const runner = provider();
+    await expect(runner.startSession(chatSession, undefined, false, 'the whole text')).rejects.toBe(noSpace);
+    expect(emitSessionSpawnFailure).toHaveBeenCalledExactlyOnceWith(chatSession, noSpace);
+    expect(spawnLocalPty).not.toHaveBeenCalled();
+    await expect(runner.startSession(chatSession, undefined, false, 'the whole text')).rejects.toBe(atSpawn);
+    // The same id both times: the chat's write is idempotent on it, so the person's message is there once.
+    expect(landed).toEqual(['first-message: the whole text', 'first-message: the whole text']);
   });
 });
 

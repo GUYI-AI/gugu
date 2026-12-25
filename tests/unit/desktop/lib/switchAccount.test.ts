@@ -4,6 +4,7 @@
 // no sign-out decided in main, no server revoke, no cleared mirror.
 import { AuthApiError, AuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { afterEach, expect, it, vi } from 'vitest'
+import { AccountKeptError } from '../../../../apps/desktop/src/lib/accountKeptError'
 import { SessionCoordinator, type SessionCoordinatorDeps } from '../../../../apps/desktop/src/lib/sessionCoordinator'
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: vi.fn(async () => []) }))
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
@@ -93,7 +94,7 @@ it('refuses where only one account is signed in at a time: there is nothing to s
 
 it('leaves the account shown before another is taken, switched to or signed in, and not for the same account again', async () => {
   const left: string[] = [], h = harness()
-  h.deps.pageSignIns!.leave = async shown => { left.push(`${shown.user.id} ${h.coordinator.getSnapshot().user?.id}`) }
+  h.deps.pageSignIns!.leave = async (shown, next) => { left.push(`${shown.user.id} ${h.coordinator.getSnapshot().user?.id} ${next.user.id}`); return true }
   await h.login(); await h.login()
   expect(left).toEqual([])
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
@@ -101,7 +102,18 @@ it('leaves the account shown before another is taken, switched to or signed in, 
   // Signing an account in over the one shown passes the same point.
   await h.login()
   await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-a'))
-  expect(left).toEqual(['account-a account-a', 'account-b account-b'])
+  expect(left).toEqual(['account-a account-a account-b', 'account-b account-b account-a'])
+})
+
+it('stays on the account shown when it is not left: a switch answers kept, a sign-in says so', async () => {
+  const h = harness()
+  await h.login()
+  h.deps.pageSignIns!.leave = async () => false
+  h.sequence.length = 0
+  await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('kept')
+  await expect(h.coordinator.acceptInteractiveSession(h.coordinator.beginInteractiveLogin(), b)).rejects.toBeInstanceOf(AccountKeptError)
+  expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
+  expect(h.sequence).toEqual([])
 })
 
 it('stays on the account shown when it cannot be left', async () => {

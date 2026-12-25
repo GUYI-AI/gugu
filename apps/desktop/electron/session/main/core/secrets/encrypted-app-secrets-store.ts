@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { safeStorage } from 'electron';
 import { db as appDb, type AppDb, type DrizzleTx } from '@main/db/client';
 import { appSecrets } from '@main/db/schema';
+import { SecretUnreadableError } from './secret-unreadable';
 import { SecureStorageUnavailableError } from './secure-storage-unavailable';
 
 export class EncryptedAppSecretsStore {
@@ -24,7 +25,7 @@ export class EncryptedAppSecretsStore {
     }
 
     this.assertSecureStorageAvailable();
-    return this.safeStorageApi.decryptString(Buffer.from(secret, 'base64'));
+    return this.unseal(secret);
   }
 
   /** Sealed bytes and plaintext from one read; the sealed value is part of the
@@ -33,7 +34,7 @@ export class EncryptedAppSecretsStore {
     const sealed = db.select({ secret: appSecrets.secret }).from(appSecrets).where(eq(appSecrets.key, key)).get()?.secret;
     if (!sealed) return null;
     this.assertSecureStorageAvailable();
-    return { sealed, secret: this.safeStorageApi.decryptString(Buffer.from(sealed, 'base64')) };
+    return { sealed, secret: this.unseal(sealed) };
   }
 
   /** Encrypt before entering SQLite; the returned write replaces only the exact
@@ -66,6 +67,14 @@ export class EncryptedAppSecretsStore {
 
   async deleteSecret(key: string): Promise<void> {
     await this.db.delete(appSecrets).where(eq(appSecrets.key, key));
+  }
+
+  private unseal(sealed: string): string {
+    try {
+      return this.safeStorageApi.decryptString(Buffer.from(sealed, 'base64'));
+    } catch (error) {
+      throw new SecretUnreadableError('A saved secret cannot be decrypted on this computer.', { cause: error });
+    }
   }
 
   private assertSecureStorageAvailable(): void {

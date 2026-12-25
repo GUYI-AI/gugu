@@ -8,10 +8,11 @@ function useConfirmKey(disabled: boolean | undefined) {
   const key = useCommandAriaShortcut('app.confirm');
   const ref = useRef<HTMLButtonElement>(null);
   // The dialog this button confirms owns the key while focus is inside it, so a dialog over another confirms only itself.
+  // A form that is not a dialog says so with `data-confirm-scope`.
   useCommandProvider({
     scopeId: 'session-sub',
     isActive: (element) => {
-      const dialog = ref.current?.closest('[role="dialog"]');
+      const dialog = ref.current?.closest('[role="dialog"], [data-confirm-scope]');
       return !dialog || (!!element && dialog.contains(element));
     },
     getCommands: () => [{ id: 'app.confirm', enabled: !disabled, execute: () => { ref.current?.click(); } }],

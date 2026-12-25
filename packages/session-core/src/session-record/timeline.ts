@@ -280,8 +280,8 @@ class RecordTimeline implements SessionTimeline {
   private readonly echoes = new InsertEchoes();
   /** The stored segments read for the echoes of new undelivered messages (`readEchoes`). */
   private echoesRead: Promise<void> = Promise.resolve();
-  /** Placeholders a stored page showed: one retired since is told to readers as removed, as a tail turn is. */
-  private storedPlaceholders = new Set<string>();
+  /** Placeholders readers were shown: they stand between turns, never in the store, so one retired is always told as removed. */
+  private shownPlaceholders = new Set<string>();
   private readonly ownInsertTurns = new Map<string, { input: Placeholder; turn: TranscriptTurn }>();
   private standalone: Placeholder[] = [];
   /** Those of `standalone` the host placed in a turn that opened over them, by id: the turn (`PlacedInsert.opening`). */
@@ -558,7 +558,7 @@ class RecordTimeline implements SessionTimeline {
     if (this.echoes.revision !== revision) { this.needsPublish = true; this.publish(); }
     const ends = this.feed.segmentEnds();
     const own = this.undelivered.filter((input) => this.placeholderSegment(input, ends) === segment && !this.echoes.has(input.id));
-    for (const input of own) this.storedPlaceholders.add(this.ownInsertTurn(input).id);
+    for (const input of own) this.shownPlaceholders.add(this.ownInsertTurn(input).id);
     return placeAmong(turns, own.map((input) => this.ownInsertTurn(input)), segment * TIMELINE_SEGMENT_TURNS);
   }
 
@@ -910,7 +910,7 @@ class RecordTimeline implements SessionTimeline {
     this.lastResetReason = reason;
     this.seq = 0;
     this.echoes.reset();
-    this.storedPlaceholders = new Set();
+    this.shownPlaceholders = new Set();
     this.published = new Map();
     this.publishedSteps = new Map();
     this.removed = new Map();
@@ -999,6 +999,10 @@ class RecordTimeline implements SessionTimeline {
     const value = placeAmong(shown, own.map((input) => this.ownInsertTurn(input)), this.feed.storedCount);
     this.drawn = { tail, live: said, inserts: this.insertsRevision, value };
     return value.filter((turn) => !this.hiddenInsert(turn));
+  }
+
+  private noteShown(id: string): void {
+    if (this.undeliveredTurns.has(id)) this.shownPlaceholders.add(id);
   }
 
   /** A placeholder still drawn: its message is still undelivered and nothing echoes it. */
@@ -1113,9 +1117,9 @@ class RecordTimeline implements SessionTimeline {
     const settledSubagents = [...this.publishedSteps.keys()].filter((id) => !running.has(id));
     // A turn that left the tail for the store was published as it was: a client holding it keeps it.
     const stored = this.feed.storedCount;
-    // Gone: a tail turn (a fork or rollback), or a placeholder a stored page showed and its message's echo retired.
+    // Gone: a tail turn (a fork or rollback), or a placeholder whose message was echoed, delivered or taken back.
     const gone = [...[...this.published].filter(([id, entry]) => !alive.has(id) && entry.turn.seq >= stored).map(([id]) => id),
-      ...[...this.storedPlaceholders].filter((id) => !alive.has(id) && !this.shownPlaceholder(id))];
+      ...[...this.shownPlaceholders].filter((id) => !alive.has(id) && !this.shownPlaceholder(id))];
     for (const [id, entry] of this.published) {
       if (alive.has(id) || entry.turn.seq >= stored) continue;
       this.published.delete(id);
@@ -1130,11 +1134,12 @@ class RecordTimeline implements SessionTimeline {
     for (const [id, entry] of staged) {
       this.published.set(id, entry);
       this.removed.delete(id);
+      this.noteShown(id);
     }
     for (const id of gone) {
       // 轮消失只可能来自分叉/回滚：得显式告诉手机把它抹掉，否则它会永远挂在那儿。
       this.published.delete(id);
-      this.storedPlaceholders.delete(id);
+      this.shownPlaceholders.delete(id);
       this.removed.set(id, nextSeq);
     }
     for (const [id, entry] of stagedSteps) this.publishedSteps.set(id, entry);

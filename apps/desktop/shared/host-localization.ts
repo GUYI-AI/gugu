@@ -29,6 +29,7 @@ const HOST_CATALOG = {
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
+      previousRunning: { title: '上一个账号还没停下来', detail: '它一停，这个账号就会自动打开。如果一直没好，请重启电脑。' },
     },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
@@ -138,7 +139,7 @@ const HOST_CATALOG = {
       passwordRequest: {
         filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
         unavailable: '代填没有完成：页面可能已经变了。确认标签页还在那个页面后，需要时重新发起。',
-        approved: '你的代填请求已获本人批准。',
+        approved: '你的代填请求已获本人批准。现在用 password_fill 的 action=start 加 requestId 登录。',
         rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
         expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
         invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
@@ -279,6 +280,13 @@ const HOST_CATALOG = {
       badChecksum: '校验值格式不对',
       badScript: '安装脚本里含有分隔行',
       badCredential: '登录凭证格式不对',
+      },
+    /** 换账号会停下正在跑的任务,先问:正文与重启更新同一句。 */
+    accountSwitch: { title: '切换账号？', restart: '切换', later: '取消' },
+    terminalStillRunning: {
+      title: '还在原来的账号',
+      detail: '“{name}”里的 Claude 停不下来。请在它的终端里结束 Claude，再试一次。',
+      failed: '没能停下这个账号终端里的 Claude。请再试一次；还是不行，就重启咕咕。',
     },
     sessionPlatform: {
       /**
@@ -310,6 +318,7 @@ const HOST_CATALOG = {
     },
     accountProcess: {
       title: "This account's tasks could not start",
+      previousRunning: { title: 'The previous account is still stopping', detail: 'This account opens by itself once it has stopped. If that never happens, restart the computer.' },
     },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
@@ -402,7 +411,7 @@ const HOST_CATALOG = {
       passwordRequest: {
         filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
         unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
-        approved: 'Your fill request was approved.',
+        approved: 'Your fill request was approved. Sign in now: password_fill with action=start and the requestId.',
         rejected: 'Your fill request was declined. It is closed; request again if needed.',
         expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
         invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
@@ -532,6 +541,12 @@ const HOST_CATALOG = {
       badChecksum: 'The checksum is not valid',
       badScript: 'The install script contains a reserved line',
       badCredential: 'The sign-in credentials are not valid',
+      },
+    accountSwitch: { title: 'Switch account?', restart: 'Switch', later: 'Cancel' },
+    terminalStillRunning: {
+      title: 'Still on the same account',
+      detail: 'Claude in “{name}” could not be stopped. End it in its terminal, then try again.',
+      failed: "Claude in this account's terminals could not be stopped. Try again; if that does not help, restart Gugu.",
     },
     sessionPlatform: {
       credentialUnavailable: {
@@ -564,7 +579,8 @@ export function hostText(template: string, values: Readonly<Record<string, strin
   })
 }
 
-export function updateRestartCopy(catalog: HostCatalog, count: number | null) {
-  const copy = catalog.updateRestart
-  return { ...copy, detail: count === null ? copy.unknown : (count === 1 ? copy.one : copy.other).replace('{count}', String(count)) }
+/** What stopping running tasks asks first: to restart into an update, or to switch accounts. `count` null: not known. */
+export function interruptCopy(catalog: HostCatalog, why: 'updateRestart' | 'accountSwitch', count: number | null) {
+  const { title, restart, later } = catalog[why], { unknown, one, other } = catalog.updateRestart
+  return { title, restart, later, detail: count === null ? unknown : (count === 1 ? one : other).replace('{count}', String(count)) }
 }

@@ -279,14 +279,14 @@ export default {
       },
       "unreachable": {
         "status": "Reconnecting",
-        "title": "Reconnecting to the workstation",
+        "title": "Reconnecting to the device",
         "body": "Your agent will sync here when the connection returns.",
         "action": "Retry now"
       },
       "signInRequired": {
         "status": "Sign-in needed",
         "title": "Sign in to SSH",
-        "body": "The workstation needs you to sign in again before your agent can reconnect.",
+        "body": "This device needs you to sign in over SSH again before your agent can reconnect.",
         "action": "Sign in"
       },
       "hostKeyChanged": {
@@ -355,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "Unreachable",
-        "title": "Cannot reach the workstation",
+        "title": "Cannot reach the device",
         "body": "Check the network or power on the remote device. Your agent stays here.",
         "action": "Reconnect"
       },
@@ -448,6 +448,39 @@ export default {
       "readFailed": "Could not read system permissions",
       "statusUnknown": "Not read",
       "localAgentOnly": "Only agents on this phone can use these tools.",
+      "notify": {
+        "askTitle": "Turn on notifications",
+        "notifyRow": "Notifications",
+        "line": { "blocked": "Off in system settings", "banner": "Banners are off", "seen": "Did it drop down?" },
+        "seenYes": "Yes",
+        "seenNo": "No",
+        "maker": {
+          "oppo": { "how": "Open its battery settings and allow background activity." },
+          "xiaomi": { "how": "Open its battery settings and allow background activity." },
+          "huawei": { "how": "In Settings, search “App launch” and find Gugu. Turn off “Manage automatically” and switch on everything that appears." },
+          "vivo": { "how": "In Settings, search “Background power” and find Gugu. Allow high background power use." }
+        },
+        "changedYes": "Done",
+        "allowMain": "Allow",
+        "backgroundRow": "Run in background",
+        "open": "Open",
+        "later": "Not now",
+        "sampleName": "Weekly report",
+        "sampleText": "Report’s ready for you",
+        "sampleTime": "now",
+        "rows": {
+          "guide": "Turn on notifications",
+          "allow": "Allow notifications",
+          "banner": "Banners",
+          "bannerText": "Drop down from the top of the screen",
+          "background": "Run in background",
+          "backgroundText": "Messages arrive after you leave Gugu",
+          "vibration": "Vibration",
+          "on": "On",
+          "off": "Off",
+          "look": "Check"
+        }
+      },
       "setupTitle": "Set up this phone",
       "setupBack": "Back to Gugu",
       "setupDone": "Done",
@@ -709,7 +742,6 @@ export default {
         "waiting": "Waiting for the machine…",
         "appeared": "{{name}} added"
       },
-      "installingOn": "Adding {{target}}",
       "steps": {
         "connect": "Connect",
         "detect": "Check the system",
@@ -951,7 +983,7 @@ export default {
       "rolledBack": "Update rolled back",
       "rolledBackHint": "{{version}} failed to run; rolled back to {{restored}}.",
       "serverTooOld": "Needs an update",
-      "serverTooOldHint": "Update Gugu on the device to use these features."
+      "serverTooOldHint": "Update Gugu on the device to use all of its features."
     },
     "offline": "Offline",
     "online": "Online",

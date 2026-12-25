@@ -31,7 +31,7 @@ export interface LifeView {
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */
-    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; /** A confirmed refusal to cancel the same running turn permits a retry of cancellation only. */ insertCancellationRetry?: true; /** Held by the person's stop until they send or delete it (the reducer's own rule, per row). */ held?: true; state: Receipt['state']; failure: string | null }[];
+    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** The person's own, still queued, and only words: cancelling it loses nothing. Absent on older hosts. */ returnable?: true; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; /** A confirmed refusal to cancel the same running turn permits a retry of cancellation only. */ insertCancellationRetry?: true; /** Held by the person's stop until they send or delete it (the reducer's own rule, per row). */ held?: true; state: Receipt['state']; failure: string | null }[];
   };
   /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
   readonly resumes?: boolean;
@@ -76,7 +76,7 @@ export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): TimelineI
 export function rowDelivery(row: LifeView['pending']['items'][number], hold: LifeView['hold']): InsertDelivery {
   const discardable = row.discardable ? { discardable: true as const } : {};
   if (row.state === 'unknown') return { state: 'unknown', resendable: row.resendable === true, ...discardable, failure: row.failure };
-  if (lifeHoldIsFailure(hold) && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' };
+  if (lifeHoldIsFailure(hold) && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice', ...(row.returnable ? { returnable: true as const } : {}) };
   if (row.state === 'failed') return { state: 'failed', resendable: row.resendable === true, ...discardable, failure: row.failure ?? '' };
   return { state: 'receiving' };
 }

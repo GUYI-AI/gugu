@@ -5,7 +5,7 @@ import { accountProcessModeOn } from '../../../../../shared/account-process-mode
 import { appSessionPane, log, notificationFocus } from '../session-extension-services';
 import { systemNotificationsUsable } from '../agent-hooks/system-notifications';
 import { windowAppSelection } from './apps-root';
-import { showAppBanner } from './app-notifications';
+import { showAgentBanner, showAppBanner } from './app-notifications';
 import type { deliverToApp } from './app-surface-events';
 
 const id = z.string().min(1);
@@ -22,6 +22,8 @@ const banner = z.object({
   event: z.object({ type: z.literal('notificationClicked'), tag: id.optional(), data: z.unknown().optional() }),
 });
 type Banner = z.infer<typeof banner>;
+const agentBanner = banner.pick({ title: true, body: true, silent: true });
+type AgentBanner = z.infer<typeof agentBanner>;
 type Deliver = (...args: Parameters<typeof deliverToApp>) => void;
 type Selection = ReturnType<typeof windowAppSelection>;
 type Call = (input: unknown) => Promise<unknown>;
@@ -33,19 +35,33 @@ export function setNotificationWindow(call: Call): void {
 
 const byTag = new Map<string, ReturnType<typeof showAppBanner>>();
 
-/** A click and the end of a navigation must both belong to this visit to the account, including A → B → A. */
-async function show(input: Banner, selection: Selection, deliver: Deliver): Promise<{ clicked: Promise<boolean> }> {
-  const { appId, event, target } = input;
+/** Every banner of this window, an App's or an agent's. A click must belong to this visit to the account, including A → B → A. */
+async function raise(selection: Selection, banner: () => ReturnType<typeof showAppBanner>) {
   const current = () => windowAppSelection() === selection;
   if (!(await systemNotificationsUsable())) throw new Error('this computer has no system notification service running');
   const focus = await notificationFocus();
   if (!current()) throw new Error('Account changed before showing the notification');
+  const native = banner();
+  const clicked = native.clicked.then((pressed) => {
+    if (!pressed || !current()) return false;
+    focus();
+    return true;
+  });
+  return { native, clicked, current };
+}
+
+/** The end of a navigation belongs to this visit to the account too. */
+async function show(input: Banner, selection: Selection, deliver: Deliver): Promise<{ clicked: Promise<boolean> }> {
+  const { appId, event, target } = input;
   const key = event.tag && JSON.stringify([selection?.accountId, appId, event.tag]);
-  const native = showAppBanner(input, selection?.accountId);
-  if (key) {
-    byTag.get(key)?.close();
-    byTag.set(key, native);
-  }
+  const { native, clicked: pressed, current } = await raise(selection, () => {
+    const next = showAppBanner(input, selection?.accountId);
+    if (key) {
+      byTag.get(key)?.close();
+      byTag.set(key, next);
+    }
+    return next;
+  });
   const forget = () => { if (key && byTag.get(key) === native) byTag.delete(key); };
   try {
     await native.shown;
@@ -57,10 +73,9 @@ async function show(input: Banner, selection: Selection, deliver: Deliver): Prom
     forget();
     throw error;
   }
-  const clicked = native.clicked.then(async (pressed) => {
+  const clicked = pressed.then(async (here) => {
     forget();
-    if (!pressed || !current()) return false;
-    focus();
+    if (!here) return false;
     if (target.kind === 'sessionFile') return current();
     try {
       if (target.kind === 'tab') {
@@ -86,12 +101,20 @@ async function show(input: Banner, selection: Selection, deliver: Deliver): Prom
   return { clicked };
 }
 
+/** An agent waits for the person. A refusal by the system is logged where the banner is made. */
+async function raiseAgent(input: AgentBanner, selection: Selection) {
+  const { native, clicked } = await raise(selection, () => showAgentBanner(input));
+  void native.shown.catch(() => undefined);
+  return { clicked };
+}
+
 // The window answers show immediately upon OS acknowledgement. The account separately awaits the one click or close,
 // as it does for the last page closing. A fast click cannot get lost between the two calls.
 const receipts = new WeakMap<NonNullable<Selection>, Map<string, Promise<boolean>>>();
 const receipt = z.object({ shown: z.literal(true), id });
 const request = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('show'), banner }),
+  z.object({ kind: z.literal('agent'), banner: agentBanner }),
   z.object({ kind: z.literal('clicked'), id }),
 ]);
 
@@ -106,9 +129,8 @@ export async function answerNotificationWindow(input: unknown, account: string):
     pending.delete(action.id);
     return clicked;
   }
-  const { deliverToApp } = await import('./app-surface-events');
-  if (windowAppSelection() !== selection) throw new Error('Account changed before showing the notification');
-  const { clicked } = await show(action.banner, selection, deliverToApp);
+  const { clicked } = action.kind === 'agent' ? await raiseAgent(action.banner, selection)
+    : await show(action.banner, selection, (await import('./app-surface-events')).deliverToApp);
   const pending = receipts.get(selection) ?? new Map<string, Promise<boolean>>();
   receipts.set(selection, pending);
   const key = randomUUID();
@@ -125,4 +147,18 @@ export async function notifyInWindow(input: Banner, deliver: Deliver) {
   const result = receipt.parse(await call({ kind: 'show', banner: input }));
   const clicked = call({ kind: 'clicked', id: result.id }).then((answer) => z.boolean().parse(answer));
   return { clicked, remote: true };
+}
+
+/**
+ * An agent's banner, shown by the window of its account; true once the person clicks it and the window is in front. The
+ * caller opens the session then: the account knows it, not the window. Nothing on a Gugu server, which has no screen.
+ */
+export async function agentBannerClicked(input: AgentBanner): Promise<boolean> {
+  const call = remote;
+  if (call) {
+    const { id: shown } = receipt.parse(await call({ kind: 'agent', banner: input }));
+    return z.boolean().parse(await call({ kind: 'clicked', id: shown }));
+  }
+  if (process.env.GUGU_SERVER_MODE === '1') return false;
+  return (await raiseAgent(input, windowAppSelection())).clicked;
 }

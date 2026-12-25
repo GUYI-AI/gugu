@@ -118,19 +118,19 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 
 
 /* Phone settings keep the field surface flat. The enclosing section, not each row, supplies the divider. */
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-body {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-body {
   padding-inline: var(--spacing-xl);
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-settings-card {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-settings-card {
   border-width: 0;
   border-radius: 0;
   overflow: visible;
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-row {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-row {
   padding-inline: 0;
   border-top: 0;
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-section-label {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-section-label {
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
   font-weight: var(--font-weight-semibold);
@@ -138,7 +138,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   letter-spacing: -.025em;
   color: var(--muted-fg);
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group + .gg-settings-group {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group + .gg-settings-group {
   border-top: 1px solid var(--border);
   padding-top: 16px;
 }
@@ -569,11 +569,11 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   min-height: var(--control-h-touch);
   padding-block: var(--spacing-xs);
 }
-[data-settings-section='general'] .gg-settings-detail[data-mobile] .gg-settings-page {
+:is([data-settings-section='general'], [data-settings-section='notifications']) .gg-settings-detail[data-mobile] .gg-settings-page {
   gap: var(--spacing-xl);
   padding-block-start: 10px;
 }
-[data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-settings-row {
+:is([data-settings-section='general'], [data-settings-section='notifications']) .gg-settings-detail[data-mobile] div.gg-settings-row {
   padding-block: var(--spacing-xs);
   min-height: var(--control-h-touch);
 }
@@ -619,7 +619,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail[data-mobile] div.gg-phone-settings-test-notification .gg-settings-row-title {
   font-weight: var(--font-weight-semibold);
 }
-.gg-settings-detail[data-mobile] :is([data-testid='settings-notifications-blocked'], .gg-phone-notification-battery) [data-slot='button'] {
+.gg-settings-detail[data-mobile] [data-testid='settings-notifications-blocked'] [data-slot='button'] {
   justify-content: flex-start;
   padding-inline: 0;
   border-color: transparent;
@@ -638,8 +638,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 /* D1.5.2 F55: tighten the form action and give each linked login method its own 48px row. */
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-body,
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-control {
-  position: relative;
-  inset-block-start: 2px;
+  /* 2px lower without positioning the box: a positioned one would hold the choice's row-wide cover (@@@row-choice). */
+  margin-block: 2px -2px;
 }
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions {
   margin-block: -8px 8px;

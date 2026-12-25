@@ -121,6 +121,7 @@ export {
 // Capability behavior interfaces — needed for dts portability
 export type {
   IAcpBehavior,
+  AcpTextOnlyRun,
   AcpErrorExplanation,
   AcpBridgeSource,
   AcpCommandDiscoveryContext,

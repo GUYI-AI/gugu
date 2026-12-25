@@ -122,7 +122,7 @@ export function StickerWindow<Item extends StickerTile>({ items, disabled, more,
   return <div ref={port} data-sticker-window="" role="toolbar" aria-label={addLabel} onKeyDown={keydown} style={geometry}
     onScroll={e => { const y = e.currentTarget.scrollTop; setView(v => ({ ...v, y })) }}
     className="gg-sticker-grid-viewport">
-    {emptyResults && <p role="status" className="px-1 py-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{emptyResults}</p>}
+    {emptyResults && <p role="status" className="gg-sticker-empty text-[length:var(--font-caption)] text-[var(--muted-fg)]">{emptyResults}</p>}
     <div className="gg-sticker-grid-extent relative">
       <div ref={grid} className="gg-sticker-grid gg-sticker-grid-window absolute inset-x-0">
         {Array.from({ length: Math.max(0, Math.min(end * columns, count) - top * columns) }, (_, n) => {
@@ -145,7 +145,7 @@ export function StickerWindow<Item extends StickerTile>({ items, disabled, more,
             title={item?.name ?? addLabel} aria-label={item ? sendLabel(item.name) : addLabel}
             onClick={() => item ? send(item) : add?.()}
             onContextMenu={item && manage ? e => { e.preventDefault(); e.stopPropagation(); if (!disabled) manage(item, e.clientX, e.clientY) } : undefined}
-            className={`gg-sticker-grid-tile min-h-0 min-w-0 px-0 max-[719px]:min-h-0${item ? '' : ' border-dashed border-[var(--border)]'}`}>
+            className="gg-sticker-grid-tile min-h-0 min-w-0 px-0 max-[719px]:min-h-0">
             {item ? tileThumbnail(item, cache) : <Plus aria-hidden />}
           </Button>
         })}

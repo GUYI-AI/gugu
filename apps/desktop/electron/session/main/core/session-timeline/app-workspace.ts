@@ -17,6 +17,10 @@ export async function accountAppWorkspace(input: AppAccountRequest) {
     const { appAgentRoster } = await import('../session-extension-services');
     return [...await appAgentRoster(process.env)];
   }
+  if (input.kind === 'notifications') {
+    const { notificationPreferences } = await import('../session-extension-services');
+    return (await notificationPreferences()).notificationSettings();
+  }
   if (input.kind === 'session' && typeof input.sessionId === 'string' && input.sessionId) {
     const { agentSessionContext } = await import('../apps/app-agent-context');
     return agentSessionContext(input.sessionId, input.includeAgent === true);
