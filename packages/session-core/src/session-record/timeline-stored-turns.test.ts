@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
-import type { TranscriptTurn } from '../acp/models/turns/turn';
+import { transcriptTurnSchema, type TranscriptTurn } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES } from '../acp/recent-actions';
 import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineTurnStore } from './index';
 import { memoryTurnStore } from './test-support';
@@ -160,6 +160,19 @@ it('shows an undelivered message where it was sent, in a whole read and by pagin
   expect(expected.map((turn) => turn.seq)).toEqual([...expected.map((turn) => turn.seq)].sort((a, b) => a - b));
   expect(await allPages(stored)).toEqual(expected);
   expect(await scrolledBack(stored, 20)).toEqual(expected);
+});
+
+it('keeps several messages waiting at one place in order, by whole numbers, however the pages fall', async () => {
+  const { root } = await stage(300);
+  const waiting = [10, 299].flatMap((after) => [1, 2, 3].map((at) => ({ place: null, insert: { id: `waiting-${after}-${at}`, text: 'not sent', sentAt: START + after * 60_000 + 30_000 + at, delivery: { state: 'awaiting-choice' as const } } })));
+  const stored = await open(root, { store: memoryStore() });
+  stored.syncInserts(waiting);
+  const all = await allPages(stored);
+  expect(all).toHaveLength(306);
+  expect(all.map((turn) => transcriptTurnSchema.safeParse(turn).success)).not.toContain(false);
+  expect(all.flatMap((turn, index) => (turn.id.startsWith('pending:') ? [[index, turn.id, turn.seq, turn.ahead]] : []))).toEqual([10, 299].flatMap((after, group) =>
+    [1, 2, 3].map((at) => [after + group * 3 + at, `pending:waiting-${after}-${at}:turn`, after + 1, at])));
+  for (const page of [1, 2, 7]) expect(await scrolledBack(stored, page)).toEqual(all);
 });
 
 it('tells an open page when a message that waits after stored turns is taken back', async () => {
