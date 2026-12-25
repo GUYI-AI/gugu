@@ -417,7 +417,7 @@ function profileDataFields(
           ) : null}
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : (
             <span className="inline-flex h-[1lh] items-center gap-3">
-              <CopyValue pressValue feedback="inline" value={String(member.guguNumber)} message={t('common.copiedGuguNumber')} />
+              <CopyValue bare pressValue feedback="inline" value={String(member.guguNumber)} message={t('common.copiedGuguNumber')} />
               {shareQrValue && !bot ? (
                 <ButtonPrimitive aria-label={t('common.share')} title={t('common.share')} data-testid="member-profile-share-button" onClick={() => setShowShare(true)}
                   className="gg-pop-share group/share relative inline-flex after:absolute after:-inset-y-2 after:-right-2 after:-left-px cursor-pointer items-center border-0 bg-transparent p-0 text-[inherit]">

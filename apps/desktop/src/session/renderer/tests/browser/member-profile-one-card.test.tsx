@@ -70,6 +70,15 @@ it('pressing the Gugu ID copies it, and only the share icon opens the share imag
   const number = [row, ...row.querySelectorAll<HTMLElement>('*')].find((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === '115377'))!
   const share = row.querySelector<HTMLElement>('[data-testid="member-profile-share-button"]')!
   const shared = () => document.body.querySelector('[role="dialog"]')
+  // The copy button is a bare icon like the share one beside it: no frame, no fill, same size and colour.
+  const copy = [...row.querySelectorAll('button')].find((button) => button !== share)!
+  const frame = getComputedStyle(copy)
+  expect([frame.borderTopWidth, frame.backgroundColor]).toEqual(['0px', 'rgba(0, 0, 0, 0)'])
+  const look = (button: Element) => {
+    const icon = button.querySelector('svg')!
+    return [icon.getBoundingClientRect().width, icon.getBoundingClientRect().height, getComputedStyle(icon).color]
+  }
+  expect(look(copy)).toEqual(look(share))
   await act(async () => number.click())
   expect(write).toHaveBeenCalledWith('115377')
   expect(shared()).toBeNull()
