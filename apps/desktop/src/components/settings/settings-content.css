@@ -638,8 +638,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 /* D1.5.2 F55: tighten the form action and give each linked login method its own 48px row. */
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-body,
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-control {
-  position: relative;
-  inset-block-start: 2px;
+  /* 2px lower without positioning the box: a positioned one would hold the choice's row-wide cover (@@@row-choice). */
+  margin-block: 2px -2px;
 }
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions {
   margin-block: -8px 8px;

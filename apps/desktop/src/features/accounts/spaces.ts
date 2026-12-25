@@ -70,10 +70,10 @@ export const spaces = {
   subscribe(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener) },
   getSnapshot: (): readonly Space[] => snapshot,
   /**
-   * Shows that account (sessionCoordinator.switchAccount): the one shown now stays signed in. 'needs-sign-in' when this
+   * Shows that account (sessionCoordinator.switchAccount): the one shown now stays signed in. 'kept' when the person stays; 'needs-sign-in' when this
    * device can no longer sign it in; it is marked so until it is shown again.
    */
-  async switchTo(accountId: string): Promise<'switched' | 'needs-sign-in'> {
+  async switchTo(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const result = await sessionCoordinator.switchAccount(accountId)
     if (result === 'needs-sign-in') signedOut.add(accountId)
     else signedOut.delete(accountId)
