@@ -25,7 +25,7 @@ All of these must hold; otherwise there is no listener and no request:
 | `onboarding_step` | the first time each step happens to an account in a run | `step` |
 | `engine_install` | every engine install on this computer, started in the app's window, that ended | `engine`, `result` (ok, failed, cancelled), `reason`, `duration_ms` |
 | `agent_create` | every agent a person sent off from a composer: made with its folder ready, or that could not be | `engine`, `result` (ok, failed), `reason`, `duration_ms` |
-| `agent_start_failed` | the first time such an agent could not start, whether or not it started later | `reason` |
+| `agent_start_failed` | once, when such an agent could not start and had not been ready before, whether or not it started later | `reason` |
 | `agent_first_turn` | the first turn of **every such agent**, when it ends | `result` (completed, failed, stopped), `reason`, `first_reply_ms`, `duration_ms` |
 
 The steps are those of the home page an account without any agent sees:

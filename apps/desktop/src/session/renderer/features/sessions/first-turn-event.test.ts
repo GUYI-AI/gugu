@@ -8,7 +8,7 @@ vi.mock('@renderer/lib/ipc', () => ({ events: { on: (event: { name: string }, cb
 } } }));
 
 const ended = (sessionId: string) => bus.hear.get('session:turn-settled')?.({ sessionId, referenceId: 'r', status: 'persisted', summary: { result: 'completed', first_reply_ms: 5 } });
-const life = (sessionId: string, failure: { at: string | null; message: string } | null) => bus.hear.get('session:life-view')?.({ sessionId, failure });
+const life = (sessionId: string, failure: { at: string | null; message: string } | null, kind = failure ? 'failed' : 'starting') => bus.hear.get('session:life-view')?.({ sessionId, kind, failure });
 const told = () => bus.report.mock.calls.map(([event]) => event);
 beforeEach(() => bus.report.mockClear());
 
@@ -57,6 +57,20 @@ it.each([
   life(id, { at: 'channel', message });
   ended(id);
   expect(told()[0]).toEqual({ event: 'agent_start_failed', reason });
+});
+
+it('takes a start that became ready for settled: what fails later is not a start that failed', () => {
+  const refused = { at: 'channel', message: 'gugu-models:service-unavailable' };
+  awaitFirstTurn('terminal', bus.report);
+  life('terminal', null);
+  life('terminal', null, 'ready');
+  life('terminal', refused);
+  awaitFirstTurn('faulted', bus.report);
+  life('faulted', { at: null, message: 'signed out' }, 'ready');
+  life('faulted', refused);
+  expect(told()).toEqual([]);
+  ended('terminal');
+  ended('faulted');
 });
 
 it('does not take a sign-out for a start that failed', () => {

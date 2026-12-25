@@ -6,7 +6,7 @@ import type { productEventReporter } from '@/lib/diagnostics/productEvents';
 
 const MAX_AWAITED = 50;
 /** Sessions created here whose first turn has not ended yet. In memory: an app closed before that has no result to tell. */
-const awaited = new Map<string, { tell: ReturnType<typeof productEventReporter>; startFailed?: true }>();
+const awaited = new Map<string, { tell: ReturnType<typeof productEventReporter>; startSettled?: true }>();
 let off: (() => void)[] = [];
 
 /**
@@ -19,11 +19,12 @@ export function awaitFirstTurn(sessionId: string, tell: ReturnType<typeof produc
   if (awaited.size > MAX_AWAITED) awaited.delete(awaited.keys().next().value!);
   if (off.length > 0) return;
   off = [
-    events.on(sessionLifeViewChannel, ({ sessionId: id, failure }) => {
+    events.on(sessionLifeViewChannel, ({ sessionId: id, kind, failure }) => {
       const session = awaited.get(id);
-      // Without a stage it is not a start that failed: a sign-out, or a fault later on.
-      if (!session || session.startFailed || !failure?.at) return;
-      session.startFailed = true;
+      // Without a stage it is not a start that failed: a sign-out, or a fault later on. Once ready, the start is settled.
+      if (!session || session.startSettled || (kind !== 'ready' && !failure?.at)) return;
+      session.startSettled = true;
+      if (!failure?.at) return;
       const reason = guguReasonInText(failure.message) ?? agentFailureReason(failure.message) ?? 'generic';
       session.tell({ event: 'agent_start_failed', reason });
     }),
