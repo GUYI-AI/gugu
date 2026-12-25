@@ -39,7 +39,9 @@ export type DraftMention = { userId: string; displayName: string }
 export type DraftPhoto = { original: File; compressing: Promise<File>; compressed?: File; asOriginal: boolean }
 
 /** `readOnly`: sent as a file nobody can change (the chip's 「只读」 toggle; decided only when it is sent). */
-export type DraftAttachment = { id: string; file: File; kind: AttachmentKind; recentPhotoId?: string; photo?: DraftPhoto; readOnly?: boolean }
+export type DraftAttachment = { id: string; file: File; kind: AttachmentKind; recentPhotoId?: string; photo?: DraftPhoto; readOnly?: boolean
+  /** The one member it may be sent to: an annotation of a whisper's image. */
+  onlyTo?: string }
 export type DraftQuote = NonNullable<ChatMessageComposerProps['quoteContent']>
 export type DraftAudience = { quote?: DraftQuote; whisper?: string }
 
