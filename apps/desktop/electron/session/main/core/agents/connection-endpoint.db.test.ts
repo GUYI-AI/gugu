@@ -228,20 +228,22 @@ it('a removed connection restarts the session: the new start says where to go, o
   for (const id of ['stayed', 'switched']) expect(connectionDriftAdmission(id)).toBeNull();
 });
 it('a save or removal made while an engine is starting is noticed by the next message', async () => {
-  const edited = (protocol: 'openai-responses' | 'openai-chat-completions', id?: string) => saveCustomModel({ ...(id ? { id } : { apiKey: 'fixture-secret' }),
-    name: 'Provider', preset: null, endpoints: [{ protocol, baseUrl: 'https://provider.test/v1' }], models: [{ id: 'held-model' }] });
-  const changes = { saved: (id: string) => edited('openai-chat-completions', id), removed: (id: string) => removeCustomModel(id) };
+  // A model of its own per case: catalog facts are kept for a moment, and a start that finds them is not held.
+  const edited = (model: string, protocol: 'openai-responses' | 'openai-chat-completions', id?: string) => saveCustomModel({ ...(id ? { id } : { apiKey: 'fixture-secret' }),
+    name: 'Provider', preset: null, endpoints: [{ protocol, baseUrl: 'https://provider.test/v1' }], models: [{ id: model }] });
+  const changes = { saved: (model: string, id: string) => edited(model, 'openai-chat-completions', id), removed: (_model: string, id: string) => removeCustomModel(id) };
   try {
     for (const [name, change] of Object.entries(changes)) {
-      const connection = await edited('openai-responses');
-      session(name, 'codex', customModelOptionId({ connectionId: connection.id, modelId: 'held-model' }));
+      setCustomModelEffortResolver(null); // Saved without a catalog, so the start is the first to read it.
+      const model = `held-${name}`, connection = await edited(model, 'openai-responses');
+      session(name, 'codex', customModelOptionId({ connectionId: connection.id, modelId: model }));
       // Holds the start after it read the connection, as a slow model catalog does.
       const read = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       let held = false;
       setCustomModelEffortResolver(async () => { if (!held) { held = true; read.resolve(); await release.promise; } return new Map(); });
       const start = resolveCustomModelLaunch('codex', name);
       await read.promise;
-      await change(connection.id);
+      await change(model, connection.id);
       release.resolve();
       expect((await start)!.converted).toBeUndefined();
       expect(connectionDriftAdmission(name)).toMatchObject({ result: 'channel-lost' });
