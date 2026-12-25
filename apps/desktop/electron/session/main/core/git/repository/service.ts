@@ -1,6 +1,4 @@
 import type {
-  CreateBranchError,
-  DeleteBranchError,
   FetchError,
   FetchPrForReviewError,
   GitSequences,
@@ -57,21 +55,6 @@ export class GitRepositoryService {
 
   async getRemotes(): Promise<{ name: string; url: string }[]> {
     return (await this.gitRepository.getRemotes()).remotes;
-  }
-
-  async createBranch(
-    name: string,
-    from: string,
-    syncWithRemote?: boolean,
-    remote?: string
-  ): Promise<Result<void, CreateBranchError>> {
-    return Result.fromAsync(
-      this.gitRepository.createBranch({ name, from, syncWithRemote, remote })
-    ).map(() => undefined);
-  }
-
-  async deleteBranch(branch: string, force?: boolean): Promise<Result<void, DeleteBranchError>> {
-    return Result.fromAsync(this.gitRepository.deleteBranch(branch, force)).map(() => undefined);
   }
 
   async fetchPrForReview(

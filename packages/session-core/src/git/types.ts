@@ -5,8 +5,6 @@ import type { LiveValue } from '../lib';
 import type {
   CloneRepositoryError,
   CommitError,
-  CreateBranchError,
-  DeleteBranchError,
   FetchError,
   FetchPrForReviewError,
   GitCommandError,
@@ -68,13 +66,6 @@ export type GitRepoSnapshot = {
 export type SubscribedSnapshot<Snapshot> = {
   snapshot: Snapshot;
   unsubscribe: Unsubscribe;
-};
-
-export type CreateBranchOptions = {
-  name: string;
-  from?: string;
-  syncWithRemote?: boolean;
-  remote?: string;
 };
 
 export type FetchPrForReviewOptions = {
@@ -140,13 +131,6 @@ export interface IGitRepository extends IDisposable {
   /** Repository git operations. */
   getDefaultBranch(remote?: string): Promise<string>;
   fetch(remote?: string): Promise<Result<{ sequences: GitSequences }, FetchError>>;
-  createBranch(
-    options: CreateBranchOptions
-  ): Promise<Result<{ sequences: GitSequences }, CreateBranchError>>;
-  deleteBranch(
-    branch: string,
-    force?: boolean
-  ): Promise<Result<{ sequences: GitSequences }, DeleteBranchError>>;
   fetchPrForReview(
     options: FetchPrForReviewOptions
   ): Promise<Result<{ sequences: GitSequences }, FetchPrForReviewError>>;

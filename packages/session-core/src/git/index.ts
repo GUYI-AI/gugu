@@ -4,8 +4,6 @@ export { computeBaseRef } from './utils';
 export type {
   CloneRepositoryError,
   CommitError,
-  CreateBranchError,
-  DeleteBranchError,
   FetchError,
   FetchPrForReviewError,
   GitCommandError,
@@ -38,7 +36,6 @@ export type {
   GitStatusUntrackedMode,
 } from './models/status';
 export type {
-  CreateBranchOptions,
   FetchPrForReviewOptions,
   EnsureRepositoryError,
   EnsureRepositoryOptions,
