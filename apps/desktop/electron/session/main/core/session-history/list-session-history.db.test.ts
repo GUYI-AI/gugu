@@ -39,7 +39,7 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 vi.mock('@main/core/session-import/host-source', () => ({
-  offersLocalSessions: () => mocks.hasLocal,
+  hasLocalSessionSource: () => mocks.hasLocal,
   getLocalSessionSource: () => ({ list: mocks.list }),
 }));
 vi.mock('@main/core/projects/operations/project-folders', () => ({ projectRootFolder: vi.fn() }));
