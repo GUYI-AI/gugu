@@ -1001,6 +1001,10 @@ class RecordTimeline implements SessionTimeline {
     return value.filter((turn) => !this.hiddenInsert(turn));
   }
 
+  private noteShown(id: string): void {
+    if (this.undeliveredTurns.has(id)) this.shownPlaceholders.add(id);
+  }
+
   /** A placeholder still drawn: its message is still undelivered and nothing echoes it. */
   private shownPlaceholder(id: string): boolean {
     const input = this.undeliveredTurns.get(id);
@@ -1130,7 +1134,7 @@ class RecordTimeline implements SessionTimeline {
     for (const [id, entry] of staged) {
       this.published.set(id, entry);
       this.removed.delete(id);
-      if (this.undeliveredTurns.has(id)) this.shownPlaceholders.add(id);
+      this.noteShown(id);
     }
     for (const id of gone) {
       // 轮消失只可能来自分叉/回滚：得显式告诉手机把它抹掉，否则它会永远挂在那儿。

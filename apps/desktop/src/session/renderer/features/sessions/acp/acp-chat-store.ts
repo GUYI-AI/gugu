@@ -40,7 +40,7 @@ import type { AgentState, HistoryPage, PermissionWaitKind, SessionState } from '
 import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { cancelWaitingInput } from '@/lib/agents/cancelWaitingInput';
-import { appendToDraft } from '@/store/chatDraftWrites';
+import { draftReturn } from './keep-composer-draft';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
 import { creationMessageId, lifeAtRest, lifeIsStarting, startPhase, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
@@ -717,7 +717,7 @@ export class AcpChatStore {
   cancelWaitingSend(itemId: string): void {
     const row = sessionLifeView(this.runtimeSessionId)?.pending.items.find(item => item.messageId === itemId);
     if (row) void cancelWaitingInput({ id: itemId, text: row.text, discard: () => discardSessionLifeRow(this.runtimeSessionId, itemId),
-      giveBack: text => this.setDraftText(appendToDraft(this.draftText, text)) });
+      giveBack: draftReturn(this) });
   }
 
   beginMessageEdit(itemId: string): void { editRevert.beginMessageEdit(this, itemId); }
