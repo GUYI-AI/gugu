@@ -30,16 +30,6 @@
         "reason": "Existing quota validation diagnostic; requires a separate localized billing error contract. Refs #3447."
     },
     {
-        "file": "packages/core/src/cloud/deviceActionCaller.ts",
-        "text": "`你的账号下没有设备 ${deviceId}(不带 device 调 device_actions 列出你的设备)`",
-        "reason": "Existing device-action tool error returned to the calling agent, rather than UI copy."
-    },
-    {
-        "file": "packages/core/src/cloud/deviceActionCaller.ts",
-        "text": "`${device.label} 上没有${filter.name ? `动作 ${filter.name}` : `分组 ${filter.group}`}(带 device 不带 group / name 调 device_actions 看它有哪些)`",
-        "reason": "Existing device-action tool error returned to the calling agent, rather than UI copy."
-    },
-    {
         "file": "packages/core/src/cloud/devices.ts",
         "text": "'设备名不能为空'",
         "reason": "Existing device rename validation error; localized error contract is tracked separately from enabling this guard. Refs #3447."
