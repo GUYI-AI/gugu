@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ImagePreviewProvider } from '@/components/ImagePreviewProvider'
 import { openImageViewer } from '@/lib/imageViewer'
+import { Sheet } from '@/components/ui/Sheet'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
@@ -82,3 +83,21 @@ it('stands each editor sheet on the bottom edge or the keyboard without scrollin
     await addMarker(canvas)
     expect.soft(Math.round((await settled('.ia-note-sheet')).bottom)).toBe(window.innerHeight - 300)
   }))
+
+it.each([['full-screen', true], ['85dvh', false]])('keeps the top of a %s sheet on screen above the keyboard', async (_name, fullScreenMobile) => {
+  await page.viewport(390, 844)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  document.documentElement.style.setProperty('--phone-keyboard-inset', '336px')
+  try {
+    flushSync(() => root.render(
+      <Sheet fullScreenMobile={fullScreenMobile} onClose={() => {}} ariaLabel="tall"><input className="tall-field" /></Sheet>))
+    const panel = await settled('.tall-field')
+    expect.soft(Math.round(panel.bottom)).toBe(window.innerHeight - 336)
+    expect.soft(panel.top).toBeGreaterThanOrEqual(0)
+  } finally {
+    root.unmount()
+    host.remove()
+    document.documentElement.style.removeProperty('--phone-keyboard-inset')
+  }
+})
