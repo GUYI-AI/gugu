@@ -77,8 +77,8 @@ export function PaneHeader({ title, subtitle, titleLeading, titleLevel, leading,
       data-inline={mobile && Boolean(leading) || undefined}
       className={cn('gg-pane-header window-drag-region', className)}
     >
-      {leading}
-      {ownMark.before}
+      {/* A centred header keeps them in one cell, so the mark follows however wide the back button is. */}
+      {ownMark.before ? <div className="gg-own-lead">{leading}{ownMark.before}</div> : leading}
       {structuredTitle ? (
         <div className="gg-pane-heading">
           {titleLeading !== undefined ? <div className="gg-pane-heading-leading">{titleLeading}</div> : null}
