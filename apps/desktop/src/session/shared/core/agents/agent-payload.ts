@@ -368,6 +368,9 @@ export type AgentInstallationStatus = {
   versionSupported?: boolean | null;
 };
 
+/** An offered agent; `status` and `command` are absent until its CLI has been looked for. */
+export type OfferedAgent = AgentMetadata & Partial<Pick<AgentInstallationStatus, 'status' | 'command'>>;
+
 /** Combined payload — used for gradual renderer migration. */
 export type AgentPayload = AgentMetadata &
   Omit<AgentInstallationStatus, 'id'> & {

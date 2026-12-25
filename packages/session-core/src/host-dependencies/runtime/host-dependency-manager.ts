@@ -529,7 +529,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.updateState(pathState);
 
     if (pathState.status === 'missing') {
-      await this.buildHostDependencyAfterProbe(id, descriptor, null, null, options.waitForInstallations);
+      await this.buildHostDependencyAfterProbe(id, descriptor, null, null, options.waitForInstallations, []);
       return pathState;
     }
     if (descriptor.skipVersionProbe) {
@@ -567,15 +567,17 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     fullState: DependencyState | null,
     probeResult: ProbeResult | null,
     waitForInstallations = false,
+    /** Where it is, when that was just looked up: a tool that is not installed is looked for once. */
+    paths?: string[],
   ): Promise<void> {
     if (waitForInstallations || descriptor.category === 'core' || this.pendingInstall.has(id)) {
-      await this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult);
+      await this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult, paths);
       return;
     }
 
     // Preserve the existing fast return path for agent probes; installation enumeration
     // can run slower package-manager provenance checks in the background.
-    void this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult);
+    void this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult, paths);
   }
 
   /**
@@ -598,13 +600,14 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     id: DependencyId,
     descriptor: DependencyDescriptor,
     fullState: DependencyState | null,
+    paths?: string[],
   ): Promise<Installation[]> {
     const installations: Installation[] = [];
     const seenRealpaths = new Set<string>();
 
     // Try each command in order; stop once we get PATH hits to avoid mixing
     // different binary names (e.g., claude-code vs claude).
-    const allPaths = await this.discoverPaths(descriptor);
+    const allPaths = paths ?? await this.discoverPaths(descriptor);
 
     const pending = this.pendingInstall.get(id);
     const targetPaths = pending?.target && this.detector.locateTarget
@@ -684,6 +687,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     descriptor: DependencyDescriptor,
     fullState: DependencyState | null,
     _probeResult: ProbeResult | null,
+    paths?: string[],
   ): Promise<void> {
     const hostId = this.connectionId ?? 'local';
     // 后发的那一趟说了算。选择读在开头,列副本要跑每一份的 --version(秒级),连着切两次来源时
@@ -695,7 +699,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     const used: SelectedSource = resolveSelectedSource(selection);
 
     // Enumerate all discovered installations
-    const installations = await this.enumerateInstallations(id, descriptor, fullState);
+    const installations = await this.enumerateInstallations(id, descriptor, fullState, paths);
 
     // Pinned override: include the authoritative binary even when it is not on PATH.
     if (
