@@ -6,17 +6,20 @@ import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { sendWords } from './messageAlbum'
 import { parseQuotedContent } from './messageQuoteContent'
+import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 
 /** A caption has its own recipients. In a quoted reply only the sender's new words can address someone. */
 export function messageWords(msg: MessageItem, album: readonly MessageItem[] | null) {
   if (msg.content_type === 'attachment') {
     const words = sendWords(album ?? [msg])
     const addressed = { ...(words?.row ?? msg), content: words?.caption ?? '' }
-    return { addressed, hasWords: !!words, quotedReply: false }
+    // What a copy pastes: the person's words, never how the row is stored. A file sent without words has none.
+    const said = parseVoiceAttachmentContent(msg.content)?.transcript ?? words?.caption ?? null
+    return { addressed, hasWords: !!words, quotedReply: false, said }
   }
   const text = msg.content_type === 'text'
   const reply = text && parseQuotedContent(msg.content ?? '')?.replyText
-  return { addressed: reply ? { ...msg, content: reply } : msg, hasWords: text, quotedReply: !!reply }
+  return { addressed: reply ? { ...msg, content: reply } : msg, hasWords: text, quotedReply: !!reply, said: undefined }
 }
 
 // @@@2017 019f64ea 二审终版 — 从路由真源 to_user_ids 构建一条消息的渲染模型(单重显示,每对象恰好一个可见表达):
