@@ -8,13 +8,15 @@ import { db } from '@main/db/client';
 import { projects, workspaces } from '@main/db/schema';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';
+import { newPlaceOf } from './moved-paths';
 import { computeWorkspaceKey } from '@main/core/workspaces/workspace-key';
 import type { OpenedOutput } from '@gugu/session-core/acp/client';
 
 /**
  * @@@canonical-path migration: records written before a folder had one spelling — a server's task folder recorded through
  * the account link `accounts/<id>` (left by the 11-03 move to `account`), a project typed with a trailing slash — are
- * rewritten once into it, so nothing past them ever compares two spellings of one folder. The link itself stays on disk:
+ * rewritten once into it, so nothing past them ever compares two spellings of one folder. An App's source the account has a
+ * copy of now is the copy (moved-paths.ts). The link itself stays on disk:
  * paths outside these records (an old chat's file link, a tool's history) still open through it.
  *
  * Recorded before it is changed (`file`): what each row was, for a rollback. Idempotent: a row already canonical is left.
@@ -36,6 +38,10 @@ function readRecord(file: string): CanonicalPathMigrationRecord {
 const canonicalOrNull = (value: string): CanonicalPath | null => {
   try { return canonicalPath(value); } catch { return null; }
 };
+const currentPath = (value: string): CanonicalPath | null => {
+  const known = canonicalOrNull(value);
+  return known && canonicalOrNull(newPlaceOf(known));
+};
 
 type CanonicalPathMigration = {
   moved: CanonicalPathMigrationRecord['moved'];
@@ -49,13 +55,13 @@ export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
   const projectMoves = db.select({ id: projects.id, path: projects.path }).from(projects)
     .where(eq(projects.workspaceProvider, 'local')).all()
     .flatMap((row) => {
-      const to = canonicalOrNull(row.path);
+      const to = currentPath(row.path);
       return to && to !== row.path ? [{ table: 'projects' as const, id: row.id, from: row.path as string, to, at }] : [];
     });
   const workspaceMoves = db.select({ id: workspaces.id, path: workspaces.path, location: workspaces.location }).from(workspaces).all()
     .flatMap((row) => {
       if (!row.path || row.location === 'remote') return [];
-      const to = canonicalOrNull(row.path);
+      const to = currentPath(row.path);
       return to && to !== row.path ? [{ table: 'workspaces' as const, id: row.id, from: row.path as string, to, at }] : [];
     });
   const moves = [...projectMoves, ...workspaceMoves];

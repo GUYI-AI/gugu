@@ -12,6 +12,7 @@ import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-
 import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 import { managedConfigRoot } from '@main/core/agents/harness-connections'
 import { dataPath } from '@gugu/core/local/state/localData'
+import { moveSkillSettings } from './core/projects/operations/moved-paths'
 
 export async function initializeSessionHostDatabase(): Promise<void> {
   // Back up before migrating. Export old turns before dropping their table; a failed export stops boot for retry.
@@ -54,6 +55,7 @@ export async function initializeSessionHostDatabase(): Promise<void> {
   } catch (error) {
     log.error('canonical paths: migration failed; retrying next start', { error: String(error) })
   }
+  await moveSkillSettings().catch((error: unknown) => log.error('skill settings: still at the old paths; retrying next start', { error: String(error) }))
   // Finish file migrations after the tmux sweep.
   await tmuxBackendStartupSweepSettled()
   const migration = { db: sqlite, userData: app.getPath('userData') }

@@ -21,6 +21,8 @@ import { dataPath } from '@gugu/core/local/state/localData'
 const START_AGAIN_MS = [1_000, 5_000, 30_000]
 /** A process stopped is killed after a few seconds: one that is still there after this long is told to the person who waits for it. */
 const ENDING_TOLD_MS = 15_000
+/** A person who waits this long for the account's data is told that it is being moved. */
+const MOVING_TOLD_MS = 3_000
 /** A voice call is said again every few seconds, and is over when it has not been for this long (agent-voice-call). */
 const VOICE_CALL_LEASE_MS = 15_000
 /** A process that served this long and then ended starts the row afresh. */
@@ -92,11 +94,12 @@ export function createAccountProcessHost(
     running.delete(account)
   }
   let published: AccountProcessHome | null = null
+  let moving: string | null = null
   const publish = () => {
     const deviceId = serving && serving.accountId === current ? processes.device(serving.accountId) : null
     if (deviceId) stopComingUp()
-    const next = current === null ? null : { accountId: current, deviceId, down: !deviceId && comingUp !== current }
-    if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId && next?.down === published?.down) return
+    const next = current === null ? null : { accountId: current, deviceId, down: !deviceId && comingUp !== current, ...(moving === current ? { moving: true as const } : {}) }
+    if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId && next?.down === published?.down && next?.moving === published?.moving) return
     published = next
     homeChanged(next)
   }
@@ -213,6 +216,15 @@ export function createAccountProcessHost(
     deviceId(owner?: string): Promise<string | null> {
       if (current === null || (owner !== undefined && owner !== current)) return Promise.resolve(null)
       return Promise.resolve(processes.device(current))
+    },
+    /** Brings the account's data into its folder (`work`): usually over at once, and a person who waits longer is told what for. */
+    async movingData(account: string, work: () => Promise<void>): Promise<void> {
+      const say = (now: string | null) => { moving = now; publish() }
+      const told = setTimeout(() => say(account), MOVING_TOLD_MS)
+      try { await work() } finally {
+        clearTimeout(told)
+        if (moving === account) say(null)
+      }
     },
     /** Its process reported its device row (`deviceReported`): the home is known once it also serves. */
     deviceReported: publish,
@@ -336,7 +348,7 @@ export function createDesktopAccountProcessHost(options: {
     execPath: process.execPath,
     app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
-    makeDirectory: async (accountId, left) => {
+    makeDirectory: (accountId, left) => host.movingData(accountId, async () => {
       // The window's device preferences adopt what the shared session database kept before the split moves it
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
@@ -352,7 +364,7 @@ export function createDesktopAccountProcessHost(options: {
       const brought = await carryWindowData({ windowData, accountData, machineHome, accountId, stopped: left, warn: (message, detail) => log.warn({ accountId, ...detail }, message) })
         .catch((error: unknown) => log.error({ accountId, error: String(error) }, 'could not bring what the window kept'))
       if (brought) log.info({ accountId, ...brought }, 'brought what the window kept into the account')
-    },
+    }),
     deviceReported: () => {
       host.deviceReported()
       options.deviceReported()

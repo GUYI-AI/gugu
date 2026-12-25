@@ -1,0 +1,82 @@
+// @@@moved-paths Full paths an account's data names in the folders the window used, once the account has its own copy.
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openFixture } from '@tooling/utils/db';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AppDb } from '@main/db/client';
+
+const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, userData: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
+vi.mock('@main/db/client', () => ({ get db() { return mocks.db; } }));
+vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+
+import { KV } from '@main/db/kv';
+import { migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
+import { moveSkillSettings, newPlaceOf } from './moved-paths';
+
+let fixture: Awaited<ReturnType<typeof openFixture>>;
+let shared: string, account: string, machine: string, home: string;
+const path = (table: string, id: string) => (fixture.sqlite.prepare(`SELECT path FROM ${table} WHERE id = ?`).get(id) as { path: string }).path;
+const start = () => migrateCanonicalPaths(join(account, 'record.json'));
+const skills = new KV<{ enabled: Record<string, boolean>; folders: string[]; imported: { dir: string; from: string }[]; market: { dir: string; id: string }[] }>('skill-library');
+
+beforeEach(async () => {
+  fixture = await openFixture('empty');
+  mocks.db = fixture.db;
+  shared = realpathSync(mkdtempSync(join(tmpdir(), 'gugu-moved-')));
+  account = mocks.userData = join(shared, 'accounts', 'a');
+  machine = join(shared, 'machine-home'); home = join(account, 'home');
+  for (const dir of [join(shared, 'app-sources', 'notes', 'src'), join(shared, 'app-sources', 'left'), join(account, 'app-sources', 'notes', 'src')]) mkdirSync(dir, { recursive: true });
+  vi.stubEnv('GUGU_HOME', home); vi.stubEnv('GUGU_MACHINE_HOME', machine);
+  fixture.sqlite.exec(`
+    INSERT INTO projects (id, name, path) VALUES ('notes', 'notes', '${join(shared, 'app-sources', 'notes')}'), ('left', 'left', '${join(shared, 'app-sources', 'left')}'), ('own', 'own', '${shared}');
+    INSERT INTO workspaces (id, kind, location, type, path, key) VALUES ('ws', 'path', 'local', 'local', '${join(shared, 'app-sources', 'notes', 'src')}', 'k');
+  `);
+});
+afterEach(() => { vi.unstubAllEnvs(); fixture.close(); rmSync(shared, { recursive: true, force: true }); });
+
+it('an old session works in the account\'s copy of the App\'s source, and what it opened is there', async () => {
+  const outputs = new KV<Record<string, { kind: 'file'; path: string }[]>>('session-outputs');
+  await outputs.setOrThrow('s', [{ kind: 'file', path: join(shared, 'app-sources', 'notes', 'src', 'a.ts') }]);
+  await migrateSessionOutputPaths(start().moved);
+  expect(path('projects', 'notes')).toBe(join(account, 'app-sources', 'notes'));
+  expect(path('workspaces', 'ws')).toBe(join(account, 'app-sources', 'notes', 'src'));
+  expect(await outputs.get('s')).toEqual([{ kind: 'file', path: join(account, 'app-sources', 'notes', 'src', 'a.ts') }]);
+  expect(path('projects', 'own')).toBe(shared);
+  expect(start().moved).toEqual([]);
+});
+
+it('a source not copied yet stays where it is until it is', () => {
+  start();
+  expect(path('projects', 'left')).toBe(join(shared, 'app-sources', 'left'));
+  mkdirSync(join(account, 'app-sources', 'left'));
+  start();
+  expect(path('projects', 'left')).toBe(join(account, 'app-sources', 'left'));
+});
+
+it('a window that runs its accounts itself, or a server, rewrites nothing', () => {
+  vi.stubEnv('GUGU_MACHINE_HOME', '');
+  expect(start()).toEqual({ moved: [], conflicts: [] });
+  expect(newPlaceOf(join(machine, 'skill-library', 'market', 'pdf'))).toBe(join(machine, 'skill-library', 'market', 'pdf'));
+});
+
+it('skills keep their switches and where they came from; what was said of the copy itself wins', async () => {
+  const [old, now] = [join(machine, 'skill-library'), join(home, 'skill-library')];
+  for (const root of [old, now]) for (const dir of ['market/pdf', 'market/word', 'imported/x']) mkdirSync(join(root, dir), { recursive: true });
+  await skills.setOrThrow('enabled', { [join(old, 'market/pdf')]: false, [join(old, 'market/word')]: false, [join(now, 'market/word')]: true, '/elsewhere': false });
+  await skills.setOrThrow('folders', ['/elsewhere', join(shared, 'app-sources', 'notes')]);
+  await skills.setOrThrow('imported', [{ dir: join(old, 'imported/x'), from: 'grok' }]);
+  await skills.setOrThrow('market', [{ dir: join(old, 'market/pdf'), id: 'pdf' }, { dir: join(old, 'market/word'), id: 'old' }, { dir: join(now, 'market/word'), id: 'new' }]);
+  await moveSkillSettings();
+  const after = async () => [await skills.get('enabled'), await skills.get('folders'), await skills.get('imported'), await skills.get('market')];
+  const first = await after();
+  expect(first[0]).toMatchObject({ [join(now, 'market/pdf')]: false, [join(now, 'market/word')]: true, '/elsewhere': false });
+  expect(first.slice(1)).toEqual([
+    ['/elsewhere', join(account, 'app-sources', 'notes')],
+    [{ dir: join(now, 'imported/x'), from: 'grok' }],
+    [{ dir: join(now, 'market/word'), id: 'new' }, { dir: join(now, 'market/pdf'), id: 'pdf' }],
+  ]);
+  await moveSkillSettings();
+  expect(await after()).toEqual(first);
+});

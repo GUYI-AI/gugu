@@ -23,6 +23,7 @@ function setup() {
     runPendingAssistantProjectCleanup: phase('assistant-cleanup'),
     migrateProjectKind: vi.fn(() => { calls.push('project-kind'); return [] }),
     migrateCanonicalPaths: vi.fn(() => { calls.push('canonical-paths'); return { moved: [], conflicts: [] } }),
+    moveSkillSettings: phase('skill-settings'),
     tmuxBackendStartupSweepSettled: phase('tmux-settled'),
     runTaskToSessionOnce: phase('task-second-segment'),
     runSessionNamingOnce: phase('naming-second-segment'),
@@ -46,7 +47,7 @@ describe('embedded database startup', () => {
     await f.run()
     expect(f.calls).toEqual([
       'task-backup', 'naming-backup', 'journal', 'schema', 'connections', 'keys', 'assistant-cleanup',
-      'project-kind', 'canonical-paths', 'tmux-settled', 'task-second-segment', 'naming-second-segment',
+      'project-kind', 'canonical-paths', 'skill-settings', 'tmux-settled', 'task-second-segment', 'naming-second-segment',
     ])
     // The exporter derives its marker from the open database. Passing the machine root would skip other accounts.
     expect(f.exportStoredTurnsToJournals).toHaveBeenCalledExactlyOnceWith(f.sqlite)
