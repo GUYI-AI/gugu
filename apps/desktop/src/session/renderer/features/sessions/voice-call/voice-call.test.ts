@@ -55,7 +55,7 @@ it.each(['', '第一段和最后一段。'])('streams after the speech gate and 
     expect(sendRecognition.mock.calls.length).toBeGreaterThan(100)
     expect(sendRecognition.mock.calls.every(([, pcm]) => pcm.length <= 6_400)).toBe(true)
     const initialPcm = Buffer.concat(sendRecognition.mock.calls.slice(0, 4).map(([, pcm]) => pcm))
-    expect(initialPcm.readInt16LE(4 * 640)).toBe(262)
+    expect(initialPcm.readInt16LE(10 * 640)).toBe(262)
     expect(send).not.toHaveBeenCalled()
     for (let i = 0; i < 55; i++) feed(detector, quiet)
     await call['recognitionTail']
