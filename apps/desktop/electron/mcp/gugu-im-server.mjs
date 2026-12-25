@@ -150,7 +150,7 @@ async function lookupGuguNumber(number, deps) {
     const me = parseJwtPayload(await deps.context.getAccessToken())?.sub
     if (typeof me === 'string' && me) {
       const own = await deps.restGet(
-        `users?id=eq.${enc(me)}&gugu_number=eq.${number}&select=id,display_name,type,gugu_number,agent_public`,
+        `users?id=eq.${enc(me)}&gugu_number=eq.${number}&select=id,display_name,type,gugu_number`,
         'identity',
       )
       // 只认「就是自己这一行、号相等」:别的行一概不算命中(这条路的合同就是这么窄)。
@@ -193,7 +193,7 @@ function friendUserIdArg(value) {
 
 async function lookupUserId(id, deps) {
   const rows = await deps.restGet(
-    `users?id=eq.${enc(id)}&select=id,display_name,type,gugu_number,agent_public`,
+    `users?id=eq.${enc(id)}&select=id,display_name,type,gugu_number`,
     'identity',
   )
   const matches = Array.isArray(rows) ? rows.filter((row) => row?.id === id) : []
@@ -2293,7 +2293,6 @@ async function lookupConversationIdentity(args, deps) {
     display_name: hit.display_name ?? null,
     type: hit.type ?? null,
     gugu_number: hit.gugu_number ?? null,
-    agent_public: hit.agent_public ?? null,
     is_owner_contact: Array.isArray(friendships) && friendships.length > 0,
   })
 }

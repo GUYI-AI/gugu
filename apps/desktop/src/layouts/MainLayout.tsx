@@ -65,7 +65,6 @@ import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
-import { AgentShareHost } from '../components/AgentShareHost'
 import { AgentSettingsHost } from '../components/AgentSettingsHost'
 import { ContactsProvider } from '../store/contacts'
 import { DevicesProvider } from '../store/devices'
@@ -1189,7 +1188,6 @@ function renderMainShell(view: ShellView) {
       {renderShellSettings(view)}
       <RemoteMachinesHost key={user.id} enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
-      <AgentShareHost />
       <AgentSettingsHost />
       {renderPhoneAppSheet(view)}
       <AppForwardHost />

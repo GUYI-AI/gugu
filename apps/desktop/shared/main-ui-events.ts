@@ -10,8 +10,6 @@ export const MAIN_UI_EVENTS = {
   updateStatus: defineEvent<unknown>('update-status'),
   notificationClicked: defineEvent<{ chatId: string | null }>('notification-clicked'),
   // @@@sessionpage 分享 - 会话页头部的分享入口,由 gugu 渲染层用自己的通讯录打开 SharePosterDialog;没绑 agent 时说明原因。
-  sessionpageShareAgent: defineEvent<unknown>('sessionpage-share-agent'),
-  sessionpageShareAgentUnavailable: defineEvent<string>('sessionpage-share-agent-unavailable'),
   // #6091 会话页改了自有 agent 的名字:通讯录缓存着 display_name,叫它刷新。
   ownedAgentRenamed: defineEvent<{ agentUserId: string; displayName: string }>('owned-agent-renamed'),
   sessionpageOpenFeedback: defineEvent<FeedbackContext>('sessionpage-open-feedback'),
