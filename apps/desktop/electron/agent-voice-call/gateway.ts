@@ -104,9 +104,9 @@ async function ingressFailure(response: Response): Promise<VoiceCallIngressError
  * @param encoded - complete WAV encoded as canonical base64.
  * @param maxBytes - maximum admitted decoded recording bytes.
  * @param maxDurationMs - maximum recording duration in milliseconds.
- * @returns PCM16 little-endian mono samples at 16 kHz, sharing the decoded buffer.
+ * @returns the decoded WAV.
  */
-export function recordingPcm(encoded: string, maxBytes: number, maxDurationMs: number): Buffer {
+export function recordingWav(encoded: string, maxBytes: number, maxDurationMs: number): Buffer {
   if (!encoded || encoded.length > Math.ceil(maxBytes / 3) * 4) throw new Error('Invalid WAV size')
   const bytes = Buffer.from(encoded, 'base64')
   if (bytes.length > maxBytes || bytes.toString('base64') !== encoded || bytes.length < 46) throw new Error('Invalid WAV encoding')
@@ -119,7 +119,7 @@ export function recordingPcm(encoded: string, maxBytes: number, maxDurationMs: n
     || header.getUint16(32, true) !== 2 || header.getUint16(34, true) !== 16
     || header.getUint32(40, true) !== bytes.length - 44 || (bytes.length - 44) % 2 !== 0
     || (bytes.length - 44) / 32 > maxDurationMs) throw new Error('Invalid PCM WAV recording')
-  return bytes.subarray(44)
+  return bytes
 }
 
 /** One sentence from a 16 kHz mono PCM16 WAV (at most 15 s); the empty string when nothing was said. */

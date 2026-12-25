@@ -10,7 +10,7 @@ import { type RealtimeVoiceEvent, type VoiceCallOffer, voiceCallAudioChannel, vo
   realtimeVoiceChannel, realtimeVoiceEvents, realtimeVoicePromptMaxLength, voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
 import { openRealtimeVoice } from './realtime'
 import { streamRealtimeReport } from './realtime-report'
-import { type CallTicket, type VoiceCallGateway, recordingPcm, synthesize, transcribe } from './gateway'
+import { type CallTicket, type VoiceCallGateway, recordingWav, synthesize, transcribe } from './gateway'
 
 const id = z.uuid()
 const requestSchema = z.discriminatedUnion('type', [
@@ -52,6 +52,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   async function callOffer(): Promise<VoiceCallOffer> {
     return devRealtime ? { available: true, reason: null } : gateway.offer()
   }
+  let lapse: ReturnType<typeof setTimeout> | undefined
   function release(ticket: CallTicket | undefined) {
     if (ticket) void gateway.revoke(ticket).catch(error => voiceFailure('ticket', ticket.sessionId)('rejected', error))
   }
@@ -79,41 +80,44 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   function applyRegistration(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string,
     account: ReturnType<typeof accountId>, sameCall: boolean, delivered: boolean, authorized: () => boolean, ticket: CallTicket | undefined) {
     // A missed renewal must not revoke the previous lease before its deadline.
-    if (!request.active) {
-      release(call?.ticket)
-      call = undefined
-    } else if (delivered) {
+    if (request.active && delivered) {
       if (!authorized() || account !== accountId()) return false
       if (sameCall && call) {
         if (!active(owner, request.id)) return false
         if (request.busy) heard(owner)
         call.expires = Date.now() + 15_000
       } else {
-        if (call?.ticket !== ticket) release(call?.ticket)
+        release(call?.ticket)
         call = { id: request.id, sessionId: request.sessionId, owner, account,
           expires: Date.now() + 15_000, started: Date.now(), activity: Date.now(), ticket }
       }
+      // Reports that stop (a lost phone, a reloaded window) end the call without a hang-up.
+      clearTimeout(lapse)
+      lapse = setTimeout(() => { release(call?.ticket); if (call) call.ticket = undefined }, 15_000)
     }
     if (realtime && !active(realtime.peer.owner, realtime.id)) realtime.connection.close()
     return delivered
   }
 
   /**
-   * Every report of a live call keeps its ticket renewed; a new call first gets its own ticket. A refusal (signed out,
-   * no plan, no credit) leaves the call unregistered: null. Where the gateway offers no ordinary
-   * call, a developer's realtime key registers the call without a ticket, for the realtime mode only.
+   * Every report of a live call keeps its ticket renewed: null once it ended. A new call first gets its own ticket; a
+   * refusal (signed out, no plan, no credit) throws and leaves the call unregistered. Where the gateway offers no
+   * ordinary call, a developer's realtime key registers the call without a ticket, for the realtime mode only.
    */
-  async function callTicket(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, sameCall: boolean,
-    warn: ReturnType<typeof voiceFailure>): Promise<{ ticket?: CallTicket } | null> {
-    if (!request.active) return {}
+  async function callTicket(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, sameCall: boolean): Promise<{ ticket?: CallTicket } | null> {
+    if (!request.active) {
+      // The ticket goes back whether or not the Agent still answers.
+      clearTimeout(lapse)
+      release(call?.ticket)
+      call = undefined
+      return {}
+    }
     if (sameCall && call) {
       if (call.ticket && !await gateway.keep(call.ticket, AbortSignal.timeout(10_000))) return null
       return { ticket: call.ticket }
     }
     if (devRealtime && !await gateway.offer().then(offer => offer.available, () => false)) return {}
-    const ticket = await gateway.issue(AbortSignal.timeout(20_000))
-      .catch(error => { warn('rejected', error); return undefined })
-    return ticket ? { ticket } : null
+    return { ticket: await gateway.issue(AbortSignal.timeout(20_000)) }
   }
 
   function setState(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string, authorized: () => boolean) {
@@ -128,7 +132,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       }
       const account = accountId()
       if (request.active && call && (sameCall ? !active(owner, request.id) : active(call.owner))) return false
-      const held = await callTicket(request, sameCall, warn)
+      const held = await callTicket(request, sameCall)
       if (!held) return false
       const { ticket } = held
       try {
@@ -160,8 +164,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     const signal = anySignal([controller.signal, lifetime, AbortSignal.timeout(15_000)])
     try {
       if (request.type === 'transcribe') {
-        const wav = Buffer.from(request.wavBase64, 'base64')
-        recordingPcm(request.wavBase64, 480_044, 15_000)
+        const wav = recordingWav(request.wavBase64, 480_044, 15_000)
         const text = await transcribe(ticket, wav, signal)
         if (text.trim()) heard(owner)
         return { text }
@@ -196,9 +199,12 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     sender.once('render-process-gone', abort)
     sender.on('did-start-navigation', onNavigate)
     try {
-      return await speech(request, owner, lifetime.signal, (pcm, sampleRate) => {
+      const emit = (pcm: Uint8Array, sampleRate: number) => {
         if (!sender.isDestroyed() && !lifetime.signal.aborted) sender.send(voiceCallAudioChannel, { id: request.id, pcm: Uint8Array.from(pcm), sampleRate })
-      })
+      }
+      const result = await speech(request, owner, lifetime.signal, emit)
+      if (request.type === 'synthesize') emit(new Uint8Array(), 24_000)
+      return result
     } finally {
       sender.removeListener('destroyed', abort)
       sender.removeListener('render-process-gone', abort)

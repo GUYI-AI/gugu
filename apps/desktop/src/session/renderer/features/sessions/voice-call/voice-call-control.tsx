@@ -174,10 +174,6 @@ function refuseCall(notice: Pick<NoticeSpec, 'title' | 'description' | 'action'>
 /** What this device already knows against a call, without opening the microphone. */
 async function microphoneRefusal(translate: SessionTranslate): Promise<Pick<NoticeSpec, 'title' | 'description' | 'action'> | null> {
   try {
-    const permission = await navigator.permissions?.query({ name: 'microphone' as PermissionName })
-    if (permission?.state === 'denied') return microphoneDeniedNotice
-  } catch { /* Not every system tells before the microphone is used. */ }
-  try {
     const devices = await navigator.mediaDevices.enumerateDevices()
     if (!devices.some(device => device.kind === 'audioinput')) return { description: () => translate('voice.call.mic') }
   } catch { /* Starting the call says it. */ }

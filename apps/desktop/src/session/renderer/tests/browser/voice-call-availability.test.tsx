@@ -21,7 +21,7 @@ import { readCallDefaults, saveCallDefaults } from '@renderer/features/sessions/
 
 // What the service says is asked when an entry comes on screen, also during a call, and again at every press.
 const mocks = vi.hoisted(() => ({ kind: 'web', micDenied: false, requests: [] as string[], available: vi.fn<() => Promise<VoiceCallOffer | boolean>>(),
-  microphones: [] as { kind: string }[], permission: 'prompt', started: vi.fn(), ended: vi.fn(), notify: vi.fn<(notice: Notice) => void>() }))
+  microphones: [] as { kind: string }[], started: vi.fn(), ended: vi.fn(), notify: vi.fn<(notice: Notice) => void>() }))
 vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: mocks.notify }))
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>()
@@ -87,9 +87,7 @@ beforeEach(() => {
   saveCallDefaults('test-owner', { mode: 'single' })
   mocks.requests.length = 0
   mocks.microphones = [{ kind: 'audioinput' }]
-  mocks.permission = 'prompt'
   vi.spyOn(navigator.mediaDevices, 'enumerateDevices').mockImplementation(async () => mocks.microphones as MediaDeviceInfo[])
-  vi.spyOn(navigator.permissions, 'query').mockImplementation(async () => ({ state: mocks.permission }) as PermissionStatus)
   mocks.kind = 'electron'
   mocks.micDenied = false
   mocks.available.mockReset().mockResolvedValue(OPEN)
@@ -221,14 +219,11 @@ it('drops an answer that comes after the dialog was closed', async () => {
   expect(mocks.notify).not.toHaveBeenCalled()
 })
 
-it('says there is no microphone, or that it is refused, before the dialog', async () => {
+it('says there is no microphone before the dialog', async () => {
   await desktop()
   mocks.microphones = [{ kind: 'audiooutput' }]
   await press()
   expect(await refusal()).toEqual(['打不了电话', '无法使用麦克风，请检查系统权限和输入设备。', undefined])
-  mocks.permission = 'denied'
-  await press()
-  expect(await refusal()).toEqual(['未获得麦克风权限', '请在系统设置中允许咕咕使用麦克风。', '打开系统设置'])
   expect(page.getByRole('dialog').query()).toBeNull()
 })
 

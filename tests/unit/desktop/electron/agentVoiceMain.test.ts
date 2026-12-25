@@ -91,11 +91,34 @@ it('gives each call its own gateway ticket, keeps it with every report and revok
   expect(announce).toHaveBeenLastCalledWith('session', false, id, undefined)
 })
 
+it('returns the ticket when the reports stop, the window goes away or the Agent is gone at hangup', async () => {
+  const lost = setup()
+  expect(await lost.phone(state)).toEqual({ result: true })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(await lost.phone(state)).toEqual({ result: true })
+  await vi.advanceTimersByTimeAsync(14_000)
+  expect(lost.gateway.revoke).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(lost.gateway.revoke).toHaveBeenCalledExactlyOnceWith(await lost.gateway.issue.mock.results[0].value)
+
+  const announce = vi.fn(async () => true)
+  const gone = setup(undefined, announce)
+  expect(await gone.ipc(state, voiceCallChannel)).toBe(true)
+  announce.mockRejectedValueOnce(new Error('session is gone'))
+  await expect(gone.ipc({ ...state, active: false }, voiceCallChannel)).rejects.toThrow('session is gone')
+  expect(gone.gateway.revoke).toHaveBeenCalledOnce()
+  // The next call does not wait for the old one to expire.
+  expect(await gone.ipc({ ...state, id: crypto.randomUUID() }, voiceCallChannel)).toBe(true)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(gone.gateway.revoke).toHaveBeenCalledTimes(2)
+})
+
 it('never announces a call the gateway refused, and ends one whose ticket ended', async () => {
   const refused = fakeGateway()
   refused.issue.mockRejectedValueOnce(new Error('credits_exhausted'))
   const first = setup(refused)
-  expect(await first.ipc(state, voiceCallChannel)).toBe(false)
+  await expect(first.ipc(state, voiceCallChannel)).rejects.toThrow('credits_exhausted')
+  expect(first.gateway.issue).toHaveBeenCalledOnce()
   expect(first.announce).not.toHaveBeenCalled()
 
   const ended = setup()
@@ -122,7 +145,7 @@ it('keeps a developer realtime call working where the gateway offers no ordinary
   const none = setup(offline)
   expect(await none.ipc({ type: 'available' }, voiceCallChannel)).toEqual(refused)
   expect(await none.phone({ type: 'available' })).toEqual({ result: refused })
-  expect(await none.ipc(state, voiceCallChannel)).toBe(false)
+  await expect(none.ipc(state, voiceCallChannel)).rejects.toThrow('credits_exhausted')
 })
 
 it('revokes the ticket of a call the Agent did not take', async () => {
