@@ -188,7 +188,7 @@ export class AcpChatStore {
   private _unwatchLifeHead: (() => void) | null = null;
   private _unwatchTurnStarting: (() => void) | null = null;
   private _unwatchSenderInputs: (() => void) | null = null;
-  /** Opened on a stopped session: nothing to attach to until it runs again. */
+  /** Opened on a stopped session, or its start failed: nothing to attach to until its host runs it again. */
   private _attachWhenReady = false;
   private _creationDispatch: string | null = null;
   private _attachmentAbort: AbortController | null = null;
@@ -865,6 +865,7 @@ export class AcpChatStore {
 
   /** The queue's head, still on its way, is the next turn: the transcript draws it (and its placeholder header) there. */
   private _drawLifeHead(view: LifeView | null): void {
+    if (this._attachWhenReady && view && lifeIsStarting(view)) runInAction(() => { this._loadError = null; });
     if (this._attachWhenReady && view?.kind === 'ready') {
       this._attachWhenReady = false;
       void this._open();
@@ -1139,10 +1140,6 @@ export class AcpChatStore {
 
   retry(): void {
     if (this.loadError) this._retry(this._reopenOnRetry ? 'open' : 'start');
-  }
-
-  startAfterRestart(): void {
-    this._retry('start');
   }
 
   /**
@@ -1681,6 +1678,7 @@ export class AcpChatStore {
 
   private _beginBootstrap(attachOnly: boolean | undefined) {
     this._closedByHost = false;
+    this._attachWhenReady = false;
     this._reopenOnRetry = false;
     this._storedQueue = [];
     this._storedQueueGeneration += 1;
@@ -1874,6 +1872,7 @@ export class AcpChatStore {
       providerId = session?.providerId;
       // Not ready = failed: the page says why from the view (`loadError`).
       if (!attachOnly && !await this._startThroughLife(retry === true)) {
+        this._attachWhenReady = true;
         this._refreshBootstrapAuth(providerId);
         return;
       }
@@ -1951,10 +1950,7 @@ export class AcpChatStore {
     // A person's stop holds across a reopen: opening never undoes it, and the page is simply open. Sending (or sending a
     // held message now) starts it, and the view going ready attaches this page then (`_drawLifeHead`).
     if (!retry && before.hold === 'user-stop') {
-      runInAction(() => {
-        this._attachWhenReady = true;
-        this.historyLoading = false;
-      });
+      runInAction(() => { this.historyLoading = false; });
       return false;
     }
     await startSessionLife(id);

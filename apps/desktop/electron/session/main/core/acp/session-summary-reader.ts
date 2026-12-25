@@ -41,11 +41,13 @@ export async function readAcpSessionState(sessionId: string): Promise<SessionSta
  * and the restart waits until that turn has ended. Cancelled, the agent writes the turn as far as it went to its own
  * record and answers the prompt. Killed mid-reply, it never writes the reply: its record holds the prompt alone, and
  * what the person was reading leaves the timeline once the runtime lets go of the turn.
+ *
+ * Answers whether a reply was cut short: false when none ran, or it finished by itself before the stop reached it.
  */
-export async function endRunningReply(sessionId: string, cancelTurn: () => Promise<{ success: boolean }>): Promise<void> {
+export async function endRunningReply(sessionId: string, cancelTurn: () => Promise<{ success: boolean }>): Promise<boolean> {
   const replying = (lifecycle: SessionState['lifecycle'] | undefined) => lifecycle === 'working' || lifecycle === 'cancelling';
   const summary = Object.values(await readAcpSessionSummaries()).find((row) => row.sessionId === sessionId);
-  if (!replying(summary?.lifecycle)) return;
+  if (!replying(summary?.lifecycle)) return false;
   const handle = await initializeAcpRuntimeProcess();
   const replica = new ReplicaState<SessionState>(handle.client.session.state({ sessionId }, 'state'), { schema: sessionStateSchema });
   try {
@@ -62,6 +64,7 @@ export async function endRunningReply(sessionId: string, cancelTurn: () => Promi
       throw new Error(`session ${sessionId} could not stop its running reply before restarting`);
     }
     await ended;
+    return replica.current().lastTurnOutcome !== 'none';
   } finally {
     void replica.dispose();
   }
