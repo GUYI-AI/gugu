@@ -123,6 +123,15 @@ describe('MessageBubble touch menu', () => {
     expect(nativeWrite).toHaveBeenCalledExactlyOnceWith(words)
   })
 
+  it('copies the words picked inside a file bubble sent without words', async () => {
+    const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
+    await renderMessage(vi.fn(), false, vi.fn(), { contentType: 'attachment', content: file })
+    selectTextIn(messageBubble(), 'list')
+    await contextMenu()
+    await clickElement(menuItem('复制'))
+    expect(nativeWrite).toHaveBeenCalledExactlyOnceWith('list')
+  })
+
   it.each(['text', 'link', 'selection'] as const)('copies %s through the native shell instead of the denied WebView clipboard (#938)', async (kind) => {
     platform.kind = 'capacitor'
     const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
