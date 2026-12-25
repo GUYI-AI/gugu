@@ -335,7 +335,9 @@ describe('bringing what the window kept into an account', () => {
 
     it('stays the account\'s own, and is not among those that came', async () => {
       write('own', account(A), 'app-sources', 'mine', 'index.html')
-      await start()
+      let said: Record<string, unknown> = {}
+      await start(A, { warn: (_message, detail) => { warned.push(detail.name); said = detail } })
+      expect(said).toEqual({ name: 'mine', before: path.join(root, 'app-sources', 'mine') })
       expect([text(account(A), 'app-sources', 'mine', 'index.html'), text(account(A), 'app-sources', 'other', 'index.html')]).toEqual(['own', 'other source'])
       expect([list(), warned, left()]).toEqual([['other'], ['mine'], []])
     })

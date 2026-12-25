@@ -1,12 +1,12 @@
 import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config'
 import type { SubscriptionPayer } from '@gugu/session-core/agents/plugins'
-import { agentAccountForm, type AgentPayload } from '@shared/core/agents/agent-payload'
+import { agentAccountForm, type OfferedAgent } from '@shared/core/agents/agent-payload'
 import { resolveAccountTarget } from '../agents-page/agent-account'
 import { connectionAvailability, connectionDetails, harnessConnections } from './subscription-queries'
 import { useReplica } from '@/lib/replica'
 
 /** Manages saved accounts for harnesses that declare account vaults or vendor keys. */
-function useSubscriptionConnections(machine: string | null, agent: Pick<AgentPayload, 'id' | 'capabilities'>) {
+function useSubscriptionConnections(machine: string | null, agent: Pick<OfferedAgent, 'id' | 'capabilities'>) {
   return useReplica(harnessConnections, agentAccountForm(agent) !== null ? [machine, agent.id] : null)
 }
 
@@ -62,7 +62,7 @@ const CLI_CONFIGURATION: HarnessConnection = { id: 'native', kind: 'native', nam
  */
 export function useListedConnections(
   machine: string | null,
-  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'status'>
+  agent: Pick<OfferedAgent, 'id' | 'capabilities' | 'status'>
 ) {
   const form = agentAccountForm(agent)
   // 账号就是它 CLI 自己那一份(OpenCode、MiMo、Kilo、Copilot、Hermes…):Claude / Codex 的多账号不算在这里。

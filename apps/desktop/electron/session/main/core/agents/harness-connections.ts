@@ -482,6 +482,16 @@ export async function assertHarnessConnectionSelectable(
   throw new Error(`The selected ${providerId === 'codex' ? 'Codex' : 'Claude'} account has no saved sign-in; sign in to it again`);
 }
 
+/**
+ * An account added in Gugu that has no Claude sign-in saved: what its row says when the CLI gives no answer (not
+ * installed, timed out). Never the CLI's own configuration or a key, which save none here, nor the account in use now.
+ */
+export async function claudeConnectionSignedOut(connectionId: string): Promise<boolean> {
+  const row = await registry.getAccount(namespace('claude'), connectionId);
+  return row?.meta?.harnessConnection?.kind === 'account' && await claudeConnectionCredentialRoot(connectionId) === 'vault'
+    && !await claudeSignInSaved(claudeSlotPaths(), connectionId);
+}
+
 async function hasSelectableCodexSignIn(connectionId: string): Promise<boolean> {
   const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(connectionId));
   const tokens = auth?.tokens as { access_token?: unknown } | undefined;
