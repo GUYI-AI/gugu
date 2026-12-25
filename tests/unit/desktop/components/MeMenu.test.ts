@@ -149,29 +149,19 @@ describe('an organization account', () => {
   const managed = (): ManagedMenu => ({ label: '组织积分', balance: '1,236', note: null, openUsage: vi.fn(), entry: { label: '组织', open } })
   const row = () => [...document.querySelectorAll<HTMLElement>('.gg-me-row')].find(row => row.textContent === '组织')
 
-  it('has its organization in the row of icons at the foot, not in my menu', async () => {
+  it.each([false, true])('has its organization as an icon at the foot, not in my menu (on the rail %s)', async (rail) => {
     organization.menu = managed()
-    const { harness } = await renderMe()
+    open.mockClear()
+    const { harness } = await renderMe({ rail })
     try {
       const entry = slot.querySelector<HTMLElement>('[data-testid="sidebar-organization"]')!
       expect(entry.getAttribute('aria-label')).toBe('组织')
+      expect(entry.textContent).toBe('')
       await clickElement(entry)
       expect(open).toHaveBeenCalledTimes(1)
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       expect(byTestId('me-menu')).not.toBeNull()
       expect(row()).toBeUndefined()
-    } finally { harness.cleanup() }
-  })
-
-  it('has it in my menu on the rail, which has no row of icons', async () => {
-    organization.menu = managed()
-    open.mockClear()
-    const { harness } = await renderMe({ rail: true })
-    try {
-      expect(slot.querySelector('[data-testid="sidebar-organization"]')).toBeNull()
-      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
-      await clickElement(row()!)
-      expect(open).toHaveBeenCalledTimes(1)
     } finally { harness.cleanup() }
   })
 })

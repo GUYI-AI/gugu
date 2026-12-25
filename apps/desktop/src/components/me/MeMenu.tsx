@@ -325,8 +325,8 @@ function MeTrigger({ rail, open, face, name, dot }: { rail: boolean; open: boole
 }
 
 /** The rows of my menu: my credits / where to go / feedback and settings, then my other spaces. */
-function MeMenuRows({ rail, onTabChange, pendingContactsCount, billing, feedback, managed, balance, joinOptions, switcher, others, close, onCreateOrJoin, onSwitch, onSignInAgain }: MeMenuProps & {
-  rail: boolean; billing: boolean; feedback: boolean; managed: ManagedMenu | null; balance: string | null | undefined; joinOptions: JoinOptions | null
+function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, managed, balance, joinOptions, switcher, others, close, onCreateOrJoin, onSwitch, onSignInAgain }: MeMenuProps & {
+  billing: boolean; feedback: boolean; managed: ManagedMenu | null; balance: string | null | undefined; joinOptions: JoinOptions | null
   switcher: boolean; others: boolean; close: () => void; onCreateOrJoin: () => void; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void
 }) {
   const { t } = useTranslation('main')
@@ -338,7 +338,6 @@ function MeMenuRows({ rail, onTabChange, pendingContactsCount, billing, feedback
     {billing && <><MeUsage signedIn={!!user} balance={balance} managed={managed}
       onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />
     <div className={menuSeparatorClassName} role="separator" /></>}
-    {managed && rail && <MeRow icon={<Buildings size={22} />} label={managed.entry.label} onClick={() => { close(); managed.entry.open() }} />}
     <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
       testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
     <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
@@ -396,14 +395,14 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
         <Popover.Popup className={cn(menuSurfaceClassName, 'w-[280px] max-w-[calc(100vw-16px)]')} data-testid="me-menu">
           {level === 'create-or-join' && joinOptions ? <MeCreateOrJoin options={joinOptions} onBack={() => setLevel('menu')}
             onPick={kind => { close(); setDialog({ kind }) }} />
-            : <MeMenuRows rail={rail} onTabChange={onTabChange} pendingContactsCount={pendingContactsCount} billing={billing} feedback={feedback}
+            : <MeMenuRows onTabChange={onTabChange} pendingContactsCount={pendingContactsCount} billing={billing} feedback={feedback}
               managed={managed} balance={balance} joinOptions={joinOptions} switcher={switcher} others={others} close={close}
               onCreateOrJoin={createOrJoin} onSwitch={switchTo} onSignInAgain={space => { close(); setDialog({ kind: 'sign-in', space }) }} />}
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
-    {/* The organization's page opens from the row of icons at the foot; the rail has no such row, so there it is in my menu. */}
-    {managed && !rail && <Hint label={managed.entry.label} side="top">
+    {/* The organization's page opens from its own icon at the foot, in the row when open and above my avatar on the rail. */}
+    {managed && <Hint label={managed.entry.label} side={rail ? 'right' : 'top'}>
       <IconButton size="md" tone="strong" className="!size-7" aria-label={managed.entry.label} onClick={managed.entry.open} data-testid="sidebar-organization">
         <Buildings />
       </IconButton>
