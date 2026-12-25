@@ -16,9 +16,9 @@ import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary
 import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { openAsBlob } from 'node:fs'
+import { existsSync, openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
-import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
@@ -2516,22 +2516,27 @@ const botAction = z.enum(Object.keys(botActions))
 // gugu-dev#2745 群机器人,以主人的身份管(主人的 JWT,不带 p_as_user_id):跟界面走同一组数据库函数,权限全由数据库判。
 // 加回群、移出、收到什么交给 group_add_agent / group_remove_member / group_set_role。
 // @@@bot-token-file - 密钥从不进工具结果(结果会进模型上下文、进会话记录):create / rotate 把它写进应用自己的数据目录
-// <GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖,delete 删掉),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
+// <机器的 GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖,delete 删掉),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
+// The person's scripts name the file, so a new token goes to every place that has the bot's: the computer's home, and the
+// account's own, where earlier versions kept them.
 // Checked before the RPC: a token made where it cannot be kept would be lost.
-function botTokenDirectory(deps) {
-  const home = String(deps.context.guguHome ?? '').trim()
-  if (!home) throw new Error('group_bot: this session has no app data directory to keep the token in')
-  return join(resolvePath(home), 'bots')
+function botTokenDirectories(deps) {
+  const homes = [deps.context.machineHome, deps.context.guguHome].map((home) => String(home ?? '').trim()).filter(Boolean)
+  if (!homes.length) throw new Error('group_bot: this session has no app data directory to keep the token in')
+  return [...new Set(homes.map((home) => join(resolvePath(home), 'bots')))]
 }
 
-async function writeBotToken(dir, botId, token) {
+async function writeBotToken(directories, botId, token) {
   if (!UUID_RE.test(botId)) throw new Error(`group_bot: bot id is not a UUID: ${JSON.stringify(botId)}`)
-  await mkdir(dir, { recursive: true, mode: 0o700 })
-  await chmod(dir, 0o700)
-  const file = join(dir, `${botId}.token`)
-  await writeFile(file, token, { mode: 0o600 })
-  await chmod(file, 0o600)
-  return file
+  const having = directories.filter((dir) => existsSync(join(dir, `${botId}.token`)))
+  const files = (having.length ? having : directories.slice(0, 1)).map((dir) => join(dir, `${botId}.token`))
+  for (const file of files) {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+    await chmod(dirname(file), 0o700)
+    await writeFile(file, token, { mode: 0o600 })
+    await chmod(file, 0o600)
+  }
+  return files[0]
 }
 
 async function handleGroupBot({ action, ...fields }, deps) {
@@ -2558,21 +2563,21 @@ async function handleGroupBot({ action, ...fields }, deps) {
     })))
   }
   if (action === 'create') {
-    const dir = botTokenDirectory(deps)
+    const directories = botTokenDirectories(deps)
     const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
-    return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(dir, created.id, created.token) })
+    return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(directories, created.id, created.token) })
   }
   const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
   if (action === 'rotate') {
-    const dir = botTokenDirectory(deps)
+    const directories = botTokenDirectories(deps)
     if (!UUID_RE.test(botId)) throw new Error(`group_bot rotate: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
-    return JSON.stringify({ token_file: await writeBotToken(dir, botId, await bots.rotate(botId)) })
+    return JSON.stringify({ token_file: await writeBotToken(directories, botId, await bots.rotate(botId)) })
   }
   if (action === 'delete') {
-    const dir = botTokenDirectory(deps)
+    const directories = botTokenDirectories(deps)
     if (!UUID_RE.test(botId)) throw new Error(`group_bot delete: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
     await permanentlyRemove({ agentId: botId, client: identity })
-    await rm(join(dir, `${botId}.token`), { force: true })
+    for (const dir of directories) await rm(join(dir, `${botId}.token`), { force: true })
   } else await bots.setDisabled(botId, action === 'disable')
   return JSON.stringify({ ok: true })
 }

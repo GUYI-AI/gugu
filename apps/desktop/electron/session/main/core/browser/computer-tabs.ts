@@ -6,7 +6,7 @@ import { log } from '@main/lib/logger'
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol'
 import { parseExtensionTabKind } from '@shared/extensions/manifest'
 import type { ComputerPaneRequest, ComputerPaneTab } from '@shared/events/appEvents'
-import { computerTabLink } from '@gugu/core/shared/ui/guguLink'
+import { computerTabLink, parseComputerTabLink } from '@gugu/core/shared/ui/guguLink'
 import { ownAppPageResource } from '../apps/app-page-resources'
 import { bindings } from '../app-pages/bindings'
 import { agentRecord, sessionActions } from '../session-extension-services'
@@ -130,7 +130,7 @@ async function serverTabs(sessionId: string, signal: AbortSignal): Promise<Local
   ]
 }
 
-async function projectOf(caller: ComputerTabCaller): Promise<string> {
+async function projectOf(caller: Pick<ComputerTabCaller, 'sessionId'>): Promise<string> {
   const session = await agentRecord(caller.sessionId)
   if (!session) throw new Error('This session has no tabs on this computer')
   return session.projectId
@@ -349,6 +349,14 @@ async function openBrowserTab(caller: Caller, url: string, signal: AbortSignal):
   const row = rows.find(candidate => candidate.scope === 'session' && candidate.browserId === browserId)
   if (!row) throw new Error('The new tab was closed before it could be used')
   return computerTabLink({ kind: 'session', id: caller.sessionId, tabId: row.tabId })
+}
+
+/** The browser in a web tab beside this session, by the tab's link; none when the session has no such tab. A Gugu server has no tabs to tell apart. */
+export async function browserOfTab(sessionId: string, link: string, signal: AbortSignal): Promise<string | undefined> {
+  const address = parseComputerTabLink(link)
+  if (address?.kind !== 'session' || address.id !== sessionId || onServer()) return undefined
+  const rows = await readPanes({ projectId: await projectOf({ sessionId }), sessionId, chatIds: [] }, signal)
+  return rows.find(row => row.scope === 'session' && row.scopeId === sessionId && row.tabId === address.tabId)?.browserId
 }
 
 /** Main/session host only. The sessionpage bridge binds immutable identity and its lifetime. */

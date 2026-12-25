@@ -2,6 +2,7 @@ import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfte
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
@@ -688,6 +689,15 @@ export class SessionLife {
     return this.drain(entry); // the entry, not the id: a delete removes it from the map before its IO ends
   }
 
+  /**
+   * The session's workspace is torn down (the app quits, its project closes): what runs stops, and stays stopped until its
+   * person starts it again. A failed start runs nothing, and its failure is not theirs: it stays as it is, so the
+   * next message starts the session.
+   */
+  async stopForTeardown(sessionId: string): Promise<void> {
+    if (this.entry(sessionId).life.kind !== 'failed') await this.interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' });
+  }
+
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
   async discardRow(sessionId: string, messageId: string): Promise<void> {
     const row = this.ports.store(sessionId).unaccepted(sessionId).find(item => item.message.id === messageId);
@@ -1243,13 +1253,19 @@ function shouldPublishLife(previous: Life, life: Life, effects: readonly Effect[
   return previous !== life || effects.length > 0 || retiredRetries;
 }
 
+/** Files, comments and a quote cannot be put back in the composer from the row: such a message is not offered a cancel. */
+function onlyWords(row: PendingRow): boolean {
+  const { delivery, text } = row.message;
+  return row.state === 'queued' && discardable(row) && !delivery?.attachments?.length && !delivery?.annotations?.length && !readMessageQuote(text);
+}
+
 function pendingItem(row: PendingRow, life: Life, held: boolean, insertCancellationRetry: boolean): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
     ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}),
     ...(row.message.delivery?.waits ? { waits: true as const } : {}), ...(row.message.delivery?.queueEdit ? { queueEdit: row.message.delivery.queueEdit } : {}),
     ...(isInserted(row) ? { inserted: true as const,
       ...(insertCancellationRetry && row.state === 'queued' && !held ? { insertCancellationRetry: true as const } : {}),
-    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row),
+    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row), ...(onlyWords(row) ? { returnable: true as const } : {}),
     resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 

@@ -20,7 +20,7 @@ export interface AppCredentialDeps {
   pick(appId: string, site: string, credentialId: string | null): void;
   /** The vault's credentials that serve `site`; their values only through `secret`. */
   saved(site: string): Promise<SavedCredential[]>;
-  secret(credentialId: string): Promise<string | null>;
+  secret(credentialId: string, site: string): Promise<string | null>;
   /** A new credential into the vault, as Settings › Passwords adds one; its id. */
   save(input: { origin: string; name: string; account: string; password: string }): Promise<string>;
   /** `gugu.credentials.choose`: the host's dialog in the window that draws the page; resolves once it closes. */
@@ -106,7 +106,7 @@ async function requestWithCredential(deps: AppCredentialDeps, state: ReadCredent
   const headers = plainCredentialHeaders(args);
   const chosen = (await state(appId, site)).chosen;
   if (!chosen) throw fail('unavailable', `No saved credential is chosen for ${site}: choose one in this App's permissions`);
-  const value = await fromVault(() => deps.secret(chosen.id));
+  const value = await fromVault(() => deps.secret(chosen.id, site));
   if (value === null) throw fail('unavailable', `The saved credential for ${site} is gone: choose another in this App's permissions`);
   if (!value) throw fail('unavailable', `The saved credential for ${site} holds no password or single secret field: choose another in this App's permissions`);
   // A value that could end the header line would write more headers: refused, never trimmed.

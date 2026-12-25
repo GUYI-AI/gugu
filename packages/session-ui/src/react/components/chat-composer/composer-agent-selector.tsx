@@ -15,6 +15,8 @@ import { useState } from 'react';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 import * as styles from './chat-composer.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
+import { cx } from '@session-ui/styles/utilities/cx';
+import { svgDefaultSize } from '@session-ui/styles/effects/svg-helpers.css';
 import { menuShowsSearch } from '@session-ui/react/primitives/menu-search-rule';
 import type { ComposerAgentOption } from './composer-options';
 
@@ -23,13 +25,17 @@ import type { ComposerAgentOption } from './composer-options';
  * ❌ 不让这一格凭空消失,用户会以为这台机器上什么都开不了。
  */
 /** The agent trigger's place while the list or the selection is not read: an icon and a name wide (@@@unknown-slot). */
-export function ComposerAgentLoading({ title }: { title: string }) {
+export function ComposerAgentLoading({ title, lastShown }: { title: string; lastShown?: { name: string; icon?: React.ReactNode } }) {
   return (
-    <span role="status" aria-busy="true" className={styles.agentTrigger} data-testid="composer-agent-loading" title={title}>
-      <span data-unknown="" className="gg-unknown" style={{
+    <span role="status" aria-busy="true" className={cx(svgDefaultSize, styles.agentTrigger)} data-testid="composer-agent-loading" title={title}>
+      {lastShown ? <>
+        {lastShown.icon}
+        {/* The first word, as the selector's own trigger reads. */}
+        <span className={styles.agentTriggerLabel}>{lastShown.name.split(' ')[0]}</span>
+      </> : <span data-unknown="" className="gg-unknown" style={{
         display: 'inline-block', width: '6.5em', height: '1lh', verticalAlign: 'top',
         borderRadius: 'var(--radius-control)', background: 'var(--muted)',
-      }} />
+      }} />}
     </span>
   );
 }

@@ -6,6 +6,8 @@ import { eq } from 'drizzle-orm';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { providerAccounts, sessions } from '@main/db/schema';
 import { customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unreadable';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
@@ -16,7 +18,7 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 // The host injects the login-shell snapshot; the user's own shell must not decide what these tests find.
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
-const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys } = await import('./custom-models');
+const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, resolveCustomModelLaunch } = await import('./custom-models');
 
 const KEY = 'sk-live-0123456789abcdefWXYZ';
 const ROTATED = 'sk-live-ffffffffffffffffQRST';
@@ -442,4 +444,37 @@ it('confirms a missing-key candidate with a typed key and does not rediscover it
   const saved = await saveCustomModel({ id: found.id, name: found.name, preset: found.preset, endpoints: found.endpoints, models: found.models, apiKey: KEY });
   vi.stubEnv('ACME_API_KEY', KEY);
   expect((await listCustomModels()).map(model => model.id)).toEqual([saved.id]);
+});
+
+it('refuses to start on a key that cannot be decrypted, by its reason, until the person types it again', async () => {
+  const acme = { name: 'Acme', preset: null, endpoints: [{ protocol: 'openai-responses' as const, baseUrl: ACME }], models: [{ id: 'm' }] };
+  const saved = await saveCustomModel({ ...acme, apiKey: KEY });
+  session('s', 'codex', customModelOptionId({ connectionId: saved.id, modelId: 'm' }));
+  // Only the bytes sealed before are unreadable: what is typed now is sealed with today's key.
+  const store = state.fixture!.secretStore;
+  const reading = vi.spyOn(store, 'getSecret').mockImplementation(async (key) => {
+    const secret = store.secrets.get(key) ?? null;
+    if (secret === KEY) throw new SecretUnreadableError('cannot decrypt');
+    return secret;
+  });
+  const failure: Error = await resolveCustomModel('codex', 's').then(() => { throw new Error('started'); }, (error) => error);
+  expect(guguReasonInText(failure.message)).toBe('key-unreadable');
+  expect(failure.message).toContain('Enter it again');
+  await saveCustomModel({ ...acme, id: saved.id, apiKey: ROTATED });
+  expect((await resolveCustomModel('codex', 's'))?.models[0]).toBe('m');
+  reading.mockRejectedValue(new Error('LOCKED'));
+  await expect(resolveCustomModel('codex', 's')).rejects.toThrow(/^LOCKED$/);
+});
+
+it('starts Pi with the readable models while another saved key cannot be read', async () => {
+  const locked = await saveCustomModel({ name: 'Locked', apiKey: KEY, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [{ id: 'm' }] });
+  const open = await saveCustomModel({ name: 'Open', apiKey: ROTATED, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://open.example.test/v1' }], models: [{ id: 'n' }] });
+  session('pi-s', 'pi', customModelOptionId({ connectionId: open.id, modelId: 'n' }));
+  const offered = async () => {
+    const launch = await resolveCustomModelLaunch('pi', 'pi-s');
+    return launch && 'piProviders' in launch ? launch.piProviders.flatMap((provider) => provider.models.map((model) => model.id)).sort() : null;
+  };
+  expect(await offered()).toEqual(['m', 'n']);
+  refuseKeyOf(locked.credentialRef);
+  expect(await offered()).toEqual(['n']);
 });

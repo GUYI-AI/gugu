@@ -6,6 +6,7 @@ import {
 } from '@main/core/provider-accounts/provider-account-registry';
 import type { GitHubTokenSource } from '@shared/github';
 import { normalizeRepositoryHost } from '@shared/repository-ref';
+import { unreadableAsNone } from '../../../../../foundation/secrets/secret-unreadable';
 
 export const GITHUB_PROVIDER_ID = 'github';
 
@@ -152,7 +153,7 @@ export async function moveGitHubTokensIntoVault(
     if (vaultCredentialOf(row.credentialRef)) continue;
     const account = toGitHubAccount(row);
     if (account.credentialSource === 'cli') continue;
-    const token = await store.resolveSecret(GITHUB_PROVIDER_ID, row.accountId);
+    const token = await store.resolveSecret(GITHUB_PROVIDER_ID, row.accountId).catch(unreadableAsNone);
     if (!token) continue;
     const credentialId = await tokens.save({ origin: `https://${account.host}`, name: 'GitHub', account: account.login, password: token });
     await store.relocateSecret(GITHUB_PROVIDER_ID, row.accountId, vaultCredentialRef(credentialId));
