@@ -43,7 +43,7 @@ describe('machine connection notice', () => {
     expect(container.textContent).toContain('2 台机器离线')
     expect(container.querySelectorAll('li')).toHaveLength(0)
     await act(() => container.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click())
-    expect([...container.querySelectorAll('li')].map(node => node.textContent)).toEqual(['d22 离线。', 'mac1 离线。'])
+    expect([...container.querySelectorAll('li')].map(node => node.textContent)).toEqual(['d22离线。', 'mac1离线。'])
   })
 
   it('expires a dismissal on recovery even when a different machine is still offline', async () => {

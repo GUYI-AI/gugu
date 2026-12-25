@@ -39,6 +39,11 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
 /** 通讯录里自己的 agent(显示名只有 identity.users 那一份,手机上就在这里)。 */
 const contacts = vi.hoisted(() => ({ list: [{ id: 'agent-1', display_name: 'Codex 3' }, { id: 'agent-7', display_name: 'Claude 7' }] }))
 vi.mock('../../../apps/desktop/src/store/contactsContext', () => ({ useContactsStore: () => ({ contacts: contacts.list }) }))
+const phoneNetwork = vi.hoisted(() => ({ online: true }))
+// The second line of a failed page is drawn by the phone shell only.
+const shell = vi.hoisted(() => ({ phone: false }))
+vi.mock('../../../apps/desktop/src/hooks/useMobileShell', async original => ({ ...await original<typeof import('../../../apps/desktop/src/hooks/useMobileShell')>(), useMobileShell: () => shell.phone }))
+vi.mock('../../../apps/desktop/src/hooks/useNetworkOnline', () => ({ useNetworkOnline: () => phoneNetwork.online }))
 vi.mock('@renderer/lib/remote-sessions/session-list-cache', () => ({
   readCachedSessionList: vi.fn(async () => null),
   writeCachedSessionList: vi.fn(),
@@ -144,9 +149,10 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
     expect(parts('bare')[0]).toBe('Codex')
   })
 
-  it('shows the pinned section with count zero when there are other sessions', async () => {
+  it('draws no pinned section while nothing is pinned', async () => {
     await renderOnline([summary('plain', 2)])
-    expect(pinnedSection()?.querySelector('.gg-aw-group-count')?.textContent).toBe('0')
+    expect(pinnedSection()).toBeNull()
+    expect(row(projectSection(), 'plain')).not.toBeNull()
   })
 
   it('子会话默认展开、缩进一层;点父行的开关收起', async () => {
@@ -201,8 +207,7 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
 
     const plainDevice = offline(digest({}))
     await renderPage([plainDevice])
-    expect(row(pinnedSection(), 'offline-1')).toBeNull()
-    expect(pinnedSection()?.querySelector('.gg-aw-group-count')?.textContent).toBe('0')
+    expect(pinnedSection()).toBeNull()
     expect(row(projectSection(), 'offline-1')).not.toBeNull()
   })
 
@@ -467,6 +472,29 @@ describe('ProjectsPage — 所有机器一页', () => {
       expect(notice()).toBeNull()
       expect(red()).toBeNull()
     })
+  })
+
+  it('电脑都关着、又没读到过:页面直接说谁离线、怎么办,❌ 说读取失败', async () => {
+    shell.phone = true
+    await renderPage([device({ device_id: 'thinkpad', label: 'ThinkPad', is_online: false, status: 'offline' })])
+    shell.phone = false
+    const result = harness.container.querySelector('[data-testid="machine-connection-empty"]')
+    expect(result?.textContent).toMatch(/ThinkPad离线.*这台电脑开机联网后再试|ThinkPad is offline.*Turn this computer on/)
+    expect(result?.textContent).not.toMatch(/读取智能体失败|Could not load/)
+  })
+
+  it('手机自己没网:❌ 怪电脑,结果页第二行说手机没连上网', async () => {
+    phoneNetwork.online = false
+    shell.phone = true
+    try {
+      for (const is_online of [true, false]) {
+        updateDeviceSessions('thinkpad', { loading: false, error: '此刻连不上「ThinkPad」。' })
+        await renderPage([device({ device_id: 'thinkpad', label: 'ThinkPad', is_online })])
+        const result = harness.container.querySelector('[data-testid="machine-connection-empty"]')
+        expect(result?.textContent).toMatch(/手机没连上网|This phone is not connected/)
+        expect(result?.textContent).not.toContain('ThinkPad')
+      }
+    } finally { phoneNetwork.online = true; shell.phone = false }
   })
 
   it('一台机器都没有 / 机器上还没有会话:各说各的空态,不画空分区', async () => {

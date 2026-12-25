@@ -111,6 +111,21 @@ it('gives up on a save that never answers after 15 seconds: says so, keeps the n
   expect(field()).toBeNull()
 })
 
+it('after a save that timed out, sends the old name again instead of closing as unchanged', async () => {
+  vi.mocked(updateSession).mockReset().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue({} as never)
+  await openRename()
+  await type('Winter theme')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await save()
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+  } finally { vi.useRealTimers() }
+  await type('Codex 3')
+  await save()
+  expect(updateSession).toHaveBeenLastCalledWith('device-1', { conversationId: 's1', title: 'Codex 3' })
+  expect(field()).toBeNull()
+})
+
 it('keeps the dialog and the typed name when the computer refuses, and says why', async () => {
   vi.mocked(updateSession).mockReset().mockRejectedValue(new Error('This name is taken'))
   await openRename()

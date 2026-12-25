@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '../Avatar'
 import { AskSheet, AskText } from '../ui/Ask'
@@ -52,11 +52,14 @@ export function NameEditSheet({ title, label, placeholder, value, heading, maxLe
   const [draft, setDraft] = useState(saved)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // After a save that never answered, the other end may already hold the new name: the name the dialog opened
+  // with no longer shows that there is nothing to save.
+  const unanswered = useRef(false)
 
   const save = async () => {
     if (saving) return
     const next = draft.trim()
-    if (next === saved || (!next && !allowEmpty)) { onClose(); return }
+    if ((next === saved && !unanswered.current) || (!next && !allowEmpty)) { onClose(); return }
     setSaving(true)
     setError(null)
     let limit: ReturnType<typeof setTimeout> | undefined
@@ -67,6 +70,7 @@ export function NameEditSheet({ title, label, placeholder, value, heading, maxLe
       })])
       onClose()
     } catch (err) {
+      if (timedOut) unanswered.current = true
       setError(timedOut ? t('common.saveTimedOut') : messageForUser(err))
     } finally {
       clearTimeout(limit)

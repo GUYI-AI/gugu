@@ -47,7 +47,11 @@ export default {
     }
   },
   "machineNotice": {
-    "singleOffline": "{{device}} 离线。",
+    "singleOffline": "{{device}}离线。",
+    "pageOffline": "{{names}}离线",
+    "pageOfflineMany": "{{names}}离线",
+    "pageOfflineHint": "这台电脑开机联网后再试",
+    "pageOfflineHintMany": "这些电脑开机联网后再试",
     "singleUnreachable": "暂时连不上 {{device}}。",
     "manyOffline": "{{count}} 台机器离线：{{names}}。",
     "manyUnreachable": "{{count}} 台机器暂时连不上：{{names}}。",
@@ -126,6 +130,7 @@ export default {
   },
   "link": {
     "down": "未连接",
+    "phoneDown": "手机没连上网",
     "waiting": "等待网络…",
     "waitingHint": "连上后自动读取"
   },

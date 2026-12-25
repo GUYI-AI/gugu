@@ -10,11 +10,12 @@ import { SectionLabel } from '@/components/ui/SectionLabel'
 import { ChevronDown, ChevronRight, Plus } from '@/lib/icons'
 import { useCloudComputerName } from '@/hooks/useCloudComputerName'
 import { useDevicesStore } from '@/store/devicesContext'
+import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { deviceSessionsOf, directoryRows, retryPublishedDeviceSessions, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { AgentWatchEmpty, AgentWatchLoading, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
-import { describeIssues } from '@/components/connection/describeIssues'
+import { describeIssues, offlinePage } from '@/components/connection/describeIssues'
 import { MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { DropdownMenu } from '@/components/ui/Menu'
@@ -97,6 +98,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   const { t: tCommon, i18n } = useTranslation('common')
   const { devices: allDevices, phones, loading: devicesLoading, error: devicesError, refresh: refreshDevices } = useDevicesStore()
   const phoneAgents = usePhoneAgentsOffered()
+  const phoneOnline = useNetworkOnline()
   const devices = useMemo(() => [...new Map([...(phoneAgents ? phones ?? [] : []), ...allDevices].map((device) => [device.device_id, device])).values()], [allDevices, phones, phoneAgents])
   const live = useLiveDeviceSessions()
   const cloudName = useCloudComputerName()
@@ -268,7 +270,12 @@ export const ProjectsPage = observer(function ProjectsPage({
   const errorOf = new Map(listed.map(({ device, here }) => [device.device_id, here.error]))
   const nothingYet = sections.length === 0 && !emptyFolder
   const result = nothingYet && failures.length > 0 && failures.length === listed.length
-  const failureReason = result ? describeIssues(issues, 'sessions', i18n.language, tCommon).subject : undefined
+  // 手机自己没网时 ❌ 怪电脑;电脑全是关着机:直接说谁离线、怎么办;其余是读着出错,说「读取失败」和原因。
+  const failed = (reason: string) => ({ title: t('agentWatch.sessions.loadFailed'), reason, hint: undefined })
+  const off = result && phoneOnline ? offlinePage(issues, i18n.language, tCommon) : undefined
+  const failure = !result ? undefined
+    : !phoneOnline ? failed(tCommon('link.phoneDown'))
+      : off ? { ...off, reason: undefined } : failed(describeIssues(issues, 'sessions', i18n.language, tCommon).subject)
   const retrySessions = async (ids: readonly string[]) => {
     await refreshDevices()
     return (await Promise.all(ids.map(retryPublishedDeviceSessions))).every(Boolean)
@@ -313,7 +320,7 @@ export const ProjectsPage = observer(function ProjectsPage({
       {devicesError && machines.length === 0 ? (
         <ReadFailed kind="page" data-testid="agent-watch-machines-error" message={t('agentWatch.machines.loadFailed')} onRetry={refreshDevices} />
       ) : null}
-      {result && <ReadFailed kind="page" data-testid="machine-connection-empty" message={t('agentWatch.sessions.loadFailed')} reason={failureReason}
+      {failure && <ReadFailed kind="page" data-testid="machine-connection-empty" message={failure.title} reason={failure.reason} advice={failure.hint}
         onRetry={() => retrySessions(issues.map(issue => issue.id))} />}
       <MachineConnectionNotice hidden={result} issues={issues} content="sessions" onRetry={retrySessions} />
 

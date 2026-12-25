@@ -38,7 +38,7 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 
-it('keeps a zero-count pinned section ahead of populated phone folders', async () => {
+it('lists the phone folders with no pinned section while nothing is pinned', async () => {
   await page.viewport(348, 694)
   setLocalePreference('zh-CN')
   document.documentElement.dataset.theme = 'light'
@@ -67,8 +67,7 @@ it('keeps a zero-count pinned section ahead of populated phone folders', async (
     </div>
   </LocalizationProvider>, { contacts: { contacts: [] } })
   await until('the sample session is visible', () => !!document.querySelector('[data-session-id=fixture-session]'))
-  const pinned = document.querySelector('[data-testid=agent-watch-pinned-section] .gg-aw-group-count')
-  expect(pinned?.textContent).toBe('0')
+  expect(document.querySelector('[data-testid=agent-watch-pinned-section]')).toBeNull()
   expect(harness.container.querySelectorAll('[data-testid=agent-watch-session-group][data-project-id]')).toHaveLength(2)
   const row = page.elementLocator(document.querySelector('[data-session-id=fixture-session]')!)
   await expect.element(row).toBeVisible()
