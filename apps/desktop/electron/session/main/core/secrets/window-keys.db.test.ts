@@ -24,13 +24,13 @@ vi.mock('@main/lib/logger', () => {
 });
 
 /** A provider that ends each refresh token as it gives the next one. */
-const provider = vi.hoisted(() => ({ good: 'refresh-0', renewed: 0, during: () => {} }));
+const provider = vi.hoisted(() => ({ good: 'refresh-0', renewed: 0, during: (): unknown => undefined }));
 vi.mock('../integrations/mcp-oauth-flow', async (original) => {
   const actual = await original<typeof import('../integrations/mcp-oauth-flow')>();
   return { ...actual, refreshMcpCredentials: async (current: { tokens: { refresh_token?: string } }) => {
     if (current.tokens.refresh_token !== provider.good) throw new actual.McpReauthorizationRequiredError();
     provider.good = `refresh-${++provider.renewed}`;
-    provider.during();
+    await provider.during();
     return { ...current, tokens: { ...current.tokens, access_token: `access-${provider.renewed}`, refresh_token: provider.good }, obtainedAt: Date.now() };
   } };
 });
@@ -235,7 +235,7 @@ describe.each([['an MCP connector of the library', 'library'], ['a connection', 
   const saved = async () => JSON.stringify((await Promise.all(rows().map((row) => store.openSealed(row.secret)))).map((text) => (JSON.parse(text) as typeof expired).tokens.access_token));
   let encrypt: ReturnType<typeof vi.spyOn> | undefined;
   beforeEach(async () => {
-    Object.assign(provider, { good: 'refresh-0', renewed: 0, during: () => {} });
+    Object.assign(provider, { good: 'refresh-0', renewed: 0, during: () => undefined });
     await save(expired);
     asEarlierBeta();
   });
@@ -288,10 +288,14 @@ describe.each([['an MCP connector of the library', 'library'], ['a connection', 
   });
 
   it('is saved when the keys of an earlier Beta are being sealed by the system at the same moment', async () => {
-    for (let n = 0; n < 40; n += 1) db.insert(appSecrets).values({ key: `other-${n}`, secret: sealedByKeyFile(JSON.stringify(expired)) }).run();
+    const [signIn] = rows();
+    db.delete(appSecrets).run();
+    for (let n = 0; n < 9; n += 1) db.insert(appSecrets).values({ key: `a-${n}`, secret: sealedByKeyFile(JSON.stringify(expired)) }).run();
+    db.insert(appSecrets).values(signIn).run();
     const resealed = store.resealByWindow();
+    // The provider answers only once that row is sealed anew.
+    provider.during = () => resealed;
     await expect(use()).resolves.toBe('access-1');
-    await resealed;
     expect(rows().every((row) => bySystem(row.secret))).toBe(true);
     expect(JSON.parse(await saved()) as string[]).toContain('access-1');
   });
