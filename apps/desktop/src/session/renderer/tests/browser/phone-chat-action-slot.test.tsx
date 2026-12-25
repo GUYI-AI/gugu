@@ -645,6 +645,25 @@ it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys be
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
 })
 
+it.each([
+  { surface: 'im', phone: true }, { surface: 'agent', phone: true }, { surface: 'agent', phone: false },
+] as const)('$surface/phone=$phone: a denied microphone is struck through its middle and keeps its touch area', async ({ surface, phone }) => {
+  const { root } = await mount(surface, 'light', phone)
+  const { mic } = view(root)
+  mic.toggleAttribute('data-denied', true)
+  const slash = getComputedStyle(mic, '::before')
+  const box = mic.getBoundingClientRect()
+  const icon = mic.querySelector('svg')!.getBoundingClientRect()
+  expect([slash.width, slash.height]).toEqual(['20px', '1px'])
+  // The desktop icon alone sits 1px lower than its button's middle.
+  expect(box.left + mic.clientLeft + parseFloat(slash.left) + 10).toBeCloseTo(icon.left + icon.width / 2, 1)
+  expect(Math.abs(box.top + mic.clientTop + parseFloat(slash.top) + 0.5 - icon.top - icon.height / 2)).toBeLessThanOrEqual(1)
+  if (!phone) return
+  expect(mic.contains(document.elementFromPoint(box.left + box.width / 2, box.top - 4))).toBe(true)
+  expect(mic.contains(document.elementFromPoint(box.left + box.width / 2, box.bottom + 4))).toBe(true)
+  expect(getComputedStyle(mic, '::after').transform).toBe('none')
+})
+
 // The agent conversation hangs its edge fade on the bar's ::after; the one-line decision must not read that box.
 it.each(['im', 'agent'] as const)('%s: a line too wide beside the keys but not under them settles in two rows and shows all of it', async surface => {
   const { root } = await mount(surface, 'light', true)

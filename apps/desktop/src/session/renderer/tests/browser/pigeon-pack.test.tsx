@@ -13,7 +13,7 @@ import type { ChatMessageComposerProps } from '@/components/chat/chatComposerMod
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
-const label = 'Pigeon stickers'
+const label = 'Gugu stickers'
 const item = pigeonPackItems[0]!
 const fileLabel = 'Send ' + item.name
 const picker = () => page.getByRole('dialog', { name: 'Emoji & stickers' })
