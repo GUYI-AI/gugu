@@ -210,7 +210,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   }
   const stickersSendable = !!props.onSendAttachments
   const expressionPicker = (expressionsOpen || tray.expressionsShown) &&
-    <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId}
+    <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} anchor={() => inputRef.current?.closest('[data-slot="composer"]') ?? null} shelfUserId={shelfOwner} accountId={currentUserId}
       onClose={closePicker}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
       onPackSticker={stickersSendable && chatId && currentUserId ? sendPickerSticker : undefined}
