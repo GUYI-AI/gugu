@@ -49,7 +49,7 @@ describe('a Pi approval is about the call it holds', () => {
   ])('a file change: %s', async (toolName, input, lines) => {
     const toolCall = await askedAbout({ toolName, toolCallId: 'call-1', input });
     expect(toolCall).toMatchObject({ toolCallId: 'call-1', toolKind: 'edit', locations: [{ path: 'a.txt' }] });
-    const patches = toolCall.contentBlocks!.map((block) => (block as { patch: { text: string } }).patch.text).join('');
+    const patches = toolCall.contentBlocks!.map((block) => (block as unknown as { patch: { text: string } }).patch.text).join('');
     expect(patches.split('\n').filter((line) => /^[-+][^-+]/.test(line))).toEqual(lines);
   });
 
