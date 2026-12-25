@@ -30,10 +30,11 @@ const cut = (host: HTMLElement) => {
   const title = past(host.querySelector('h3')!), say = past(host.querySelector('.gg-ask-say')!), pre = host.querySelector('[data-run-command]')
   const where = host.querySelector('[data-run-folder]')
   return { titleX: title.x, titleY: title.y, sayX: say.x, sayY: say.y, codeX: pre ? past(pre).x : 0, whereX: where ? past(where).x : 0, whereY: where ? past(where).y : 0,
+    ligatures: pre && getComputedStyle(pre).fontVariantLigatures !== 'none' ? 1 : 0,
     // Lines the browser broke again, where the card did not: no ↪ there, and no mark of a space.
     brokenAgain: [...pre?.querySelectorAll('[data-code-line] > span:last-child > div') ?? []].filter(line => (line as HTMLElement).offsetHeight !== 20).length + [...where?.children ?? []].filter(line => (line as HTMLElement).offsetHeight !== 18).length }
 }
-const whole = { titleX: 0, titleY: 0, sayX: 0, sayY: 0, codeX: 0, whereX: 0, whereY: 0, brokenAgain: 0 }
+const whole = { titleX: 0, titleY: 0, sayX: 0, sayY: 0, codeX: 0, whereX: 0, whereY: 0, ligatures: 0, brokenAgain: 0 }
 
 describe('password_run card at every text size', () => {
   // The app's own rules for a session page, which set fonts with !important: what is measured here has to survive them.
@@ -75,9 +76,9 @@ describe('password_run card at every text size', () => {
   })
   /** The picture of the whole card, as it is before any scrolling. The harness takes the card down again, so a copy of
    * it sits for the picture. */
-  const picture = async (width: number, changed: Partial<typeof request>, open = true) => {
+  const picture = async (width: number, changed: Partial<typeof request>) => {
     let copy!: HTMLElement
-    const reading = await renderAndMeasureUnit(messageUnitDef, row(changed), makeContractCtx({ width, isCollapsed: () => open }), host => {
+    const reading = await renderAndMeasureUnit(messageUnitDef, row(changed), makeContractCtx({ width, isCollapsed: () => true }), host => {
       copy = host.cloneNode(true) as HTMLElement
       const box = host.querySelector('[data-run-command]')?.parentElement, selection = getSelection()!
       if (box) selection.selectAllChildren(box)
@@ -116,11 +117,12 @@ describe('password_run card at every text size', () => {
     for (const width of ends) if (await picture(width, { [at]: pair[0] }) === await picture(width, { [at]: pair[1] })) same.push(width)
     expect(same, 'widths at which both look the same').toEqual([])
   }, 60_000)
-  // With one space, bash ends the first command there and runs the second line by itself. Folded, the card says there are some.
-  it.each([{ open: true, ends: ['', ' ', '  ', '   ', ' '.repeat(15)] }, { open: false, ends: ['', ' '] }])('draws every number of spaces before a line ends its own way (command shown: $open)', async ({ open, ends }) => {
+  it('draws every number of spaces before a line ends its own way', async () => {
+    // With one space, bash ends the first command there and runs the second line by itself.
+    const ends = ['', ' ', '  ', '   ', ' '.repeat(15)]
     for (const width of [184, 296, 340, 478, 600, 640, 896]) {
       const seen = new Set<string>()
-      for (const end of ends) seen.add(await picture(width, { command: `true \\${end}\necho second` }, open))
+      for (const end of ends) seen.add(await picture(width, { command: `true \\${end}\necho second` }))
       expect(seen.size, `${width}px`).toBe(ends.length)
     }
   })

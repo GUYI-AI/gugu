@@ -47,6 +47,5 @@ export function PasswordRequestDock({ request }: { request: PasswordRequestView 
   // One card per request (the caller keys it): the payload does not change while it waits.
   useEffect(() => host.current ? mountPasswordRequestCard(host.current, request, initSharedChatContext()) : undefined,
     []);
-  // A run's card ends up in the transcript, whose scrollbar keeps 4px at the right where there is one (tokens.css).
   return <div ref={host} data-testid="session-password-request" />;
 }

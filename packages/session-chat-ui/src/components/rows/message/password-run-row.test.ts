@@ -74,7 +74,6 @@ it('warns about characters shown as codes and about a look-alike web address, an
   expect(alerts.map(text => text!.replace(/\n/g, ''))).toContain('Holds special characters, shown as codes: ‹U+0430› ‹U+2800› ‹U+05D0›, +1 more');
   // The codes are red in the command too.
   expect([...host.querySelectorAll('[data-run-command] [data-code-escape]')].map(node => node.textContent)).toEqual(['‹U+0430›', '‹U+2800›']);
-  expect(alerts.join(' | ').replace(/\n/g, '')).toContain(new URL('https://\u0430pi.example.test').hostname);
   const where = [...host.querySelectorAll('div')].find(div => div.textContent?.startsWith('Runs in'))!;
   expect(where.textContent).toContain('‹U+05D0›');
   expect(where.style.unicodeBidi).toBe('bidi-override');

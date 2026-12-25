@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { passwordRunCodesNotice, passwordRunForeignHosts, passwordRunVisible } from '../../../packages/core/src/shared/passwordBetaProtocol'
+import { passwordRunCodesNotice, passwordRunVisible } from '../../../packages/core/src/shared/passwordBetaProtocol'
 
 describe('what a run card draws', () => {
   it('shows every character it would not draw as itself as a visible code, in a command', () => {
@@ -52,9 +52,7 @@ describe('what a run card draws', () => {
     expect(passwordRunCodesNotice(['‹U+0430›', '‹U+2800›', '‹U+05D0›', '‹U+05D1›'], t))
       .toBe('transcript.password.runEscapedMore {"codes":"‹U+0430› ‹U+2800› ‹U+05D0›","more":1}')
   })
-  it('points out URL hosts written with non-ASCII letters, in their ASCII form', () => {
-    expect(passwordRunForeignHosts('curl -H "x" https://аpi.openai.com/v1/models')).toEqual([new URL('https://аpi.openai.com').hostname])
-    expect(passwordRunForeignHosts('curl https://user@аpi.example.com:8443/a https://api.example.com/b')).toHaveLength(1)
-    expect(passwordRunForeignHosts('curl https://api.openai.com/v1/models')).toEqual([])
+  it('names a letter that passes for another in a web address', () => {
+    expect(passwordRunVisible('curl https://\u0430pi.openai.com/v1/models', 'code')).toEqual({ text: 'curl https://‹U+0430›pi.openai.com/v1/models', codes: ['‹U+0430›'] })
   })
 })

@@ -15,7 +15,7 @@ export function runPasswordCommand(command: string, cwd: string, secrets: Record
   // Locked while the values were being released: nothing starts.
   if (signal.aborted) return Promise.reject(new Error(STOPPED))
   return new Promise((resolve, reject) => {
-    const child = spawn('/bin/bash', ['-c', command], { cwd, 
+    const child = spawn('/bin/bash', ['-c', command], { cwd,
       // The base env leaves PATH to its caller; this process's own already holds the login shell's.
       env: { ...buildUserShellBaseEnv({ loginShellEnv: loginShellEnv() }), PATH: process.env.PATH ?? '', ...secrets },
       detached: true, stdio: ['ignore', 'pipe', 'pipe'] })

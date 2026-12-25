@@ -98,17 +98,6 @@ export function passwordRunCodesNotice(codes: readonly string[], translate: (key
   return codes.length > 3 ? translate('transcript.password.runEscapedMore', { codes: first, more: codes.length - 3 })
     : translate('transcript.password.runEscaped', { codes: first })
 }
-/** Hosts of the URLs in a command written with non-ASCII letters (аpi.example.com can look like api.example.com), as
- * their ASCII (punycode) form: the card points them out. */
-export function passwordRunForeignHosts(command: string): string[] {
-  const hosts = new Set<string>()
-  for (const match of command.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^\s/?#'"`\\]+)/giu)) {
-    const host = match[1]!.slice(match[1]!.lastIndexOf('@') + 1).replace(/:\d*$/, '')
-    if (/^[\x20-\x7e]*$/.test(host)) continue
-    try { hosts.add(new URL(`http://${host}`).hostname) } catch { hosts.add(passwordRunVisible(host, 'code').text) }
-  }
-  return [...hosts]
-}
 export function passwordRunResultOf(body: string): PasswordRunResult | null {
   if (!body.startsWith(PASSWORD_RUN_RESULT_PREFIX)) return null
   try {
@@ -161,7 +150,7 @@ export type PasswordUiCommand =
   /** allow_always: allow, and from now on this Agent uses this credential on this website without asking. */
   /** typed: what the person typed on the card, by position (blank: the saved or given value). remember: the card's 「记住」. */
   /** `secret`: per value, 保密 or not, as the person marked it for 「存到咕咕」; `extra`: items the person added to keep with them. */
-  | { type: 'decide'; requestId: string; decision: 'allow_once' | 'reject'; typed?: string[]; remember?: boolean; secret?: boolean[]; extra?: PasswordExtraValue[]; /** With a refusal of a run: what the person wrote for the Agent. */ note?: string }
+  | { type: 'decide'; requestId: string; decision: 'allow_once' | 'reject'; typed?: string[]; remember?: boolean; secret?: boolean[]; extra?: PasswordExtraValue[]; /** With either answer to a run: what the person wrote for the Agent. */ note?: string }
   | { type: 'save-draft'; requestId: string }
   | { type: 'reject-save'; requestId: string }
   /** Another device asks to join (the app opens it on the machine the person is at): allow after comparing the

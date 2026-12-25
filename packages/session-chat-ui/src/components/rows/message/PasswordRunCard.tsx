@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { PASSWORD_RUN_CODE, passwordRunCodesNotice, passwordRunForeignHosts, passwordRunVisible, requestPasswordItem, type PasswordBetaUi, type PasswordRunResult, type PasswordRunShown } from '@gugu/core/shared/passwordBetaProtocol'
+import { PASSWORD_RUN_CODE, passwordRunCodesNotice, passwordRunVisible, requestPasswordItem, type PasswordBetaUi, type PasswordRunResult, type PasswordRunShown } from '@gugu/core/shared/passwordBetaProtocol'
 import '@gugu/session-shared/ask-card.css'
 import { DEFAULT_CONFIG } from '@session-chat/core/config'
 import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
@@ -24,6 +24,8 @@ const PAD = 16, GAP = 12, FOOT = 32, FOOT_PAD = 12, TILE = 28, LINE = 20, TITLE_
 const GUTTER = 30, INDENT = 16
 export const RUN_WIDTH = 600
 const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.mono.join(', ')
+/** What the texts are measured in. They are drawn with `font-size` and `font-family`: a `font` set later than the line
+ * height or the ligatures would undo them. */
 const FACT_FONT = `12px ${SANS}`, CODE_FONT = `12px ${MONO}`
 /** The person's text size, the one number `ask-card.css` scales by (the phone's system size; 1 elsewhere). */
 const textScale = () => typeof document === 'undefined' ? 1 : Number(document.documentElement.style.getPropertyValue('--text-scale')) || 1
@@ -39,7 +41,7 @@ function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslat
   return t('transcript.password.runSecretField', { env, credential, field })
 }
 /** Every text of the request as the card draws it (`passwordRunVisible`), and what the card warns about: characters shown
- * as codes (named), a command of more than one line, lines that end with spaces, and URL hosts written with non-ASCII letters. */
+ * as codes (named), and a command of more than one line. */
 function runShown(request: PasswordRunShown, t: ChatTranslator) {
   const codes = new Set<string>()
   const visible = (text: string, kind: Parameters<typeof passwordRunVisible>[1]) => { const shown = passwordRunVisible(text, kind); for (const code of shown.codes) codes.add(code); return shown.text }
@@ -50,14 +52,10 @@ function runShown(request: PasswordRunShown, t: ChatTranslator) {
   const secrets = request.secrets.map(secret => secretText(secret, t, seen))
   const entries = [...new Map(request.secrets.map(secret => [secret.credentialId, { credentialId: secret.credentialId, credential: seen(secret.credential) }])).values()]
   const lines = request.command.split('\n').length
-  // After a backslash such a space starts a second command, where the line's end alone would not: said also while folded.
-  const endSpaces = / (\n|$)/.test(request.command)
   const notice = passwordRunCodesNotice([...codes], t)
   const warnings = [
     ...notice ? [notice] : [],
     ...lines > 1 ? [t('transcript.password.runCommandLines', { count: lines })] : [],
-    ...endSpaces ? [t('transcript.password.runEndSpaces')] : [],
-    ...passwordRunForeignHosts(request.command).map(host => t('transcript.password.runForeignHost', { host })),
   ]
   return { name, description, command, cwd, secrets, entries, warnings }
 }
@@ -217,14 +215,14 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
         {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>
     </div>
     <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0 }}>
-      <div style={{ color: 'var(--muted-fg)', font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
+      <div style={{ color: 'var(--muted-fg)', 'font-size': '12px', 'font-family': SANS, 'line-height': `${FACT_LINE}px` }}>
         <For each={layout().secrets}>{secret => <div style={wraps}>{secret}</div>}</For>
         <div data-run-folder style={{ ...wraps, ...readingOrder }}><For each={more().where}>{line => <div style={{ position: 'relative' }}><BrokenLine line={line} /></div>}</For></div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
       {/* Not a <pre>: the app draws those in a font of its own, not the one measured here. */}
       <div data-run-command style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
-        'overflow-y': 'auto', font: CODE_FONT, 'font-variant-ligatures': 'none', 'line-height': `${LINE}px` }}>
+        'overflow-y': 'auto', 'font-size': '12px', 'font-family': MONO, 'font-variant-ligatures': 'none', 'line-height': `${LINE}px` }}>
         <For each={more().code.rows}>{(row, at) => <div data-code-line={at() + 1} style={{ display: 'flex' }}>
           <span aria-hidden="true" style={{ ...aside, flex: 'none', width: `${GUTTER}px` }}>{at() + 1}</span>
           <span style={{ 'min-width': 0 }}><For each={row}>{(part, index) => <div data-code-wrap={index() > 0 || undefined} style={{ ...codeLine, position: 'relative' }}>
