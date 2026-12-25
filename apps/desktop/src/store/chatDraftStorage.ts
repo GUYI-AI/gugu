@@ -10,7 +10,7 @@ const log = rendererLogger('chat/draft-storage')
 
 type StoredDraftMention = { userId: string; displayName: string }
 /** The message a draft answers: which one, and who may read the answer. */
-export type StoredDraftQuote = { messageId?: string; source?: ReplySource }
+type StoredDraftQuote = { messageId?: string; source?: ReplySource }
 /** One chat's draft, kept and written whole. `whisper`: the member it goes to privately; absent = everyone in the chat. */
 export type DraftRecord<Quote extends StoredDraftQuote = StoredDraftQuote, Mention extends StoredDraftMention = StoredDraftMention> = {
   text?: string; mentions?: Mention[]; quote?: Quote; whisper?: string

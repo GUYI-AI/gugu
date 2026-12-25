@@ -211,6 +211,24 @@ it('uses the shared failed-message disclosure on touch and the existing inline e
   expect(retry).not.toHaveBeenCalled();
 });
 
+it('a first message its host refuses is drawn once, failed with its resend, and the next one, still going, once', async () => {
+  await page.viewport(390, 844);
+  const text = 'Which products fall?\n\n[sales.csv](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
+  Object.assign(state(), { accountId: 'owner', rows: [{ id: 'first', sessionId: 'phone-task', accountId: 'owner', deviceId: 'device', text,
+    createdAt: Date.now(), queued: false, admission: 'rejected', failure: { code: 'send-failed', message: 'refused' } }], valid: () => true });
+  harness = createReactHarness();
+  harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
+  await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent"
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} sending={false} agentWorking={false} phoneHost
+    pendingSends={[{ id: 'first', text: 'Which products fall?', baseline: new Set(), accepted: true, sentAt: Date.now() },
+      { id: 'second', text: 'And which rise?', baseline: new Set(), accepted: true, sentAt: Date.now() }]}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
+  await until('the refusal is shown', () => !!harness.container.querySelector('[data-testid="message-send-failed"]'));
+  expect(harness.container.textContent).toContain('sales.csv');
+  expect(harness.container.textContent!.split('Which products fall?')).toHaveLength(2);
+  expect(harness.container.textContent!.split('And which rise?'), 'the one still going, once').toHaveLength(2);
+});
+
 it('offers resend and discard on a failed host row and discard on an unknown one, through the host commands', async () => {
   await page.viewport(390, 844);
   hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,

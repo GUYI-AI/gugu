@@ -16,7 +16,7 @@ import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
@@ -308,7 +308,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
-          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}
+          phoneHost={phoneHost} opensFiles={agentOpensFiles(device)} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
           machineLabel={machineLabel(device)}
           sessionRuntime={session.runtime}

@@ -8,9 +8,8 @@ import { causeCode, egress } from '@gugu/core/shared/egress'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
-  probeServer, serverUrl, type ProbeFetch,
+  probeServer, type ProbeFetch,
 } from '../shared/own-server'
-export { serverUrl }
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
 import { dataPath } from '@gugu/core/local/state/localData'

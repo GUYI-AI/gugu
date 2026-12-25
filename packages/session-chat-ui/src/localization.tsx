@@ -306,6 +306,7 @@ const fallbackMessages = {
   // send_failed 是启动前仍在宿主队列里的消息，它的重试在已有条件行；
   // 其余失败仍没有重试能力。原因只描述事实，动作由各自已有入口说明。
   'transcript.reasonPromptFailed': 'the reply could not be completed',
+  'transcript.reasonEmptyReply': 'the model returned nothing',
   'transcript.reasonSendFailed': 'Could not send',
   'transcript.reasonProcessClosed': 'the agent process ended',
   'transcript.reasonSpawnFailed': 'the agent process could not start',
