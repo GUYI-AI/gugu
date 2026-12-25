@@ -2,12 +2,14 @@
 // A session's stream reads its pages the way its line names them, and reads what a page left out or did not reach
 // itself, once, for every page showing the session: the page before the oldest turn held, a held turn whole.
 import 'fake-indexeddb/auto'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { LeanPage, TimelineAfterResult } from '@gugu/session-core/session-record/contract'
 import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream'
 import { sessionStreamKey, sessionStreams } from '@/components/session-watch/timeline-cache'
 import { link } from '@/lib/connection/link'
+
+afterEach(() => { vi.useRealTimers() })
 
 const turn = (id: string, seq: number, form: 'held' | 'whole'): TranscriptTurn => ({
   id, seq, initiator: 'user',
@@ -152,5 +154,47 @@ it('after a break longer than its own tries, the network coming back subscribes 
   await vi.advanceTimersByTimeAsync(100)
   expect(phone.subscribeSession).toHaveBeenCalledTimes(asked + 1)
   reader.detach()
-  vi.useRealTimers()
+})
+
+it('the network coming back takes a dropped subscription again when no read had failed', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const { client } = machine({ first: 2 })
+  let drop: (error: unknown) => void = () => undefined
+  let offline = false
+  const lost = Object.assign(new Error('no network'), { code: 'cloud_transport_uncertain' })
+  const phone = { ...client,
+    subscribeSession: vi.fn(async () => { if (offline) throw lost; return undefined }),
+    subscribeSessionErrors: (_device: string, _id: string, receive: (error: unknown) => void) => { drop = receive; return () => undefined } }
+  const reader = followSessionStream({ client: phone, deviceId: 'dev', sessionId: 's-dropped', enabled: true })
+  await vi.advanceTimersByTimeAsync(500)
+  link.os(false)
+  offline = true
+  drop(lost)
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(client.fetchAfter).not.toHaveBeenCalled()
+  const asked = phone.subscribeSession.mock.calls.length
+  offline = false
+  link.os(true)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.subscribeSession).toHaveBeenCalledTimes(asked + 1)
+  reader.detach()
+})
+
+it('the network coming back asks again for a read that failed while the subscription stood', async () => {
+  const { client, reader } = await opened('s-read-failed', { first: 2 })
+  const stream = () => sessionStreams.get()[sessionStreamKey({ deviceId: 'dev', sessionId: 's-read-failed' })]
+  await vi.waitFor(() => expect(stream()?.link).toBe('ok'))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  link.os(false)
+  void reader.catchUp()
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(stream()).toMatchObject({ link: 'lost', error: 'not asked here' })
+  const asked = client.fetchAfter.mock.calls.length
+  client.fetchAfter.mockResolvedValue({ ok: true, batch: { from: 4, cursor: { epoch: 'e', seq: 4 }, turns: [], removedTurnIds: [], settlements: [] } })
+  link.os(true)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(stream()).toMatchObject({ link: 'ok', error: null })
+  expect(client.fetchAfter).toHaveBeenCalledTimes(asked + 1)
+  expect(client.subscribeSession).toHaveBeenCalledTimes(1)
+  reader.detach()
 })
