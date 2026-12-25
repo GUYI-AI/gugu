@@ -18,6 +18,11 @@ export { commitOwnerNotification } from '../session/main/core/sessions/owner-not
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult } from './password-beta-delivery'
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
+/** A session of this process was archived or deleted. */
+export function onSessionGone(listener: (sessionId: string) => void): void {
+  sessionEvents.on('session:archived', listener)
+  sessionEvents.on('session:deleted', listener)
+}
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
@@ -39,8 +44,12 @@ import { answerScaleImage } from '../imagePreview'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
+import { accountAppWorkspace as answerAccountWorkspace } from '@main/core/session-timeline/app-workspace'
+import type { AppAccountRequest } from '@main/core/apps/app-workspace-account'
+import { mayRunPasswordCommand } from '../password-vault/account-runs'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { events } from '@main/lib/events'
+import { sessionEvents } from '@main/core/sessions/session-events'
 import type { EventDefinition } from '@shared/lib/ipc/events'
 // The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
 // In an account's own process the host binds the window's instead (password-vault/desktop-host-wiring.ts).
@@ -251,7 +260,9 @@ export {
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
 export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
-export { accountAppWorkspace } from '@main/core/session-timeline/app-workspace'
+/** What the window asks an account's process; a saved-secret command is the password tools' to answer. */
+export const accountAppWorkspace = async (input: AppAccountRequest): Promise<unknown> =>
+  input?.kind === 'passwordRun' ? mayRunPasswordCommand(input) : answerAccountWorkspace(input)
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
 // @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'

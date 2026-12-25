@@ -13,8 +13,8 @@ import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/c
 // directory). The launcher renders them into a `model_catalog_json` file it owns for the
 // lifetime of the app-server. That file REPLACES codex's bundled catalog, so:
 //  · a platform model codex already knows (same longest-prefix lookup codex does, e.g. `gpt-5.5`)
-//    keeps codex's own entry — prompt, tools, effort ladder — exactly as before; only its slug is
-//    the platform id. The launcher asks the installed codex for that catalog
+//    keeps codex's own entry — prompt, tools, effort ladder — plus the declared levels that ladder
+//    lacks; its slug is the platform id. The launcher asks the installed codex for that catalog
 //    (`codex debug models --bundled`, codex ≥ 0.122), so the entry always matches the binary.
 //  · a model codex has no metadata for gets the gateway's facts over codex's own fallback
 //    descriptor (`model_info_from_slug`, rust-v0.147.0…v0.153.4): the only behaviour that
@@ -87,12 +87,15 @@ export function bundledEntryFor(id, bundled) {
 
 /** `ModelsResponse` in codex's `model_catalog_json` shape. `bundled` = the installed codex's own catalog. */
 export function codexModelCatalog(facts, bundled) {
+  // The levels this codex can read: those its own table names, and the two no ladder there lists. A word it does not know
+  // fails the whole catalog (0.136.0 on `max`).
+  const spoken = new Set(['none', 'minimal', ...bundled.flatMap((entry) => (entry.supported_reasoning_levels ?? []).map((level) => level.effort))])
   return {
     models: facts.map((model, priority) => {
       const known = bundledEntryFor(model.id, bundled)
       // Listed in directory order, callable over the platform provider's API key.
       const listing = { visibility: 'list', supported_in_api: true, priority }
-      return known ? { ...known, slug: model.id, ...listing } : unknownModelEntry(model, listing)
+      return known ? { ...knownModelEntry(known, model, spoken), slug: model.id, ...listing } : unknownModelEntry(model, listing)
     }),
   }
 }
@@ -108,6 +111,18 @@ export function codexAutoCompactLimits(model, configuredWindow) {
   return { defaultTokens: Math.min(model.auto_compact_token_limit ?? ceiling, ceiling), ceiling }
 }
 
+// The directory declares the levels the gateway takes, and codex refuses a change to one its entry does not list: GPT-5.6's
+// own ladder has no `none`, so switching thinking off did not take and the session ran on medium.
+function knownModelEntry(known, model, spoken) {
+  const listed = known.supported_reasoning_levels ?? []
+  const missing = model.efforts.filter((effort) => spoken.has(effort) && !listed.some((level) => level.effort === effort))
+  return missing.length ? { ...known, supported_reasoning_levels: [...listed, ...missing.map(reasoningLevel)] } : known
+}
+
+function reasoningLevel(effort) {
+  return { effort, description: `reasoning_effort=${effort}` }
+}
+
 function unknownModelEntry(model, listing) {
   return {
     // ── declared by the gateway directory ──
@@ -115,10 +130,7 @@ function unknownModelEntry(model, listing) {
     display_name: model.displayName,
     context_window: model.contextWindow ?? CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW,
     max_context_window: model.contextWindow ?? CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW,
-    supported_reasoning_levels: model.efforts.map((effort) => ({
-      effort,
-      description: `reasoning_effort=${effort}`,
-    })),
+    supported_reasoning_levels: model.efforts.map(reasoningLevel),
     ...listing,
     // ── codex's own fallback descriptor, field for field ──
     base_instructions: CODEX_GENERIC_BASE_INSTRUCTIONS,

@@ -60,6 +60,18 @@ export type RemoteOp = z.infer<typeof remoteOpSchema>
 export const windowFillSchema = z.strictObject({ op: z.literal('fill'), caller: remoteCallerSchema, toolScope: z.string().min(1).max(100),
   credentialId: z.string().uuid().optional(), browserId: z.string().min(1).optional(), url: z.string().url(), fill: z.array(fillEntrySchema).min(1).max(16) })
 export type WindowFill = z.infer<typeof windowFillSchema>
+/** What an Agent asks password_run for. */
+export const runArguments = z.object({ name: z.string().trim().min(1).max(40), description: z.string().trim().min(1).max(120), command: z.string().trim().min(1).max(4000), cwd: z.string().min(1).max(4096),
+  secrets: z.array(z.object({ env: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/), credentialId: z.string().uuid(), field: z.string().trim().max(200).optional() }).strict()).min(1).max(8) }).strict()
+/** password_run for an Agent of this computer's account process: the command runs in the window (account-runs.ts). Over the
+ * window's own link only, for the same reason. `runResult` is answered when the request ends. */
+const runCall = { caller: remoteCallerSchema, requestId: z.string().uuid() }
+export const windowRunSchema = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('run'), ...runCall, toolScope: z.string().min(1).max(100), ...runArguments.shape }),
+  z.strictObject({ op: z.literal('runResult'), ...runCall }),
+  z.strictObject({ op: z.literal('runEnd'), ...runCall, decision: z.enum(['rejected', 'invalidated']) }),
+])
+export type WindowRun = z.infer<typeof windowRunSchema>
 /** The app's own use of the vault in the account's process (a connector's token, an App's saved credential): the calls of
  * `passwordVaultForHost`, one credential at a time. Over the window's own link only, as filling in is. */
 export const windowHostSchema = z.discriminatedUnion('op', [

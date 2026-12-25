@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { CONVERTED_CONNECTION_ENV, PLATFORM_MODELS_ENV, writeCodexModelCatalog } from './codex-model-catalog.mjs';
+import { CONVERTED_CONNECTION_ENV, PLATFORM_MODELS_ENV, codexModelCatalog, writeCodexModelCatalog } from './codex-model-catalog.mjs';
 
 const bundled = [
   { slug: 'gpt-6-luna', tool_mode: 'code_mode_only', use_responses_lite: true, apply_patch_tool_type: 'freeform' },
@@ -39,5 +39,25 @@ describe('a connection through the format converter', () => {
 
   it('writes nothing for a connection Codex reaches directly that declares no model facts', async () => {
     expect(await written({})).toBeNull();
+  });
+});
+
+describe('declared levels on a model codex already knows', () => {
+  const ladder = (...efforts: string[]) => efforts.map((effort) => ({ effort, description: effort }));
+  const listed = (slug: string, efforts: string[], table: { slug: string; supported_reasoning_levels: unknown }[]) =>
+    codexModelCatalog([{ id: slug, displayName: slug, contextWindow: null, efforts }], table)
+      .models[0]!.supported_reasoning_levels.map((level: { effort: string }) => level.effort);
+
+  it('adds none, which no ladder lists, so thinking can be switched off', () => {
+    const table = [{ slug: 'gpt-5.6-terra', supported_reasoning_levels: ladder('low', 'high') }];
+    expect(listed('gpt-5.6-terra', ['none', 'low', 'high'], table)).toEqual(['low', 'high', 'none']);
+  });
+
+  it('leaves out a level this codex does not know: 0.136.0 does not start on a ladder naming max', () => {
+    const old = [{ slug: 'gpt-5.5', supported_reasoning_levels: ladder('low', 'high', 'xhigh') }];
+    expect(listed('gpt-5.5', ['high', 'max'], old)).toEqual(['low', 'high', 'xhigh']);
+    // A later table names max on another model, so this codex reads it.
+    const later = [...old, { slug: 'gpt-5.6-sol', supported_reasoning_levels: ladder('low', 'max') }];
+    expect(listed('gpt-5.5', ['high', 'max'], later)).toEqual(['low', 'high', 'xhigh', 'max']);
   });
 });
