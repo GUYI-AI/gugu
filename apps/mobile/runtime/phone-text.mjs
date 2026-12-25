@@ -7,5 +7,8 @@ let locale = resolveSystemLocale((globalThis.process?.env?.GUGU_SYSTEM_LANGUAGES
 
 export function setPhoneLocale(value) { if (isSupportedLocale(value)) locale = value }
 
-/** What the phone host says to the person, in the App language. Read it when the sentence is needed, not on load. */
-export const phoneText = () => hostCatalog(locale).phoneHost
+/** The words of the App language. Read them when the sentence is needed, not on load. */
+export const phoneCatalog = () => hostCatalog(locale)
+
+/** What the phone host says to the person. */
+export const phoneText = () => phoneCatalog().phoneHost

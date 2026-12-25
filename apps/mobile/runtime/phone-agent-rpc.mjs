@@ -6,7 +6,8 @@ import { createDeviceRpcRequester } from '../../../packages/core/src/cloud/devic
 import { openAttachedDeviceRpcPipe } from '../../../packages/core/src/cloud/deviceRpcAttach.ts'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest, deviceRpcChannelName, deviceRpcAskerChannelName, DEVICE_RPC_ASKER_ID, DEVICE_RPC_ATTACH, DEVICE_RPC_ALIVE, DEVICE_RPC_DETACHED } from '../../../packages/core/src/cloud/deviceRpcProtocol.ts'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../../packages/core/src/cloud/serverMachineHealth.ts'
-import { phoneText } from './phone-text.mjs'
+import { hostText } from '../../desktop/shared/host-localization.ts'
+import { phoneCatalog, phoneText } from './phone-text.mjs'
 
 /** A single private-channel endpoint handles both task-host and existing device actions. */
 export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, sessionHost, provider, onCommand, warn, onConnectivity }) {
@@ -122,14 +123,14 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, ses
   }
   const makePeer = (id) => {
     const peer = { topic: null, actions: null, lastAsked: Date.now(), requests: new Map() }
-    peer.actions = createDeviceActionHost({ provider, publishEvent: async (payload) => send(await peer.topic, payload), log: { info: () => undefined, warn: (_fields, message) => warn(message) } })
+    peer.actions = createDeviceActionHost({ provider, say: (text, values = {}) => hostText(phoneCatalog().deviceActionHost[text], values), publishEvent: async (payload) => send(await peer.topic, payload), log: { info: () => undefined, warn: (_fields, message) => warn(message) } })
     peer.topic = join(deviceRpcAskerChannelName(deviceId, id), {
       onMessage: (raw) => {
         const request = parseDeviceRpcRequest(raw)
         if (!alive || !request || request.user_id !== ownerId || request.type.endsWith(':reply')) return
         peer.lastAsked = Date.now()
         if (request.type === 'device.action' || request.type === 'device.action.result_ack') {
-          void sendPeerReply(id, peer, request, { error: deviceScopeError(deviceId) }).catch((error) => warn(error.message))
+          void sendPeerReply(id, peer, request, { error: deviceScopeError(hostText(phoneCatalog().deviceActionCaller.otherDevice, { id: deviceId })) }).catch((error) => warn(error.message))
           return
         }
         let result = peer.requests.get(request.request_id)

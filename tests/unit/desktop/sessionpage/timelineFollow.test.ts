@@ -479,6 +479,15 @@ describe('following a timeline, step by step', () => {
     expect(landed.state).toMatchObject({ attempt: 0, stream: { error: null } })
   })
 
+  it('a read that lands while the subscription is down keeps the tries counted, and the page not said to be connected', () => {
+    const dropped = drop(step(following(), { kind: 'catchUp' }).state)
+    expect(dropped.state).toMatchObject({ reading: true, dropped: true, attempt: 1 })
+    const landed = step(dropped.state, { kind: 'after', run: 1, asked: cursor(1), result: batch(1, 2) }).state
+    expect(landed.stream.timeline.cursor).toEqual(cursor(2))
+    expect(landed.attempt).toBe(1)
+    expect(landed.stream.link).toBe('lost')
+  })
+
   it('says it waits for the agent while it holds the stand-in of a record not written yet', () => {
     const waiting = run(opened().state, { kind: 'hydrated', run: 1, stored: null }, { kind: 'snapshot', run: 1, snapshot: snapshot(0, 'stand-in:S') }).state
     expect(waiting.stream.waitingForRecord).toBe(true)

@@ -213,7 +213,7 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
       manifest: () => buildPhoneActionsCapability(grants.current, os).actions,
       record: (entry) => records.push({ ...entry }),
     })
-    const host = createDeviceActionHost({ provider, publishEvent: (payload) => { events.push(payload as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: (text) => text, provider, publishEvent: (payload) => { events.push(payload as Record<string, unknown>) } })
     return { host, events, records }
   }
 
