@@ -1,8 +1,6 @@
 import { messageReport } from '@/lib/safety'
 import { EyeOff } from '@/lib/icons'
 import { notifyCopied } from '@/lib/copyFeedback'
-import { aiCopyText, writtenByAgent } from '@/lib/aiNote'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -184,7 +182,7 @@ export const MessageBubble = memo(function MessageBubble({
       ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
       onCopy: menuCopy(about, said, words, { picture: copyAttachment,
         ownPicture: () => mediaAttachment ? messageFileActions(chatMenuFile([msg], msg.id, streaming), { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }).copyAttachment : undefined,
-        paste: (content) => { void handleCopyText(aiCopyText(content, writtenByAgent(msg, memberProfile?.type, isAgent), t('message.aiNote'), target.kind === 'selection' ? target.at : undefined)); close() } }),
+        paste: (content) => { void handleCopyText(content); close() } }),
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
       ...messageLinkActions(target.kind === 'link' ? target.link : null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), closingAfter(close)),
       onForward: () => { onForward(msg); close() },
@@ -332,7 +330,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* @@@2017 元指示行 — 定向兜底徽标(仅旧数据:路由有、正文缺 @) + 转发指示;抽到 MessageMetaRow。 */}
         <MessageMetaRow
           targetingLabels={failure ? [] : mentionRender.fallbackLabels}
-          sentByAgent={CN_BUILD ? writtenByAgent(msg, memberProfile?.type, isAgent) : msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : memberShownName({ displayName: avatarName, alias: memberProfile?.alias })}
+          sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : memberShownName({ displayName: avatarName, alias: memberProfile?.alias })}
         />
         {/* 气泡 + 表情回应这一块(整列宽)。按钮条不长在这一层的边上:短气泡的按钮条会离气泡半屏远(owner 2a)。 */}
         <div style={{ width: '100%', minWidth: 0 }}>

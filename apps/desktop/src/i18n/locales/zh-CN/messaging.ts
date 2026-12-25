@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
@@ -993,9 +992,8 @@ export default {
       "questionInSession": "到智能体里回答"
     },
     "unread": "未读",
-    "aiSent": CN_BUILD ? "AI 生成" : "AI 发送",
-    "aiNote": "（内容由 AI 生成）",
-    "agentSentForYou": CN_BUILD ? "由 {{agent}} 代你发送 · AI 生成" : "由 {{agent}} 代你发送",
+    "aiSent": "AI 发送",
+    "agentSentForYou": "由 {{agent}} 代你发送",
     "openSendingAgent": "打开 {{agent}} 的对话",
     "sendingAgentRemoved": "代发智能体已移除",
     "openSendingAgentFailed": "无法打开代发智能体的对话",

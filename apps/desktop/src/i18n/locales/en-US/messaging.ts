@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
@@ -996,9 +995,8 @@ export default {
       "questionInSession": "Answer in the agent"
     },
     "unread": "Unread",
-    "aiSent": CN_BUILD ? "AI generated" : "AI sent",
-    "aiNote": "(AI-generated content)",
-    "agentSentForYou": CN_BUILD ? "Sent for you by {{agent}} · AI generated" : "Sent for you by {{agent}}",
+    "aiSent": "AI sent",
+    "agentSentForYou": "Sent for you by {{agent}}",
     "openSendingAgent": "Open {{agent}}’s chat",
     "sendingAgentRemoved": "The sending Agent has been removed",
     "openSendingAgentFailed": "Could not open the sending Agent’s chat",
