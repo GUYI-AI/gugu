@@ -98,6 +98,13 @@ export class AcpTranscriptParser {
     if (triedAgain && event.kind === 'compaction') this.settleTurn(last!.outcome!, at);
   }
 
+  /** The last turn failed and its harness tries again: that turn goes on. */
+  goOnAfterFailure(): void {
+    const { committed, active } = this.state.transcript;
+    const last = committed.at(-1);
+    if (!active && last?.outcome?.kind === 'error') this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: { ...last, outcome: undefined } } };
+  }
+
   hasEntity(event: NormalizedEvent): boolean {
     return this.entityOwner(event) !== undefined;
   }

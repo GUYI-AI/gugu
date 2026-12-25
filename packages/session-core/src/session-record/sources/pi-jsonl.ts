@@ -122,8 +122,11 @@ function assistantBoundary(boundary: RecordBoundary, message: Record<string, unk
   return { ...failed, retries: true, ...(REPLY_CUT.test(failed.detail ?? '') ? { replyCut: true as const } : {}) };
 }
 
-/** pi-ai's own error for a reply whose stream stopped early, one wording per provider API (`Stream ended without finish_reason`). */
-const REPLY_CUT = /^[\w .-]*\bstream (?:ended|closed) (?:before|without) /i;
+/**
+ * The errors Pi records for a reply that stopped early: pi-ai's own for a stream closed too soon, one wording per provider API
+ * (`Stream ended without finish_reason`), and Node's `terminated` for a connection that dropped while the reply was coming in.
+ */
+const REPLY_CUT = /^(?:terminated$|[\w .-]*\bstream (?:ended|closed) (?:before|without) )/i;
 
 function assistantBlock(block: Record<string, unknown> | null, messageId: string): NormalizedEvent | null {
   if (block?.type === 'text' && typeof block.text === 'string' && block.text) {

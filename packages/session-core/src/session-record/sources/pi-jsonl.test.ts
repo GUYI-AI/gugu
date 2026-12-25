@@ -144,10 +144,27 @@ describe('a reply Pi tried again for', () => {
     expect(turns.map((turn) => turn.outcome)).toEqual([expect.objectContaining({ kind: 'error', detail: 'Stream ended without finish_reason', replyCut: true })]);
   });
 
+  it('is said to be cut off when the connection dropped, and only then', async () => {
+    const failed = async (errorMessage: string) => (await turnsOf(asked, said('f1', 'u1', 5, { role: 'assistant', content: [{ type: 'text', text: 'Half' }], stopReason: 'error', errorMessage })))[0]!.outcome;
+    expect(await failed('terminated')).toMatchObject({ detail: 'terminated', replyCut: true });
+    expect(await failed('Your account was terminated')).not.toHaveProperty('replyCut');
+    expect(await failed('fetch failed')).not.toHaveProperty('replyCut');
+  });
+
   it('keeps the words of a provider that refused', async () => {
     const turns = await turnsOf(asked, said('f1', 'u1', 5, { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Your credits ran out' }));
     expect(turns[0]!.outcome).toMatchObject({ kind: 'error', said: 'Your credits ran out' });
     expect(turns[0]!.outcome).not.toHaveProperty('replyCut');
+  });
+
+  it('ends as its last try did, though that one drew nothing', async () => {
+    const refused = said('f2', 'f1', 9, { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Your credits ran out' });
+    const [turn, ...more] = await turnsOf(asked, broke('f1', 'u1', 5), refused);
+    expect(more).toEqual([]);
+    expect(turn!.outcome).toMatchObject({ kind: 'error', said: 'Your credits ran out' });
+    expect(turn!.outcome).not.toHaveProperty('replyCut');
+    const stopped = said('f2', 'f1', 9, { role: 'assistant', content: [], stopReason: 'aborted', errorMessage: 'Request aborted' });
+    expect((await turnsOf(asked, broke('f1', 'u1', 5), stopped)).map((one) => one.outcome?.kind)).toEqual(['cancelled']);
   });
 
   it('stays failed when the person asked again', async () => {
