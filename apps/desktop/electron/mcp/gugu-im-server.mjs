@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { serverNow, withServerClock } from '@gugu/core/shared/serverClock'
-import { egress, EgressError, egressErrorText } from '@gugu/core/shared/egress'
+import { egress, EgressError } from '@gugu/core/shared/egress'
+import { egressErrorText } from '../foundation/egress/error-text'
 import { conversationLink, groupFileLink, parseConversationLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
