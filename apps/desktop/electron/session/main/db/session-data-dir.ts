@@ -61,6 +61,11 @@ export function sessionDataAccountId(): string | null {
   return open().accountId;
 }
 
+/** Whether the session data this process opened is another account's than `accountId`; false while it has opened none. */
+export function sessionDataOfAnotherAccount(accountId: string): boolean {
+  return opened !== undefined && opened.accountId !== accountId;
+}
+
 export function sessionDataDir(): string {
   return open().dir;
 }

@@ -992,6 +992,11 @@ export default {
     "accountDataFailed": "Couldn't read this account's data on this computer.",
     "accountDataRetry": "Retry",
     "accountDataSignOut": "Back to sign-in",
+    "accountSwitching": "Switching accounts…",
+    "accountSwitchingHint": "Gugu will restart automatically.",
+    "accountNotSwitched": "Couldn't switch accounts",
+    "accountNotSwitchedHint": "Try again, or quit Gugu and open it again.",
+    "accountSwitchSignOut": "Sign out",
     "taskFrame": {
       "hostDisconnectedTitle": "Task host not connected",
       "hostNotConnected": "Task host is not connected",
