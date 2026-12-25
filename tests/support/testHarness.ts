@@ -94,6 +94,8 @@ export async function renderWithAppProviders(
     auth?: Partial<AuthUser> | null
     chat?: Partial<ChatContextValue>
     contacts?: Partial<ContactsContextValue>
+    /** What 「新的请求」 lists (requestLists.ts). */
+    requests?: import('./requestLists').RequestLists
     toast?: ToastContextValue['toast']
     /** Which shell tab is shown (ShellTabContext); surfaces read it themselves instead of an activeTab prop. */
     shellTab?: SidebarTab
@@ -103,9 +105,10 @@ export async function renderWithAppProviders(
   followRendererSession(options.auth === null ? 'SIGNED_OUT' : 'SIGNED_IN', options.auth === null ? null : authUser(options.auth).id)
   const held = options.auth !== null && options.contacts?.contacts ? holdContacts(authUser(options.auth).id, options.contacts.contacts) : undefined
   let tree = node
+  if (options.requests) tree = createElement((await import('./requestLists')).WithRequestLists, { lists: options.requests, children: tree })
   tree = createElement(ShellTabContext.Provider, { value: createShellTabStore(options.shellTab ?? 'chats') }, tree)
   tree = createElement(TestChatStore, { value: chatStore({ ...chatWindowStub(options.auth?.id), ...held, ...options.chat }) }, tree)
-  if (options.contacts) {
+  if (options.contacts || options.requests) {
     tree = createElement(ContactsContext.Provider, { value: contactsStore(options.contacts) }, tree)
   }
   tree = createElement(
@@ -347,29 +350,19 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     contacts: [],
     groups: [],
     groupChats: [],
-    friendRequests: [],
-    groupInvitations: [],
-    groupJoinRequests: [],
-    groupJoinRequestsError: null,
-    pendingRequestCount: [
-      ...(overrides.friendRequests ?? []).filter((entry) => entry.direction === 'received').map((entry) => entry.request),
-      ...(overrides.groupInvitations ?? []),
-      ...(overrides.groupJoinRequests ?? []),
-    ].filter((request) => request.status === 'pending').length,
+    requests: [],
+    requestFailures: [],
+    pendingRequestCount: 0,
     requestsStatus: 'ready',
-    requestsError: null,
     sentRequests: [],
     loadingContacts: false,
     loadingGroups: false,
     contactsStatus: 'ready',
     groupChatsStatus: 'ready',
     sendRequest: vi.fn(async () => {}),
-    acceptRequest: vi.fn(async () => ({ chatId: null, name: null, kind: null, created: false, member_count: null })),
-    rejectRequest: vi.fn(async () => {}),
     refreshContacts: vi.fn(async () => {}),
     refreshGroups: vi.fn(async () => {}),
     refreshRequests: vi.fn(async () => {}),
-    refreshGroupJoinRequests: vi.fn(async () => {}),
     createGroup: vi.fn(async () => null),
     renameGroup: vi.fn(async () => {}),
     deleteGroup: vi.fn(async () => {}),

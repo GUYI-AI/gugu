@@ -152,16 +152,16 @@ export type RequestNotification = {
 }
 
 /**
- * The contacts store's request lists are the sole permission-checked source. Their unknown/revoked view (null)
- * suppresses requests entirely, including after disk restore, and a request no longer on them is not drawn. Realtime
- * packets are only wake-ups.
+ * The contacts store's request lists are the sole permission-checked source. A list whose view is unknown or revoked
+ * (its source in `unread`) shows none of its requests, including after disk restore, and keeps their read marks; a
+ * request no longer on a list that was read is not drawn. Realtime packets are only wake-ups.
  */
-export function setRequestNotifications(account: string, source: readonly RequestNotification[] | null, now = Date.now()): void {
+export function setRequestNotifications(account: string, source: readonly RequestNotification[], unread: readonly string[] = [], now = Date.now()): void {
   const state = centre()
   if (state.account !== account) return
   const keys = new Set<string>()
   const rows: NotificationEntry[] = []
-  for (const item of source ?? []) {
+  for (const item of source) {
     const { key } = item
     if (keys.has(key) || !keeps(item.at, now)) continue
     keys.add(key)
@@ -170,10 +170,8 @@ export function setRequestNotifications(account: string, source: readonly Reques
       read: item.outcome !== null || (mark?.at === item.at && mark.read) })
   }
   let discarded = false
-  if (source !== null) {
-    for (const key of state.requestReadMarks.keys()) {
-      if (!keys.has(key)) { state.requestReadMarks.delete(key); discarded = true }
-    }
+  for (const key of state.requestReadMarks.keys()) {
+    if (!keys.has(key) && !unread.some((name) => key.startsWith(`${name}:`))) { state.requestReadMarks.delete(key); discarded = true }
   }
   const previousRows = state.entries.filter(entry => entry.kind === REQUEST_KIND)
   if (!discarded && JSON.stringify(previousRows) === JSON.stringify(rows)) return

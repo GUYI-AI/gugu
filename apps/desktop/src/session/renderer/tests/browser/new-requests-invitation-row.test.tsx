@@ -64,7 +64,8 @@ it('a group invitation row in the contacts modal shows who invites and to which 
     </div>, {
       shellTab: 'contacts',
       auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-      contacts: { contacts: [], groupChats: [], groupInvitations: [invitation] },
+      contacts: { contacts: [], groupChats: [] },
+      requests: { groupInvitations: [invitation] },
       chat: { chats: [] },
     });
   await page.elementLocator(harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.contactsNewFriendsNav}"]`)!).click();
@@ -239,7 +240,8 @@ it('opens existing phone request and add-contact pages from Partners', async () 
   await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
     <PhonePartnersPage user={user} active onPushedChange={() => {}} />
   </div></LocalizationProvider>, {
-    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready', friendRequests: [{ direction: 'received', request }], pendingRequestCount: 1 },
+    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready', },
+    requests: { friendRequests: [{ direction: 'received', request }] },
   });
   await page.getByTestId('phone-partners-requests').click();
   await until('the requests page opens', () => !!document.querySelector('[data-partner-page=requests]'));
@@ -373,8 +375,8 @@ it('marks an offline device row on Partners and leaves an online one unmarked', 
 const shapeUser = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
 const shapeFriend: ContactUser = { id: 'shape-friend', type: 'human', display_name: '向一帆', avatar: null };
 const shapeAccepted: ContactUser = { id: 'shape-accepted', type: 'human', display_name: '林一', avatar: null };
-const shapeContacts = {
-  contacts: [], groupChats: [], contactsStatus: 'ready' as const, groupChatsStatus: 'ready' as const,
+const shapeContacts = { contacts: [], groupChats: [], contactsStatus: 'ready' as const, groupChatsStatus: 'ready' as const };
+const shapeRequests = {
   friendRequests: [{ direction: 'received' as const, request: { id: 'shape-fr', sender_id: shapeFriend.id, receiver_id: shapeUser.id, sender: shapeFriend, status: 'pending' as const, message: null, created_at: '2026-12-10T03:00:00Z' } satisfies FriendRequest },
     { direction: 'received' as const, request: { id: 'shape-done', sender_id: shapeAccepted.id, receiver_id: shapeUser.id, sender: shapeAccepted, status: 'accepted' as const, message: null, created_at: '2026-12-09T00:00:00Z' } satisfies FriendRequest }],
   groupJoinRequests: [{ id: 'shape-join', chat_id: 'g-2', requester_user_id: 'shape-joiner', requester_type: 'human' as const, requested_by_user_id: null, message: null, status: 'pending' as const, created_at: '2026-12-10T02:00:00Z', group: { id: 'g-2', name: '产品组', avatar_url: null } }],
@@ -453,7 +455,7 @@ it('gives the three kinds of request one row shape on the phone', async () => {
   // As wide as the phone, as the app's shell is: a flex item would otherwise grow to the longest description.
   await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1, minWidth: 0 }}>
     <PhonePartnersPage user={shapeUser} active onPushedChange={() => {}} />
-  </div></LocalizationProvider>, { auth: shapeUser, contacts: shapeContacts, chat: shapeChat });
+  </div></LocalizationProvider>, { auth: shapeUser, contacts: shapeContacts, requests: shapeRequests, chat: shapeChat });
   await page.getByTestId('phone-partners-requests').click();
   await until('four request rows', () => document.querySelectorAll('[data-partner-page=requests] .nfp-reqrow').length === 4);
   const shapes = measureRows();
@@ -488,7 +490,7 @@ it('gives the three kinds of request one row shape on desktop', async () => {
   await renderWithAppProviders(harness,
     <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
       <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel mobile={false} /></div>
-    </div>, { shellTab: 'contacts', auth: shapeUser, contacts: shapeContacts, chat: { ...shapeChat, chats: [] } });
+    </div>, { shellTab: 'contacts', auth: shapeUser, contacts: shapeContacts, requests: shapeRequests, chat: { ...shapeChat, chats: [] } });
   await page.elementLocator(harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.contactsNewFriendsNav}"]`)!).click();
   await until('four request rows', () => document.querySelectorAll('.nfp-reqrow').length === 4);
   const shapes = measureRows();

@@ -436,3 +436,16 @@ it('a decided friend request is read from the request event itself, nobody openi
     expect(requestEntries()).toEqual([{ ...born, read: true, outcome: '已添加' }])
   } finally { harness.cleanup() }
 })
+
+it('join requests that cannot be read take nothing else out of the bell', async () => {
+  readPeopleMock.mockImplementation(async (ids: string[]) => ids.map((id) => ({ id, display_name: id, avatar: null, type: 'human' })))
+  contactsServiceMock.getPendingRequests.mockResolvedValue([friendRequest()])
+  chatState.chats.push({ ...sharedGroupRow, my_role: 'admin' })
+  managedRequests.mockRejectedValue(new Error('join requests unavailable'))
+  const harness = await renderShell()
+  try {
+    await flushReact()
+    expect(managedRequests).toHaveBeenCalled()
+    expect(requestEntries().map(entry => entry.key)).toEqual(['friend-request:fr-1'])
+  } finally { harness.cleanup() }
+})
