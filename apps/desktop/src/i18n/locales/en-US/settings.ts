@@ -1067,7 +1067,7 @@ export default {
     "addScreenshot": "Add screenshot",
     "attachments": {
       "title": "Sent with your report only on submit",
-      "contents": "May show screen, chats; common secrets removed.",
+      "contents": "May show screen, chats; common text secrets cut",
       "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
       "logs": "Local logs (from 10 minutes before)",
