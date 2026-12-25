@@ -145,7 +145,7 @@ export class BetaPasswordLogin {
       catch (error) {
         if (!(error instanceof FillTargetUnseenError)) return invalid('Each into must match exactly one visible, editable text input on the page your tab shows now.')
         browsers.showBrowser(browserId)
-        return invalid('Nothing was filled in: an input you named cannot be seen on the page (transparent, or out of reach). If the page shows it at a later step, fill in what it shows now and go on. Otherwise ask the person to type it there themselves: your tab is now in front of them. Never ask for it in chat.')
+        return invalid('Nothing was filled in: an input you named cannot be seen on the page (transparent, or out of reach). If the page shows it at a later step, fill in what it shows now and go on. Otherwise ask the person to open your tab in this session and type it there themselves. Never ask for it in chat.')
       }
       const installation = await this.vault.prepareInstallationIdentity()
       assertCurrent(); installation.assertCurrent()

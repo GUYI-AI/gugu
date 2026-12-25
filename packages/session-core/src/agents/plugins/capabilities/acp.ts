@@ -340,7 +340,7 @@ export type AcpReviewContext = { cliVersion?: string; autoReviewAllowed?: boolea
   autoReviewer?: { label: string; kind: 'platform' | 'connection' }; autoReviewReason?: string };
 
 /** What the host knows about the one process `connect` talks to. */
-export type AcpConnectContext = AcpReviewContext & Pick<AcpSpawnResult, 'harnessLog'>;
+type AcpConnectContext = AcpReviewContext & Pick<AcpSpawnResult, 'harnessLog'>;
 
 /** A failure explained in the person's language: a session-catalog key and its parameters. */
 export type AcpErrorExplanation = { key: string; params?: Record<string, string> };

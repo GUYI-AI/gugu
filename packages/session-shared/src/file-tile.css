@@ -1,6 +1,6 @@
 /*
- * 文件图块(≥ 32px:文件 App 的宫格 / 详情、产物卡、「已编辑」卡):`fileMark()` 给的图标放在同色浅底方块里。
- * 颜色读 `--gg-file-tile`(宿主给 `var(--file-<色名>)`,App 页面给 `var(--em-file-<色名>)`),浅底的浓度读
+ * 文件图块(≥ 32px:文件 App 的宫格 / 详情):`fileMark()` 给的图标放在同色浅底方块里。
+ * 颜色读 `--gg-file-tile`(App 页面给 `var(--em-file-<色名>)`),浅底的浓度读
  * `--file-tile-wash`(浅色 14%、深色 20%,tokens.css;App 页面是 `--em-file-tile-wash`)。
  * 大小由外面给;里面的图标取图块边长的 60%(40 → 24),大格子封顶 48。
  */
