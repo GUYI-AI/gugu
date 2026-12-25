@@ -28,11 +28,12 @@ import { installNodeEgress } from './egress/install-node'
 import { egressErrorText } from './foundation/egress/error-text'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
 import { accountAuth, accountServing, accountWindowCalls, type VoiceCallAnnouncement, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
 import { takeWindowAppearance } from './foundation/window-appearance'
+import { installWindowKeys } from './foundation/secrets/window-keys'
 import { cliText, terminalLocale } from './server/cli-text'
 import { EXIT_UNKNOWN_COMMAND } from './server/server-exit'
 import { HostLocaleStore, installHostLocaleStore } from './foundation/host-locale-store'
@@ -292,8 +293,10 @@ async function runDesktopAccount(): Promise<void> {
     return process.exit(0)
   }
   takeWindowAppearance(input.appearance)
-  const lines = takingAppearance(control, takeWindowAppearance)
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
+  // The one place that decides who seals the person's secrets: this command asks the window, every other uses its own key file.
+  const keys = installWindowKeys(report)
+  const lines = takingNotices(control, { appearance: takeWindowAppearance, keys: keys.answered })
   // The window made the account's directory before it started this process (session-data-dir.ts makeAccountDirectory).
   requirePrivateDir(input.directory)
   // Held from before a grant is written here to the process's end (the server's start finds it held).
@@ -301,11 +304,13 @@ async function runDesktopAccount(): Promise<void> {
   const grant = await grantIfSignedOut(lines, input.directory, report)
   // No grant came (the window went away): nothing is open yet (main has not loaded).
   if (grant === null) return process.exit(0)
-  void followDesktopControl(lines, stopAccountProcess, {
+  void followDesktopControl(lines, () => { keys.ended(); stopAccountProcess() }, {
     'page-sign-in': () => mintPageSignIn(accountAuth, input.account),
     'voice-call': async (command) => ({ delivered: await accountWindowCalls().announceVoiceCall(command as VoiceCallAnnouncement) }),
     'device-slept': async (command) => { accountWindowCalls().deviceSlept(command as ConfirmedSleep); return {} },
     'host-resumed': async () => { accountWindowCalls().hostResumed(); return {} },
+    'busy-sessions': async () => ({ sessions: await accountWindowCalls().busySessions() }),
+    'stop-terminals': async () => ({ running: await accountWindowCalls().stopTerminals() }),
   }, report)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))

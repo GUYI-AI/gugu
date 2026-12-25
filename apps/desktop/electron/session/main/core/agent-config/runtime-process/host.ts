@@ -1,3 +1,4 @@
+import { ownAccounts } from '@gugu/core/region';
 import {
   agentConfigContract,
   agentConfigRuntimeContract,
@@ -31,7 +32,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, claudeConnectionSignedOut, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
 import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
 import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
@@ -265,11 +266,11 @@ export function withHostResolvedCli(
     listConnections: (input) => connectionOperation(() => listHarnessConnections(input.providerId)),
     listCustomModels: () => connectionOperation(listCustomModels),
     lookupCustomModelEfforts: ({ ids }) => connectionOperation(() => lookupCustomModelEfforts(ids)),
-    saveCustomModel: (input) => connectionOperation(() => saveCustomModel(input)),
+    saveCustomModel: (input) => ownAccountOperation(() => saveCustomModel(input)),
     removeCustomModel: ({ connectionId }) => connectionOperation(() => removeCustomModel(connectionId)),
     testCustomModel: (input) => connectionOperation(() => testCustomModel(input)),
     detectCustomModelProtocols: (input) => connectionOperation(() => detectCustomModelProtocols(input)),
-    createConnection: (input) => connectionOperation(() =>
+    createConnection: (input) => ownAccountOperation(() =>
       input.providerId === 'codex' ? beginCodexAccountLogin(input) : createHarnessConnection(input)),
     renameConnection: (input) => connectionOperation(() => renameHarnessConnection(input)),
     // 读模型清单在宿主里做:key 只发给那个地址本身(#2507)。
@@ -332,6 +333,7 @@ export function withHostResolvedCli(
     startLogin: async (input, options) => {
       const { providerId, connectionId } = input;
       const starting = (async () => {
+        ownAccounts.assertAllowed();
         const runContext = await runContextFor({ ...input, connectionId: harnessLoginConnectionId(providerId, connectionId), forLogin: true });
         if (providerId === 'codex') log.info('Codex subscription sign-in started', { connectionId: runContext.connectionId });
         return client.startLogin({ ...input, runContext }, options);
@@ -363,6 +365,14 @@ export function withHostResolvedCli(
         const settled = await connectionOperation(() => completeCodexAccountLogin(connectionId));
         if (!settled.success) return settled;
       }
+      if (status.success && status.data.kind === 'unknown' && providerId === 'claude' && connectionId) {
+        // A keychain that cannot be read leaves it unknown.
+        const signedOut = await claudeConnectionSignedOut(connectionId).catch((error: unknown) => {
+          log.warn('Could not read whether a Claude connection has a saved sign-in', { error: String(error) });
+          return false;
+        });
+        if (signedOut) return ok({ kind: 'unauthenticated' as const });
+      }
       return status;
     },
     modelCredential: async (input, options) =>
@@ -385,6 +395,11 @@ export function withHostResolvedCli(
     },
   };
 }
+
+const ownAccountOperation = <T>(operation: () => Promise<T>) => connectionOperation(async () => {
+  ownAccounts.assertAllowed();
+  return operation();
+});
 
 async function connectionOperation<T>(operation: () => Promise<T>): Promise<Result<T, AgentConfigAuthError>> {
   try { return ok(await operation()); }

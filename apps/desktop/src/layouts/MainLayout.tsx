@@ -1,3 +1,4 @@
+import { useUnsentNotices } from '@/lib/unsentNotices'
 import { messageForUser, serverDenial } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
@@ -208,6 +209,7 @@ function composeFromApp(
         id: crypto.randomUUID(),
         file: new File([image.bytes], image.name, { type: image.type }),
         kind: 'image' as const,
+        ...(detail.whisperTo ? { onlyTo: detail.whisperTo } : {}),
       }))
       setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
     }
@@ -1392,6 +1394,7 @@ function InnerLayout({
   const [chooseDmContact, setChooseDmContact] = useState(false)
   const pendingRequestCount = usePendingRequestCount()
   const readChats = useChatStoreReader()
+  useUnsentNotices(user.id)
   const {
     activeChatId,
     setActiveChatId,

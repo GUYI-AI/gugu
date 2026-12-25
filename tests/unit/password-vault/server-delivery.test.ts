@@ -10,7 +10,7 @@ import { registerPasswordBetaTools } from '../../../apps/desktop/electron/mcp/pa
 import { bindPasswordBetaAgent } from '../../../apps/desktop/electron/password-vault/beta-runtime-port'
 import { BetaRemoteLogins } from '../../../apps/desktop/electron/password-vault/beta-remote'
 import { createServerPasswordAgent, type ServerPasswordHost } from '../../../apps/desktop/electron/password-vault/server-agent'
-import { PasswordAccountNotShownError, remoteOpSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import { PasswordAccountNotShownError, remoteOpSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp, type WindowFill } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { sealTo } from '../../../apps/desktop/electron/password-vault/sync-crypto'
 import type { PasswordItem } from '../../../packages/core/src/shared/passwordBetaProtocol'
 
@@ -19,6 +19,8 @@ let opened: string[] = []
 const refusals: (() => unknown)[] = []
 vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: unknown, reject: () => unknown) => {
   opened.push(JSON.stringify(view)); refusals.push(reject) } }))
+const tab = vi.hoisted(() => ({ browserOfTab: vi.fn(async (_sessionId: string, link: string): Promise<string | undefined> => link.endsWith('/tab/second') ? 'browser-2' : undefined) }))
+vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault-asks', () => ({ loadSessionTabs: async () => tab }))
 const agentId = '11111111-1111-4111-8111-111111111111', owner = '99999999-9999-4999-8999-999999999999'
 const caller: RemoteCaller = { deviceId: '77777777-7777-4777-8777-777777777777', sessionId: '66666666-6666-4666-8666-666666666661', agentId, agentName: '研究助理', sessionTitle: '登录' }
 const item: PasswordItem = { reference: { id: '22222222-2222-4222-8222-222222222222', version: 1, epoch: 'e' }, origin: 'https://site.example', name: '',
@@ -64,7 +66,7 @@ describe('「本机送」 on the desktop: requests from a server', () => {
 describe('「本机送」 on the server: the password tools ask the desktop', () => {
   let home: string | undefined
   afterEach(async () => { if (home) await rm(home, { recursive: true, force: true }); home = undefined })
-  function server(desktop: (op: RemoteOp) => unknown, extra: Partial<ServerPasswordHost> = {}) {
+  function server(desktop: (op: RemoteOp | WindowFill) => unknown, extra: Partial<ServerPasswordHost> = {}) {
     const posted: string[] = [], delivered: string[] = []
     const context = { kind: 'social', expectedOwnerUserId: owner, subjectId: agentId, nativeSessionId: '66666666-6666-4666-8666-666666666661', agentId,
     } as unknown as GuguMcpContext
@@ -76,12 +78,13 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
         calls.push(`${device}:${payload.op}`)
         expect(remoteOpSchema.safeParse(payload).success).toBe(true)
         if (device !== 'mac-1') return { error: { code: 'PASSWORD_UNAVAILABLE' } }
-        return { result: await desktop(payload) }
+        return { result: await desktop(payload as RemoteOp | WindowFill) }
       },
       describe: () => ({ agentName: '研究助理', sessionTitle: '登录' }),
       deliver: async (_session, requestId, status) => { delivered.push(`${requestId}:${status}`) },
       deliverSave: async () => {},
       home: () => home!,
+      runs: null,
       privateLogin: vi.fn(async () => ({ status: 'submitted_unconfirmed' })),
       ...extra,
     }
@@ -123,7 +126,7 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
 
   it('「拒绝」 where the server asked turns down that request on the desktop, as its caller', async () => {
     home = await mkdtemp(path.join(tmpdir(), 'server-home-'))
-    const ops: RemoteOp[] = []
+    const ops: { op: string }[] = []
     const { agent, context } = server(op => { ops.push(op); return op.op === 'request'
       ? { requestId: '33333333-3333-4333-8333-333333333334', status: 'pending', view: { kind: 'login', requestId: '33333333-3333-4333-8333-333333333334' } }
       : op.op === 'reject' ? {} : { status: 'pending' } })
@@ -198,6 +201,32 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     expect(await call('password_fill', { action: 'start', requestId })).toEqual({ status: 'not_filled', error: 'not in a form' })
   })
 
+  it('fills in the tab whose link the Agent passes, and says what to pass for anything else', async () => {
+    const calls: unknown[] = []
+    const { agent, context } = server(() => ({}), { privateLogin: null, call: async (_device, payload) => { calls.push(payload); return { result: { status: 'filled' } } } })
+    const call = await tools(agent, context), request = { action: 'request', url: 'https://site.example/login', ...fill }
+    const link = `gugu-session://${caller.sessionId}/tab/second`
+    expect(await call('password_fill', { ...request, tabLink: link })).toEqual({ status: 'filled' })
+    expect(tab.browserOfTab).toHaveBeenLastCalledWith(caller.sessionId, link, expect.any(AbortSignal))
+    expect(calls).toEqual([expect.objectContaining({ op: 'fill', browserId: 'browser-2' })])
+    const other = `gugu-session://${caller.sessionId}/tab/gone`
+    expect(await call('password_fill', { ...request, tabLink: other })).toEqual({ status: 'invalid_request', retry: false, error: expect.stringContaining('the link cua gives') })
+    // The page's address, which an Agent with one tab gave here: refused by the argument's own form.
+    expect(await call('password_fill', { ...request, tabLink: request.url })).toContain('gugu-session://')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('says what the person can do when no computer with the passwords answers, and not when one said no', async () => {
+    const away = { status: 'unavailable', retry: false, error: expect.stringContaining('open Gugu on that computer') }
+    const asks: [string, Record<string, unknown>][] = [['password_credentials', { site: 'site.example' }], ['password_fill', { action: 'request', credentialId: item.reference.id, url: 'https://site.example/login', ...fill }],
+      ['password_save', { action: 'request', origin: 'https://site.example', account: 'dora' }]]
+    const off = server(() => ({}), { call: async () => { throw new Error('no answer') } }), none = server(() => ({}), { desktops: async () => [] })
+    for (const { agent, context } of [off, none]) { const call = await tools(agent, context); for (const [name, args] of asks) expect(await call(name, args)).toEqual(away) }
+    const no = server(() => ({}), { call: async device => { if (device === 'mac-1') return { error: { code: 'PASSWORD_UNAVAILABLE' } }; throw new Error('no answer') } })
+    const call = await tools(no.agent, no.context)
+    for (const [name, args] of asks) expect(await call(name, args)).not.toHaveProperty('error', away.error)
+  })
+
   it('takes as many values to save as the tool does', async () => {
     const { agent, context } = server(() => ({ status: 'saved', credentialId: item.reference.id }))
     const call = await tools(agent, context)
@@ -205,23 +234,10 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     expect(await call('password_save', { action: 'request', origin: 'https://site.example', fields })).toEqual({ status: 'saved', credentialId: item.reference.id })
   })
 
-  it('on a personal computer it cannot sign in for yet, says so at once and asks nobody', async () => {
-    const { agent, context, posted, calls } = server(() => ({ requestId: '44444444-4444-4444-8444-444444444446', status: 'pending', view: {} }), { privateLogin: null })
-    const call = await tools(agent, context)
-    for (const values of [fill, { fill: [{ field: 'API Key', into: '#key' }] }]) {
-      expect(await call('password_fill', { action: 'request', credentialId: item.reference.id, url: 'https://site.example/login', ...values }))
-        .toEqual({ status: 'not_available', retry: false, error: expect.stringContaining('themselves in the tab') })
-    }
-    expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
-      .toEqual({ status: 'not_available', retry: false, error: expect.not.stringContaining('Gugu server') })
-    expect(calls).toEqual([])
-    expect(posted).toEqual([])
-  })
-
   it('says that running a command is for a desktop computer', async () => {
     const { agent, context } = server(() => ({}))
     const call = await tools(agent, context)
     expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
-      .toMatchObject({ status: 'not_available' })
+      .toEqual({ status: 'not_available', retry: false, error: expect.stringContaining('not on a Gugu server') })
   })
 })

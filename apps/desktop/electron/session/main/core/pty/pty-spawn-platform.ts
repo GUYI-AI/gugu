@@ -31,6 +31,8 @@ export type PtySpawnIntent =
   | {
       kind: 'run-command';
       attachOnly?: boolean;
+      /** An agent: its terminal says how it ended. A shell or a script of the person's just closes. */
+      showEnd?: boolean;
       cwd: string;
       command: PtyCommandSpec;
       shellProfile?: ResolvedShellProfile;
@@ -398,7 +400,7 @@ function windowsBatchSpawn(
   // 壳只是去跑一个真可执行文件时,**直接跑那一个**。
   //
   // 理由是一条硬上限:`.cmd` 无论谁来起,最终都由 cmd.exe 执行,而 cmd.exe 的命令行上限是
-  // **8191** 字符。这条 argv 上坐着用户的首句话(≤16,384 字符才落盘,见 spill-large-prompt)
+  // **8191** 字符。这条 argv 上坐着用户的首句话(超过 16,384 字节才落盘,见 spill-large-prompt)
   // ⇒ 过壳会炸,而 cmd.exe 只回一句 `The command line is too long.` —— 终端里就这么一行,
   // 看不出是谁太长。直接起壳里那个 `.exe` 走的是 CreateProcess 的 **32767** 上限。
   // (claude 的 13.5 KB 系统提示曾经也在这条 argv 上 —— 2026-09-18 真机实测整条 14052 字符;
@@ -447,6 +449,7 @@ function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): Reso
         binary: getConfiguredTmuxBinary(),
         socketLabel: getConfiguredTmuxSocketLabel(),
         attachOnly: intent.kind === 'run-command' && intent.attachOnly,
+        showEnd: intent.kind === 'run-command' && intent.showEnd,
       })
     : commandLine;
   const withSetup = (commandLine: string) => intent.shellSetup ? `${intent.shellSetup} && ${commandLine}` : commandLine;

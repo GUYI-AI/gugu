@@ -17,11 +17,11 @@ import { readMobileShell } from '../../hooks/useMobileShell'
 export const OPEN_LINK_TARGET = 'gugu:open-link-target'
 export type SenderFile = { path: string; at?: FilePlace }
 /** `beside`: a Ctrl/Cmd-click (a message's avatar): the sender's 1:1 opens beside what the screen view shows, as a row's does. */
-export type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
+type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
 /** A share link (a group invite, a contact): it opens where a scan of its code does. */
-export type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
+type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
 /** A sign-in link the edition takes (`isAccountLink`), whether the system opens it or a message carries it. */
-export type AccountLinkTarget = { kind: 'account-link'; link: string }
+type AccountLinkTarget = { kind: 'account-link'; link: string }
 export type LinkNavigation = {
   target: GuguLinkTarget | SenderChatTarget | ShareLinkTarget | AccountLinkTarget
   /** The message it was clicked in: its chat is where a file's tab waits for the host's answer. */

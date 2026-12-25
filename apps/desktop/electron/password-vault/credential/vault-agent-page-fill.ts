@@ -8,6 +8,9 @@ const FILL_WORLD = 998;
 /** What the page calls each input, and which ones hide what is typed: for the person's card, never trusted. */
 export type AgentPageReview = Readonly<{ documentId: string; frameId: string; passwordInputs: readonly boolean[]; labels: readonly string[] }>;
 
+/** An input named by the Agent cannot be seen on the page. */
+export class FillTargetUnseenError extends Error {}
+
 /**
  * Fills the Agent's own tab, the way a person's autofill would: the inputs get the values, and the Agent goes on (clicks
  * the button, reads the result) with its own browser tools. Nothing is submitted here.
@@ -30,7 +33,8 @@ export class AgentPageFill {
 
   async review(fills: readonly string[]): Promise<AgentPageReview> {
     if (!fills.length || fills.length > 16) throw new Error('fill_targets_invalid');
-    const value = await this.run<{ documentId: string; passwordInputs: boolean[]; labels: string[] }>('review', [...fills]);
+    const value = await this.run<{ documentId: string; passwordInputs: boolean[]; labels: string[]; unseen?: boolean }>('review', [...fills]);
+    if (value?.unseen) throw new FillTargetUnseenError();
     if (!value || typeof value.documentId !== 'string' || !Array.isArray(value.passwordInputs) || value.passwordInputs.length !== fills.length
       || !Array.isArray(value.labels) || value.labels.length !== fills.length) throw new Error('fill_targets_invalid');
     return Object.freeze({ documentId: value.documentId, frameId: this.frameId(), passwordInputs: Object.freeze([...value.passwordInputs]), labels: Object.freeze([...value.labels]) });

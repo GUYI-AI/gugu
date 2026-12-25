@@ -101,6 +101,7 @@ type ErrorReason = NonNullable<OutcomeOf<'error'>['reason']>;
 const ERROR_REASON_KEY: Record<ErrorReason, ChatTranslationKey> = {
   send_failed: 'transcript.reasonSendFailed',
   prompt_failed: 'transcript.reasonPromptFailed',
+  empty_reply: 'transcript.reasonEmptyReply',
   process_closed: 'transcript.reasonProcessClosed',
   spawn_failed: 'transcript.reasonSpawnFailed',
   initialize_failed: 'transcript.reasonInitializeFailed',

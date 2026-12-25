@@ -16,7 +16,7 @@ export const OFFICIAL_SERVER_DOWNLOAD_BASE = 'https://download.gugu.nextmind.spa
 declare const __GUGU_SERVER_DOWNLOAD_BASE__: string | undefined
 
 /** The site this build's server packages are published on (baked with the backend; official when unset). */
-export function builtServerDownloadBase(): string {
+function builtServerDownloadBase(): string {
   const baked = typeof __GUGU_SERVER_DOWNLOAD_BASE__ === 'string' ? __GUGU_SERVER_DOWNLOAD_BASE__.trim() : ''
   return (baked || OFFICIAL_SERVER_DOWNLOAD_BASE).replace(/\/$/, '')
 }

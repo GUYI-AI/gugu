@@ -46,21 +46,34 @@ export class VaultFile {
     if ((await this.disk.list('.')).length !== 0) throw new VaultError('DATA_DAMAGED')
     this.#installationId ??= randomUUID()
     const value: Installation = { schema: 1, id: this.#installationId, binding: hash(this.dependencies.installationBinding), owners: [] }
-    await this.disk.write('installation.json', serialize(value))
+    await this.register(value)
     this.#installationPersisted = true
     return value
+  }
+  /** The only writer of installation.json: never over another installation's, put there since it was looked for. */
+  private register(value: Installation): Promise<void> {
+    return this.disk.write('installation.json', serialize(value), async () => {
+      const bytes = await this.disk.read('installation.json')
+      if (bytes && parse(installationSchema, readJson(bytes)).id !== value.id) throw new VaultError('REPLACED')
+    })
+  }
+  /** Whether this account ever had a vault here, asked when vault.json is not there. The registration alone does not say:
+   * it is written first, and a process that stopped before vault.json was in place left it with nothing. That is a setup
+   * to do again, with nothing in it to lose. A finished vault has an audit directory beside vault.json, so one whose
+   * vault.json is gone is missing data. */
+  private async created(installation: Installation): Promise<boolean> {
+    return installation.owners.includes(this.owner) && (await this.disk.list(this.owner)).length > 0
   }
   async assertEmpty(): Promise<Installation> {
     const installation = await this.installation(true)
     const bytes = await this.disk.read(this.path)
     if (bytes) { bytes.fill(0); throw new VaultError('ALREADY_EXISTS') }
-    if (installation.owners.includes(this.owner)) throw new VaultError('DATA_MISSING')
     return installation
   }
   async load(): Promise<VaultDocument> {
     const installation = await this.installation()
     const bytes = await this.disk.read(this.path)
-    if (!bytes) throw new VaultError(installation.owners.includes(this.owner) ? 'DATA_MISSING' : 'NOT_INITIALIZED')
+    if (!bytes) throw new VaultError(await this.created(installation) ? 'DATA_MISSING' : 'NOT_INITIALIZED')
     const document = parse(documentSchema, readJson(bytes))
     if (!installation.owners.includes(this.owner)) throw new VaultError('DATA_DAMAGED')
     if (document.owner !== this.owner) throw new VaultError('WRONG_ACCOUNT')
@@ -72,11 +85,27 @@ export class VaultFile {
   }
   async create(document: VaultDocument): Promise<void> {
     const installation = await this.assertEmpty()
-    // Record existence first. Partial setup must become DATA_MISSING, never silently an empty vault.
-    await this.disk.write('installation.json', serialize({ ...installation, owners: [...installation.owners, this.owner] }))
+    if (!installation.owners.includes(this.owner)) await this.register({ ...installation, owners: [...installation.owners, this.owner] })
     await this.persist(document)
   }
-  async persist(document: VaultDocument): Promise<void> { await this.disk.write(this.path, serialize(document)) }
+  /** The only writer of vault.json. Where the account's whole folder is gone, its registration goes back too: without it the
+   * next start could not open this. */
+  async persist(document: VaultDocument): Promise<void> {
+    const registered = await this.disk.read('installation.json')
+    if (!registered) await this.register({ schema: 1, id: document.installationId, binding: hash(this.dependencies.installationBinding), owners: [this.owner] })
+    registered?.fill(0)
+    await this.disk.write(this.path, serialize(document), () => this.assertKept(document))
+  }
+  /** vault.json is still the vault `document` was opened from, or is not there. Another vault there came since (its files
+   * were put back while an empty one was open): nothing of this one goes over it or among its records. Told by the vault's
+   * own id alone, so an older or newer copy of the same vault passes. One that cannot be read is not written over either.
+   * No file at all is written: there is nothing to lose there, and what is open here may be the only copy left. */
+  async assertKept(document: VaultDocument): Promise<void> {
+    const bytes = await this.disk.read(this.path)
+    if (bytes && parse(documentSchema, readJson(bytes)).vaultId !== document.vaultId) throw new VaultError('REPLACED')
+  }
+  /** Another installation's files may be here now: read them as a new start would. */
+  forget(): void { this.#installationId = undefined; this.#installationPersisted = false; this.#identityFailed = false }
   async make(key: Buffer, vaultId: string, payload: VaultPayload): Promise<VaultDocument> {
     const installation = await this.installation(true)
     this.disk.feature?.assertCurrent()

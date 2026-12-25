@@ -18,10 +18,15 @@ export { commitOwnerNotification } from '../session/main/core/sessions/owner-not
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult } from './password-beta-delivery'
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
+/** A session of this process was archived or deleted. */
+export function onSessionGone(listener: (sessionId: string) => void): void {
+  sessionEvents.on('session:archived', listener)
+  sessionEvents.on('session:deleted', listener)
+}
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
-import { answerPasswordWindowCall } from '../password-vault/beta-host'
+import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
-import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { answerComputerPageRequest, giveBackAccountPages, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
 import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
 export { setNotificationWindow } from '@main/core/apps/app-notification-window'
@@ -35,14 +40,21 @@ export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-wi
 export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
 export { setTaskPageWindow } from '@main/core/apps/task-page-window'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
+import { answerScaleImage } from '../imagePreview'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
+import { accountAppWorkspace as answerAccountWorkspace } from '@main/core/session-timeline/app-workspace'
+import type { AppAccountRequest } from '@main/core/apps/app-workspace-account'
+import { mayRunPasswordCommand } from '../password-vault/account-runs'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { events } from '@main/lib/events'
+import { sessionEvents } from '@main/core/sessions/session-events'
 import type { EventDefinition } from '@shared/lib/ipc/events'
 // The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
+// In an account's own process the host binds the window's instead (password-vault/desktop-host-wiring.ts).
 bindHostPasswordVault(passwordVaultForHost)
+export { bindHostPasswordVault }
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
@@ -192,6 +204,7 @@ export {
   // @@@4972 会话发现工具的「咕咕提供的模型」读取口 —— 宿主装的就是 composer 那条 IPC 调的
   // 同一个 sessionpagePlatformCatalog,于是 agent 查到的和用户看到的是同一次计算。
   setPlatformModelCatalogResolver,
+  setPlatformDraftResolver,
   setCustomModelEffortResolver,
   setAccountToolModelsResolver,
   // 那道门本身(composer 从 `agents.modelCatalog` 读它的答案,platform-model-catalog-hook.ts)。
@@ -215,6 +228,9 @@ export {
   sessionpageSessionDigest,
   // server 换版看的忙闲(activity.json)。同上,经桥拿。
   sessionpageVersionSwitchActivity,
+  // 离开这个账号之前:会打断哪些会话,先停下 tmux 里的 Claude。
+  sessionsLeavingInterrupts,
+  stopTerminalsBeforeLeaving,
   sessionpageBootFailures,
   onSessionpageAuthorizationActivityChange,
   recordFailedSessionDirectMessage,
@@ -244,7 +260,9 @@ export {
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
 export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
-export { accountAppWorkspace } from '@main/core/session-timeline/app-workspace'
+/** What the window asks an account's process; a saved-secret command is the password tools' to answer. */
+export const accountAppWorkspace = async (input: AppAccountRequest): Promise<unknown> =>
+  input?.kind === 'passwordRun' ? mayRunPasswordCommand(input) : answerAccountWorkspace(input)
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
 // @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
@@ -257,9 +275,14 @@ export function answerWindowCall(method: string, params: unknown, account: strin
   if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
   if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest)
   if (method === 'appIcon') return answerAppIconCall(params)
+  if (method === 'scaleImage') return answerScaleImage(params, account)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
-export { giveBackAccountPages } from '@main/core/browser/computer-tabs'
+/** The link to an account's process of this computer is gone: what it held or waited for in this window ends. */
+export function accountLinkLost(account: string): void {
+  giveBackAccountPages(account)
+  passwordAccountProcessLost(account)
+}
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。

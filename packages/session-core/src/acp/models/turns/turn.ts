@@ -65,6 +65,8 @@ export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
 export const errorTurnReasonSchema = z.enum([
   'send_failed',
   'prompt_failed',
+  /** The turn ended normally and holds nothing but what was asked: the model answered with nothing. */
+  'empty_reply',
   'process_closed',
   'spawn_failed',
   'initialize_failed',
@@ -143,6 +145,11 @@ export const transcriptTurnSchema = z.object({
   referenceId: z.string().min(1).optional(),
   /** Stable session order, assigned when the turn opens. */
   seq: z.number().int(),
+  /**
+   * A message no agent took, drawn before the turn numbered `seq`: its rank among the session's undelivered ones, from 1.
+   * Only a timeline sets it, as it draws; it is never stored (`compareTurns`).
+   */
+  ahead: z.number().int().positive().optional(),
   /** Who opened the turn: a user prompt or agent-originated background activity. */
   initiator: transcriptTurnInitiatorSchema,
   /** What started it (see `transcriptTurnTriggerSchema`); absent on old or replayed turns. */
@@ -181,3 +188,7 @@ export const transcriptTurnSchema = z.object({
   hostEnd: z.object({ at: z.number() }).optional(),
 });
 export type TranscriptTurn = z.infer<typeof transcriptTurnSchema>;
+
+/** Where a turn stands among a session's turns. */
+export type TurnPlace = Pick<TranscriptTurn, 'seq' | 'ahead'>;
+export const compareTurns = (a: TurnPlace, b: TurnPlace): number => a.seq - b.seq || (a.ahead ?? Number.MAX_VALUE) - (b.ahead ?? Number.MAX_VALUE);

@@ -1,14 +1,17 @@
+import { ownAccounts } from '@gugu/core/region';
 import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
+import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import type { ConnectionModelList, CustomModelProtocolProbe, DetectCustomModelProtocols, SaveCustomModel, TestCustomModel } from '@gugu/session-core/workspace-server/agent-config';
 import { providerAccountRegistry as registry } from '@main/core/provider-accounts/provider-account-registry-instance';
+import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unreadable';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
@@ -180,14 +183,22 @@ function isActive(row: StoredRow): boolean {
   return Boolean(meta && !meta.removed && !meta.mergedInto);
 }
 
-async function readConnectionSecret(id: string): Promise<string | null> {
+/** A key that cannot be decrypted says so by reason code; the sentence beside it is what an app that does not know the code shows. */
+const readableSecret = (id: string): Promise<string | null> => registry.resolveSecret(namespace, id).catch((error: unknown) => {
+  if (!(error instanceof SecretUnreadableError)) throw error;
+  throw new Error(`This computer cannot read the saved model key. Enter it again in Settings > Models. (${guguCatalogReasonCode('key-unreadable')})`, { cause: error });
+});
+
+async function readConnectionSecret(id: string): Promise<string | null>;
+async function readConnectionSecret(id: string, secretOf: (id: string) => Promise<StoredKey>): Promise<StoredKey>;
+async function readConnectionSecret(id: string, secretOf: (id: string) => Promise<StoredKey> = readableSecret): Promise<StoredKey> {
   const visited = new Set<string>();
   let current = id;
   while (!visited.has(current)) {
     visited.add(current);
     const meta = (await registry.getAccount(namespace, current))?.meta?.customModel;
     if (!meta || meta.removed) return null;
-    if (!meta.mergedInto) return registry.resolveSecret(namespace, current);
+    if (!meta.mergedInto) return secretOf(current);
     current = meta.mergedInto;
   }
   return null;
@@ -198,7 +209,11 @@ async function pendingCandidate(id: string): Promise<DiscoveredConnection | unde
   return (await unstoredCandidates(await registry.listAccounts(namespace), secretReader())).find(candidate => candidate.id === id);
 }
 
-export async function listCustomModels(): Promise<CustomModelConnection[]> {
+export function listCustomModels(): Promise<CustomModelConnection[]> {
+  return ownAccounts.read(readCustomModels, []);
+}
+
+async function readCustomModels(): Promise<CustomModelConnection[]> {
   migrateCustomModelConnections();
   return serializeCustomModelWrite(async () => {
     const candidates = await scanLocal();
@@ -486,10 +501,14 @@ async function listPiCustomModelProviders(): Promise<PiCustomModelProvider[]> {
   const boundModels = boundPiModels();
   const providers: PiCustomModelProvider[] = [];
   const records = await registry.listAccounts(namespace);
+  const secretOf = secretReader();
   for (const row of [...records].sort((a, b) => a.accountId.localeCompare(b.accountId))) {
     const meta = row.meta?.customModel;
     const bound = boundModels.get(row.accountId);
-    if (!meta || ((meta.removed || meta.mergedInto) && !bound) || !await readConnectionSecret(row.accountId)) continue;
+    if (!meta || ((meta.removed || meta.mergedInto) && !bound)) continue;
+    // A key that cannot be read leaves out its own models only.
+    const key = await readConnectionSecret(row.accountId, secretOf);
+    if (!key || key === UNREADABLE_KEY) continue;
     providers.push(...piProvidersForRecord(root, row.accountId, row.meta?.displayName || row.accountId, meta, bound));
   }
   return providers;
@@ -563,6 +582,21 @@ async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, 
   };
 }
 
+/** `entries` as the launching harness gets them: without Persistent behind the converter or on a CLI that does not name it. */
+async function launchEntries(providerId: string, entries: CustomModelEntry[], converted: boolean): Promise<CustomModelEntry[]> {
+  if (!entries.some(({ persistent }) => persistent)) return entries;
+  const effort = pluginRegistry.get(providerId)?.capabilities.effort;
+  if (!converted && effort?.kind === 'selectable' && effort.declaredOnlyOptions) {
+    const { installedEffortCapability } = await import('./installed-effort');
+    const { localDependencyManager } = await import('@main/core/dependencies/dependency-managers');
+    if (!localDependencyManager.get(providerId as never)) await localDependencyManager.probe(providerId as never, { waitForInstallations: true });
+    const state = localDependencyManager.get(providerId as never);
+    const installed = await installedEffortCapability(providerId, effort, { path: state?.path, version: state?.version });
+    if (installed?.declaredOnlyOptions?.persistent) return entries;
+  }
+  return entries.map((entry) => ({ ...entry, persistent: undefined }));
+}
+
 /** Credential resolution runs only on the machine that will run this session. */
 export async function validateCustomModelSelection(providerId: string, ref: CustomModelRef) {
   migrateCustomModelConnections();
@@ -575,12 +609,28 @@ export async function selectedCustomModelEndpoint(providerId: string, ref: Custo
   return (await readSelectedCustomModel(providerId, ref, 'new')).endpoint.baseUrl;
 }
 
-export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string) {
-  if (!ref.modelId) return undefined;
+/**
+ * A session's recorded effort as a launch passes it on. When its custom model does not offer it here (Persistent after a
+ * move to a CLI or a connection without it, or a level unchecked since), a level the model does offer is named instead:
+ * passing none leaves a resumed thread on the one codex recorded for it. `null` only when the model offers none.
+ */
+export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string): Promise<string | null> {
+  if (!ref.modelId) return effort;
   const row = await registry.getAccount(namespace, ref.connectionId);
-  const entry = row?.meta?.customModel?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
-  const [entryWithCatalog] = await enrichModelEntries([entry]);
-  return customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(effort) ? effort : undefined;
+  const meta = row?.meta?.customModel;
+  const entry = meta?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
+  const converted = Boolean(meta && matchForHarness(providerId, { ...meta, keySaved: true }, ref.modelId).matched.converted);
+  const [entryWithCatalog] = await launchEntries(providerId, await enrichModelEntries([entry]), converted);
+  const levels = customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort);
+  if (levels?.includes(effort)) return effort;
+  // Persistent is never chosen for the person.
+  return customModelDefaultEffort(entryWithCatalog, levels) ?? levels?.find((level) => level !== 'persistent') ?? null;
+}
+
+/** Whether a saved connection has a model with Persistent: then what the installed CLI names decides what sessions get. */
+export async function hasPersistentCustomModel(): Promise<boolean> {
+  const rows = await registry.listAccounts(namespace);
+  return rows.some((row) => row.meta?.customModel?.models.some(({ persistent }) => persistent));
 }
 
 /** Whether a new session on this custom model may start with Fast: the same rule the composer offers it by. */
@@ -626,7 +676,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   const supportsToolSearch = routeSupportsToolSearch(meta, upstream);
   const window = config?.contextChoice?.model === config?.model ? config?.contextChoice?.window : undefined;
   // The context tier chosen in the composer is the window this model runs with, everywhere its window is read.
-  const entries = (await routedCustomModelEntries(providerId, ref.modelId, selected)).map((entry) =>
+  const entries = (await launchEntries(providerId, await routedCustomModelEntries(providerId, ref.modelId, selected), Boolean(selected.harnessProtocol))).map((entry) =>
     entry.id === ref.modelId && window && (!entry.contextWindow || window < entry.contextWindow) ? { ...entry, contextWindow: window } : entry);
   const selectedEntry = entries.find(({ id }) => id === ref.modelId);
   const models = ref.modelId ? [ref.modelId, ...entries.map(({ id }) => id).filter((id) => id !== ref.modelId)] : [];
