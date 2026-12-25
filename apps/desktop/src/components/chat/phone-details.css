@@ -82,7 +82,6 @@
 [data-phone-member-card] .gg-pop-ph { padding: 12px 0; gap: 12px; }
 [data-phone-member-card] :is(.gg-pop-pacts, .gg-pop-fields) { padding-inline: 0; }
 [data-phone-member-card] .gg-pop-field-row { padding-block: 8px; font-size: .9375rem; line-height: 1.25rem; }
-:is([data-phone-member-card], .gg-room-profile-sheet) .gg-pop-share { gap: 6px; }
 :is([data-phone-member-card], .gg-room-profile-sheet) .gg-pop-share svg { width: 20px; height: 20px; color: var(--muted-fg); }
 [data-phone-member-card] .gg-pop-field-label { color: var(--fg); }
 [data-phone-member-card] .gg-pop-lm { margin-inline: 0; }

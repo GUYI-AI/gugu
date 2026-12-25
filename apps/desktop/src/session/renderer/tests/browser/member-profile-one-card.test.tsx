@@ -1,4 +1,6 @@
+import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { platform } from '@/platform'
 import { page } from 'vitest/browser'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
@@ -22,7 +24,9 @@ async function card(member: MemberProfileCardModel) {
   await renderWithAppProviders(harness, <MemberProfileCard member={member} onWhisper={() => {}} onFindMessages={() => {}} />)
   const root = harness.container.querySelector<HTMLElement>('.gg-pop')!
   const actions = [...root.querySelectorAll<HTMLElement>('.gg-pop-pacts button')]
+  const grid = root.querySelector('.gg-pop-pacts > div')!.getBoundingClientRect()
   return {
+    spare: actions.length ? [Math.round(actions[0].getBoundingClientRect().left - grid.left), Math.round(grid.right - actions.at(-1)!.getBoundingClientRect().right)] : [],
     width: root.getBoundingClientRect().width,
     actions: actions.map((b) => ({ text: b.textContent, height: Math.round(b.getBoundingClientRect().height), width: Math.round(b.getBoundingClientRect().width), svg: b.querySelector('svg')?.getAttribute('data-icon') ?? b.querySelector('svg')?.innerHTML.length })),
     fields: [...root.querySelectorAll<HTMLElement>('[data-profile-field]')].map((f) => f.dataset.profileField),
@@ -37,6 +41,8 @@ it('a person and an agent in a group get the same card: width, action layout and
   // Whisper and Find messages are the same buttons and glyphs for both kinds; the row is shared equally, so its width follows the count.
   const look = (one: typeof p) => one.actions.slice(0, 2).map(({ text, height, svg }) => ({ text, height, svg }))
   expect(look(a)).toEqual(look(p))
+  // However many there are, they share the whole row: no empty place at its end.
+  for (const one of [a, p]) expect(one.spare).toEqual([0, 0])
   for (const one of [a, p]) expect(Math.max(...one.actions.map(b => b.width)) - Math.min(...one.actions.map(b => b.width))).toBeLessThanOrEqual(1)
   // Rows stay per kind (@@@1344(a)): a person in a group shows Group role and Gugu ID, an agent in a group does not.
   expect(p.fields).toEqual(expect.arrayContaining(['role', 'id']))
@@ -53,6 +59,27 @@ it("someone else's agent has no Share; a person's Share sits on the Gugu ID row"
   expect(share()).toBeNull()
   expect(p.actions.map((b) => b.text)).toEqual(['Whisper', 'Search'])
   expect(a.actions.map((b) => b.text)).toEqual(['Whisper', 'Search'])
+})
+
+it('pressing the Gugu ID copies it, and only the share icon opens the share image', async () => {
+  await page.viewport(1100, 800)
+  await card(person)
+  const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
+  const row = harness.container.querySelector<HTMLElement>('[data-profile-field="id"]')!
+  // Whatever holds the digits, pressing them is pressing that element.
+  const number = [row, ...row.querySelectorAll<HTMLElement>('*')].find((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent === '115377'))!
+  const share = row.querySelector<HTMLElement>('[data-testid="member-profile-share-button"]')!
+  const shared = () => document.body.querySelector('[role="dialog"]')
+  await act(async () => number.click())
+  expect(write).toHaveBeenCalledWith('115377')
+  expect(shared()).toBeNull()
+  // The share button's enlarged press area stops short of the number.
+  const at = number.getBoundingClientRect()
+  expect(share.contains(document.elementFromPoint(at.right - 1, at.top + at.height / 2))).toBe(false)
+  await act(async () => share.click())
+  await expect.poll(shared).not.toBeNull()
+  expect(write).toHaveBeenCalledTimes(1)
+  write.mockRestore()
 })
 
 it('a long agent name wraps to two lines instead of being cut', async () => {

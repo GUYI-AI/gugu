@@ -19,6 +19,7 @@ import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
 import { AgentCardActions } from './AgentCardActions'
 import { AddFriendAction } from './AddFriendAction'
+import { CopyValue } from './CopyValue'
 import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
@@ -44,7 +45,7 @@ const profileHeaderTextClass = 'gg-pop-ph-text flex min-w-0 flex-col'
 const profileNameClass = 'gg-pop-pn min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-base font-semibold leading-snug text-[var(--fg)]'
 // 一行最多四颗，都是 ProfileCardAction：平时没有底色。四个格子的位置是固定的,第一颗的中心对着头像的中心,少几颗就空出右边。
 const profileActionsClass = 'gg-pop-pacts px-4 pb-2 pt-2 has-[>div:empty]:hidden'
-const profileActionRowClass = 'grid grid-cols-[repeat(4,64px)] justify-between gap-y-1'
+const profileActionRowClass = 'grid grid-flow-col auto-cols-fr'
 const profileFieldsClass = 'gg-pop-fields gap-x-2 gap-y-1.5 px-4 pb-3.5'
 const profileFieldRowClass = 'gg-pop-field-row col-span-2 grid grid-cols-subgrid items-start text-[length:var(--font-caption)] leading-[var(--lh-caption)]'
 const profileFieldLabelClass = 'gg-pop-field-label whitespace-nowrap text-[var(--text-secondary)]'
@@ -239,7 +240,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
       {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }) })}
 
-      {profileActions(props, permissions, avatarSize, handleOpenChat, t, user?.id)}
+      {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {/* The group agent keeps identity fields only; other profiles preserve their existing fields. */}
       {profileDataFields(props, permissions, share, t)}
@@ -351,13 +352,12 @@ function profileHeader(
 function profileActions(
   { member, onWhisper, onFindMessages, onMentionAgent, bot, onOpenBotSettings }: MemberProfileCardProps,
   { isAgent, canOpenChat, canWhisper }: ProfilePermissions,
-  avatarSize: number,
   handleOpenChat: () => void,
   t: ProfileTranslate,
   userId: string | undefined,
 ) {
   return (
-    <div className={profileActionsClass}><div className={cn(profileActionRowClass, avatarSize === 56 ? '-mx-1' : avatarSize === 44 && '-mx-[10px]')}>
+    <div className={profileActionsClass}><div className={profileActionRowClass}>
       {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : <>
         {canOpenChat ? <ProfileCardAction stacked icon={MessageCircle} label={t('profile.sendMessageShort')} title={t('common.sendMessage')} testId="member-profile-send-message-button" onClick={handleOpenChat} /> : null}
         {!bot && !member.removedAt ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
@@ -415,12 +415,17 @@ function profileDataFields(
           {isGroupProfile ? (
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
-          <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : shareQrValue && !bot ? (
-            <ButtonPrimitive aria-label={t('common.share')} title={t('common.share')} data-testid="member-profile-share-button" onClick={() => setShowShare(true)}
-              className="gg-pop-share group/share relative inline-flex after:absolute after:-inset-2 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 [font:inherit] text-[inherit]">
-              {member.guguNumber}<Share aria-hidden className="size-3.5 shrink-0 text-[var(--faint-fg)] group-hover/share:text-[var(--fg)]" />
-            </ButtonPrimitive>
-          ) : member.guguNumber} />
+          <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : (
+            <span className="inline-flex h-[1lh] items-center gap-3">
+              <CopyValue pressValue feedback="inline" value={String(member.guguNumber)} message={t('common.copiedGuguNumber')} />
+              {shareQrValue && !bot ? (
+                <ButtonPrimitive aria-label={t('common.share')} title={t('common.share')} data-testid="member-profile-share-button" onClick={() => setShowShare(true)}
+                  className="gg-pop-share group/share relative inline-flex after:absolute after:-inset-y-2 after:-right-2 after:-left-px cursor-pointer items-center border-0 bg-transparent p-0 text-[inherit]">
+                  <Share aria-hidden className="size-3.5 shrink-0 text-[var(--faint-fg)] group-hover/share:text-[var(--fg)]" />
+                </ButtonPrimitive>
+              ) : null}
+            </span>
+          )} />
         </>
       ) : null}
     </FieldList>

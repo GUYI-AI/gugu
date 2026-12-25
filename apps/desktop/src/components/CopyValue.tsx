@@ -24,6 +24,32 @@ interface CopyValueProps {
    * 那个东西**上,而不是飞到屏幕角上跟别的浮层抢位置(实机:toast 盖住了它旁边的按钮)。
    */
   feedback?: 'toast' | 'inline'
+  /** 点值本身也复制(资料卡的咕咕号行);有选中的字时不抢,照常能选。 */
+  pressValue?: boolean
+}
+
+/** 露出来的那段文字。给了 onPress 就点它也复制;有选中的字时不抢,照常能选。 */
+function ValueText({ value, short, ellipsis, onPress }: { value: string; short: string; ellipsis: boolean; onPress?: () => Promise<void> }) {
+  return (
+    <span
+      title={ellipsis ? value : undefined}
+      className={onPress ? 'cursor-pointer' : undefined}
+      onClick={onPress ? () => { if (!window.getSelection()?.toString()) void onPress() } : undefined}
+      style={
+        ellipsis
+          ? {
+              flex: 1,
+              minWidth: 0,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            }
+          : { overflowWrap: 'anywhere' }
+      }
+    >
+      {short}
+    </span>
+  )
 }
 
 export function CopyValue({
@@ -31,7 +57,8 @@ export function CopyValue({
   short = false,
   ellipsis = false,
   message,
-  feedback = 'toast'
+  feedback = 'toast',
+  pressValue
 }: CopyValueProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
@@ -73,22 +100,7 @@ export function CopyValue({
         ...(ellipsis ? { flex: 1, maxWidth: '100%' } : null)
       }}
     >
-      <span
-        title={ellipsis ? value : undefined}
-        style={
-          ellipsis
-            ? {
-                flex: 1,
-                minWidth: 0,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }
-            : { overflowWrap: 'anywhere' }
-        }
-      >
-        {visible}
-      </span>
+      <ValueText value={value} short={visible} ellipsis={ellipsis} onPress={pressValue ? handleCopy : undefined} />
       <button
         type="button"
         // 触控下限 44px 给的是**点按区**,不是这个框:原先窄屏把可见的方框本身放大成 44px,

@@ -184,14 +184,13 @@ it.each(desktopAppearances)('keeps equal, unclipped desktop profile actions ($lo
   for (const property of ['backgroundColor', 'color', 'height', 'borderWidth', 'fontSize'] as const) {
     expect(new Set(buttons.map(button => getComputedStyle(button)[property])).size, `one kind of button: ${property}`).toBe(1)
   }
-  const card = row.closest<HTMLElement>('.gg-pop')!
-  const photo = card.querySelector('.gg-pop-ph > div')!.getBoundingClientRect()
+  const grid = row.firstElementChild!.getBoundingClientRect()
   const boxes = buttons.map(button => button.getBoundingClientRect())
   const overflow = buttons.map(button => button.scrollWidth - button.clientWidth)
   const widths = boxes.map(box => box.width)
   expect(new Set(boxes.map(box => box.top)).size, 'one row').toBe(1)
   expect.soft(Math.max(...widths) - Math.min(...widths), JSON.stringify({ ...appearance, widths, overflow })).toBeLessThan(0.5)
-  expect.soft(boxes[0].left + boxes[0].width / 2, 'the first button stands under the avatar').toBeCloseTo(photo.left + photo.width / 2, 0)
+  expect.soft([boxes[0].left, boxes.at(-1)!.right], 'the buttons take the whole row').toEqual([grid.left, grid.right])
   expect(overflow).toEqual([0, 0, 0, 0])
 })
 
