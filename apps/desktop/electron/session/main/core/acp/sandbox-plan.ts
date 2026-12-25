@@ -85,7 +85,9 @@ async function clearSeededCommondir(project: string): Promise<void> {
 export async function clearSandboxLeftovers(): Promise<void> {
   const boxed = await db.selectDistinct({ path: workspaces.path }).from(sessions)
     .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId)).where(sql`json_extract(${sessions.config}, '$.sandbox') = 1`);
-  const files = projectOrders().filter((name) => name.endsWith('.json'));
+  // `.git` is one of these: a sub-folder project with no repo of its own gets an empty-folder `.git` placeholder, and
+  // rmdir takes it only while empty — a real repo's `.git` has content, a linked-worktree `.git` is a file, both stay.
+  const files = [...projectOrders().filter((name) => name.endsWith('.json')), '.git'];
   for (const { path } of boxed) {
     if (!path) continue;
     for (const file of files) await rmdir(join(path, file)).catch(() => {});

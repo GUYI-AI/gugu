@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -153,13 +154,19 @@ it('what a killed Gugu left in the place of a file goes at the next start, and n
     return async () => (await readdir(join(root, id))).sort();
   };
   try {
-    const left = await place('left', 'boxed', (file) => mkdir(file));
+    // 'left' also has an empty-folder .git (a killed sandbox's sub-folder-project placeholder): it goes too.
+    const left = await place('left', 'boxed', async (file) => { await mkdir(file); await mkdir(join(root, 'left', '.git')); });
     const filled = await place('filled', 'boxed', async (file) => { await mkdir(file); await writeFile(join(file, 'a'), ''); });
-    const real = await place('real', 'boxed', (file) => writeFile(file, ''));
+    // 'real' has a .git with content (a real repo): rmdir cannot take it, so it stays; its seeded commondir of just '.'
+    // is the one thing swept now (nothing is bound to it at startup), leaving the rest of .git alone.
+    const real = await place('real', 'boxed', async (file) => { await writeFile(file, ''); await mkdir(join(root, 'real', '.git')); await writeFile(join(root, 'real', '.git', 'HEAD'), ''); await writeFile(join(root, 'real', '.git', 'commondir'), '.'); });
     const never = await place('never', 'open', (file) => mkdir(file));
     await clearSandboxLeftovers();
     expect(await left()).toEqual(['.x']);
-    for (const kept of [filled, real, never]) expect(await kept()).toEqual(['.mcp.json', '.x']);
+    expect(await real()).toEqual(['.git', '.mcp.json', '.x']);
+    expect(existsSync(join(root, 'real', '.git', 'commondir'))).toBe(false);
+    expect(await readFile(join(root, 'real', '.git', 'HEAD'), 'utf8')).toBe('');
+    for (const kept of [filled, never]) expect(await kept()).toEqual(['.mcp.json', '.x']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

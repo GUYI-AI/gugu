@@ -118,7 +118,7 @@ describe('sandboxAcpSpawn', () => {
     await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
   });
 
-  it.runIf(process.platform === 'linux')('masks a missing .git path to block creation, and takes back the commondir it seeded', async () => {
+  it.runIf(process.platform === 'linux')('masks a missing .git redirect file, and leaves the seeded commondir for the next start to sweep', async () => {
     const plan = await sandboxPlan();
     const project = join(root, 'project');
     await mkdir(join(project, '.git'), { recursive: true });
@@ -136,26 +136,27 @@ describe('sandboxAcpSpawn', () => {
     expect(filesystem.denyWrite).toContain(commondir);
     expect(filesystem.denyWrite).toContain(worktreeConfig);
     expect(filesystem.denyWrite).not.toContain(join(worktreeConfig, '-'));
-    // The launch over, a commondir that is still just '.' is ours to remove.
+    // Nothing is taken back while the session runs: another sandbox on the same project binds the same host file, so
+    // the seeded '.' stays (harmless to git) until the next Gugu start sweeps it, when nothing is bound to it.
     result.release?.();
     await scope.dispose();
-    await expect(stat(commondir)).rejects.toThrow('ENOENT');
+    expect(await readFile(commondir, 'utf8')).toBe('.');
   });
 
-  it.runIf(process.platform === 'linux')('leaves a commondir that is not just our seed', async () => {
+  it.runIf(process.platform === 'linux')('gives a sub-folder project with no repo of its own an empty-folder .git, not an empty file', async () => {
     const plan = await sandboxPlan();
     const project = join(root, 'project');
-    await mkdir(join(project, '.git'), { recursive: true });
-    const commondir = join(project, '.git/commondir');
-    await writeFile(commondir, '../real');                 // a real linked worktree's, not our seed
-    plan.keep = [join(project, '.git/commondir')];
-    const { load } = fakeSrt();
+    const gitDir = join(project, '.git'); // the project sits inside a bigger repo and has no .git of its own
+    plan.keep = [gitDir];
+    const { srt, load } = fakeSrt();
     vi.resetModules();
     const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    const scope = createScope();
-    (await sandboxAcpSpawn(launch(), plan, scope, load)).release?.();
-    await scope.dispose();
-    expect(await readFile(commondir, 'utf8')).toBe('../real');
+    await sandboxAcpSpawn(launch(), plan, createScope(), load);
+    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { denyWrite: string[] } };
+    // The whole .git is kept as a folder (srt makes the parent a dir for a path below it): outside git walks up to the
+    // repo above instead of failing on an empty-file gitlink, while the read-only folder lets the agent write nothing in it.
+    expect(filesystem.denyWrite).toContain(join(gitDir, '-'));
+    expect(filesystem.denyWrite).not.toContain(gitDir);
   });
 
   it('git inside knows the person\'s name, and nothing of the folders that stand for missing files', async () => {
