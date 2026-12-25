@@ -53,7 +53,7 @@ export function RequestCell({ entry }: { entry: NotificationEntry }) {
       .finally(() => setBusy(false))
   }
 
-  return <Cell one={!item.reject}>
+  return <Cell>
     <RequestActions
       status={null}
       loading={busy}

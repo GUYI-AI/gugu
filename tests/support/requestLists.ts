@@ -5,6 +5,7 @@ import { i18n } from '../../apps/desktop/src/i18n'
 import type { GroupInvitation } from '../../apps/desktop/src/lib/groupInvitations'
 import type { ManagedGroupJoinRequest } from '../../apps/desktop/src/lib/groupJoinRequests'
 import type { FriendRequestEntry } from '../../apps/desktop/src/lib/requestHistory'
+import type { EditionRequest } from '../../apps/desktop/edition-api/contract/renderer'
 import { requestItems, type RequestContext } from '../../apps/desktop/src/lib/requests/requestItems'
 import { useChatStore } from '../../apps/desktop/src/store/chatContext'
 import { ContactsContext, useContactsStore } from '../../apps/desktop/src/store/contactsContext'
@@ -14,6 +15,7 @@ export interface RequestLists {
   friendRequests?: FriendRequestEntry[]
   groupInvitations?: GroupInvitation[]
   groupJoinRequests?: ManagedGroupJoinRequest[]
+  editionRequests?: EditionRequest[]
   acceptRequest?: RequestContext['acceptRequest']
   rejectRequest?: RequestContext['rejectRequest']
   refreshGroupJoinRequests?: RequestContext['refreshGroupJoinRequests']
@@ -27,7 +29,7 @@ export function WithRequestLists({ lists, children }: { lists: RequestLists; chi
   const { identitiesById, chats } = useChatStore('identitiesById', 'chats')
   const aliases = useContactAliases()
   const requests = requestItems(
-    { friendRequests: lists.friendRequests ?? [], groupInvitations: lists.groupInvitations ?? [], groupJoinRequests: lists.groupJoinRequests ?? [], editionRequests: [] },
+    { friendRequests: lists.friendRequests ?? [], groupInvitations: lists.groupInvitations ?? [], groupJoinRequests: lists.groupJoinRequests ?? [], editionRequests: lists.editionRequests ?? [] },
     {
       t: i18n.getFixedT(null, 'contacts'),
       identity: (id) => identitiesById[id],
