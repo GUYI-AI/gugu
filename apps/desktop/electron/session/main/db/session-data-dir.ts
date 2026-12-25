@@ -11,6 +11,7 @@ import { app } from 'electron';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { deviceKind } from '../../../../shared/device-kind';
 import { isAccountSessionDir, refuseAccountDirAsUserData, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 // @@@session-data-dir - Opens this process's session directory, where shared/session-layout.ts says it is, and runs
 // every move into it; nothing else opens one or moves one. Everything else under userData belongs to the machine.
@@ -147,7 +148,7 @@ function ownership(root: string, current: string, db: Database.Database | undefi
     record(parked, agent.cache?.sessionpage_parked_session_id, owner);
   }
   // A second user can have logs even after removing their last agent and clearing the message cache.
-  const logs = join(root, 'logs', 'users');
+  const logs = dataPath(root, 'logs', 'users');
   const single = accounts.size === 1 && (!existsSync(logs) ||
     readdirSync(logs, { withFileTypes: true }).every(entry => !entry.isDirectory() || entry.name === current));
   // The active binding supersedes a parked one. Conflicting bindings of equal rank stay in the backup.

@@ -11,6 +11,7 @@ import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server
 import { sweepStalePlatformSettingsFiles } from './sessionpage/sessionpage-platform-model'
 import { sweepStoppedTerminalFiles } from './sessionpage/terminal-files'
 import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
+import { homePath } from '@gugu/core/local/state/localData'
 
 type StartupMaintenanceLog = { log: (message: string) => void; error(message: string, ...details: unknown[]): void }
 
@@ -49,7 +50,7 @@ export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['
  * when this build first starts is kept here once, before the page signs anyone in, where that claim writes its record.
  */
 function keepLastAccountForClaude(warn: (message: string, fields?: object) => void): void {
-  const home = join(agentHomesHome(process.env), AGENT_HOMES_DIRNAME, 'claude')
+  const home = homePath(agentHomesHome(process.env), AGENT_HOMES_DIRNAME, 'claude')
   const file = join(home, 'live-account.json'), signedIn = humanAuthSessionFile()
   if (!existsSync(home) || existsSync(file)) return
   try {

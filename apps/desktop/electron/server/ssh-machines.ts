@@ -37,6 +37,7 @@ import {
 import { createTerminalAskpass } from './ssh-prompts'
 import { installGuguKeyWithPassword, withGuguIdentity, type SshKeyInstallOutcome } from './ssh-key-install'
 import { sshSignInState } from './ssh-sign-in-state'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export type SshMachine = {
   deviceId: string
@@ -430,5 +431,5 @@ export function registerSshMachinesIpc(options: {
 }
 
 export function defaultSshMachinesFile(userData: string): string {
-  return path.join(userData || os.homedir(), 'ssh-machines.json')
+  return dataPath(userData || os.homedir(), 'ssh-machines.json')
 }

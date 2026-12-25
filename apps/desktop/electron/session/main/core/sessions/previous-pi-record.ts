@@ -5,6 +5,7 @@ import { readJsonlLines } from '@gugu/core/local/jsonl.mjs';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { PI_AGENT_DIR_LEAF, piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import type { SessionRow } from './orchestration/types';
+import { homePath } from '@gugu/core/local/state/localData';
 
 // Pi's TUI reports the exact session file. Its old per-run config view can be gone, but
 // sessionConfigRootView linked sessions/ into the shared store. Never pick by cwd or mtime.
@@ -17,7 +18,7 @@ export async function previousPiRecord(row: SessionRow): Promise<string | null> 
   const root = join(piAgentDir('tui', home), 'sessions');
   const folder = dirname(path);
   const parent = dirname(folder);
-  const runtime = join(home, 'runtime-sessions', `pi-${PI_AGENT_DIR_LEAF.tui}`);
+  const runtime = homePath(home, 'runtime-sessions', `pi-${PI_AGENT_DIR_LEAF.tui}`);
   if (parent !== root && (basename(parent) !== 'sessions' || dirname(dirname(parent)) !== runtime)) return null;
   const file = join(root, basename(folder), basename(path));
   return validatePiRecord(file, root, row.id, path === id || reported?.providerSessionId === path ? undefined : reported?.providerSessionId);

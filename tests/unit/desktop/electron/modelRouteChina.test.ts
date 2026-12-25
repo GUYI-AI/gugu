@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
 import { resolveAgentModelLaunch } from '../../../../apps/desktop/electron/model-access'
+import { withEmdashPlatformInjection } from '../../../../apps/desktop/electron/session/main/core/acp/runtime-process/host'
 import { createSessionpagePlatformHooks } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks'
 import * as credentials from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
 
@@ -87,4 +88,11 @@ describe('China edition model route', () => {
       expect(io.custom).not.toHaveBeenCalled()
       expect(io.ticket).toHaveBeenCalledTimes(1)
     })
+
+  it('tells the adapter a chat left on the harness model is billed to the platform', async () => {
+    const result = await withEmdashPlatformInjection(
+      { input: { sessionId: 'session', projectId: 'p', workspaceId: 'w', providerId: 'fixture', cwd: '/work' } },
+      'resume', { platformModel: null, fastMode: false, residentNeverRun: false } as never)
+    expect(result.command.input).toMatchObject({ billingRoute: 'platform' })
+  })
 })

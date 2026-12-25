@@ -26,7 +26,9 @@ describe('region build switch', () => {
 describe('what a finished build may contain', () => {
   it('has the mark in every China source file', () => {
     const dir = regionAliases({ GUGU_REGION: 'cn' })['@gugu/core/region']
-    for (const name of readdirSync(dir)) expect(readFileSync(join(dir, name), 'utf8')).toContain(CN_MARK)
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile()) expect(readFileSync(join(entry.parentPath, entry.name), 'utf8'), entry.name).toContain(CN_MARK)
+    }
   })
 
   it('rejects China content in the default build, also when left over, and its absence in the China build', () => {

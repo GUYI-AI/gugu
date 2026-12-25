@@ -40,7 +40,9 @@ it.each(['strong', '.code-harbor'])('keeps rich styles, all code and the pressed
   expect(rich.runs.some(run => rich.text.slice(run.start, run.end) === '3.' && run.color.red === 128)).toBe(true)
   expect(rich.runs.some(run => run.underline && run.color.blue === 175)).toBe(true)
   expect(rich.paragraphs.some(paragraph => paragraph.marker === '3.' && paragraph.indent === 24 && paragraph.firstLineIndent < paragraph.indent)).toBe(true)
-  expect(rich.paragraphs.some(paragraph => paragraph.after > 0)).toBe(true)
+  const md = bubble.querySelector('.gg-md')!.getBoundingClientRect()
+  const guide = rich.paragraphs.find(paragraph => rich.text.slice(paragraph.start, paragraph.end).startsWith('Read the'))!
+  expect(guide.top).toBeCloseTo(bubble.querySelectorAll('p')[1].getBoundingClientRect().top - md.top, 0)
   expect(rich.blocks).toHaveLength(1)
   expect(rich.blocks[0].background.alpha).toBeCloseTo(0.06)
   expect(rich.blocks[0].radius).toBe(8)
@@ -87,4 +89,14 @@ it('hands the selection page the whole bubble around the text, where a tap does 
   const { x, y, width, height } = bubble.getBoundingClientRect()
   expect(appearance.bubble).toEqual({ x, y, width, height })
   expect(appearance.y).toBeGreaterThan(appearance.bubble.y)
+})
+
+it('hands the selection page the part of the chat that shows messages, above what floats over its bottom', () => {
+  const list = document.createElement('div')
+  list.style.cssText = 'position:fixed;left:0;top:56px;width:340px;height:400px;overflow-y:auto;scroll-padding-bottom:96px'
+  bubble = document.createElement('div')
+  bubble.append(list)
+  list.innerHTML = '<div data-message-bubble><div class="gg-md">harbor</div></div>'
+  document.body.append(bubble)
+  expect(phoneTextSelectionAppearance(list.querySelector<HTMLElement>('.gg-md')!).clip).toEqual({ x: 0, y: 56, width: 340, height: 304 })
 })

@@ -126,7 +126,7 @@ export class IntegrationCredentialStore {
   }
 
   /**
-   * Store credentials derived from `prior` (a refresh, a check that renewed them) only if
+   * Store credentials derived from `prior` (a token refresh) only if
    * the account still holds the generation `prior` was read at. False when the person
    * disconnected or authorized again meanwhile: their change wins, nothing is written.
    */

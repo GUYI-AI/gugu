@@ -1,3 +1,4 @@
+import { modelRoute } from '@gugu/core/region';
 import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { randomUUID } from 'node:crypto';
@@ -87,6 +88,7 @@ import {
   getEmdashPtyChatStartupEnvelope,
   getEmdashPtySessionpageHook,
   notifyGuguPtySessionpageEnded,
+  type EmdashPtyChatStartupEnvelope,
   type EmdashPtySessionpageStartInfo,
 } from './emdash-pty-sessionpage-hook';
 import {
@@ -613,16 +615,15 @@ export class LocalSessionProvider implements SessionProvider {
       plugin.capabilities.prompt,
       plugin.capabilities.sessionBundle.sessionpage['tui']?.messageTransport,
     );
-    const startupPrompt = chatPageFirstTurn ? await this.chatStartupEnvelope(attempt) : initialPrompt;
+    const renderEnvelope = chatPageFirstTurn ? await this.chatStartupEnvelope(attempt) : undefined;
 
     // Very large prompts (e.g. a full Linear issue + activity context) can blow
     // past OS argument limits and crash the underlying CLI. Spill them to a temp
     // markdown file and hand the agent a short pointer message instead (ENG-1546).
-    // ⚠️ 对话页首轮**不 spill**:spill 会把正文换成一个指向临时文件的短句,而那一轮的正文是
-    //    投递信封本身 —— 换掉它等于把「这是一条谁发来的咕咕消息」整个丢掉,agent 只会看到一个
-    //    文件路径。信封超限属于 argv 限制,该响亮失败,❌ 不该静默降级成另一种语义。
-    if (!agentSession.isResuming && initialPrompt && !chatPageFirstTurn) {
-      attempt.spill = await spillLargePrompt(initialPrompt);
+    // ⚠️ 对话页首轮只换**信封里的正文**:信封本身(「这是一条谁发来的咕咕消息」、消息 id)原样留着,
+    //    聊天里那条消息也还是全文。
+    if (!agentSession.isResuming && initialPrompt) {
+      attempt.spill = await spillLargePrompt(initialPrompt, renderEnvelope);
     }
     mark('startup-envelope+spill');
     // A person's first line from the task page is a personal input, as each later line sent through sendMessage is,
@@ -633,7 +634,7 @@ export class LocalSessionProvider implements SessionProvider {
       const context = await nativePublicationContext(session.id);
       if (context) queueNativeInput(context, session.id, creationMessageId(session, 0), new Date().toISOString(), db);
     }
-    const effectiveInitialPrompt = attempt.spill?.prompt ?? startupPrompt;
+    const effectiveInitialPrompt = attempt.spill?.prompt ?? initialPrompt;
     // 首句走 local-session 的家:❌ 不进启动参数,spawn 之后过了启动门再注入(见下面 `startupTurnText`)。
     const startupTurnText = !agentSession.isResuming && startupTurnViaLocalSession
       ? effectiveInitialPrompt
@@ -645,7 +646,7 @@ export class LocalSessionProvider implements SessionProvider {
     return { effectiveInitialPrompt, startupTurnText, bootstrap };
   }
 
-  private chatStartupEnvelope({ session, plugin, initialPrompt }: LocalStart): Promise<string> {
+  private chatStartupEnvelope({ session, plugin, initialPrompt }: LocalStart): ReturnType<EmdashPtyChatStartupEnvelope> {
     // 判据与新任务框锁「终端」那一头同一个函数(`providerTakesMessageStartupInPty`):框里给得出的,这里起得来。
     if (
       !providerTakesMessageStartupInPty(
@@ -785,11 +786,12 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin } = attempt;
     const { platformModelForSpawn, runContext } = preparation;
     const { probeHarnessModelCatalog } = await import('@main/core/agents/harness-model-catalog');
+    const route = modelRoute.of(platformModelForSpawn);
     const catalog = await probeHarnessModelCatalog(session.providerId, 'tui',
-      !platformModelForSpawn && !runContext.customModel ? runtimeModelId(session.model) : undefined);
+      route !== 'platform' && !runContext.customModel ? runtimeModelId(session.model) : undefined);
     const available = runContext.autoReviewAllowed !== false && catalogAllowsAutoReview(plugin.capabilities.autoApprove.modes,
       { ...catalog, cliVersion: runContext.cliVersion },
-      platformModelForSpawn ? 'platform' : platformModelForSpawn === null ? runContext.customModel ? 'custom' : 'own' : 'unknown',
+      route === 'platform' ? 'platform' : route === 'own' ? runContext.customModel ? 'custom' : 'own' : 'unknown',
       platformModelForSpawn?.modelId ?? runtimeModelId(session.model) ?? (catalog.kind === 'ready' ? catalog.selected : null),
       // A gateway session's reviewer was resolved with its run context; that verdict replaces the main-model name rule.
       runContext.autoReviewAllowed !== undefined ? { ok: runContext.autoReviewAllowed } : undefined);
@@ -821,7 +823,7 @@ export class LocalSessionProvider implements SessionProvider {
       forkFromProviderSessionId: storageForkedProviderSessionId ? undefined : forkFromProviderSessionId,
       isResuming: commandResuming,
       model: model ?? '',
-      ownAccount: platformModelForSpawn === null && !runContext.customModel,
+      ownAccount: modelRoute.of(platformModelForSpawn) === 'own' && !runContext.customModel,
       effort: launchEffort ?? '',
       harnessVersion: compatibleRuntime.harnessVersion,
       fastMode: session.fastMode === true,

@@ -138,7 +138,7 @@ export function getEmdashPtySessionpageHook(): EmdashPtySessionpageHook | null {
  *   1. 把这个会话的 gugu 身份与 owner↔agent 私聊开好(私聊是这条消息的容器);
  *   2. 按 exact `messageId` 把它**落进云端那条 DM**(幂等写)—— 聊天页那个正常气泡就是它;
  *   3. 给 agent 标记已读,免得收件箱把同一条再投递一遍(那会变成两轮);
- *   4. 返回同一份 route=chat 投递信封,由 provider 自己的 argv/stdin 启动槽送进模型。
+ *   4. 返回同一份 route=chat 投递信封的拼法(正文 → 信封),由 provider 自己的 argv/stdin 启动槽送进模型。
  *
  * ⇒ 三件事一次成立:模型收到了、聊天页有气泡、回复落回那条 DM。
  *
@@ -161,10 +161,13 @@ export interface EmdashPtyChatStartupRequest {
   taskChatId?: string;
 }
 
-/** Returns the route=chat envelope to hand the provider's startup slot. May throw (fail-loud). */
+/**
+ * Lands the message, once, and returns how its text is wrapped in the route=chat envelope for the provider's startup
+ * slot: a text too long for the command line is replaced inside the same envelope. May throw (fail-loud).
+ */
 export type EmdashPtyChatStartupEnvelope = (
   request: EmdashPtyChatStartupRequest
-) => Promise<string>;
+) => Promise<(text: string) => string>;
 
 let chatStartupEnvelope: EmdashPtyChatStartupEnvelope | null = null;
 
