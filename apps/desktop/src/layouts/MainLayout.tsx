@@ -711,6 +711,8 @@ type ShellView = {
   sessionHostAvailable: boolean
   screenTab: SidebarTab
   tabs: typeof MOBILE_TABS | typeof SIDEBAR_TABS
+  /** The organization's phone tab, read once here. */
+  team: ReturnType<typeof usePhoneTeamEntry>
   pagerTab: SidebarTab
   phoneLayerOpen: boolean
   phoneChatShown: boolean
@@ -939,7 +941,7 @@ function renderShellBody(view: ShellView) {
   const {
     mobile, sessionHostAvailable, sessionSlotRef, screenTab, tabs, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, selectTab, tabBarRef, emdashFrameHomeRef,
-    effectsActive, user, openScanRoute, pendingRequestCount,
+    effectsActive, user, openScanRoute, pendingRequestCount, team,
   } = view
   return (
     <div
@@ -993,6 +995,7 @@ function renderShellBody(view: ShellView) {
           pendingContactsCount={pendingRequestCount}
           barRef={tabBarRef}
           tabs={tabs}
+          team={team}
           covered={!tabBarVisible}
         />
       )}
@@ -1444,7 +1447,8 @@ function InnerLayout({
   })
   // 手机底栏的格子:「消息 / 伙伴 / 我的」,有组织的账号多一格「团队」;桌面壳不变。
   // 引用要稳:分页器按它定位(useLayoutEffect 依赖 tabs),每次渲染换一个新数组就会在滑动 / 吸附途中被未读数一类的更新拽回当前页。
-  const { tabs, phoneLayerOpen, pagerTab } = shellPagerState(mobile, activeTab, phoneChatShown, phoneRootTab, screenTab, usePhoneTeamEntry(mobile) !== null)
+  const team = usePhoneTeamEntry(mobile)
+  const { tabs, phoneLayerOpen, pagerTab } = shellPagerState(mobile, activeTab, phoneChatShown, phoneRootTab, screenTab, team !== null)
   const phoneChatPage = useRef<PhoneChatPageHandle>(null)
   const exitPhoneLayer = useCallback(() => navigateMobile(() => setActiveTab(phoneRootTab), 'pop'), [setActiveTab, phoneRootTab])
   const exitPhoneSessions = useCallback(() => navigateMobile(() => {
@@ -1482,7 +1486,7 @@ function InnerLayout({
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
-  edition.shell.useNavigation({ mobile, openSettings: openSettingsSection, openTeamTab: useCallback(() => selectTab('team'), [selectTab]) })
+  edition.shell.useNavigation({ mobile, openSettings: openSettingsSection, openPhoneTab: useCallback(() => selectTab('team'), [selectTab]) })
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({
@@ -1552,7 +1556,7 @@ function InnerLayout({
 
   return renderMainShell({
     user, t, mobile, effectsActive, shellRootRef, tabBarRef,
-    selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
+    selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, team, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
     phoneRootTab, watchParentTab, externalContact, openContactRequests,

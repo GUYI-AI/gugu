@@ -18,8 +18,9 @@ export interface ManagedMenu {
 /** The organization as a tab of its own on the phone, between 伙伴 and 我的. */
 export interface PhoneTeamTab {
   /**
-   * null for an account without an organization; `pending` is how many things wait for me there. `shown`: the phone's
-   * shell is the one drawn. Elsewhere nothing reads the count, so it need not be fetched.
+   * null only for an account without an organization: while the organization is still loading, return the entry — null
+   * takes the tab away and sends a shown page of it back to 消息. `pending` is how many things wait for me there.
+   * `shown`: the phone's shell is the one drawn. Elsewhere nothing shows the count, so it need not be fetched.
    */
   useEntry: (shown: boolean) => { label: string; pending: number } | null
   /**
@@ -66,7 +67,7 @@ export interface RendererEdition {
      * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
      */
     accountFrame: (user: AuthUser) => ComponentType<{ user: AuthUser; aside: ReactNode; children: ReactNode }> | null
-    useNavigation: (input: { mobile: boolean; openSettings: (section: ActiveSection) => void; openTeamTab: () => void }) => void
+    useNavigation: (input: { mobile: boolean; openSettings: (section: ActiveSection) => void; openPhoneTab: () => void }) => void
     phoneTab?: PhoneTeamTab
   }
   login: {

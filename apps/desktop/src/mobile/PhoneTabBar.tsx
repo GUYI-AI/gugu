@@ -4,7 +4,7 @@ import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { Button } from '@/components/ui/Button'
 import { Buildings, MessageCircle, User, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
-import { usePhoneTeamEntry } from './phoneTeamTab'
+import type { usePhoneTeamEntry } from './phoneTeamTab'
 import { tabItemStyle } from './settledTab'
 import { PhoneViewportContext, type PhoneViewport } from './usePhoneViewport'
 
@@ -22,12 +22,14 @@ function useNavHeight(viewport: PhoneViewport): number {
   return height
 }
 
-export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barRef, tabs, covered = false, viewport: suppliedViewport }: {
+export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barRef, tabs, team = null, covered = false, viewport: suppliedViewport }: {
   activeTab: SidebarTab
   onTabChange: (tab: SidebarTab) => void
   pendingContactsCount: number
   barRef: RefObject<HTMLElement | null>
   tabs: readonly SidebarTab[]
+  /** What the organization's tab says, when `tabs` has one. */
+  team?: ReturnType<typeof usePhoneTeamEntry>
   /** An open conversation lies over the list and this bar: it stays mounted underneath and takes no input. */
   covered?: boolean
   viewport?: PhoneViewport
@@ -37,7 +39,6 @@ export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barR
   if (!viewport) throw new Error('Phone navigation requires its shell viewport')
   const { t } = useTranslation('main')
   const height = useNavHeight(viewport)
-  const team = usePhoneTeamEntry(true)
   // Colours follow the pager position every frame (settledTab.ts): Button's colour transition would lag a swipe and fade a tap.
   const entries = {
     chats: { label: t('shell.messagesMobile'), icon: <MessageCircle />, testId: AUTOMATION_TEST_IDS.mobileMessagesNav },
