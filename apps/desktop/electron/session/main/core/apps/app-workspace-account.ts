@@ -6,6 +6,8 @@ import { accountProcessModeOn } from '../../../../../shared/account-process-mode
 export type AppAccountRequest =
   | { kind: 'page'; accountId: string; call: PageCall }
   | { kind: 'roster'; accountId: string }
+  /** The account's own switch and sound for notifications: the window shows what its Agents ask to (app-notifications.ts). */
+  | { kind: 'notifications'; accountId: string }
   | { kind: 'folder'; accountId: string; deviceId: string; path: string }
   | { kind: 'session'; accountId: string; sessionId: string; includeAgent: boolean }
   | { kind: 'draft'; accountId: string; workspace: string; id: string; text?: string | null };
@@ -37,6 +39,7 @@ export function windowWorkspaceRequest() {
   return {
     page: (call: PageCall) => ask({ kind: 'page', accountId, call }),
     roster: async () => new Map(await ask({ kind: 'roster', accountId }) as [string, string][]),
+    notifications: () => ask({ kind: 'notifications', accountId }) as Promise<{ enabled: boolean; sound: boolean }>,
     folder: (deviceId: string, path: string) =>
       ask({ kind: 'folder', accountId, deviceId, path }) as Promise<{ projectId: string; workspaceId: string }>,
     session: (sessionId: string, includeAgent: boolean) =>

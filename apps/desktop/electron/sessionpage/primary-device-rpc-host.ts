@@ -1,10 +1,12 @@
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 import type { createDesktopFileAccess } from '../desktopFileAccess'
+import { deviceKind } from '../../shared/device-kind'
 import type { DeviceActionsRuntime } from '../device-actions/runtime'
 import type { OpenTopicPublisher } from '../device-rpc-responder'
 import { createLogger } from '../lib/logger'
 import type { createProjectionDeviceRuntime } from '../projection-device-runtime'
+import { passwordWindowRelayHandlers } from '../password-vault/window-relay'
 import { serverUpdateRpcHandlers } from '../server/server-updater'
 import { emdashAgentRegistry } from './emdash-agent-registry'
 import { readSessionpageOpenTarget } from './sessionpage-agent-mapping'
@@ -50,8 +52,10 @@ export function createPrimaryDeviceRpcHost({
     const base = projectionDeviceRuntime.track(bridge.createSessionpageSessionDeviceRpcHandlers(io
       ? { preview: messagePreviewHostDeps(io), projection: projectionDeviceRuntime.options } : undefined))
     // #7199 第二步:别的机器上的 agent 调这台电脑的单个动作(请执行 / 结果收到)。
-    // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer from.
-    const passwords = process.env.GUGU_SERVER_MODE === '1' ? {} : bridge.passwordBetaRemoteHandlers()
+    // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer from;
+    // a computer's account process has it in its window (window-relay.ts).
+    const passwords = deviceKind() === 'server' ? {}
+      : process.env.GUGU_SERVER_MODE === '1' ? passwordWindowRelayHandlers() : bridge.passwordBetaRemoteHandlers()
     return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...recordings, ...passwords, ...(io ? voiceCallRpc : {}) } }
   }
 }

@@ -5,11 +5,11 @@ import { log } from '../sessionpage/host-api/password-vault-log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { passwordGrantLevel, type PasswordApproval, type PasswordExtraValue, type PasswordItem } from '@gugu/core/shared/passwordBetaProtocol'
 import type { GuguMcpContext } from '../acp-engine-utils'
-import { passwordNativeMcpIdentity } from '../mcp/password-native-identity'
+import { passwordNativeMcpIdentity, type PasswordIdentity } from '../mcp/password-native-identity'
 import type { createBetaPasswordAccess } from '../permissions/password-beta-access'
 import { credentialBindingMatches } from './credential/credential-binding'
 import { createCredentialExecution } from './credential/credential-execution'
-import { AgentPageFill, type AgentPageReview } from './credential/vault-agent-page-fill'
+import { AgentPageFill, FillTargetUnseenError, type AgentPageReview } from './credential/vault-agent-page-fill'
 import type { CredentialUseBinding } from './credential/credential-use-contract'
 import type { UseOutcomeContext, PostUseAuditResult } from './credential/credential-settlement-contract'
 import type { LocalPasswordVault } from './service'
@@ -28,6 +28,8 @@ type FillKeep = 'waiting' | 'kept' | 'dropped'
 type Attempt = { binding: CredentialUseBinding; execution: Execution; running?: Promise<void>; view: PasswordApproval; result: string; plan: VaultFillPlan
   /** The Agent's own tab, its inputs (CSS selectors, in the order of the values) and what the review found there. */
   contents: WebContents; page: AgentPageFill; fills: string[]; review: AgentPageReview
+  /** Asked by the account's process: it opened the request in its session, reads the outcome and tells the Agent. */
+  remote: boolean
   /** A password input among the targets: a login, which went through when the page no longer asks for a password. */
   login: boolean
   /** Who 「始终允许」 lets use it without asking (the caller's Agent), when that may be given. */
@@ -72,6 +74,8 @@ interface BetaLoginHost {
 export class BetaPasswordLogin {
   private readonly attempts = new Map<string, Attempt>()
   private preparing = false
+  /** Tabs whose end is listened for already. */
+  private readonly tabs = new WeakSet<WebContents>()
   private vault?: LocalPasswordVault
   constructor(private readonly host: BetaLoginHost) {}
   bindVault(vault: LocalPasswordVault): void { if (this.vault) throw unavailable(); this.vault = vault }
@@ -106,7 +110,11 @@ export class BetaPasswordLogin {
     if (!use || use.binding.sessionId !== sessionId) throw unavailable()
     return use.result
   }
-  async request(context: GuguMcpContext, grant: AbortSignal, item: PasswordItem | undefined, input: FillRequest): Promise<{ requestId: string; status: string } | FillInvalid> {
+  /** Whether the account's process asked for this one. */
+  has(requestId: string): boolean { return !!this.attempts.get(requestId)?.remote }
+  /** `remote`: an Agent of the account's process, as that process names it (this one has no session of it). */
+  async request(who: () => PasswordIdentity | undefined, grant: AbortSignal, item: PasswordItem | undefined, input: FillRequest,
+    remote?: { agentName: string; sessionTitle: string }): Promise<{ requestId: string; status: string; view?: PasswordApproval } | FillInvalid> {
     const resolved = resolveFill(item, input.fill)
     if ('status' in resolved) return resolved
     let origin: string
@@ -119,7 +127,7 @@ export class BetaPasswordLogin {
     this.preparing = true
     let registered: Attempt | undefined
     try {
-      const identity = passwordNativeMcpIdentity(context)
+      const identity = who()
       if (!identity || identity.ownerId !== this.host.ownerId) throw unavailable()
       const signal = anySignal([grant, this.host.signal])
       const assertCurrent = () => { signal.throwIfAborted(); this.host.assertCurrent(); if (this.host.denied()) throw unavailable() }
@@ -134,13 +142,17 @@ export class BetaPasswordLogin {
       const page = new AgentPageFill(source, origin)
       let review: AgentPageReview
       try { review = await page.review(fills) }
-      catch { return invalid('Each into must match exactly one visible, editable text input on the page your tab shows now.') }
+      catch (error) {
+        if (!(error instanceof FillTargetUnseenError)) return invalid('Each into must match exactly one visible, editable text input on the page your tab shows now.')
+        browsers.showBrowser(browserId)
+        return invalid('Nothing was filled in: an input you named cannot be seen on the page (transparent, or out of reach). If the page shows it at a later step, fill in what it shows now and go on. Otherwise ask the person to open your tab in this session and type it there themselves. Never ask for it in chat.')
+      }
       const installation = await this.vault.prepareInstallationIdentity()
       assertCurrent(); installation.assertCurrent()
       if (installation.value.status !== 'persisted') throw unavailable()
       // eslint-disable-next-line prefer-const -- callbacks read these before the preparation finishes.
       let binding: CredentialUseBinding | undefined, attempt: Attempt | undefined
-      const native = { context, sessionId: identity.sessionId, installationId: installation.value.installationId,
+      const native = { identity: who, installationId: installation.value.installationId,
         deviceId: this.host.deviceId, signal, assertCurrent }
       // eslint-disable-next-line prefer-const -- the permission getter exists before the target is built.
       let target: Omit<CredentialUseBinding, 'requestId' | 'useId'> | undefined
@@ -167,8 +179,8 @@ export class BetaPasswordLogin {
         // Nothing saved for the website: a use of values typed for it alone, bound to no stored credential.
         credentialId: item?.reference.id ?? `typed:${randomUUID()}`, credentialVersion: String(item?.reference.version ?? 0), lockEpoch: item?.reference.epoch ?? this.vault.state().epoch,
         operation: 'login-submit' }
-      const presentation = this.host.describe(identity.subjectId, identity.sessionId)
-      const subjects = this.host.subjects(identity.subjectId, identity.sessionId)
+      const presentation = remote ?? this.host.describe(identity.subjectId, identity.sessionId)
+      const subjects = remote ? [`agent:${identity.subjectId}`] : this.host.subjects(identity.subjectId, identity.sessionId)
       assertCurrent()
       const view = await execution.request(target, randomUUID())
       binding = Object.freeze({ ...target, requestId: view.requestId, useId: view.useId })
@@ -178,7 +190,7 @@ export class BetaPasswordLogin {
       // 「记住」 has something to do when a value is typed or given, or when the Agent may be allowed for next time.
       const canRememberAgent = subjects.length > 0 && !exposed.length
       const remember = canRememberAgent ? 'auto' : resolved.sources.some(value => value !== 'saved') ? 'keep' : undefined
-      attempt = { binding, execution, contents: source, page, fills, review, completed: false, result: 'pending', login: review.passwordInputs.some(Boolean),
+      attempt = { binding, execution, contents: source, page, fills, review, completed: false, result: 'pending', remote: !!remote, login: review.passwordInputs.some(Boolean),
         ...(canRememberAgent ? { subject: subjects[0] } : {}), sources: resolved.sources, names: resolved.names, secret: resolved.secret,
         plan: Object.freeze({ values: Object.freeze(resolved.values), elsewhere, typed: Object.freeze([...resolved.given]), ...(item ? {} : { transient: true }) }), view: {
         requestId: view.requestId, origin, agent: identity.subjectId, ...presentation, sessionId: identity.sessionId,
@@ -190,12 +202,13 @@ export class BetaPasswordLogin {
           ...(plain[index] ? { plain: true } : {}) })), ...(remember ? { remember } : {}) } }
       this.attempts.set(view.requestId, attempt)
       registered = attempt
-      if (!granted) await openPasswordRequest(attempt.view, () => this.decide(view.requestId, 'reject'))
+      this.followTab(source)
+      if (!granted && !remote) await openPasswordRequest(attempt.view, () => this.decide(view.requestId, 'reject'))
       assertCurrent()
       const expired = setTimeout(() => {
         if (attempt?.execution.status().status === 'expired') {
           attempt.result = 'expired'; this.forget(attempt)
-          void this.host.deliver(identity.sessionId, view.requestId, 'expired').catch(() => {})
+          this.tell(attempt)
           this.host.changed()
         }
       }, Math.max(1, view.requestExpiresAt - Date.now() + 1))
@@ -208,7 +221,7 @@ export class BetaPasswordLogin {
         return { requestId: view.requestId, status: attempt.result }
       }
       this.host.changed()
-      return { requestId: view.requestId, status: 'pending' }
+      return { requestId: view.requestId, status: 'pending', ...(remote ? { view: attempt.view } : {}) }
     } catch {
       // A notification may have committed before its response was lost. Its old card must never approve.
       if (registered && registered.result === 'pending') {
@@ -245,18 +258,15 @@ export class BetaPasswordLogin {
   }
   /** The person's decision, or a standing grant on the credential. An approval fills right away. */
   private conclude(use: Attempt, decision: 'allow_once' | 'reject', deliver: boolean): void {
-    const requestId = use.binding.requestId
     if (use.execution.status().status !== 'pending') throw unavailable()
     const view = use.execution.decide(decision, this)
     if (view.status === 'approved') {
       use.result = 'approved'
-      use.running = this.run(use).then(() => {
-        if (deliver) void this.host.deliver(use.binding.sessionId, requestId, use.result).catch(() => {})
-      })
+      use.running = this.run(use).then(() => { if (deliver) this.tell(use) })
     } else {
       use.result = view.status
       this.forget(use)
-      if (deliver) void this.host.deliver(use.binding.sessionId, requestId, view.status).catch(() => {})
+      if (deliver) this.tell(use)
     }
     this.host.changed()
   }
@@ -268,13 +278,26 @@ export class BetaPasswordLogin {
     await use.running
     return { status: use.result }
   }
-  invalidate(): void {
-    for (const use of this.attempts.values()) {
+  /** The outcome, to the Agent's session; one of the account's process is told by that process. */
+  private tell(use: Attempt): void {
+    if (!use.remote) void this.host.deliver(use.binding.sessionId, use.binding.requestId, use.result).catch(() => {})
+  }
+  /** A request whose tab is gone (closed, or the window reloaded) has no page left to fill: it ends, and the Agent hears it. */
+  private followTab(tab: WebContents): void {
+    if (tab.isDestroyed()) throw unavailable()
+    if (this.tabs.has(tab)) return
+    this.tabs.add(tab)
+    tab.once('destroyed', () => this.invalidate(use => use.contents === tab && use.result === 'pending'))
+  }
+  /** The account's process is gone (it quit, or its link broke): nobody is left to hear what it asked for. */
+  processLost(): void { this.invalidate(use => use.remote && use.result === 'pending') }
+  invalidate(which: (use: Attempt) => boolean = () => true): void {
+    for (const use of [...this.attempts.values()].filter(which)) {
       use.execution.authority.invalidate(this.host.ownerId, 'lock')
       this.forget(use)
       if (['pending', 'approved', 'running'].includes(use.result)) {
         use.result = 'invalidated'
-        void this.host.deliver(use.binding.sessionId, use.binding.requestId, 'invalidated').catch(() => {})
+        this.tell(use)
       }
     }
     this.host.changed()
