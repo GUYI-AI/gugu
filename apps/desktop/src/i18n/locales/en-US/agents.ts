@@ -185,7 +185,6 @@ export default {
       "instructions": "Instructions",
       "profile": "Profile",
       "settings": "Settings",
-      "share": "Share",
       "tasks": "Scheduled tasks"
     },
     "profile": {
@@ -213,20 +212,6 @@ export default {
       "uploadHint": "PNG, JPEG, GIF, or WebP; up to 5 MB"
     },
     "profileUnread": "Could not read this agent's profile.",
-    "share": {
-      "copied": "Copied",
-      "copy": "Copy",
-      "disable": "Turn off external sharing",
-      "enable": "Enable external sharing",
-      "enabling": "Enabling…",
-      "external": "External sharing",
-      "forward": "Forward to contact",
-      "open": "Scan or open the link",
-      "openHint": "Anyone can chat with this Agent and add it to their message list",
-      "pickFriends": "Choose friends",
-      "qrAlt": "External sharing QR code",
-      "title": "Share Agent",
-    },
     "tasks": {
       "content": "Task content",
       "create": "Create task",

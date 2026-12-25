@@ -1012,7 +1012,6 @@ export default {
       "title": "Cannot connect to the server"
     },
     "settings": "Settings",
-    "shareSubtitle": "Agent, Gugu ID {{number}}",
     "accountDataFailed": "Couldn't read this account's data on this computer.",
     "accountDataRetry": "Retry",
     "accountDataSignOut": "Back to sign-in",
@@ -1048,7 +1047,6 @@ export default {
       "scanCameraPermissionDenied": "Camera permission denied",
       "scanFailed": "Scan failed: {{reason}}",
       "scanUnknownFailure": "The scanner could not start",
-      "shareUnavailable": "This agent does not have an identity that can be shared yet.",
       "taskCreated": "Agent created",
       "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
     },

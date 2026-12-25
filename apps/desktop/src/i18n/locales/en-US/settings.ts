@@ -1387,6 +1387,7 @@ export default {
     "recover": "Restore",
     "bellSave": "Asks to save a password for {{site}}",
     "bellUse": "Asks to use your password for {{site}}",
+    "bellRun": "Asks to run \"{{name}}\" with your secrets",
     "bellDevice": "Asks to use your passwords",
     "errors": {
       "systemStorage": "The system password storage on this computer is unavailable. Try again later.",

@@ -1,5 +1,5 @@
 import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { AddFriendSearch } from '@/components/AddFriendSearch'
@@ -12,7 +12,6 @@ import { buildAgentForest, useAgentParents } from '@/components/contacts/contact
 import { ContactsSectionRow } from '@/components/contacts/ContactsDeviceSections'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useReadContacts } from '@/hooks/useReadContacts'
-import { peopleContacts } from '@/components/contacts/contactSelectors'
 import { edition } from '@gugu/edition/renderer'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
@@ -133,10 +132,9 @@ export function PhonePartnersPage({
 }) {
   const { t } = useTranslation('main')
   const { t: ct } = useTranslation('contacts')
-  const { contacts, contactsStatus, refreshContacts, groupChats, groupChatsStatus, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
+  const { contacts, contactsStatus, refreshContacts, groupChats, groupChatsStatus, pendingRequestCount, setAgentDesiredStatus } = useContactsStore()
   useReadContacts(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
-  const [requestingAgentId, setRequestingAgentId] = useState<string | null>(null)
   const [groupInviteJoin, setGroupInviteJoin] = useState<{ publicId: number; joinToken?: string; token: number } | null>(null)
   const top = stack.at(-1) ?? null
   // An agent of someone else's opened from a group (externalContact) is found in my groups' rosters, read while its page is open.
@@ -167,18 +165,7 @@ export function PhonePartnersPage({
   const roomsEmpty = rest.length === 0 && devices.every(({ groups }) => groups.length === 0)
   const parents = useAgentParents()
   const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
-  const sentRequestIds = useMemo(() => new Set(sentRequests.map((request) => request.receiver_id)), [sentRequests])
-  const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
   const members = edition.directory.useMembers()
-  const requestAgent = useCallback(async (agent: ContactUser) => {
-    if (requestingAgentId) return
-    setRequestingAgentId(agent.id)
-    try {
-      await sendRequest(agent.id)
-    } finally {
-      setRequestingAgentId(null)
-    }
-  }, [requestingAgentId, sendRequest])
 
   const openAgent = useStableHandler((agent: ContactUser) => push({ kind: 'friend', contactId: agent.id }))
   const noAgentMenu = useStableHandler(() => undefined)
@@ -201,17 +188,12 @@ export function PhonePartnersPage({
         return (
           <ContactDetail
             contact={contact}
-            humanContacts={humanContacts}
-            sentRequestIds={sentRequestIds}
-            requestingAgentId={requestingAgentId}
             groupChats={groupChats}
             mobile
             phoneDirectory
             onBack={pop}
             onSwitchToChat={onSwitchToChat}
             onOpenGroupChat={onOpenGroupChat}
-            onRequestAgent={requestAgent}
-            onSetAgentPublic={setAgentPublic}
             onSetAgentDesiredStatus={setAgentDesiredStatus}
           />
         )
