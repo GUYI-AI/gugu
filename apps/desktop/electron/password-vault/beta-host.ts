@@ -17,14 +17,14 @@ import { createVaultStorage } from './host'
 import { systemVaultKeyProtector } from './system-keys'
 import { VaultError, type CredentialGrant } from './contracts'
 import { httpsOrigin } from './schema'
-import { passwordGrantSubjects, passwordRequestPresentation } from '../sessionpage/host-api/password-vault'
+import { passwordGrantSubjects, passwordRequestPresentation, windowWorkspaceRequest } from '../sessionpage/host-api/password-vault'
 import { BetaPasswordLogin } from './beta-login'
 import { BetaPasswordSaves, type SaveProposal, type SaveResult } from './beta-save'
 import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
 import { BetaPasswordRuns, type BetaRunHost, type RunInput } from './beta-run'
-import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, passwordVaultUnavailable, windowFillSchema, windowRelaySchema, type RemoteCaller, type RemoteOp } from './server-delivery'
+import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, passwordVaultUnavailable, windowFillSchema, windowRelaySchema, windowRunSchema, type RemoteCaller, type RemoteOp, type WindowRun } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
 import { PasswordAccountLifetime } from './account-lifetime'
@@ -320,6 +320,8 @@ export async function answerPasswordWindowCall(payload: unknown, account: string
   // Another machine of the account: only what its device RPC takes, and only for the account whose process passed it on.
   if (relayed.success) return relayed.data.user !== account ? passwordVaultUnavailable()
     : passwordBetaRemoteHandlers()[relayed.data.rpc](relayed.data.payload, { request: { user_id: account } })
+  const run = windowRunSchema.safeParse(payload)
+  if (run.success) try { return { result: await answerWindowRun(run.data, account) } } catch { return passwordVaultUnavailable() }
   const asked = windowFillSchema.safeParse(payload)
   if (!asked.success) return passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](payload, { request: { user_id: account } })
   const { op: _op, caller: { agentId, sessionId, agentName, sessionTitle }, toolScope, ...input } = asked.data
@@ -328,9 +330,37 @@ export async function answerPasswordWindowCall(payload: unknown, account: string
     return { result: await accounts.use(value => agentFill(value, () => identity, [`agent:${agentId}`], value.controller.signal, input, { agentName, sessionTitle }), account) }
   } catch { return passwordVaultUnavailable() }
 }
-/** The link to that account's process is gone, and with it the Agents whose unanswered fills wait here. */
+/** A session of the account's process may take this long to say whether it may still run a command. */
+const RUN_CHECK_MS = 10_000
+/** password_run for an Agent of that process (account-runs.ts @@@password-run-in-window): the same runs as this window's own
+ * Agents had, but its session is there. So there it is asked whether it may run, when it asks and once the person allowed it. */
+function answerWindowRun(asked: WindowRun, account: string): Promise<unknown> {
+  const { requestId, caller: { sessionId, agentId, agentName, sessionTitle } } = asked
+  return accounts.use(async ({ runs, vault }) => {
+    switch (asked.op) {
+      case 'run': {
+        const { op: _op, requestId: _requestId, caller: _caller, toolScope, ...input } = asked
+        const refusal = (start: boolean) => settledWithin(windowWorkspaceRequest()?.passwordRun({ requestId, sessionId, start }), RUN_CHECK_MS)
+        return runs.request({ agentId, sessionId, toolScope }, await vault.list(person), input, { requestId, agentName, sessionTitle, refusal })
+      }
+      case 'runResult': return runs.ended(requestId, sessionId)
+      case 'runEnd': runs.endPending(requestId, sessionId, asked.decision); return {}
+    }
+  }, account)
+}
+async function settledWithin(answer: Promise<string | null> | undefined, ms: number): Promise<string | null> {
+  const late = Promise.withResolvers<never>(), timer = setTimeout(() => late.reject(new Error()), ms)
+  try {
+    const refused = await Promise.race([answer, late.promise])
+    if (refused === null || typeof refused === 'string') return refused
+  } catch { /* Said below, whatever it was. */ } finally { clearTimeout(timer) }
+  throw new Error('The session could not be asked whether it may run this command.')
+}
+/** The link to that account's process is gone, and with it the Agents whose unanswered fills and runs wait here. */
 export function passwordAccountProcessLost(account: string): void {
-  if (accounts.current?.ownerId === account) accounts.current.login.processLost()
+  if (accounts.current?.ownerId !== account) return
+  accounts.current.login.processLost()
+  accounts.current.runs.invalidate()
 }
 
 /**
