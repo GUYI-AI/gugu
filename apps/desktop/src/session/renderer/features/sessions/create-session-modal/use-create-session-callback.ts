@@ -590,12 +590,12 @@ export function useCreateSessionCallback({
   /** The creation nobody answered, asked for by its id: true = nothing more to create (it was made and is open now, or does not take the permission picked), else the id to create with (false: a new one). */
   const settleUnanswered = useCallback(async (asked: UnansweredCreation, submission?: Submission): Promise<string | boolean> => {
     const elsewhere = machineRegistry.machineOf(asked.projectId) !== machineRegistry.machineOf(selectedProjectId!);
-    const [made] = await withSessionInputDeadline(rpcOn(machineRegistry.machineOf(asked.projectId) ?? null).sessions.getUnarchivedSession(asked.projectId, asked.sessionId), 5_000)
+    const [made] = await withSessionInputDeadline(Promise.all(unanswered.map(({ projectId, sessionId }) => rpcOn(machineRegistry.machineOf(projectId) ?? null).sessions.getUnarchivedSession(projectId, sessionId))).then((found) => found.flat()), 5_000)
       // Another computer was picked since: one that does not answer holds nothing up.
       .catch((error: unknown) => { if (elsewhere) return []; throw error instanceof SessionInputFailureError ? new Error(i18n.t('errors.offline', { ns: 'common' })) : error; });
     // A computer makes one agent of an id: with the same one, the late request and this one are never both made.
     if (!made) return !elsewhere && asked.sessionId;
-    const { projectId, sessionId, cardId, words = '', queued, files, createMembers } = unanswered.find(({ words }) => words === made.firstUtterance) ?? asked;
+    const { projectId, sessionId, cardId, words = '', queued, files, createMembers } = unanswered.find(({ projectId, words }) => projectId === made.projectId && words === made.firstUtterance) ?? asked;
     // Its first message was to follow the creation and never went: another agent takes it.
     if (!queued) { unsent.push({ projectId, sessionId }); return false; }
     const permitted = await withPickedPermission(made, initialSession);

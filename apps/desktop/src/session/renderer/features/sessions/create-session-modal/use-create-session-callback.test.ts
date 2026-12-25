@@ -542,6 +542,17 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(draft.deliveryError).toBeNull();
     });
 
+    it('its folder was changed before the try that made it: that one opens, no other is made', async () => {
+      await press();
+      mocks.createSession.mockRejectedValueOnce(new SessionHostReplyLost('reply lost'));
+      await press({ projectId: 'project-2' });
+      const row = { ...madeBy(1), projectId: 'project-2' };
+      mocks.find.mockReset().mockImplementation(async (projectId: string, id: string) => projectId === row.projectId && id === row.id ? [row] : []);
+      await press({ projectId: 'project-2' });
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+      expect(mocks.navigate).toHaveBeenLastCalledWith('session', { projectId: 'project-2', sessionId: row.id });
+    });
+
     it('was made and archived since: another is created under an id of its own', async () => {
       await press();
       mocks.createSession.mockRejectedValueOnce(new SessionCreationFailedError('provision-failed', { kind: 'raw', detail: 'already exists' }));

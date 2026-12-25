@@ -145,8 +145,10 @@ describe('project folders', () => {
 
   it('a creation that arrives after its retry made the agent changes nothing about it', async () => {
     const { sessionPlatformModel } = await import('../../sessions/platform-model-selection');
-    expect(await createGroupSession('one-agent', 'group', 'picked-now')).toMatchObject({ success: true });
-    expect(await createGroupSession('one-agent', 'group', 'picked-before')).toMatchObject({ success: false, error: { type: 'provision-failed' } });
+    // Both are under way before either writes its row.
+    const [made, late] = await Promise.allSettled([createGroupSession('one-agent', 'group', 'picked-now'), createGroupSession('one-agent', 'group', 'picked-before')]);
+    expect(made).toMatchObject({ status: 'fulfilled', value: { success: true } });
+    expect(late).toMatchObject({ status: 'rejected' });
     expect(await sessionPlatformModel('one-agent')).toEqual({ modelId: 'picked-now' });
     expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM sessions WHERE id = ?').get('one-agent')).toEqual({ n: 1 });
   });
