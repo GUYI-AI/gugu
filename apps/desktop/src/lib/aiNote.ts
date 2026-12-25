@@ -5,13 +5,50 @@ export function withAiNote(text: string, byAi: boolean | undefined, note: string
   return CN_BUILD && byAi && text.trim() ? `${text}\n${note}` : text
 }
 
-/** A fenced block's body, or an inline code span's. */
-const CODE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n? {0,3}\1[`~]*[ \t]*$|`([^`\n]+)`/gm
+const QUOTE = /^ {0,3}>[ \t]?/
+const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/
+const FENCE = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,}|~{3,})[^`]*$/
+const SPANS = /`[^`]+`/g
 
-/** The code of words that are nothing but code; null when there are other words. */
+/**
+ * The code of words that are nothing but code: fenced or indented blocks and inline spans, in a list or a quote too.
+ * Null when there are other words.
+ */
 function codeOnly(text: string): string | null {
-  const code = [...text.matchAll(CODE)].map((found) => found[2] ?? found[3])
-  return code.length && !text.replace(CODE, '').trim() ? code.join('\n') : null
+  const code: string[] = []
+  let fence: { mark: string; indent: number; quoted: number } | null = null
+  // Under a list item, an indented line is that item's text, not an indented block.
+  let listed = false
+  for (const raw of text.split('\n')) {
+    // Inside a fence only the quote levels it opened in are markers: a further `>` is the code's own.
+    let line = raw
+    let quoted = 0
+    while (quoted < (fence?.quoted ?? Infinity) && QUOTE.test(line)) {
+      line = line.replace(QUOTE, '')
+      quoted += 1
+    }
+    if (fence && quoted < fence.quoted) fence = null // the quote ended, and its fence with it
+    if (fence) {
+      if (line.trim().startsWith(fence.mark) && !line.trim().replaceAll(fence.mark[0]!, '')) fence = null
+      else code.push(line.replace(new RegExp(`^ {0,${fence.indent}}`), ''))
+      continue
+    }
+    const opened = FENCE.exec(line)
+    if (opened) {
+      fence = { indent: opened[1]!.length, mark: opened[2]!, quoted }
+      continue
+    }
+    if (!line.trim()) continue
+    listed ||= ITEM.test(line)
+    if (!listed && /^(?: {4}|\t)/.test(line)) {
+      code.push(line.replace(/^(?: {4}|\t)/, ''))
+      continue
+    }
+    const words = line.replace(ITEM, '')
+    if (words.replace(SPANS, '').trim()) return null
+    code.push(...[...words.matchAll(SPANS)].map((span) => span[0].slice(1, -1)))
+  }
+  return code.length ? code.join('\n').replace(/\n+$/, '') : null
 }
 
 /** Whether every picked word sits in a code block or inline code. */

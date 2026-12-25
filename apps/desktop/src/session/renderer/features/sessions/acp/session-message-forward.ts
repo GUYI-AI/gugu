@@ -48,6 +48,11 @@ function fromSession(fromId: string | null | undefined): boolean {
   return !!fromId?.startsWith('session:');
 }
 
+/** A delivery an agent wrote: another agent session, or an agent\u2019s message in a chat. */
+export function fromAgent(facts: { fromId?: string | null; fromType?: string | null } | null | undefined): boolean {
+  return facts?.fromType === 'agent' || fromSession(facts?.fromId);
+}
+
 /** The user a delivery's `from_id` names (`user:<id>`), if it names one. */
 function userIdOf(fromId: string | null | undefined): string | null {
   return fromId?.startsWith('user:') ? fromId.slice('user:'.length) : null;
