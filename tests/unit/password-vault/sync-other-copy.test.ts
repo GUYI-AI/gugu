@@ -153,6 +153,18 @@ describe('a synced vault whose files are swapped', () => {
     expect(await cloudHolds()).toEqual(['b=b-old', `renamed=${what === 'an edit' ? 'a-new' : 'a-old'}`])
     expect((await app.vault.list(person)).find(item => item.name === 'renamed')!.grants).toEqual(what === 'an edit' ? [] : [agent])
   })
+  it.each(['STORAGE_FAILED', 'UNAVAILABLE'] as const)('does not bring back one deleted in the cloud whose deletion here failed (%s), without a restart', async failure => {
+    const { here, start, cloudHolds } = await computer()
+    let broken = true
+    const app: App = start(here, async () => { if (broken) app.storage.ready = async () => { throw new VaultError(failure) } }); await app.sync.refresh()
+    expect(await code(app.vault.delete(person, randomUUID(), await reference(app, 'a')))).toBe(failure)
+    broken = false; app.storage.ready = async () => {}
+    // It is still in the copy that is open here.
+    expect(await rename(app, 'a')).toBe('SYNCING')
+    await app.sync.refresh()
+    expect(await passwords(app)).toEqual(['b=b-old'])
+    expect(await cloudHolds()).toEqual(['b=b-old'])
+  })
 })
 
 describe('a synced vault whose files stay', () => {
