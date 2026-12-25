@@ -162,6 +162,21 @@ it('shows an undelivered message where it was sent, in a whole read and by pagin
   expect(await scrolledBack(stored, 20)).toEqual(expected);
 });
 
+it('tells an open page when a message that waits after stored turns is taken back', async () => {
+  const { root } = await stage(300);
+  const stored = await open(root, { store: memoryStore() });
+  await stored.archive!();
+  const waiting = [1, 2, 3].map((at) => ({ place: null, insert: { id: `waiting-${at}`, text: `question ${at}`, sentAt: START + 300 * 60_000 + at * 1000, delivery: { state: 'awaiting-choice' as const, returnable: true as const } } }));
+  stored.syncInserts(waiting);
+  const removed: string[] = [];
+  const stop = stored.subscribe(stored.getCursor(), (change) => { if (change.ok) removed.push(...change.batch.removedTurnIds); });
+  stored.syncInserts([waiting[0]!, waiting[2]!]);
+  await stored.getSnapshot({ limit: 5 });
+  expect(removed).toEqual(['pending:waiting-2:turn']);
+  stop();
+  expect((await stored.getSnapshot({ limit: 2 })).turns.map((turn) => turn.id)).toEqual(['pending:waiting-1:turn', 'pending:waiting-3:turn']);
+});
+
 it('drains as it reads: a record read cold with a store holds the same turns', async () => {
   const { root } = await stage(300);
   const store = memoryStore();
