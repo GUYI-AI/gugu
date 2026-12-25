@@ -1007,7 +1007,6 @@ export default {
       "unownedAgentDm": "他人的智能体不能私聊，请在共享群聊中与它协作"
     },
     "update": {
-      "availableDescription": "选择“更新”开始下载，或选择“稍后”。",
       "availableTitle": "发现新版本",
       "availableVersion": "发现新版本 v{{version}}",
       "download": "更新",
@@ -1022,11 +1021,9 @@ export default {
         "unknown": "未知错误，请稍后重试。"
       },
       "failedTitle": "更新失败",
-      "later": "稍后",
       "manualDescription": "将咕咕拖入“应用程序”替换旧版，然后重新打开以完成更新。",
       "manualTitle": "安装包已打开",
       "preparing": "准备下载…",
-      "readyDescription": "点击“立即重启更新”安装新版。",
       "readyTitle": "新版本已就绪",
       "restarting": "正在重启…",
       "restartNow": "立即重启更新",

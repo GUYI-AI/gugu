@@ -18,25 +18,103 @@
   display: contents;
 }
 
-/* The close button keeps its look across themes (tokens.css): since 2.0.8 sonner draws it with --normal-text /
-   --normal-border, and the border here is transparent, which took the light outline away. */
-.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-close-button] {
-  color: var(--notice-close-fg);
-  border-color: var(--notice-close-border);
-}
-
-.gugu-notices [data-sonner-toast][data-styled='true'] {
+/* One line, as wide as its words (owner 2026-11-06: 内容宽的小提示), up to --width (NoticeHost). The mark, the action and
+   the close button all sit on the first line's centre, as on a card of the deck, however many lines follow; the
+   description runs under them, from the words' left line to the strip's right one. */
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] {
+  inset-inline: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 10px 14px 10px 12px;
+  border: 0;
   box-shadow: var(--shadow-toast-card);
   font-size: var(--font-body);
   line-height: var(--lh-body);
 }
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-content] { display: contents; }
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-icon] {
+  grid-area: 1 / 1;
+  width: 20px;
+  height: var(--lh-body);
+  margin: 0 6px 0 0;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+.gugu-notices[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] svg { margin: 0; }
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon],
+.gugu-notice-card[data-tier='error'] .gugu-notice-card-icon { color: var(--danger-fg); }
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'][data-type='warning'] [data-icon],
+.gugu-notice-card[data-tier='warning'] .gugu-notice-card-icon { color: var(--warn-fg); }
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'][data-type='success'] [data-icon],
+.gugu-notice-card[data-tier='success'] .gugu-notice-card-icon { color: var(--ok-fg); }
+/* Waiting is not a verdict yet: the loading mark takes no tier's colour. */
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'][data-type] [data-icon]:has([role='status']) { color: var(--text-secondary); }
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-title] {
+  grid-area: 1 / 2;
+  line-height: var(--lh-body);
+}
+/* A description's line breaks are lines (a batch's failures, one per line). */
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-description] {
+  grid-area: 2 / 2 / auto / -1;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  line-height: var(--lh-body);
+  white-space: pre-line;
+}
+/* With a mouse a long list scrolls in place. Not where clicks pass through; not on touch, where a drag closes the strip. */
+@media (pointer: fine) {
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true']:not(.gugu-notice-passthrough) [data-description] {
+    max-height: calc(8 * var(--lh-body));
+    overflow-y: auto;
+  }
+}
+/* The strip's one action looks like the product's small outlined button (ui/Button secondary). */
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-button] {
+  grid-area: 1 / 3;
+  position: relative;
+  height: var(--control-h-sm);
+  margin: calc((var(--lh-body) - var(--control-h-sm)) / 2) 2px calc((var(--lh-body) - var(--control-h-sm)) / 2) 16px;
+  padding-inline: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--font-body);
+}
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-button]:active { background: var(--press); }
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-close-button] {
+  grid-area: 1 / 4;
+  position: relative;
+  inset: auto;
+  width: 24px;
+  height: 24px;
+  margin: calc((var(--lh-body) - 24px) / 2) -9px calc((var(--lh-body) - 24px) / 2) 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-fg);
+  transform: none;
+}
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-close-button]:active { background: var(--press); }
+@media (hover: hover) {
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] :is([data-button], [data-close-button]):hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+}
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] :is([data-button], [data-close-button]):focus-visible:not([data-pointer-focus]) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  box-shadow: none;
+}
 
 /* 成功 / 提示是转瞬的确认:点击穿透,❌ 把下面的按钮挡住一个停留周期。要读的两档、常驻的、带动作的不在此列。
    只有它的关闭钮接点击:每一条都能当场关掉(NoticeHost 统一给的)。 */
-/* A description's line breaks are lines (a batch's failures, one per line). */
-.gugu-notices [data-sonner-toast] [data-description] {
-  white-space: pre-line;
-}
 .gugu-notices [data-sonner-toast].gugu-notice-passthrough {
   pointer-events: none;
 }
@@ -51,6 +129,10 @@
  */
 .gugu-notices-above-composer[data-sonner-toaster][data-y-position='bottom'] {
   clip-path: inset(-100vh -100vw -8px -100vw);
+}
+/* On a narrow screen sonner starts the strip at its own offset and still gives it the whole width: past the right edge. */
+@media (max-width: 600px) {
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] { inset-inline: 12px; width: auto; }
 }
 /* Centred on the composer it sits above (notice-host-position.ts), not on the window: the sidebar is not under it.
  * At sonner's phone width (≤600px) the strip already spans the composer's width, i.e. the same centre line. */
@@ -71,12 +153,14 @@
 }
 [data-product-tour-active] .gugu-notice-deck { z-index: var(--z-settings); }
 @media (max-width: 600px) {
-  .gugu-notice-deck {
-    top: calc(env(safe-area-inset-top, 0px) + 8px);
-    right: 12px;
-    width: calc(100vw - 24px);
-  }
+  .gugu-notice-deck { right: 12px; width: calc(100vw - 24px); }
 }
+/* In the phone app it hangs under the page's own header, 52px high (phone-header-chrome.css): it stays until answered, and
+   over the header it held the Back button (gugu-dev#2069). */
+:root[data-phone-root] .gugu-notice-deck { top: calc(env(safe-area-inset-top, 0px) + 52px + 8px); right: 12px; }
+/* The messages page pins a second row under its header: the filter, and on the notification list the way back,
+   which is the taller one and ends 92px down. */
+:root[data-phone-root] [data-under-pinned-row] > .gugu-notice-deck { top: calc(env(safe-area-inset-top, 0px) + 92px + 8px); }
 /* 后面还有:底下露出一张(或两张)卡的边。 */
 .gugu-notice-deck-peek,
 .gugu-notice-deck-peek::before {
@@ -95,33 +179,30 @@
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 16px 16px 14px;
-  border: 1px solid var(--border);
+  gap: 6px;
+  padding: 16px 16px 16px 14px;
   border-radius: var(--radius-surface);
   background: var(--card);
   color: var(--fg);
   font-size: var(--font-body);
   line-height: var(--lh-body);
-}
-.gugu-notice-deck .gugu-notice-card {
   box-shadow: var(--shadow-toast-card);
-  animation: gugu-notice-card-in var(--dur-med) var(--ease);
 }
+.gugu-notice-deck .gugu-notice-card { animation: gugu-notice-card-in var(--dur-med) var(--ease); }
 @keyframes gugu-notice-card-in {
   from { opacity: 0; transform: translateY(-8px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .gugu-notice-deck .gugu-notice-card { animation: none; }
 }
+/* The mark is one line high, so it sits on the title's first line whatever follows. 20 wide = the loading mark's own width:
+   the words stay where they are when waiting turns into a result. */
 .gugu-notice-card-icon {
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-control);
-  background: var(--muted);
+  width: 20px;
+  height: var(--lh-body);
   color: var(--text-secondary);
 }
 /* 铃铛里不是头像的脸(程序的标志、咕咕、新设备):和头像一样大的圆。底用 --fg 的淡色,深色弹层上 --muted 看不见。 */
@@ -142,17 +223,16 @@
 .gg-notification-pair > span { position: absolute; display: flex; border-radius: 50%; }
 .gg-notification-pair > span:first-child { inset: 0 auto auto 0; z-index: 1; box-shadow: 0 0 0 2px var(--pair-under); }
 .gg-notification-pair > span:last-child { inset: auto 0 0 auto; }
-.gugu-notice-card[data-tier='error'] .gugu-notice-card-icon,
-.gugu-notice-card[data-tier='warning'] .gugu-notice-card-icon {
-  color: var(--danger-fg);
-}
 .gugu-notice-card-body {
   flex: 1;
   min-width: 0;
-  padding-right: 20px;
 }
+/* Only the title makes room for the ✕; what follows reaches the card's right line, where the buttons end. */
 .gugu-notice-card-title {
+  padding-right: 24px;
   font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .gugu-notice-card-description {
   margin-top: 4px;
@@ -177,7 +257,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 12px;
 }
 .gugu-notice-card-spacer {
@@ -185,18 +265,76 @@
 }
 .gugu-notice-card-buttons {
   display: flex;
-  gap: 6px;
+  gap: 4px;
 }
+/* Buttons on a phone: round, 32 high on a card, 28 on the strip's one line, and still a full touch target. */
+@media (max-width: 719px) {
+  .gugu-notice-card-body button[data-slot='button'] {
+    position: relative;
+    height: 32px;
+    min-height: 32px;
+    padding-inline: 14px;
+    border-radius: var(--radius-capsule);
+  }
+  .gugu-notice-card .first-run-install-task-heading > button { margin-right: -15px; }
+  .gugu-notice-card .gugu-notice-card-body .gugu-notice-text-button { margin-left: -15px; }
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] { padding-block: 12px; }
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-button] { padding-inline: 14px; border-radius: var(--radius-capsule); }
+  .gugu-notice-card-body button[data-slot='button']::after,
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast] :is([data-button], [data-close-button])::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast] [data-button]::after { inset: -9px 0; }
+  /* Towards the edge, not over the action beside it. */
+  .gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast] [data-close-button]::after { inset: -10px -16px -10px -4px; }
+}
+/* The ✕'s strokes end on the same right line as the buttons. */
 .gugu-notice-card-close {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  /* 28 high, centred on the title's first line (16 below the card's edge). */
+  top: calc(16px + (var(--lh-body) - 28px) / 2);
+  right: 6px;
 }
+/* A download on a card: a thin line, with its number at the end when there is one. */
+.gugu-notice-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.gugu-notice-progress > div {
+  flex: 1;
+  height: 4px;
+  margin: 0;
+  border-radius: var(--radius-capsule);
+  overflow: hidden;
+  background: var(--border-strong);
+}
+/* Agents being installed: name and its one action on a line, what is happening under it, then the bar. Failing changes the
+   words, not the layout. */
+.first-run-install-task { padding-top: 4px; }
+.first-run-install-task + .first-run-install-task { padding-top: 16px; }
+.first-run-install-task-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--fg);
+}
+/* A quiet button's word, not its padding, sits on the card's left or right line. */
+.first-run-install-task-heading > button { margin: -4px -13px -4px 0; }
+.gugu-notice-card-body .gugu-notice-text-button { margin-left: -13px; }
+.first-run-install-task-line { margin: 0; font-size: var(--font-caption); line-height: var(--lh-caption); }
+.first-run-install-task-bar { background: var(--border-strong); }
 .gugu-notice-pager {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: -6px;
+  margin-left: -7px;
   color: var(--text-secondary);
   font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
