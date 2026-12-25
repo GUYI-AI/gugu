@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl, grantIfSignedOut, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
 const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
@@ -142,14 +142,15 @@ describe('the desktop account process control channel', () => {
   // The window can be drawn differently at any time, also while this process waits (offline) for its grant.
   it('takes what the window is drawn in wherever it comes, never as the grant or a command', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
-    const taken: unknown[] = [], stop = vi.fn()
+    const taken: unknown[] = [], answered: unknown[] = [], stop = vi.fn()
     const dark = { locale: 'en-US', dark: true }, light = { locale: 'zh-CN', dark: false }
-    const control = takingAppearance(lines(JSON.stringify({ op: 'appearance', appearance: dark }), '{"op":"grant","grant":"device-code-0123456789"}',
-      JSON.stringify({ op: 'appearance', appearance: light })), appearance => taken.push(appearance))
+    const control = takingNotices(lines(JSON.stringify({ op: 'appearance', appearance: dark }), '{"op":"grant","grant":"device-code-0123456789"}',
+      '{"op":"keys","id":"k1","result":"opened"}', JSON.stringify({ op: 'appearance', appearance: light })), { appearance: appearance => taken.push(appearance), keys: answer => answered.push(answer) })
     await expect(grantIfSignedOut(control, dir, () => undefined)).resolves.toBe('device-code-0123456789')
     expect(taken).toEqual([dark])
     await followDesktopControl(control, stop, answers, () => {})
     expect(taken).toEqual([dark, light])
+    expect(answered).toEqual([{ op: 'keys', id: 'k1', result: 'opened' }])
     expect(stop).toHaveBeenCalledOnce()
   })
 

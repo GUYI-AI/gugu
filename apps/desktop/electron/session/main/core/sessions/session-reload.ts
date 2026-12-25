@@ -43,7 +43,7 @@ import { codexChannelSwitchNeedsNewThread } from '@main/core/agents/codex-channe
  * `sourceChangeSession=replace` 起了一条新的原生会话(咕咕这边的对话记录仍在,harness 自己的上下文从零开始)。
  * `route-switched` = 按 `sourceChangeSession=fork` 换了计费路:新的原生会话带着这段对话过去,带过去多少由会话里那一行说
  * (压缩摘要可能带不过去),所以这里只说「换了计费路」,❌ 说成「接着原来的」(ACP 腿由 LifeView 报)。
- * `not-started` = 这条会话从没起来过(#7092):只把新选择落进了记录,没停也没起 —— 调用方按正常首启起它。
+ * `not-started` = 这条会话从没起来过(#7092):没有可重开的,把新选择落进记录,首启失败停着的就按它再起一次。
  */
 export type ReloadNativeSession = 'issued' | 'preserved' | 'replaced' | 'route-switched' | 'not-started'
 
@@ -70,7 +70,7 @@ export type ReloadNativeSession = 'issued' | 'preserved' | 'replaced' | 'route-s
  * session 引用和持久化 transcript，并以 `restart_failed` 停住；这条入口只返回成功的原会话恢复。
  *
  * 没有 provider 会话 id 的会话(从没起来过)没有历史可续、也没有进程可停:带着新模型 / 档位来的,只把选择落进记录
- * 并答 `not-started`,由调用方走正常首启(#7092:会员模型首启被拒,换个模型再起);其余(MCP 开关、手动重开)直接拒。
+ * 首启失败停着的就在这里再起一次,答 `not-started`(#7092:会员模型首启被拒,换个模型再起);其余(MCP 开关、手动重开)直接拒。
  */
 export async function reloadEmdashSession(input: Parameters<typeof reloadEmdashSessionNow>[0]): ReturnType<typeof reloadEmdashSessionNow> {
   const reloaded = await reloadEmdashSessionNow(input)
@@ -141,6 +141,8 @@ async function reloadEmdashSessionNow(input: {
    */
   permissionMode?: GuguPermissionMode
   contextChoice?: SessionContextChoice
+  /** Said once under the new settings when this reload stopped a running reply; not when that reply ended by itself. */
+  continueWith?: { text: string; messageId: string }
 }): Promise<{ warning?: string; nativeSession: ReloadNativeSession }> {
   const { sessionId, reason } = input
   if (input.resetModel && typeof input.model === 'string' && input.model.trim()) {
@@ -171,6 +173,8 @@ async function reloadEmdashSessionNow(input: {
       effort: input.effort,
       contextChoice: input.contextChoice,
     })
+    // Started here: a caller whose link dropped before this answered never asks for the start.
+    if (sessionLife().read(sessionId).kind === 'failed') sessionLife().start(sessionId, 'retry')
     return { nativeSession: 'not-started' }
   }
   if (!providerSessionId) {
@@ -452,8 +456,9 @@ async function reloadEmdashSessionNow(input: {
     }
   }
 
+  let stopped: boolean
   try {
-    await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId }))
+    stopped = await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId }))
   } catch (error) {
     const message = `could not stop its running reply for reload (${reason}): ${error instanceof Error ? error.message : String(error)}`
     throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
@@ -529,6 +534,9 @@ async function reloadEmdashSessionNow(input: {
     announceSessionModel(sessionId, session.projectId, recordedModel, fresh.effort ?? null)
   }
   life.start(sessionId, 'reconfigure')
+  if (stopped && input.continueWith) {
+    life.enqueue({ sessionId, ...input.continueWith, kind: 'ordinary', turn: { kind: 'prompt', origin: 'manual' } })
+  }
   const currentConfigRows = await db.select({ config: sessions.config })
     .from(sessions).where(eq(sessions.id, sessionId))
   const currentConfig = currentConfigRows[0]?.config
