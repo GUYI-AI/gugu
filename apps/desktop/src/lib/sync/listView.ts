@@ -10,8 +10,6 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { shownActivity } from '@gugu/core/shared/chat-list/attention'
 import { composerCardLine } from '../composerCardCopy'
 import { sendGroupPreview } from '../sendGroupPreview'
-import { hiddenSenders } from '../hiddenSenders'
-import { i18n } from '@/i18n/runtime'
 import type { CellTable } from './cells'
 import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from '@gugu/core/shared/chat-list/conversation'
 import { aliasKey } from './listAnswers'
@@ -27,10 +25,6 @@ function messageLine(raw: Preview, quoted: string | null | undefined): string | 
 
 type Quotes = ReadonlyMap<string, string | null>
 
-/** A line from someone this person blocked (@@@safety); a system line is the server's own. */
-const isHidden = (raw: Preview): boolean => raw.content_type !== 'system' && hiddenSenders().has(word(raw, 'sender_user_id') ?? '')
-const hiddenLine = (): string => i18n.t('safety.hidden', { ns: 'messaging' })
-
 /** The last thing that happened in it: a message, or my own turn with an agent of mine, which shows no words. A sticker
  * is said as an image, not by its file's name: the server marks it (`is_sticker`). */
 function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): Pick<ChatItem,
@@ -38,9 +32,6 @@ function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): P
   const { own, shown, at } = shownActivity(c, preview)
   if (!shown && own) {
     return { last_message_at: at, last_message_preview: null, last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
-  }
-  if (shown && isHidden(shown)) {
-    return { last_message_at: at, last_message_preview: hiddenLine(), last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
   }
   return {
     last_message_at: at, last_message_preview: shown && messageLine(shown, quotes.get(shown.id)),
@@ -53,10 +44,8 @@ function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): P
 
 const callOf = (chatId: string, call: Preview | null): ChatCallPreview | null => call && {
   chat_id: chatId, message_id: call.id, seq: call.seq, created_at: call.created_at,
-  ...(isHidden(call) ? { preview: hiddenLine() } : {
-    preview: sendGroupPreview(number(call, 'send_group_size')) ?? composerCardLine(word(call, 'preview') ?? ''),
-    ...(call.is_sticker === true ? { is_sticker: true } : {}),
-  }),
+  preview: sendGroupPreview(number(call, 'send_group_size')) ?? composerCardLine(word(call, 'preview') ?? ''),
+  ...(call.is_sticker === true ? { is_sticker: true } : {}),
 }
 
 /** A listed conversation's row. A direct one whose other side is not known yet has its row too, with no name. */

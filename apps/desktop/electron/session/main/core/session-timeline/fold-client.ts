@@ -4,7 +4,7 @@ import { desktopWorkerPath } from '../../worker-manifest';
 import { resolveDatabasePath } from '@main/db/path';
 import type { FoldRequest } from './fold';
 import { FoldFeed } from './fold-feed';
-import { FOLD_DATABASE_ENV, type FeedCall, type FoldMessage, type FoldReply } from './fold-protocol';
+import { FOLD_DATABASE_ENV, type FeedCall, type FoldError, type FoldMessage, type FoldReply } from './fold-protocol';
 import type { FoldLane } from './fold-schedule';
 import type { Conversion, ConversionVerdict } from './journal-convert';
 
@@ -74,7 +74,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       if ('push' in reply) live.feed.receive(reply.push);
       else {
         feeds.delete(reply.feed);
-        live.failed(Object.assign(new Error(reply.failed.message), { name: reply.failed.name }));
+        live.failed(errorFrom(reply.failed));
       }
       return;
     }
@@ -87,7 +87,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       return;
     }
     pending.delete(reply.id);
-    if ('error' in reply) request.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
+    if ('error' in reply) request.reject(errorFrom(reply.error));
     else if ('folded' in reply) request.resolve(undefined);
     else if ('opened' in reply) request.resolve(reply.opened);
     else request.resolve(reply.result);
@@ -190,4 +190,9 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       if (own) await own.then((process) => process.dispose(), () => {});
     },
   };
+}
+
+/** An error the fold process sent, as it was thrown there: its name, and a journal's link it could not reach. */
+function errorFrom({ name, message, link }: FoldError): Error {
+  return Object.assign(new Error(message), { name }, link !== undefined ? { link } : {});
 }

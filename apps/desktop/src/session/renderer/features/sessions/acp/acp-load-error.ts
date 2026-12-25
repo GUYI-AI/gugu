@@ -6,6 +6,11 @@ export type AcpLoadError =
   | { kind: 'auth_required'; message: string; signInReason?: 'revoked' }
   | { kind: 'adapter_lost'; message: string }
   | { kind: 'history_unavailable'; message: string }
+  /**
+   * The session's journal is behind a link whose disk is not connected (host `journal_unreachable`): `link` is that link,
+   * on the machine `deviceId` (null: this one). Not read again by itself: the person connects the disk and retries.
+   */
+  | { kind: 'journal_unreachable'; message: string; link: string; deviceId: string | null }
   | { kind: 'provider_session_missing'; message: string }
   | { kind: 'harness_not_installed'; message: string }
   /**
@@ -103,6 +108,7 @@ export function isConnectionLostError(error: unknown): boolean {
 /** @param machine 这条会话所在的那台别的机器;本机会话 = null(线断了照旧按原话说)。 */
 export function toLoadError(error: unknown, machine: string | null = null): AcpLoadError {
   const message = errorText(error);
+  if ((error as { code?: unknown } | null)?.code === 'journal_unreachable') return { kind: 'journal_unreachable', message, link: message, deviceId: machine };
   if (machine && isConnectionLostError(error)) {
     return { kind: 'connection_lost', message, deviceId: machine };
   }

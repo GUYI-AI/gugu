@@ -220,11 +220,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
     [userId, setAlias],
   )
 
-  const setAgentPublic = useCallback(async (agentId: string, agentPublic: boolean) => {
-    const updated = await contactsService.setAgentPublic(agentId, agentPublic)
-    await (await getImRepository()).putIdentities([updated])
-  }, [getImRepository])
-
   const setAgentDesiredStatus = useCallback(async (agentId: string, desiredStatus: 'online' | 'offline') => {
     const updated = await contactsService.setAgentDesiredStatus(agentId, desiredStatus)
     await (await getImRepository()).putIdentities([updated])
@@ -369,7 +364,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       renameGroup,
       deleteGroup,
       updateContactAlias,
-      setAgentPublic,
       setAgentDesiredStatus,
       updateAgentProfile,
       uploadAgentAvatar,
@@ -381,7 +375,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     requests, requestFailures, requestsStatus, loadingContacts,
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest,
     loadContacts, loadGroups, refreshAllRequests, createGroup, renameGroup,
-    deleteGroup, updateContactAlias, setAgentPublic, setAgentDesiredStatus,
+    deleteGroup, updateContactAlias, setAgentDesiredStatus,
     updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
   ])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))

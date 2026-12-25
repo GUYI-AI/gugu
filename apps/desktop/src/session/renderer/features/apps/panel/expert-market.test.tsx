@@ -49,12 +49,13 @@ vi.mock('@/lib/supabase', async (original) => {
 
 let root: Root;
 let host: HTMLDivElement;
+let reducedMotion: boolean;
 const used: { expert: string; prompt?: string }[] = [];
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // What jsdom has not: the beads are drawn by the browser alone.
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  // Reduced motion unless a test says otherwise: jsdom has no `Element.animate`.
+  reducedMotion = true;
+  vi.stubGlobal('matchMedia', () => ({ matches: reducedMotion, addEventListener: () => {}, removeEventListener: () => {} }));
   queryClient.clear();
   used.length = 0;
   db.experts = [
@@ -84,6 +85,8 @@ function Market({ query = '', installedOnly = false }: { query?: string; install
 const render = (props: Parameters<typeof Market>[0] = {}) => act(async () => root.render(
   <QueryClientProvider client={queryClient}><SessionLocalizationProvider><Market {...props} /></SessionLocalizationProvider></QueryClientProvider>));
 const cards = () => [...host.querySelectorAll('[data-testid^=expert-market-card-]')].map((card) => card.getAttribute('data-testid')!.slice('expert-market-card-'.length));
+/** What the market opens an item in, over the page. */
+const dialog = () => document.querySelector('[data-testid=market-detail-dialog]');
 const click = (element: Element | null | undefined) => act(async () => (element as HTMLElement).click());
 
 it('lists the experts in the catalog\'s order, and the teams under their own kind', async () => {
@@ -135,37 +138,23 @@ it('installed with nothing installed and nothing searched says so in one line, w
   expect(host.textContent).not.toContain(t('expert.tryOther'));
 });
 
-it('a card opens its page beside the list; its button and its quick prompts use it', async () => {
+it('a card opens in a dialog; its button and its quick prompts use it', async () => {
   await render();
   await until('the experts are listed', () => cards().length > 0);
   await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
-  const page = host.querySelector('[data-testid=expert-market-page]')!;
+  const page = dialog()!;
   expect(page.textContent).toContain('reviewer works');
   await click([...page.querySelectorAll('button')].find((button) => button.textContent === 'reviewer two'));
   await click(page.querySelector('[data-testid=expert-market-use]'));
   expect(used).toEqual([{ expert: 'reviewer', prompt: 'reviewer two' }, { expert: 'reviewer' }]);
+  await click(dialog()!.querySelector('[data-testid=page-modal-close]'));
+  await until('the dialog is closed', () => !dialog());
   await click(host.querySelector('[data-testid=expert-market-kind-team]'));
   await click(host.querySelector('[data-testid=expert-market-card-launch]'));
-  const team = host.querySelector('[data-testid=expert-market-page]')!;
+  const team = dialog()!;
   expect(team.textContent).toContain('代码审查专家');
   expect(team.textContent).toContain('测试工程师');
   expect(team.querySelector('[data-testid=expert-market-use]')?.textContent).toBe(t('expert.useTeam'));
-});
-
-it('a search that hides the open card closes its page', async () => {
-  await render();
-  await until('the experts are listed', () => cards().length > 0);
-  const panel = () => host.querySelector('[data-testid=expert-market-panel]')!;
-  expect(panel().hasAttribute('data-browsing')).toBe(false);
-  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
-  expect(host.querySelector('[data-testid=expert-market-page]')).not.toBeNull();
-  // An open card puts the panel on the shared list-and-page columns (@@@browse-columns in app-store.css).
-  expect(panel().classList.contains('mk-browse-pair')).toBe(true);
-  expect(panel().hasAttribute('data-browsing')).toBe(true);
-  await render({ query: '护航' });
-  await until('nothing matches among experts', () => !!host.querySelector('[data-testid=expert-market-empty]'));
-  expect(host.querySelector('[data-testid=expert-market-page]')).toBeNull();
-  expect(panel().hasAttribute('data-browsing')).toBe(false);
 });
 
 it('reads a platform expert in the UI language where it has that language, and finds it by those words', async () => {
@@ -181,7 +170,7 @@ it('reads a platform expert in the UI language where it has that language, and f
   await until('the English words find it', () => cards().length > 0);
   expect(cards()).toEqual(['designer']);
   await click(host.querySelector('[data-testid=expert-market-card-designer]'));
-  const page = host.querySelector('[data-testid=expert-market-page]')!;
+  const page = dialog()!;
   expect(page.textContent).toContain('UI Designer');
   expect(page.textContent).toContain('Asks who it is for first.');
   expect(page.textContent).toContain('Lay it out on a phone');
@@ -242,10 +231,35 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   await click(copy);
   expect(clipboard.write).toHaveBeenCalledWith(prompt());
   expect(copy.textContent).toBe(t('forge.copied'));
-  // Taking a material off its bead changes the prompt, so what was copied is no longer what is shown.
-  await click(host.querySelector('[data-bead="skill:s1"] button'));
+  expect(host.querySelectorAll('[data-testid=expert-forge-collage] > *')).toHaveLength(3);
+  // One face of all three; changing the prompt takes it apart, since what was copied is no longer what is shown.
+  await click(material('expert:reviewer'));
+  expect(host.querySelector('[data-testid=expert-forge-collage]')).toBeNull();
+  await click(host.querySelector('[data-material="skill:s1"] button'));
   expect(prompt()).not.toContain('release-notes');
   expect(copy.textContent).toBe(t('forge.copy'));
+});
+
+it('the picked faces fly into one, a strip and its picture each; a goal alone makes no face', async () => {
+  reducedMotion = false;
+  const animate = vi.fn();
+  Object.assign(Element.prototype, { animate });
+  try {
+    await render();
+    await until('the experts are listed', () => cards().length > 0);
+    await click(host.querySelector('[data-testid=expert-market-forge]'));
+    const copy = host.querySelector('[data-testid=expert-forge-copy]')!;
+    await type(host.querySelector('[data-testid=expert-forge-goal]')!, 'release notes');
+    await click(copy);
+    expect(copy.textContent).toBe(t('forge.copied'));
+    expect(host.querySelector('[data-testid=expert-forge-collage]')).toBeNull();
+    await click(shelf('experts'));
+    await click(material('expert:reviewer'));
+    await click(material('expert:designer'));
+    await click(copy);
+    expect(host.querySelectorAll('[data-testid=expert-forge-collage] > *')).toHaveLength(2);
+    expect(animate).toHaveBeenCalledTimes(4);
+  } finally { Reflect.deleteProperty(Element.prototype, 'animate'); }
 });
 
 it('the forge leads to the skill market, also with no skill yet, and a search looks through every shelf', async () => {
@@ -275,11 +289,13 @@ it('one of the account\'s own experts is updated; a market expert is a reference
   await render();
   await until('the experts are listed', () => cards().length > 0);
   await click(host.querySelector('[data-testid=expert-market-card-own]'));
-  const forgeWith = () => host.querySelector('[data-testid=expert-market-forge-with]')!;
+  const forgeWith = () => document.querySelector('[data-testid=expert-market-forge-with]')!;
   expect(forgeWith().textContent).toBe(t('forge.update'));
   await click(forgeWith());
+  await until('the dialog is closed', () => !dialog());
   expect(prompt()).toMatch(/^帮我更新专家「发版文案」（expert_id: own）。/);
   expect(prompt()).not.toContain('参考这些专家');
   await click(host.querySelector('[data-testid=expert-forge-page] button'));
   expect(cards()).toEqual(['reviewer', 'own']);
+  expect(dialog()).toBeNull();
 });

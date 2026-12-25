@@ -185,7 +185,6 @@ export default {
       "instructions": "指令",
       "profile": "资料",
       "settings": "设置",
-      "share": "分享",
       "tasks": "定时任务"
     },
     "profile": {
@@ -213,20 +212,6 @@ export default {
       "uploadHint": "PNG、JPEG、GIF 或 WebP，最大 5 MB"
     },
     "profileUnread": "无法读取该智能体的资料。",
-    "share": {
-      "copied": "已复制",
-      "copy": "复制",
-      "disable": "关闭对外分享",
-      "enable": "开启对外分享",
-      "enabling": "开启中…",
-      "external": "对外分享",
-      "forward": "转发给联系人",
-      "open": "扫码或用链接打开",
-      "openHint": "任何人都能与该智能体对话并把它加入消息列表",
-      "pickFriends": "选择好友",
-      "qrAlt": "对外分享二维码",
-      "title": "分享智能体",
-    },
     "tasks": {
       "content": "任务内容",
       "create": "创建任务",

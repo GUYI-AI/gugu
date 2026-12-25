@@ -1,12 +1,8 @@
 import type {
-  CreateBranchError,
-  DeleteBranchError,
   FetchError,
   FetchPrForReviewError,
-  GitCommandError,
   GitSequences,
   IGitRepository,
-  PushError,
 } from '@gugu/session-core/git';
 import type { Unsubscribe } from '@gugu/session-shared';
 import { Result } from '@gugu/session-shared/result';
@@ -60,28 +56,6 @@ export class GitRepositoryService {
     return (await this.gitRepository.getRemotes()).remotes;
   }
 
-  async addRemote(
-    name: string,
-    url: string
-  ): Promise<Result<{ sequences: GitSequences }, GitCommandError>> {
-    return this.gitRepository.addRemote(name, url);
-  }
-
-  async createBranch(
-    name: string,
-    from: string,
-    syncWithRemote?: boolean,
-    remote?: string
-  ): Promise<Result<void, CreateBranchError>> {
-    return Result.fromAsync(
-      this.gitRepository.createBranch({ name, from, syncWithRemote, remote })
-    ).map(() => undefined);
-  }
-
-  async deleteBranch(branch: string, force?: boolean): Promise<Result<void, DeleteBranchError>> {
-    return Result.fromAsync(this.gitRepository.deleteBranch(branch, force)).map(() => undefined);
-  }
-
   async fetchPrForReview(
     prNumber: number,
     headRefName: string,
@@ -104,15 +78,6 @@ export class GitRepositoryService {
 
   async fetch(remote?: string): Promise<Result<{ sequences: GitSequences }, FetchError>> {
     return this.gitRepository.fetch(remote);
-  }
-
-  async publishBranch(
-    branchName: string,
-    remote?: string
-  ): Promise<Result<{ output: string }, PushError>> {
-    return Result.fromAsync(this.gitRepository.publishBranch(branchName, remote)).map((d) => ({
-      output: d.output,
-    }));
   }
 
   async getRemoteState(): Promise<ProjectRemoteState> {

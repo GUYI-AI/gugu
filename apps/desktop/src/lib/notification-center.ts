@@ -4,7 +4,7 @@
  * An entry is one thing that happened, written once by its producer (`addEntry`) and never changed after: a later state
  * of the same thing is a new entry under its own key. The rules:
  * - In the bell: a card put off the deck, each failure or wait of an agent (its host's journal, needsYou/agentEventFeed.ts),
- *   password requests and new devices, what 「新的请求」 holds for you to decide (friend requests, group invitations, join
+ *   new devices asking for the passwords, what 「新的请求」 holds for you to decide (friend requests, group invitations, join
  *   requests to groups you manage), and event toasts (the tiers `notices.tsx` logs as read: error, warning, destructive).
  *   Receipts of the person's own action (success, info, untiered) and finished agents (#1752) are not entries.
  * - Read is the only thing that changes, and only from unread to read: the person saw it (opened its row, used its button,

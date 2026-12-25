@@ -170,7 +170,23 @@ async function applyJsonOverlay(guguHome: string, overlay: JsonOverlay): Promise
   const merged = overlay.conflict === 'gugu-owns'
     ? mergeOverwriting(existing, overlay.patch)
     : mergeWithoutConflicts(existing, overlay.patch, [], new Set(overlay.concatArraysUnder ?? []))
-  await atomicWrite(file, `${JSON.stringify(merged, null, 2)}\n`, overlay.mode)
+  const kept = overlay.retire ? withoutRetired(merged, overlay.patch, overlay.retire) : merged
+  await atomicWrite(file, `${JSON.stringify(kept, null, 2)}\n`, overlay.mode)
+}
+
+function withoutRetired(
+  config: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  { table, program, names }: NonNullable<JsonOverlay['retire']>,
+): Record<string, unknown> {
+  const entries = config[table]
+  if (!isRecord(entries)) return config
+  const writing = isRecord(patch[table]) ? patch[table] : {}
+  // The install path moves with the app's version and channel, so the program is known by its file name.
+  const runsIt = (entry: unknown) => isRecord(entry) && Array.isArray(entry.args)
+    && typeof entry.args[0] === 'string' && entry.args[0].split(/[\\/]/).pop() === program
+  return { ...config, [table]: Object.fromEntries(Object.entries(entries).filter(
+    ([name, entry]) => Object.hasOwn(writing, name) || !names.includes(name) || !runsIt(entry))) }
 }
 
 const overlayWrites = new Map<string, Promise<void>>()

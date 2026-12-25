@@ -22,7 +22,7 @@ export const edition: RendererEdition = {
     Membership: nothing,
     SignInMethods: nothing,
   },
-  settings: { organizationLabelKey: '', OrganizationPage: nothing, useOrganizationName: () => undefined },
+  settings: { organizationLabelKey: '' },
   me: {
     useMenu: nothing,
     useShownSpace: () => ownSpace,
