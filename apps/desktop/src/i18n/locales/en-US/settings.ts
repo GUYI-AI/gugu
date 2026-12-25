@@ -938,7 +938,7 @@ export default {
       "signInNoAccount": "Open Gugu and sign in with this account; the device will appear above.",
       "steps": {
         "mac1": "Open the downloaded .dmg and drag 咕咕 into Applications.",
-        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Devices → What this computer can do in its Gugu and connect.",
+        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Device control in its Gugu and connect.",
         "windows1": "Run the downloaded installer.",
         "desktop3": "Agents can run on this computer; calendar, files and other actions for the assistant are Mac-only for now.",
         "linux1": "Make it executable: right-click the file → Properties → turn on \"Allow executing file as program\", or run the command below in a terminal.",
@@ -1114,10 +1114,11 @@ export default {
   "feedback": {
     "addScreenshot": "Add screenshot",
     "attachments": {
-      "title": "Sent with your report (uploaded only when you submit)",
+      "title": "Sent with your report only on submit",
+      "contents": "May show screen, chats; common text secrets cut",
       "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
-      "logs": "Local logs (from 10 minutes before, secrets removed)",
+      "logs": "Local logs (from 10 minutes before)",
       "environment": "Version {{version}}",
       "device": "Device and window info, recent errors",
       "notSent": "Not sent",
@@ -1424,7 +1425,7 @@ export default {
     "codeLabel": "Verification code {{digits}}",
     "newRecoveryCode": "New recovery code",
     "recoveryKeep": "Write down or print the recovery code and keep it where only you can reach it. If you lose all your devices, sign in on a new device and enter the recovery code to restore your passwords.",
-    "recoveryPrevious": " The previous recovery code no longer works.",
+    "recoveryPrevious": "The previous recovery code no longer works.",
     "recoveryWarning": "Do not store it in email or cloud storage: anyone with both the recovery code and access to your email can read all your passwords. It cannot be shown again after you close this.",
     "copied": "Copied",
     "copy": "Copy",
@@ -1435,6 +1436,7 @@ export default {
     "recover": "Restore",
     "bellSave": "Asks to save a password for {{site}}",
     "bellUse": "Asks to use your password for {{site}}",
+    "bellRun": "Asks to run \"{{name}}\" with your secrets",
     "bellDevice": "Asks to use your passwords",
     "errors": {
       "systemStorage": "The system password storage on this computer is unavailable. Try again later.",

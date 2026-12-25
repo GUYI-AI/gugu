@@ -29,7 +29,7 @@ function FriendshipRequest({ peer, currentUserId }: { peer: Identity; currentUse
   return <div className="system-message-notice" data-testid="human-dm-friendship-notice"><span>
     {t('humanDm.notFriends', { ns: 'messaging' })}{' '}
     <Button variant="ghost" disabled={pending} onClick={() => setWriting(true)}
-      className="inline h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 align-baseline text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--text-secondary)] hover:underline [&:hover:not([data-disabled])]:bg-transparent">
+      className="inline h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 align-baseline text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--text-secondary)] hover:underline hover:not-data-disabled:bg-transparent">
       {/* The offer keeps its room once sent: the line is centred and would move. */}
       <span className="inline-grid text-start">
         <span aria-hidden className="invisible [grid-area:1/1]">{t('humanDm.addFriend', { ns: 'messaging' })}</span>

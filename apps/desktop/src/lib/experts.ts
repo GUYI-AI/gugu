@@ -13,9 +13,6 @@ import { dataClient } from './supabase'
 export type ExpertCategory = 'product_design' | 'engineering' | 'data_ai' | 'marketing_growth' | 'content' | 'sales'
   | 'operations_hr' | 'finance' | 'legal_compliance' | 'education' | 'game_dev' | 'consulting'
 
-export const EXPERT_CATEGORIES: readonly ExpertCategory[] = ['product_design', 'engineering', 'data_ai', 'marketing_growth',
-  'content', 'sales', 'operations_hr', 'finance', 'legal_compliance', 'education', 'game_dev', 'consulting']
-
 export type Expert = {
   id: string
   slug: string | null

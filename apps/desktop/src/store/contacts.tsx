@@ -1,6 +1,7 @@
 import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
-import type { GroupInvitation } from '../lib/groupInvitations'
+import { invitationAsICallThem, type GroupInvitation } from '../lib/groupInvitations'
+import { shownAs } from '../lib/contactDisplayName'
 import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf } from '../lib/contactGroupChats'
@@ -104,12 +105,14 @@ export function ContactsProvider({ children, active = true }: { children: React.
     if (!requests || !joins) { setRequestNotifications(userId, null); return }
     const groupAliases = new Map(groupChats.map(group => [group.id, group.alias]))
     const received = [...requests.pending, ...requests.decided].filter(request => request.sender_id !== userId)
+    // The bell is read by me alone: it names people as I call them.
+    const identity = (id: string) => { const row = identitiesById[id]; return row && { ...row, display_name: shownAs(row.display_name, aliases?.[id]) } }
     setRequestNotifications(userId, [
-      ...received.map(request => receivedFriendRequestNotification(request, id => identitiesById[id], requestCopy)),
-      ...requests.invitations.map(invitation => groupInvitationNotification(invitation, groupAliases.get(invitation.chat_id), requestCopy)),
-      ...joins.map(row => managedJoinNotification(row, id => identitiesById[id]?.display_name, groupAliases.get(row.chat_id), requestCopy)),
+      ...received.map(request => receivedFriendRequestNotification(request, identity, requestCopy)),
+      ...requests.invitations.map(invitation => groupInvitationNotification(invitationAsICallThem(invitation, aliases, identitiesById[invitation.inviter_user_id]?.owner_user_id), groupAliases.get(invitation.chat_id), requestCopy)),
+      ...joins.map(row => managedJoinNotification(row, id => shownAs(identitiesById[id]?.display_name ?? '', aliases?.[id]) || undefined, groupAliases.get(row.chat_id), requestCopy)),
     ])
-  }, [userId, requestsReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy])
+  }, [userId, requestsReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy, aliases])
 
   const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
   const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])
@@ -237,11 +240,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
     [userId, setAlias],
   )
 
-  const setAgentPublic = useCallback(async (agentId: string, agentPublic: boolean) => {
-    const updated = await contactsService.setAgentPublic(agentId, agentPublic)
-    await (await getImRepository()).putIdentities([updated])
-  }, [getImRepository])
-
   const setAgentDesiredStatus = useCallback(async (agentId: string, desiredStatus: 'online' | 'offline') => {
     const updated = await contactsService.setAgentDesiredStatus(agentId, desiredStatus)
     await (await getImRepository()).putIdentities([updated])
@@ -349,7 +347,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       renameGroup,
       deleteGroup,
       updateContactAlias,
-      setAgentPublic,
       setAgentDesiredStatus,
       updateAgentProfile,
       uploadAgentAvatar,
@@ -361,7 +358,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     groupInvitations, managedJoinRequests, groupJoinRequestsError, requestsStatus, requestsError, loadingContacts,
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
-    deleteGroup, updateContactAlias, setAgentPublic, setAgentDesiredStatus,
+    deleteGroup, updateContactAlias, setAgentDesiredStatus,
     updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
   ])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))

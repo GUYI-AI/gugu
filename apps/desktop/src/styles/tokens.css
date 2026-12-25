@@ -508,6 +508,9 @@
   --bg-overlay-modal: rgba(0,0,0,0.56);
   --bg-overlay-phone-sheet: rgb(0 0 0 / 16%);
   --bg-overlay-strong: rgba(0,0,0,0.35);
+  /* Under white text or an icon lying on a picture of any page: the same in both themes. */
+  --bg-on-picture: rgb(0 0 0 / .62);
+  --bg-on-picture-strong: rgb(0 0 0 / .78);
 
   /* Component aliases — host primitives and the session-page skin bridge share these semantics. */
   /* #7333 开关:关 = 填充面 + 灰旋钮,开 = 墨色轨道 + 表面色旋钮(Switch.tsx 读 --primary-fg)。 */
@@ -670,6 +673,13 @@
   --halo-tail: rgb(68 147 248 / .55);
   --halo-body: #6cb6ff;
   --halo-core: #d6ebff;
+  /* The forge's button (forge-button.css), the same in both themes: a dark face, molten light running round its edge. */
+  --forge-face: linear-gradient(180deg, #3a2a3d, #1a1420);
+  --forge-ink: #fff4e8;
+  --forge-gold: #ffd08a;
+  --forge-ember: #ff8a5c;
+  --forge-rose: #ff6fa8;
+  --forge-violet: #a68bff;
   --card-pop-shadow: var(--shadow-lift);
   --segment-on-shadow: none;
   --topic-mark-bg: var(--muted);

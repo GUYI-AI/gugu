@@ -30,7 +30,7 @@ import { Server } from '@/lib/icons'
 import { useToast } from './toastContext'
 import { useNotice, type NoticeSpec } from '@/lib/notices'
 import { messageForUser } from '@/lib/userFacingError'
-import { useSshLinkProblems } from '../hooks/useSshLinkProblems'
+import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
 
 // #6264 远程 SSH 的机器:这台电脑与它之间只走 SSH(product spec「两种连法，处处能用」)。
 // 连不上时 ❌ 退回咕咕云,各个模块照常报「问不到」;「怎么修」只在这一处说 —— 横幅位上的一条常驻提示
@@ -67,10 +67,20 @@ export function SshLinkSignIn() {
   }), [])
 
   return <>{devices.map(machine => <MachineNotice key={machine.device_id} machine={machine}
-    problem={problems.get(machine.device_id) ?? null} prompt={prompts.get(machine.device_id) ?? null} />)}</>
+    problem={problems.get(machine.device_id) ?? null} linkRead={problems.has(machine.device_id)} prompt={prompts.get(machine.device_id) ?? null} />)}</>
 }
 
-function MachineNotice({ machine, problem, prompt }: { machine: Device; problem: SshLinkFailure | null; prompt: SshPrompt | null }) {
+/**
+ * What `useNotice` hears while the card says nothing: `null` (over) once there is no reason on something actually read —
+ * this machine's link, or (not reached over SSH) its heartbeat — else `undefined`.
+ */
+function useAbsentNotice(machine: Device, linkRead: boolean, reason: SshLinkFailure | null): null | undefined {
+  const sshMachines = useSshMachineIds()
+  if (reason || !sshMachines) return undefined
+  return (sshMachines.has(machine.device_id) ? linkRead : machine.is_online) ? null : undefined
+}
+
+function MachineNotice({ machine, problem, linkRead, prompt }: { machine: Device; problem: SshLinkFailure | null; linkRead: boolean; prompt: SshPrompt | null }) {
   const { t } = useTranslation('settings')
   const { translate } = useSessionMessages()
   const { toast } = useToast()
@@ -82,6 +92,7 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
   const tunnelWaiting = !ssh && machine.is_online && update?.state === 'ready'
     && serverMachineNotices(machine.capabilities).some(notice => notice.kind === 'server-too-old')
   const reason = prompt ? 'signInRequired' : sshLinkNoticeReason(reportedSshUpdate(machine, problem)) ?? (tunnelWaiting ? 'waitingIdle' : null)
+  const absent = useAbsentNotice(machine, linkRead, reason)
   const inPlace = useSshStatusShown(machine.device_id, reason)
   const promptTarget = useSshPromptTarget(machine.device_id)
   const asking = !!prompt
@@ -103,7 +114,7 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
   />
   const question = renderQuestion()
   const inlineTarget = question && promptTarget
-  useNotice(`ssh-link:${machine.device_id}`, shown && !inlineTarget ? card(shown) : null)
+  useNotice(`ssh-link:${machine.device_id}`, shown && !inlineTarget ? card(shown) : absent)
   return inlineTarget ? createPortal(question, inlineTarget) : null
 
   function card(shown: SshLinkNotice): NoticeSpec {

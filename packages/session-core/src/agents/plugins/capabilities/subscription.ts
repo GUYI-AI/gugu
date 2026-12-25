@@ -82,6 +82,9 @@ export const subscriptionUsageUnavailableReasonSchema = z.enum([
 ]);
 export type SubscriptionUsageUnavailableReason = z.infer<typeof subscriptionUsageUnavailableReasonSchema>;
 
+/** The plan the vendor reported with a usage answer. The one `readPlan` takes from the saved sign-in can be out of date. */
+const currentPlanSchema = subscriptionPlanReadingSchema.pick({ tierUnknown: true }).extend({ plan: z.string() });
+
 export const subscriptionUsageReadingSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('windows'),
@@ -94,12 +97,14 @@ export const subscriptionUsageReadingSchema = z.discriminatedUnion('kind', [
     onDemand: z.boolean().optional(),
     /** The account these figures belong to, as the vendor's own tool said it alongside them. */
     account: z.string().optional(),
+    currentPlan: currentPlanSchema.optional(),
     /** A group and window the vendor normally reports but left out this time (or reports as disabled): no figure, never another group's. */
     notReported: z.array(z.object({ group: z.string(), windowMinutes: z.number().optional(), disabled: z.literal(true).optional() })).optional(),
   }),
   z.object({
     kind: z.literal('unavailable'),
     reason: subscriptionUsageUnavailableReasonSchema,
+    currentPlan: currentPlanSchema.optional(),
     /** 去厂商后台看的地址。 */
     consoleUrl: z.string().optional(),
     message: z.string().optional(),

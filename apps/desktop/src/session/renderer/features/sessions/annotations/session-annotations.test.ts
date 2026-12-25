@@ -88,8 +88,9 @@ describe('submitted annotation language', () => {
       source: { kind: 'chat', chatId: 'source-room', messageId: 'fixture-message' },
       audience: { is_whisper: true, sender_user_id: 'author', to_user_ids: ['other'] } });
     const send = (chatId: string, whisperId?: string) =>
-      annotatedSend('', draft.items, 'en-US', { chatId, senderUserId: 'author', whisperId }).annotations![0]!;
-    expect(send('source-room', 'other').source?.excerpt).toBe('Private fixture words');
+      annotatedSend('', draft.items, 'en-US', { chatId, whisperId }).annotations![0]!;
+    // Either end already has the words: the owner of one answers it outside the pair.
+    for (const end of ['other', 'author']) expect(send('source-room', end).source?.excerpt).toBe('Private fixture words');
     for (const a of [send('source-room'), send('source-room', 'other-person'), send('other-room', 'other')]) {
       expect(a.source).toBeUndefined();
       expect(a.promptText).not.toContain('Private fixture words');
@@ -144,6 +145,18 @@ describe('submitted annotation language', () => {
     expect(annotatedSend('  普通消息\n第二行  ', [], locale)).toEqual({ text: '普通消息\n第二行' });
     expect(annotatedSend('   ', [], locale)).toEqual({ text: '' });
     expect(agentText(mixedDraft().items, locale)).not.toMatch(/My request|我的要求/);
+  });
+});
+
+describe('the file a comment is on', () => {
+  it('goes with the send as fileItemId; a computer path has none', () => {
+    const draft = new SessionAnnotations();
+    const item = '0b6f6a3e-5a8f-4d8e-9a43-2a7d0c1e9f10';
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item}` }, places: [{ at: { line: '3' } }], annotation: 'Why?' });
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item.toUpperCase()}#line=9` }, places: [], annotation: 'And here' });
+    draft.add({ kind: 'file', file: { name: 'local.md', target: '/home/me/local.md' }, places: [], annotation: 'Local' });
+    const sent = annotatedSend('', draft.items).annotations!;
+    expect(sent.map(a => a.fileItemId)).toEqual([item, item, undefined]);
   });
 });
 

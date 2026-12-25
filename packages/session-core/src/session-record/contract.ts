@@ -1431,7 +1431,7 @@ export type SessionpageSessionOlderRequest = { conversationId: string; beforeTur
 export type SessionpageOpenedFileReadRequest = { conversationId: string; path: string; offset: number; length: number };
 /** 读到的一段。`etag` 在文件被改时变:几段对不上 = 读的时候文件变了。`data` 是 base64。 */
 export type SessionpageOpenedFileChunk = { size: number; etag: string; data: string };
-/** 手机一次看的文件最多这么大:附件卡指的是给人看的汇报、网页、文档,不是任意大文件。 */
+/** 手机预览的文件最多这么大(整份读进页面内存里画)。更大的只能「下载」:分块边读边写到手机上,不受这个数限制。 */
 export const OPENED_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 export type SessionpageSessionSubscribeRequest = {

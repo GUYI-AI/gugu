@@ -17,9 +17,12 @@ vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicS
 import { ChatStoreProvider, useChatStore } from '@/store/chatContext'
 import { ChatHistoryWindow } from '@/store/chatHistoryWindow'
 import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
-import { announceLiveCalls, watchLiveCalls, liveCallsOf } from '@/lib/messages/liveCalls'
+import { announceLiveCalls, watchLiveCalls, liveCallsOf, whisperCallsOf } from '@/lib/messages/liveCalls'
+import { startCallStops, withLiveCalls } from '@/lib/messages/callStopCursor'
 import { readNextCalls } from '@/lib/messages/nextCalls'
 import { openingCalls } from '@/lib/messages/openingCalls'
+import type { Announced } from '@/lib/sync/listRead'
+import type { NewMessage } from '@gugu/core/shared/chat-list/conversation'
 import { attachChatLine } from '@/lib/chatLineChannel'
 import { conversationOpened, heldConversationEv, readConversationEvent } from '@/lib/conversationChannel'
 vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls: vi.fn() }))
@@ -159,7 +162,7 @@ it.each([1100,375])('a new mention read at the bottom leaves the opening\'s ment
   expect(pill()).toBeNull()
 })
 
-// The opening's answer is read again once its cache lapses (the pill gone a while, the panel back in the same opening).
+// The opening's answer can be read again in the same opening (@@@opening-calls-refresh), with the panel up or away.
 // A mention read as it landed at the bottom was seen: the server now lists it after the opening's read position, and
 // it still does not come back. One that landed while the panel was away still shows, alone.
 const m41 = () => message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})
@@ -185,6 +188,27 @@ it.each([1100,375])('a mention read as it landed at the bottom stays seen when t
   expect(sees(41)).toBe(false)
   expect(readNextCalls).toHaveBeenCalledTimes(2)
   expect(pill()?.textContent).toContain('2 mentions')
+})
+// Away is not over: however long the panel is gone, the same opening does not ask again. Asked again, the server would
+// name what came since and was never a stop here, and calls already seen would be counted again.
+it.each([1100,375])('the panel back long after does not ask for the opening\'s calls again at %i', async width=>{
+  const server:Server={calls:[7,21]}
+  const {entry,show,list}=await open(width,2,21,false,server)
+  await clickTo(7)
+  await clickTo(21)
+  expect(pill()).toBeNull()
+  server.calls=[7,21,41]
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+  try {
+    await show()
+    await vi.advanceTimersByTimeAsync(60*60_000)
+  } finally { vi.useRealTimers() }
+  await show(entry,[...list,m41()])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  expect(pill()).toBeNull()
 })
 it.each([1100,375])('a mention that landed while the panel was away still shows when the answer is read again at %i', async width=>{
   const server:Server={calls:[7,21]}
@@ -547,6 +571,15 @@ it.each([1100,375])('keeps the list drawn while a reveal waits for its message a
   cleanups.push(()=>void reveal)
   expect(frames.filter(frame=>frame!=='visible')).toEqual([])
   expect(sees(40)).toBe(true)
+})
+
+// A whisper is no row on its conversation's channel: my own channel's first word of it is the live call.
+it('a whisper that calls me is a stop once, its files once, and an old one said again is none',()=>{
+  const said=(seq:number, more:Partial<NewMessage>={}, first=true):Announced=>({id:'group',first,message:{id:'w'+seq,seq,head_seq:null,mine:false,call:'explicit',whisper:true,send_group_id:null,
+    preview:{id:'w'+seq,seq,created_at:'2026-11-19T08:00:00Z',sender_user_id:'sender'},...more}})
+  const calls=whisperCallsOf([said(5), said(8), said(9,{send_group_id:'files'}), said(10,{send_group_id:'files'}),
+    said(11,{},false), said(12,{mine:true}), said(13,{call:null}), said(14,{whisper:false})])
+  expect(withLiveCalls(startCallStops('group',6),calls).live).toEqual([8,9])
 })
 
 // shuxue: a reply takes the list to the bottom, and the mentions above must still be there to step through. Only a

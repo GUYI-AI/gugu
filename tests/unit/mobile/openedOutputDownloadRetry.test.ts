@@ -1,7 +1,7 @@
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { callOnComputer } from '../../../apps/desktop/src/components/appSlot/phoneProgramCall'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { OpenedFileChangedError, readWholeOpenedFile } from '../../../apps/desktop/src/components/session-watch/opened-output-open'
+import { OpenedFileChangedError, openedFileSource, readWholeOpenedFile } from '../../../apps/desktop/src/components/session-watch/opened-output-open'
 
 const rpc = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
@@ -121,4 +121,26 @@ it.each([new DeviceRpcChannelError('sign in required', 'signInRequired'), new De
   expect(await outcome(readWholeOpenedFile({ ...input, read: appRead }))).toMatchObject({ error: { code: 'unavailable' } })
   expect(rpc.call).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('asks several chunks at a time once the first is quick, hands them on in order, and holds no more than four', async () => {
+  const waiting = new Map<number, () => void>()
+  let most = 0
+  const read = vi.fn(({ offset }: { offset: number }) => offset === 0 ? Promise.resolve(chunk(btoa('a'.repeat(512 * 1024)), 3 * 1024 * 1024))
+    : new Promise<ReturnType<typeof chunk>>((done) => {
+      waiting.set(offset, () => { waiting.delete(offset); done(chunk(btoa(String(offset / (512 * 1024)).repeat(512 * 1024)), 3 * 1024 * 1024)) })
+      most = Math.max(most, waiting.size)
+    }))
+  const source = await openedFileSource({ read, conversationId: 'task', path: '/v.mp4', contentType: 'video/mp4' })
+  const got: string[] = []
+  const work = (async () => { for await (const part of source.stream()) got.push(String.fromCharCode(part[0]!)) })()
+  await vi.advanceTimersByTimeAsync(0)
+  expect([...waiting.keys()].map((offset) => offset / (512 * 1024))).toEqual([1, 2, 3, 4])
+  // The later ones land first: each still waits its turn.
+  for (const offset of [...waiting.keys()].reverse()) waiting.get(offset)!()
+  await vi.advanceTimersByTimeAsync(0)
+  waiting.get(5 * 512 * 1024)!()
+  await work
+  expect(got).toEqual(['a', '1', '2', '3', '4', '5'])
+  expect(most).toBe(4)
 })

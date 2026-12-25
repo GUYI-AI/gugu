@@ -12,6 +12,7 @@ const { showNotification, readChatNotifications, listChatNotifications } = vi.ho
 }))
 vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { capabilities: { notifications: true }, showNotification, readChatNotifications, listChatNotifications } }))
 const { createAlertClaims, createCardListing, createCardReads, listedSince, notify } = await import('../../../apps/desktop/src/lib/sync/alerts')
+const { presentChatMessage } = await import('../../../apps/desktop/src/lib/chatNotificationPresentation')
 beforeEach(() => { showNotification.mockClear(); readChatNotifications.mockClear(); listChatNotifications.mockClear() })
 
 const chat = (over: Partial<ChatItem> = {}) => ({ id: 'c-1', kind: 'group', is_muted: false, last_read_seq: 4, ...over }) as ChatItem
@@ -39,6 +40,19 @@ describe('a chat banner\'s title', () => {
     expect(createChatNotificationPayload(chat({ kind: 'dm', name: undefined, peer_alias: 'Bee' }), 'Gugu', 'smoke-b').title).toBe('Bee')
     expect(createChatNotificationPayload(chat({ kind: 'dm', name: undefined }), 'Gugu', null).title).toBe('Gugu')
     expect(createChatNotificationPayload(chat({ name: 'Long group' }), 'Gugu').title).toBe('Long group')
+  })
+})
+
+describe('the author a chat notification names', () => {
+  const present = (alias: string | null) => presentChatMessage({ accountId: 'me', chat: chat({ name: 'Team' }), title: 'Team', unknownAuthorName: 'A member',
+    message: { id: 'm', created_at: '2026-12-16T10:00:00Z', sender_user_id: 'peer' } }, {
+    identity: async () => ({ id: 'peer', type: 'human', display_name: 'Lin Qing', avatar: null }) as never,
+    alias: async () => alias, userFace: async () => null, groupFace: async () => null,
+  }, 1000)
+
+  it('is named as I call them, and by their own name when I gave none', async () => {
+    expect((await present('Boss')).presentation.author.name).toBe('Boss')
+    expect((await present(null)).presentation.author.name).toBe('Lin Qing')
   })
 })
 
@@ -96,6 +110,19 @@ describe('the message card is told of reads', () => {
     expect(readChatNotifications).not.toHaveBeenCalled()
     reads([row('a', false), row('b', false), row('c', true), row('d', false)])
     expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['a'], false)
+  })
+
+  // A conversation that left my list has no row to be read in; left on the card it stays the one a tap opens.
+  it('takes off a conversation that is no longer in my list, whether it left now or while the app was not running', () => {
+    const reads = createCardReads('me', ['gone-while-away', 'a'])
+    reads([row('a', true), row('b', true)])
+    expect(readChatNotifications).toHaveBeenLastCalledWith('me', ['gone-while-away'], false)
+    readChatNotifications.mockClear()
+    reads([row('a', true)])
+    expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['b'], false)
+    readChatNotifications.mockClear()
+    reads([row('a', true)])
+    expect(readChatNotifications).not.toHaveBeenCalled()
   })
 
   // Rule 4 (and no stored list): with nothing of mine unread, the card goes, the push service's too; said once each time.

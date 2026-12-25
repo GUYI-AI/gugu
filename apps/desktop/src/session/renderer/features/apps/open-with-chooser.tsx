@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
+import { Checkbox } from '@renderer/lib/ui/checkbox';
+import { ChoiceRow } from '@renderer/lib/ui/choice-row';
 import { DialogContentArea, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -27,28 +29,23 @@ export function OpenWithChooser({ fileName, candidates, onSuccess, onClose }: Pr
       <DialogHeader showCloseButton={false}>
         <DialogTitle>{translate('apps.openWithTitle', { name: fileName })}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="space-y-2 pt-0 text-sm">
+      <DialogContentArea>
         {candidates.map((candidate) => (
-          <Button
+          <ChoiceRow
             key={candidate.tabKind}
-            className="w-full"
-            variant="outline"
             data-open-with={candidate.tabKind}
+            title={candidate.appName}
+            {...(candidate.onlyTab ? {} : { description: candidate.tabTitle })}
             onClick={() => onSuccess({ tabKind: candidate.tabKind, always })}
-          >
-            <span className="flex flex-col items-start">
-              <span>{candidate.appName}</span>
-              {candidate.onlyTab ? null : <span className="text-xs text-muted-foreground">{candidate.tabTitle}</span>}
-            </span>
-          </Button>
+          />
         ))}
-        <label className="flex items-center gap-2 pt-1 text-muted-foreground">
-          <input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} data-testid="open-with-always" />
+        <label className="flex items-center gap-2 pt-1">
+          <Checkbox checked={always} onCheckedChange={setAlways} data-testid="open-with-always" />
           {translate('apps.openWithAlways')}
         </label>
       </DialogContentArea>
       <DialogFooter>
-        <Button className="w-full" variant="ghost" onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           {translate('common.cancel')}
         </Button>
       </DialogFooter>

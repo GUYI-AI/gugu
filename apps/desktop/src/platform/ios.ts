@@ -1,6 +1,6 @@
 import { nativeIOSAccountClosure } from './iosAccountClosure'
-import { saveToDevice, shareToApps } from './capacitorShare'
-import { schedulePhoneNotification } from './phoneNotificationOutlet'
+import { saveStreamToDevice, saveToDevice, shareToApps } from './capacitorShare'
+import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { IOSSettings, NativeSettings } from 'capacitor-native-settings'
@@ -65,12 +65,13 @@ export const iosPlatform: AppPlatform = {
   },
   subscribeNotificationClicks(listener) {
     let active = true
-    const handle = LocalNotifications.addListener('localNotificationActionPerformed', (event: { actionId: string; notification: { extra?: { chatId?: unknown } } }) => {
-      if (active && event.actionId === 'tap') listener({ chatId: typeof event.notification.extra?.chatId === 'string' ? event.notification.extra.chatId : null })
+    const handle = LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+      if (active && event.actionId === 'tap') listener(localNotificationTap(event.notification.extra))
     })
     return () => { active = false; void handle.then(value => value.remove()).catch(lifecycleError) }
   },
   saveFile: saveToDevice,
+  saveStream: saveStreamToDevice,
   shareToApps,
   getAppVersion: async () => readIOSAppVersion(),
   readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,

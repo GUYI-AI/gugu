@@ -49,8 +49,6 @@ export interface SessionCoordinatorDeps {
     forget?: (accountId: string) => Promise<void>
     leave?: (shown: Session) => Promise<void>
   }
-  prepareIdentityMigration?: (ownerId: string) => Promise<void>
-  finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
   hydrateUser: (user: User, signal: AbortSignal) => Promise<AuthUser | null>
   publishSession: (event: string, session: Session | null) => void
@@ -130,11 +128,9 @@ function userFromSession(session: Session): AuthUser {
   const user = session.user
   return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: edition.accountKind(user.app_metadata) }
 }
-/** The same person in the same identity generation and account kind: who they are, as read, carries over. */
+/** The same person: what was read about them carries over. */
 function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {
   return current.user?.id === next.user.id
-    && (current.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (next.user.app_metadata?.gugu_identity_generation ?? 0)
-    && (current.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (next.user.app_metadata?.gugu_account_kind ?? 'personal')
 }
 function expired(session: Session): boolean { return (session.expires_at ?? Infinity) * 1_000 <= Date.now() }
 function sessionWork(generation: number, session: Session): Work {
@@ -297,22 +293,6 @@ export class SessionCoordinator {
     if (!session) return 'needs-sign-in'
     await this.acceptInteractiveSession(attempt, session)
     return 'switched'
-  }
-
-  /** An in-place identity switch keeps the human owner while changing every
-   * server capability. Hold 401 recovery until the fresh official session lands. */
-  async migrateIdentity(run: (actorId: string) => Promise<Session>): Promise<void> {
-    const original = this.snapshot.session
-    if (!this.active || !original) throw new Error('Identity migration requires a signed-in owner')
-    const attempt = this.beginInteractiveLogin(), release = this.beginAuthHandoff()
-    try {
-      await this.deps.prepareIdentityMigration?.(original.user.id)
-      const session = await run(original.user.id)
-      if (session.user.id !== original.user.id) throw new Error('Identity migration owner changed')
-      await this.acceptInteractiveSession(attempt, session)
-    } finally {
-      try { await this.deps.finishIdentityMigration?.(original.user.id) } finally { release() }
-    }
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -943,8 +923,6 @@ export const sessionCoordinator = new SessionCoordinator({
   },
   ...(platform.openPageSignIn && platform.renewPageSignIn ? { pageSignIns: { open: platform.openPageSignIn, renew: platform.renewPageSignIn,
     forget: platform.forgetPageSignIn, leave: platform.leavePageSignIn } } : {}),
-  prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
-  finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,

@@ -285,8 +285,8 @@ describe('owned agent archive host authority', () => {
     retire()
     mocks.rpc.mockImplementation(async (name: string) => name === 'my_app_agent'
       ? { data: mocks.binding, error: null }
-      : { data: null, error: { message: 'Stale session archival revision', code: '40001' } })
-    await expect(archiveOwnedAgent('assistant')).rejects.toMatchObject({ code: '40001' })
+      : { data: null, error: { message: 'Stale session archival revision', code: 'PT409' } })
+    await expect(archiveOwnedAgent('assistant')).rejects.toMatchObject({ code: 'PT409' })
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 

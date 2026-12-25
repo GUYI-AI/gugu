@@ -94,7 +94,7 @@ export function SettingsPanel({
   onPaneChange?: (pane: 'nav' | 'detail') => void
 }) {
   const { user, updateUser, logout } = useAuth()
-  const managed = edition.account.useManaged(), organizationName = edition.settings.useOrganizationName()
+  const managed = edition.account.useManaged()
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
   const sections = useSettingsSectionsForAccount(platformSections, managed, mobile)
@@ -103,9 +103,8 @@ export function SettingsPanel({
   const [internalSection, setInternalSection] = useState<ActiveSection>(initialSection)
   const requestedSection = section ?? internalSection
   const marketConnections = mobile && (requestedSection === 'connectors' || requestedSection === 'channels')
-  const destination = managed && requestedSection === 'subscriptions' ? (mobile ? 'organization' : 'account') : marketConnections ? 'apps' : requestedSection
-  const unsupportedSection = (destination === 'organization' && (!managed || !mobile))
-    || ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
+  const destination = managed && requestedSection === 'subscriptions' ? 'account' : marketConnections ? 'apps' : requestedSection
+  const unsupportedSection = ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
     || (destination === 'phone' && !platform.capabilities.phoneDevice && !platform.capabilities.phoneAgentHost)
   const activeSection = unsupportedSection ? 'account' : destination
   const setActiveSection = onSectionChange ?? setInternalSection
@@ -130,7 +129,6 @@ export function SettingsPanel({
   function renderSection() {
     switch (activeSection) {
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
-      case 'organization': return mobile ? <edition.settings.OrganizationPage /> : null
       case 'general':  return <GeneralSection />
       case 'notifications': return <NotificationsSection />
       case 'data-import': return <Suspense fallback={null}><DataImportSection /></Suspense>
@@ -162,9 +160,8 @@ export function SettingsPanel({
     if (mobile) setMobilePane('detail')
   }
 
-  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);组织页写组织自己的名字。
-  const sectionTitle = activeSection === 'organization' ? organizationName || t(edition.settings.organizationLabelKey)
-    : t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
+  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…)。
+  const sectionTitle = t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
 
   const card = (
       <div
@@ -207,7 +204,7 @@ export function SettingsPanel({
               ) : undefined}
             />}
             {/* @@@6436 内页排版(桌面与手机的内边距差别也在内)全在 settings/settings.css。 */}
-            <div ref={attachBody} data-organization-settings={activeSection === 'organization' ? '' : undefined} className="gg-settings-body window-no-drag-region">
+            <div ref={attachBody} className="gg-settings-body window-no-drag-region">
               {mobile ? <PullToRefresh /> : null}
               <SettingsDetailNavigation.Provider value={setDetailPage}>{renderSection()}</SettingsDetailNavigation.Provider>
             </div>

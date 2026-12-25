@@ -124,8 +124,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
-  prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
-  finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
   // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
   // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
   // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).

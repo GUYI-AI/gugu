@@ -26,6 +26,7 @@ async function readUsage(machine: string | null, providerId: string, force: bool
   const result = await (await getAgentConfigRuntimeClient(machine)).readSubscriptionUsage({ providerId, force, connectionId });
   // The host's own failure rides as `cause`: `failureReason` tells whether any copy knows it.
   if (!result.success) throw new Error(errorText(result.error), { cause: result.error });
+  if (connectionId) rereadPlanAfterReading(machine, providerId, connectionId, result.data);
   // A host that answers "could not read" (no windows, reason `error`) failed this read as a thrown failure does: the same
   // retry, the same failure said. Not signed in, not reported and the rest are answers, not failures.
   // One that refuses its figures (they may be another account's) is an answer: the last figures must not stay behind it.
@@ -78,6 +79,14 @@ function nameRowAfterReading(machine: Machine, providerId: string, connectionId:
   const named = (status: AgentAuthStatus | undefined) => status?.kind === 'authenticated' && status.account?.trim().toLowerCase() === account.trim().toLowerCase();
   if (!named(connectionDetails.peekValue(machine, providerId, connectionId)?.status)) void connectionDetails.refresh(machine, providerId, connectionId);
   if (!named(connectionAvailability.peekValue(machine, providerId, connectionId))) void connectionAvailability.refresh(machine, providerId, connectionId);
+}
+
+/** The host names a plan from the latest usage answer: a row still showing another one is read again. */
+function rereadPlanAfterReading(machine: Machine, providerId: string, connectionId: string, reading: SubscriptionUsageReading): void {
+  const current = reading.currentPlan?.plan;
+  if (!current) return;
+  const shown = connectionDetails.peekValue(machine, providerId, connectionId)?.plan;
+  if (shown?.payer === 'subscription' && shown.plan !== current) void connectionDetails.refresh(machine, providerId, connectionId);
 }
 
 function usageModelOf(providerId: string) {

@@ -8,6 +8,6 @@ export async function fetchBlob(url: string): Promise<Blob> {
   return resp.blob()
 }
 
-export function downloadBlob(blob: Blob, filename: string): Promise<{ saved: boolean; announced?: boolean }> {
-  return platform.saveFile(blob, filename)
+export function downloadBlob(blob: Blob, filename: string, signal?: AbortSignal, handedOver?: () => void): Promise<{ saved: boolean; announced?: boolean }> {
+  return platform.saveFile(blob, filename, signal, handedOver)
 }

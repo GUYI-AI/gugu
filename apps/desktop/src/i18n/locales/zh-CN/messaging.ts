@@ -1,6 +1,12 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "正在下载…",
+    "done": "已保存",
+    "keepOpen": "请让咕咕留在前台",
+    "cancel": "取消"
+  },
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
@@ -373,7 +379,6 @@ export default {
       "mentions": "只通知 @ 的 {{count}} 个",
       "directed": "只通知这 {{count}} 个",
       "everyone": "通知所有人",
-      "passive": "不通知智能体，@ 谁通知谁",
       "listeningTitle": "主动收听，会通知（{{count}}）",
       "mentionsTitle": "只通知你 @ 的 {{count}} 个",
       "directedTitle": "只通知这 {{count}} 个",
@@ -915,6 +920,7 @@ export default {
     },
     "attachment": "[附件]",
     "copied": "已复制",
+    "copiedFirstImage": "已复制第 1 张图",
     "selectTextFailed": "无法打开选择文本",
     "selectionClose": "返回",
     "forwarded": "↪ 转发",

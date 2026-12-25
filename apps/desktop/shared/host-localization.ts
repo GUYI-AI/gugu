@@ -43,7 +43,6 @@ const HOST_CATALOG = {
       engineWithoutGuguModels: '这个智能体的引擎不支持咕咕提供的模型。',
       guguModelNotOpen: '这个咕咕模型尚未对当前智能体开放（{model} / {protocol}）。',
       membershipRequired: '咕咕 {model} 需要开通会员。',
-      shareAgentUnavailable: '该任务暂无可分享的智能体身份。',
       sessionRuntimeUnavailable: '任务页运行时不可用。',
       linkedSessionMissing: '映射的任务或会话已不存在。',
       updateFilesMissing: '没有可用的更新文件信息，请先检查更新。',
@@ -223,6 +222,14 @@ const HOST_CATALOG = {
       restart: '现在重启',
       later: '稍后',
     },
+    /** 请求没得到回答时的那一句(electron/foundation/egress):任务里、工具结果里都原样显示,智能体也读它。 */
+    egress: {
+      proxyAuth: '代理要求登录，咕咕暂不支持需要认证的代理。请换一个不需要认证的代理，或在代理软件里放行咕咕后再试。',
+      tls: '咕咕连上了服务器，但证书校验没通过（常见于会解密 HTTPS 的代理或安全软件）。请把它的根证书装进系统信任库，或关掉 HTTPS 解密后再试。',
+      proxy: '咕咕连不上配置的代理。请检查代理软件和系统代理设置后再试。',
+      unreachable: '咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。',
+      modelNoAnswer: '模型请求未获得响应，请查看任务日志。',
+    },
     sessionPlatform: {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
@@ -266,7 +273,6 @@ const HOST_CATALOG = {
       engineWithoutGuguModels: "This agent's engine does not support Gugu models.",
       guguModelNotOpen: 'This Gugu model is not available to this agent ({model} / {protocol}).',
       membershipRequired: 'Gugu {model} requires a membership.',
-      shareAgentUnavailable: 'This task has no agent identity to share yet.',
       sessionRuntimeUnavailable: 'The task runtime is not available.',
       linkedSessionMissing: 'The linked task or session no longer exists.',
       updateFilesMissing: 'No update file information is available. Check for updates first.',
@@ -423,6 +429,13 @@ const HOST_CATALOG = {
       unknown: 'Running tasks will be interrupted.',
       restart: 'Restart now',
       later: 'Later',
+    },
+    egress: {
+      proxyAuth: 'Your proxy requires a sign-in, which Gugu does not support. Use a proxy without one, or let Gugu bypass it in your proxy app, then try again.',
+      tls: 'Gugu reached the server, but its certificate could not be verified. A proxy or security app that decrypts HTTPS often causes this. Add its root certificate to the system trust store, or turn off HTTPS decryption, then try again.',
+      proxy: 'Gugu could not connect to your proxy. Check your proxy app and system proxy settings, then try again.',
+      unreachable: 'Gugu could not reach the server, so this request got no answer. Check your network or proxy settings, then try again.',
+      modelNoAnswer: 'The model request got no answer. See the task log for details.',
     },
     sessionPlatform: {
       credentialUnavailable: {

@@ -3,7 +3,7 @@ import { readPhoneFreeCreditsStatus } from '../mobile/phone-free-credits/phoneFr
 import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
-import { schedulePhoneNotification } from './phoneNotificationOutlet'
+import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
 import { conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
@@ -19,7 +19,7 @@ import { getLocaleSnapshot } from '@/i18n/runtime'
 import type { AppPlatform, SystemPermission, SystemPermissionState } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
-import { openInApps, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
+import { openInApps, saveStreamToDevice, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
 import { nativeMediaPermissions } from './capacitorMediaPermissions'
 import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
@@ -265,8 +265,7 @@ export const capacitorPlatform: AppPlatform = {
     // The plugin retains a cold-start tap until this first subscription, after MainLayout is ready.
     void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
       if (!active || event.actionId !== 'tap') return
-      const chatId: unknown = event.notification.extra?.chatId
-      listener({ chatId: typeof chatId === 'string' && chatId.length > 0 ? chatId : null })
+      listener(localNotificationTap(event.notification.extra))
     }).then(
       (registered) => {
         handle = registered
@@ -345,6 +344,7 @@ export const capacitorPlatform: AppPlatform = {
   subscribeIncomingShares,
   openRemoteFile: openInApps,
   saveFile: saveToDevice,
+  saveStream: saveStreamToDevice,
   checkSystemPermission,
   async requestSystemPermission(permission) {
     if (permission === 'notifications') {

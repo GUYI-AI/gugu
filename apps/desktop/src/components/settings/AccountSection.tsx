@@ -285,7 +285,6 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
 
     {mobile && !managed && billing && <GuguSubscriptionRow />}
 
-    {user && <edition.account.Migration user={user} />}
 
     {/* Account-wide action stays below the editor and its save feedback. */}
     <SettingsGroup

@@ -13,6 +13,9 @@ export interface VoiceCallPreferences {
   rate: number
 }
 
+/** Whether this person can start an ordinary call now; `reason` is the service's own code when not. */
+export type VoiceCallOffer = { available: boolean; reason: string | null }
+
 export type VoiceCallRequest = { type: 'available' }
   | { type: 'state'; sessionId: string; id: string; active: boolean; busy?: boolean; prompt?: string }
   | { type: 'transcribe'; id: string; wavBase64: string }

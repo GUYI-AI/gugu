@@ -51,11 +51,7 @@ export default {
   },
   "commonGroups": {
     "empty": "暂无共同群聊",
-    "joined": "已加入",
     "open": "打开群聊",
-    "requested": "已申请",
-    "requesting": "申请中",
-    "requestJoin": "申请加入",
     "title": "共同群聊"
   },
   "confirmations": {
@@ -127,7 +123,7 @@ export default {
     "alreadyFriend": "已是好友",
     "clearSearch": "清除搜索",
     "emptyHint": "输入名字、咕咕号或邮箱，边输入边出结果。",
-    "emptyTitle": "找人和智能体",
+    "emptyTitle": "找人",
     "guguNumberUnassigned": "咕咕号未分配",
     "guguNumberValue": "咕咕号 {{number}}",
     "myGuguId": "我的咕咕号",
@@ -138,7 +134,6 @@ export default {
     "qrSubtitle": "咕咕",
     "requestSent": "已发送申请",
     "requestTitle": "发送好友申请",
-    "requestToJoin": "申请加入",
     "searchAnother": "再找一个人",
     "searchFailed": "搜索失败：{{detail}}",
     "searchPlaceholder": "搜索用户 / 咕咕号 / 邮箱",
@@ -204,22 +199,6 @@ export default {
     "requestTitle": "申请加入群聊",
     "actionLabel": "{{action}} {{group}}",
     "scanToJoin": "扫码加入"
-  },
-  "inviteAgent": {
-    "alreadyInGroup": "{{names}} 已在这个智能体的小群里。",
-    "empty": "暂无可邀请的联系人",
-    "failedFor": "无法邀请 {{names}}。",
-    "invitationNote": "{{owner}} 把 {{agent}} 分享给你。",
-    "invite": "邀请",
-    "noResults": "未找到联系人",
-    "processing": "处理中",
-    "rejected": "{{names}} 拒绝过这个智能体的邀请。",
-    "searchPlaceholder": "搜索联系人",
-    "selectedCount": "已选 {{count}} 人",
-    "selectedCount_one": "已选 {{count}} 人",
-    "selectedCount_other": "已选 {{count}} 人",
-    "sent": "已向 {{names}} 发出邀请。",
-    "title": "邀请使用 {{name}}"
   },
   "joinGroup": {
     "cannotRequest": "不接受申请",
@@ -337,7 +316,6 @@ export default {
     "desiredStatus": "上线意图",
     "email": "邮箱",
     "groupRole": "群角色",
-    "inviteToAgent": "邀请使用智能体",
     "listenModeDescription": "收听模式",
     "listenModes": {
       "passive": "被动",
@@ -351,11 +329,8 @@ export default {
     "originalName": "原名",
     "otherOwnerSource": "来自其他用户",
     "ownedSource": "本账号创建",
-    "privateValue": "非公开",
     "profileDialog": "{{name}} 的资料",
     "projectPath": "工作目录",
-    "publicStatus": "公开状态",
-    "publicValue": "公开，可被申请加入群",
     "removed": "已移除",
     "removeFromGroup": "移出群聊",
     "roles": {
@@ -367,8 +342,6 @@ export default {
     "saving": "保存中",
     "setOffline": "设为离线",
     "setOnline": "设为在线",
-    "setPrivate": "设为非公开",
-    "setPublic": "设为公开",
     "shareUnavailable": "咕咕号未分配，暂无法分享",
     "source": "来源",
     "unconfigured": "未配置",

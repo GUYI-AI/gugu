@@ -1,6 +1,6 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
+import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
-import { IdentityMigrationPause } from './account-identity-migration-pause'
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
@@ -40,8 +40,10 @@ import {
   type BrowserWindow,
   ipcMain,
   dialog,
+  powerMonitor,
   protocol,
 } from 'electron'
+import { deviceKind } from '../shared/device-kind'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
@@ -61,6 +63,7 @@ import { collectFeedbackAttachments } from './lib/feedback-bundle'
 import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
+import { registerProductEvents } from './product-events-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
@@ -69,7 +72,7 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountAuth } from './account-ready'
+import { serveAccountAuth, serveAccountWindowCalls } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -161,8 +164,6 @@ import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
-import { settleResidualPlatformModelAccess } from './model-access'
-import { heldPlatformSessionsThatOutliveHost } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
@@ -480,6 +481,12 @@ if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
   serveAccountAuth(readAuth)
+  serveAccountWindowCalls({
+    announceVoiceCall: ({ sessionId, active, callId, prompt }) => announceVoiceCallHere(sessionId, active, callId, prompt),
+    deviceSlept: sleep => recordDeviceSleep(sleep),
+    // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
+    hostResumed: () => { powerMonitor.emit('resume') },
+  })
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
@@ -778,9 +785,15 @@ const {
   appActionsFor,
 })
 
-const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
+/** A voice call told to a session this process hosts. */
+async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
+  return await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false
+}
+// An account's process of this desktop answers it too: it is the device a phone calls (no window there, so no window IPC).
+const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(
   () => state.mainWindow?.webContents, accountId,
-  async (...args) => await state.emdashBridge?.announceAgentVoiceCall(...args) ?? false,
+  accountProcessHost?.announceVoiceCall ?? announceVoiceCallHere,
+  createVoiceCallGateway(() => state.authProvider),
 )
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
@@ -889,6 +902,7 @@ registerErrorSummaryReporting({
   distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => state.pushedHumanAuth === undefined ? undefined : accountId(),
 })
+registerProductEvents({ serverMode: SERVER_MODE, tier: __GUGU_TIER__, distribution: __GUGU_BUILD_DISTRIBUTION__ })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
   set: (auth) => {
@@ -924,20 +938,8 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
-const identityMigrationPause = new IdentityMigrationPause({
-  owner: accountId,
-  pause: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
-  settle: async () => {
-    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider())
-    if (settled.failed.length || heldPlatformSessionsThatOutliveHost().length) {
-      throw new Error('Account identity migration still has unsettled model sessions')
-    }
-  },
-  resume: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
-})
 registerAccountSessionIpcHandlers({
   state,
-  identityMigrationPause,
   accountId,
   humanAuthSessionIpc,
   accountProcesses: accountProcessHost,
@@ -1155,7 +1157,11 @@ const resumeAccountMessaging = createAccountResumeHandler({
   notifyCommands: () => state.deviceRuntimeHost?.notifyCommandsChanged(),
 })
 
-const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
+// With accounts in their own processes, the sessions and their activity are there: each is told of a sleep and a wake.
+const recordDeviceSleep = accountProcessHost?.deviceSlept ?? createDesktopSleepRecorder(loadEmdashBridge)
+const resumeFromNativeSleep = accountProcessHost
+  ? (source: string): void => { resumeAccountMessaging(source); accountProcessHost.hostResumed() }
+  : resumeAccountMessaging
 
 // @@@fail-loud(owner 拍板 2026-07-24):会话页起不来(桥缺件/资产损坏/boot 失败)= 应用级
 // 顶级错误,App 直接拒绝启动并显式报错——❌ 半残运行(聊天活着、会话页永远转)。
@@ -1262,7 +1268,7 @@ const startDesktop = createDesktopReadyStages({
     ensureIntegrationMcpHost: () => integrationMcp.ensureHost(),
     getAppGatewayHost,
   },
-  recordDeviceSleep, resumeAccountMessaging,
+  recordDeviceSleep, resumeAccountMessaging: resumeFromNativeSleep,
   reconcileSessionpagePlatformOnResume: () => state.reconcileSessionpagePlatformOnResume,
   remoteFileTempRoot, loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger,
   createWindow, focusMainWindow, applyDevicePreferences, keyboardChanged, loadMainWindowContents,

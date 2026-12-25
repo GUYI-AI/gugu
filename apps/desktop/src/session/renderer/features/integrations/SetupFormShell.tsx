@@ -67,7 +67,7 @@ export function SetupFormShell({
   return (
     <>
       <LibraryHostFieldset>
-      <DialogContentArea className="pt-1">
+      <DialogContentArea>
         {children}
         {error && (!host.connectionMetadataExpected || error === validationMessage) ? (
           <p className="text-xs text-foreground-destructive" role="alert">
@@ -83,7 +83,7 @@ export function SetupFormShell({
         <LibraryHostFieldset>
         {/* 「授权配置」:「保存并连接」→「正在验证…」(连上之前要真去对方那边核一遍)。 */}
         <ConfirmButton onClick={() => void handleSubmit()} disabled={isMutating}>
-          {isMutating && <LoadingIndicator size="inline" className="mr-2" />}
+          {isMutating && <LoadingIndicator size="inline" />}
           {isMutating ? translate('integrations.credentialsVerifying') : translate('integrations.credentialsSubmit')}
         </ConfirmButton>
         </LibraryHostFieldset>

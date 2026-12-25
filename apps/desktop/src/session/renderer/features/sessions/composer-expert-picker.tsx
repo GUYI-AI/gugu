@@ -36,9 +36,9 @@ export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
 }
 
 /**
- * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (the market page's
- * team head drawn small; `memberSize` overrides that, as in the chip, where a small face would vanish). `ring` is the
- * surface it sits on: each member's face is cut from the one before by it.
+ * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (`memberSize` sets
+ * how small, as in the chip, where a small face would vanish). `ring` is the surface it sits on: each member's face is
+ * cut from the one before by it.
  */
 export function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
   catalog: ExpertCatalog; expert: Expert; size: number; members?: number; memberSize?: number; ring?: string;
@@ -98,7 +98,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className="flex w-[400px] min-w-0 max-w-[min(400px,calc(100vw-2rem))] flex-col !p-0"
         style={{ maxHeight: 'min(var(--available-height), 560px)' }} data-testid="composer-expert-menu">
-        {teams ? (
+        {teams && counts.team ? (
           <div className="flex gap-1 px-2 pt-2" role="tablist">
             {(['expert', 'team'] as const).map((value) => (
               <button key={value} type="button" role="tab" aria-selected={kind === value}

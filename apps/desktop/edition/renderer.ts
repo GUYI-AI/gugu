@@ -20,9 +20,8 @@ export const edition: RendererEdition = {
     useManaged: () => false,
     Membership: nothing,
     SignInMethods: nothing,
-    Migration: nothing,
   },
-  settings: { organizationLabelKey: '', OrganizationPage: nothing, useOrganizationName: () => undefined },
+  settings: { organizationLabelKey: '' },
   me: {
     useMenu: nothing,
     useShownSpace: () => ownSpace,

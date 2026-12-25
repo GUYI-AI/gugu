@@ -51,6 +51,10 @@ interface PlatformCapabilities {
   calendarSettings?: boolean
 }
 
+export type SaveResult = { saved: boolean; announced?: boolean }
+/** A file to save that is read as it is written: `stream` yields its bytes in order, frames of at most FILE_CHUNK_BYTES. */
+export interface SaveStream { size: number; contentType: string; stream(): AsyncIterable<Uint8Array> }
+
 /** 交给系统分享面板的一份内容。附件只给地址,由宿主自己取字节,交出去的是文件本身。 */
 export interface ShareToAppsPayload {
   text?: string
@@ -93,8 +97,8 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
  * state, never another identity's face). Names and faces are resolved on this device from the identity directory and
  * are never part of what a push provider is sent.
  */
-/** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
-export type NotificationTap = { chatId: string | null; unread?: true }
+/** A tap on a system notification: the conversation it opens (on Android's message card holding several, the newest one's) and the message, when the notification knows it. */
+export type NotificationTap = { chatId: string | null; messageId?: string }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
 export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
 
@@ -184,8 +188,11 @@ export interface AppPlatform {
    * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
    * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    * announced:系统已经自己告诉过人存好了,界面别再报一遍。
+   * `signal` 在字节交给系统之前能取消;交出去的那一刻调 `handedOver`(只有手机壳调),之后取消不了了。
    */
-  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean; announced?: boolean }>
+  saveFile: (blob: Blob, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
+  /** 「保存」 of bytes still arriving: the phone shells write them to disk as they come, so a file's size is not held in memory. */
+  saveStream?: (source: SaveStream, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
@@ -195,7 +202,7 @@ export interface AppPlatform {
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).
   scanQrCode: () => Promise<string | null>
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
   /** iPhone only: how a notification shows while the phone is in use; 'none' = no banner. */
   readBannerStyle?: () => Promise<'banner' | 'alert' | 'none'>
   androidNotificationSettings?: {
@@ -242,8 +249,6 @@ export interface AppPlatform {
   readChatNotifications?: (accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>
   /** Android's message card at a cold start: the conversations new since the app last ran take over the push service's card. */
   listChatNotifications?: (accountId: string, conversations: CardListed[]) => Promise<void>
-  prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
-  finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
   /**
    * 主进程先定下这个账号登出(只在账号各跑自己的进程时有此口):记下登出、账号进程退场;定下之后窗口的登录镜像还没删掉的,
    * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。

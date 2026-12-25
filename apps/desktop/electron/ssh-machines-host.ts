@@ -127,7 +127,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         cloud.closeAll()
       }
     }
-    // #7199 第二步:设置 → 设备 → 这台电脑能做的事。
+    // #7199 第二步:设置 → 本机控制。
     deviceActionsRuntime().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
     const links = registerSshLinkIpc({
       ipcMain,

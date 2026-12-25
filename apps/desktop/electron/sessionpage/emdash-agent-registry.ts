@@ -123,7 +123,7 @@ export function resolveLocalSessionPeers(
       throw new Error(`local peers session title lookup: no sidebar title for ${binding.sessionId}`)
     }
     // The contact display name is the canonical identity label; the sidebar title is carried separately
-    // above. The gugu number is lazily minted (public agents only) and may legitimately be null — it is
+    // above. The gugu number is lazily minted and may legitimately be null — it is
     // display-only here.
     if (!row.display_name?.trim() || (row.gugu_number !== null && !Number.isInteger(row.gugu_number))) {
       throw new Error(`local peers identity lookup: incomplete identity for ${row.id}`)

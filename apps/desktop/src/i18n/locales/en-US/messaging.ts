@@ -1,6 +1,12 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "Downloading…",
+    "done": "Saved",
+    "keepOpen": "keep Gugu open",
+    "cancel": "Cancel"
+  },
   "composerExpressions": {
     "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
@@ -375,7 +381,6 @@ export default {
       "mentions": "Only notify the {{count}} mentioned",
       "directed": "Only notify these {{count}}",
       "everyone": "Notify everyone",
-      "passive": "No agents notified. Mention one to notify them.",
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
@@ -918,6 +923,7 @@ export default {
     },
     "attachment": "[Attachment]",
     "copied": "Copied",
+    "copiedFirstImage": "Copied the first image",
     "selectTextFailed": "Could not open text selection",
     "selectionClose": "Back",
     "forwarded": "↪ Forwarded",

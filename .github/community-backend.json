@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-backend",
-  "ref": "6ac6d2ab9f2a3703c2991a4cd734d87075e49a07",
-  "status": "The public community backend's first commit."
+  "ref": "f790fc56455df4df23dda0ce3290bc2120cc3384",
+  "status": "Accounts that sign in with a phone number can use the server (gugu-backend#8); gugu-backend dev through #14."
 }

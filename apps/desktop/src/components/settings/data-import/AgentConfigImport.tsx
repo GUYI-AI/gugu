@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { useReplica } from '@/lib/replica'
+import { useTheme } from '@/store/theme'
+import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentHome, readAgentHomeDiff } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { ReimportDialog } from '@renderer/features/settings/subscriptions/ReimportDialog'
@@ -21,6 +23,7 @@ export function AgentConfigImport({ providerId, machine = null }: { providerId: 
 function AgentConfigImportForm({ providerId, machine }: { providerId: string; machine: string | null }) {
   const { t } = useTranslation('main')
   const titleId = useId()
+  const { theme } = useTheme()
   const reading = useReplica(agentHome, [machine, providerId])
   const preparing = reading.state === 'value' && Boolean(reading.value?.migrationPreparation)
   const [busy, setBusy] = useState(false)
@@ -84,10 +87,12 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
           {t(home.needsImport ? 'settings.dataImport.action' : 'agentHome.reimport')}
         </Button>} />
     </form>
-    {diff && <Sheet onClose={() => setDiff(null)} titleId={titleId} desktopWidth="min(672px, 100%)"
+    {diff && <Sheet onClose={() => setDiff(null)} titleId={titleId} desktopWidth="min(512px, 100%)"
       desktopMaxHeight="calc(100dvh - 32px)" dimNested zIndex="var(--z-settings-modal)">
-      <ReimportDialog providerId={home.providerId} machine={machine} diff={diff} titleId={titleId}
-        onClose={() => setDiff(null)} onSuccess={finishReimport} />
+      <SessionUiTheme theme={theme} skin>
+        <ReimportDialog providerId={home.providerId} machine={machine} diff={diff} titleId={titleId}
+          onClose={() => setDiff(null)} onSuccess={finishReimport} />
+      </SessionUiTheme>
     </Sheet>}
   </>
   return <SettingsGroup title={t('agentHome.local')}>{row}</SettingsGroup>
@@ -122,6 +127,7 @@ export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli:
 export function TerminalConfigurationReview({ cli, providerId, machine }: { cli: string; providerId: string; machine: string | null }) {
   const { t } = useTranslation('main')
   const titleId = useId()
+  const { theme } = useTheme()
   const reading = useReplica(agentHome, [machine, cli])
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -142,10 +148,12 @@ export function TerminalConfigurationReview({ cli, providerId, machine }: { cli:
   return <>
     {failed && <span role="alert" className="gg-import-meta text-[var(--danger-fg)]">{t('agentHome.configurationImportFailed')}</span>}
     <Button variant="secondary" size="sm" disabled={busy} onClick={() => void open()}>{t('agentHome.reimport')}</Button>
-    {diff && <Sheet onClose={() => setDiff(null)} titleId={titleId} desktopWidth="min(672px, 100%)"
+    {diff && <Sheet onClose={() => setDiff(null)} titleId={titleId} desktopWidth="min(512px, 100%)"
       desktopMaxHeight="calc(100dvh - 32px)" dimNested zIndex="var(--z-settings-modal)">
-      <ReimportDialog providerId={cli} machine={machine} diff={diff} titleId={titleId}
-        onClose={() => setDiff(null)} onSuccess={finish} />
+      <SessionUiTheme theme={theme} skin>
+        <ReimportDialog providerId={cli} machine={machine} diff={diff} titleId={titleId}
+          onClose={() => setDiff(null)} onSuccess={finish} />
+      </SessionUiTheme>
     </Sheet>}
   </>
 }

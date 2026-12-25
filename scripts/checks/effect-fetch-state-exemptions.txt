@@ -1,7 +1,6 @@
 # Findings of scripts/checks/effect-fetch-state.mts that are not a read put into component state, one line each:
 # `<path under apps/desktop/src>: <kind>(<category>) - <reason>`. Per file and kind there are as many lines as findings.
 # The categories are EXEMPTIONS in effect-fetch-state.mts. Generated from the old markers by convert-markers.py; edit by hand.
-components/ExpertAvatar.tsx: effect-flow(code) - lazy-loads the expert's face, a bundled svg chunk (import.meta.glob), not data
 components/FeedbackHost.tsx: effect-flow(command) - each feedback event gathers that report's attachments on this machine once (main: screenshot, records, logs) and opens the form with that result; nothing is polled or re-read
 components/FeedbackModal.tsx: effect-flow(view-state) - restores the unsent draft into the editable form (③ draft: the form owns it afterwards)
 components/ImagePreviewProvider.tsx: effect-flow(input) - listens to the standalone window’s native beforecopy and copy events; state tracks the user’s clipboard write and its confirmation, not a fetched reading

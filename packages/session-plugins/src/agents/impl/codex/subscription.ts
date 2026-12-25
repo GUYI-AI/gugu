@@ -15,7 +15,7 @@ import { requestSubscriptionJson } from '../../helpers/subscription-http';
 import { readCodexCredentials } from './credentials';
 import { CODEX_NATIVE_AUTH_ENDPOINT, nativeCodexSessionArgs, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
 import {
-  chatgptPlanName,
+  chatgptPlan,
   chatgptPlanTypeOf,
   clampPercent,
   endpointHost,
@@ -29,6 +29,10 @@ import {
 
 /**
  * Codex 的「订阅」读数(product spec)。出处对照 openai/codex rust-v0.160.0:
+ *
+ * 套餐随用量走:`wham/usage` 顶层的 `plan_type`(`codex-backend-openapi-models/src/models/rate_limit_status_payload.rs`)是此刻的档位;
+ * 下面这份令牌里的是签发时的,Codex 换令牌之前到期、升降档都看不见。宿主按账号记住最近一次 `plan_type`,
+ * 经 `planFromAuthJson` 的 `reported` 盖过比它旧的令牌。
  *
  * 套餐:`$CODEX_HOME/auth.json`(默认 `~/.codex/auth.json`)。`auth_mode: 'chatgpt'` 时登录令牌
  * (`tokens.id_token`)里的 `https://api.openai.com/auth`.`chatgpt_plan_type` 就是档位
@@ -77,13 +81,19 @@ export function customProviderOf(raw: string): string | null {
   return endpointHost(provider?.base_url) ?? selected;
 }
 
-export function planFromAuthJson(auth: Record<string, unknown> | null): SubscriptionPlanReading {
+export type ReportedCodexPlan = { plan: string; tierUnknown?: boolean; readAt: number };
+
+/** `reported`: what the usage service last said for this sign-in. It stands until Codex saves a newer token. */
+export function planFromAuthJson(auth: Record<string, unknown> | null, reported?: ReportedCodexPlan): SubscriptionPlanReading {
   if (!auth) return { payer: 'not-signed-in' };
   if (auth.auth_mode === 'apikey') return { payer: 'api-key' };
   if (auth.auth_mode !== 'chatgpt') return { payer: 'unknown' };
   const tokens = objectAt(auth, 'tokens');
-  const name = chatgptPlanName(chatgptPlanTypeOf(tokens?.id_token));
-  return name ? { payer: 'subscription', plan: name } : { payer: 'subscription', plan: 'ChatGPT', tierUnknown: true };
+  const issuedAt = finiteNumber(jwtPayload(tokens?.id_token)?.iat) ?? 0;
+  if (reported && reported.readAt > issuedAt * 1000) {
+    return { payer: 'subscription', plan: reported.plan, ...(reported.tierUnknown ? { tierUnknown: true } : {}) };
+  }
+  return { payer: 'subscription', ...chatgptPlan(chatgptPlanTypeOf(tokens?.id_token)) };
 }
 
 export async function readCodexUsage(
@@ -113,9 +123,11 @@ export async function readCodexUsage(
       ...(typeof accountId === 'string' && accountId ? { 'ChatGPT-Account-Id': accountId } : {}),
     });
     const windows = windowsFromUsage(response);
+    const planType = (response as { plan_type?: unknown } | null)?.plan_type;
+    const currentPlan = typeof planType === 'string' ? chatgptPlan(planType) : undefined;
     return windows.length > 0
-      ? usageWindows(windows)
-      : usageUnavailable('error', { message: 'Codex 答了，但没有任何额度窗口。', consoleUrl: CODEX_USAGE_PAGE });
+      ? usageWindows(windows, currentPlan)
+      : usageUnavailable('error', { message: 'Codex 答了，但没有任何额度窗口。', consoleUrl: CODEX_USAGE_PAGE, currentPlan });
   } catch (error) {
     return usageUnavailable('error', { message: errorMessage(error), consoleUrl: CODEX_USAGE_PAGE });
   }
