@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -174,7 +174,7 @@ it('what a killed Gugu left in the place of a file goes at the next start, and n
 
 it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', async () => {
   const { planSandbox } = await import('../acp/sandbox-plan');
-  const root = await mkdtemp(join(tmpdir(), 'sandbox-git-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-git-')));
   const config = join(root, 'config'); await mkdir(config);
   const plan = (cwd: string) => planSandbox({ providerId: 'claude', cwd }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CLAUDE_CONFIG_DIR: config } } as never, false);
   try {
@@ -199,7 +199,7 @@ it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', a
 
 it('a config a harness cannot start without is made when missing, and left alone when there', async () => {
   const { planSandbox } = await import('../acp/sandbox-plan');
-  const root = await mkdtemp(join(tmpdir(), 'sandbox-plan-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-plan-')));
   const [cwd, config] = [join(root, 'project'), join(root, 'config')];
   await mkdir(cwd);
   await mkdir(config);

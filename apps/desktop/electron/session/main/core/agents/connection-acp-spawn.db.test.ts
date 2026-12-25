@@ -8,7 +8,7 @@ import { customModelOptionId } from '@gugu/session-core/models/custom-model';
  * 这里从头走到尾:真的连接表 → 主进程真的 run context 解析(`resolveLocalAgentRunContext`)→ worker 真的
  * `AgentPluginHost.buildAcpSpawn` 与真的 codex / claude 插件,看适配器拿到的 argv 与环境。
  */
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -86,7 +86,7 @@ let host: AgentPluginHost;
 
 beforeEach(async () => {
   readManaged.mockReset().mockResolvedValue({});
-  state.home = await mkdtemp(join(tmpdir(), 'gugu-connection-acp-'));
+  state.home = await realpath(await mkdtemp(join(tmpdir(), 'gugu-connection-acp-')));
   state.userHome = join(state.home, 'user');
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu-home'));
   // 版本探针真跑:一个只会报版本的假 CLI,版本高于这一家聊天腿的下界。

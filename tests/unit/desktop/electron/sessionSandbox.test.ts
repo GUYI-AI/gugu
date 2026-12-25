@@ -61,7 +61,8 @@ describe('admitSandboxedTool', () => {
     await admitSandboxedTool(plan, 'catalog_call', { tool, args: {} })
   })
 
-  it.each([['session_get', 'session_id', {}], ['session_children', 'session_id', {}]])(
+  it.each([['session_get', 'session_id', {}], ['session_children', 'session_id', {}],
+    ['schedule_list', 'session_id', {}], ['schedule_cancel', 'session_id', { schedule_id: 'schedule:a' }]])(
     'lets %s through, but not with %s', async (tool, name, args) => {
       await admitSandboxedTool(plan, tool, args)
       await expect(admitSandboxedTool(plan, tool, { ...args, [name]: 'x' })).rejects.toThrow(`不能带 ${name}`)

@@ -28,9 +28,9 @@ const NOT_ALLOWED = new Set(['html_preview', 'session_open_in_tab', 'password_cr
   'owner_friends_list', 'group_avatar_set', 'group_leave', 'topic_delete',
   'group_announcement_post', 'group_announcement_update', 'group_announcement_delete',
   'activity_list', 'activity_context', 'session_search', 'session_set_parent', 'session_stop'])
-/** Allowed without these: another session's words. */
+/** Allowed without these: another session's words, and what it has scheduled. */
 const REFUSED_ARGS: Readonly<Record<string, readonly string[]>> = {
-  session_get: ['session_id'], session_children: ['session_id'],
+  session_get: ['session_id'], session_children: ['session_id'], schedule_list: ['session_id'], schedule_cancel: ['session_id'],
 }
 const mayCall = (tool: string) => !NOT_ALLOWED.has(tool)
   && (ALSO_ALLOWED.has(tool) || (Object.hasOwn(CORE_TOOL_RISKS, tool) && ALLOWED.has(CORE_TOOL_RISKS[tool]!.effect)))
