@@ -40,10 +40,13 @@ import {
   localIso,
   missingRequirements,
   phoneActionByName,
+  phoneConfirmation,
+  type PhoneActionDefinition,
   type PhoneActionGroup,
   type PhoneGroupGrants,
   type PhoneOsState,
 } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog'
+import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createPhoneActionProvider, mergeCallRecord } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider'
 import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
@@ -95,6 +98,16 @@ describe('登记清单', () => {
   it('改日历、取定位、开勿扰要先在聊天里问人;读的不用', () => {
     const always = PHONE_ACTIONS.filter((a) => a.confirm === 'always').map((a) => a.name)
     expect(always).toEqual(['calendar.events.create', 'calendar.events.update', 'calendar.events.delete', 'location.current', 'dnd.set'])
+  })
+
+  it('an action marked as always asking is never let through because its question is missing', () => {
+    const action = PHONE_ACTIONS.find((a) => a.name === 'location.current')!
+    // @ts-expect-error an action that always asks must say what it asks
+    const silent: PhoneActionDefinition = { ...action, confirm: 'always', confirmQuestion: undefined }
+    const { questions } = hostCatalog('en-US').phoneHost
+    expect(phoneConfirmation(silent, {}, questions)).toMatchObject({ ok: false })
+    expect(phoneConfirmation(action, {}, questions)).toMatchObject({ ok: false, code: 'needs_confirmation' })
+    expect(phoneConfirmation(action, { confirmed: true }, questions)).toBeNull()
   })
 
   it('组开着、系统没给 ⇒ os_permission;没有时钟 App ⇒ unsupported', () => {

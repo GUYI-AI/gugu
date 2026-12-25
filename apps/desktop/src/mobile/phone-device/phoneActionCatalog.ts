@@ -17,7 +17,6 @@ import type { PermissionState } from '@capacitor/core'
 import {
   DEVICE_ACTION_CONFIRMED_ARG,
   DEVICE_ACTION_PROTOCOL_VERSION,
-  type DeviceActionConfirmPolicy,
   type DeviceActionErrorCode,
   type DeviceActionManifestEntry,
   type DeviceActionRisk,
@@ -70,19 +69,25 @@ export class PhoneActionFailure extends Error {
 /** The questions in the App language: this catalog also runs outside the page, where there is no i18n. */
 export type PhoneQuestions = HostCatalog['phoneHost']['questions']
 
-export interface PhoneActionDefinition {
+export interface PhoneActionBase {
   name: string
   group: PhoneActionGroup
   title: string
   description: (ctx: PhoneCatalogContext) => string
   risk: DeviceActionRisk
-  confirm: DeviceActionConfirmPolicy
   input_schema: Record<string, unknown>
   requires: PhoneRequirement
-  /** confirm = always 时:要人点头的那一句(参数不对就抛 invalid_args,❌ 拿坏参数去问人)。 */
-  confirmQuestion?: (args: Record<string, unknown>, text: PhoneQuestions) => { question: string; details?: unknown }
   run: (args: Record<string, unknown>) => Promise<unknown>
 }
+
+/** 要人点头的那一句(参数不对就抛 invalid_args,❌ 拿坏参数去问人)。 */
+type PhoneConfirmQuestion = (args: Record<string, unknown>, text: PhoneQuestions) => { question: string; details?: unknown }
+
+/** An action that always asks must say what it asks; one that never asks has no question. Leaving it out does not compile. */
+export type PhoneActionDefinition = PhoneActionBase & (
+  | { confirm: 'always'; confirmQuestion: PhoneConfirmQuestion }
+  | { confirm: 'never'; confirmQuestion?: never }
+)
 
 interface PhoneCatalogContext {
   /** 手机所在时区(IANA)与此刻的 UTC 偏移,写进日历动作的说明:助理在云电脑上,时区未必一样。 */
@@ -676,14 +681,13 @@ const PRESERVE_BLANK_FIELDS: Record<string, readonly string[]> = {
   // These update fields explicitly clear saved text; omission would mean no change.
   'calendar.events.update': ['title', 'location', 'description'],
 }
-export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = PHONE_ACTION_DEFINITIONS.map((action) => ({
-  ...action,
-  run: (args: Record<string, unknown>) => action.run(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])),
-  ...(action.confirmQuestion ? {
-    confirmQuestion: (args: Record<string, unknown>, text: PhoneQuestions) =>
-      action.confirmQuestion!(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name]), text),
-  } : {}),
-}))
+export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = PHONE_ACTION_DEFINITIONS.map((action) => {
+  const clean = (args: Record<string, unknown>) => normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])
+  const run = (args: Record<string, unknown>) => action.run(clean(args))
+  return action.confirm === 'always'
+    ? { ...action, run, confirmQuestion: (args, text) => action.confirmQuestion(clean(args), text) }
+    : { ...action, run }
+})
 
 export function phoneActionByName(name: string): PhoneActionDefinition | undefined {
   return PHONE_ACTIONS.find((action) => action.name === name)
@@ -691,7 +695,7 @@ export function phoneActionByName(name: string): PhoneActionDefinition | undefin
 
 /** What a call has to ask the person first; null = nothing to ask, or the person already agreed. */
 export function phoneConfirmation(action: PhoneActionDefinition | undefined, args: Record<string, unknown>, text: PhoneQuestions): DeviceActionOutcome | null {
-  if (!action?.confirmQuestion || args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
+  if (action?.confirm !== 'always' || args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
   try {
     const confirm = action.confirmQuestion(args, text)
     return { ok: false, code: 'needs_confirmation', message: confirm.question, confirm }
