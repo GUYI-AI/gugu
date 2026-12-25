@@ -248,7 +248,7 @@ export function AppManagePage(props: AppManagePageProps) {
         {agentToolsRows()}
         {manifest.contributes.skills ? (
           <Row title={translate('apps.manageSkills')} testId="app-manage-skills"
-            note={!api.agentSkills ? translate('apps.addsSkillsText') : <ReadingSlot reading={skills} placeholder="w-40" failed={() => translate('apps.loadFailed')}>
+            note={!api.agentSkills ? translate('apps.addsSkillsText') : <ReadingSlot reading={skills} placeholder="w-40" kind="item" failed={() => translate('apps.loadFailed')}>
               {(names) => translate(names.length > 0 ? 'apps.manageSkillsNote' : 'apps.addsSkillsText', { skills: names.join(listJoin) })}
             </ReadingSlot>} />
         ) : null}
@@ -353,7 +353,7 @@ export function AppManagePage(props: AppManagePageProps) {
     permissionsSection(),
     api.appData && onClearData ? { id: 'data', label: translate('apps.manageData'), body: (
       <Row title={translate('apps.manageDataRow')} note={translate('apps.manageDataNote')} testId="app-manage-data">
-        <span className="mg-value"><ReadingSlot reading={dataBytes} placeholder="w-12" failed={() => translate('apps.manageDataUnreadable')}>
+        <span className="mg-value"><ReadingSlot reading={dataBytes} placeholder="w-12" kind="item" failed={() => translate('apps.manageDataUnreadable')}>
           {(bytes) => (bytes === 0 ? translate('apps.manageDataNone') : formatSize(bytes))}
         </ReadingSlot></span>
         <Button type="button" variant="outline" size="sm" disabled={readOnly} onClick={onClearData} data-testid="app-manage-data-clear">{translate('apps.manageDataClear')}</Button>

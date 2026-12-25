@@ -19,7 +19,7 @@ import { homeDirectory } from '@renderer/lib/machine-paths'
 import { findRemoteHostsBridge, hostAcceptsWork, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
+import { DropdownMenu, MenuItem, MenuRowName, MenuSearch, MenuSeparator, menuRowStateClassName, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { MachineConnectionNotice } from '../connection/MachineConnectionNotice'
 import { Unknown } from '../ui/Unknown'
@@ -170,7 +170,7 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
         render={<Button variant="ghost" size="sm" className={centered
           ? 'mt-3 bg-[var(--muted)] text-[var(--fg)]'
-          : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
+          : '-me-2 min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
           <Plus size={14} aria-hidden />{t('group.folders.add')}
         </Button>} />
       <DropdownMenu.Content align={centered ? 'center' : 'end'} className={searchableMenuClassName}>
@@ -182,9 +182,10 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
         </MenuItem>
         {shown.map(device => (
           <MenuItem key={device.id} data-testid="group-folder-device" disabled={!hostAcceptsWork(device)}
-            icon={<Monitor size={14} />} shortcut={hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
-            onClick={() => onPick(device.id)}>
-            {device.label}
+            icon={<Monitor size={14} />} title={device.label} onClick={() => onPick(device.id)}>
+            <MenuRowName state={<span className={menuRowStateClassName}>
+              {hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
+            </span>}>{device.label}</MenuRowName>
           </MenuItem>
         ))}
         {addMachine && <>

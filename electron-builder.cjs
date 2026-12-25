@@ -80,10 +80,27 @@ if (acceptance && !TIERS[tier]) {
     feedUrl: FEEDS.stable
   }
 }
-const t = TIERS[tier]
-if (!t) {
+if (!TIERS[tier]) {
   throw new Error(`Unknown GUGU_TIER '${tier}' — expected one of: ${Object.keys(TIERS).join(', ')} or acceptance[-<tag>]`)
 }
+
+// @@@region - `GUGU_REGION=cn` is the China edition: the same tier with its own names and download site, taken from
+// apps/desktop/electron/regions.json. It ships production only; acceptance builds take the tag after each name.
+const region = process.env.GUGU_REGION || ''
+if (region !== '' && region !== 'cn') throw new Error(`Unknown GUGU_REGION '${region}' — expected cn or unset`)
+function chinaTier(base) {
+  const cn = require('./apps/desktop/electron/regions.json').cn
+  const empty = ['productName', 'appId', 'macAppId', 'artifactPrefix', 'dbHost', 'siteOrigin', 'feeds.stable', 'feeds.market', 'feeds.serverDownload']
+    .filter((key) => !key.split('.').reduce((value, part) => value?.[part], cn))
+  if (empty.length) throw new Error(`The China edition cannot be packaged yet: fill apps/desktop/electron/regions.json (empty: ${empty.join(', ')})`)
+  if (tier === 'production') {
+    return { ...base, appId: cn.appId, macAppId: cn.macAppId, productName: cn.productName, artifactPrefix: cn.artifactPrefix, feedUrl: cn.feeds.stable }
+  }
+  if (!acceptance) throw new Error(`The China edition ships production only, not GUGU_TIER=${tier}`)
+  // ❌ beta-install-dir.nsh, which acceptance builds use otherwise: it forces the install into `gugu-beta`.
+  return { ...base, nsisInclude: TIERS.production.nsisInclude, appId: `${cn.appId}.${tier}`, productName: `${cn.productName} ${tier}`, artifactPrefix: `${cn.artifactPrefix}-${tier}`, feedUrl: cn.feeds.stable }
+}
+const t = region === 'cn' ? chinaTier(TIERS[tier]) : TIERS[tier]
 
 // @@@bundle-tmux - ship the vendored tmux (scripts/build/build-tmux-bundle.mjs → tmux-bundle/) so agent
 // hosting defaults to tmux without a system tmux. Gated on existence so a build machine without tmux
@@ -260,7 +277,7 @@ module.exports = {
   artifactName: t.artifactPrefix + '-${version}-${arch}.${ext}',
   // #6387 一条通道一个链接前缀(与 src/session/shared/extensions/link-scheme.ts 同一条规则):
   // 正式版与 Beta 同机并存,两家都认 gugu:// 时,系统把链接交给谁取决于谁最后启动过。
-  protocols: [{ name: 'gugu', schemes: [guguLinkScheme({ tier, devLaunch: false })] }],
+  protocols: [{ name: 'gugu', schemes: [guguLinkScheme({ tier, devLaunch: false, region })] }],
   // @@@native-abi-owner (#2282) - native ABI 的唯一 rebuild owner = 下方 beforePack 里的
   // @electron/rebuild(electron 44 ABI 149,按 context.arch 逐架构重建后再打该架构的包)。
   // electron-builder 自带的 npmRebuild 阶段在本仓不可用,必须关:#2274 把 node-pty/better-sqlite3/
@@ -483,9 +500,6 @@ module.exports = {
     // ❌ Never as a mac/win/linux `files` list: a platform list of only `!` patterns makes electron-builder
     // add `**/*` and pack the whole checkout (0.3.1 betas shipped the repo and the CD overlay that way).
     '!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**',
-    // classic-level publishes one universal Mac N-API binary. Never ship a local source build or Android binaries.
-    '!**/node_modules/classic-level/build/**',
-    '!**/node_modules/classic-level/prebuilds/android-*/**',
     // SQLite 13 prefers our verified per-arch Release build; do not ship eight unused npm prebuilds.
     '!**/node_modules/better-sqlite3/prebuilds/**',
     '!**/node_modules/@parcel/watcher-!(${platform}-${arch}*)/**',

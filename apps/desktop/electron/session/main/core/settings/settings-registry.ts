@@ -6,7 +6,6 @@ import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings'
 import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-session-autonomy'
 import { SESSION_TITLE_DEFAULT_MODEL } from '@shared/core/sessions/session-title-namer'
 import { TERMINAL_FONT_SIZE_DEFAULT } from '@shared/core/terminals/terminal-settings'
-import { DEVICE_PREFERENCES_FACTORY } from '../../../../../shared/device-preferences'
 
 type SettingsDefaultsMap = {
   [K in AppSettingsKey]: AppSettings[K] | (() => AppSettings[K])
@@ -43,7 +42,6 @@ const SETTINGS_DEFAULTS = {
     macOptionIsMeta: false,
     defaultShell: 'system' as const
   },
-  devicePreferences: DEVICE_PREFERENCES_FACTORY,
   // 出厂不预选 agent —— 理由见 app-settings.ts 的 `defaultAgentSchema`。
   defaultAgent: null,
   // 新建会话框的记忆:出厂什么都没记(app-settings.ts 的 `newSessionMemorySchema`)。

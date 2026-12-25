@@ -25,6 +25,8 @@ type ThinkingVars = {
   padY: number;
   /** Measure-only: preview window height during active thinking. */
   windowH: number;
+  /** Header height where the row's list sets one. */
+  headerH?: number;
 };
 
 const THINKING_VARS: ThinkingVars = {
@@ -32,8 +34,8 @@ const THINKING_VARS: ThinkingVars = {
   windowH: 72,
 };
 
-function thinkingHeaderH(ctx: MeasureCtx): number {
-  return ctx.theme.fonts.body.lineHeight + HEADER_ROW_EXTRA_H;
+function thinkingHeaderH(ctx: MeasureCtx, vars: ThinkingVars): number {
+  return vars.headerH ?? ctx.theme.fonts.body.lineHeight + HEADER_ROW_EXTRA_H;
 }
 
 function layoutThinkingBody(blocks: Block[], ctx: MeasureCtx, padY: number) {
@@ -123,7 +125,7 @@ function ThinkingHeader(props: {
 }
 
 function thinkingMeasure(item: ChatThinking, ctx: MeasureCtx, vars: ThinkingVars): number {
-  const headerH = thinkingHeaderH(ctx);
+  const headerH = thinkingHeaderH(ctx, vars);
   const isExpanded = ctx.expanded(item.id);
 
   if (!isExpanded && item.status !== 'thinking') return headerH;
@@ -140,7 +142,7 @@ function ThinkingUnitRender(props: { data: ChatThinking; ctx: RenderCtx; vars: T
   // Inverted semantics: stored "collapsed" bool = "expanded".
   const isExpanded = () => props.ctx.viewState.isCollapsed(props.data.id);
 
-  const headerH = () => theme().fonts.body.lineHeight + HEADER_ROW_EXTRA_H;
+  const headerH = () => props.vars.headerH ?? theme().fonts.body.lineHeight + HEADER_ROW_EXTRA_H;
 
   const blocks = createMemo(() => {
     const ctx = mCtx();
@@ -220,7 +222,7 @@ export const thinkingUnitDef = defineUnit<ChatThinking, ThinkingVars>({
   vars: THINKING_VARS,
 
   estimate(item, ctx, vars): number {
-    const headerH = thinkingHeaderH(ctx);
+    const headerH = thinkingHeaderH(ctx, vars);
     const isExpanded = ctx.expanded(item.id);
 
     if (!isExpanded) {

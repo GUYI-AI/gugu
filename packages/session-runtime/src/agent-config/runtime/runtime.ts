@@ -327,6 +327,7 @@ function recentUsage(force: boolean, cached: UsageReading | undefined) {
 
 function keptAfterRefreshError(reading: SubscriptionUsageReading, previous: SubscriptionUsageReading | undefined) {
   if (reading.kind === 'unavailable' && reading.reason === 'error' && !reading.replacesPrevious && previous?.kind === 'windows') {
-    return { ...previous, refreshError: reading.message ?? '额度刷新失败。' };
+    // An answer without quota windows still says which plan the account is on now.
+    return { ...previous, refreshError: reading.message ?? '额度刷新失败。', ...(reading.currentPlan ? { currentPlan: reading.currentPlan } : {}) };
   }
 }

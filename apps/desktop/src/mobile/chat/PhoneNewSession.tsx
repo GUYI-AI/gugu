@@ -9,7 +9,7 @@ import { groupJoinDenialKey } from '@/lib/groupAgentJoin'
 
 const GroupCreationPage = lazy(() => import('../agent-watch/CreateSessionPage').then(module => ({ default: module.GroupCreationPage })))
 
-export function PhoneGroupAgentCreation({ chatId, name }: { chatId: string; name: string }) {
+export function PhoneGroupAgentCreation({ chatId }: { chatId: string }) {
   const [open, setOpen] = useState(false)
   const { t } = useTranslation('messaging')
   const { t: tMain } = useTranslation('main')
@@ -25,7 +25,7 @@ export function PhoneGroupAgentCreation({ chatId, name }: { chatId: string; name
   }, [chatId])
 
   return open && <Suspense fallback={null}>
-    <GroupCreationPage group={{ chatId, name }} onClose={() => setOpen(false)}
+    <GroupCreationPage group={{ chatId }} onClose={() => setOpen(false)}
       onCreated={(device, _session, _firstPrompt, result) => {
         setOpen(false)
         const birthGroup = result?.birthGroup

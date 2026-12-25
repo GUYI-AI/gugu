@@ -17,7 +17,7 @@ import type {
   SessionMaterializationContext,
   SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
-import { agentHomeSegments } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, agentHomeSegments, JS_APP_NAMES } from '@gugu/session-core/agents/plugins';
 import {
   sessionMcpAuthorization,
   sessionMcpProtocolServers,
@@ -500,7 +500,7 @@ export function trustedWorkspacePaths(cwd: string): string[] {
  * 拿不到 `GUGU_HOME` 就抛:那意味着调用方没给数据根,写到别处 = 在用户机器上留残留。
  */
 function managedRootPath(bundle: SessionCapabilityBundle, ...segments: readonly string[]): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
+  const guguHome = agentHomesHome(bundle.env);
   if (!guguHome) throw new Error('Antigravity session adapter requires bundle.env.GUGU_HOME');
   return join(
     guguHome,
@@ -511,7 +511,7 @@ function managedRootPath(bundle: SessionCapabilityBundle, ...segments: readonly 
 
 /** 影子 home(= 托管 `.gemini` 的父目录)下的一个文件 —— 给 shell 还原 HOME 的那两份用。 */
 function shadowHomePath(bundle: SessionCapabilityBundle, basename: string): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
+  const guguHome = agentHomesHome(bundle.env);
   if (!guguHome) throw new Error('Antigravity session adapter requires bundle.env.GUGU_HOME');
   // 与 `resolveAgentHome` 同一个切法:布局里除掉 userPath 那几段就是影子 home。
   const segments = agentHomeSegments('antigravity', antigravitySessionBundleDescriptor.configRoot.userPath);
@@ -536,6 +536,9 @@ function sessionMcpUrlEnv(name: string): string {
 function sessionMcpBearerEnv(name: string): string {
   return `GUGU_SESSION_MCP_BEARER_${sessionMcpEnvSuffix(name)}`;
 }
+
+/** The relay's file name, by which a delivery entry written by any installed version of Gugu is known. */
+const RELAY_PROGRAM = 'gugu-mcp-stdio-relay.mjs';
 
 type RelayMcpDelivery = { overlay: JsonOverlay; env: Record<string, string> };
 type SessionServer = SessionCapabilityBundle['mcpServers'][number];
@@ -590,6 +593,9 @@ export function antigravityServerName(called: string): string {
  * ⚠️ 中继用宿主自己那份 node(Electron 配 `ELECTRON_RUN_AS_NODE=1`,与 codex / claude 适配器同一个起法),
  *    用户机器上不要求装 node。
  * ⚠️ **key 级合并**(`conflict: 'gugu-owns'`):文件首次是从用户 `~/.gemini` 整份带过来的,只改咕咕那几个名字。
+ * 合并只增不减:Computer Use 改走 `js` 之前写下的 `computer-use-gugu` 会一直留着,被列给模型时是一台没有工具的
+ * server,模型据此说「电脑控制没接上」⇒ 走 `js` 的那几个 App 的中继条目随写撤掉(`retire`)。❌ 不按「本次运行
+ * 没人写过」撤:各账号进程共用这一份文件,看不到彼此在用哪些。
  * ⚠️ stdio server 不接:它要每会话的环境值,写进共用文件就串了 ⇒ 响亮失败。终端腿由宿主按 `transports: ['http']`
  *    把资源库里的 stdio 那几台留在外面,聊天面板腿只递咕咕托管的那几台(`hostedByGugu`)。
  * `deliveredName`:条目、中继参数与环境变量用同一个名字;同一份文件里别的名字的条目(终端腿写下的 `gugu`)
@@ -629,7 +635,14 @@ function relayMcpDelivery(
   }
   const path = managedRootPath(bundle, ...ANTIGRAVITY_MCP_CONFIG_REL);
   return {
-    overlay: { sourcePath: path, path, patch: { mcpServers: servers }, conflict: 'gugu-owns', mode: 0o600 },
+    overlay: {
+      sourcePath: path, path, patch: { mcpServers: servers }, conflict: 'gugu-owns', mode: 0o600,
+      retire: {
+        table: 'mcpServers',
+        program: RELAY_PROGRAM,
+        names: JS_APP_NAMES.flatMap((name) => [name, `${name}${HOSTED_SUFFIX}`]),
+      },
+    },
     env,
   };
 }
@@ -724,7 +737,7 @@ export function materializeAntigravitySessionBundle(
     argsAppend: launchArgs(bundle),
     env: { ...env, ...(mcp?.env ?? {}) },
     // Who the agent is and its groups' rules: agy has no SessionStart hook, so the host read them at this open
-    // (`SESSION_CONTEXT_AT_OPEN`) and they sit in the system prompt, where a compaction keeps them.
+    // (`SESSION_CONTEXT_IN_SYSTEM_PROMPT`) and they sit in the system prompt, where a compaction keeps them.
     acp: { mcpServers, ...(bundle.sessionContext ? { meta: { antigravity: { systemPrompt: { append: bundle.sessionContext } } } } : {}) },
     ...(mcp ? { jsonOverlays: [mcp.overlay] } : {}),
     ...(relayed.some((server) => server.owner === 'gugu') ? { promptAwaitsGuguTools: true as const } : {}),
@@ -764,7 +777,10 @@ function materializeSessionTui(
   bundle: SessionCapabilityBundle,
   env: Record<string, string>
 ): SessionMaterialization {
-  const mcp = relayMcpDelivery(bundle, bundle.mcpServers);
+  // `retire` removes relay entries under the `js` Apps' names, and no session is given those Apps: a server here carrying
+  // one of the names is the person's own, so it goes in under another.
+  const mcp = relayMcpDelivery(bundle, bundle.mcpServers, (server) =>
+    (JS_APP_NAMES as readonly string[]).includes(server.name) ? `${server.name}-library` : server.name);
   const context = tuiInvocationContext(bundle);
   return {
     argsAppend: [],

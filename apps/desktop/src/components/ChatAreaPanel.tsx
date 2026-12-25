@@ -30,7 +30,7 @@ import { useMessageDelivery } from '@/hooks/useMessageDelivery'
 import { ProductTourGroup } from './productTour/ProductTourGroup'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
-import { useMessageFilePreview } from './chat/useMessageFilePreview'
+import { useOpenMessageFile } from './chat/useOpenMessageFile'
 import type { MemberProfileChatTarget } from './MemberProfileCard'
 import { useShownAgentStatus } from './chat/useAgentsOnCloudComputer'
 import { MessageMemberProfileLayer } from './chat/MessageMemberProfileCard'
@@ -69,6 +69,7 @@ import { ChatAreaEmpty } from './chat/ChatAreaEmpty'
 import { ChatBlockHead } from './chat/ChatBlockHead'
 import { ChatPageHeader } from './chat/ChatPageHeader'
 import { useMessageSelectMode } from './chat/useMessageSelectMode'
+import { MessageSelectBar } from './chat/MessageSelectBar'
 import { ChatTailNotice } from './chat/ChatTailNotice'
 import { useChatSearch } from './chat/useChatSearch'
 import { searchInChat } from '@renderer/features/global-search/search-session'
@@ -117,7 +118,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const surfaceElement = useRef<HTMLDivElement>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, present && !!activeChatId, surfaceElement)
-  const filePreviewCloseRef = useRef<() => void>(() => {})
   const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '')
   // @@@message-forward (#899) / @@@multi-select (#988) - messages pending forward; single-forward
   // sets [msg], batch sets the selected list. Opens ForwardMessageDialog when non-empty.
@@ -137,16 +137,10 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const activeChatName = activeChat ? chatDisplayName(activeChat, peerIdentity?.display_name) : ''
   const shownActiveChatName = useShownAgentName({ name: activeChatName, createdAt: !isRoomChatSurface && isAgentDm ? peerIdentity?.created_at ?? undefined : undefined })
   const activeChatAvatar = isRoomChatSurface ? (activeChat?.avatar ?? null) : (peerIdentity?.avatar ?? null)
-  // The file preview is the one surface beside the chat; info, folder and Apps are tabs of the line (chat-tabs, owner 10-26).
-  const closeRightSurfaces = useCallback(() => {
-    filePreviewCloseRef.current()
-  }, [])
   // @@@message-forward (#899) - open the forward picker; the dialog calls handleForwardTo to fan out.
   const handleForward = useCallback((msg: MessageItem | readonly MessageItem[]) => setForwardMessages([msg].flat()), []) // #2581 a send forwards whole
 
-  const filePreview = useMessageFilePreview({ onForward: handleForward, mobile, visible: shown, closeRightSurfaces, toast })
-  const openFilePreview = filePreview.open
-  filePreviewCloseRef.current = filePreview.close
+  const openMessageFile = useOpenMessageFile(activeChatId, toast)
   const handleOpenSettingsDrawer = useCallback(() => { if (activeChatId) openInfoTab(activeChatId) }, [activeChatId])
   // #1319 — anchor for the header ⋯ menu. The menu is portalled to document.body and positioned with
   // position:fixed off this button's rect, so an ancestor's overflow:hidden (the header) can't clip it.
@@ -169,18 +163,13 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   // Reset transient state when active chat changes
   useEffect(() => {
-    // @@@1503 — 右侧 surface 关闭归一到 closeRightSurfaces()(workspace/history/groupThread/agentSettings/drawer/
-    // announce 一把全关)。原先这里只零散关 drawer/announce/workspace、**漏了 showAgentSettings**(+ history/
-    // groupThread 在下方第二个 effect 里)→ 在 A 会话开着 Agent 设置面板时切到 B,面板残留泄漏。归一后切会话与
-    // opener 走同一 SSOT helper;下方冗余的第二个 reset effect 一并删除。
-    closeRightSurfaces()
     setShowHeaderMenu(false)
     isAtBottomRef.current = true
     messageProfile.card.close()
     setWhisperTarget(null)
     // @@@chat-open-nonce (#461) - also reset on mobile reopen of the SAME chat (openNonce bump), where
     // activeChatId is unchanged — so isAtBottomRef doesn't stay stale-false from a prior scroll-up.
-  }, [activeChatId, isRoomChatSurface, openNonce, closeRightSurfaces, messageProfile.card])
+  }, [activeChatId, isRoomChatSurface, openNonce, messageProfile.card])
 
   // A chat's tabs (a group's, a topic's, a private chat's — 主人 10-05) hold Apps' pages and files, the folder among them
   // (真源 §2.4), beside the messages on the task's tab engine (chat-tabs/chat-layouts): asked of the chat every way in.
@@ -195,11 +184,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     return { page: full, chatUp: inBlock ? !full : focused?.kind !== 'panel', infoShown: inBlock ? Boolean(info?.shown) : focused?.kind === 'info' }
   }, [activeChatId, inBlock])
   const handleOpenFolder = useCallback(() => {
-    if (activeChatId) {
-      closeRightSurfaces()
-      openPanelItem(activeChatId, folderItem())
-    }
-  }, [activeChatId, closeRightSurfaces])
+    if (activeChatId) openPanelItem(activeChatId, folderItem())
+  }, [activeChatId])
   // A block draws its shown tabs in the engine's slots; without a strip, one focused page covers the chat.
   const coverChat = (page: ReactNode) => mobile ? <RightPanel>{page}</RightPanel> : <div className="absolute inset-0 z-20 flex flex-col bg-[var(--bg)]">{page}</div>
   const inTabs = (infoPage: () => ReactNode) => !activeChatId ? null : blockHost ? <ChatTabPortals chatId={activeChatId} panel={panelContent} info={infoPage} /> : <ChatTabPage chatId={activeChatId} panel={(tab) => coverChat(panelContent(tab))} info={() => coverChat(infoPage())} />
@@ -210,9 +196,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     onCreateFailed: (error) => toast(t('topic.openFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error))),
   })
   const agentFlood = useAgentFloodNotice(activeChatId, messages)
-
-  // @@@1503 — 原「切换聊天关历史/群 thread 面板」那个 reset effect 已并入上方主 reset 的
-  // closeRightSurfaces()(history/成员列表都在 helper 内),reset 路径归一到单一 SSOT。
 
   const handleMessageVisible = useCallback((message: MessageItem) => {
     if (present && message.chat_id === activeChatId) markMessageVisible(message)
@@ -335,7 +318,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     onOpenTopicAnchor: openTopicChat,
     agentFloodNoticeMessageId: agentFlood.noticeMessageId,
     onAgentFloodUndone: agentFlood.reload,
-    onOpenFile: openFilePreview, onMentionMember: setMentionToInsert,
+    onOpenFile: openMessageFile, onMentionMember: setMentionToInsert,
     selectMode,
     selectedIds,
     onToggleSelect: toggleSelect,
@@ -357,7 +340,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     messageProfile.mainOpener,
     activeChat?.kind, controls, topicSurface.openTopicFromMessage, topicSurface.anchorsByMessageId,
     agentFlood.noticeMessageId, agentFlood.reload,
-    openFilePreview,
+    openMessageFile,
     selectMode,
     selectedIds,
     toggleSelect,
@@ -471,7 +454,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           position: 'relative',
         }}
       >
-        {filePreview.beside(<ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel"
+        <ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel"
           onClickCapture={mobile && present ? onMessageAreaTap : undefined} className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
         {opener.overlay}
         <div
@@ -504,7 +487,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* Message list —— 有行就画列表,与 loading 无关:加载中已有的行(盘缓存/乐观发送)照样可见,
           列表不会因为 loading 翻转被卸载重挂。骨架只在「在加载且一行都没有」时占位。 */}
-      {mobile && shown && !covered && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} name={isTopic ? sourceName ?? '' : shownActiveChatName} />}
+      {mobile && shown && !covered && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} />}
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
       {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}
@@ -564,37 +547,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         />
       </RunningBarSlot>}>
       {/* Input area — white card with rounded border floating in gray.
-          @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
+          @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位）。 */}
       {selectMode && (
-        // Desktop selection and editing use the same ACP slot frame; phone spacing stays local.
-        <div style={{ background: mobile ? 'transparent' : undefined, padding: mobile ? '8px 8px max(8px, env(safe-area-inset-bottom))' : 0, flexShrink: 0 }}>
-          <div
-            data-testid="message-select-bar"
-            style={{ display: 'flex', flexWrap: mobile ? 'wrap' : undefined, alignItems: 'center', gap: 10, padding: '8px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-surface)', background: 'var(--bg-secondary)' }}
-          >
-            <span style={{ flex: mobile ? '1 0 100%' : 1, fontSize: 'var(--font-body)', color: 'var(--text-secondary)', paddingLeft: 4 }}>{t('chatArea.selectedMessages', { count: selectedIds.size })}</span>
-            <button
-              onClick={exitSelectMode}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', cursor: 'pointer' }}
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              onClick={handleBatchForward}
-              disabled={selectedIds.size === 0}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: 'none', borderRadius: 'var(--radius-control)', background: selectedIds.size > 0 ? 'var(--primary)' : 'var(--border-subtle)', color: 'var(--card)', fontSize: 'var(--font-body)', cursor: selectedIds.size > 0 ? 'pointer' : 'default' }}
-            >
-              {t('forward.title')}
-            </button>
-            <button
-              onClick={handleBatchDelete}
-              disabled={selectedIds.size === 0}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: '1px solid var(--danger)', borderRadius: 'var(--radius-control)', background: 'var(--card)', color: 'var(--danger-fg)', fontSize: 'var(--font-body)', cursor: selectedIds.size > 0 ? 'pointer' : 'default', opacity: selectedIds.size > 0 ? 1 : 0.5 }}
-            >
-              {t('message.actions.delete')}
-            </button>
-          </div>
-        </div>
+        <MessageSelectBar mobile={mobile} count={selectedIds.size} onForward={handleBatchForward} onDelete={handleBatchDelete} onExit={exitSelectMode} />
       )}
       {/* 多选态只把输入框藏起来(和切走的面同一个 hidden),不卸载:卸载 = 编辑器拆掉再建,点「多选」/「取消」都卡一下。 */}
         <div data-chat-composer="" hidden={selectMode} style={{ padding: mobile ? '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))' : 0, flexShrink: 0 }}>
@@ -622,7 +577,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
 
         </div>
-        </ChatPaneContent>)}
+        </ChatPaneContent>
 
         {inTabs(infoPage)}
       </div>

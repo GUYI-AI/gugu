@@ -22,19 +22,23 @@ export const NAMESPACE_ROUTES = {
   app: {
     openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
     clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
-    checkInstalledApps: W, openInMenu: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
+    checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
     minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
     getHomeDirectory: W, getElectronVersion: W, getPlatform: W,
     // The folder an agent's task works in when none was picked: the account's.
     getSessionHomeDir: A,
+    ensureWorkFolder: A,
+    prepareExample: A,
+    // The menu uses the account's terminal setting and last choice. Launching the program stays in the window.
+    openInMenu: A, rememberOpenIn: A,
   },
   browser: {
-    agentState: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W, watchBrowserPage: W,
-    showBrowserContextMenu: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
-    inspectAnnotation: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
+    agentState: W, closeAgentBadgeLayers: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W,
+    layoutPage: W, releasePage: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
+    inspectAnnotation: W, setAnnotationBrowsing: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
     unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, getActiveBrowser: W, defaultBrowser: W,
-    importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
-    clearBrowsingData: W, kernelStatus: W, kernelAction: W,
+    importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, openDevTools: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
+    clearBrowsingData: W,
   },
   remotePorts: {
     open: W, release: W, answerPrompt: W, list: W, stop: W, forget: W, detect: W, bindBrowser: W, unbindBrowser: W, status: W,
@@ -79,6 +83,7 @@ export const CHANNEL_ROUTES: Readonly<Record<string, ChannelSide>> = {
   'workspace.files.createDocumentPreview': W,
   'workspace.files.createPagePreview': W,
   'workspace.files.createChatFolderPreview': W,
+  'workspace.files.createLocalPreview': W,
   'workspace.files.createRemotePreview': W,
   'workspace.files.setPreviewDocument': W,
   'workspace.files.previewAssetsChanged': W,

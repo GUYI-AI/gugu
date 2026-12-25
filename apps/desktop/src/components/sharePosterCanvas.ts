@@ -1,6 +1,7 @@
 // @@@share-poster (#903) - Pure canvas composition logic (no React) for share poster generation.
 // Kept in a separate .ts file to avoid react-refresh "only export components" warnings.
 
+import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { i18n } from '../i18n'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
@@ -252,14 +253,15 @@ export async function copyPosterToClipboard(canvas: HTMLCanvasElement): Promise<
 }
 
 /**
- * Triggers a PNG download of the poster canvas.
+ * Saves the poster as a PNG the way every save goes: the phone's WebView ignores an `<a download>` link.
  */
-export function downloadPoster(canvas: HTMLCanvasElement, filename = 'gugu-share.png'): void {
-  const url = canvas.toDataURL('image/png')
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
+export async function downloadPoster(canvas: HTMLCanvasElement, filename = 'gugu-share.png'): Promise<{ saved: boolean }> {
+  return saveWithFeedback('share-poster', filename, async (task) => {
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not encode poster as PNG')), 'image/png')
+    })
+    return task.save(blob, filename)
+  })
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────

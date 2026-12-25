@@ -13,7 +13,7 @@ function Checkbox({ className, indeterminate, ...props }: CheckboxPrimitive.Root
       data-slot="checkbox"
       indeterminate={indeterminate}
       className={cn(
-        'peer relative flex size-4 shrink-0 items-center justify-center rounded-sm border border-border-1 after:absolute after:-inset-x-3 after:-inset-y-2 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-border-destructive aria-invalid:aria-checked:border-background-neutral data-checked:border-background-neutral data-checked:bg-background-neutral data-checked:text-foreground-neutral data-indeterminate:border-background-neutral data-indeterminate:bg-background-neutral data-indeterminate:text-foreground-neutral',
+        'peer relative flex size-4 shrink-0 items-center justify-center rounded-sm border border-border-1 after:absolute after:-inset-x-3 after:-inset-y-2 data-disabled:cursor-not-allowed data-disabled:opacity-50 aria-invalid:border-border-destructive aria-invalid:aria-checked:border-background-neutral data-checked:border-background-neutral data-checked:bg-background-neutral data-checked:text-foreground-neutral data-indeterminate:border-background-neutral data-indeterminate:bg-background-neutral data-indeterminate:text-foreground-neutral',
         className
       )}
       {...props}

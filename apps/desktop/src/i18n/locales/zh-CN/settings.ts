@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -14,6 +15,7 @@ export default {
     "cancelling": "正在取消…",
     "continueLocalCleanup": "继续清理本机",
     "code": "邮箱验证码",
+    "smsCode": "短信验证码",
     "resend": "重新发送",
     "cancel": "取消",
     "deleting": "正在注销账号…",
@@ -109,6 +111,7 @@ export default {
     "unlinked": "未绑定",
     "linkGoogle": "绑定 Google",
     "unlinkGoogle": "解绑 Google",
+    "phone": "手机号",
     "sameEmailNote": "登录邮箱与 Google 地址相同，请先更换邮箱再解绑。",
     "working": "正在处理…",
     "retry": "重试",
@@ -155,9 +158,12 @@ export default {
     }
   },
   "account": {
+    "switch": "切换账号",
+    "switchNote": "退出当前账号，使用其他账号登录。",
     "occupation": "身份",
     "occupationRequired": "选择「其他」时，请填写你的职业",
     "occupationReadFailed": "无法读取身份信息，请检查网络后重试",
+    "occupationUnread": "无法读取身份信息",
     "occupationUnset": "未选择",
     "intro": "头像、名称和简介是别人在咕咕里看到的你。",
     "avatar": "头像",
@@ -698,6 +704,9 @@ export default {
       "oneLine": {
         "runThis": "在该设备上运行（无需 root）：",
         "next": "然后打开输出的链接，点击「允许」。短码 15 分钟内有效。",
+        "nextPaste": "然后把输出的链接粘贴到这里。15 分钟内有效。",
+        "approveLink": "粘贴链接",
+        "approveLinkInvalid": "不是这个后端的登录链接",
         "wgetToggle": "没有 curl？用 wget",
         "curlToggle": "改用 curl",
         "limitCheckFailed": "暂时查不到机器上限，稍后再查。",
@@ -974,7 +983,6 @@ export default {
       "sshNote": "咕咕 server 仍会保留。要一并删除，请选「卸载咕咕 server」。",
       "title": "移除「{{name}}」？"
     },
-    "renameFailed": "重命名失败，请稍后重试。",
     "replaced": {
       "hint": "可能已被「{{name}}」顶替",
       "why": "它与在线的「{{name}}」主机名和种类均相同，但已离线，且出现时间早于「{{name}}」。这通常由重装咕咕或更换数据目录导致，旧记录不会自动消失。两台机器也可能同名，请确认是同一台后再移除。",
@@ -985,7 +993,6 @@ export default {
     "retry": "重试",
     "runsAsRoot": "以管理员身份运行",
     "runsAsRootHint": "以 root 运行，智能体能改动整台机器的文件。",
-    "save": "保存",
     "search": "搜索名称、系统或地址",
     "serverVersion": "咕咕 server {{version}}",
     "title": "设备",
@@ -1060,9 +1067,10 @@ export default {
     "addScreenshot": "添加截图",
     "attachments": {
       "title": "会一起发送（只在点「提交」时上传）",
+      "contents": "可能含屏幕和对话；记录和日志里常见密钥已隐去",
       "journal": "这个会话的记录（报告的那一轮或最近 3 轮）",
       "record": "智能体自己的记录（同一时间段）",
-      "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
+      "logs": "本机日志（出事前 10 分钟起）",
       "environment": "版本 {{version}}",
       "device": "设备与窗口信息、最近的报错",
       "notSent": "不发送",
@@ -1127,7 +1135,7 @@ export default {
     "invalidTier": "无法读取会员信息，请更新应用后重试"
   },
   "model": {
-    "membersOnly": "开通会员后可用",
+    "membersOnly": CN_BUILD ? '当前账号无法使用以下模型' : "开通会员后可用",
     "noMatch": "没有匹配的模型",
     "providerName": "咕咕",
     "providedDescription": "咕咕账号自带",
@@ -1170,6 +1178,7 @@ export default {
     },
     "hours": "{{value}} 小时",
     "loadError": "无法加载，请稍后重试。",
+    "unread": "无法加载用量",
     "metric": "热力图显示的量",
     "metrics": {
       "sessions": "智能体",
@@ -1377,9 +1386,9 @@ export default {
     "recoverBody": "恢复后，此设备可使用你的密码。当前恢复码随即失效，并生成新的恢复码。",
     "unlock": "解锁",
     "recover": "恢复",
-    "notifySave": "请求保存密码",
-    "notifyUse": "请求使用密码",
-    "notifyDevice": "「{{name}}」请求使用你的密码",
+    "bellSave": "请求保存 {{site}} 的密码",
+    "bellUse": "请求使用 {{site}} 的密码",
+    "bellDevice": "请求使用你的密码",
     "errors": {
       "systemStorage": "这台电脑的系统密码存储不可用，请稍后重试。",
       "cannotUnlock": "本人验证未通过。",

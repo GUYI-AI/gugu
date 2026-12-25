@@ -27,6 +27,7 @@ import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context
 import { withLaunchedReview, type ClaudeReviewRunContext } from '@main/core/agents/claude-reviewer';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
 import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } from '@main/core/sessions/committed-turn-observer';
+import { forgetInstructionsAfterCompaction, noteInstructionsCarried } from '@main/core/sessions/instructions-turns';
 import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
@@ -273,6 +274,10 @@ const acpWorker = lazyWorker(
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
+          void forgetInstructionsAfterCompaction(event).catch((error: unknown) =>
+            log.error('Committed turn: a compaction was not noted for the owner instructions', { sessionId: event.sessionId, error }));
+          void noteInstructionsCarried(event).catch((error: unknown) =>
+            log.error('Committed turn: carried owner instructions were not noted', { sessionId: event.sessionId, error }));
           void runningTurns.committed(event).catch((error: unknown) =>
             log.error('Committed turn: could not finish saving it', { sessionId: event.sessionId, turnId: event.turn.id, error }));
         },

@@ -1,6 +1,13 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "正在下载…",
+    "done": "已保存",
+    "keepOpen": "请让咕咕留在前台",
+    "cancel": "取消"
+  },
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
@@ -109,9 +116,10 @@ export default {
     },
     "attachment": "[附件]",
     "backToList": "返回对话列表",
+    "backToListUnread": "返回对话列表，别处有 {{count}} 条未读",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInChatFolder": "在聊天文件夹中显示", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInChatFolder": "在聊天文件夹中显示", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览", "emptyTable": "表格是空的", "column": "第 {{index}} 列", "firstRows": "前 {{shown}} 行", "firstColumns": "前 {{shown}} 列", "tableCut": "只显示{{parts}}", "tableCutJoin": "、", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
@@ -150,6 +158,10 @@ export default {
     "selectedMessages": "已选 {{count}} 条",
     "selectedMessages_one": "已选 {{count}} 条",
     "selectedMessages_other": "已选 {{count}} 条",
+    "deleteSelectedTitle_one": "删除 {{count}} 条消息",
+    "deleteSelectedTitle_other": "删除 {{count}} 条消息",
+    "deleteSelectedConfirm_one": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
+    "deleteSelectedConfirm_other": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
     "settings": {
       "conversation": "对话设置",
       "members": "聊天成员"
@@ -217,6 +229,23 @@ export default {
     }
   },
   "chatList": {
+    "selectMany": "多选",
+    "selectedCount": "已选 {{count}} 个",
+    "selectAll": "全选",
+    "exitSelection": "退出多选",
+    "switchModel": "换模型",
+    "archiveAgents": "归档智能体",
+    "nameSeparator": "、",
+    "modelSwitched": "{{name}}已换成 {{model}}",
+    "modelsSwitched": "{{count}} 个智能体已换成 {{model}}",
+    "modelSwitchFailed": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelListFailed": "读不到 {{names}} 的模型列表",
+    "modelSignedOut": "{{names}} 的引擎还没登录",
+    "modelNoneShared": "这几个没有都能用的模型",
+    "modelNone": "没有可换的模型",
+    "batchFailed": "{{count}} 个没有改成",
     "unpinFromSidebar": "取消固定到左侧栏",
     "hide": "从列表隐藏",
     "createAgent": "新建智能体",
@@ -465,6 +494,8 @@ export default {
     "selected_one": "已选 {{count}} 个",
     "selected_other": "已选 {{count}} 个",
     "shareFailed": "分享失败，请稍后重试",
+    "preparingShare": "正在准备分享…",
+    "preparingOpen": "正在准备打开…",
     "shareToApps": "分享到其他应用",
     "title": "转发"
   },
@@ -617,9 +648,9 @@ export default {
       "bioPlaceholder": "一句话，如 汇总竞品动态，收发文件",
       "create": "创建",
       "connect": "接入",
-      "waitingFor": "等{{name}}第一次来取消息",
+      "waitingFor": "等{{name}}连上",
       "linked": "已接通",
-      "polledAgo": "{{time}}来取过消息",
+      "polledAgo": "{{time}}连接过",
       "key": "密钥",
       "copy": "复制",
       "keyCopied": "密钥已复制",
@@ -628,10 +659,10 @@ export default {
       "copyInstructions": "复制接入说明",
       "instructionsCopied": "接入说明已复制",
       "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
-      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种都要登记，或者登记它们共同的开头 {{root}}/。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "资料",
-      "lastPoll": "最近来取",
-      "neverPolled": "还没来取过",
+      "lastPoll": "最近连接",
+      "neverPolled": "还没连上",
       "reset": "重新生成密钥",
       "inGroup": "所在的群",
       "receives": "收到什么",
@@ -639,7 +670,7 @@ export default {
       "listenActive": "本群所有新消息",
       "sectionSwitch": "停用与删除",
       "disable": "停用",
-      "disabledOn": "停用期间它取不到也发不了消息；打开后用原来的密钥照常接入。",
+      "disabledOn": "停用期间它收不到也发不了消息；打开后用原来的密钥照常接入。",
       "delete": "删除机器人",
       "deleted": "已删除",
       "resetTitle": "重新生成「{{name}}」的密钥？",
@@ -649,14 +680,14 @@ export default {
       "deleteBody": "它会离开本群，密钥立刻失效。它发过的消息保留。",
       "deleteConfirm": "删除",
       "disabledLine": "已停用",
-      "waitingLine": "等第一次来取",
+      "waitingLine": "还没连上",
       "notLinked": "没接通",
-      "idleHours": "{{count}} 小时没来取消息了",
-      "idleHours_one": "{{count}} 小时没来取消息了",
-      "idleHours_other": "{{count}} 小时没来取消息了",
-      "idleDays": "{{count}} 天没来取消息了",
-      "idleDays_one": "{{count}} 天没来取消息了",
-      "idleDays_other": "{{count}} 天没来取消息了"
+      "idleHours": "{{count}} 小时没连接了",
+      "idleHours_one": "{{count}} 小时没连接了",
+      "idleHours_other": "{{count}} 小时没连接了",
+      "idleDays": "{{count}} 天没连接了",
+      "idleDays_one": "{{count}} 天没连接了",
+      "idleDays_other": "{{count}} 天没连接了"
     },
     "webhooks": {
       "dmIntro": "外部系统拿到地址，就能往这个私聊发消息。地址相当于密码，只发给要用的系统。",
@@ -813,8 +844,10 @@ export default {
     "directTopicSource": "来自私聊「{{name}}」",
     "backToDirect": "回到私聊",
     "backToGroup": "回到群",
+    "search": "搜索",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",
+    "peopleAndAgents": "{{people}}，{{agents}}",
     "people": "{{count}} 人",
     "people_one": "{{count}} 人",
     "agents": "{{count}} 个智能体",
@@ -853,11 +886,6 @@ export default {
   "message": {
     "myAgentTag": "我的智能体",
     "removedMemberName": "{{name}}（已移除）",
-    "botStep": {
-      "waiting": "等{{name}}来取",
-      "taken": "{{name}}已取走",
-      "expired": "{{name}}一直没来取，这条已过期"
-    },
     "botTag": "机器人",
     "webhookTag": "Webhook",
     "webhookCardBody": "这条消息来自外部系统。回复不会发给该系统。",
@@ -965,15 +993,18 @@ export default {
       "questionInSession": "到智能体里回答"
     },
     "unread": "未读",
-    "aiSent": "AI 发送",
-    "agentSentForYou": "由 {{agent}} 代你发送",
+    "aiSent": CN_BUILD ? "AI 生成" : "AI 发送",
+    "aiNote": "（内容由 AI 生成）",
+    "agentSentForYou": CN_BUILD ? "由 {{agent}} 代你发送 · AI 生成" : "由 {{agent}} 代你发送",
     "openSendingAgent": "打开 {{agent}} 的对话",
     "sendingAgentRemoved": "代发智能体已移除",
     "openSendingAgentFailed": "无法打开代发智能体的对话",
     "viaApp": "由『{{app}}』应用代你发送",
     "viaAppFor": "由『{{app}}』应用代 {{name}} 发送",
     "voice": "语音消息 {{duration}}",
+    "whisperBetween": "{{from}} 给 {{to}} 的悄悄话",
     "whisperBoth": "仅你与对方可见的悄悄话",
+    "whisperFrom": "{{from}} 发的悄悄话",
     "whisperOnlyYou": "仅你可见的悄悄话",
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
@@ -990,7 +1021,6 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "notDelivered": "「{{chatName}}」中的消息未送达",
     "chatById": "会话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",
     "sendFailed": "发送失败"
@@ -1009,6 +1039,36 @@ export default {
     },
     "searchChats": "搜索对话",
     "title": "发送到"
+  },
+  "safety": {
+    "report": "举报",
+    "ipRegion": "IP 属地",
+    "reportMessage": "举报消息",
+    "reportUser": "举报用户",
+    "reportAgent": "举报智能体",
+    "reportGroup": "举报群聊",
+    "reason": "举报原因",
+    "reasonsFailed": "举报原因没加载出来，请重试",
+    "note": "补充说明",
+    "notePlaceholder": "补充说明（选填）",
+    "submit": "提交",
+    "submitted": "举报已提交",
+    "submitFailed": "举报没提交成功，请重试",
+    "rejectedLabel": "未通过审核",
+    "albumImagesRejected": "{{count}} 张未通过审核",
+    "albumFilesRejected": "{{count}} 个未通过审核",
+    "refused": {
+      "content_rejected": "内容不符合规定，这条消息没有发出。请修改后重新发送。",
+      "account_restricted": "账号已被限制，暂时不能操作。",
+      "friendship_unavailable": "无法给对方发消息。",
+      "group_unavailable": "这个群已停用。"
+    },
+    "denied": {
+      "content_rejected": "内容不符合规定，请修改后重试。",
+      "account_restricted": "账号已被限制，暂时不能操作。",
+      "friendship_unavailable": "无法添加对方。",
+      "group_unavailable": "这个群已停用。"
+    }
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>：",

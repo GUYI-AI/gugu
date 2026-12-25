@@ -103,7 +103,7 @@ export function AcpAuthenticateSignIn({
       <DialogHeader>
         <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="pt-1" data-testid={failed ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
+      <DialogContentArea data-testid={failed ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
         <SignInLinkBody
           phase={failed ? 'failed' : view.phase === 'starting' ? 'starting' : 'waiting'}
           link={link}

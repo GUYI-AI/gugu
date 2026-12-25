@@ -1,4 +1,4 @@
-// The attachments function (gugu-supabase supabase/functions/attachments), one client for every host: the renderer, main,
+// The attachments function (gugu-backend supabase/functions/attachments), one client for every host: the renderer, main,
 // the agent inbox and the session MCP server all call these (#7290 gugu-3; 统筹 10-17: one copy, in core). Where the
 // server is and whose token comes in, every time: the MCP server has its own (its context), the others read this
 // build's config (`configuredEndpoint`).
@@ -948,9 +948,11 @@ export async function placeAttachment(endpoint: AttachmentsEndpoint, args: Place
 }
 
 /**
- * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and is a
- * stored file from now on, the same content (its stamp and read-only unchanged). Only the account of the device that
- * keeps the file settles it, with the bytes it published; settled again, it answers the file as it is.
+ * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and from now on
+ * is what any upload of them makes it, by the one upload classifier (`workspaceUpload`): text within the live-text limit a
+ * live document, anything else a stored file; the same content either way (its stamp and read-only unchanged). Only the
+ * account of the device that keeps the file settles it, with the bytes it published; settled again, it answers the file
+ * as it is.
  */
 export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { item_id: string; staging_key: string }): Promise<{ status: 'stored'; item_id: string; updated_at: string }> {
   const answer = await call(endpoint, 'file-upload-settle', { ...args }) as { status?: string; item_id?: string; updated_at?: string }

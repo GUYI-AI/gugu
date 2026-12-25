@@ -11,6 +11,15 @@
   height: 100%;
 }
 
+/* @@@session-frame-layer — marked while one of the session page's popups is modal (markModalFrame.ts). */
+[data-emdash-slot] {
+  z-index: 5;
+}
+
+[data-emdash-slot][data-page-dialog] {
+  z-index: var(--z-modal);
+}
+
 .gg-session-frame-placeholder {
   position: absolute;
   inset: 0;

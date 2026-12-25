@@ -67,6 +67,7 @@ const hooks = vi.hoisted(() => ({
   clipboard: vi.fn(),
   send: vi.fn<typeof dispatchForApp>(),
   members: vi.fn(),
+  surfaceChat: vi.fn(),
   resourceChatOf: vi.fn<() => Promise<string>>(),
   agentSessionContext: vi.fn<typeof agentSessionContext>(),
   localRootOf: vi.fn<typeof localRootOf>(),
@@ -152,11 +153,13 @@ vi.mock('./app-workspace-location', async (load) => ({
   localRootOf: hooks.localRootOf,
 }));
 vi.mock('./apps-root', () => ({
+  windowAppSelection: () => null,
   appsService: () => ({
     get: () => ({ manifest: { name: 'Notebook', ...(hooks.preview.fixture ? { contributes: { tabs: [{ name: 'card', entry: 'card.html', widget: { height: 120 } }] } } : {}), apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
     origins: () => ({ [APP]: 'market' }),
+    isInstalled: () => true,
     isEnabled: () => hooks.enabled,
     agentReach: () => hooks.reach,
     approvedScripts: () => hooks.approved,
@@ -166,7 +169,7 @@ vi.mock('./apps-root', () => ({
 vi.mock('./app-files', async (load) => ({
   ...await load<typeof import('./app-files')>(),
   resourceChatOf: hooks.resourceChatOf,
-  surfaceChatOf: async () => ({ id: CHAT, name: 'Notes', kind: 'group' }),
+  surfaceChatOf: hooks.surfaceChat,
   chatMembersOf: hooks.members,
   chatsOf: hooks.chatList,
   ...hooks.files,
@@ -236,7 +239,7 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
+  answerCall, answerBoundPage, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
   unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
@@ -271,6 +274,7 @@ beforeEach(() => {
   deliver.mockResolvedValue(undefined);
   hooks.send.mockResolvedValue({ cancelled: true });
   hooks.members.mockResolvedValue([member]);
+  hooks.surfaceChat.mockResolvedValue({ id: CHAT, name: 'Notes', kind: 'group' });
   hooks.resourceChatOf.mockResolvedValue(CHAT);
   hooks.agentSessionContext.mockResolvedValue(null);
   hooks.sessionMachine.mockResolvedValue(null);
@@ -290,6 +294,65 @@ afterEach(() => {
   for (const id of [PAGE, AGENT_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
   setAppBridgeHost(null);
   contents.clear();
+});
+
+describe('the account drawing a group page', () => {
+  // Use the real selection transition while the App bundle stays in memory.
+  const select = async (id: string | null) => {
+    const { selectWindowApps } = await vi.importActual<typeof import('./apps-root')>('./apps-root');
+    if (selectWindowApps(id)) unbindAppSurface(PAGE);
+  };
+  const group = { id: CHAT, groupId: CHAT, name: 'Shared', kind: 'group' as const };
+  const folder = { workspace: folderWorkspace('this-device', '/workspace/first'), machine: 'First', path: '/workspace/first', online: true };
+  const open = () => bind(PAGE, { conversation: CHAT, resourceChat: CHAT });
+
+  afterEach(() => select(null));
+
+  it('keeps a read on refresh but reads the same group again after switching accounts', async () => {
+    await select('A');
+    hooks.capabilities.add('files:read');
+    hooks.isThisDevice.mockResolvedValue(true);
+    hooks.surfaceChat.mockResolvedValueOnce({ ...group, folders: [folder] }).mockResolvedValue(group);
+    await open();
+    expect(await call(PAGE, 'getContext')).toMatchObject({ value: { chat: { folders: [{ machine: 'First' }] } } });
+    await select('A');
+    expect(await call(PAGE, 'getContext')).toHaveProperty('value.chat.folders');
+    await select('B');
+    await open();
+    const next = await call(PAGE, 'getContext');
+    expect(next).toMatchObject({ ok: true, value: { chat: group } });
+    expect(next).not.toHaveProperty('value.chat.folders');
+    expect(hooks.surfaceChat).toHaveBeenCalledTimes(2);
+  });
+
+  it('neither joins an earlier visit’s read nor lets it finish into the next one', async () => {
+    await select('A');
+    await open();
+    const started = Promise.withResolvers<void>();
+    const late = Promise.withResolvers<typeof group>();
+    hooks.surfaceChat.mockImplementationOnce(() => { started.resolve(); return late.promise; });
+    const first = call(PAGE, 'getContext');
+    await started.promise;
+    await select('B');
+    await select('A');
+    await open();
+    const again = call(PAGE, 'getContext');
+    await vi.waitFor(() => expect(hooks.surfaceChat).toHaveBeenCalledTimes(2));
+    late.resolve(group);
+    expect(await first).toMatchObject({ ok: false });
+    expect(await again).toMatchObject({ ok: true, value: { chat: { name: 'Notes' } } });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ value: { chat: { name: 'Notes' } } });
+  });
+
+  it('tells the background the chat sent by the window without exposing mount paths', async () => {
+    await open();
+    const page = appSurfaceBindingForTests(PAGE)!;
+    const result = await answerBoundPage(page, false, 'sendToBackground', { message: 42 }, vi.fn(), { chat: { ...group, folders: [folder] } });
+    expect(result).toEqual(ok());
+    expect(contents.get(BACKGROUND)!.send).toHaveBeenCalledWith(expect.any(String), {
+      type: 'from-view', message: 42, from: expect.objectContaining({ chat: group }),
+    });
+  });
 });
 
 describe('binding an App surface', () => {
@@ -524,7 +587,7 @@ describe('workspace details in App context', () => {
     const workspace = sessionWorkspace(SESSION);
     hooks.agentSessionContext.mockResolvedValue({
       sessionId: SESSION, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID,
-      workspaceId: 'notebook-copy', workspaceRoot, model: null, modelLabel: null,
+      workspaceId: 'notebook-copy', workspaceRoot, agentId: `user:${AGENT}`, model: null, modelLabel: null,
     });
     await bind(PAGE, { workspace });
     const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, taskHome: true };
@@ -542,12 +605,12 @@ describe('workspace details in App context', () => {
   it('names the chat a local task was created in', async () => {
     const workspace = sessionWorkspace(SESSION);
     hooks.agentSessionContext.mockResolvedValue({
-      sessionId: SESSION, projectId: 'local-row', workspaceId: 'w', workspaceRoot: canonicalPath('/workspace/w'), model: null, modelLabel: null,
+      sessionId: SESSION, birthChatId: 'group-chat', projectId: 'local-row', workspaceId: 'w', workspaceRoot: canonicalPath('/workspace/w'), model: null, modelLabel: null,
     });
-    hooks.birthGroup.mockResolvedValue({ chatId: 'group-chat', asTask: true });
+    hooks.birthGroup.mockRejectedValue(new Error('The window has no session database'));
     await bind(PAGE, { workspace });
     expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, chatId: 'group-chat' } } });
-    expect(hooks.birthGroup).toHaveBeenCalledWith(SESSION);
+    expect(hooks.birthGroup).not.toHaveBeenCalled();
   });
 
   it('gives a remote task the machine roster facts and the chat it was created in', async () => {
@@ -651,6 +714,18 @@ describe('dispatch at the App host boundary', () => {
       session: SESSION, conversation: { chat: TOPIC, files: CHAT }, folders: [],
     }, expect.objectContaining({ from: undefined }));
     expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, ask);
+  });
+
+  it('keeps the group and members supplied by the drawing window for account-side dispatch', async () => {
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT });
+    const chat = { id: CHAT, name: 'On screen', kind: 'group' as const, groupId: CHAT };
+    const members = [{ ...member, kind: 'agent' as const, avatar: 'data:image/png;base64,YQ==' }];
+    const input = { text: 'Notes', chat: 'untrusted-chat' };
+    const reply = await answerBoundPage(appSurfaceBindingForTests(PAGE)!, true, 'dispatch', input, vi.fn(), { chat, members });
+    expect(reply).toEqual(ok({ cancelled: true }));
+    expect(hooks.send).toHaveBeenCalledExactlyOnceWith(APP, input, expect.objectContaining({
+      chat: { id: CHAT, name: 'On screen', members }, conversation: { chat: TOPIC, files: CHAT },
+    }), expect.anything());
   });
 
   it('reads members for a newer App as the agent working its page when the effect is used', async () => {
@@ -934,6 +1009,21 @@ describe('extension host method routing', () => {
     expect(hooks.agents.readHistory).toHaveBeenCalledExactlyOnceWith({ ...args, visibleAgents });
     expect(await answerCall(program, 'readAgentHistory', { ...args, before: '0' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a bound desktop page in the account, retaining permissions and delegating native operations', async () => {
+    await bind();
+    const page = appSurfaceBindingForTests(PAGE)!;
+    const ask = (method: string) => answerBoundPage(page, false, method, {}, vi.fn());
+    expect(await ask('listAgents')).toMatchObject({ ok: false, code: 'denied' });
+    expect(hooks.agents.list).not.toHaveBeenCalled();
+    hooks.capabilities.add('agents:read');
+    const agents = [{ agentId: 'local-agent', deviceId: null }];
+    hooks.agents.list.mockResolvedValue({ agents, unreached: [] });
+    expect(await ask('listAgents')).toEqual(ok(agents));
+    expect(await ask('getContext')).toMatchObject({ ok: false, code: 'denied' });
+    hooks.enabled = false;
+    expect(await ask('getContext')).toMatchObject({ ok: false, code: 'denied' });
   });
 
   it('returns agent rows or the observation report requested by the caller', async () => {

@@ -817,7 +817,11 @@ describe('ChatMessageComposer', () => {
     await typeInComposer('@zsf')
     expect(options().some((text) => text.includes('张三丰'))).toBe(true)
     await typeInComposer('@数学')
-    expect(options().some((text) => text.includes('Ada Lovelace'))).toBe(true)
+    expect(options().some((text) => text.includes('数学家'))).toBe(true)
+    await pressEnter()
+    await flush()
+    // The row reads my alias; what is written into the message is the person's own name.
+    expect(readComposer(container.querySelector('[contenteditable]') as HTMLElement)).toBe('@Ada Lovelace ')
   })
   it('3a no match keeps the popup with「没有匹配的成员」until the text reads as a sentence', async () => {
     await harness.render(createElement(ChatMessageComposer, {

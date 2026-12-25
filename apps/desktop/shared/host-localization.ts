@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { SUPPORTED_LOCALES, type SupportedLocale } from './locale'
 
 // @@@host-system-languages — 宿主真实系统语言列表的同步取值通道(sendSync)。renderer 在首帧之前
@@ -26,7 +27,6 @@ const HOST_CATALOG = {
         key: '已按键', navigate: '已打开网页', reload: '已刷新网页', view: '已查看网页',
       },
     },
-    teamPaymentTitle: '团队积分充值',
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
@@ -43,7 +43,8 @@ const HOST_CATALOG = {
       agentRuntimeNotConnected: '智能体运行时尚未连接。',
       engineWithoutGuguModels: '这个智能体的引擎不支持咕咕提供的模型。',
       guguModelNotOpen: '这个咕咕模型尚未对当前智能体开放（{model} / {protocol}）。',
-      membershipRequired: '咕咕 {model} 需要开通会员。',
+      membershipRequired: CN_BUILD ? '咕咕 {model} 当前不可用，请换一个模型。' : '咕咕 {model} 需要开通会员。',
+      noAppMarket: '国内版没有应用市场。',
       shareAgentUnavailable: '该任务暂无可分享的智能体身份。',
       sessionRuntimeUnavailable: '任务页运行时不可用。',
       linkedSessionMissing: '映射的任务或会话已不存在。',
@@ -95,14 +96,19 @@ const HOST_CATALOG = {
       restore: '还原',
       close: '关闭',
     },
+    album: {
+      saved: '已保存到相册',
+    },
     barcodeScan: {
       hint: '将二维码放入框内',
       cancel: '取消',
     },
     /** 安卓通知渠道名 —— 用户在系统「设置 → 应用 → 咕咕 → 通知」的类别列表里看到的名字(product spec)。 */
     notificationChannels: {
-      alerts: '提醒',
-      quiet: '静音提醒',
+      alerts: '消息',
+      quiet: '静音消息',
+      backgroundWatch: '后台运行',
+      phoneAgent: '手机智能体',
     },
     /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
     chatCard: {
@@ -131,6 +137,22 @@ const HOST_CATALOG = {
      */
     sessionHost: {
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
+      /** 密码卡的结果,咕咕系统交给发起请求的 agent;会话里人也看得到。id 不进正文(放投递的上下文格)。 */
+      passwordRequest: {
+        filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
+        unavailable: '代填没有完成：页面可能已经变了。确认标签页还在那个页面后，需要时重新发起。',
+        approved: '你的代填请求已获本人批准。',
+        rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
+        expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
+        invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
+        cancelled: '你的代填请求已取消。这次请求已结束，不要继续使用；需要时重新发起。',
+      },
+      passwordSave: {
+        saved: '你的密码保存请求有结果了：本人已保存。以后用 password_credentials 里的这条 credentialId；保存的值不会返回给你。',
+        rejected: '你的密码保存请求有结果了：本人拒绝保存。不要再次请求，除非本人主动要求。',
+        expired: '你的密码保存请求有结果了：这次保存请求已过期，本人没有处理。需要时重新发起。',
+        invalidated: '你的密码保存请求有结果了：这次保存请求已失效。需要时重新发起。',
+      },
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -212,11 +234,9 @@ const HOST_CATALOG = {
       credentialUnavailable: {
         signedOut: '咕咕:登录已失效。请在咕咕中重新登录后重新发送',
         modelUnavailable: '咕咕:该模型当前不可用。请切换模型后重新发送',
-        membership: '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
+        membership: CN_BUILD ? '咕咕:当前使用的咕咕模型不可用。请切换模型后重新发送' : '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
         serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
-        teamMonthlyCap: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。',
-        teamCredits: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。',
       },
     },
   },
@@ -233,7 +253,6 @@ const HOST_CATALOG = {
         key: 'Pressed a key', navigate: 'Opened the page', reload: 'Reloaded the page', view: 'Read the page',
       },
     },
-    teamPaymentTitle: 'Team credit payment',
     accountProcess: {
       title: "This account's tasks could not start",
     },
@@ -248,7 +267,8 @@ const HOST_CATALOG = {
       agentRuntimeNotConnected: 'The agent runtime is not connected yet.',
       engineWithoutGuguModels: "This agent's engine does not support Gugu models.",
       guguModelNotOpen: 'This Gugu model is not available to this agent ({model} / {protocol}).',
-      membershipRequired: 'Gugu {model} requires a membership.',
+      membershipRequired: CN_BUILD ? 'Gugu {model} is not available. Switch to another model.' : 'Gugu {model} requires a membership.',
+      noAppMarket: 'This edition has no App market.',
       shareAgentUnavailable: 'This task has no agent identity to share yet.',
       sessionRuntimeUnavailable: 'The task runtime is not available.',
       linkedSessionMissing: 'The linked task or session no longer exists.',
@@ -298,13 +318,18 @@ const HOST_CATALOG = {
       restore: 'Restore',
       close: 'Close',
     },
+    album: {
+      saved: 'Saved to your photo album',
+    },
     barcodeScan: {
       hint: 'Place the QR code inside the frame',
       cancel: 'Cancel',
     },
     notificationChannels: {
-      alerts: 'Alerts',
-      quiet: 'Silent alerts',
+      alerts: 'Messages',
+      quiet: 'Silent messages',
+      backgroundWatch: 'Background running',
+      phoneAgent: 'Phone agent',
     },
     chatCard: {
       messagesOne: '{count} new message',
@@ -321,6 +346,21 @@ const HOST_CATALOG = {
     },
     sessionHost: {
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
+      passwordRequest: {
+        filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
+        unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
+        approved: 'Your fill request was approved.',
+        rejected: 'Your fill request was declined. It is closed; request again if needed.',
+        expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
+        invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
+        cancelled: 'Your fill request was cancelled. It is closed; request again if needed.',
+      },
+      passwordSave: {
+        saved: 'Your request to save a password was accepted: it is saved. Use its credentialId from password_credentials from now on; the saved values are not returned to you.',
+        rejected: 'Your request to save a password was declined. Do not ask again unless the person asks you to.',
+        expired: 'Your request to save a password expired without an answer. Request again if needed.',
+        invalidated: 'Your request to save a password is no longer valid. Request again if needed.',
+      },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
@@ -391,11 +431,9 @@ const HOST_CATALOG = {
       credentialUnavailable: {
         signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
         modelUnavailable: 'Gugu: this model is currently unavailable. Switch to another model, then resend',
-        membership: 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
+        membership: CN_BUILD ? 'Gugu: the Gugu model you are using is not available. Switch models, then resend' : 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
         serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
-        teamMonthlyCap: 'You have used your monthly team credit limit. Only your AI use is paused; other members are not affected. Ask an administrator to raise your limit.',
-        teamCredits: 'Team credits have run out. AI use is paused for everyone. Ask an administrator to top up.',
       },
     },
   },

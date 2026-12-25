@@ -45,11 +45,22 @@ private func read(_ runtime: GuguJavaScriptRuntime, _ input: [String: Any]) thro
             try require(rejected["ok"] as? Bool == false && rejected["code"] as? String == "cloud_protocol_error", "Older/incomplete inbox row fabricated source facts")
         }
         cases.append("missing_client_message_id_identity_or_private_file_columns_are_not_silently_fabricated")
-        var file = row; file["content_type"] = "file"; file["file_item_id"] = UUID().uuidString.lowercased()
-        var attachment = input; attachment["row"] = file
-        let rejectedFile = try read(runtime, attachment)
-        try require(rejectedFile["code"] as? String == "unsupported", "Unverified private attachment was admitted as plain text")
-        cases.append("private_attachments_require_the_verified_adapter_before_inbox_admission")
+        // An attachment is delivered as what was sent (name, type, caption) and that this phone cannot open it: never as bytes,
+        // and never refused, since a refused row stays unread and holds every later row of this agent's inbox.
+        var file = row; file["content_type"] = "attachment"; file["file_item_id"] = UUID().uuidString.lowercased()
+        file["content"] = "[附件] jacket.png"
+        let projectedFile = try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": file])
+        let fileEnvelope = (projectedFile["data"] as? [String: Any])?["envelope"] as? String ?? ""
+        try require(projectedFile["ok"] as? Bool == true && fileEnvelope.contains("jacket.png") && fileEnvelope.contains("This iPhone cannot open files"), "An attachment row was not delivered with what this phone can say about it")
+        _ = try GuguIOSInboxDelivery(row: file, projection: projectedFile)
+        cases.append("attachment_rows_are_delivered_by_name_without_bytes")
+        // A webhook post has no sender: its webhook speaks for it, as the shared reader delivers it.
+        var hook = row; hook["sender_user_id"] = NSNull(); hook["sender_type"] = NSNull(); hook["is_whisper"] = false; hook["to_user_ids"] = NSNull()
+        hook["reply_to_message_id"] = NSNull(); hook["reply_to_sender_user_id"] = NSNull(); hook["via_webhook"] = UUID().uuidString.lowercased(); hook["via_webhook_name"] = "Build bot"
+        let projectedHook = try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": hook])
+        try require(projectedHook["ok"] as? Bool == true && (((projectedHook["data"] as? [String: Any])?["envelope"] as? String) ?? "").contains("Build bot"), "A webhook post was not delivered")
+        _ = try GuguIOSInboxDelivery(row: hook, projection: projectedHook)
+        cases.append("webhook_posts_are_delivered")
         var invalidRow = row; invalidRow["id"] = "new-random-placeholder"; var changed = input; changed["row"] = invalidRow
         let rejectedID = try read(runtime, changed)
         try require(rejectedID["code"] as? String == "cloud_protocol_error", "Projection invented a replacement message identity")
@@ -61,6 +72,18 @@ private func read(_ runtime: GuguJavaScriptRuntime, _ input: [String: Any]) thro
         var missingPair = row; missingPair["to_user_ids"] = NSNull(); var pairInput = input; pairInput["row"] = missingPair
         try require(try read(runtime, pairInput)["code"] as? String == "cloud_protocol_error", "Private message without exact recipient was projected as public")
         cases.append("line_terminated_machine_fields_and_missing_whisper_pair_fail_closed")
+        // A failed chat turn's notice is the shared row (`disclosureRow`): a system row under the turn's stable id, saying the
+        // error as the provider wrote it, its marker naming the classified reason, addressed to no one.
+        let failed = UUID().uuidString.lowercased(), said = "429 Too Many Requests: rate limit exceeded"
+        let noticeId = try GuguIOSStableID.strings("turn-failure", "phone", failed)
+        let semaphore = DispatchSemaphore(value: 0); var failure: [String: Any]?
+        try runtime.readFailureNotice(["messageId": noticeId, "agentUserId": agent, "chatId": chat, "error": said]) { failure = $0; semaphore.signal() }
+        try require(semaphore.wait(timeout: .now() + 20) == .success, "Failure notice callback timed out")
+        let posted = failure?["data"] as? [String: Any] ?? [:]
+        try require(failure?["ok"] as? Bool == true && posted["id"] as? String == noticeId && posted["chat_id"] as? String == chat && posted["sender_user_id"] as? String == agent
+            && posted["content_type"] as? String == "system" && posted["content"] as? String == said && posted["client_message_id"] as? String == "turn-failure:\(noticeId):rateLimited"
+            && posted["to_user_ids"] == nil && posted["reply_to_message_id"] == nil, "A failed turn's notice is not the shared failure row: \(posted)")
+        cases.append("failed_turn_notice_is_the_shared_failure_row")
         var credential = input; credential["accessToken"] = "synthetic-forbidden"
         do { _ = try read(runtime, credential); throw GuguHostFailure(code: "delivery_test_failed", message: "Native credential entered JSC projection") }
         catch let error as GuguHostFailure { try require(error.code == "invalid_args", "Credential was not rejected before projection") }

@@ -1,7 +1,9 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { TranscriptSessionNotice } from '../acp/models/turns/session-notice';
+import type { ToolApproval } from '../acp/models/turns/tool-calls';
 import { ownMessageId } from '../acp/native-prompt';
 import { recordCallId } from './runtime-turn';
+import { parseJson, REASONING_MESSAGE_ID } from './sources/shared';
 
 /**
  * @@@journal-v2 - gugu's journal holds only what gugu alone knows, and refers to the agent's transcript for the rest
@@ -59,6 +61,15 @@ export type JournalV2Line =
    */
   | { k: 'base'; file: string; from: { v1: string; size: number } };
 
+/**
+ * @@@torn-line - A line of a journal file, or null: one a power loss, a kill or a full disk cut short is no line. Every
+ * reader skips it, as the journal source does (`forEachJsonLine`), and what rewrites the file passes it on as it is: one
+ * such line must not keep the session from opening or its turns from being kept.
+ */
+export function parseJournalLine<Line = JournalV2Line>(raw: string): Line | null {
+  return parseJson(raw) as Line | null;
+}
+
 /** A record: the agent session its harness ran (`providerSessionId`), and the file the harness said it writes (`path`). */
 export type JournalSource = { harness: string; providerSessionId: string; path?: string };
 
@@ -74,8 +85,9 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
   let insert: string | null = null;
   for await (const raw of lines) {
     if (!raw.trim()) continue;
-    const line = JSON.parse(raw) as { k: string; key: string; at: number; v?: number; recorded?: true; turn: JournalTurnBody };
-    if (insert !== null && line.k !== 'base') { yield insert; insert = null; }
+    const line = parseJournalLine<{ k: string; key: string; at: number; v?: number; recorded?: true; turn: JournalTurnBody }>(raw);
+    if (insert !== null && line?.k !== 'base') { yield insert; insert = null; }
+    if (!line) { yield raw; continue; }
     if (line.k === 'head' && line.v === 2) {
       yield JSON.stringify({ ...line, v: 3 });
       insert = registered;
@@ -104,7 +116,8 @@ export async function* journalV4Lines(lines: AsyncIterable<string> | Iterable<st
   for await (const raw of lines) {
     if (!raw.trim()) continue;
     if (current) { yield raw; continue; }
-    const line = JSON.parse(raw) as { k: string; v?: number; key: string; at: number; src?: number; turn: JournalTurnBody };
+    const line = parseJournalLine<{ k: string; v?: number; key: string; at: number; src?: number; turn: JournalTurnBody }>(raw);
+    if (!line) { yield raw; continue; }
     if (line.k === 'head') {
       current = line.v === 4;
       yield current ? raw : JSON.stringify({ ...line, v: 4 });
@@ -166,7 +179,8 @@ export async function undoneFills(files: readonly (AsyncIterable<string> | Itera
   for (const lines of files) {
     for await (const raw of lines) {
       if (!raw.startsWith('{"k":"turn"')) continue;
-      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
+      const line = parseJournalLine(raw);
+      if (line?.k !== 'turn') continue;
       const had = whole.get(line.key);
       if (had) {
         for (const name of refNames(line.turn)) {
@@ -261,13 +275,12 @@ export function journalV5Converter(undone: UndoneFills): (lines: AsyncIterable<s
     for await (const raw of lines) {
       if (!raw.trim()) continue;
       if (raw.startsWith('{"k":"head"')) {
-        const head = JSON.parse(raw) as { v?: number };
-        yield head.v === 4 ? JSON.stringify({ ...head, v: JOURNAL_VERSION }) : raw;
+        const head = parseJournalLine<{ v?: number }>(raw);
+        yield head?.v === 4 ? JSON.stringify({ ...head, v: JOURNAL_VERSION }) : raw;
         continue;
       }
-      if (!raw.startsWith('{"k":"turn"')) { yield raw; continue; }
-      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
-      if (!undone.has(line.key)) { yield raw; continue; }
+      const line = raw.startsWith('{"k":"turn"') ? parseJournalLine(raw) : null;
+      if (line?.k !== 'turn' || !undone.has(line.key)) { yield raw; continue; }
       const turn = restore(line.key, line.turn);
       keep(line.key, turn);
       yield turn === line.turn ? raw : JSON.stringify({ ...line, turn });
@@ -441,12 +454,17 @@ class RecordIndex {
       if (call) this.calls.set(`tool:${call}`, item);
       if (item.kind === 'compaction' && item.compactionId) this.calls.set(`compaction:${item.compactionId}`, item);
       const own = ownMessageId(item);
-      if (own) {
-        const key = `message:${own}/${item.kind === 'thinking' ? 'thinking' : 'text'}`;
-        const list = this.words.get(key);
-        if (list) list.push(item); else this.words.set(key, [item]);
-      }
+      if (!own) continue;
+      this.keep(`message:${own}/${item.kind === 'thinking' ? 'thinking' : 'text'}`, item);
+      // Reasoning a record numbers by part is also looked up by its message: some agents stream it under that.
+      const message = item.kind === 'thinking' ? item._meta?.[REASONING_MESSAGE_ID] : undefined;
+      if (typeof message === 'string' && message !== own) this.keep(`message:${message}/thinking`, item);
     }
+  }
+
+  private keep(key: string, item: TranscriptItem): void {
+    const list = this.words.get(key);
+    if (list) list.push(item); else this.words.set(key, [item]);
   }
 
   item(ref: JournalRef): TranscriptItem | undefined {
@@ -479,8 +497,9 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
       // A group stands for its calls; it goes when none of them is drawn.
       return children.length ? [{ ...shell, children } as TranscriptItem] : [];
     }
-    const found = ref.r.startsWith('message:') ? messageOf(shell, ref, index.message(ref)) : callOf(shell, index.item(ref));
-    if (found && !found.short) return [found.item];
+    const found = foundIn(index, shell, ref, settled || !!ref.final);
+    const kept = keptOf(found, ref, [turn, ...parts]);
+    if (kept) return kept;
     const name = ref.t ? `${ref.r}/${ref.t}` : ref.r;
     if (!ref.final && !missing.includes(name)) missing.push(name);
     if (!settled && !ref.final) return [];
@@ -494,10 +513,37 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
 /** The transcript's item for a reference; `short`: it holds fewer of a message's words (`had`) than were drawn (`len`). */
 type Found = { item: TranscriptItem; short?: true; had?: number };
 
-/** A call as the transcript holds it, under the id, place and title the journal drew it with. */
+/**
+ * What a reference draws when nothing of it is lost; `undefined`: the transcript holds none, or only part, of it. A
+ * harness's notice that a request failed is drawn live as the agent's text, so it is journaled as a reference, while
+ * reading the record it is the turn's outcome and never words (`claude-jsonl`): it draws nothing and nothing is lost. It
+ * is known by its length, all the journal keeps of it, against what the turn says it failed with.
+ */
+function keptOf(found: Found | undefined, ref: JournalRef, turns: readonly TranscriptTurn[]): TranscriptItem[] | undefined {
+  if (found) return found.short ? undefined : [found.item];
+  if (ref.t !== 'text' || ref.from !== undefined || ref.len === undefined) return undefined;
+  const failedWith = turns.some(({ outcome }) => outcome?.kind === 'error' && (outcome.said?.length === ref.len || outcome.detail?.length === ref.len));
+  return failedWith ? [] : undefined;
+}
+
+/**
+ * A call as the transcript holds it, under the id, place and title the journal drew it with, and with the answer a person
+ * gave on its approval card, which only the journal has (`ToolApproval`).
+ */
 function callOf(shell: TranscriptItem, found: TranscriptItem | undefined): Found | undefined {
-  const title = (shell as { title?: unknown }).title;
-  return found ? { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}) } as TranscriptItem } : undefined;
+  if (!found) return undefined;
+  const { title, approval } = shell as { title?: unknown; approval?: ToolApproval };
+  return { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}), ...(approval ? { approval } : {}) } as TranscriptItem };
+}
+
+/**
+ * What a reference is drawn from. A compaction's shell holds all of it (`shellOf`), so a record that names it otherwise
+ * loses nothing: the id an adapter without `_claude/transcriptUuid` gives is in no record (gugu-dev#2927). Once the record
+ * has had its say (`done`), it is drawn as the runtime drew it.
+ */
+function foundIn(index: RecordIndex, shell: TranscriptItem, ref: JournalRef, done: boolean): Found | undefined {
+  if (ref.r.startsWith('message:')) return messageOf(shell, ref, index.message(ref));
+  return callOf(shell, index.item(ref)) ?? (done && ref.r.startsWith('compaction:') ? { item: shell } : undefined);
 }
 
 function textOf(item: TranscriptItem): string {

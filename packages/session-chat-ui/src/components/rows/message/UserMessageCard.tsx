@@ -11,12 +11,13 @@ import { blocksPlainText } from '@session-chat/core/markdown/plain-text';
 import { pxTokens } from '@session-chat/styles/px-tokens';
 import { vars as themeVars } from '@session-chat/styles/theme.css';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
-import { fileRowBox, fileRowStyle } from '@gugu/session-shared/file-row';
+import { fileNameParts, fileRowBox, fileRowStyle } from '@gugu/session-shared/file-row';
 import '@gugu/session-shared/file-row.css';
+import { fileTypeText } from '../file-card/FileCard';
 import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, type JSX } from 'solid-js';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
 import {
-  actionGap, attachStripHeight,
+  actionGap, userMessageActionsHeight, attachStripHeight,
   effectiveMessageVars, messageAttachmentGap,
   type MessageVars,
   userAvailableWidth,
@@ -385,11 +386,14 @@ function UserMessageTail(view: UserMessageViewProps) {
             data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
         </div>
       </Show>
-      <Show when={!props.conversation || conversationTailLane(props.data, canCollapse()) !== 'none'}>
+      <Show when={props.conversation && conversationTailLane(props.data, canCollapse()) === 'held'}>
+        <div aria-hidden="true" style={{ height: `${userMessageActionsHeight(props.vars, actionGap(layout()))}px` }} />
+      </Show>
+      <Show when={!props.conversation || !['none', 'held'].includes(conversationTailLane(props.data, canCollapse()))}>
         <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
           gap={actionGap(layout())}
           collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
-          generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
+          generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} agent={props.data.role === 'assistant' || ((facts) => facts?.fromType === 'agent' || Boolean(facts?.fromId?.startsWith('session:')))(props.data.guguDelivery?.segments[0]?.facts)} vars={props.vars} />
       </Show>
     </>
   );
@@ -436,8 +440,7 @@ function AttachmentChip(props: AttachmentChipProps) {
     async () => commands().resolveAttachment?.(props.attachment) ?? null
   );
   const dataUrl = () => props.attachment.dataUrl ?? held() ?? resolvedDataUrl() ?? undefined;
-  // 第二行只写扩展名(CSV、MD),没有扩展名就不画;类型文案归群聊卡片那套,❌ 这里再抄一份。
-  const extension = () => /\.([^./]+)$/.exec(props.attachment.name)?.[1].toUpperCase();
+  const name = () => fileNameParts(props.attachment.name);
 
   return (
     <button
@@ -473,8 +476,8 @@ function AttachmentChip(props: AttachmentChipProps) {
           </Show>
           <Show when={!isImage()}>
             <span class="gg-file-row-text">
-              <span class="gg-file-row-name">{props.attachment.name}</span>
-              <Show when={extension()}>{extension => <span class="gg-file-row-detail">{extension()}</span>}</Show>
+              <span class="gg-file-row-name"><span>{name().stem}</span>{name().suffix}</span>
+              <Show when={fileTypeText(props.attachment.name, translate)}>{type => <span class="gg-file-row-detail">{type()}</span>}</Show>
             </span>
           </Show>
         </>}

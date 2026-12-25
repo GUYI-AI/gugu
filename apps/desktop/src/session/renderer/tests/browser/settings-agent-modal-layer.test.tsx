@@ -8,6 +8,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
 import '@/i18n/registerAgentsCatalog';
+import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerSettingsCatalog';
 import '@/styles/tokens.css';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -109,7 +110,14 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
   // fractional translate and a 48px row reads as 47.99997.
   await until('the Sheet has finished opening', () => frame.element().getAnimations().length === 0);
   const rows = Array.from(nav.element().querySelectorAll('button'));
-  expect(rows).toHaveLength(5);
+  expect(rows.map(row => row.textContent?.trim())).toEqual([
+    i18n.t('settings.nav.profile', { ns: 'agents' }),
+    i18n.t('settings.nav.instructions', { ns: 'agents' }),
+    i18n.t('settings.nav.share', { ns: 'agents' }),
+    i18n.t('settings.nav.tasks', { ns: 'agents' }),
+    i18n.t('settings.nav.aiModel', { ns: 'agents' }),
+    i18n.t('group.webhooks.title', { ns: 'messaging' }),
+  ]);
   for (const row of rows) {
     expect(row.querySelector('svg')).not.toBeNull();
     expect([getComputedStyle(row).fontSize, getComputedStyle(row).lineHeight]).toEqual(['15px', '20px']);

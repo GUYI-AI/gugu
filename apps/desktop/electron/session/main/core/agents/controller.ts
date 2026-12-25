@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import type { InstallMethod } from '@gugu/session-core/deps';
 import type {
   DependencyId,
@@ -30,6 +31,10 @@ import { lookupHarnessModelCatalog, probeHarnessModelCatalog } from './harness-m
 import { wireHarnessModelCatalog } from './harness-model-catalog-wiring';
 import { cancelAgentInstall, installAgent, updateAgent } from './agent-installs';
 import { managedVersionActions } from './managed-versions-controller';
+import { readInstructionFiles, writeInstructionFile } from './instruction-files';
+import { pushInstructionsToSession } from '../sessions/instructions-push';
+import { log } from '@main/lib/logger';
+import { instructionsInEffect, readAgentInstructions, writeAgentInstructions } from '@gugu/core/local/agent/agentInstructions';
 
 /** Enrich a manager HostDependency snapshot with latestVersion/updateAvailable from the coordinator. */
 const enrichHostDep = (
@@ -159,6 +164,8 @@ export const agentsController = createRPCController({
   ): Promise<void> => {
     // undefined = no-op; null = explicit auto (clear override)
     if (selection === undefined) return;
+    // China build: a program of the person's own would run with whatever that program brings.
+    if (CN_BUILD && (selection?.kind === 'path' || selection?.kind === 'cli' || selection?.kind === 'pinned')) throw new Error('This edition runs its own command line tools');
     await hostDependencyStore.setSelection('local', id, selection);
     // ❌ 这里**不再**挨个通知各份派生缓存作废(#5605)。从前是三行 clear,漏掉第四份(模型目录)
     //    就让「换了一份拷贝」必须重启 app 才生效 —— 而那张「谁改了要记得通知谁」的表是
@@ -239,6 +246,22 @@ export const agentsController = createRPCController({
       ? await (await import('./codex-subscription-catalog')).readCodexModelCatalog(options, false)
       : await lookupHarnessModelCatalog(id, options);
     return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
+  },
+  /** The instruction files the engine reads by itself, in a project folder and its home (agent settings, read only). */
+  instructionFiles: (agentUserId: string) => readInstructionFiles(agentUserId),
+  writeInstructionFile: (agentUserId: string, path: string, text: string, from: string) => writeInstructionFile(agentUserId, path, text, from),
+  /** The agent's own instructions, in its file on this machine, and whether a session of it holds them as they are. */
+  readInstructions: async (agentUserId: string) => {
+    const now = await readAgentInstructions(agentUserId);
+    return { ...now, inEffect: instructionsInEffect(agentUserId, now) };
+  },
+  /** Writes them when the file is still at `from` (the hash read); a change made in between answers its text instead. */
+  writeInstructions: async (agentUserId: string, text: string, from: string) => {
+    const result = await writeAgentInstructions(agentUserId, text, from);
+    // Handed to its live session for the next turn; the save does not wait for it.
+    if (result.ok) void pushInstructionsToSession(agentUserId).catch((error: unknown) =>
+      log.error('Owner instructions: not handed to the session', { agentUserId, error }));
+    return result;
   },
   /** Disposable target read: it never replaces the default-model catalog/cache. */
   targetModelCatalog: async (id: string, leg: SessionpageLeg, model: string) => {

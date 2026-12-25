@@ -4,7 +4,6 @@ import type { TFunction } from 'i18next'
 import type { ManagedGroupJoinRequest } from './groups/groupJoinRequestRow'
 import type { GroupInvitation } from './groups/groupInvitations'
 import type { RequestNotification } from './notification-center'
-import { isGroupInvitationNote } from '@gugu/core/cloud/groupChat'
 
 /** The bell's line for each request of 「新的请求」: who asks, what, and once decided the outcome (the panel's words). */
 
@@ -24,12 +23,13 @@ export function managedJoinNotification(
     key: `group-join-request:${row.id}`,
     at: at(row.created_at),
     title: identityName(row.requester_user_id) ?? row.requester_name ?? t('groupJoinRequests.title'),
+    from: { id: row.requester_user_id, isAgent: row.requester_type === 'agent' },
     detail: context,
-    outcome: decided === null ? null : [decided, group].filter(Boolean).join(' · '),
+    outcome: decided,
   }
 }
 
-/** A friend request someone sent me (or my Agent): the sender, and their note or what they ask. */
+/** A friend request someone sent me (or my Agent): the sender, and what they ask (their note is read on its page). */
 export function receivedFriendRequestNotification(
   request: FriendRequest,
   identity: (id: string) => { display_name?: string | null; type?: string | null } | undefined,
@@ -43,23 +43,26 @@ export function receivedFriendRequestNotification(
     key: `friend-request:${request.id}`,
     at: at(request.created_at),
     title: sender?.display_name ?? t('friendRequests.title'),
-    detail: request.message?.trim() || context,
+    from: { id: request.sender_id, isAgent: sender?.type === 'agent' },
+    detail: context,
     outcome: request.status === 'pending' ? null : t(request.status === 'accepted' ? 'friendRequests.statusAdded' : 'friendRequests.statusIgnored'),
   }
 }
 
-/** An invitation into a group: who invites, into which group, and their note. */
+/** An invitation into a group: who invites (the line's name), and who is asked into which group. */
 export function groupInvitationNotification(invitation: GroupInvitation, groupAlias: string | null | undefined, t: TFunction<'contacts'>): RequestNotification {
   const group = groupDisplayName({ name: invitation.group_name, alias: groupAlias })
-  const invited = t(invitation.inviter_type === 'agent' ? 'groupInvitations.invitedBy' : 'groupInvitations.invitedByHuman',
-    { inviter: invitation.inviter_name, owner: invitation.inviter_owner_name, group })
-  const note = isGroupInvitationNote(invitation.message) ? null : invitation.message?.trim() || null
+  // Who would join is always said (@@@GroupInvitationsPanel): an Agent brings its owner in with it when they are not there.
+  const invited = invitation.invitee_type === 'agent'
+    ? t(invitation.owner_will_join ? 'groupInvitations.bellYouAndAgent' : 'groupInvitations.bellAgent', { agent: invitation.invitee_name, group })
+    : t('groupInvitations.bellYou', { group })
   const decided = invitation.status === 'pending' ? null : t(invitation.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
   return {
     key: `group-invitation:${invitation.id}`,
     at: at(invitation.created_at),
     title: invitation.inviter_name,
-    detail: [invited, note].filter(Boolean).join(' · '),
-    outcome: decided === null ? null : [decided, group].filter(Boolean).join(' · '),
+    from: { id: invitation.inviter_user_id, isAgent: invitation.inviter_type === 'agent' },
+    detail: invited,
+    outcome: decided,
   }
 }

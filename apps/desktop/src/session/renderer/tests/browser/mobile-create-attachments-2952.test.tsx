@@ -95,7 +95,7 @@ vi.mock('@/lib/voice/voice-models', async original => ({
 }))
 
 const voicePrompt = '请整理今天的会议纪要'
-const group = { chatId: 'fixture-group', name: '项目群' }
+const group = { chatId: 'fixture-group' }
 class CreationVoiceSocket implements VoiceSocket {
   readyState = 1
   onopen: VoiceSocket['onopen'] = null
@@ -173,7 +173,7 @@ async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = t
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
   root = createRoot(host); render(theme, inGroup)
   const surface = () => document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')
-  await until('creation surface', () => !!surface()?.querySelector('[data-testid="agent-watch-create-folder"]') && (!needsComposer || !!surface()?.querySelector('[data-phone-attachment]')))
+  await until('creation surface', () => !!surface()?.querySelector('[data-testid="phone-task-target-place"]') && (!needsComposer || !!surface()?.querySelector('[data-phone-attachment]')))
   // The place is read (the memory, the mounts) before the page names it; until then the trigger holds the unknown slot.
   await until('place read', () => !surface()?.querySelector('[data-testid="phone-task-target-place"] [data-unknown]'))
   const mounted = surface()!
@@ -193,32 +193,41 @@ async function send() {
 }
 
 // Owner 12-05 (work msg:75416940): the phone's New agent page reads as the desktop one — the same title, the same empty
-// state (ink illustration, one hint, starters into the composer). Owner 12-06: the folder control names the computer and
-// the folder, as in a group; the work control names the agent.
+// state (ink illustration, starters into the composer). Owner 12-24: the folder and its computer on one line, the agent
+// and model on the next, each opening its choice; no key below the input repeats them.
 it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the computer and folder', async theme => {
   const surface = await mount(theme)
   expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
-  expect(hero.textContent).toContain('说说你想做的事，电脑和文件夹在下面选。')
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
-  expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
+  expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '写进展小结', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  // The target above the input is the desktop's one place trigger, 「computer · folder」, cut short as a whole; the model is
-  // chosen with the composer's Agent key (below), as the desktop's with its composer model key, and named in words beside it.
+  // Owner 12-24: the three examples sit in one row, down to the common 360 wide phone.
+  for (const width of [390, 360]) {
+    await page.viewport(width, 844)
+    const tops = [...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.getBoundingClientRect().top)
+    expect(new Set(tops).size, `the examples at ${width}px`).toBe(1)
+  }
+  await page.viewport(390, 844)
+  // The folder's name comes first, then its computer in the muted voice.
   const place = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-place"]')!
   expect(place.tagName).toBe('BUTTON')
-  await until('the place is read', () => place.textContent === 'Test device · fixture')
+  await until('the place is read', () => place.textContent === 'fixtureTest device')
+  expect(place.querySelector('.gg-phone-target-device')?.textContent).toBe('Test device')
   expect(getComputedStyle(place.querySelector('.truncate')!).textOverflow).toBe('ellipsis')
   const model = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
   await until('the model is named', () => model.textContent === 'Codex · 默认' && !model.querySelector('[data-unknown]'))
   await page.elementLocator(place).click()
   await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
+  // The folder's name stands apart from its computer: the page's ink, the computer muted.
+  const words = document.querySelector('[data-testid="phone-task-folder"] .gg-phone-place-words')!
+  expect(getComputedStyle(words.children[0]!).color).not.toBe(getComputedStyle(words.children[1]!).color)
   pressBack()
   await until('the place picker closed', () => !document.querySelector('[data-testid="phone-task-folder-card"]'))
-  const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
-  await until('the work control names the agent', () => work.getAttribute('aria-label')?.includes('Codex') === true)
-  await page.elementLocator(work).click()
+  expect(model.getBoundingClientRect().top).toBeGreaterThanOrEqual(place.getBoundingClientRect().bottom)
+  expect(surface.querySelectorAll('.gg-phone-composer-control:not([data-phone-expressions]):not([data-phone-attachment])')).toHaveLength(0)
+  await page.elementLocator(model).click()
   await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
@@ -295,7 +304,7 @@ it.each(voiceSurfaces)('voice entry on the $name reports microphone denial in th
 
 it('opening the new task model list refreshes the directory without re-probing the selected model', async () => {
   await mount('light')
-  await page.getByTestId('agent-watch-create-model-device').click()
+  await page.getByTestId('phone-task-target-model').click()
   const modelButton = () => document.querySelector<HTMLElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!
   await page.elementLocator(modelButton()).click()
   const modelRow = `[data-dimension="model"][data-option-id="${nativeModel}"]`
@@ -329,8 +338,8 @@ it('C F45–46: new-agent sheets use the measured phone viewport and existing ch
   await mount('light', false, true, 348, 694)
   expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
   const cases = [
-    ['agent-watch-create-folder', 'phone-task-folder-card', 'F45'],
-    ['agent-watch-create-model-device', 'agent-watch-create-controls-sheet', 'F46'],
+    ['phone-task-target-place', 'phone-task-folder-card', 'F45'],
+    ['phone-task-target-model', 'agent-watch-create-controls-sheet', 'F46'],
   ]
   for (const [trigger, sheet, ref] of cases) {
     await page.getByTestId(trigger).click()
@@ -582,25 +591,20 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
   }
 })
 
-it.each([false, true])('uses one title and keeps the creation and draft icons centered in one row (group=%s)', async inGroup => {
+it.each([false, true])('uses one title, a row each for place and model, and the two draft keys below (group=%s)', async inGroup => {
   const surface = await mount('light', inGroup, true, 320)
   // In a group the page is a sheet: measure once it has slid in (mid-slide its offset is fractional).
   const sheet = surface.closest('.gg-sheet-content')
   if (sheet) await waitForEntranceSettled(sheet)
   expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
-  const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
-  const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()
-  expect([folder.height, agent.height]).toEqual([32, 32])
-  expect(folder.top).toBe(agent.top)
-  const bar = surface.querySelector<HTMLElement>('.gg-phone-create-controls .gg-phone-composer-controls-items')!.getBoundingClientRect()
-  expect(folder.left - bar.left).toBeCloseTo(agent.left - folder.right, 1)
+  const place = surface.querySelector('[data-testid="phone-task-target-place"]')!.getBoundingClientRect()
+  const model = surface.querySelector('[data-testid="phone-task-target-model"]')!.getBoundingClientRect()
+  expect([place.height, model.height]).toEqual([44, 44])
+  expect([model.top, model.left]).toEqual([place.bottom, place.left])
   const smile = surface.querySelector('[data-phone-expressions]')!.getBoundingClientRect()
   const plus = surface.querySelector('[data-phone-attachment]')!.getBoundingClientRect()
-  for (const gap of [smile.left - agent.right, plus.left - smile.right, bar.right - plus.right]) {
-    expect(gap).toBeCloseTo(agent.left - folder.right, 1)
-  }
+  expect(smile.top).toBe(plus.top)
   expect(plus.right).toBeLessThanOrEqual(320)
-  if (inGroup) expect(surface.querySelector('[data-testid="phone-group-agent-destination"]')?.textContent).toContain(group.name)
   const starter = surface.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
   expect(surface.querySelector('[data-illustration="new-task"]')).not.toBeNull()
   expect(surface.querySelector('[data-slot="composer"]')!.getBoundingClientRect().bottom).toBeGreaterThan(600)
@@ -624,13 +628,13 @@ it('back closes the folder or model picker and the full group page one layer at 
   expect(rowBox.height).toBe(52)
   expect([buttonBox.width, buttonBox.height, glyph.width, glyph.height]).toEqual([44, 44, 20, 20])
   expect(buttonBox.top - rowBox.top).toBeCloseTo(4, 0)
-  await page.getByTestId('agent-watch-create-folder').click()
+  await page.getByTestId('phone-task-target-place').click()
   await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
   pressBack()
   await until('only the folder menu closed', () => !document.querySelector('[data-testid="phone-task-folder-card"]'))
   expect(fixture.close).not.toHaveBeenCalled()
   expect(pageBody.isConnected).toBe(true)
-  await page.getByTestId('agent-watch-create-model-device').click()
+  await page.getByTestId('phone-task-target-model').click()
   const model = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!
   await page.elementLocator(model).click()
   await until('group model list', () => !!document.querySelector(`[data-option-id="${nativeModel}"]`))
@@ -714,11 +718,10 @@ it('does not dispatch through a rejected group mount or consume the draft', asyn
   expect(fixture.create).not.toHaveBeenCalled()
 })
 
-it('a short New agent page keeps the hint and never draws half the pigeon', async () => {
+it('a short New agent page never draws half the pigeon', async () => {
   const surface = await mount('light')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   const ink = hero.querySelector<HTMLElement>('[data-illustration="new-task"]')!
-  const hint = hero.querySelector<HTMLElement>('p')!
   const viewport = hero.parentElement!
   const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
   await expect.element(page.elementLocator(ink)).toBeVisible()
@@ -731,8 +734,6 @@ it('a short New agent page keeps the hint and never draws half the pigeon', asyn
   const picture = ink.getBoundingClientRect()
   expect(picture.height === 0 || (picture.top >= visible.top && picture.bottom <= visible.bottom),
     `pigeon interval [${picture.top}, ${picture.bottom}], thread viewport [${visible.top}, ${visible.bottom}]`).toBe(true)
-  await expect.element(page.elementLocator(hint)).toBeVisible()
-  expect(hint.getBoundingClientRect().top).toBeGreaterThanOrEqual(visible.top)
   expect(editor.getBoundingClientRect().bottom).toBeLessThanOrEqual(surface.getBoundingClientRect().bottom)
   expect(editor.textContent).toBe('帮我整理这些笔记。')
   expect(fixture.create).not.toHaveBeenCalled()

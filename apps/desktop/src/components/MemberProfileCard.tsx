@@ -17,6 +17,7 @@ import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
 import { AgentCardActions } from './AgentCardActions'
+import { AddFriendAction } from './AddFriendAction'
 import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
@@ -33,6 +34,9 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { AliasInput } from './contacts/AliasInput'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { MemberSafetyActions } from './safety/SafetyActions'
+import { useIpRegionField } from './safety/useSafety'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -86,7 +90,10 @@ export interface MemberProfileCardModel {
   peerControls?: import('@/lib/messages/conversationPeer').PeerControls
   id: string
   guguNumber?: number | null
+  /** Their own name: an @, a send and a share write this one. */
   displayName: string; removedAt?: string | null
+  /** My alias for them, drawn in its place where only I read (memberShownName). */
+  alias?: string | null
   avatar: string | null
   email: string | null
   /** Bio text from ContactUser.bio or agent profile. Null = no bio set. */
@@ -94,6 +101,8 @@ export interface MemberProfileCardModel {
   type: GroupMemberType
   ownerUserId?: string | null
   ownerDisplayName?: string | null
+  /** My alias for the owner, drawn in place of their own name where I alone read it. */
+  ownerAlias?: string | null
   role: GroupMemberRole
   profileScope?: 'group' | 'direct'
   /**
@@ -192,6 +201,11 @@ type MemberProfileCardProps = {
   onOpenBotSettings?: () => void
 }
 
+function IpRegionRow({ userId }: { userId: string }) {
+  const field = useIpRegionField(userId)
+  return field ? <DataRow field="ip" label={field.label} value={field.value} /> : null
+}
+
 function profileAvatarSize(phone: boolean, isSingle: boolean) {
   if (!phone) return 56
   return isSingle ? 64 : 44
@@ -238,13 +252,13 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
       {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }) })}
 
-      {!groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
+      {!groupPhone && profileActions(props, permissions, share, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {/* The group agent keeps identity fields only; other profiles preserve their existing fields. */}
       {profileDataFields(props, permissions, t)}
       {!groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {profileManage(props, permissions, user?.id, t)}
-      {groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
+      {groupPhone && profileActions(props, permissions, share, handleOpenChat, t, user?.id)}
     </div>
     {showShare && shareQrValue ? (
       <SelfOrContactShare
@@ -364,21 +378,27 @@ function profileActions(
   { showShareAction, canShare, setShowShare }: ReturnType<typeof useProfileShare>,
   handleOpenChat: () => void,
   t: ProfileTranslate,
+  userId: string | undefined,
 ) {
   return (
     <div className={profileActionsClass}>
-      {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : canOpenChat ? (
-        <Button
-          size="lg"
-          variant="primary"
-          data-testid="member-profile-send-message-button"
-          className={profilePrimaryActionClass}
-          onClick={handleOpenChat}
-        >
-          <MessageCircle size={16} />
-          <span className="truncate">{t('common.sendMessage')}</span>
-        </Button>
-      ) : null}
+      {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : (
+        <div className="grid auto-cols-fr grid-flow-col gap-2 empty:hidden">
+          {canOpenChat ? (
+            <Button
+              size="lg"
+              variant="primary"
+              data-testid="member-profile-send-message-button"
+              className={profilePrimaryActionClass}
+              onClick={handleOpenChat}
+            >
+              <MessageCircle size={16} />
+              <span className="truncate">{t('common.sendMessage')}</span>
+            </Button>
+          ) : null}
+          {!bot && !member.removedAt ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
+        </div>
+      )}
 
       <div className={profileSecondaryRowClass}>
         {/* 悄悄话 — 群聊里查看他人且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
@@ -425,6 +445,8 @@ function profileActions(
             onClick={() => { if (canShare) setShowShare(true) }}
           />
         ) : null}
+
+        <MemberSafetyActions member={member} userId={userId} bot={!!bot} />
       </div>
     </div>
   )
@@ -451,6 +473,7 @@ function profileDataFields(
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
+          {CN_BUILD && !isAgent && !bot ? <IpRegionRow userId={member.id} /> : null}
         </>
       ) : null}
     </FieldList>

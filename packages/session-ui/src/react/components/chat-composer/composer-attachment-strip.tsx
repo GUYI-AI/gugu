@@ -11,19 +11,21 @@ type Props = Pick<ComposerAttachmentChipProps, 'onView' | 'onRemove' | 'onRetry'
   extra?: ReactNode;
 };
 
-const readyPhoto = (attachment: ComposerAttachment) => attachment.kind === 'image' && !!attachment.previewUrl && (attachment.state ?? 'done') === 'done';
-
 /** Routine waiting belongs with the files being prepared, inside the composer. */
 export function ComposerAttachmentStrip({ attachments, status, extra, ...actions }: Props) {
   const { translate } = useMessages();
   if (attachments.length === 0 && !extra) return null;
-  return <div data-slot="composer-attachments" data-ready-photos={!status && !extra && attachments.every(readyPhoto) || undefined} className={styles.attachmentStrip}>
+  const failed = attachments.filter(attachment => attachment.state === 'error');
+  const generic = translate('composer.attachmentUploadFailed');
+  return <div data-slot="composer-attachments" className={styles.attachmentStrip}>
     {extra}
-    {attachments.map(attachment => <ComposerAttachmentChip key={attachment.id} attachment={attachment} {...actions} />)}
-    {attachments.filter(attachment => attachment.state === 'error').map(attachment =>
-      <div key={`error-${attachment.id}`} data-slot="composer-attachment-error" role="status" className={stripStyles.mobileError}>
-        <span>{attachment.name}: {attachment.meta}</span>
-        {attachment.retryable && actions.onRetry && <button type="button" className={styles.attachmentRetry}
+    {attachments.length > 0 && <div data-slot="composer-attachment-files" className={stripStyles.files}>
+      {attachments.map(attachment => <ComposerAttachmentChip key={attachment.id} attachment={attachment} {...actions} />)}
+    </div>}
+    {failed.map(attachment =>
+      <div key={`error-${attachment.id}`} data-slot="composer-attachment-error" data-generic={attachment.meta === generic || undefined} role="status" className={stripStyles.error}>
+        <span>{translate('composer.attachmentError', { name: attachment.name, status: attachment.meta ?? generic })}</span>
+        {attachment.retryable && actions.onRetry && <button type="button" className={stripStyles.errorRetry}
           aria-label={`${translate('composer.retryAttachment')} ${attachment.name}`}
           onClick={() => actions.onRetry?.(attachment.id)}>{translate('composer.retryAttachment')}</button>}
       </div>)}

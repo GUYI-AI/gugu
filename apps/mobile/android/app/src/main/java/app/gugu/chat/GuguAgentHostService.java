@@ -725,7 +725,9 @@ public class GuguAgentHostService extends Service {
         String signature = title + "\n" + text + "\n" + identity + ":" + (cancel != null);
         if (signature.equals(notificationSignature)) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("phone-agent-host", "手机智能体宿主", NotificationManager.IMPORTANCE_LOW));
+        if (manager.getNotificationChannel("phone-agent-host") == null) {
+            manager.createNotificationChannel(new NotificationChannel("phone-agent-host", "手机智能体", NotificationManager.IMPORTANCE_LOW));
+        }
         PendingIntent open = PendingIntent.getActivity(this, 7562, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = new Notification.Builder(this, "phone-agent-host").setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)

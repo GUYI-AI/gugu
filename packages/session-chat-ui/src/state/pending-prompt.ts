@@ -25,6 +25,7 @@ export type PendingPrompt = {
   delivery?: InputSendStatus;
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
+  /** Where its host's row stands, once this page saw one. */
   hostSequence?: number;
   /** The sender's own copy (a refusal, or an input its host does not hold yet): rebuilt from the outbox, never retained as a host receipt. */
   fromSender?: boolean;
@@ -161,9 +162,11 @@ export function withPageRows({ committed, active }: { committed: readonly Transc
     const kept = turn === active ? undefined : memory.turns.get(turn);
     if (kept?.incoming === incoming) return kept.turn;
     const items = turn.items.map(item => {
-      const input = incoming.find(one => showsInput(item, one));
+      // One message can carry several deliveries handed over at once: each of their rows is shown by it.
+      const inputs = incoming.filter(one => showsInput(item, one));
+      for (const one of inputs) shown.add(one.id);
+      const [input] = inputs;
       if (!input || item.kind !== 'message') return item;
-      shown.add(input.id);
       return input.delivery && deliveryShownIn(turn, input.id, input.delivery.state) ? { ...item, sendStatus: input.delivery } : item;
     });
     const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;

@@ -177,10 +177,10 @@ const MANY_KEYS: Record<ToolRunCategory, string> = {
 };
 
 /**
- * 「思考 2 次 · 搜索 3 个模式 · 读取文件 2 个 · 命令 12 条」(运行记录定稿 B 的精简写法)。
+ * 「思考 2 次，搜索 3 个模式，读取文件 2 个，命令 12 条」(运行记录定稿 B 的精简写法)。
  *
  * 每类一个短语（单数 / 复数各一个键 —— 英文 `1 command` / `7 commands` 不能靠一个模板），
- * 用词表里的连接词串起来（en、zh 都是 ` · `），首字母大写 —— 以数字开头或中文时这一步是空操作。
+ * 用词表里的连接词串起来（zh「，」、en `, `），首字母大写 —— 以数字开头或中文时这一步是空操作。
  */
 export function toolRunLabel(tally: ToolRunTally, translate: ChatTranslator): string {
   const parts: string[] = [];

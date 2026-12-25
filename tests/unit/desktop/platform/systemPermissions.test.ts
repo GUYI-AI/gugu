@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   ensureQuietChannel: vi.fn(),
   readNotificationStatus: vi.fn(),
   openNotificationChannel: vi.fn(),
+  tidyChannels: vi.fn(),
   schedule: vi.fn(),
   cameraCheck: vi.fn(),
   cameraRequest: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@capacitor/core', async importOriginal => {
       ensureQuietChannel: mocks.ensureQuietChannel,
       readStatus: mocks.readNotificationStatus,
       openSettings: mocks.openNotificationChannel,
+      tidy: mocks.tidyChannels,
     } : actual.registerPlugin(name),
   }
 })
@@ -131,6 +133,35 @@ describe('system permission state mapping', () => {
     mocks.microphoneRequest.mockResolvedValue({ microphone: 'denied' })
     await expect(capacitorPlatform.requestSystemPermission('microphone')).resolves.toBe('blocked')
     expect(mocks.microphoneRequest).toHaveBeenCalledExactlyOnceWith({ permissions: ['microphone'] })
+  })
+})
+
+describe('Android notification categories', () => {
+  it('names the ones in use in the app\'s language, follows a language change, and drops the unused ones', async () => {
+    mocks.tidyChannels.mockResolvedValue(undefined)
+    await capacitorPlatform.androidNotificationSettings!.tidy()
+    const { applyLocalePreference } = await import('../../../../apps/desktop/src/i18n/runtime')
+    applyLocalePreference('en-US', false)
+    await capacitorPlatform.androidNotificationSettings!.tidy()
+
+    const [[chinese], [english]] = mocks.tidyChannels.mock.calls
+    const names = (call: { channels: Array<{ id: string; name: string }> }) => Object.fromEntries(call.channels.map(channel => [channel.id, channel.name]))
+    expect(names(chinese)).toEqual({
+      'gugu-alerts': '消息', 'gugu-alerts-quiet-v2': '静音消息',
+      'anuradev-capacitor-background-mode-id-v3-silent': '后台运行', 'phone-agent-host': '手机智能体',
+    })
+    expect(names(english)).toEqual({
+      'gugu-alerts': 'Messages', 'gugu-alerts-quiet-v2': 'Silent messages',
+      'anuradev-capacitor-background-mode-id-v3-silent': 'Background running', 'phone-agent-host': 'Phone agent',
+    })
+    expect(chinese.retired).toEqual(['default', 'gugu-alerts-quiet', 'anuradev-capacitor-background-mode-id-v3'])
+    // A category that is in use is never removed: removing it would lose what the person chose for it.
+    expect(chinese.retired.filter((id: string) => id in names(chinese))).toEqual([])
+  })
+
+  it('gives the background category its name when the service starts', async () => {
+    await capacitorPlatform.setBackgroundWatch('咕咕正在看管 1 台机器')
+    expect(mocks.bgEnable).toHaveBeenCalledWith(expect.objectContaining({ channelName: '后台运行', channelDescription: '有人需要你回复时及时通知你' }))
   })
 })
 

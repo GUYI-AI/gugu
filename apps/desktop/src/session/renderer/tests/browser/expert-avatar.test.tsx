@@ -15,7 +15,7 @@ it('uses a stable agent face without a picture and the market illustration for a
     await harness.render(<ExpertAvatar expert={{ ...expert, name: 'Grace' }} size={32} />)
     expect(picture()?.src).toBe(url)
     expect(picture()?.alt).toBe('Grace')
-    await harness.render(<ExpertAvatar expert={{ ...expert, slug: 'bd' }} size={32} />)
+    await harness.render(<ExpertAvatar expert={{ ...expert, slug: 'cr' }} size={32} />)
     await vi.waitFor(() => expect(picture()?.dataset.face).toBe('picture'))
     expect(picture()?.src).not.toBe(url)
     expect(picture()?.getBoundingClientRect().width).toBe(32)

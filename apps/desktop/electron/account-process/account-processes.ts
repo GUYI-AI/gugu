@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
+import { resolveGuguHome } from '@gugu/core'
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs'
 import { randomBytes } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,6 +11,7 @@ import type { MintGrant } from '../server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
 import { ifPresent, removeStoredFile, signOutRecordBeside } from '../server/stored-path'
 import { sessionDataDirFor } from '../../shared/session-layout'
+import type { WindowAppearance } from '../foundation/window-appearance'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -20,8 +22,9 @@ import { sessionDataDirFor } from '../../shared/session-layout'
  * nothing in there but the one carry of a key an earlier build sealed (account-process-host.ts @@@sealed-key-carry). The
  * process keeps its own key there, as a server's account does (electron-shim.ts @@@host-secret-key).
  *
- * The process's stdin is the window's control channel and stays open: the first line `{ account, directory }`,
- * then `{ op: 'grant', grant }` when the process asks for one; its end stops the process. A sign-out is a process of its
+ * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, appearance }`,
+ * then `{ op: 'grant', grant }` when the process asks for one, and `{ op: 'appearance', appearance }` whenever what the
+ * window is drawn in changes (foundation/window-appearance.ts); its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
@@ -42,8 +45,11 @@ export type AccountProcessesDeps = {
   app: { path: string; version: string; packaged: boolean }
   log: AccountProcessLog
   /** Before an account's process starts: its directory made, under the root's lock, after the desktop's shared session
-   * data was split per account (session-data-dir.ts `makeAccountDirectory`). The process never makes it. */
-  makeDirectory: (accountId: string) => void
+   * data was split per account (session-data-dir.ts `makeAccountDirectory`), and what of the machine's home is the
+   * account's carried into its own (account-home-carry.ts). The process starts once this is done; it never makes it. */
+  makeDirectory: (accountId: string) => void | Promise<void>
+  /** What the window is drawn in now (`appearanceChanged` says it moved). */
+  appearance: () => WindowAppearance
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
@@ -54,6 +60,8 @@ export type AccountProcessesDeps = {
   /** A process reported its account's unread badge (server/account-unread.ts): first, then on each change; null once
    * that process ended (no number while none counts, design §3). */
   unreadReported?: (accountId: string, count: number | null) => void
+  /** A process that served ended by itself: nobody stopped it. */
+  exited?: (accountId: string) => void
 }
 
 /** The window stopped the process (a stop, a sign-out, quitting) before it said whether it serves: no start failure. */
@@ -137,9 +145,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   // Quitting (stopAll): final, nothing starts any more.
   let quitting = false
 
-  /** The account's process, its first line written; `ended` settles once, however it ends. */
+  /** The account's process, its first line written; `ended` settles once, however it ends. Its directory is made. */
   function spawnAccount(accountId: string, first: object): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
-    deps.makeDirectory(accountId)
     const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)
@@ -150,6 +157,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       ], {
         env: {
           ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes'),
+          // Its own home is in its directory (applyAccountEnv); its harnesses stay in the window's (config-root.ts @@@agent-homes-shared).
+          GUGU_MACHINE_HOME: resolveGuguHome(deps.env),
           GUGU_TASK_HOST_APP_PATH: deps.app.path, GUGU_TASK_HOST_VERSION: deps.app.version, GUGU_TASK_HOST_PACKAGED: deps.app.packaged ? '1' : '0',
         },
         stdio: ['pipe', logFd, logFd, 'pipe'],
@@ -184,7 +193,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    */
   function start(accountId: string, mint: MintGrant, over: () => void): Entry {
     const t0 = Date.now()
-    const { child, ended, logFile } = spawnAccount(accountId, {})
+    const { child, ended, logFile } = spawnAccount(accountId, { appearance: deps.appearance() })
     const ready = Promise.withResolvers<RunningAccount>()
     let settled = false
     // Not coming up (it cannot serve, no grant, no report in time): that run is over.
@@ -263,9 +272,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       for (const asked of entry.pageSignIns.values()) asked.reject(new Error('The account process ended before it gave the page a sign-in'))
       if (entries.get(accountId) === entry) entries.delete(accountId)
       entry.device = null
-      const byItself = !entry.stopping
+      const byItself = !entry.stopping, served = settled
       fail(new Error('spawnError' in outcome ? `it could not be started: ${outcome.spawnError.message}` : 'it exited before it served'))
       if (byItself) over()
+      if (byItself && served) deps.exited?.(accountId)
     })
     return entry
   }
@@ -292,6 +302,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const generation = ifPresent(() => readFileSync(record, 'utf8'))
     // None: a sign-out queued before it already removed the sign-in for it.
     if (generation === undefined) return
+    await deps.makeDirectory(accountId)
     if (quitting) throw new AccountProcessStoppedError(`The app is quitting: the sign-out of ${accountId} is done at its next start`)
     const { child, ended, logFile } = spawnAccount(accountId, { signOut: true, generation })
     const signOut: Proc = { child, ended, stopping: false, stop() { signOut.stopping = true } }
@@ -338,6 +349,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (after) await after
       // A sign-out the window recorded and did not finish: done first, or this run fails (never runs on the old sign-in).
       await clearSignIn(accountId)
+      if (intent.cancelled) throw stopped()
+      await deps.makeDirectory(accountId)
       if (intent.cancelled) throw stopped()
       const entry = start(accountId, mint, over)
       entries.set(accountId, entry)
@@ -416,6 +429,19 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       } finally {
         clearTimeout(timer)
         entry.pageSignIns.delete(id)
+      }
+    },
+
+    /** The window is drawn differently: every account's running process is told. One yet to start reads it in its first line. */
+    appearanceChanged(): void {
+      const appearance = deps.appearance()
+      for (const accountId of intents.keys()) {
+        const entry = liveRun(accountId)?.entry
+        if (!entry || entry.stopping) continue
+        writeLine(entry.child, { op: 'appearance', appearance }).catch((error: unknown) => {
+          // Ended meanwhile: its next start reads it.
+          if (!entry.stopping && entries.get(accountId) === entry) deps.log.error('the window\'s appearance did not reach the account process', { accountId, error: String(error) })
+        })
       }
     },
 

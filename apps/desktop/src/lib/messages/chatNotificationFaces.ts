@@ -54,9 +54,13 @@ function identityFromDirectory(id: string): Promise<Identity | null> {
   })
 }
 
+/** My aliases, for a notification that names someone. Loaded then: the account list, which raises them, loads no contacts code. */
+export const readMyAliases = async (): Promise<Record<string, string | null>> => (await import('../contactsReplicas')).contactAliases.fetch()
+
 export function createNotificationFaceSources(): PresentationSources {
   return {
     identity: identityFromDirectory,
+    alias: async id => (await readMyAliases())[id] ?? null,
     async userFace(identity) {
       const face = await memberFace(identity.id, identity.avatar)
       // memberFace hands the Boring agent default back as the original SVG; an OS notification cannot read SVG.

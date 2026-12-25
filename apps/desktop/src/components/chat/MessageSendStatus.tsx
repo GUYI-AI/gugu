@@ -4,6 +4,8 @@
 // 重试/丢弃 popover。重试/丢弃经 useChatStore 直连 outbox(无 props 钻孔,冻结调用方零增行)。
 // @@@1460 sent/delivered/read 仍归读回执圆环表达,本组件只管 sending/failed,返回 null 以外不重叠。
 
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { shownAs } from '../../lib/contactDisplayName'
 import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageSendState, MessageItem } from '@gugu/core/shared/types/chat'
@@ -19,6 +21,12 @@ type Props = { state: MessageSendState; messageId: string; reason?: string | nul
 
 export function MessageSendStatus(props: Props) {
   return <MessageTransportStatus {...props} />
+}
+
+// What the label over a send's failed files says; a content refusal (@@@safety) is named as such.
+const ALBUM_FAILED = {
+  failed: { images: 'message.sendStatus.albumImagesFailed', files: 'message.sendStatus.albumFilesFailed' },
+  rejected: { images: 'safety.albumImagesRejected', files: 'safety.albumFilesRejected' },
 }
 
 type DeliveryReason = 'undelivered' | 'archived' | 'removed' | 'refused'
@@ -37,27 +45,23 @@ const NAMED_TEXT: Record<DeliveryReason, string> = {
  * ("A, B, C: instance not running, not delivered"), names wrapping in full (a phone has no hover). It never sits
  * beside the bubble, so it never narrows or moves it.
  */
-export function MessageDeliveryNotice({ blocks, undeliveredTo, botSteps }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; botSteps?: string }) {
+export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
+  const aliases = useContactAliases()
   const lines = new Map<DeliveryReason, string[]>()
   const add = (reason: DeliveryReason, agentId: string) => lines.set(reason, [...lines.get(reason) ?? [], agentId])
   for (const agentId of undeliveredTo ?? []) add('undelivered', agentId)
   for (const block of blocks ?? []) add(block.reason === 'agent_archived' ? 'archived' : block.reason === 'identity_removed' ? 'removed' : 'refused', block.agent_user_id)
-  // gugu-dev#2745 A bot my message woke: 等X来取 → X已取走 (its reply follows in the chat); 24 h unfetched, 已过期.
-  const steps = (botSteps ? botSteps.split(',') : []).map((pair) => pair.split(':') as [string, 'waiting' | 'taken' | 'expired'])
-  if (lines.size === 0 && steps.length === 0) return null
+  if (lines.size === 0) return null
   return <div data-message-delivery-notice="" className="flex flex-col items-end text-end text-[length:var(--font-caption)] text-[var(--text-secondary)]">
     {[...lines].map(([reason, agentIds]) => {
-      const names = agentIds.map(agentId => identitiesById[agentId]?.display_name).filter(Boolean).join(t('shareIntake.listSeparator'))
+      const names = agentIds.map(agentId => shownAs(identitiesById[agentId]?.display_name ?? '', aliases[agentId])).filter(Boolean).join(t('shareIntake.listSeparator'))
       return <span key={reason} data-send-state={reason === 'undelivered' ? 'undelivered' : undefined} data-agent-delivery-block={reason === 'undelivered' ? undefined : reason}
         data-agent-ids={agentIds.join(',')} title={reason === 'undelivered' ? t('agent.turnFailure.undelivered') : undefined}>
         {names ? t(NAMED_TEXT[reason], { names }) : t(REASON_TEXT[reason])}
       </span>
     })}
-    {steps.map(([botId, step]) => <span key={botId} data-bot-step={step} data-agent-ids={botId}>
-      {t(`message.botStep.${step}`, { name: identitiesById[botId]?.display_name ?? '' })}
-    </span>)}
   </div>
 }
 
@@ -75,11 +79,13 @@ function MessageTransportStatus({ state, messageId, reason, retryable = true, ph
   if (state === 'failed' && failed?.length) {
     const images = failed.every(member => { const file = parseAttachmentContent(member.content, member); return !!file && isRenderableImage(file.fileName, file.mimeType) })
     const retry = failed.filter(member => member.local_send_retryable !== false)
-    return <FailedSendStatus phone={phone} reason={reason} label={t(images ? 'message.sendStatus.albumImagesFailed' : 'message.sendStatus.albumFilesFailed', { count: failed.length })}
+    const rejected = reason === t('safety.refused.content_rejected')
+    return <FailedSendStatus phone={phone} reason={reason} label={t(ALBUM_FAILED[rejected ? 'rejected' : 'failed'][images ? 'images' : 'files'], { count: failed.length })}
       onRetry={retry.length ? () => { for (const member of retry) retrySend(member.id) } : undefined}
       onDiscard={() => { for (const member of failed) discardSend(member.id) }} />
   }
-  if (state === 'failed') return <FailedSendStatus phone={phone} reason={reason} onRetry={retryable ? () => retrySend(messageId) : undefined} onDiscard={() => discardSend(messageId)} />
+  if (state === 'failed') return <FailedSendStatus phone={phone} reason={reason} onRetry={retryable ? () => retrySend(messageId) : undefined} onDiscard={() => discardSend(messageId)}
+    label={reason === t('safety.refused.content_rejected') ? t('safety.rejectedLabel') : undefined} />
 
   // sent/delivered/read → 读回执圆环表达(@@@1460),这里不重复指示
   return null

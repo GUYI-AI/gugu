@@ -98,6 +98,8 @@ export type ChatCommands = {
   conversationAgentUserId?: () => string | null;
   /** Recorded-conversation hosts can supply an event clock without freezing the UI scheduler. */
   conversationClock?: () => number;
+  /** The session page this transcript is drawn on, when what is clicked here opens beside it; null: a page with no room beside it (a phone's). */
+  conversationPage?: () => { kind: 'session'; projectId: string; sessionId: string } | null;
   /** Display name of the agent owning this transcript, supplied by its host. */
   conversationAgentName?: () => string | null;
   /** Authorized IM system notices stay visible in their process header, even when folded. */
@@ -108,6 +110,10 @@ export type ChatCommands = {
   onCopyError?: (error: unknown) => void;
   /** The host owns clipboard access; shared transcript components never fall back to a WebView API. */
   writeClipboardText?: (text: string) => Promise<void>;
+  /** What a copy of the agent's words puts on the clipboard; absent = the words as they are. */
+  agentCopyText?: (text: string) => string;
+  /** The second line of a file a turn made, as the host words it; absent = the type as it is. */
+  agentFileDetail?: (detail: string) => string;
   canRevertMessage?: (itemId: string) => boolean;
   onEditMessage?: (arg: { itemId: string }) => void;
   /** Host-owned draft: virtual row reuse must not move it to another message. */

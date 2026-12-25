@@ -25,6 +25,14 @@ vi.mock('@/lib/sidebarChatsBridge', async original => {
   return { ...real, useSidebarChatView: () => { listRenders.count++; return real.useSidebarChatView() } }
 })
 const followLink = vi.hoisted(() => vi.fn())
+const openWeb = vi.hoisted(() => vi.fn())
+vi.mock('@renderer/lib/open-web-link', async original => ({ ...await original<object>(), openExternalLinkInBrowser: openWeb }))
+// The session's timeline as the bell's opened line follows it (useTimelineSession).
+const asked = vi.hoisted(() => ({ settlements: {} as Record<string, unknown>, respond: vi.fn() }))
+vi.mock('@/components/session-watch/use-timeline-session', async original => ({ ...await original<object>(),
+  useTimelineSession: () => ({ timeline: { settlements: asked.settlements }, link: 'live', respondingItemId: null, respond: asked.respond }) }))
+const decideInvitation = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/groupInvitations', async original => ({ ...await original<object>(), decideGroupInvitation: decideInvitation }))
 const markSeen = vi.hoisted(() => vi.fn(async (_id: string) => { if (state.readError) throw state.readError }))
 vi.mock('@/lib/guguLinks', () => ({ followLink }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => state.mobile, readMobileShell: () => state.mobile }))
@@ -91,6 +99,7 @@ function sessionRow(id: string, status: 'error' | 'needs_user' = 'needs_user', u
 }
 beforeEach(() => {
   vi.clearAllMocks(); state.mobile = false; state.readError = null; state.capabilities = { attention_events: 1 }
+  asked.settlements = {}
   // The notification centre lives on globalThis (one per window): each test is a new window.
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]; localStorage.clear()
   // This bell already reads the host (from its first entry): what the host records from now on is new.
@@ -190,22 +199,22 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   const failure = { ...sessionRow('error-a', 'error'), lastInteractedAt: hoursAgo(1) }
   const wait = { ...sessionRow('approval', 'needs_user', false), lastInteractedAt: hoursAgo(2) }
   state.sessions = [failure, wait]
-  const mark = (id: string) => { const line = row(id)!; return { badge: line.querySelector('.gg-list-row-trailing [data-shape="count"]')?.textContent ?? null, muted: !!line.querySelector('.gg-list-row-title .text-\\[var\\(--muted-fg\\)\\]'), status: !!line.querySelector('.av-status') } }
+  const mark = (id: string) => { const line = row(id)!; return { badge: line.querySelector('.gg-list-row-trailing [data-shape="count"]')?.textContent ?? null, bold: line.hasAttribute('data-emphasis'), status: !!line.querySelector('.av-status') } }
   await mount(mobile); await open()
   await see('error-a'); await see('approval')
   expect(markSeen, 'looking at the list is not reading the task').not.toHaveBeenCalled()
   expect(rows().map(line => line.querySelector('.gg-list-row-subtitle')?.textContent), 'the second line says why, not the name again').toEqual(['出错了', '待批准'])
   // A wait needs you even when its task was already seen on the host: it is unread and counted until it is over.
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('2')
-  expect(rows().map(line => line.dataset.emphasis)).toEqual(['true', 'true'])
+  expect(rows().map(line => line.hasAttribute('data-emphasis'))).toEqual([true, true])
   // The status mark in the avatar's corner says it needs you; there is no count beside it (owner 11-24).
-  expect([mark('error-a'), mark('approval')], 'unread rows carry the status mark, not a count').toEqual([{ badge: null, muted: false, status: true }, { badge: null, muted: false, status: true }])
+  expect([mark('error-a'), mark('approval')], 'unread rows carry the status mark, not a count').toEqual([{ badge: null, bold: true, status: true }, { badge: null, bold: true, status: true }])
   // The host read bit lands (the task was opened); the person closes the bell and opens it again.
   state.sessions = [{ ...failure, unseen: false }, wait]
   await mount(mobile); await act(async () => toggle()!.click()); await open()
   expect(rows().map(line => line.dataset.sessionLine), 'a read failure is still a failure: it stays listed where it was, the newest first').toEqual(['error-a', 'approval'])
-  expect(mark('error-a'), 'a read row is muted, with no badge and no status mark: its state stays in words').toEqual({ badge: null, muted: true, status: false })
-  expect(mark('approval')).toEqual({ badge: null, muted: false, status: true })
+  expect(mark('error-a'), 'a read row is not bold, with no badge and no status mark: its state stays in words').toEqual({ badge: null, bold: false, status: false })
+  expect(mark('approval')).toEqual({ badge: null, bold: true, status: true })
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
   // Over (a new turn): the notification is what happened then; it is not rewritten (shuxue 12-17: append-only).
@@ -214,8 +223,18 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   expect(rows().map(line => line.dataset.sessionLine)).toEqual(['error-a', 'approval'])
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
 })
-// shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own notification; a read one stays read.
-it('a failure marked read stays read when the same agent fails again; the new failure is its own notification at its own time', async () => {
+it('says why a session failed when its host tells, and only that it failed when it does not', async () => {
+  state.sessions = [sessionRow('lead', 'error')]
+  journal.recorded.add('lead/error/0')
+  const failed = (seq: number, hours: number, reason?: AttentionEvent['reason']): AttentionEvent => ({ event_id: `e${seq}`, seq, at: Date.parse(hoursAgo(hours)),
+    session_id: 'lead', status: 'error', detail: null, unseen: true, title: 'lead', agentUserId: 'lead', reason })
+  journal.events.push(failed(1, 2), failed(2, 1, 'fiveHourQuota'))
+  await mount(); await open()
+  expect(rows().map(line => line.querySelector('.gg-list-row-subtitle')?.textContent)).toEqual(['5 小时额度用完了', '出错了'])
+})
+// shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own entry and a read one stays read; the
+// list draws one agent's failures as one line (yangchichi 12-23), unread while any of them is.
+it('a failure marked read stays read when the same agent fails again: one line that says twice, unread for the new one only', async () => {
   const first = { ...sessionRow('lead', 'error'), lastInteractedAt: hoursAgo(2) }
   state.sessions = [first]
   await mount(); await open()
@@ -224,7 +243,8 @@ it('a failure marked read stays read when the same agent fails again; the new fa
   state.sessions = [{ ...first, lastInteractedAt: hoursAgo(1) }]
   await mount()
   const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
-  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
+  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread'])
+  expect(lines[0]!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了，2 次')
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
 })
 it('the host seeing a session reads only the failure it is still in, not the ones before', async () => {
@@ -238,7 +258,8 @@ it('the host seeing a session reads only the failure it is still in, not the one
   state.sessions = [{ ...failing, lastInteractedAt: second, unseen: false }]
   await mount(); await open()
   const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
-  expect(lines.map(line => line.dataset.read ?? 'unread'), 'the newest first: the second failure, read; the first, still unread').toEqual(['true', 'unread'])
+  expect(lines.map(line => line.dataset.read ?? 'unread'), 'one line, still unread for the first failure').toEqual(['unread'])
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent, 'the second one is read').toBe('1')
 })
 it('mark all reads global unexpanded errors across groups and leaves pending actions', async () => {
   state.sessions = [sessionRow('agent-a', 'error'), sessionRow('agent-b', 'error'), sessionRow('approval', 'needs_user', false)]
@@ -373,7 +394,8 @@ it('opening and closing the phone bell does not re-render the conversation list'
 
 // The bell is ordered by time alone, read and unread mixed: marking everything read moves no row (owner 12-17).
 it.each([false, true])('mark all read keeps every row where it was, 60 rows of read and unread mixed (phone=%s)', async mobile => {
-  const base = Date.UTC(2026, 11, 17, 3)
+  // Relative to now: the bell keeps seven days, so a fixed date ages out of it.
+  const base = Date.now() - 60 * 60_000
   // A failure already seen on its host is born read (the journal's unseen bit): every third one here.
   // Five minutes apart, so no two fall in one same-moment error group (bellGroups).
   state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 5 * 60_000).toISOString() }))
@@ -389,9 +411,10 @@ it.each([false, true])('mark all read keeps every row where it was, 60 rows of r
 
 // shuxue 12-18 (plan A): agents failing at about the same time are one line; opening it lists them and reads them all.
 it.each([false, true])('errors at the same moment are one line that opens in place and reads the group (phone=%s)', async mobile => {
+  const failedAt = Date.now() - 60 * 60_000
   state.sessions = [
-    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 4, 27) - i * 10_000).toISOString() })),
-    { ...sessionRow('approval'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 3)).toISOString() },
+    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(failedAt - i * 10_000).toISOString() })),
+    { ...sessionRow('approval'), lastInteractedAt: hoursAgo(3) },
   ]
   await mount(mobile); await open()
   const group = () => document.querySelector<HTMLElement>('[data-notification-group]')
@@ -463,4 +486,118 @@ it('a deck card closed with ✕ is in the bell as read and not counted; one put 
   } finally {
     dismissNotice('closed-card'); dismissNotice('later-card')
   }
+})
+
+const permission = (itemId: string, source: 'harness-permission' | 'app-install' = 'harness-permission') => ({
+  itemId, kind: 'permission', state: 'pending', origin: { source }, title: 'rm -rf build', tool: 'Bash', detail: 'rm -rf build',
+  options: [{ optionId: 'once', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }],
+})
+const button = (id: string) => list()!.querySelector<HTMLButtonElement>(`[data-testid="notification-${id}"]`)
+
+it.each([false, true])('a permission opens under its line and is answered there with one of two choices (phone=%s)', async mobile => {
+  state.sessions = [sessionRow('agent-a')]
+  asked.settlements = { p1: permission('p1') }
+  asked.respond.mockImplementation(async (input: { optionId: string }) => ({ accepted: true, settlement: { ...permission('p1'), state: 'resolved', optionId: input.optionId } }))
+  await mount(mobile); await open()
+  expect(row('agent-a').getAttribute('aria-expanded')).toBe('false')
+  await act(async () => row('agent-a').click())
+  expect(row('agent-a').getAttribute('aria-expanded')).toBe('true')
+  expect(list()!.querySelector('pre')?.textContent).toBe('rm -rf build')
+  expect(followLink).not.toHaveBeenCalled()
+  // Read by opening it; the wait's mark stays until it is answered.
+  expect(row('agent-a').hasAttribute('data-read')).toBe(true)
+  expect([button('allow_once'), button('reject_once'), button('allow_always')].map(Boolean)).toEqual([true, true, false])
+  await act(async () => button('allow_once')!.click())
+  expect(asked.respond).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ itemId: 'p1', kind: 'permission', optionId: 'once' }))
+  expect(button('allow_once')).toBeNull()
+  expect(list()!.querySelector('[data-bell-done]')).not.toBeNull()
+  expect(list()!.querySelector('pre')?.textContent).toBe('rm -rf build')
+})
+
+it('an ask of the host, not of the agent, is not answered from the bell: its line opens the session', async () => {
+  state.sessions = [sessionRow('agent-a')]
+  asked.settlements = { p1: permission('p1', 'app-install') }
+  await mount(); await open()
+  expect(row('agent-a').hasAttribute('aria-expanded')).toBe(false)
+  await act(async () => row('agent-a').click())
+  expect(followLink).toHaveBeenCalledOnce()
+})
+
+it('a request is answered on its line, which stays open; once decided it says so in place of the buttons', async () => {
+  const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  state.sessions = []
+  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room' }))
+  const refreshRequests = vi.fn(async () => {})
+  const toast = vi.fn()
+  decideInvitation.mockRejectedValue(new Error('member_limit_reached'))
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { acceptRequest, refreshRequests } as never, toast })
+  state.mobile = false
+  await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+  const requests = [
+    { key: 'friend-request:r1', at: Date.now(), title: 'Ann', detail: 'Friend request', from: { id: 'ann', isAgent: false }, outcome: null },
+    { key: 'group-invitation:i1', at: Date.now() - 1000, title: 'Bo', detail: 'Invites you', from: { id: 'bo', isAgent: false }, outcome: null },
+  ]
+  await act(async () => setRequestNotifications('user-1', requests))
+  await open()
+  const line = (key: string) => list()!.querySelector<HTMLElement>(`[data-notification="${key}"]`)!
+  await act(async () => line('friend-request:r1').querySelector<HTMLButtonElement>('[data-testid="notification-accept"]')!.click())
+  expect(acceptRequest).toHaveBeenCalledExactlyOnceWith('r1')
+  expect(list(), 'the list stays').not.toBeNull()
+  expect(followLink).not.toHaveBeenCalled()
+
+  await act(async () => line('group-invitation:i1').querySelector<HTMLButtonElement>('[data-testid="notification-reject"]')!.click())
+  expect(decideInvitation).toHaveBeenCalledExactlyOnceWith('i1', false)
+  expect(toast).toHaveBeenCalledOnce()
+  expect(line('group-invitation:i1').querySelector<HTMLButtonElement>('[data-testid="notification-reject"]')!.disabled).toBe(false)
+
+  await act(async () => setRequestNotifications('user-1', [{ ...requests[0]!, outcome: 'Added' }, requests[1]!]))
+  expect(line('friend-request:r1').querySelector('[data-testid="notification-accept"]')).toBeNull()
+  expect(line('friend-request:r1').querySelector('[data-bell-done]')?.textContent).toBe('Added')
+})
+
+it('a request line names who asks as I call them', async () => {
+  const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  state.sessions = []
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { contacts: [{ id: 'ann', display_name: 'Ann', avatar: null, alias: 'Annie from school' }] } as never })
+  state.mobile = false
+  await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+  await act(async () => setRequestNotifications('user-1', [{ key: 'group-invitation:i1', at: Date.now(), title: 'Ann', detail: 'Invites you', from: { id: 'ann', isAgent: false }, outcome: null }]))
+  await open()
+  const line = list()!.querySelector('[data-notification="group-invitation:i1"]')!
+  expect(line.querySelector('.gg-list-row-title')?.textContent).toBe('Annie from school')
+})
+
+it('a program update is started from its line, which says where it got to', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  const { agentOperationNoticeKey } = await import('@renderer/lib/stores/use-agent-installation-statuses')
+  state.sessions = []
+  const key = agentOperationNoticeKey('codex')
+  const update = vi.fn(() => { notify({ key, ongoing: true, waiting: true, title: 'Updating', bell: { name: 'Codex', what: 'Updating to 2' } }) })
+  notify({ key, ongoing: true, title: 'Codex 2 is out', action: { label: 'Update', onClick: update }, bell: { name: 'Codex', what: 'New version 2' } })
+  persistentNotices.close(key)
+  try {
+    await mount(); await open()
+    await act(async () => button('update')!.click())
+    expect(update).toHaveBeenCalledOnce()
+    expect(button('update')).toBeNull()
+    const said = () => list()!.querySelector('[data-bell-done]')?.textContent
+    const updating = said()
+    expect(updating).toBeTruthy()
+    await act(async () => dismissNotice(key))
+    expect(said()).toBeTruthy()
+    expect(said()).not.toBe(updating)
+  } finally {
+    dismissNotice(key)
+  }
+})
+
+it('a card that is gone (as after a restart) still opens its web page from its row', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'link-card', title: 'If you like Gugu', ongoing: true, link: 'https://example.test/repo', action: { label: 'Star on GitHub', onClick() {} } })
+  persistentNotices.defer('link-card')
+  dismissNotice('link-card')
+  await mount(); await open()
+  await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:link-card@"]')!.click())
+  expect(openWeb).toHaveBeenCalledWith('https://example.test/repo')
 })

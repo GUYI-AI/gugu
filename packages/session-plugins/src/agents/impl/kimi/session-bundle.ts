@@ -12,7 +12,7 @@ import {
   sessionConfigRootView,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
-import { agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
 import type {
   GeneratedArtifact,
   SessionBundleDescriptor,
@@ -679,7 +679,7 @@ export const kimiSessionBundleDescriptor = {
  * 两处各写一遍,改了一处就是「hook 写 A、会话读 B」,而两边都不报错。
  */
 function guguKimiConfigPath(bundle: SessionCapabilityBundle, basename: string): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
+  const guguHome = agentHomesHome(bundle.env);
   if (!guguHome) {
     throw new Error('Kimi session adapter requires bundle.env.GUGU_HOME');
   }

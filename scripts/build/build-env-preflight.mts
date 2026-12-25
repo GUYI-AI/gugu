@@ -34,7 +34,11 @@ export const ENV_REGISTRY_DIR: string = '.envs'
 // literal at their existing format-neutral boundary so safety checks share one fact without crossing
 // the loader boundary.
 const OFFICIAL_DB_HOST = 'db.gugu.nextmind.space'
-export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || OFFICIAL_DB_HOST
+// The China edition has its own production database (apps/desktop/electron/regions.json).
+const chinaDbHost = (): string => (process.env.GUGU_REGION === 'cn'
+  ? JSON.parse(readFileSync(new URL('../../apps/desktop/electron/regions.json', import.meta.url), 'utf8')).cn.dbHost
+  : '')
+export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || chinaDbHost() || OFFICIAL_DB_HOST
 
 export function registryFileFor(target: string): string {
   return `${ENV_REGISTRY_DIR}/${target}.env`
@@ -419,10 +423,10 @@ export const DB_OPTIONAL_KEYS: readonly string[] = Object.freeze([
   'BOB_PASSWORD',
 ])
 
-// The backend's own public places, baked next to its URL (vite.config.mts): its website. They follow the target like
+// The backend's own public places, baked next to its URL (vite.config.mts): its website and document service. They follow the target like
 // the connection keys, but an empty value is a setting too (a community backend without a website), so it is passed
 // through as written; a key the file leaves out stays unset (the official default).
-export const DB_SITE_KEYS: readonly string[] = Object.freeze(['GUGU_SITE_ORIGIN'])
+export const DB_SITE_KEYS: readonly string[] = Object.freeze(['GUGU_SITE_ORIGIN', 'VITE_GUGU_FILES_URL'])
 
 // 选中一套并整体生效。要点：
 //   - 整套注入，❌ 不与任何其它来源合并 —— 合并正是半套错的来源。

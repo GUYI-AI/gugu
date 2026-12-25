@@ -34,6 +34,7 @@ import type {
   SessionUsage,
   SessionPromptReceipt,
   StopReason,
+  ToolApproval,
   ToolCallItem,
   TranscriptTurn,
   TranscriptTurnOutcome,
@@ -51,10 +52,11 @@ import {
   runningBackgroundCommands,
   withDeclaredCategories,
 } from '@gugu/session-core/acp';
+import { toolApproval } from '@gugu/session-core/session-record/live-requests';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, commandToken, goalAcceptsTokenBudget, invokesCommand, isWithheldCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
-import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
+import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
 import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
@@ -243,13 +245,13 @@ export class SessionCell {
   /** Cancellation/teardown retires native admissions started before that boundary, even after ready/resume. */
   private nativeAdmissionGeneration = 0;
   private nativePersonStopGeneration = 0;
+  /** The turn gugu stopped so a message could go in: its outcome says so, ❌ that the person stopped it. */
+  private stoppedForMessageTurn: string | undefined;
   /** Cancellation would also withdraw inputs already admitted by the native adapter. */
   private nativeInputAfterStart = false;
-  /** 这一轮被这一家以「正常结束」掩盖的失败(见 `acp.turnFailure`)。 */
-  private providerTurnFailure: string | null = null;
   /**
-   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。两家的 stderr 失败说的都是「什么都没说就结束」
-   * 那一种(Antigravity 执行器开头就挂、MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
+   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。它说的是「什么都没说就结束」那一种
+   * (MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
    */
   private providerStderrFailure: string | null = null;
   /** 那一家自己的报错说明是凭据不能用(见 `acp.turnFailure.fromStderrLine`)。 */
@@ -801,7 +803,6 @@ export class SessionCell {
   }
 
   private ignoreProviderFailureText(event: NormalizedEvent): boolean {
-    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return true;
     if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
       this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
         sessionId: this.sessionId,
@@ -848,6 +849,7 @@ export class SessionCell {
     if (event.kind === 'tool_call') {
       this.fillToolCall(this.machine.pendingPermissions.find((request) => request.toolCall?.toolCallId === event.toolCallId)?.toolCall ?? null);
     }
+    if (event.kind === 'tool_call' || event.kind === 'tool_update') this.stampApproval(event.toolCallId);
     if (event.kind === 'tool_call' || event.kind === 'tool_update') this.scheduleQueuedSteering();
   }
 
@@ -1061,13 +1063,17 @@ export class SessionCell {
   }
 
   /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
-  async cancel(turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(turnId?: string, personStop?: true, forMessage?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
+    // The first stop says why: a message sent while the person's stop is still landing leaves it theirs.
+    const stopping = this.machine.phase.kind === 'cancelling';
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
     if (!dispatchResult.success) return dispatchResult;
     this.nativeAdmissionGeneration += 1;
+    if (personStop) this.stoppedForMessageTurn = undefined;
+    else if (forMessage && !stopping) this.stoppedForMessageTurn = this.transcript.activeTurn?.id;
     if (personStop) {
       this.nativePersonStopGeneration = this.nativeAdmissionGeneration;
       this.pendingNativeSteers = [];
@@ -1223,8 +1229,12 @@ export class SessionCell {
     }
   }
 
-  resolvePermission(requestId: string, optionId: string): Result<void, InvalidStateError> {
-    if (!this.machine.pendingPermissions.some((p) => p.requestId === requestId)) {
+  /** Answers approvals whose call the stream has not named yet (see `stampApproval`), by tool call id. */
+  private readonly unstampedApprovals = new Map<string, ToolApproval>();
+
+  resolvePermission(requestId: string, optionId: string, note?: string): Result<void, InvalidStateError> {
+    const request = this.machine.pendingPermissions.find((p) => p.requestId === requestId);
+    if (!request) {
       return acpErr.invalidState(`No resolver for requestId '${requestId}'`);
     }
     const dispatchResult = this.dispatchFor<InvalidStateError>(
@@ -1238,6 +1248,12 @@ export class SessionCell {
       requestId,
       optionId,
     });
+    // Before the agent goes on, so the answered card stands ahead of what the answer led to.
+    const approval = permissionWaitKind(request) === 'approval' ? toolApproval(request, optionId, note) : undefined;
+    if (approval && request.toolCall) {
+      this.unstampedApprovals.set(request.toolCall.toolCallId, approval);
+      this.stampApproval(request.toolCall.toolCallId);
+    }
     this.permissions.settle(requestId, optionId);
     return ok();
   }
@@ -1698,7 +1714,6 @@ export class SessionCell {
   private closeTurnCompletion(result: Result<SessionPromptResult, AcpSendPromptError> = ok({ queued: false })): void {
     this.retrying = null;
     this.nativeInputAfterStart = false;
-    this.providerTurnFailure = null;
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
@@ -1853,7 +1868,7 @@ export class SessionCell {
     } : () => finish();
     // Some providers report a swallowed failure on stderr, independently of their result pipe.
     if (event.stopReason === 'end_turn' && this.deps.turnFailure?.watchesStderr
-      && !this.turnHadAgentOutput && !this.providerTurnFailure && !this.providerStderrFailure) {
+      && !this.turnHadAgentOutput && !this.providerStderrFailure) {
       void new Promise(resolve => setTimeout(resolve, STDERR_FAILURE_GRACE_MS)).then(settle);
     } else settle();
   }
@@ -2173,19 +2188,6 @@ export class SessionCell {
     this.providerStderrFailure = this.providerStderrFailure ? `${this.providerStderrFailure}\n${message}` : message;
   }
 
-  /** 见 `acp.turnFailure.fromAgentMessage`:只在回合进行中认;认出来就记下、这块文字不进转录(它会作为失败详情出现)。 */
-  private takeProviderFailureMessage(event: NormalizedEvent): boolean {
-    const classify = this.deps.turnFailure?.fromAgentMessage;
-    if (!classify || event.kind !== 'message' || event.role !== 'assistant') return false;
-    const failure = classify(event.text);
-    if (!failure) return false;
-    const phase = this.machine.phase.kind;
-    if (phase === 'working' || phase === 'cancelling') {
-      this.providerTurnFailure = this.providerTurnFailure ? `${this.providerTurnFailure}\n${failure}` : failure;
-    }
-    return true;
-  }
-
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
   private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
@@ -2196,18 +2198,18 @@ export class SessionCell {
       return { kind: 'error', reason: 'prompt_failed' };
     }
     if (stopReason === 'cancelled' || this.machine.phase.kind === 'cancelling') {
-      return { kind: 'cancelled', reason: 'cancelled' };
+      const forMessage = this.stoppedForMessageTurn !== undefined && this.stoppedForMessageTurn === this.transcript.activeTurn?.id;
+      return { kind: 'cancelled', reason: forMessage ? 'interrupted_for_message' : 'cancelled' };
     }
     const refused = this.deps.hostCredentials ? refusedTurnOutcome(this.credentialRefusal) : null;
     if (stopReason === 'end_turn' && refused) return refused;
     const stderrFailure = this.turnHadAgentOutput ? null : this.providerStderrFailure;
-    const failure = [this.providerTurnFailure, stderrFailure].filter(Boolean).join('\n');
-    if (stopReason === 'end_turn' && failure) {
+    if (stopReason === 'end_turn' && stderrFailure) {
       return {
         kind: 'error',
         reason: 'prompt_failed',
-        detail: failure,
-        ...(stderrFailure && this.providerTurnSignIn ? { signInRequired: true } : {}),
+        detail: stderrFailure,
+        ...(this.providerTurnSignIn ? { signInRequired: true } : {}),
       };
     }
     return outcomeFromStopReason(stopReason);
@@ -2407,7 +2409,6 @@ export class SessionCell {
     // Project each insert only at dispatch, never into a turn Stop may already have sealed.
     const hostSteer = steered && (opts?.noQueue === true || opts?.sendNow === true);
     if (!nativeSteer && !hostSteer) recordUserMessage();
-    this.projectPromptTurnContext(messageId, turnContext);
     const requestId = started ? this.latestTurnEnvelope!.requestId : crypto.randomUUID();
     // One line per outcome of this send, keyed by the host message id: inserted = the provider echoed it natively;
     // unknown = it may have reached the provider; failed = it never did.
@@ -2477,22 +2478,6 @@ export class SessionCell {
           }
         : {}),
     };
-  }
-
-  private projectPromptTurnContext(messageId: string, turnContext: string | null): void {
-    // 原生插话要等 agent 受理(`injected`)才算发出:它回 `promptRequired` 时这句还没进去(#7087)。
-    // 转录里画成它自己的一行(来自哪个扩展由信封写明),跟在这一句后面、同属这一轮 ——
-    // `steering` 让它不另开一轮(一轮只由人/投递的那一句开),请求里它是一个块(见 turnContextBlocks)。
-    if (turnContext) {
-      this.transcript.pushEvent({
-        kind: 'message',
-        role: 'user',
-        messageId: `${messageId}-context`,
-        text: turnContext,
-        steering: true,
-      });
-      this.emitTranscriptChanged();
-    }
   }
 
   private refusePromptAttempt(requestId: string, request: PromptRequest, started: boolean, before: PromptProjection, error: unknown): void {
@@ -2591,7 +2576,8 @@ export class SessionCell {
     // Bind the exact native bytes to the person's own prompt, without putting any marker on the wire: a record holds
     // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
     submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
-      ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
+      ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}),
+      ...(attempt.turnContext ? { [TURN_CONTEXT_SENT]: nativePromptDigest(attempt.turnContext) } : {}) };
     if (!nativeSteer && !attempt.hostSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
     this.rawLog.record({
       kind: 'prompt',
@@ -3124,6 +3110,18 @@ export class SessionCell {
     if (Object.keys(patch).length === 0) return;
     const { toolCallId } = source;
     this.push({ kind: 'tool_update', toolCallId, ...patch });
+  }
+
+  /**
+   * Keeps a person's answer on the call it was about (`ToolApproval`), so the transcript draws the answered card. Some
+   * agents name the call in the stream only once it is allowed: the answer waits for that line.
+   */
+  private stampApproval(toolCallId: string): void {
+    const approval = this.unstampedApprovals.get(toolCallId);
+    const turn = this.transcript.activeTurn;
+    if (!approval || !turn || !findToolCall(turn.items, makeToolId(turn.id, toolCallId), toolCallId)) return;
+    this.unstampedApprovals.delete(toolCallId);
+    this.push({ kind: 'tool_update', toolCallId, approval });
   }
 
   private buildPermissionToolCall(

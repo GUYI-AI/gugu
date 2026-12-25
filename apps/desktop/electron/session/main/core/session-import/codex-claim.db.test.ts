@@ -21,6 +21,7 @@ const host = vi.hoisted(() => ({
   fixture: undefined as Awaited<ReturnType<typeof openFixture>> | undefined,
   source: '', managed: '', cwd: '', indexFailure: '', failPrepare: false, interrupt: false,
 }));
+vi.mock('./claude-history', () => ({ managedClaudeRecord: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { return host.fixture!.db; } }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({ CODEX_HOME: host.source }) }));

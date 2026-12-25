@@ -335,6 +335,13 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
     };
   }
 
+  forgetAccount(): void {
+    this.expandedSessionIds.clear();
+    this.idleExpandedProjectIds.clear();
+    sidebarFolds.clear();
+    this.sessionOrderByProject = {};
+  }
+
   restoreSnapshot(snapshot: Partial<SidebarSnapshot>): void {
     if (snapshot.expandedSessionIds !== undefined) {
       this.expandedSessionIds.replace(snapshot.expandedSessionIds);

@@ -187,7 +187,7 @@ describe('chat editor draft writes', () => {
     } } as unknown as ReturnType<typeof sessionRpc.machineRpc>)
     function Host() {
       const base = useDevicesStore()
-      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" /></DevicesContext.Provider>
     }
     try {
       await import('@/mobile/agent-watch/CreateSessionPage')

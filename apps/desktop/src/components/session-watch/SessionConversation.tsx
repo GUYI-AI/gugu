@@ -77,7 +77,7 @@ import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { useSessionLifeView } from './useSessionLifeView'
-import type { LifeView } from '@/session/shared/core/sessions/session-life'
+import { lifeAtRest, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
 import { markNeedsYouSessionSeen } from '@/components/needsYou/useNeedsYouSessions'
@@ -512,8 +512,9 @@ function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: strin
   const waiting = useMemo(() => waitingIds(lifeView, tail), [lifeView, tail])
   const hostInputs = useMemo(() => sessionHostInputs(placeableLife?.pending.items, timeline.queuedPrompts),
     [placeableLife?.pending.items, timeline.queuedPrompts])
+  const atRest = lifeView !== null && lifeAtRest(lifeView)
   const projectedInputs = useMemo(() => projectPhonePendingInputs(pendingInput.current.sessionId === sessionId ? pendingInput.current.prompts : [],
-    senderInputs, hostInputs, nativeTurns, emitsInserts).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting, emitsInserts])
+    senderInputs, hostInputs, nativeTurns, emitsInserts, atRest).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting, emitsInserts, atRest])
   const projectedInput = projectedInputs[0]
   const pendingPrompt = projectedInput && startupPrompt?.id === projectedInput.id
     ? { ...projectedInput, starting: startupPrompt.starting } : projectedInput
@@ -599,7 +600,10 @@ function useSessionTranscriptCommands(
   const userAttachments = useSessionUserAttachments(deviceId, local, openFile)
   // Publishing new commands remeasures every Solid transcript row. Editing a
   // phone draft must not rebuild the history before its outbox commit can run.
-  const commands = useMemo<ChatCommands>(() => ({
+  const commands = useMemo<ChatCommands>(() => {
+    // On the desktop what is clicked here is asked on this session's page: a file opens beside it.
+    const page = phoneHost || !projectId ? null : { kind: 'session' as const, projectId, sessionId }
+    return ({
     ...rejectedInputCommands,
     ...phoneRetryCommands,
     onRetrySend: id => retrySessionConversationInput(id, { deviceId, sessionId, local },
@@ -613,8 +617,7 @@ function useSessionTranscriptCommands(
     classifyLink: classifyFileLink,
     onOpenWebLink: href => refuseUnopenableLink(href),
     onUnopenableLink: () => refuseLink(null),
-    // On the desktop a link here is asked on this session's page (`followConversationLink`): a folder file opens beside it.
-    onOpenLink: href => followConversationLink(href, phoneHost || !projectId ? null : { kind: 'session', projectId, sessionId }), onOpenSender: openMessageSender,
+    onOpenLink: href => followConversationLink(href, page), conversationPage: () => page, onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
     readToolImage: async (itemId, index) => {
@@ -631,7 +634,7 @@ function useSessionTranscriptCommands(
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }), [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError])
+  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError])
   return commands
 }
 
@@ -665,8 +668,10 @@ function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'],
   return [...queued, ...sent.map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, locked: true }))]
 }
 
-function canSubmitSessionComposer(sending: boolean, stopping: boolean, text: string, attachmentCount: number, annotationCount: number) {
-  return !sending && !stopping && (!!text.trim() || attachmentCount > 0 || annotationCount > 0)
+function canSubmitSessionComposer(sending: boolean, stopping: boolean, text: string, attachments: readonly ComposerAttachment[], annotationCount: number) {
+  // A failed file holds the message back (sessionSubmit), so the button says so.
+  if (attachments.some(file => file.state === 'error')) return false
+  return !sending && !stopping && (!!text.trim() || attachments.length > 0 || annotationCount > 0)
 }
 
 function sessionComposerAnnotationTray(sessionId: string, count: number,
@@ -736,7 +741,7 @@ function renderSessionComposer(
       // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
       className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
-      queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
+      queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments, annotationItems.length)}
       onStop={agentWorking && approval?.stoppable !== false ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
       permissionRequest={approval?.request} permissionQueueCount={approval?.queueCount} onResolvePermission={approval?.resolve} agentName={agentName}
       editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange, inputRef: phoneTray.inputRef }}

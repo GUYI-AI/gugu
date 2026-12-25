@@ -29,6 +29,7 @@ import {
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
 import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
+import { forgetInstructionsTold, recordInstructionsTold } from '@gugu/core/local/agent/agentInstructions'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -231,6 +232,7 @@ function makeDeps(
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
     failureAutoReply: async () => true,
+    readInstructions: async () => ({ text: '', hash: '' }),
     ...overrides,
   }
   return { deps, injections, handovers, wakes }
@@ -2025,5 +2027,105 @@ describe('group rules on the next delivery (the session context said what the se
     live = true
     await pullAgentInbox(AGENT, d.deps)
     expect(d.told()).toEqual(['Rule A'])
+  })
+})
+
+describe('the owner\'s instructions on the next delivery (the session context said which text the session has)', () => {
+  const room = '72000000-0000-4000-8000-000000000001'
+  const msg = (seq: number) => `73000000-0000-4000-8000-${String(seq).padStart(12, '0')}`
+  const at = (text: string) => ({ text, hash: `h:${text}` })
+
+  function rig(now: { text: string; hash: string }, overrides: Partial<AgentInboxReaderDeps> = {}) {
+    const cloud = new FakeCloud()
+    cloud.addChat(room, 'group')
+    cloud.join(room, AGENT)
+    const post = (seq: number) => cloud.post({ chatId: room, id: msg(seq), seq, senderUserId: HUMAN, senderType: 'human', content: `m${seq}` })
+    const readInstructions = vi.fn(async () => ({ ...now }))
+    const d = makeDeps(cloud, { readChatFacts: async () => ({ kind: 'group', source_chat_id: null, group_prompt: '' }),
+      readInstructions, postDisclosure: async () => {}, ...overrides })
+    // Told inside the delivery's envelope: what the envelope's reader draws is still only the message.
+    const told = () => d.injections.map((entry) => {
+      expect(readDeliveryEnvelope(entry.text)?.body).toMatch(/^m\d+$/)
+      return /^<gugu_delivery [^>]*>\n {2}<owner_instructions><!\[CDATA\[([\s\S]*?)\]\]><\/owner_instructions>/.exec(entry.text)?.[1] ?? null
+    })
+    return { ...d, post, readInstructions, told }
+  }
+
+  it('a session with no context read on this host is told nothing here, and nothing is read', async () => {
+    const d = rig(at('Answer in French.'))
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    expect({ told: d.told(), reads: d.readInstructions.mock.calls.length }).toEqual({ told: [null], reads: 0 })
+  })
+
+  it('tells changed instructions once, in the delivery, then nothing while they stay; emptied ones are taken back', async () => {
+    const now = at('Answer in French.')
+    const d = rig(now)
+    recordSessionContextRules(AGENT, [])
+    recordInstructionsTold(AGENT, now.hash)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    Object.assign(now, at('Answer in German.'))
+    d.post(2)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(4)
+    await pullAgentInbox(AGENT, d.deps)
+    Object.assign(now, at(''))
+    d.post(5)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Answer in German.', null, null, 'Your owner removed their instructions; follow none from before.'])
+  })
+
+  it('a delivery the session did not take leaves them untold for the next one', async () => {
+    let live = false
+    const d = rig(at('Answer in French.'), { inject: async (input) => {
+      if (!live) return 'not-live'
+      d.injections.push({ messageId: input.sourceMessageId, text: input.text })
+      return { verdict: 'enqueued', completion: agentTakes(d.deps, input, Promise.resolve()) }
+    } })
+    recordSessionContextRules(AGENT, [])
+    recordInstructionsTold(AGENT, '')
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    live = true
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Answer in French.'])
+  })
+
+  it('a session that lost them (compacted) is told the same text again; never-written instructions are not told', async () => {
+    const now = at('Answer in French.')
+    const d = rig(now)
+    recordSessionContextRules(AGENT, [])
+    recordInstructionsTold(AGENT, now.hash)
+    forgetInstructionsTold(AGENT)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    Object.assign(now, { text: '', hash: '' })
+    forgetInstructionsTold(AGENT)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Answer in French.', null])
+  })
+
+  it('reading them is no request: one delivery calls the cloud the same with or without instructions', async () => {
+    const calls = async (text: string) => {
+      resetAgentInboxReaderStateForTests()
+      const d = rig(text ? at(text) : { text: '', hash: '' })
+      const called: string[] = []
+      // Every cloud read and write of the reader goes through its deps: count them all but the local file read.
+      for (const [key, value] of Object.entries(d.deps)) {
+        if (typeof value !== 'function' || key === 'readInstructions') continue
+        ;(d.deps as unknown as Record<string, unknown>)[key] = (...args: unknown[]) => { called.push(key); return (value as (...a: unknown[]) => unknown)(...args) }
+      }
+      recordSessionContextRules(AGENT, [])
+      recordInstructionsTold(AGENT, '')
+      d.post(1)
+      await pullAgentInbox(AGENT, d.deps)
+      return { called, told: d.told() }
+    }
+    const without = await calls(''), withThem = await calls('Answer in French.')
+    expect(withThem.told).toEqual(['Answer in French.'])
+    expect(withThem.called).toEqual(without.called)
   })
 })

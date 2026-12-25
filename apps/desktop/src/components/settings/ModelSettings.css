@@ -13,6 +13,7 @@
 .gg-auxiliary-model-select { width: 200px; max-width: 100%; height: 32px; }
 .gg-model-dialog { max-height: calc(100dvh - 160px); border-radius: var(--radius-dialog); }
 .gg-model-dialog [data-slot='dialog-header'] { padding: 26px 24px 8px 25px; align-items: flex-start; }
+.gg-model-dialog [data-slot='dialog-close'] { margin: 0; }
 .gg-model-dialog [data-slot='dialog-title'] { font-size: 16px; line-height: 22px; font-weight: 600; }
 .gg-model-dialog .gg-model-provider-link { color: var(--text-secondary); }
 .gg-model-dialog .gg-model-dialog-body { display: block; padding: 7px 25px 16px; scrollbar-gutter: stable; }

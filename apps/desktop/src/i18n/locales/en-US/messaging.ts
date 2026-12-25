@@ -1,6 +1,13 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "Downloading…",
+    "done": "Saved",
+    "keepOpen": "keep Gugu open",
+    "cancel": "Cancel"
+  },
   "composerExpressions": {
     "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
@@ -109,9 +116,10 @@ export default {
     },
     "attachment": "[Attachment]",
     "backToList": "Back to chats",
+    "backToListUnread": "Back to chats, {{count}} unread elsewhere",
     "conversationProfile": "View chat details",
     "downloadFailed": "Could not download the file",
-    "filePreview": { "preparing": "Preparing preview…", "retrying": "Trying to read the file again…", "serviceUnavailable": "The file service is temporarily unavailable.", "interrupted": "The connection was interrupted. Check your network and try again.", "offline": "You're offline. The file will continue loading once you're connected.", "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInChatFolder": "Show in Chat Folder", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
+    "filePreview": { "preparing": "Preparing preview…", "retrying": "Trying to read the file again…", "serviceUnavailable": "The file service is temporarily unavailable.", "interrupted": "The connection was interrupted. Check your network and try again.", "offline": "You're offline. The file will continue loading once you're connected.", "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInChatFolder": "Show in Chat Folder", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here", "emptyTable": "This table is empty", "column": "Column {{index}}", "firstRows": "{{shown}} rows", "firstColumns": "{{shown}} columns", "tableCut": "Showing the first {{parts}}", "tableCutJoin": " and ", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
     "empty": {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
@@ -150,6 +158,10 @@ export default {
     "selectedMessages": "{{count}} selected",
     "selectedMessages_one": "{{count}} selected",
     "selectedMessages_other": "{{count}} selected",
+    "deleteSelectedTitle_one": "Delete message",
+    "deleteSelectedTitle_other": "Delete {{count}} messages",
+    "deleteSelectedConfirm_one": "Hide this message on this device? Your other devices and other members will still see it.",
+    "deleteSelectedConfirm_other": "Hide these {{count}} messages on this device? Your other devices and other members will still see them.",
     "settings": {
       "conversation": "Chat settings",
       "members": "Chat members"
@@ -217,6 +229,23 @@ export default {
     }
   },
   "chatList": {
+    "selectMany": "Select",
+    "selectedCount": "{{count}} selected",
+    "selectAll": "Select all",
+    "exitSelection": "Exit selection",
+    "switchModel": "Change model",
+    "archiveAgents": "Archive agents",
+    "nameSeparator": ", ",
+    "modelSwitched": "{{name}} now uses {{model}}",
+    "modelsSwitched": "{{count}} agents now use {{model}}",
+    "modelSwitchFailed": "{{count}} agents were not changed",
+    "modelSwitchFailed_one": "{{count}} agent was not changed",
+    "modelSwitchFailed_other": "{{count}} agents were not changed",
+    "modelListFailed": "Couldn’t read the models for {{names}}",
+    "modelSignedOut": "{{names}}: not signed in on its computer",
+    "modelNoneShared": "No model all of them can use",
+    "modelNone": "No model to switch to",
+    "batchFailed": "{{count}} could not be changed",
     "unpinFromSidebar": "Unpin from sidebar",
     "hide": "Hide from list",
     "createAgent": "Create agent",
@@ -468,6 +497,8 @@ export default {
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "shareFailed": "Could not share. Try again later.",
+    "preparingShare": "Preparing to share…",
+    "preparingOpen": "Preparing to open…",
     "shareToApps": "Share to other apps",
     "title": "Forward"
   },
@@ -620,9 +651,9 @@ export default {
       "bioPlaceholder": "One line, e.g. sums up competitor news, sends and receives files",
       "create": "Create",
       "connect": "Connect",
-      "waitingFor": "Waiting for {{name}} to fetch messages for the first time",
+      "waitingFor": "Waiting for {{name}} to connect",
       "linked": "Connected",
-      "polledAgo": "fetched messages {{time}}",
+      "polledAgo": "last connected {{time}}",
       "key": "Key",
       "copy": "Copy",
       "keyCopied": "Key copied",
@@ -631,10 +662,10 @@ export default {
       "copyInstructions": "Copy connection instructions",
       "instructionsCopied": "Connection instructions copied",
       "tokenPlaceholder": "(the key shown when the bot was created or its key regenerated)",
-      "instructions": "You are joining a Gugu group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates(offset) every 30 seconds to fetch messages; set offset to the largest update_id you have seen + 1. Messages not fetched are kept for 24 hours.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. A 429 means too fast: wait parameters.retry_after seconds and call again. Ready-made libraries (grammY and others) poll continuously, so they will see 429s; that is normal, and they wait retry_after themselves.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// On the way out, bot.stop() confirms the offset once more; within 30 seconds that call answers 429, but the offset is already confirmed, so catch it\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "You are joining a Gugu group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nFile downloads: {{root}}/file/bot<key>/<file_path>\nThe key is part of both addresses. If your platform stores the key for you and fills it in only at registered addresses, register both, or their common start {{root}}/. If the download address is missing, file downloads answer 404. Fill the key in as it is, without encoding its colon.\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates(offset) every 30 seconds to fetch messages; set offset to the largest update_id you have seen + 1. Messages not fetched are kept for 24 hours.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. A 429 means too fast: wait parameters.retry_after seconds and call again. Ready-made libraries (grammY and others) poll continuously, so they will see 429s; that is normal, and they wait retry_after themselves.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// On the way out, bot.stop() confirms the offset once more; within 30 seconds that call answers 429, but the offset is already confirmed, so catch it\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "Profile",
-      "lastPoll": "Last fetch",
-      "neverPolled": "Not yet",
+      "lastPoll": "Last connected",
+      "neverPolled": "Not connected yet",
       "reset": "Regenerate key",
       "inGroup": "Group",
       "receives": "Receives",
@@ -642,7 +673,7 @@ export default {
       "listenActive": "Every new message in the group",
       "sectionSwitch": "Disable and delete",
       "disable": "Disable",
-      "disabledOn": "While disabled it can neither fetch nor send messages; switched back on, the same key works again.",
+      "disabledOn": "While disabled it can neither receive nor send messages; switched back on, the same key works again.",
       "delete": "Delete bot",
       "deleted": "Deleted",
       "resetTitle": "Regenerate the key of \"{{name}}\"?",
@@ -652,14 +683,14 @@ export default {
       "deleteBody": "It leaves the group and its key stops working at once. Its messages stay.",
       "deleteConfirm": "Delete",
       "disabledLine": "Disabled",
-      "waitingLine": "Waiting for its first fetch",
+      "waitingLine": "Not connected yet",
       "notLinked": "Not connected",
-      "idleHours": "No fetch for {{count}} hours",
-      "idleHours_one": "No fetch for {{count}} hour",
-      "idleHours_other": "No fetch for {{count}} hours",
-      "idleDays": "No fetch for {{count}} days",
-      "idleDays_one": "No fetch for {{count}} day",
-      "idleDays_other": "No fetch for {{count}} days"
+      "idleHours": "Not connected for {{count}} hours",
+      "idleHours_one": "Not connected for {{count}} hour",
+      "idleHours_other": "Not connected for {{count}} hours",
+      "idleDays": "Not connected for {{count}} days",
+      "idleDays_one": "Not connected for {{count}} day",
+      "idleDays_other": "Not connected for {{count}} days"
     },
     "webhooks": {
       "dmIntro": "A system with the address can post to this private chat. Treat the address like a password: give it only to the systems that need it.",
@@ -816,8 +847,10 @@ export default {
     "directTopicSource": "From direct chat with {{name}}",
     "backToDirect": "Back to direct chat",
     "backToGroup": "Back to group",
+    "search": "Search",
     "searchHistory": "Search",
     "searchChat": "Search",
+    "peopleAndAgents": "{{people}}, {{agents}}",
     "people": "{{count}} people",
     "people_one": "{{count}} person",
     "agents": "{{count}} agents",
@@ -856,11 +889,6 @@ export default {
   "message": {
     "myAgentTag": "my agent",
     "removedMemberName": "{{name}} (removed)",
-    "botStep": {
-      "waiting": "Waiting for {{name}} to fetch it",
-      "taken": "{{name}} fetched it",
-      "expired": "{{name}} never fetched it; it has expired"
-    },
     "botTag": "Bot",
     "webhookTag": "Webhook",
     "webhookCardBody": "An external system posted this message through a webhook. Replies do not reach that system.",
@@ -968,15 +996,18 @@ export default {
       "questionInSession": "Answer in the agent"
     },
     "unread": "Unread",
-    "aiSent": "AI sent",
-    "agentSentForYou": "Sent for you by {{agent}}",
+    "aiSent": CN_BUILD ? "AI generated" : "AI sent",
+    "aiNote": "(AI-generated content)",
+    "agentSentForYou": CN_BUILD ? "Sent for you by {{agent}} · AI generated" : "Sent for you by {{agent}}",
     "openSendingAgent": "Open {{agent}}’s chat",
     "sendingAgentRemoved": "The sending Agent has been removed",
     "openSendingAgentFailed": "Could not open the sending Agent’s chat",
     "viaApp": "Sent for you by the “{{app}}” App",
     "viaAppFor": "Sent for {{name}} by the “{{app}}” App",
     "voice": "Voice message {{duration}}",
+    "whisperBetween": "Whisper from {{from}} to {{to}}",
     "whisperBoth": "Whisper visible only to you both",
+    "whisperFrom": "Whisper from {{from}}",
     "whisperOnlyYou": "Whisper visible only to you",
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
@@ -993,7 +1024,6 @@ export default {
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",
     "deliveryTimeout": "Delivery timed out after {{seconds}}s because the network stopped responding",
-    "notDelivered": "A message in “{{chatName}}” was not delivered",
     "chatById": "Conversation {{id}}",
     "recipientMissing": "The recipient is no longer available. The message was not sent.",
     "sendFailed": "Could not send"
@@ -1012,6 +1042,36 @@ export default {
     },
     "searchChats": "Search chats",
     "title": "Send to"
+  },
+  "safety": {
+    "report": "Report",
+    "ipRegion": "IP location",
+    "reportMessage": "Report message",
+    "reportUser": "Report user",
+    "reportAgent": "Report agent",
+    "reportGroup": "Report group",
+    "reason": "Reason",
+    "reasonsFailed": "The reasons didn't load. Try again.",
+    "note": "Details",
+    "notePlaceholder": "Details (optional)",
+    "submit": "Submit",
+    "submitted": "Report sent",
+    "submitFailed": "The report wasn't sent. Try again.",
+    "rejectedLabel": "Failed review",
+    "albumImagesRejected": "{{count}} failed review",
+    "albumFilesRejected": "{{count}} failed review",
+    "refused": {
+      "content_rejected": "This message breaks the content rules and wasn't sent. Edit it and send again.",
+      "account_restricted": "Your account is restricted, so you can't do this right now.",
+      "friendship_unavailable": "You can't message this person.",
+      "group_unavailable": "This group has been shut down."
+    },
+    "denied": {
+      "content_rejected": "This breaks the content rules. Edit it and try again.",
+      "account_restricted": "Your account is restricted, so you can't do this right now.",
+      "friendship_unavailable": "You can't add this person.",
+      "group_unavailable": "This group has been shut down."
+    }
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>: ",

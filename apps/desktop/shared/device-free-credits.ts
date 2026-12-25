@@ -4,7 +4,7 @@
 // 本地记下结果,认领过的账号不再调。调用失败 / 旧库没有这个函数 ⇒ 记一笔警告、返回 null,下次启动再试。❌ 挡登录,❌ 轮询。
 // 桌面主进程(electron/device-free-credits-host.ts)与手机壳(src/mobile/phone-free-credits,安卓和 iOS)共用这一份:
 // 各端只给自己的硬件标识和本地记账处。
-import { teamAccountTokenHint } from './team-account-claims'
+import { edition } from '@gugu/edition/shared'
 
 export type DeviceClaimStatus = 'granted' | 'already_claimed' | 'device_full' | 'not_confirmed'
 export type DeviceClaimRecord = Partial<Record<string, DeviceClaimStatus>>
@@ -47,7 +47,7 @@ export async function claimDeviceFreeCredits(
   deps: DeviceClaimDeps,
   auth: { userId: string; accessToken: string },
 ): Promise<DeviceClaimStatus | null> {
-  if (teamAccountTokenHint(auth.accessToken) !== 'personal') return null
+  if (edition.accountTokenKind(auth.accessToken) !== 'personal') return null
   try {
     const known = (await deps.store.read())[auth.userId]
     if (known && SETTLED.includes(known)) return known

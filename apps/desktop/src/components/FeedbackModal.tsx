@@ -6,11 +6,12 @@ import { useAuth } from '../store/auth'
 import { useToast } from './toastContext'
 import { Sheet } from './ui/Sheet'
 import { Button } from './ui/Button'
+import { IconButton } from './ui/IconButton'
 import { Illustration } from './ui/Illustration'
 import { Switch } from './ui/Switch'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { PhoneBottomSheetHeader } from '../mobile/PhoneBottomSheetHeader'
-import { Plus } from '@/lib/icons'
+import { Plus, X } from '@/lib/icons'
 import { platform } from '../platform'
 import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
@@ -48,7 +49,7 @@ function feedbackFieldPresentation(mobile: boolean): {
     addSize: mobile ? {} : { width: 64, height: 64, border: '1.5px dashed var(--border-strong)' },
     description: mobile ? {} : { minHeight: 88, resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
     counter: mobile ? {} : { position: 'absolute', right: 10, bottom: 8 },
-    titleSize: mobile ? undefined : 'var(--font-heading)',
+    titleSize: mobile ? undefined : 'var(--font-title)',
     labelType: mobile ? {} : { fontSize: 'var(--font-body)', fontWeight: 600 },
     requiredColor: mobile ? 'color-mix(in srgb, color-mix(in srgb, var(--danger-fg) 82%, var(--danger)) 90%, var(--bg))' : 'var(--danger)',
   }
@@ -62,10 +63,10 @@ function FeedbackActions({ mobile, submitting, onCancel, onSubmit }: {
 }) {
   const { t } = useTranslation('settings')
   return (
-    <div className={mobile ? "gg-feedback-actions mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? undefined : 10 }}>
+    <div className={mobile ? "gg-feedback-actions mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? undefined : 8, marginTop: mobile ? undefined : 20 }}>
       <Button
         variant={mobile ? 'ghost' : 'secondary'}
-        size={mobile ? 'lg' : 'sm'}
+        size={mobile ? 'lg' : 'md'}
         className="gg-feedback-cancel"
         onClick={onCancel}
       >
@@ -73,7 +74,7 @@ function FeedbackActions({ mobile, submitting, onCancel, onSubmit }: {
       </Button>
       <Button
         variant="primary"
-        size={mobile ? 'lg' : 'sm'}
+        size={mobile ? 'lg' : 'md'}
         className={mobile ? "gg-feedback-submit rounded-full" : undefined}
         onClick={onSubmit}
         disabled={submitting}
@@ -273,8 +274,14 @@ export function FeedbackModal({ context, attachments, onClose }: {
   </>
 
   const diagnostics = () => (
-    <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
-      <div className="mb-1 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
+    <div data-testid="feedback-attachments" className="max-[719px]:mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
+      {/* 标题和「可能含什么」共用一格:手机上这一格本来就是两行高,说明另起一行会把下面的开关挤出屏幕。 */}
+      <div className="mb-1">
+        <div>
+          <div className="mb-1 max-[719px]:mb-0 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
+          <div>{t('feedback.attachments.contents')}</div>
+        </div>
+      </div>
       {attachments === 'failed' && <div className="text-[var(--danger)]">{t('feedback.attachments.failed')}</div>}
       {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
       {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
@@ -296,19 +303,10 @@ export function FeedbackModal({ context, attachments, onClose }: {
   )
 
   return (
-    <Sheet onClose={handleClose} focusFrame={mobile} mobileFitContent desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
+    <Sheet onClose={handleClose} focusFrame={mobile} mobileFitContent dimNested="soft" desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
       {mobile && <PhoneBottomSheetHeader title={t('feedback.title')} closeLabel={t('feedback.close')} onClose={handleClose} disabled={submitting} />}
-      <div className="gg-feedback-form" onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 20px max(20px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
-        {!mobile && <button
-          type="button"
-          onClick={handleClose}
-          title={t('feedback.close')}
-          aria-label={t('feedback.close')}
-          className="gg-feedback-close"
-          style={{ position: 'absolute', top: 18, right: 18, border: 'none', background: 'transparent', color: 'var(--faint-fg)', cursor: 'pointer', padding: 0, display: 'grid', placeItems: 'center' }}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>
-        </button>}
+      <div className="gg-feedback-form" onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 20px max(20px, env(safe-area-inset-bottom))' : 20, display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
+        {!mobile && <IconButton onClick={handleClose} title={t('feedback.close')} aria-label={t('feedback.close')} className="gg-feedback-close !absolute top-4 right-4"><X size={16} /></IconButton>}
 
         {submitted ? (
           // 致谢态:表单让位给咕咕(点阵插画,与各处空态同一套 ui/Illustration)。进场沿用 Sheet 那条已调好的
@@ -325,7 +323,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           </div>
         ) : (
         <>
-        {!mobile && <h3 className="gg-feedback-title" style={{ fontSize: fields.titleSize, fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>}
+        {!mobile && <h3 className="gg-feedback-title" style={{ fontSize: fields.titleSize, lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>}
         {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--muted-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -355,7 +353,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
         {submitted && (
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
-            <Button variant="primary" size="sm" onClick={onClose}>
+            <Button variant="primary" onClick={onClose}>
               {t('feedback.thanks.done')}
             </Button>
           </div>

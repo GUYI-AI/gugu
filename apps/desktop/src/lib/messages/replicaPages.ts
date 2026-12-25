@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useReplicas, type Reading, type Replica } from '../replica'
+import { useReplica, useReplicas, type Reading, type Replica } from '../replica'
 
 /**
  * A list read a page at a time: one replica entry per page, the page's cursor its last argument (null = the first page).
@@ -32,5 +32,32 @@ export function useReplicaPages<A extends unknown[], P>(
     loadingMore: readings.length > 1 && last?.state === 'unknown',
     /** A page after the first that could not be read, with its own retry. */
     moreFailed: readings.length > 1 && last?.state === 'error' ? last : null,
+  }
+}
+
+/**
+ * The same cursor-paged list, one page on screen at a time: what is drawn never grows with what has been read.
+ * The surface keeps the cursors that led here, to go back.
+ */
+export function useCursorPage<A extends unknown[], P>(
+  model: Replica<[...A, string | null], P>,
+  args: A | null,
+  nextCursor: (page: P) => string | null | undefined,
+) {
+  const base = args === null ? null : JSON.stringify(args)
+  const [asked, setAsked] = useState<{ base: string | null; cursors: (string | null)[] }>({ base, cursors: [null] })
+  const cursors = asked.base === base ? asked.cursors : [null]
+  const first = useReplica(model, args === null ? null : [...args, null] as [...A, string | null])
+  const current = useReplica(model, args === null ? null : [...args, cursors[cursors.length - 1]!] as [...A, string | null])
+  const next = current.state === 'value' ? nextCursor(current.value) ?? null : null
+  return {
+    /** The first page: what the list as a whole says (totals), and what it is waiting for. */
+    first,
+    /** The page on screen. */
+    current,
+    /** Its number, from 1. */
+    page: cursors.length,
+    previous: cursors.length > 1 ? () => setAsked({ base, cursors: cursors.slice(0, -1) }) : null,
+    next: next !== null ? () => setAsked({ base, cursors: [...cursors, next] }) : null,
   }
 }

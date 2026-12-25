@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronLeft } from '@/lib/icons'
 import { IconButton } from '@/components/ui/IconButton'
 import { PaneHeader } from '@/components/ui/Pane'
+import { PhoneBackButton } from '@/components/chat/PhoneBackButton'
 
 /**
  * 三张页共用的页壳:固定页头(左上返回箭头 + 标题)+ 一个滚动体。
@@ -29,6 +30,7 @@ export function AgentWatchScreen({
   bodyRef,
   centeredHeader = false,
   phoneHeaderRow = false,
+  backFrom,
 }: {
   title: ReactNode
   onBack?: () => void
@@ -51,7 +53,10 @@ export function AgentWatchScreen({
   /** 滚动体的节点:列表页要读 / 还原滚动位置、滚到某一行。 */
   bodyRef?: Ref<HTMLDivElement>
   centeredHeader?: boolean
-  phoneHeaderRow?: boolean
+  /** 'session': the header of a conversation (or of an App opened from it), on the conversation's own edge. */
+  phoneHeaderRow?: boolean | 'session'
+  /** Set on a conversation's own page: its Back then shows what waits in the other conversations. */
+  backFrom?: { conversationId: string | null }
 }) {
   const { t } = useTranslation('main')
   return (
@@ -67,7 +72,9 @@ export function AgentWatchScreen({
         centered={centeredHeader}
         data-phone-header-row={phoneHeaderRow || undefined}
         actions={actions}
-        leading={onBack ? (
+        leading={onBack ? backFrom ? (
+          <PhoneBackButton conversationId={backFrom.conversationId} label={t('settings.back')} onBack={onBack} data-phone-page-back="" />
+        ) : (
           <IconButton
             size="md"
             data-phone-page-back=""

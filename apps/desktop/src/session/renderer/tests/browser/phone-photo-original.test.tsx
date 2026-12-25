@@ -136,7 +136,8 @@ it('a choice made before the smaller copies are ready stays, and changes back', 
   await original().click()
   expect(isChosen()).toBe(false)
   await closePhoto()
-  expect(names()).toEqual(['first.jpg', 'second.jpg'])
+  // Its smaller copy is made again, which outlasts the viewer closing on a slow machine.
+  await until('it is compressed again', () => names().join() === 'first.jpg,second.jpg')
 })
 
 it('a draft sent before its copies are ready is sent at once, and still goes compressed, but for the photo set to Original', async () => {

@@ -309,10 +309,40 @@ describe('App workspace file operations', () => {
     expect(identities.mock.calls.some(([, ids]) => ids.includes(PERSON))).toBe(true);
   });
 
-  it('refuses a live document where the installation runs no document service, before any grant', async () => {
+  it('reads Markdown as the caller and grants no live connection without collab_files', async () => {
     offering();
     const { files, sync } = fixture();
+    const opened = await files.open(surface, { ref: ref(DOC), deferDetails: true });
+    expect(opened).toMatchObject({ docName: '', access: 'ro', documentText: 'note', entry: { id: DOC, createdBy: { name: 'Librarian' } } });
+    expect(opened.entry.detailsPending).toBeUndefined();
+    expect(backend.document).toHaveBeenCalledExactlyOnceWith('test-account', DOC, null);
+    backend.document.mockResolvedValueOnce('');
+    expect(await files.open(writer, { ref: ref(DOC) })).toMatchObject({ documentText: '', access: 'ro' });
+    expect(backend.document).toHaveBeenLastCalledWith('test-account', DOC, ACTOR);
+    expect(sync.ensureFor).not.toHaveBeenCalled();
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed read distinct from an empty document and respects the App grant', async () => {
+    offering();
+    const { files, sync } = fixture([]);
+    await expect(files.open(writer, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'denied' });
+    expect(backend.document).not.toHaveBeenCalled();
+    const { ChatFolderReadError } = await import('./chat-folder-text');
+    for (const [status, code] of [[403, 'denied'], [404, 'not-found'], [503, 'failed']] as const) {
+      backend.document.mockRejectedValueOnce(new ChatFolderReadError('attachments', 'unavailable', status));
+      await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code });
+    }
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('keeps the refusal for a document requiring the live JSON API', async () => {
+    offering();
+    backend.rpc.mockImplementation((name, args) => name === 'workspace_get_as'
+      ? ok([{ ...document, filename: 'data.json', content_type: 'application/json', path: 'data.json' }]) : originalRpc(name, args));
+    const { files, sync } = fixture();
     await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'unavailable', detail: { reason: 'no-live-documents' } });
+    expect(backend.document).not.toHaveBeenCalled();
     expect(sync.grant).not.toHaveBeenCalled();
   });
 
@@ -348,6 +378,25 @@ describe('App workspace file operations', () => {
     const beside = await files.besideDocument(CHAT, 'front.png', new Map());
     expect(dispose).toHaveBeenCalledOnce();
     expect(beside).toMatchObject({ kind: 'offline', deviceId: 'peer', itemId: IMAGE });
+  });
+
+  // A file kept on its sender's device that this reader cannot reach: the read asks that device to upload it, and the
+  // upload is classified as any upload is (gugu-backend file-upload-settle): Markdown within the live-text limit is a live
+  // document from then on. The page that asked opens it as one, not as the bytes the read went for.
+  it('opens a kept text file live once the upload its read asked for made it a document', async () => {
+    const KEPT = '44444444-4444-4444-8444-44444444444a';
+    const text = new TextEncoder().encode('# kept\n');
+    const kept = { ...document, id: KEPT, kind: 'file', filename: 'kept.md', path: 'kept.md', size_bytes: text.length, host_device_id: 'peer' };
+    let uploaded = false;
+    backend.rpc.mockImplementation((name, args) => name === 'workspace_get_as' && args.p_item_id === KEPT
+      ? ok([uploaded ? { ...kept, kind: 'document', host_device_id: null, epoch: 7 } : kept]) : originalRpc(name, args));
+    const { files, resolveFile, sync } = fixture();
+    const handle = await verifiedFileHandle(text, { item_id: KEPT, chat_id: CHAT, file_name: 'kept.md', content_type: 'text/markdown', updated_at: AT });
+    resolveFile.mockImplementation(async () => { uploaded = true; return { ...handle, reader: { accountId: PERSON, actorId: PERSON }, revision: { ...handle.revision, source: 'local', host_device_id: 'peer' } }; });
+    const opened = await files.open({ ...surface, itemId: KEPT }, { ref: ref(KEPT) });
+    expect(opened).toMatchObject({ docName: `${KEPT}@7`, access: 'rw', entry: { id: KEPT } });
+    expect(opened.bytes).toBeUndefined();
+    expect(sync.grant.mock.calls[0]?.[1]).toMatchObject({ itemId: KEPT, access: 'rw' });
   });
 
   it('returns bounded path text and a beside-document reader for a stored image', async () => {

@@ -18,10 +18,13 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import { AgentProfilePane } from './AgentProfilePane'
 import { AgentSharePane } from './AgentSharePane'
 import { useAuth } from '../../store/auth'
-import { ChevronLeft, ChevronRight, Plug } from '@/lib/icons'
+import { ChevronLeft, ChevronRight, FileText, Plug } from '@/lib/icons'
 import { AgentWebhookPane } from './AgentWebhookPane'
 import { AgentTasksPane } from './AgentTasksPane'
 import { AgentAiModelPane } from './AgentAiModelPane'
+import { AgentInstructionsPane } from './AgentInstructionsPane'
+import { instructionsBack, instructionsDirty, useInstructionsHeading } from './instructionsNav'
+import { showModal } from '@renderer/lib/modal/modal-provider'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useAgentHeaderStatus } from '../../hooks/useAgentHeaderStatusText'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
@@ -29,6 +32,7 @@ import { useContact } from '../../hooks/useContact'
 import { personProfile } from '../../lib/contactsReplicas'
 import { retryOf, useReplica } from '../../lib/replica'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 interface AgentSettingsModalProps {
   agent: ContactUser
@@ -41,7 +45,6 @@ interface AgentSettingsModalProps {
 export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = 'profile', zIndex }: AgentSettingsModalProps) {
   const { t } = useTranslation('agents')
   const { t: messaging } = useTranslation('messaging')
-  const { t: common } = useTranslation('common')
   // 打开时拿到的是一份快照(通讯录把选中的人存在自己的 state 里);资料一保存,头部头像与各页要看到新的那份 ——
   // 它的身份那一格有就读最新的。
   const agent = useContact(openedAgent.id) ?? openedAgent
@@ -55,11 +58,16 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   const closeRequestedRef = useRef(false)
   const requestClose = useCallback(() => {
     if (closeRequestedRef.current) return
-    closeRequestedRef.current = true
-    onClose?.()
-  }, [onClose])
+    const close = () => { closeRequestedRef.current = true; instructionsDirty.current = false; onClose?.() }
+    // Instructions typed and not saved: closing asks first, as leaving the file does.
+    if (instructionsDirty.current) showModal('confirmActionModal', { title: t('settings.instructions.discardTitle'),
+      confirmLabel: t('settings.instructions.discard'), variant: 'destructive', onSuccess: close, onClose: () => {} })
+    else close()
+  }, [onClose, t])
   const [chosenTab, setActiveTab] = useState<AgentSettingsTab>(resolveAgentSettingsTab(initialTab))
-  const activeTab: AgentSettingsTab = chosenTab === 'webhooks' && !ownsAgent ? 'profile' : chosenTab
+  // Webhooks and instructions are the owner's alone.
+  const activeTab: AgentSettingsTab = (chosenTab === 'webhooks' || chosenTab === 'instructions') && !ownsAgent ? 'profile' : chosenTab
+  const instructionsHeading = useInstructionsHeading()
   // @@@1787 手机化(owner 审核:桌面双栏塞 390px 全挤坏)——mobile 单栏状态机:nav 全宽列表 ⇄ 详情页,
   // 出口/返回=左上箭头(手机导航规范),✗ 只留桌面。
   const mobileShell = useMobileShell()
@@ -93,6 +101,8 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
       onClose={requestClose}
       // 返回键 / Esc 与左上箭头同一件事:详情层先回 nav 层,❌ 整个设置一起关掉。
       onEscape={() => {
+        // A file open in the instructions goes back to them first.
+        if (activeTab === 'instructions' && instructionsBack.current?.()) return true
         if (!mobileShell || mobilePane !== 'detail') return false
         setMobilePane('nav')
         return true
@@ -120,6 +130,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
     if (mobileShell) {
       const detailTitle = {
         profile: t('settings.nav.profile'),
+        instructions: instructionsHeading ?? t('settings.nav.instructions'),
         'share-act': t('settings.nav.share'),
         tasks: t('settings.nav.tasks'),
         aimodel: t('settings.nav.aiModel'),
@@ -134,7 +145,8 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
               data-phone-page-back=""
               className="shrink-0"
               aria-label={mobilePane === 'detail' ? t('settings.back') : t('settings.close')}
-              onClick={() => (mobilePane === 'detail' ? setMobilePane('nav') : requestClose())}
+              onClick={() => (mobilePane !== 'detail' ? requestClose()
+                : activeTab === 'instructions' && instructionsBack.current?.() ? undefined : setMobilePane('nav'))}
             >
               <ChevronLeft size={22} />
             </IconButton>
@@ -191,6 +203,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
     if (mobileShell) {
       const entries: ReadonlyArray<{ tab: AgentSettingsTab; label: string }> = [
         { tab: 'profile', label: t('settings.nav.profile') },
+        ...(ownsAgent ? [{ tab: 'instructions' as const, label: t('settings.nav.instructions') }] : []),
         { tab: 'share-act', label: t('settings.nav.share') },
         { tab: 'tasks', label: t('settings.nav.tasks') },
         { tab: 'aimodel', label: t('settings.nav.aiModel') },
@@ -224,6 +237,11 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
           </svg>
           {t('settings.nav.profile')}
         </button>
+
+        {ownsAgent && <Button variant="ghost" className={cx(agentSettingsTabClass(activeTab === 'instructions'), 'justify-start')}
+          data-testid="agent-settings-instructions" onClick={() => selectTab('instructions')}>
+          <FileText size={16} />{t('settings.nav.instructions')}
+        </Button>}
 
         <button {...tabProps('share-act')}>
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
@@ -278,10 +296,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   function renderUnread() {
     if (unread.state !== 'error') return <Unknown className="w-48" />
     return (
-      <p role="alert" className="!m-0 flex items-center gap-2 text-[length:var(--font-body)] text-[var(--danger-fg)]">
-        {t('settings.profileUnread')}
-        <Button variant="ghost" size="sm" onClick={retryOf(unread)}>{common('staleRead.retry')}</Button>
-      </p>
+      <ReadFailed kind="block" message={t('settings.profileUnread')} onRetry={retryOf(unread)} />
     )
   }
 
@@ -308,6 +323,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         <div className={agentSettingsPaneClass(activeTab === 'aimodel')}>
           <AgentAiModelPane {...paneProps} />
         </div>
+        {ownsAgent && activeTab === 'instructions' && showDetail && <AgentInstructionsPane key={paneProps.agent.id} agent={paneProps.agent} />}
         {ownsAgent && activeTab === 'webhooks' && showDetail && <AgentWebhookPane key={paneProps.agent.id} agent={paneProps.agent} />}
         </>}
 

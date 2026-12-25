@@ -22,6 +22,7 @@ function setup(options: {
     getArgValue: () => options.arg,
     resolve: (name: string) => posix.resolve('/launch', name),
     enterUserDataDirectory: vi.fn(),
+    configureOwnServer: vi.fn(),
     writeSharedUserDataPointer: vi.fn(),
     __GUGU_TIER__: options.tier ?? 'production',
     __GUGU_BUILD_DISTRIBUTION__: 'published',

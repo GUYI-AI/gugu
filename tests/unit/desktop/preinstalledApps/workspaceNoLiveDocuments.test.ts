@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// An installation without the document service (no `collab_files`) refuses `files.open` of a document with
+// An installation without the document service (no `collab_files`) refuses a document that needs live editing with
 // `unavailable` / `detail.reason: 'no-live-documents'`. The Files App says so, offers no Retry, and does not open the
 // file again at every context change (a walk saw 33 opens in 10 s, one per layout report). A file whose machine is out
 // of reach is opened again by itself once, when that machine's watch comes back (`resync`), and not at context changes.
@@ -27,7 +27,7 @@ const watches: Array<{ place: Record<string, unknown>; heard: Heard }> = []
 let changeContext: (ctx: ReturnType<typeof context>) => Promise<void> | void
 const gugu = {
   setTabTitle: vi.fn(async () => {}),
-  getContext: vi.fn(async () => context('notes.md')),
+  getContext: vi.fn(async () => context('notes.json')),
   onContextChanged: vi.fn((listener: typeof changeContext) => { changeContext = listener; return () => {} }),
   onLink: vi.fn(() => () => {}),
   navigation: { go: vi.fn(async (_delta: number) => true) },
@@ -62,15 +62,15 @@ it('says the installation has no live documents, with no Retry', async () => {
 it('does not open the refused file again when only the context changes', async () => {
   const opened = gugu.files.open.mock.calls.length
   expect(opened).toBe(1)
-  for (const width of [801, 802, 803, 804, 805]) await changeContext(context('notes.md', width))
+  for (const width of [801, 802, 803, 804, 805]) await changeContext(context('notes.json', width))
   // Off screen and back: a refusal that is the same every time is not asked again either.
-  await changeContext(context('notes.md', 805, undefined, false))
-  await changeContext(context('notes.md', 805))
+  await changeContext(context('notes.json', 805, undefined, false))
+  await changeContext(context('notes.json', 805))
   expect(gugu.files.open).toHaveBeenCalledTimes(opened)
   // Handed another file, it opens that one.
-  await changeContext(context('other.md'))
+  await changeContext(context('other.json'))
   await until('other file asked', () => gugu.files.open.mock.calls.length === opened + 1)
-  expect(gugu.files.open.mock.calls.at(-1)?.[0]).toMatchObject({ id: 'other.md' })
+  expect(gugu.files.open.mock.calls.at(-1)?.[0]).toMatchObject({ id: 'other.json' })
 })
 
 it('opens a file whose machine was out of reach again once that machine is back, not at context changes', async () => {

@@ -12,6 +12,7 @@ import { AcpAuthenticateSignIn } from './AcpAuthenticateSignIn';
 import { resolveSignInMethods, signInManualCommand } from './agent-account';
 import { useAgent } from '@renderer/lib/stores/use-agents';
 import { Button } from '@renderer/lib/ui/button';
+import { ChoiceRow } from '@renderer/lib/ui/choice-row';
 import {
   DialogContentArea,
   DialogFooter,
@@ -108,7 +109,7 @@ export function AgentSignInModal({ providerId, providerName, step: listed, remot
         <DialogHeader>
           <DialogTitle>{translate('remoteLogin.title', values)}</DialogTitle>
         </DialogHeader>
-        <DialogContentArea className="flex flex-col gap-3">
+        <DialogContentArea>
           <p className="text-sm text-foreground">{translate('remoteLogin.unsupported', values)}</p>
           <CommandBlock command={remote.command} />
         </DialogContentArea>
@@ -134,7 +135,7 @@ export function AgentSignInModal({ providerId, providerName, step: listed, remot
         <DialogHeader>
           <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
         </DialogHeader>
-        <DialogContentArea className="flex flex-col gap-3">
+        <DialogContentArea>
           <p className="text-sm text-foreground">{translate('agentsPage.signInManualOnly', values)}</p>
           <CommandBlock command={manual.command} />
         </DialogContentArea>
@@ -152,17 +153,14 @@ export function AgentSignInModal({ providerId, providerName, step: listed, remot
         <DialogHeader>
           <DialogTitle>{translate('agentsPage.signInChooseMethod', { provider: providerName })}</DialogTitle>
         </DialogHeader>
-        <DialogContentArea className="flex flex-col gap-2">
+        <DialogContentArea>
           {choices.map((method) => (
-            <Button
+            <ChoiceRow
               key={method.id}
-              variant="outline"
-              className="justify-start"
+              title={method.name}
               data-testid={`agent-sign-in-method-${method.id}`}
               onClick={() => setChosen(method.id)}
-            >
-              {method.name}
-            </Button>
+            />
           ))}
         </DialogContentArea>
         <DialogFooter>
@@ -451,7 +449,7 @@ export function LinkSignIn({
             : translate('agentsPage.signInToProvider', { provider: providerName })}
         </DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="pt-1" data-testid="agent-sign-in-link-body">
+      <DialogContentArea data-testid="agent-sign-in-link-body">
         <SignInLinkBody
           phase={signInPhase()}
           link={link}

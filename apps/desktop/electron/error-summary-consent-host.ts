@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, ipcMain, BrowserWindow } from 'electron'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { createLogger } from './lib/logger'
 import { createErrorSummaryConsentStore, ERROR_SUMMARY_CONSENT_CHANNELS as channels } from '../shared/error-summary-consent'
 
@@ -24,6 +25,7 @@ export function registerErrorSummaryConsent(deps: {
   }
   const store = createErrorSummaryConsentStore({
     eligible: deps.eligible,
+    optIn: CN_BUILD,
     scope: () => {
       const owner = deps.owner()
       return owner === undefined ? undefined : owner === null ? 'anonymous' : createHash('sha256').update(owner).digest('hex')
@@ -56,6 +58,8 @@ export function registerErrorSummaryConsent(deps: {
       if (owner === previousOwner) return
       const previous = previousOwner
       previousOwner = owner
+      // Saving can fail: the account is then blocked for this run, and the next start reads the record again.
+      try { store.signedIn() } catch { createLogger('error-summary').warn('The choice made before signing in was not saved for this account') }
       changed()
       if (previous === undefined) return
       try { discardPending() } catch {

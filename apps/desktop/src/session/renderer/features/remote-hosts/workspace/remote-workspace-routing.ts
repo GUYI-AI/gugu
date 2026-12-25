@@ -54,6 +54,8 @@ export function directToolsUnavailableText(
       return translate('remoteWorkspace.tunnel.local');
     case 'frpcBlocked':
       return translate('remoteWorkspace.tunnel.frpcBlocked');
+    case 'sshMissing':
+      return translate('remoteWorkspace.tunnel.sshMissing');
     case 'unreachable':
       return translate('remoteWorkspace.tunnel.unreachable');
     default:

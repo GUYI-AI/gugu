@@ -13,8 +13,7 @@ function fixture() {
     throw new Error(`Unexpected command ${method}`);
   });
   const failed = vi.fn();
-  const document = { id: 'one', controller: new AbortController() };
-  const capture = new SessionAppPageCapture(send, () => document, model, () => state.live, failed);
+  const capture = new SessionAppPageCapture(send, model, () => state.live, failed);
   let session = 0;
   const paint = (scale = 1): ScreencastFrame => {
     const frame = { data: '/9g=', sessionId: ++session, metadata: { deviceWidth: 800, deviceHeight: 600, pageScaleFactor: scale } };
@@ -22,7 +21,7 @@ function fixture() {
     return frame;
   };
   const calls = (method: string) => send.mock.calls.filter(([name]) => name === method);
-  return { model, state, frames, send, failed, capture, document, paint, calls,
+  return { model, state, frames, send, failed, capture, paint, calls,
     publish: (frame: SessionAppPageScreenFrame) => frames.push(frame) };
 }
 
@@ -101,10 +100,6 @@ describe('the page picture is Chrome\'s screencast', () => {
       await f.capture.start(f.publish);
       f.paint();
       expect(f.frames).toHaveLength(1); expect(f.failed).toHaveBeenCalledOnce();
-      // A navigation aborts the document's commands: that is no failure of the picture.
-      f.document.controller.abort();
-      await f.capture.start(f.publish);
-      expect(f.failed).toHaveBeenCalledOnce();
     } finally { f.capture.stop(); }
   });
 });

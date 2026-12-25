@@ -96,6 +96,8 @@ describe('account process host bridge', () => {
     try {
       await expect(bridge.invoke('appSettings.getWithMeta')).resolves.toBe('device-a:appSettings.getWithMeta')
       await expect(bridge.invoke('tasks.list', { projectId: 'p1' })).resolves.toBe('device-a:tasks.list')
+      await expect(bridge.invoke('app.openInMenu')).resolves.toBe('device-a:app.openInMenu')
+      await expect(bridge.invoke('app.rememberOpenIn', 'vscode')).resolves.toBe('device-a:app.rememberOpenIn')
       // The shell ports that speak for the machine holding the sessions go there too.
       await expect(bridge.invoke(SESSION_SHELL_CHANNELS.sessionPeers)).resolves.toBe(`device-a:${SESSION_SHELL_CHANNELS.sessionPeers}`)
       await expect(bridge.invoke(AGENT_HOLDING_CHANNEL, [])).resolves.toBe(`device-a:${AGENT_HOLDING_CHANNEL}`)
@@ -129,6 +131,7 @@ describe('account process host bridge', () => {
     expect(accountProcessAnswers('updates:check')).toBe(false)
     expect(accountProcessAnswers(SESSION_SHELL_CHANNELS.agentNames)).toBe(true)
     // The screen in front of the person: its dialogs, App views and the previews it serves.
+    expect(accountProcessAnswers('app.openIn')).toBe(false)
     expect(accountProcessAnswers('app.openSelectDirectoryDialog')).toBe(false)
     expect(accountProcessAnswers('extensions.bindSurface')).toBe(false)
     expect(accountProcessAnswers('extensions.captureWidget')).toBe(false)

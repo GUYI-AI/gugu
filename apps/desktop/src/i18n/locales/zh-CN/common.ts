@@ -1,10 +1,15 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
+
 export default {
   "startup": {
     "slogan": "别自己做，让 AI 来。"
   },
   "staleRead": {
     "failed": "无法获取最新内容，当前显示上次读取的结果。",
-    "retry": "重试"
+    "retry": "重试",
+    "refreshing": "正在刷新",
+    "notLatest": "不是最新内容",
+    "pullFailed": "刷新失败"
   },
   "menu": {
     "search": "搜索",
@@ -19,8 +24,8 @@ export default {
   },
   "cloudComputer": {
     "reason": {
-      "plan_required": "你的咕咕需要 Plus 及以上套餐。",
-      "membership_expired": "会员已到期，云端资源已停用。请续费，或将其迁移到你自己的电脑。",
+      "plan_required": CN_BUILD ? '当前账号不能使用云电脑。' : "你的咕咕需要 Plus 及以上套餐。",
+      "membership_expired": CN_BUILD ? '云端资源已停用。可以将其迁移到你自己的电脑。' : "会员已到期，云端资源已停用。请续费，或将其迁移到你自己的电脑。",
       "timeout": "两分钟内未能建立连接。",
       "network": "无法连接咕咕服务，请检查网络后重试。",
       "signed_out": "登录已失效，请重新登录后重试。",
@@ -67,8 +72,9 @@ export default {
     }
   },
   "connection": {
-    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
+    "checkDevice": "请在「{{device}}」打开咕咕并检查网络。",
     "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
+    "signInSsh": "「{{device}}」需要重新验证 SSH 身份。在顶部「需要登录」里登录后，原智能体可继续。",
     "online": "在线",
     "connecting": "连接中",
     "unreachable": "暂时连不上",
@@ -116,6 +122,7 @@ export default {
   },
   "errors": {
     "offline": "网络连接失败，请检查网络后重试",
+    "renameFailed": "重命名失败，请稍后重试。",
     "transferNotConfigured": "服务器尚未配置文件传输，请联系管理员完成配置。",
     "transferFull": {
       "download": {

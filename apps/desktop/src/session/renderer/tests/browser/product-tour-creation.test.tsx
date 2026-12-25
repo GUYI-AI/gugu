@@ -90,7 +90,7 @@ afterEach(() => {
 const TOUR_GROUP = '00000000-0000-4000-8000-000000000733';
 const OTHER_GROUP = '00000000-0000-4000-8000-000000000734';
 const group = chat({ id: TOUR_GROUP, kind: 'group', name: 'Tour group' });
-const groupRowActions = { activate: vi.fn(), pin: vi.fn(), unpinFromSidebar: vi.fn(), setNotificationLevel: vi.fn(), remove: vi.fn(), focus: vi.fn(), keyDown: vi.fn() };
+const groupRowActions = { activate: vi.fn(), pin: vi.fn(), unpinFromSidebar: vi.fn(), setNotificationLevel: vi.fn(), remove: vi.fn(), select: vi.fn(), toggle: vi.fn(), focus: vi.fn(), keyDown: vi.fn() };
 const onSend = vi.fn(async () => {});
 const taskKey = `task:${TOUR_GROUP}`;
 const GROUP_GUIDE = [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS];

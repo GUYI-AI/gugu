@@ -1,0 +1,21 @@
+.gg-first-screen { container-type: inline-size; display: flex; width: 728px; max-width: 100%; margin-top: 12px; gap: 16px; }
+.gg-first-screen-card { display: flex; flex-direction: column; justify-content: flex-start; flex: 1 1 0; min-width: 0; border: 0; padding: 0; text-align: left; cursor: pointer; color: var(--fg); background: transparent; border-radius: var(--radius-surface); font-size: var(--font-body); line-height: var(--lh-body); }
+.gg-first-screen-card:disabled { cursor: default; }
+.gg-first-screen-card:disabled:not([aria-busy]) { opacity: .5; }
+.gg-first-screen-card:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--fg); outline-offset: 2px; }
+.gg-first-screen-picture { display: block; box-sizing: border-box; flex: none; width: 100%; height: 136px; padding: 16px 16px 0; overflow: hidden; border-radius: var(--radius-surface); background: color-mix(in oklab, var(--fg) 5%, transparent); transition: background-color var(--dur-fast) var(--ease); }
+.gg-first-screen-card:enabled:hover .gg-first-screen-picture { background: color-mix(in oklab, var(--fg) 9%, transparent); }
+.gg-first-screen-page { display: block; width: 100%; height: 120px; object-fit: cover; object-position: top; border-radius: 8px 8px 0 0; box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 8%, transparent); }
+.gg-first-screen-talk { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); font-size: var(--font-caption); line-height: 20px; }
+.gg-first-screen-ask { align-self: flex-end; flex: none; max-width: 100%; padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-surface); background: color-mix(in oklab, var(--fg) 7%, transparent); }
+.gg-first-screen-reply { display: -webkit-box; flex: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.gg-first-screen-line { display: flex; align-items: center; gap: 8px; padding: 12px 4px 0; }
+.gg-first-screen-line > * { flex: none; }
+.gg-first-screen-line > .gg-first-screen-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-medium); }
+.gg-first-screen-time { margin-left: auto; font-size: var(--font-caption); color: var(--text-secondary); }
+/* Narrow cards: the time goes under the name, which it would otherwise cut to two characters. */
+@container (max-width: 560px) {
+  .gg-first-screen-line { flex-wrap: wrap; row-gap: 0; }
+  .gg-first-screen-line > .gg-first-screen-name { max-width: calc(100% - 24px); }
+  .gg-first-screen-time { flex-basis: calc(100% - 24px); margin-left: 24px; }
+}

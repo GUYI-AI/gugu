@@ -6,6 +6,18 @@ import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path
 import { isAccountSessionDir } from '../../shared/session-layout'
 
 /**
+ * The control channel without the window's `{ op: 'appearance', appearance }` lines, each taken as it is read
+ * (foundation/window-appearance.ts). The window may send one at any time, also while this process waits for its grant.
+ */
+export async function* takingAppearance(lines: AsyncIterator<string>, take: (appearance: unknown) => void): AsyncGenerator<string, void> {
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const { op, appearance } = JSON.parse(next.value) as { op?: unknown; appearance?: unknown }
+    if (op === 'appearance') take(appearance)
+    else yield next.value
+  }
+}
+
+/**
  * The desktop account process's control channel after its first line (and its grant). One command:
  * `{ op: 'page-sign-in', id }` — a fresh sign-in for the window's page of this account (`pageSignIn`, design §2),
  * answered on the report channel as `{ event: 'page-sign-in', id, accessToken, refreshToken }` or `{ …, id, error }`.
@@ -125,10 +137,10 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
 }
 
 /**
- * The window's first line: `{ account, directory }` for the account's process, or `{ account, directory, signOut: true,
+ * The window's first line: `{ account, directory, appearance }` for the account's process, or `{ account, directory, signOut: true,
  * generation }` for its sign-out process. `directory` must be the account's session directory (shared/session-layout.ts).
  */
-export function parseDesktopAccountInput(line: string): { account: string; directory: string; signOut: null | { generation: string } } {
+export function parseDesktopAccountInput(line: string): { account: string; directory: string; signOut: { generation: string } } | { account: string; directory: string; signOut: null; appearance: unknown } {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
   const directory = input.directory
@@ -139,5 +151,5 @@ export function parseDesktopAccountInput(line: string): { account: string; direc
     if (typeof input.generation !== 'string' || !input.generation) throw new Error('desktop-account: a sign-out names its generation')
     return { account: input.account, directory, signOut: { generation: input.generation } }
   }
-  return { account: input.account, directory, signOut: null }
+  return { account: input.account, directory, signOut: null, appearance: input.appearance }
 }

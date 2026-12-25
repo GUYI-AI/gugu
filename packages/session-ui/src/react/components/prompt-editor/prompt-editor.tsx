@@ -74,7 +74,7 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
   if (item.disabled) return { id: item.id, label: item.name ?? item.label, disabled: true };
   const name = item.name ?? item.label;
   const isFile = item.kind === 'file';
-  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine })
+  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine, size: 20 })
     ?? (isFile ? <FileMark name={name} size={14} /> : undefined);
   const agentTitle = item.role === 'agent' ? item.description?.trim() ?? '' : '';
   const isStackedAgent = item.role === 'agent' && agentTitle.length > 0;
@@ -88,7 +88,8 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
     avatarLabel: icon || isFile ? undefined : firstInitial(name),
     icon,
     description: mentionPopupDescription(item, name, isStackedAgent, filePath),
-    stacked: isStackedAgent || isFile,
+    // A folder is a short note: at the row's end, as a member's owner is. Only a sentence takes a second line.
+    stacked: isStackedAgent,
     descriptionMono: isStackedAgent || isFile,
   };
 }
@@ -462,12 +463,15 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         orderedList: false,
         listItem: false,
         horizontalRule: false,
-        // Strike is off for a different reason than the block nodes above: nobody was using it, and
-        // nobody could — `serializeDoc` sends plain text, so every mark is dropped on the way out
-        // (#5803). Turning it off also hands ⌘⇧S back to the app, where the left-sidebar toggle now
-        // lives (#5802); keep those two off the same chord. Owner's call, 2026-09-18 —
-        // bold / italic / underline / inline code stay for now, and still carry the same send-time
-        // defect.
+        // No marks: the composer is plain markdown text and `serializeDoc` drops every mark (#5803).
+        // A mark's input/paste rule eats the markdown it matches — `` `x` `` in pasted code lost its
+        // backticks (#2960), `__init__` its underscores — and ⌘B/⌘I/⌘U/⌘E formatting vanished on send.
+        // Typed markdown stays literal and renders once sent. Strike being off also hands ⌘⇧S back to
+        // the app's left-sidebar toggle (#5802).
+        bold: false,
+        italic: false,
+        underline: false,
+        code: false,
         strike: false,
         // StarterKit ships Tiptap's Link: it autolinks URLs and emails as you type, draws them as unstyled anchors
         // and opens them on a plain click. The composer is plain text (`serializeDoc` drops marks); links become

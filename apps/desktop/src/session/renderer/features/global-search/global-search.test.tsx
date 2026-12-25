@@ -13,7 +13,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote'
-import { publishChatSummaries, publishContactSummaries } from '@/lib/chatSummariesBridge'
+import { publishChatSummaries, publishContactAliases, publishContactSummaries } from '@/lib/chatSummariesBridge'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { takeSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { takeFlashWords } from '@/lib/sourceMessageReveal'
@@ -244,13 +244,14 @@ describe('global search sender avatars', () => {
     expect(options()[1]!.querySelector('img')?.getAttribute('src')).toBe(photo)
   })
 
-  it('keeps the user side of a task unchanged even when that task has an agent binding', async () => {
+  it('wears my own face on my side of a task, not the agent bound to it', async () => {
     sessionAgentBindings.note('s1', 'agent')
     publishIdentityDirectory({ agent: displayIdentity('agent', { type: 'agent', avatar: photo }) }, ensureIdentity)
     remote.turns.mockResolvedValue([{ ...turn, role: 'user' }])
     await render('回滚')
-    expect(options()[1]!.firstElementChild?.textContent).toBe('g')
-    expect(options()[1]!.querySelector('img')).toBeNull()
+    expect(options()[1]!.textContent).toContain('globalSearch.you')
+    expect(options()[1]!.querySelector('img')?.getAttribute('alt')).toBe('globalSearch.you')
+    expect(options()[1]!.querySelector('img')?.getAttribute('src')).not.toBe(photo)
   })
 })
 
@@ -724,9 +725,9 @@ describe('global search panel', () => {
     expect(options().map((option) => option.dataset.id).filter((id) => id?.startsWith('m:'))).toEqual(['m:called-row', 'm:id-in-text-row'])
   })
 
-  it('without a conversation in scope the member and date filters are not offered', async () => {
+  it('without a conversation in scope offers who and where, not the member and date filters', async () => {
     await render('')
-    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['media', 'file', 'link', 'mention', 'starred'])
+    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['who', 'where', 'media', 'file', 'link', 'mention', 'starred'])
   })
 
   it('a date alone opens that day’s first message of the conversation', async () => {
@@ -959,6 +960,29 @@ describe('picking a sender or a conversation', () => {
   it('outside a conversation from: offers everyone known, as from:<name> resolves', async () => {
     await render('from:小')
     expect(names()).toEqual(['小林'])
+  })
+
+  it('names people as I do: a hit\'s sender, and from: finds them by my name or their own', async () => {
+    publishIdentityDirectory({ u1: displayIdentity('u1', { display_name: '阿威' }) }, ensureIdentity)
+    publishContactAliases({ u1: '老周' })
+    const chips = () => [...host.querySelectorAll('button[aria-label="globalSearch.removeChip"]')].map((button) => button.previousElementSibling?.textContent)
+    try {
+      await render('回滚')
+      expect(options().map((option) => option.textContent).join()).toContain('老周')
+      expect(options().map((option) => option.textContent).join()).not.toContain('阿威')
+      await act(async () => updateSearchSession({ text: 'from:老' }))
+      await settle()
+      expect(names()).toEqual(['老周'])
+      await act(async () => candidates()[0]!.click())
+      expect(chips()).toEqual(['老周'])
+      // The chip is held across openings, so it has to follow the alias: cleared, it reads their own name again.
+      await act(async () => publishContactAliases({}))
+      expect(chips()).toEqual(['阿威'])
+      await act(async () => { publishContactAliases({ u1: '老周' }); updateSearchSession({ chips: [] }) })
+      await act(async () => updateSearchSession({ text: 'from:阿威 回滚' }))
+      await settle()
+      expect(remote.messages).toHaveBeenLastCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: ['u1'], p_starred: false, p_kinds: null })
+    } finally { publishContactAliases({}) }
   })
 
   it('in: lists conversations by name and picking one scopes the search to it', async () => {

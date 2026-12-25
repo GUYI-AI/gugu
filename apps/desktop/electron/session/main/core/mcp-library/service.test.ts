@@ -13,10 +13,17 @@ vi.mock('@main/db/kv', () => ({
   },
 }));
 vi.mock('@main/worker-manifest', () => ({ guguMcpStdioRelayEntryPath: () => '/app/dist-electron/runtime/gugu-mcp-stdio-relay.mjs' }));
+vi.mock('@main/core/secrets/encrypted-app-secrets-store', () => ({ encryptedAppSecretsStore: {} }));
 const listForAgent = vi.fn();
 vi.mock('../mcp/services/McpService', () => ({ mcpService: { listForAgent: (...args: unknown[]) => listForAgent(...args) } }));
 const checkLibraryMcp = vi.fn();
 vi.mock('./check', () => ({ checkLibraryMcp: (...args: unknown[]) => checkLibraryMcp(...args) }));
+
+const runtime = { dockerState: vi.fn(), hasOwnRuntime: vi.fn(), installRuntime: vi.fn() };
+vi.mock('./runtime', () => ({
+  ...runtime,
+  runtimeOf: (command?: string) => (command === 'npx' ? 'node' : command === 'uvx' ? 'uv' : null),
+}));
 
 const { McpLibraryService, planLibraryMcpDelivery } = await import('./service');
 
@@ -29,7 +36,76 @@ describe('McpLibraryService', () => {
     store.clear();
     listForAgent.mockReset();
     checkLibraryMcp.mockReset();
+    Object.values(runtime).forEach((mock) => mock.mockReset());
     service = new McpLibraryService();
+  });
+
+  const pkg = { name: 'docs', transport: 'stdio' as const, command: 'npx', args: ['-y', 'docs-mcp'], enabledByDefault: true };
+  const started = { status: 'ok', at: 't', tools: [{ name: 'search' }] };
+
+  it('安装:自己有能用的环境就照原命令,起得来才进列表', async () => {
+    runtime.hasOwnRuntime.mockResolvedValue(true);
+    checkLibraryMcp.mockResolvedValue(started);
+    expect(await service.install(pkg)).toEqual({ status: 'ok' });
+    expect(runtime.installRuntime).not.toHaveBeenCalled();
+    expect(await service.list()).toEqual([{ ...pkg, check: started }]);
+  });
+
+  it('安装:电脑上没有就装一份,命令指到咕咕的启动器,检测用的也是它', async () => {
+    runtime.hasOwnRuntime.mockResolvedValue(false);
+    runtime.installRuntime.mockResolvedValue('/home/a/.gugu/agents/connector-bin/npx');
+    checkLibraryMcp.mockResolvedValue(started);
+    await service.install(pkg);
+    expect(runtime.installRuntime).toHaveBeenCalledWith('node', expect.any(Function));
+    expect(checkLibraryMcp.mock.calls[0]![0]).toMatchObject({ command: '/home/a/.gugu/agents/connector-bin/npx', args: pkg.args });
+    expect((await service.list())[0]!.command).toBe('/home/a/.gugu/agents/connector-bin/npx');
+  });
+
+  it('安装:哪一步没成就停在哪,列表里不留东西', async () => {
+    runtime.hasOwnRuntime.mockResolvedValue(false);
+    runtime.installRuntime.mockRejectedValue(new Error('no network'));
+    expect(await service.install(pkg)).toEqual({ status: 'runtime-failed', runtime: 'node', error: 'no network' });
+    expect(checkLibraryMcp).not.toHaveBeenCalled();
+
+    runtime.hasOwnRuntime.mockResolvedValue(true);
+    checkLibraryMcp.mockResolvedValue({ status: 'failed', at: 't', tools: [], failure: { kind: 'exited', code: 1 } });
+    expect(await service.install(pkg)).toEqual({ status: 'failed', failure: { kind: 'exited', code: 1 } });
+
+    runtime.dockerState.mockResolvedValue('stopped');
+    expect(await service.install({ ...pkg, command: 'docker', args: ['run', 'x'] })).toEqual({ status: 'needs-docker', installed: true });
+    expect(await service.list()).toEqual([]);
+  });
+
+  it('安装:中途问得到走到哪一步,装完就没有了', async () => {
+    runtime.hasOwnRuntime.mockResolvedValue(false);
+    const seen: unknown[] = [];
+    runtime.installRuntime.mockImplementation(async (_kind: string, report: (progress: unknown) => void) => {
+      seen.push(service.installProgress('docs'));
+      report({ step: 'runtime', receivedBytes: 1, totalBytes: 2 });
+      seen.push(service.installProgress('docs'));
+      return '/bin/npx';
+    });
+    checkLibraryMcp.mockImplementation(async () => {
+      seen.push(service.installProgress('docs'));
+      return started;
+    });
+    await service.install(pkg);
+    expect(seen).toEqual([{ step: 'runtime' }, { step: 'runtime', receivedBytes: 1, totalBytes: 2 }, { step: 'connect' }]);
+    expect(service.installProgress('docs')).toBeNull();
+  });
+
+  it('安装:同一个装着的时候又来一次,只装一遍、两边拿同一个结果;填得不一样的不接', async () => {
+    runtime.hasOwnRuntime.mockResolvedValue(true);
+    const finish: Array<(check: typeof started) => void> = [];
+    checkLibraryMcp.mockImplementation(() => new Promise((resolve) => { finish.push(resolve); }));
+    const first = service.install(pkg);
+    const second = service.install(pkg);
+    const other = expect(service.install({ ...pkg, env: { KEY: 'other' } })).rejects.toThrow('already being installed');
+    await vi.waitFor(() => expect(checkLibraryMcp).toHaveBeenCalled());
+    finish.forEach((resolve) => resolve(started));
+    await other;
+    expect(await Promise.all([first, second])).toEqual([{ status: 'ok' }, { status: 'ok' }]);
+    expect(checkLibraryMcp).toHaveBeenCalledTimes(1);
   });
 
   it('加、改、删、默认启用;同名的整批不加', async () => {

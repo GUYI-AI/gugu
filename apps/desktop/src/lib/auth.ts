@@ -5,15 +5,18 @@ import { isOtpRejectedError, userVisibleAuthError } from './authErrors'
 import { rendererLogger } from './log'
 import { i18n } from '@/i18n'
 import { readDisplayIdentities } from './identityReadAdapter'
+import { messageForUser } from './account/userFacingError'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { loginOtpRequestKey, runLoginOtpRequest, type LoginOtpIntent, type LoginOtpMetadata } from './loginOtpTransport'
 import { signupConsentRequired, validSignupConsent } from './signupConsent'
-import { accountKindFromMetadata } from '@/features/team/accountKind'
+import { edition } from '@gugu/edition/shared'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 
 const authLog = rendererLogger('auth/otp')
 
 interface AuthUser {
   id: string
-  accountKind?: import('../session/shared/team/types').TeamAccountKind
+  accountKind?: string
   gugu_number?: number | null
   email: string
   nickname: string
@@ -22,7 +25,7 @@ interface AuthUser {
   onboardedAt?: string | null
 }
 
-interface AuthResult {
+export interface AuthResult {
   success: boolean
   userId?: string
   session?: Session
@@ -31,7 +34,16 @@ interface AuthResult {
   otpRejected?: boolean
 }
 
-type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
+export type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' | 'signup_refused' }
+/** The server takes no new account for this address: sign-up is off, or its sign-up hook turned it away. No code was
+ *  sent. A hook's words are the administrator's own, shown as written. */
+function signupRefusal(detail: { code?: string; message?: string } | undefined, status: number | undefined): string | undefined {
+  if (detail?.code === 'signup_disabled') return i18n.t('auth.signupClosed', { ns: 'main' })
+  // GoTrue reports a hook's error with no code of its own.
+  const fromHook = detail?.code === 'unknown' && status !== undefined && status >= 400 && status < 500 && status !== 429
+  return fromHook ? detail.message : undefined
+}
+
 function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: LoginOtpIntent): LoginOtpResult {
   const detail = error as { status?: number; code?: string; message?: string } | undefined
   const status = metadata.status ?? detail?.status
@@ -44,6 +56,8 @@ function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: Lo
   const cause = metadata.networkError ?? (status !== undefined && status !== detail?.status
     ? { status, code: detail?.code, message: detail?.message ?? String(error) } : error)
   const needsConsent = signupConsentRequired(error, status)
+  const refused = signupRefusal(detail, status)
+  if (refused) return { success: false, error: refused, reason: 'signup_refused', status, code: detail!.code }
   return {
     success: false,
     error: needsConsent ? i18n.t('auth.signup.consentRequired', { ns: 'main' })
@@ -67,7 +81,8 @@ async function updateIdentityUserProfile(userId: string, patch: IdentityUserProf
     .from('users')
     .update(dbPayload(patch))
     .eq('id', userId)
-  return error?.message ?? null
+  // A content refusal (@@@safety) is said in words; the account page draws what this returns.
+  return error ? (CN_BUILD ? messageForUser(error) : error.message) : null
 }
 
 export async function hydrateIdentityAuthUser(user: User, signal: AbortSignal): Promise<AuthUser | null> {
@@ -75,9 +90,9 @@ export async function hydrateIdentityAuthUser(user: User, signal: AbortSignal): 
   if (!identityUser) return null
   return {
     id: user.id,
-    accountKind: accountKindFromMetadata(user.app_metadata),
+    accountKind: edition.accountKind(user.app_metadata),
     gugu_number: identityUser.gugu_number,
-    email: user.email ?? '',
+    email: accountEmail(user.email),
     nickname: identityUser.display_name,
     avatarUrl: identityUser.avatar ?? undefined,
     bio: identityUser.bio,
@@ -127,10 +142,16 @@ export const authService = {
   },
 
   async updateNickname(userId: string, nickname: string): Promise<{ success: boolean; error?: string }> {
-    const { error } = await supabase.auth.updateUser({ data: { nickname } })
-    if (error) return { success: false, error: userVisibleAuthError(error) }
-    const profileError = await updateIdentityUserProfile(userId, { display_name: nickname })
-    if (profileError) return { success: false, error: profileError }
+    const signIn = async () => {
+      const { error } = await supabase.auth.updateUser({ data: { nickname } })
+      return error ? userVisibleAuthError(error) : null
+    }
+    const profile = () => updateIdentityUserProfile(userId, { display_name: nickname })
+    // China edition: the profile first. It is the write a content rule can refuse, and a refused name must not stay on the sign-in.
+    for (const write of CN_BUILD ? [profile, signIn] : [signIn, profile]) {
+      const failed = await write()
+      if (failed) return { success: false, error: failed }
+    }
     return { success: true }
   },
 

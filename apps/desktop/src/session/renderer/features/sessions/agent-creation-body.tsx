@@ -6,17 +6,41 @@ import { cn } from '@/lib/cn';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { composerDrafts } from './composer-drafts';
-import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerFrameLiftClassName, sessionComposerTrayClassName } from './session-composer-styles';
+import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerChipRowClassName, sessionComposerFrameLiftClassName } from './session-composer-styles';
 
-const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
+const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'] as const;
 const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
+
+/** What a page draws in place of the title and the starters; 'pending': not known yet, neither is drawn. */
+/** `hidden`: the box holds the person's own words or files (a pressed card's words in it do not count). */
+export type CreationIntro = { title: string; body: ReactNode; hidden?: boolean } | 'pending';
+
+/** The title and what is under it: the starters, or the first screen's own cards. What is typed hides either. */
+function CreationHero({ title, intro, typed, unknown, children }: {
+  title?: string;
+  intro?: CreationIntro;
+  typed: boolean;
+  unknown: boolean;
+  children: ReactNode;
+}) {
+  const own = typeof intro === 'object' ? intro : undefined;
+  const hidden = own ? Boolean(own.hidden) : typed || unknown;
+  return (
+    <>
+      {title && <h1 className={cn('gg-type-page-title text-balance', intro === 'pending' && 'invisible')}>{own?.title ?? title}</h1>}
+      <div data-slot={own ? undefined : 'composer-empty-starters'} aria-hidden={hidden || undefined}
+        className={cn('flex justify-center', own ? 'w-full' : 'mt-3 flex-wrap gap-2', hidden && 'invisible')}>
+        {own ? own.body : children}
+      </div>
+    </>
+  );
+}
 
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
 export const AgentCreationBody = observer(function AgentCreationBody({
-  title, hint, draftKey, hasFolder, prompts, onStarter, groupName, notice, controls, children, testId,
+  title, draftKey, hasFolder, prompts, onStarter, intro, notice, controls, children, testId,
 }: {
   title?: string;
-  hint: string;
   draftKey: string;
   /**
    * Whether the new agent gets a folder, as soon as that is known (picked, or the default of the folders already read);
@@ -25,7 +49,7 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   hasFolder?: boolean;
   prompts?: readonly string[];
   onStarter?: (prompt: string) => void;
-  groupName?: string;
+  intro?: CreationIntro;
   notice?: ReactNode;
   controls: ReactNode;
   children?: ReactNode;
@@ -35,7 +59,8 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   const dock = useRef<HTMLDivElement>(null);
   const typed = composerDrafts.get(draftKey).trim().length > 0;
   const starters = prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map((key) => t(key));
-  const hidden = typed || (!prompts && hasFolder === undefined);
+  // Unknown yet: the starters wait for the folder, and for whether the page shows the first screen instead.
+  const unknown = intro === 'pending' || (!prompts && hasFolder === undefined);
   function fill(prompt: string) {
     composerDrafts.set(draftKey, prompt);
     if (onStarter) onStarter(prompt);
@@ -44,26 +69,20 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   return (
     <section data-testid={testId} className={cn('flex min-h-0 min-w-0 flex-1 flex-col', phone && 'gg-aw-thread-host gg-aw-create-host')}>
       <div className={cn('flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-4', phone && 'gg-aw-create-room')}>
-        <div className="my-auto flex flex-col items-center gap-2 text-center" data-testid={phone ? 'agent-watch-create-hero' : undefined}>
+        <div className={cn('my-auto flex flex-col items-center gap-2 text-center', typeof intro === 'object' && 'w-full')} data-testid={phone ? 'agent-watch-create-hero' : undefined}>
           <Illustration name="new-task" className="mb-0.5" />
-          {title && <h1 className="gg-type-page-title mt-3 text-balance">{title}</h1>}
-          <p className="m-0 text-balance text-[length:var(--font-body)] text-[var(--text-secondary)]">{hint}</p>
-          <div data-slot="composer-empty-starters" className={cn('mt-3 flex flex-wrap justify-center gap-2', hidden && 'invisible')} aria-hidden={hidden || undefined}>
+          <CreationHero title={title} intro={intro} typed={typed} unknown={unknown}>
             {starters.map((prompt) => (
               <Button key={prompt} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]"
                 data-testid={phone ? 'agent-watch-create-starter' : undefined} onClick={() => fill(prompt)}>{prompt}</Button>
             ))}
-          </div>
+          </CreationHero>
         </div>
       </div>
       <div className={phone ? 'gg-aw-create-dock' : sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
           {notice}
-          {groupName && <div className="flex items-center gap-2 px-2 py-1 text-[length:var(--font-body)]" data-testid="phone-group-agent-destination">
-            <span className="shrink-0 text-[var(--text-secondary)]">{t('groupAgent.postTo')}</span>
-            <span className="truncate">{groupName}</span>
-          </div>}
-          <div className={phone ? 'gg-aw-thread-extras' : sessionComposerTrayClassName}>{controls}</div>
+          <div className={phone ? 'gg-aw-thread-extras' : sessionComposerChipRowClassName}>{controls}</div>
           {children && <div className={phone ? undefined : sessionComposerFrameLiftClassName}>{children}</div>}
         </div>
       </div>

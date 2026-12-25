@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Zap } from '@/lib/icons'
+import { SquarePen } from '@/lib/icons'
 
 /**
- * 通讯录 Agent 分区表头的 ⚡「新建 Agent」。
+ * 通讯录 Agent 分区表头的「新建 Agent」,图标与侧栏的「新建智能体」同一个。
  *
  * 它打开的是共享 Session Composer 的创建草稿(#2549/#2558/#2775)——那个 composer **本身就是**
  * 创建 Agent,旧式 CreateAgentModal 是本该被它替换掉的入口,其创建入口已随 #2874 的裁决全部删除。
@@ -29,7 +29,7 @@ export function ContactsCreateAgentButton({ className, onCreate }: {
       title={t('panel.createAgent')}
       onClick={(e) => { e.stopPropagation(); onCreate() }}
     >
-      <Zap size={14} />
+      <SquarePen size={18} />
     </button>
   )
 }

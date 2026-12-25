@@ -1,4 +1,5 @@
 // guide_read expert-manager —— 怎么替主人写一个专家。专家存在 identity.experts(expert_save),这里只教写法。
+import { CN_BUILD } from '@gugu/core/shared/region'
 
 const TEXT = `# Writing an expert for your owner
 
@@ -32,7 +33,7 @@ Start with a title line and one paragraph saying who the expert is, in the secon
 Concrete actions and checks, not adjectives. Do not repeat the name, tags or quick prompts in the body.
 
 ## Face (optional)
-Give the expert a face when you save it: draw one with generate_image in an illustrated style (its role and look taken
+Give the expert a face when you save it: draw one with generate_image${CN_BUILD ? ' (for_avatar: true)' : ''} in an illustrated style (its role and look taken
 from the body, a plain background whose colour suits its category) and pass the saved file as avatar_path; it is scaled
 to 256×256 px. Without one, the expert keeps a drawn default.
 

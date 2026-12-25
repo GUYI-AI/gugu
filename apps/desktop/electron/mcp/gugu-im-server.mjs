@@ -41,7 +41,7 @@ import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
 import { saveAgentSticker, manageAgentStickers, prepareAgentStickerImage } from '../../../../packages/core/src/shared/ui/agentStickerWrites'
 import { fileBlob } from '../../../../packages/core/src/shared/fileResolver'
-import { searchAgentStickers, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
+import { searchAgentStickers, readAgentSticker, stickerNameForSend, withoutUnsetSendOptions } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
 import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -53,7 +53,7 @@ import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIden
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
-import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
+import { FACE_HINT, GENERATE_IMAGE_TOOL, facePlacement, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -66,6 +66,7 @@ import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE,
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
 import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -442,7 +443,7 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
-  // An agent's group or topic message that is no reply to someone else's and names no one (gugu-supabase
+  // An agent's group or topic message that is no reply to someone else's and names no one (gugu-backend
   // 20261220120000): the database's own words say what to pass, so they go to the agent as they are, the one place that
   // sentence is written.
   const namesNoOne = namesNoOneRefusal(error)
@@ -994,17 +995,20 @@ export async function appApprovalChatOf(context, destination, injected = {}) {
  */
 /**
  * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
- * the harness's SessionStart hook): who it is, who its owner is, and the rules of every group and topic it is in.
+ * the harness's SessionStart hook; read by the host when the session opens for a harness without one): who it is,
+ * who its owner is, its expert, its owner's instructions, and the rules of every group and topic it is in.
  * Read now, never remembered: a name or a room's rules may have changed since the last start.
  */
 export async function sessionContextOf(context, injected = {}) {
   if (context.kind !== 'social' || context.forkOf !== undefined) return ''
   const deps = createDeps(context, injected)
   const agentId = context.agentId
-  const [rows, chats, expert] = await Promise.all([
+  const [rows, chats, expert, instructions] = await Promise.all([
     deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
     myChats(deps),
     carriedExpertBlock(deps, agentId),
+    // A file on this machine (agentInstructions.ts): read beside the rest, never a request.
+    readAgentInstructions(agentId),
   ])
   const self = rows[0]
   if (!self) throw new Error(`session context: agent user:${agentId} is not readable`)
@@ -1016,6 +1020,9 @@ export async function sessionContextOf(context, injected = {}) {
   const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
   // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
   recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
+  // Its instructions too: a later delivery tells them again only when they change. The settings page shows them in effect.
+  const instructionsBlock = agentInstructionsBlock(instructions, instructionsTold(agentId))
+  recordInstructionsTold(agentId, instructions.hash)
   const lines = [
     `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
       + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',
@@ -1030,6 +1037,7 @@ export async function sessionContextOf(context, injected = {}) {
   return [
     '<agent_profile>', ...lines, '</agent_profile>',
     ...(expert ? [expert] : []),
+    ...(instructionsBlock ? [instructionsBlock] : []),
     ...blocks,
     ...(rooms.length > blocks.length ? ['Your other groups have no rules.'] : []),
   ].join('\n')
@@ -1680,7 +1688,8 @@ function agentStickerHost(deps) {
   }
 }
 
-async function handleMessage(args, deps) {
+async function handleMessage(given, deps) {
+  let args = given.action === 'send' ? withoutUnsetSendOptions(given) : given
   const requestedAction = args.action
   const writerToolName = requestedAction === 'contact-friend'
       ? 'contact_friend'
@@ -3070,7 +3079,7 @@ async function commitWithReplay(commit) {
 async function handleOwnerFile(args, deps) {
   const friendUserId = friendUserIdArg(args.friend_user_id)
   const request_id = randomUUID()
-  // 库里那一半照 send_friend_message_as_owner 的规矩(gugu-supabase send_friend_file_as_owner):发送者是主人,记下是这个 agent 代发。
+  // 库里那一半照 send_friend_message_as_owner 的规矩(gugu-backend send_friend_file_as_owner):发送者是主人,记下是这个 agent 代发。
   const result = await uploadForSend(args, deps, request_id, ({ endpoint, fileName, contentType, stagingKey }) => commitWithReplay(() => sendFileAsOwner(endpoint, {
     staging_key: stagingKey, friend_user_id: friendUserId, agent_user_id: deps.context.agentId, request_id, file_name: fileName, content_type: contentType, ...(args.caption ? { caption: args.caption } : {}),
   })))
@@ -3095,7 +3104,7 @@ async function folderItemAs(deps, itemId, as) {
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
 // A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
 const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
-async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options, for_avatar }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
   const home = String(deps.context.guguHome ?? '').trim()
@@ -3107,8 +3116,9 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
     if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
     image = { bytes: original, contentType: type }
   }
+  const fields = for_avatar ? facePlacement(options) : options
   const { bytes, contentType, model: used, price_cny } = await adapter.run(
-    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(fields === undefined ? {} : { options: fields }) },
     deps.signal ?? new AbortController().signal,
   )
   const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -3643,8 +3653,8 @@ export const TOOL_DEFS = [
       reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>. The reply quotes it on the same timeline; to open a separate discussion on a message, use topic_open.'),
       whisper: z.boolean().optional().describe('Only you and one recipient see it. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
-      reuse_sticker_from: z.string().min(1).max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
-      sticker_name: z.string().min(1).max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
+      reuse_sticker_from: z.string().max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
+      sticker_name: z.string().max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
       ...putFileArgs(),
       file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
       file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),
@@ -3677,7 +3687,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.',
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.' + FACE_HINT,
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },

@@ -64,6 +64,11 @@ describe('a failed turn says its error whole, in the session and in the chat', (
   })
 })
 
+it('names the Gugu credits refusal whether the gateway carries its code as `code` or `type`', () => {
+  const said = (field: string) => `API Error: 400 {"error":{"${field}":"credits_exhausted","message":"咕咕积分不足。"},"type":"error"}`
+  expect([said('code'), said('type')].map(agentFailureReason)).toEqual(['creditsQuota', 'creditsQuota'])
+})
+
 describe('an engine that will not start or dies says why, as it said it', () => {
   it.each(said('session').map(c => [c.id, c] as const))('%s', (_, c) => {
     // The runtime says where the start stopped and how long it waited, then the engine's error; the condition row says that.
@@ -87,19 +92,19 @@ describe('a send that failed says the error as raised', () => {
   })
 })
 
-describe('a chat that did not load says why, and the bell keeps it', () => {
+describe('a chat that did not load says why, where it happened and not in the bell', () => {
   it.each(said('read').map(c => [c.id, c] as const))('%s', async (_, c) => {
     const harness = createReactHarness()
     await harness.render(createNode(MessageLoadFailure, { error: new Error(c.raw), onRetry: async () => undefined, inline: false }))
     expect(harness.container.querySelector('[data-failure-raw]')!.textContent).toBe(c.raw)
-    expect(readEntries().some(entry => entry.tone === 'error' && entry.detail === c.raw)).toBe(true)
+    expect(readEntries()).toEqual([])
     harness.cleanup()
   })
 })
 
 describe('a refused model ticket is said in Gugu\'s words for its reason', () => {
   it.each(corpus.cases.filter(c => c.subject === 'access').map(c => [c.id, c] as const))('%s', (_, c) => {
-    expect(guguReasonText(c.expect!.reason, key => key)).toBe(c.expect!.reason === 'team-credits-exhausted' ? 'transcript.teamCreditsExhausted' : 'transcript.teamMonthlyCapReached')
+    expect(guguReasonText(c.expect!.reason, key => key)).toBe(c.expect!.reason === 'team-credits-exhausted' ? 'transcript.sharedCreditsExhausted' : 'transcript.allowanceReached')
   })
 })
 

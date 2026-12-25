@@ -64,6 +64,22 @@ export function useMenuLayerStyle(override?: number | string) {
   return { zIndex: override ?? inherited }
 }
 
+/**
+ * A row's name and, right after it on the same baseline, its state in a word (offline, installed…). ❌ The state at the
+ * row's far edge: across the gap it reads as nobody's. A long name is cut before the state; a long state takes about half
+ * the line at most, ❌ squeezing the name out. The state keeps the look its caller gives it (`menuRowStateClassName` when
+ * it has none of its own). `title`: the name as a native title, for a row outside a menu item; a `MenuItem` takes its own
+ * `title` instead, which shows in Gugu's Tooltip.
+ */
+export const menuRowStateClassName = 'text-[length:var(--font-caption)] text-[var(--menu-icon)]'
+
+export function MenuRowName({ title, state, children }: { title?: string; state?: ReactNode; children: ReactNode }) {
+  return <span className="flex min-w-0 flex-1 items-baseline gap-2">
+    <span className="min-w-0 truncate" title={title}>{children}</span>
+    {state ? <span className="max-w-[55%] shrink-0 truncate">{state}</span> : null}
+  </span>
+}
+
 /** A row the size of a menu item that is not one: a placeholder while the items are not known, or why they are not. */
 export function MenuRow({ children }: { children: ReactNode }) {
   return <div className={cn(menuItem, 'cursor-default')}>{children}</div>
@@ -384,6 +400,7 @@ export function MenuFold({ icon, label, search, 'data-testid': testId, children 
  * up a level, and the menu stays open. One back row for every phone menu (ContentMenu's levels, the long-press message's 更多).
  */
 export function MenuBackRow({ label, onBack, 'data-testid': testId }: { label: ReactNode; onBack: () => void; 'data-testid'?: string }) {
+  useBackLayer(onBack, useMobileShell()) // above the menu's own layer: Android Back goes up a level, not out of the menu
   return <><MenuItem icon={<ChevronLeft size={16} />} closeOnClick={false} data-testid={testId} onClick={onBack}>{label}</MenuItem><MenuSeparator /></>
 }
 

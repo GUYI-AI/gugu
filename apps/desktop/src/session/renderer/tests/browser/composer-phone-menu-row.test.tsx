@@ -2,6 +2,7 @@ import { mountComposerBandFrame } from '../../../../../../../tests/fixtures/comp
 import { afterEach, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
+import { CHAT_COMPOSER_EDGE_FADE_PX } from '@session-chat/layout-geometry'
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 
 let fixture: ReturnType<typeof mountComposerBandFrame> | undefined
@@ -14,7 +15,7 @@ const menuRow = () => <PhoneComposerControlRow>
   <PhoneComposerControl label="Skills" menuExpanded={false} testId="fixture-skills" onClick={() => {}} />
 </PhoneComposerControlRow>
 
-it('fades messages into the input card, keeping the session row below the card and jump-to-latest above it', async () => {
+it('fades messages out over the composer, backing the session row below the card and keeping jump-to-latest above it', async () => {
   await page.viewport(390, 844)
   host = document.body.appendChild(document.createElement('div'))
   host.style.cssText = 'position:fixed;top:120px;left:0;width:390px'
@@ -27,9 +28,12 @@ it('fades messages into the input card, keeping the session row below the card a
   const bar = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
   const row = host.querySelector('[data-phone-composer-controls] > .gg-phone-composer-controls-items')!.getBoundingClientRect()
   expect(getComputedStyle(layer, '::before').content, 'no fade hangs off the layer top (the menu row top)').toBe('none')
-  const fade = getComputedStyle(bar, '::after')
-  expect(fade.content).not.toBe('none')
-  expect(parseFloat(fade.bottom), 'the fade ends at the input card top edge').toBeCloseTo(bar.offsetHeight, 0)
+  const composer = host.querySelector<HTMLElement>('[data-slot="composer"]')!
+  const backing = getComputedStyle(composer, '::before')
+  expect(backing.backgroundImage).toContain('linear-gradient')
+  expect(parseFloat(backing.marginTop), 'the fade is over the composer top edge').toBe(-CHAT_COMPOSER_EDGE_FADE_PX)
+  expect(composer.getBoundingClientRect().top + parseFloat(backing.marginTop) + parseFloat(backing.height), 'the backing reaches past the menu row')
+    .toBeGreaterThanOrEqual(row.bottom)
   expect(row.top, 'the menu row sits below the card').toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom - 1)
   expect(row.height).toBe(32)
 

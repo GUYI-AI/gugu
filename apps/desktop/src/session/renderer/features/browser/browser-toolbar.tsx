@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import type { ProjectsTranslate } from '@renderer/localization/messages-projects';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { rpc } from '@renderer/lib/ipc';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { Button } from '@renderer/lib/ui/button';
 import {
@@ -242,6 +243,11 @@ export function BrowserToolbar({
             <DropdownMenuItem disabled={!adapter} onClick={() => onForceReload?.()}>
               {translate('browser.forceReload')}
             </DropdownMenuItem>
+            {import.meta.env.DEV && (
+              <DropdownMenuItem onClick={() => void rpc.browser.openDevTools(session.browserId)}>
+                {translate('browser.openDevTools')}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>{translate('browser.profile')}</DropdownMenuSubTrigger>

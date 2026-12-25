@@ -197,6 +197,8 @@ export type ServerSshInstallInfo = null | {
   installCommand: string
   /** 没有 curl 的机器用的 wget 版。 */
   installCommandWget: string
+  /** Server packages come from the operator's own site: the browser approval page does not work on such a backend. */
+  selfHosted: boolean
 }
 /**
  * target = 人填的地址 / 整条 ssh 命令;deviceId = #6264「重新登录」:这台桌面记着怎么 SSH 过去的那台机器

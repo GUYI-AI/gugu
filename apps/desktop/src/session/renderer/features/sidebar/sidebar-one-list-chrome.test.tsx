@@ -242,7 +242,7 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     const plus = row.appendChild(document.createElement('button'));
     Object.defineProperty(row, 'clientWidth', { value: 260 });
     followTopRow(row, 0.5, false);
-    expect(plus.style.transform).toBe('translate(-100.5px, 0px)');
+    expect(plus.style.transform).toBe('translate(-102.5px, 0px)');
     followTopRow(row, 0, true);
     expect(plus.style.transform).toBe('');
     expect(row.style.paddingInline).toBe('17px');
@@ -415,6 +415,17 @@ describe('C9: two tips, each the first time it is used, in the feature tour\'s c
     expect(bubble()!.dataset.testid).toBe('sidebar-intro-collapse');
     await click(q('sidebar-intro-next')!);
     expect(state.update).toHaveBeenLastCalledWith({ sidebarIntro: 'ended' });
+  });
+
+  it('leaving 会话历史 takes 智能体历史 away without storing it as seen; going back brings it up again', async () => {
+    await render(<Chrome />);
+    await change(() => (state.view = 'session-history'));
+    expect(bubble()!.dataset.testid).toBe('sidebar-intro-history');
+    await change(() => (state.view = 'home'));
+    expect(bubble()).toBeNull();
+    expect(state.update).not.toHaveBeenCalled();
+    await change(() => (state.view = 'session-history'));
+    expect(bubble()!.dataset.testid).toBe('sidebar-intro-history');
   });
 
   it('the tools are the import list\'s engines, as an English list in English', async () => {

@@ -1,18 +1,37 @@
 import { log } from '@main/lib/logger';
+import { z } from 'zod';
 import {
   adoptStoredPreferences,
+  DEVICE_PREFERENCES_FACTORY,
+  VOICE_INPUT_LANGUAGES,
   type DevicePreferences,
   type StoredPreferenceName,
   type StoredPreferenceStrings,
 } from '../../../../../shared/device-preferences';
-import { localStorageKeysMoved, noteLocalStorageKeysMoved } from './device-preferences-record';
-import { appSettingsService, type SettingsStore } from './settings-service';
-import { isPlainObject } from './utils';
+import { localStorageKeysMoved, noteLocalStorageKeysMoved, readDevicePreferencesDelta, writeDevicePreferencesDelta } from './device-preferences-record';
+import { computeDelta, isPlainObject } from './utils';
 
 /**
- * @@@device-preferences — main's side (shared/device-preferences.ts): the first-frame answer with the one-time move of the
- * old localStorage keys, and the followers in the host (theme, language, tray badge) told of every change.
+ * @@@device-preferences — main's side (shared/device-preferences.ts): this computer's preferences, read and written by the
+ * desktop window alone; the first-frame answer with the one-time move of the old localStorage keys; and the followers in
+ * the host (theme, language, tray badge) told of every change. ❌ Not an app setting: those are the account's, and the
+ * process that answers them may be the account's own, which has no device preferences (device-preferences-record.ts).
  */
+const devicePreferencesSchema = z.object({
+  theme: z.enum(['light', 'dark', 'system']),
+  locale: z.enum(['system', 'zh-CN', 'en-US']),
+  voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
+  voiceInputModel: z.string().min(1).nullable().default(null),
+  sidebarTint: z.boolean(),
+  trayBadge: z.boolean(),
+  chatMessages: z.boolean(),
+  chatSound: z.boolean(),
+  meetingReminder: z.boolean(),
+  composerListeningHint: z.boolean().default(true),
+  composerMentionHint: z.boolean().default(true),
+  groupDetailsEntryHint: z.boolean().nullable().default(null),
+  composerListeningIntroSeen: z.boolean().default(false),
+}) satisfies z.ZodType<DevicePreferences>;
 
 const listeners = new Set<(preferences: DevicePreferences) => void>();
 
@@ -21,8 +40,7 @@ export function onDevicePreferencesChanged(listener: (preferences: DevicePrefere
   return () => listeners.delete(listener);
 }
 
-export function devicePreferencesChanged(store: SettingsStore = appSettingsService): void {
-  const preferences = store.getWithMetaNow('devicePreferences').value;
+function tellListeners(preferences: DevicePreferences): void {
   for (const listener of listeners) {
     try {
       listener(preferences);
@@ -32,9 +50,19 @@ export function devicePreferencesChanged(store: SettingsStore = appSettingsServi
   }
 }
 
-/** What the host applies at startup. */
-export function devicePreferencesNow(store: SettingsStore = appSettingsService): DevicePreferences {
-  return store.getWithMetaNow('devicePreferences').value;
+/** The stored fields over the factory values. */
+export function devicePreferencesNow(): DevicePreferences {
+  const stored = readDevicePreferencesDelta();
+  return isPlainObject(stored) ? { ...DEVICE_PREFERENCES_FACTORY, ...stored } : DEVICE_PREFERENCES_FACTORY;
+}
+
+/** Stores the page's preferences and answers them as stored; only what differs from the factory values is kept. */
+export function writeDevicePreferences(next: unknown): DevicePreferences {
+  const delta = computeDelta(devicePreferencesSchema.parse(next), { ...DEVICE_PREFERENCES_FACTORY });
+  writeDevicePreferencesDelta(Object.keys(delta).length ? delta : null);
+  const preferences = devicePreferencesNow();
+  tellListeners(preferences);
+  return preferences;
 }
 
 /**
@@ -46,21 +74,18 @@ export function devicePreferencesNow(store: SettingsStore = appSettingsService):
  * read: a value chosen since then stays.
  */
 export function answerDevicePreferences(
-  stored: StoredPreferenceStrings,
-  store: SettingsStore = appSettingsService
+  stored: StoredPreferenceStrings
 ): { devicePreferences: DevicePreferences; settled: StoredPreferenceName[] } {
   const sent = Object.keys(stored) as StoredPreferenceName[];
   if (sent.length === 0 || localStorageKeysMoved()) {
-    return { devicePreferences: store.getWithMetaNow('devicePreferences').value, settled: sent };
+    return { devicePreferences: devicePreferencesNow(), settled: sent };
   }
-  const raw = store.readRaw('devicePreferences');
+  const raw = readDevicePreferencesDelta();
   const adoption = adoptStoredPreferences(stored, (field) => isPlainObject(raw) && field in raw);
   for (const name of adoption.unreadable) {
     log.error('an old device preference is unreadable; it is dropped and the setting keeps its value', { name, stored: stored[name] });
   }
-  const adopted = Object.keys(adoption.patch).length > 0;
-  if (adopted) store.updateNow('devicePreferences', { ...store.getWithMetaNow('devicePreferences').value, ...adoption.patch });
+  if (Object.keys(adoption.patch).length > 0) writeDevicePreferences({ ...devicePreferencesNow(), ...adoption.patch });
   noteLocalStorageKeysMoved();
-  if (adopted) devicePreferencesChanged(store);
-  return { devicePreferences: store.getWithMetaNow('devicePreferences').value, settled: adoption.settled };
+  return { devicePreferences: devicePreferencesNow(), settled: adoption.settled };
 }

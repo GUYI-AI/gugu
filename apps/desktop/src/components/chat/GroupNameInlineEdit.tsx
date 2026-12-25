@@ -67,7 +67,8 @@ export function GroupNameInlineEdit({
   const editor = canEdit && editing && !sheet ? (
     <InlineNameInput name={name} onCommit={onCommit} onClose={closeEditor}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center leading-[var(--lh-heading)]' : undefined} />
+      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center'
+        : phoneTopic ? undefined : 'w-full text-[length:var(--font-heading)] font-semibold'} />
   ) : null
   const startEditing = () => setEditing(true)
   const canStartEditing = canEdit && !editing
@@ -117,7 +118,7 @@ export function GroupNameInlineEdit({
       {editor}
     </div>
     {canEdit && <IconButton size="lg" className="gg-phone-topic-edit-action" data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
-      onClick={startEditing} disabled={editing}><Pencil size={24} aria-hidden /></IconButton>}
+      onClick={startEditing} disabled={editing}><Pencil size={16} aria-hidden /></IconButton>}
   </div>
   const renderBody = () => {
     if (phoneTopic) return renderPhoneTopic()

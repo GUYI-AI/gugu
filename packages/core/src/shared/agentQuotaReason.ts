@@ -21,7 +21,7 @@ function agentModelUnavailable(raw: string | null | undefined): boolean {
 export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReason | null {
   const text = raw ?? ''
   // The Gugu gateway's refusals: the account's credits, not a provider window.
-  if (/"code"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b|用户额度不足/i.test(text)) return 'credits'
+  if (/"(?:code|type)"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b|用户额度不足/i.test(text)) return 'credits'
   const creditAmounts = /积分\s+(-?\d+(?:\.\d+)?)\s+remaining,\s*积分\s+(\d+(?:\.\d+)?)\s+required\b/i.exec(text)
   if (creditAmounts && Number(creditAmounts[1]) < Number(creditAmounts[2])) return 'credits'
   if (/weekly.{0,30}(?:limit|quota)|(?:limit|quota).{0,30}weekly|周限|每周.{0,8}(?:额度|上限)/i.test(text)) return 'weekly'

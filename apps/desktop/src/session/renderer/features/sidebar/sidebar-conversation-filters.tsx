@@ -46,7 +46,7 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
   const activeOptions = groups.flatMap(group => group.options).filter(option => filters.includes(option.key));
   const showMessages = activeOptions.length === 0;
   return (
-    <div className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-3 pr-2 pb-1.5"} data-testid={phone ? "phone-inbox-filters" : undefined}>
+    <div className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-(--sidebar-line) pr-2 pb-1.5"} data-testid={phone ? "phone-inbox-filters" : undefined}>
       <DropdownMenu.Root modal={false}>
         <FilterTrigger phone={phone} label={label} allLabel={translate('sidebar.filterMessage.all')} showMessages={showMessages} />
         <DropdownMenu.Content align="start" sideOffset={phone ? 0 : 3} aria-label={label}

@@ -25,7 +25,7 @@ interface Window {
     /** @@@5758 更新说明由主进程代取 —— 渲染层 origin 跨源,下载站不发 CORS 头。 */
     fetchChangelog: () => Promise<unknown>
     getAppVersion: () => Promise<string>
-    collectFeedback: (context: unknown) => Promise<unknown>
+    collectFeedback: (context: unknown, session: unknown) => Promise<unknown>
     getAgentCreationTools: () => Promise<unknown>
     writeClipboardText: (value: string) => Promise<boolean>
     recognizeStickerText?: (bytes: Uint8Array) => Promise<string | null>
@@ -51,8 +51,6 @@ interface Window {
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
     showNotification: (payload: { title: string; body?: string; chatId?: string | null }) => Promise<unknown>
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
-    prepareAccountIdentityMigration: (ownerId: string) => Promise<void>
-    finishAccountIdentityMigration: (ownerId: string) => Promise<void>
     accountProcessMode?: boolean
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>

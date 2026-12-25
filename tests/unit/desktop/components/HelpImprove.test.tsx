@@ -1,22 +1,9 @@
 // @vitest-environment jsdom
-// 「帮助改进咕咕」(owner 11-09 方案 B):首登第一页「继续」下面一行勾选,默认勾着;设置 → 通用里是同一个开关。
+// 「帮助改进咕咕」(owner 11-09 方案 B):登录页「继续」下面一行勾选,默认勾着;设置 → 通用里是同一个开关。
 // 主进程读不到这个开关就整行不出现;没存上要如实说,开关不假装已经改了。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
-
-const io = vi.hoisted(() => ({
-  firstRunDoneHere: vi.fn((_userId: string) => false),
-  rememberFirstRunDone: vi.fn(),
-  readFirstRunProgress: vi.fn(async () => ({ stage: 'profile', occupation: null })),
-  writeOccupation: vi.fn(async () => undefined),
-  finishFirstRun: vi.fn(async () => '2026-11-09T00:00:00Z'),
-}))
-vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: { updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() } }))
-vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({
-  AgentInstallHost: () => null,
-}))
 
 const user = { id: 'u1', email: 'neo@example.com', nickname: 'neo' }
 const byTestId = <T extends HTMLElement = HTMLElement>(root: ParentNode, id: string) => root.querySelector<T>(`[data-testid="${id}"]`)
@@ -36,8 +23,7 @@ const invoke = vi.fn(async (channel: string, decision?: string) => {
 vi.stubGlobal('electronAPI', { invoke, eventOn: (_channel: string, listener: () => void) => { host.changed = listener }, eventSend: vi.fn() })
 const consent = await import('../../../../apps/desktop/src/lib/diagnostics/errorSummaryConsent')
 consent.installErrorSummaryConsent()
-const { FirstRunGate } = await import('../../../../apps/desktop/src/components/firstRun/FirstRunGate')
-const { HelpImproveSettingGroup } = await import('../../../../apps/desktop/src/components/HelpImprove')
+const { HelpImproveCheck, HelpImproveSettingGroup } = await import('../../../../apps/desktop/src/components/HelpImprove')
 
 async function answer(read: () => Promise<unknown>) {
   host.read = read
@@ -51,24 +37,20 @@ beforeEach(async () => {
 })
 afterEach(() => { vi.clearAllMocks() })
 
-describe('help improve Gugu on the first-run profile page', () => {
-  // With Continue in the frame's bottom row (owner 12-05): beside it on the desktop, under it on the phone's card.
-  it('sits in the bottom row with Continue, checked by default, and unchecking it turns reporting off for this account', async () => {
+describe('help improve Gugu on the sign-in page', () => {
+  it('is checked by default, and unchecking it before signing in is recorded as nobody\'s choice yet', async () => {
+    await answer(async () => ({ eligible: true, context: 'anonymous', decision: 'allowed' }))
+    host.write = async (decision: string) => ({ eligible: true, context: 'anonymous', decision })
     const harness = createReactHarness()
     try {
-      await renderWithAppProviders(harness, createNode(FirstRunGate, { user }, createNode('div', {})), { auth: user })
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-help-improve'), 'help improve line rendered')
-      const box = byTestId<HTMLInputElement>(harness.container, 'first-run-help-improve')!
-      const continueButton = byTestId(harness.container, 'first-run-profile-continue')!
+      await renderWithAppProviders(harness, createNode(HelpImproveCheck, {}))
+      await waitForCondition(() => !!byTestId(harness.container, 'login-help-improve'), 'help improve line rendered')
+      const box = byTestId<HTMLInputElement>(harness.container, 'login-help-improve')!
       expect(box.checked).toBe(true)
       expect(box.closest('label')!.textContent).toBe('帮助改进咕咕：自动发送错误摘要和使用步骤，不含对话和文件内容')
-      expect(box.closest('.first-run-foot-start')).not.toBeNull()
-      expect(continueButton.closest('.first-run-foot-end')).not.toBeNull()
-      expect(box.closest('.first-run-foot')).toBe(continueButton.closest('.first-run-foot'))
-
       await clickElement(box)
       await waitForCondition(() => !box.checked, 'unchecked after saving')
-      expect(invoke).toHaveBeenCalledWith('error-summary:consent-write', 'denied', scope)
+      expect(invoke).toHaveBeenCalledWith('error-summary:consent-write', 'denied', 'anonymous')
     } finally {
       harness.cleanup()
     }
@@ -78,9 +60,8 @@ describe('help improve Gugu on the first-run profile page', () => {
     await answer(async () => { throw new Error('No handler registered') })
     const harness = createReactHarness()
     try {
-      await renderWithAppProviders(harness, createNode(FirstRunGate, { user }, createNode('div', {})), { auth: user })
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile-continue'), 'profile rendered')
-      expect(byTestId(harness.container, 'first-run-help-improve')).toBeNull()
+      await renderWithAppProviders(harness, createNode(HelpImproveCheck, {}))
+      expect(byTestId(harness.container, 'login-help-improve')).toBeNull()
     } finally {
       harness.cleanup()
     }

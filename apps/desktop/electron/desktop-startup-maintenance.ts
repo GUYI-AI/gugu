@@ -37,7 +37,7 @@ export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['
   // @@@2503 Remove abandoned settings files asynchronously; live writers' settings stay in place.
   // A hard-killed process can leave a relay credential in 0600 settings. Another process of the same user can still read it until expiry.
   void sweepStoppedTerminalFiles().catch(err => reportError('[sessionpage] terminal file sweep failed:', err))
-  void sweepStalePlatformSettingsFiles().catch(err => reportError('[sessionpage] stale settings sweep failed:', err))
+  void sweepStalePlatformSettingsFiles(undefined, app.getPath('userData')).catch(err => reportError('[sessionpage] stale settings sweep failed:', err))
 }
 
 export function acquireDesktopInstance(serverMode: boolean): boolean {

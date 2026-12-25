@@ -33,7 +33,6 @@ import { DeviceSettingsScope } from './DeviceSettingsScope';
 import { AuxiliaryModelsGroup } from '@/components/settings/AuxiliaryModelsGroup';
 import { SubscriptionsSettingsPage } from '../subscriptions/SubscriptionsSettingsPage';
 import { OwnerConnectorsSettings, type PhoneConnectorPresentation } from '@/components/connections/OwnerConnectorsSettings';
-import { PromptLibraryView } from '@renderer/features/library/prompts/prompt-library-view';
 import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary';
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting';
 
@@ -121,7 +120,7 @@ function BrowserSettingsPage() {
 // ---------------------------------------------------------------------------
 
 /** 设置弹窗里由本页画的那几格(product spec);键与壳的 ActiveSection 同名。 */
-export type SessionSettingsSection = 'sessions' | 'prompts' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
+export type SessionSettingsSection = 'sessions' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
 
 /** What a section needs the shell to tell it (connectors: the owner's route and device); other sections need nothing. */
 export type SessionSettingsContext = {
@@ -142,7 +141,6 @@ function RoutedConnectors(context: SessionSettingsContext) {
 
 const SECTION_CONTENT: Record<SessionSettingsSection, (context: SessionSettingsContext) => ReactNode> = {
   sessions: () => <GeneralSettingsPage />,
-  prompts: () => <PromptLibraryView />,
   interface: () => <InterfaceSettingsPage />,
   'resource-monitor': () => <ResourceMonitorSettingsPage />,
   browser: () => <BrowserSettingsPage />,

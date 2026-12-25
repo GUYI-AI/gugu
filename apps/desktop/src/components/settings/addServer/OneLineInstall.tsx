@@ -7,15 +7,16 @@ import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../../lib/
 import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
+import { ApproveLinkField } from './ApproveLinkField'
 import { CommandBlock } from './CommandBlock'
 import { MissingDownloadSite } from './SelfHostingGuide'
-import { InlineAction } from './InlineAction'
-import { messageForUser } from '@/lib/userFacingError'
 import { MachineLimitNotice } from './MachineLimitNotice'
 import { recentMachineLimitRefusals } from './machineLimitReplicas'
 import { newlyAppearedDevices } from './addServerFormat'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { desktopIpc } from '../../../platform/desktopIpc'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { messageForUser } from '@/lib/userFacingError'
 
 // #6264 远程隧道(SSH 连不上的机器):「添加一台机器」菜单里的第二种装法,选了它就在那块里展开这一段。
 // 照 Tailscale「Add device → Linux server」:那一行 + 复制 → 执行后终端打出链接和短码 → 网页上允许 → 几秒后上线;
@@ -49,14 +50,10 @@ type OneLineInstallProps = {
 }
 
 export function OneLineInstall(props: OneLineInstallProps) {
-  const { t } = useTranslation('settings')
   const infoReading = useReplica(sshInstallInfo, desktopIpc() ? [] : null)
   if (infoReading.state === 'unknown') return <LoadingIndicator size="inline" />
   if (infoReading.state === 'error') {
-    return <div className={text} role="alert">
-      {messageForUser(infoReading.error)}{' '}
-      {infoReading.retry && <InlineAction onClick={infoReading.retry}>{t('devices.retry')}</InlineAction>}
-    </div>
+    return <ReadFailed kind="block" message={messageForUser(infoReading.error)} onRetry={infoReading.retry} />
   }
   if (!infoReading.value) {
     return <div className={text} data-testid="add-server-one-line">
@@ -102,7 +99,13 @@ function InstallCommand({ info, onAdded, onUpgrade, onRemoveMachine }: OneLineIn
     <div ref={rootRef} className="flex flex-col gap-3" data-testid="add-server-one-line">
       <div className={cn(text, 'text-[var(--fg)]')}>{t('devices.addServer.oneLine.runThis')}</div>
       <CommandBlock command={command} testId="add-server-install-command" copyButtonRef={copyRef} />
-      <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.next')}</div>
+      {!info.selfHosted && <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.next')}</div>}
+      {info.selfHosted && !appeared && (
+        <>
+          <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.nextPaste')}</div>
+          <ApproveLinkField />
+        </>
+      )}
       <Button size="sm" variant="ghost" className={cn('-ml-2 self-start', caption)} onClick={() => setUseWget((v) => !v)}>
         {useWget ? t('devices.addServer.oneLine.curlToggle') : t('devices.addServer.oneLine.wgetToggle')}
       </Button>

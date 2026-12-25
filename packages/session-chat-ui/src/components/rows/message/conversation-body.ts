@@ -36,12 +36,13 @@ export const CONVERSATION_FOOTER_H = 16;
 export const CONVERSATION_EXPAND_H = 24;
 /**
  * 过程里 agent 中途说的话(一行灰字,设计稿 0 号,❌ 一个气泡)和它下面那句统计。
- * 桌面按运行记录定稿 B(进展 15/23、最多折两行、统计 13/20、进展到统计 4 px、步与步 17 px);手机照旧(一行)。
+ * 桌面按运行记录定稿 B(进展 15/23、最多折两行、统计 13/20、行与行之间一律 RUN_LOG_GAP);手机照旧(一行)。
  * 量和画都读这一份。
  */
+export const RUN_LOG_GAP = 16;
 const RUN_LOG = {
-  phone: { narration: { size: 14, lineHeight: 20 }, narrationPadY: 6, narrationLines: 1, code: 12, stats: { size: 12, lineHeight: 18 }, seams: null },
-  desktop: { narration: { size: 15, lineHeight: 23 }, narrationPadY: 0, narrationLines: 2, code: 13, stats: { size: 13, lineHeight: 20 }, seams: { statsPadY: 2, underNarration: 2, betweenSteps: 15 } },
+  phone: { narration: { size: 14, lineHeight: 20 }, narrationPadY: 6, narrationLines: 1, code: 12, stats: { size: 13, lineHeight: 20 }, rowPadY: 6 },
+  desktop: { narration: { size: 15, lineHeight: 23 }, narrationPadY: 0, narrationLines: 2, code: 13, stats: { size: 13, lineHeight: 20 }, rowPadY: 3 },
 } as const;
 export const runLogType = (phone: boolean | undefined) => RUN_LOG[phone ? 'phone' : 'desktop'];
 
@@ -81,10 +82,11 @@ export function conversationCanCollapse(item: ChatMessage, ctx: Pick<MeasureCtx,
  * The inline lane can contain hover actions or a collapse control (a quote sits in the bubble or the header).
  * A reply with trailing artifacts draws its controls in the separate last row.
  */
-export function conversationTailLane(item: ChatMessage, canCollapse: boolean): 'none' | 'blank' | 'ink' {
+export function conversationTailLane(item: ChatMessage, canCollapse: boolean): 'none' | 'blank' | 'ink' | 'held' {
   if (item.conversationActionsMoved) return 'none';
   if (canCollapse) return 'ink';
-  return hasConversationActions(item) ? 'blank' : 'none';
+  if (hasConversationActions(item)) return 'blank';
+  return item.conversationTailHeld && hasConversationBody(item) ? 'held' : 'none';
 }
 
 /** 对话布局里这条有没有要画的正文或附件:只有过程、一个字没回的那一轮没有气泡,也不留时间那一行。 */

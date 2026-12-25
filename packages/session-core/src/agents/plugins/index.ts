@@ -8,6 +8,7 @@ import {
 } from '@gugu/session-shared/plugins';
 import z from 'zod';
 export { PLATFORM_STANDALONE_SEARCH_ROUTE, platformStandaloneSearchGranted } from './platform-search';
+export { JS_APP_NAMES, type JsAppName } from './js-apps';
 import { hostDependencyCapability } from '../../host-dependencies/capability';
 import { acpCapability } from './capabilities/acp';
 import { authCapability } from './capabilities/auth';
@@ -278,6 +279,7 @@ export {
 // 这个桶进渲染包,加一行 node import 会让浏览器里一批组件测试集体炸(见那边注释)。
 export {
   AGENT_HOMES_DIRNAME,
+  agentHomesHome,
   agentHomeSegments,
   type ResolvedAgentHome,
 } from './capabilities/config-root';

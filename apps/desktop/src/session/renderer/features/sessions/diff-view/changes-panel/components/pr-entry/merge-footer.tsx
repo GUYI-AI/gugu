@@ -41,12 +41,12 @@ export function MergeFooter({
   const bypassEnabled = uiState.canBypassRequirements && bypassRequirements;
   const { icon: MergeStatusIcon, iconClass } =
     severityConfig[bypassEnabled ? 'warning' : uiState.severity];
-  const mergeStatusTitle = bypassEnabled ? translate('pr.bypassEnabled') : uiState.title;
+  const mergeStatusTitle = bypassEnabled && uiState.kind !== 'unstable' ? translate('pr.bypassEnabled') : uiState.title;
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2.5">
+    <div className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-2">
       <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <MergeStatusIcon className={cn('size-4 shrink-0', iconClass)} />
           <p className="truncate text-sm leading-tight text-foreground">{mergeStatusTitle}</p>
         </div>
@@ -76,13 +76,13 @@ export function MergeFooter({
         </div>
       </div>
       {uiState.canBypassRequirements && (
-        <label className="flex cursor-pointer items-start gap-2 text-xs leading-snug text-foreground-error">
+        <label className={cn('flex cursor-pointer items-start gap-2 text-xs leading-snug', uiState.kind === 'unstable' ? 'text-foreground-muted' : 'text-foreground-error')}>
           <Checkbox
             className="mt-px"
             checked={bypassRequirements}
             onCheckedChange={(checked) => onBypassRequirementsChange(Boolean(checked))}
           />
-          <span>{translate('pr.bypassRules')}</span>
+          <span>{translate(uiState.kind === 'unstable' ? 'pr.mergeAnyway' : 'pr.bypassRules')}</span>
         </label>
       )}
     </div>

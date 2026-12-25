@@ -9,7 +9,7 @@ Store accounts, messages and attachments in your own Supabase project, run the c
 - Git, the Node version in [`.node-version`](../../.node-version), and the pnpm version in [`package.json`](../../package.json).
 - On macOS, Xcode command line tools to compile native modules.
 - On Linux, install `make`, `g++`, Python 3 and `curl`. Leave memory available for type checking. One build ran out of memory in a 7 GB container. Actual requirements depend on the checkout and concurrent jobs.
-- A dedicated Supabase Cloud project or a [Linux server with Docker](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md). Use SMTP for sign-in codes outside local testing.
+- A dedicated Supabase Cloud project or a [Linux server with Docker](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md). Use SMTP for sign-in codes outside local testing.
 - An installed and authenticated Agent CLI, such as Claude Code or Codex, or your own model API configuration.
 
 ## Install the community backend
@@ -18,13 +18,13 @@ Clone the client and community backend into neighboring directories:
 
 ```sh
 git clone --branch dev https://github.com/GUYI-AI/gugu.git
-git clone --branch dev https://github.com/GUYI-AI/gugu-supabase.git
+git clone --branch dev https://github.com/GUYI-AI/gugu-backend.git
 ```
 
-For Docker, run the [Linux installer](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md) with `--client-dir ../gugu`, then continue with client setup. For Cloud, follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
+For Docker, run the [Linux installer](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md) with `--client-dir ../gugu`, then continue with client setup. For Cloud, follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
 
 ```sh
-cd gugu-supabase
+cd gugu-backend
 pnpm install --frozen-lockfile
 pnpm run setup --client-dir ../gugu
 ```
@@ -42,7 +42,24 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 Run `rebuild:native` after each dependency installation to compile native modules for Electron. `GUGU_DB_TARGET=local` selects `.envs/local.env`; the launch script sets isolated `GUGU_HOME` and `GUGU_USER_DATA_DIR` paths and prints the directories, debugging port and log location. See [development tools](development-tools.md) to customize the development directories.
 
-After signing in and completing onboarding, use your local CLI login or connect your credentials under Settings → Subscriptions, then create a local Agent.
+After signing in, use your local CLI login, or sign in to a plan or add a model under Settings → Models, then create a local agent.
+
+### Connect another computer
+
+Every computer builds its own client. Clone the client there and copy `.envs/local.env` from the first computer into the same place. It holds only public connection settings, so you can send it to the people who use your backend. Then follow [Start the client](#start-the-client).
+
+The address in that file must be reachable from the other computer:
+
+- With HTTPS configured for your Docker backend, or with Supabase Cloud, the file works as it is.
+- A Docker backend without HTTPS listens on `127.0.0.1` of the server only. For a trial, forward the same port over SSH and leave the command running: `ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <user>@<server>`. Port 8025 is the test inbox with everyone's sign-in codes, so forward it only for yourself.
+
+With a certificate from a private authority, install its root certificate in the system store and also start the client with `NODE_EXTRA_CA_CERTS=/path/to/root.crt`. Without the second step, text messages can work while files fail to send. Certificates from a public authority need neither.
+
+When the backend address changes, run setup again, copy the new file to every computer and restart the clients. Accounts and messages stay on the backend.
+
+### Connect without building a client
+
+A client that already points somewhere else can connect to your backend from its sign-in screen: choose **Connect to your own Gugu** and enter the address. The backend needs the `server-info` function, which setup deploys. Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority: with a self-signed certificate or a private (internal) authority it will most likely fail to connect, and the app only says “This server does not answer. Check that it is running”.
 
 ## Headless servers
 
@@ -67,7 +84,7 @@ The official download site only serves packages for the official backends. If yo
 
 Update both copies of the installer from current sources and start the rebuilt desktop app. Both the curl and wget commands pass your download site (`GUGU_SERVER_DOWNLOAD_BASE`) and desktop backend URL (`GUGU_SERVER_BACKEND`) to the installer. The target machine needs access to your backend and, for manual installation, your download site. The installer refuses older packages that lack a backend identity.
 
-To approve `gugu-server login`, open the complete link from the terminal inside the signed-in Gugu desktop or mobile app connected to the same backend. For example, post it in a group where you are the only member and click it there. Check the machine name and short code, then choose **Allow** only if you just started this request. Keep the link private. Some Supabase gateways prevent web forms from submitting or [display them as plain text](https://supabase.com/docs/guides/functions/limits). In-app approval works without a separate website.
+To approve `gugu-server login`, copy the complete link from the terminal. In the signed-in Gugu desktop app connected to the same backend, open **Settings → Devices → Add a machine → Remote tunnel** and paste it under the install command. Check the machine name and short code, then choose **Allow** only if you just started this request. Keep the link private. Some Supabase gateways prevent web forms from submitting or [display them as plain text](https://supabase.com/docs/guides/functions/limits). In-app approval works without a separate website.
 
 ## Your website (share links, Google sign-in, legal pages)
 
@@ -105,7 +122,9 @@ The opt-in only applies to local debug builds and the loopback hosts `localhost`
 
 ## Files and optional services
 
-Attachments use your own Supabase Storage. Collaborative file editing also requires the backend's `services/files`; see the [file service guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md).
+Attachments use your own Supabase Storage. If the server does not offer `collab_files`, you can still read Markdown documents in chat folders. Live editing requires the backend's [document service](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/files-service.md). Restart the client after enabling it.
+
+The client connects to the backend's `/files` endpoint by default. To use a separate document service, set `VITE_GUGU_FILES_URL` to its public HTTPS endpoint in the selected backend's `.envs/local.env` before building. The desktop main process and the mobile host use the same build setting. Set `GUGU_FILES_URL` at desktop launch to override it for that process.
 
 A community backend runs none of the official services (cloud hosting, official models, billing, team organization, mobile push). The client asks the backend which services it runs when it starts and shows only those; see [optional official services](optional-cloud-services.md). Community setup also leaves the remote-tunnel relay unset. Local Agents use your own credentials. The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
 
@@ -114,6 +133,6 @@ A community backend runs none of the official services (cloud hosting, official 
 | Repository | Contents |
 | --- | --- |
 | [gugu](https://github.com/GUYI-AI/gugu) | Desktop client, Android shell, headless server, and shared session, assistant, memory and task-orchestration code |
-| [gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | Identity, messaging, sync, device communication, permissions and basic file services |
+| [gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Identity, messaging, sync, device communication, permissions and basic file services |
 
 See [development tools](development-tools.md) for check commands and the [contributing guide](../../CONTRIBUTING.md) for contribution rules. License conditions are in [LICENSE](../../LICENSE); the complete Apache 2.0 text is in [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0).

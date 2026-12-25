@@ -9,8 +9,9 @@
   min-block-size: var(--phone-header-height);
   padding: var(--phone-header-inset) 12px;
   border: 0;
+  border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
-  grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
   --room-trailing: calc(2 * var(--phone-header-hit-size));
@@ -28,6 +29,7 @@
   justify-self: start;
 }
 .gg-room-chip {
+  position: relative;
   display: flex;
   gap: var(--room-chip-gap, 8px);
   padding: 6px 4px 6px 6px;
@@ -88,6 +90,7 @@
 }
 
 [data-phone-text-preview] [data-file-selection] pre {
+  font-family: inherit;
   font-size: .9375rem !important;
   line-height: 1.25rem !important;
 }

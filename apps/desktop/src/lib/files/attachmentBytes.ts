@@ -3,13 +3,16 @@ import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlo
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
-import { fullKey, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
+import { fullKey, hasLocalAttachmentCopy, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
 import { platform } from '../../platform'
 import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } from '../imageViewer'
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
 import { rendererLogger } from '../log'
+import { withHandoverNotice } from '../handover'
+import { saveWithFeedback } from './saveFeedback'
+import { i18n } from '@/i18n'
 import { retainSentPreview, sentFileCopy, sentFileOf, sentFilePreview, THUMB_GC_MS } from '../sentFileCopies'
 import { resumingCopy } from '../attachmentUploads'
 import { useAttachmentChange } from '../attachmentChanges'
@@ -517,6 +520,14 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
   return { ...presentation(view), retry }
 }
 
+/** `reader`'s address of an original only when this device already has its bytes: nothing is downloaded. */
+function keptOriginal(source: AttachmentSource, reader: { load(): Promise<string> }): () => Promise<string | null> {
+  return async () => {
+    const known = await knownFile(source)
+    return known && await hasLocalAttachmentCopy(known.sha256, known.content_type) ? reader.load() : null
+  }
+}
+
 /** One file in the shared viewer: the bubble's thumbnail cache first, then the verified original, each read when shown. */
 function attachmentImageItem(source: AttachmentSource, fileName: string, origin?: ImageViewerItem['source']): ImageViewerItem {
   const file: NonNullable<ImageViewerItem['file']> = { name: fileName }
@@ -533,7 +544,7 @@ function attachmentImageItem(source: AttachmentSource, fileName: string, origin?
   const full = createImageRead(progress => read('full', progress))
   const item: ImageViewerItem = {
     url: '', alt: fileName, file, source: origin,
-    preview: preview.load, full: full.load,
+    preview: preview.load, full: full.load, kept: keptOriginal(source, full),
     release: () => { preview.release(); full.release() },
     resource: source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: source.itemId } } : undefined,
   }
@@ -572,7 +583,7 @@ export function registerAttachmentImage(thumb: HTMLImageElement, source: Attachm
     return bytes.blob
   })
   const resource = source.kind === 'item' ? { kind: 'file' as const, target: { kind: 'file' as const, itemId: source.itemId } } : undefined
-  const unregister = registerFullImage(thumb, reader.load, resource, file, origin, size)
+  const unregister = registerFullImage(thumb, { full: reader.load, kept: keptOriginal(source, reader) }, resource, file, origin, size)
   return () => { unregister(); reader.release() }
 }
 
@@ -636,13 +647,17 @@ async function savedByMain(source: AttachmentSource, fileName: string, open?: { 
   return true
 }
 
-/** Save one attachment to this computer: main does it on the desktop (`nativeDownload`), the page elsewhere. A deleted entry throws. */
+/**
+ * Save one attachment to this device, said from the tap to the end (@@@save-feedback): main does it on the desktop
+ * (`nativeDownload`), the page elsewhere. A deleted entry throws.
+ */
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
-  if (await savedByMain(source, fileName)) return
-  const bytes = await attachmentBytes(source)
-  if (bytes.status !== 'ready') throw new Error(bytes.status)
-  const { downloadBlob } = await import('../download')
-  await downloadBlob(bytes.blob, fileName)
+  await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
+    if (await savedByMain(source, fileName)) return { saved: true, announced: true }
+    const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
+    if (bytes.status !== 'ready') throw new Error(bytes.status)
+    return task.save(bytes.blob, fileName)
+  })
 }
 
 /**
@@ -652,9 +667,14 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
   if (await savedByMain(source, fileName, folder ? { folder } : {})) return
-  const file = await resolveAttachment(source)
-  if (file.status !== 'ready') throw new Error(file.status)
-  await openFileHandle(file, fileName)
+  await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
+    const file = await open((progress) => resolveAttachment(source, { progress }))
+    if (file.status !== 'ready') throw new Error(file.status)
+    signal.addEventListener('abort', () => void file.dispose(), { once: true })
+    if (signal.aborted) await file.dispose()
+    signal.throwIfAborted()
+    await openFileHandle(file, fileName)
+  })
 }
 export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
 

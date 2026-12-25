@@ -27,6 +27,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  position: relative;
   overflow: hidden;
   transition: background 120ms ease;
 }
@@ -35,6 +36,12 @@
 .gg-file-row:focus-visible:not([data-pointer-focus]),
 .gg-file-row:has(> .gg-file-row-main:focus-visible:not([data-pointer-focus])) {
   background: var(--gg-file-row-fill);
+}
+
+/* 键盘走到主按钮:宿主给了 `--gg-file-row-focus` 就描一圈。 */
+.gg-file-row:has(> .gg-file-row-main:focus-visible:not([data-pointer-focus])) {
+  outline: 2px solid var(--gg-file-row-focus, transparent);
+  outline-offset: -2px;
 }
 
 /* 行尾要放第二个按钮(下载)时,行本身不是按钮:打开是行里的主按钮,行尾槽位是它的兄弟 —— ❌ 按钮套按钮。 */
@@ -49,11 +56,24 @@
   cursor: pointer;
 }
 
-.gg-file-row-main:disabled {
+/* 四周的内边距也点得开:整张卡都是主按钮,行尾那颗压在它上面。 */
+.gg-file-row-main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.gg-file-row-main:disabled,
+.gg-file-row:has(> .gg-file-row-main:disabled) {
   cursor: default;
 }
 
+.gg-file-row:has(> .gg-file-row-main:disabled):hover {
+  background: transparent;
+}
+
 .gg-file-row-end {
+  position: relative;
   flex-shrink: 0;
   color: var(--gg-file-row-muted);
 }
@@ -93,6 +113,10 @@
   line-height: var(--gg-file-row-name-line);
   font-weight: 600;
 }
+
+/* 名字放不下时只截主干,后缀留着(`fileNameParts`)。 */
+.gg-file-row-name:has(> span) { display: flex; }
+.gg-file-row-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 
 .gg-file-row-detail {
   font-size: var(--gg-file-row-detail-size);

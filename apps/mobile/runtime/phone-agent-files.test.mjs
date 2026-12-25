@@ -25,6 +25,8 @@ const chatId = 'a540c592-971b-4bcf-89c3-944484a14640'
 const proof = { permissions: ['READ_MEDIA_IMAGES'], mediaRefs: [{ kind: 'image', id: '10', version: 'v1' }] }
 const bytes = Buffer.from('phone media bytes must not become model text')
 const chunk = { phone_file_chunk: { offset: 0, total_size: bytes.length, version: 'v1', name: 'image.jpg', mime_type: 'image/jpeg', data_base64: bytes.toString('base64'), eof: true } }
+// Smallest valid PNG (1x1, transparent): real image bytes, used to prove detection goes by magic bytes, not by a declared mime_type or extension.
+const onePixelPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 const json = (value) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
 const placedId = '7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e'
 /** message_send's file_path, as the phone's message_send runs it. */
@@ -589,5 +591,44 @@ test('text permission revoked during a file read prevents returning the private 
     const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked during read'), { code: 'os_permission' }) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
     await assert.rejects(read.execute('revoked', { file_path: registered.file_path }), { code: 'os_permission' })
     assert.equal(checks, 2)
+  } finally { await fx.close() }
+})
+
+test('task image reads draw a picture by sniffing its bytes, not by trusting a mislabeled mime_type or extension', async () => {
+  const fx = await fixture()
+  try {
+    const path = join(fx.root, 'attachment.bin')
+    await writeFile(path, onePixelPng)
+    // Declared as opaque binary (not image/*, not a known image extension): only the real PNG signature should route this to a picture.
+    const registered = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name: 'attachment.bin', mime_type: 'application/octet-stream', size: onePixelPng.length, sha256: createHash('sha256').update(onePixelPng).digest('hex'), permissionRequirements: [proof] } })
+    const checked = []
+    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async (groups, file) => { checked.push([groups, file.permissionRequirements]) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
+    const result = await read.execute('picture', { file_path: registered.file_path })
+    assert.equal(result.details.ok, true)
+    assert.equal(result.details.mime_type, 'image/png')
+    assert.equal(result.details.preview, true)
+    assert.equal(result.details.size, onePixelPng.length)
+    assert.equal(result.content.length, 2)
+    assert.equal(result.content[0].type, 'text')
+    assert.equal(result.content[1].type, 'image')
+    assert.equal(result.content[1].mimeType, 'image/png')
+    const drawn = photon.PhotonImage.new_from_byteslice(Buffer.from(result.content[1].data, 'base64'))
+    try { assert.deepEqual([drawn.get_width(), drawn.get_height()], [1, 1]) } finally { drawn.free() }
+    assert.ok(checked.length >= 2)
+    assert.deepEqual(checked[0][1], [proof])
+    assert.deepEqual(fx.job.permissionRequirements, [proof])
+    assert.deepEqual(fx.job.usedGroups, ['photos'])
+  } finally { await fx.close() }
+})
+
+test('an image past the preview size cap is refused, not silently read as text or decoded at full size', async () => {
+  const fx = await fixture()
+  try {
+    const big = Buffer.concat([onePixelPng, Buffer.alloc(6 * 1024 * 1024)])
+    const path = join(fx.root, 'huge.png')
+    await writeFile(path, big)
+    const registered = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name: 'huge.png', mime_type: 'image/png', size: big.length, sha256: createHash('sha256').update(big).digest('hex'), permissionRequirements: [proof] } })
+    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
+    await assert.rejects(read.execute('too-big', { file_path: registered.file_path }), { code: 'unsupported' })
   } finally { await fx.close() }
 })
