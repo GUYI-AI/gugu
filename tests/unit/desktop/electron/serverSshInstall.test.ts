@@ -547,23 +547,20 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
   })
 
   it.each([
-    ['安装失败:下载失败:https://d/p', 'exit 1', 1, true],
-    ['安装失败:查不到版本信息:https://d/m', 'exit 1', 1, true],
-    ['已安装', 'exit 0', 0, false],
-  ])('an install.sh from before the marks: %s', (sentence, end, status, noInternet) => {
+    ['安装失败:下载失败:https://d/p', 'exit 1', 1],
+    ['安装失败:查不到版本信息:https://d/m', 'exit 1', 1],
+    ['已安装', 'exit 0', 0],
+  ])('an install.sh from before the marks: %s', (sentence, end, status) => {
     const site = fakeReleaseSite()
     try {
       fs.writeFileSync(path.join(site.root, 'install.sh'), `#!/bin/sh\necho "${sentence}" >&2\n${end}\n`)
       const run = runScript(installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale: 'en-US' }), { ...process.env, HOME: site.home })
       expect(run.status).toBe(status)
-      expect(isNoInternet({ code: run.status, stdout: run.stdout, stderr: run.stderr })).toBe(noInternet)
+      expect(isNoInternet({ code: run.status, stdout: run.stdout, stderr: run.stderr })).toBe(false)
+      if (status) expect(classifyInstallFailure(run)).toBe('installerOutdated')
     } finally {
       fs.rmSync(site.root, { recursive: true, force: true })
     }
-  })
-
-  it('a mark decides before any sentence', () => {
-    expect(isNoInternet({ code: 1, stdout: '', stderr: '__GUGU_INSTALL_ERROR__ other\n安装失败:下载失败:https://d/p\n' })).toBe(false)
   })
 
   describe.each(['en-US', 'zh-CN'] as const)('failure marks (%s)', (locale) => {
