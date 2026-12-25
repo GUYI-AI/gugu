@@ -138,6 +138,17 @@ it('the account is drawn only once its entries are here, however long the proces
   unmount()
 })
 
+it('an account whose data is being moved says so while it waits, and nothing once it is done', async () => {
+  const started = await desktop(() => new Promise(() => {}))
+  const { box, act, unmount } = await gate(started)
+  expect(box.querySelector('p[role=status]')).toBeNull()
+  await act(async () => { started.setHome({ accountId: 'acc', deviceId: null, down: false, moving: true }) })
+  expect(box.querySelector('p[role=status]')?.textContent).toBeTruthy()
+  await act(async () => { started.setHome({ accountId: 'acc', deviceId: null, down: false }) })
+  expect(box.querySelector('p[role=status]')).toBeNull()
+  unmount()
+})
+
 it('a link that dropped keeps loading and asks again when it is back', async () => {
   const answers = [() => Promise.reject(unreachable()), () => Promise.resolve(ui)]
   const started = await desktop(() => answers.shift()!())
