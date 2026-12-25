@@ -439,7 +439,7 @@ class RecordTimeline implements SessionTimeline {
       const stored = this.feed.storedCount;
       let older: TranscriptTurn[] = [];
       let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
-      while (this.pageRunsOn([...older, ...this.currentTurns()], limit) && segment >= this.firstReadable) {
+      while (this.currentTurns().length + older.length < limit && segment >= this.firstReadable) {
         older = [...await this.storedPage(segment), ...older];
         segment -= 1;
       }
@@ -512,7 +512,7 @@ class RecordTimeline implements SessionTimeline {
       segment -= 1;
     }
     let found = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (found < 0 && this.pageRunsOn(turns, limit) && segment >= this.firstReadable) {
+    while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
       const read = (await this.storedPage(segment)).filter(precedes);
       if (until !== undefined) found = read.findLastIndex(reached);
       turns = [...read, ...turns];
@@ -525,11 +525,6 @@ class RecordTimeline implements SessionTimeline {
     for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowPlace(turn.id, turn);
     const hasOlder = turns.length > page.length || segment >= this.firstReadable;
     return { epoch, turns: page, hasOlder, ...this.olderLost(hasOlder) };
-  }
-
-  /** Whether the page of the newest `limit` of `turns` may start before them: messages can wait there, in the segment before. */
-  private pageRunsOn(turns: readonly TranscriptTurn[], limit: number): boolean {
-    return turns.length < limit || (this.undelivered.length > 0 && placeStart(turns, turns.length - limit) === 0);
   }
 
   /** The first stored segment that can be read: those before it held only turns let go unwritten (`TurnFeed.lostCount`). */
@@ -1021,7 +1016,7 @@ class RecordTimeline implements SessionTimeline {
     return !!input && this.echoes.has(input.id);
   }
 
-  /** Undelivered messages as turns, each with its rank among them all: two segments can hold some for the same turn. */
+  /** Undelivered messages as turns, each with its rank among them all. */
   private waiting(own: readonly Placeholder[]): TranscriptTurn[] {
     return own.map((input) => ({ ...this.ownInsertTurn(input), ahead: this.undelivered.indexOf(input) + 1 }));
   }
