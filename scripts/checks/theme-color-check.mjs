@@ -44,7 +44,6 @@ export const ALLOWED_FILES = [
   { re: /session-chat-ui\/src\/styles\/theme\.css\.ts$/, why: 'session-chat-ui 主题契约的明暗取值' },
   { re: /\/highlight\/bundled-themes\.ts$/, why: '代码高亮配色(shiki 主题),按主题成对给出' },
   { re: /\/lib\/identityFace\.ts$/, why: '默认头像(beam、Notionists)的调色板:身份色,不随主题变' },
-  { re: /\/assets\/expert-faces\/colors\.ts$/, why: '市场专家头像的底色和身体色:身份色,明暗各一套写在表里,和 identityFace 一样不取主题变量' },
   { re: /\/notionistsBlend\.ts$/, why: '头像插画的混色' },
   { re: /\/lib\/files\/compressImage\.ts$/, why: '压图时透明像素铺的底色:写进 JPEG 的像素,不是界面颜色,不随主题变' },
   { re: /\/local-agent\/notification-picture\.css$/, why: '画的是手机系统设置页的示意图:系统自己的蓝、开关白钮和投影,照系统的样子画,不是咕咕界面的颜色' },
