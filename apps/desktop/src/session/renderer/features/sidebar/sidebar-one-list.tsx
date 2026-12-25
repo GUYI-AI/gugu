@@ -9,7 +9,7 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
 import { freshBeforeChatList, matchesSidebarFilters, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { OneListSessionRow, oneListSessionLit } from './one-list-session-row';
+import { OneListSessionMenu, OneListSessionRow, oneListSessionLit } from './one-list-session-row';
 import { openSidebarSession } from './sidebar-session-item';
 import { SidebarChatsSection } from './sidebar-chats-section';
 
@@ -58,6 +58,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
     time: session.time,
     lit: oneListSessionLit(session.sessionId),
     open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
+    menu: (at, onClose) => <OneListSessionMenu projectId={session.projectId} sessionId={session.sessionId} at={at} onClose={onClose} />,
   }));
   const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',');
   useEffect(() => {
