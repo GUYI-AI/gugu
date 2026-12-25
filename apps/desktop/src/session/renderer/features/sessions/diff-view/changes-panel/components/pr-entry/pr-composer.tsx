@@ -87,6 +87,23 @@ function blockedReason(
   return title.trim() ? null : translate('pr.composer.needTitle');
 }
 
+/**
+ * Whether the session can draft (some harnesses cannot answer without tools), and what that means for "Create" on a form
+ * nothing has been typed or drafted into: it drafts first, and until the session's machine has answered it waits.
+ */
+function useDraftability(composer: PrComposerStore) {
+  const { projectId, sessionId } = useSessionViewContext();
+  const session = getSessionPageStore(projectId, sessionId)?.data;
+  const reading = useReplica(
+    pullRequestDraftable,
+    session ? [projectId, sessionId, session.providerId, session.model ?? '', session.customModel?.connectionId ?? ''] : null,
+  );
+  const draftable = valueOf(reading) === true;
+  // After a failed or stopped draft, "Create" sends what the fields hold.
+  const unwritten = composer.title === null && !composer.body && !composer.draftError && !composer.draftStopped;
+  return { draftable, draftFirst: unwritten && draftable, undecided: unwritten && reading.state === 'unknown' };
+}
+
 export const PrComposer = observer(function PrComposer({
   composer,
   target,
@@ -125,12 +142,7 @@ export const PrComposer = observer(function PrComposer({
     composer.close(projectId);
   };
 
-  // Some harnesses cannot answer without tools; their sessions get no "Generate".
-  const session = getSessionPageStore(projectId, sessionId)?.data;
-  const draftable = valueOf(useReplica(
-    pullRequestDraftable,
-    session ? [projectId, sessionId, session.providerId, session.model ?? '', session.customModel?.connectionId ?? ''] : null,
-  )) === true;
+  const { draftable, draftFirst, undecided } = useDraftability(composer);
 
   const draft = () => {
     if (!base) return Promise.resolve(null);
@@ -150,8 +162,8 @@ export const PrComposer = observer(function PrComposer({
     // The button goes disabled for what follows and would drop the focus Escape needs.
     form.current?.focus();
     // Nothing typed and nothing drafted yet: this press writes them and ends there, so model-written text is on screen
-    // before it goes out. After a failed or stopped draft the next press creates with what the fields hold.
-    if (draftable && composer.title === null && !composer.body && !composer.draftError && !composer.draftStopped) {
+    // before it goes out.
+    if (draftFirst) {
       await draft();
       return;
     }
@@ -253,7 +265,7 @@ export const PrComposer = observer(function PrComposer({
         composer={composer}
         needsPush={target.needsPush}
         isOnRemote={target.isOnRemote}
-        disabled={drafting || composer.creating || blocked !== null}
+        disabled={drafting || composer.creating || undecided || blocked !== null}
         onCreate={(push) => void create(push)}
       />
       {blocked && <p className="text-xs text-foreground-passive">{blocked}</p>}
