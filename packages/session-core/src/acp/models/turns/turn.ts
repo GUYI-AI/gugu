@@ -146,8 +146,8 @@ export const transcriptTurnSchema = z.object({
   /** Stable session order, assigned when the turn opens. */
   seq: z.number().int(),
   /**
-   * A message no agent took, drawn before the turn numbered `seq`: the how-manieth of those waiting there, from 1. Only a
-   * timeline sets it, as it draws; it is never stored (`compareTurns`).
+   * A message no agent took, drawn before the turn numbered `seq`: its rank among the session's undelivered ones, from 1.
+   * Only a timeline sets it, as it draws; it is never stored (`compareTurns`).
    */
   ahead: z.number().int().positive().optional(),
   /** Who opened the turn: a user prompt or agent-originated background activity. */

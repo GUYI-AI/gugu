@@ -164,15 +164,28 @@ it('shows an undelivered message where it was sent, in a whole read and by pagin
 
 it('keeps several messages waiting at one place in order, by whole numbers, however the pages fall', async () => {
   const { root } = await stage(300);
-  const waiting = [10, 299].flatMap((after) => [1, 2, 3].map((at) => ({ place: null, insert: { id: `waiting-${after}-${at}`, text: 'not sent', sentAt: START + after * 60_000 + 30_000 + at, delivery: { state: 'awaiting-choice' as const } } })));
+  // Turn 63 ends its stored segment: two were sent while it ran and one after it, before the segment that follows.
+  const sent = [10 * 60_000 + 30_001, 10 * 60_000 + 30_002, 10 * 60_000 + 30_003, 63 * 60_000 + 2_500, 63 * 60_000 + 3_000, 63 * 60_000 + 30_000, 299 * 60_000 + 30_000, 299 * 60_000 + 30_001];
   const stored = await open(root, { store: memoryStore() });
-  stored.syncInserts(waiting);
+  stored.syncInserts(sent.map((at) => ({ place: null, insert: { id: `waiting-${at}`, text: 'not sent', sentAt: START + at, delivery: { state: 'awaiting-choice' as const } } })));
   const all = await allPages(stored);
-  expect(all).toHaveLength(306);
+  expect(all).toHaveLength(308);
   expect(all.map((turn) => transcriptTurnSchema.safeParse(turn).success)).not.toContain(false);
-  expect(all.flatMap((turn, index) => (turn.id.startsWith('pending:') ? [[index, turn.id, turn.seq, turn.ahead]] : []))).toEqual([10, 299].flatMap((after, group) =>
-    [1, 2, 3].map((at) => [after + group * 3 + at, `pending:waiting-${after}-${at}:turn`, after + 1, at])));
-  for (const page of [1, 2, 7]) expect(await scrolledBack(stored, page)).toEqual(all);
+  expect(all.flatMap((turn, index) => (turn.id.startsWith('pending:') ? [[index, turn.id, turn.seq, turn.ahead]] : []))).toEqual(
+    [11, 12, 13, 67, 68, 69, 306, 307].map((index, order) => [index, `pending:waiting-${sent[order]}:turn`, [11, 11, 11, 64, 64, 64, 300, 300][order], order + 1]));
+  for (const size of [1, 2, 7, 64]) {
+    expect(await scrolledBack(stored, size)).toEqual(all);
+    // An App asks for the page before a number, not before a turn (`recordHistoryPage`): it is shown each once as well.
+    let page = await stored.getSnapshot({ limit: size });
+    let shown = page.turns;
+    while (page.hasOlder) {
+      const before = all.find((turn) => turn.seq === shown[0]!.seq)!;
+      page = { ...page, ...await stored.getOlder({ beforeTurnId: before.id, limit: size }) };
+      expect(page.turns.length).toBeGreaterThan(0);
+      shown = [...page.turns, ...shown];
+    }
+    expect(shown).toEqual(all);
+  }
 });
 
 it('tells an open page when a message that waits after stored turns is taken back', async () => {

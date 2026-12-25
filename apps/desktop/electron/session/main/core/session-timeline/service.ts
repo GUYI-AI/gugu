@@ -468,15 +468,7 @@ export async function recordHistoryPage(input: {
     const { turns, hasOlder } = before
       ? await timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
       : await timeline.getSnapshot({ limit: input.limit });
-    const page = { turns, hasOlder };
-    // The next page is asked for by the seq this one starts at: the messages waiting before that turn come with it.
-    while (page.hasOlder) {
-      const prior = await timeline.getOlder({ beforeTurnId: page.turns[0]!.id, limit: 1 });
-      if (prior.turns[0]?.seq !== page.turns[0]!.seq) break;
-      page.turns = [...prior.turns, ...page.turns];
-      page.hasOlder = prior.hasOlder;
-    }
-    return { ok: true, value: page };
+    return { ok: true, value: { turns, hasOlder } };
   } catch (error) {
     return fail('timeline_failed', caughtMessage(error));
   } finally {

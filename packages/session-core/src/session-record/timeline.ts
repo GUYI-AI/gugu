@@ -439,7 +439,7 @@ class RecordTimeline implements SessionTimeline {
       const stored = this.feed.storedCount;
       let older: TranscriptTurn[] = [];
       let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
-      while (this.currentTurns().length + older.length < limit && segment >= this.firstReadable) {
+      while (this.pageRunsOn([...older, ...this.currentTurns()], limit) && segment >= this.firstReadable) {
         older = [...await this.storedPage(segment), ...older];
         segment -= 1;
       }
@@ -450,7 +450,7 @@ class RecordTimeline implements SessionTimeline {
 
   /** A snapshot of the newest `limit` of `all`, the turns from some stored one on; `storedBefore`: stored turns precede them. */
   private snapshotOf(all: readonly TranscriptTurn[], limit: number, storedBefore: boolean): TimelineSnapshot {
-    const turns = limit >= all.length ? [...all] : all.slice(all.length - limit);
+    const turns = all.slice(placeStart(all, all.length - limit));
     const hasOlder = turns.length < all.length || storedBefore;
     return {
       cursor: { epoch: this.epochValue, seq: this.seq },
@@ -512,8 +512,8 @@ class RecordTimeline implements SessionTimeline {
       segment -= 1;
     }
     let found = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
-      const read = await this.storedPage(segment);
+    while (found < 0 && this.pageRunsOn(turns, limit) && segment >= this.firstReadable) {
+      const read = (await this.storedPage(segment)).filter(precedes);
       if (until !== undefined) found = read.findLastIndex(reached);
       turns = [...read, ...turns];
       segment -= 1;
@@ -521,10 +521,15 @@ class RecordTimeline implements SessionTimeline {
     if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
     // An earlier segment can retire a placeholder already collected further down this very page.
     turns = turns.filter((turn) => !this.hiddenInsert(turn));
-    const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
+    const page = turns.slice(placeStart(turns, found >= 0 ? found : turns.length - limit));
     for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowPlace(turn.id, turn);
     const hasOlder = turns.length > page.length || segment >= this.firstReadable;
     return { epoch, turns: page, hasOlder, ...this.olderLost(hasOlder) };
+  }
+
+  /** Whether the page of the newest `limit` of `turns` may start before them: messages can wait there, in the segment before. */
+  private pageRunsOn(turns: readonly TranscriptTurn[], limit: number): boolean {
+    return turns.length < limit || (this.undelivered.length > 0 && placeStart(turns, turns.length - limit) === 0);
   }
 
   /** The first stored segment that can be read: those before it held only turns let go unwritten (`TurnFeed.lostCount`). */
@@ -559,7 +564,7 @@ class RecordTimeline implements SessionTimeline {
     const ends = this.feed.segmentEnds();
     const own = this.undelivered.filter((input) => this.placeholderSegment(input, ends) === segment && !this.echoes.has(input.id));
     for (const input of own) this.shownPlaceholders.add(this.ownInsertTurn(input).id);
-    return placeAmong(turns, own.map((input) => this.ownInsertTurn(input)), segment * TIMELINE_SEGMENT_TURNS);
+    return placeAmong(turns, this.waiting(own), segment * TIMELINE_SEGMENT_TURNS);
   }
 
   /**
@@ -996,7 +1001,7 @@ class RecordTimeline implements SessionTimeline {
     const shown = withoutRanInserts(tail, said ? said.split('\n') : []);
     this.echoes.read(this.feed.storedCount, Infinity, shown, (seq) => seq);
     const own = this.undelivered.filter((input) => this.placeholderSegment(input, this.feed.segmentEnds()) === null);
-    const value = placeAmong(shown, own.map((input) => this.ownInsertTurn(input)), this.feed.storedCount);
+    const value = placeAmong(shown, this.waiting(own), this.feed.storedCount);
     this.drawn = { tail, live: said, inserts: this.insertsRevision, value };
     return value.filter((turn) => !this.hiddenInsert(turn));
   }
@@ -1014,6 +1019,11 @@ class RecordTimeline implements SessionTimeline {
   private hiddenInsert(turn: TranscriptTurn): boolean {
     const input = this.undeliveredTurns.get(turn.id);
     return !!input && this.echoes.has(input.id);
+  }
+
+  /** Undelivered messages as turns, each with its rank among them all: two segments can hold some for the same turn. */
+  private waiting(own: readonly Placeholder[]): TranscriptTurn[] {
+    return own.map((input) => ({ ...this.ownInsertTurn(input), ahead: this.undelivered.indexOf(input) + 1 }));
   }
 
   private ownInsertTurn(input: Placeholder): TranscriptTurn {
@@ -1331,7 +1341,7 @@ function placeAmong(turns: readonly TranscriptTurn[], own: readonly TranscriptTu
   const out: TranscriptTurn[] = [];
   let next = 0;
   const place = (count: number, seq: number) => {
-    for (let ahead = 1; ahead <= count; ahead += 1) out.push({ ...own[next]!, seq, ahead }), next += 1;
+    for (const turn of own.slice(next, next += count)) out.push({ ...turn, seq });
   };
   for (const turn of turns) {
     const began = ranFrom(turn);
@@ -1347,6 +1357,13 @@ function placeAmong(turns: readonly TranscriptTurn[], own: readonly TranscriptTu
 /** The seq the turn after `last` takes (`from` when there is none): a message waiting there has that turn's already. */
 function nextSeqAfter(last: TurnPlace | undefined, from: number): number {
   return last ? last.seq + (last.ahead ? 0 : 1) : from;
+}
+
+/** Where a page starts that would start at `at`: a turn and the messages waiting before it share a seq and are not parted. */
+function placeStart(turns: readonly TranscriptTurn[], at: number): number {
+  let start = Math.max(0, at);
+  while (start > 0 && turns[start - 1]!.seq === turns[start]?.seq) start -= 1;
+  return start;
 }
 
 /** Two runs of turns, each in the order of their places, as one. */
