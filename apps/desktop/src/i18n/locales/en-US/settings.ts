@@ -832,6 +832,7 @@ export default {
         "noExec": "The home folder's disk is mounted noexec. Ask an admin, or use another machine.",
         "noDownloadSite": "Build Gugu server for your backend and set GUGU_SERVER_DOWNLOAD_BASE to your download site when building the desktop app.",
         "otherBackend": "The server package is for a different backend. Publish a package built for this backend.",
+        "installerOutdated": "The install script on the download site is out of date. Update install.sh there first, then try again.",
         "desktopDownloadFailed": "Could not download Gugu server. Check this computer's network.",
         "uploadFailed": "Could not send it to the device. Try again.",
         "installFailed": "Installation did not finish. Try again.",
@@ -1424,6 +1425,8 @@ export default {
       "invalidInput": "Enter an https website, an account and a password. Field names must be unique.",
       "stale": "This password has been changed. Go back and try again.",
       "recoveryInvalid": "The recovery code is incorrect. Check it and enter it again.",
+      "replaced": "The password file on this computer was replaced, so your change wasn't saved. Try again.",
+      "syncing": "The passwords on this computer are syncing, so your change wasn't saved. Stay online and try again in a moment.",
       "generic": "Could not complete the operation. Try again later."
     }
   }

@@ -12,13 +12,19 @@ import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
 
-const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));
+const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, cliNamesDeclared: true }));
+// The installed CLI's model table is what decides whether it may be handed a declared-only level.
+vi.mock('./installed-effort', () => ({ installedEffortCapability: async (_providerId: string, effort: object) =>
+  state.cliNamesDeclared ? effort : { ...effort, declaredOnlyOptions: {} } }));
+vi.mock('@main/core/dependencies/dependency-managers', () => ({
+  localDependencyManager: { get: () => ({ path: '/usr/bin/codex', version: '1.0.0' }), probe: vi.fn() },
+}));
 vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
 vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 // The host injects the login-shell snapshot; the user's own shell must not decide what these tests find.
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
-const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, resolveCustomModelLaunch } = await import('./custom-models');
+const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, customModelArmedEffort, resolveCustomModelLaunch } = await import('./custom-models');
 
 const KEY = 'sk-live-0123456789abcdefWXYZ';
 const ROTATED = 'sk-live-ffffffffffffffffQRST';
@@ -464,6 +470,29 @@ it('refuses to start on a key that cannot be decrypted, by its reason, until the
   expect((await resolveCustomModel('codex', 's'))?.models[0]).toBe('m');
   reading.mockRejectedValue(new Error('LOCKED'));
   await expect(resolveCustomModel('codex', 's')).rejects.toThrow(/^LOCKED$/);
+});
+
+it('passes on a level the custom model offers to the installed CLI, never one it does not', async () => {
+  state.cliNamesDeclared = true;
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [
+      { id: 'relay', efforts: ['high'], persistent: true },
+      { id: 'chosen', efforts: ['low', 'high'], defaultEffort: 'high', persistent: true },
+      { id: 'stale-default', efforts: ['low'], defaultEffort: 'max' },
+      { id: 'only', efforts: [], persistent: true },
+    ] });
+  const armed = (modelId: string, effort: string) =>
+    customModelArmedEffort('codex', { kind: 'custom', connectionId: saved.id, modelId }, effort);
+  expect(await armed('relay', 'persistent')).toBe('persistent');
+  expect(await armed('relay', 'high')).toBe('high');
+  // Not offered, no default: the first level; with a default: the default, unless it is not offered either.
+  expect(await armed('relay', 'max')).toBe('high');
+  expect(await armed('chosen', 'max')).toBe('high');
+  expect(await armed('stale-default', 'high')).toBe('low');
+  state.cliNamesDeclared = false;
+  expect(await armed('relay', 'persistent')).toBe('high');
+  expect(await armed('chosen', 'persistent')).toBe('high');
+  expect(await armed('only', 'persistent')).toBeNull();
 });
 
 it('starts Pi with the readable models while another saved key cannot be read', async () => {

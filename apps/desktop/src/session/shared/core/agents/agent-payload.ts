@@ -111,6 +111,8 @@ type AgentEffortCapability =
   | {
       kind: 'selectable';
       effortOptions: Record<string, AgentEffortOption>;
+      /** See the session-core effort capability: levels offered only to a model that declares them. */
+      declaredOnlyOptions?: Record<string, AgentEffortOption>;
       resetId?: string;
       /** See the session-core effort capability: legs where platform-model levels never reach the gateway (#6218). */
       platformUndeliveredOn?: ReadonlyArray<'tui' | 'acp'>;
