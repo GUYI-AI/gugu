@@ -5,7 +5,7 @@ import { SheetPopup, useBackLayer } from '@/components/ui/sheetStack';
 import { ModalClose } from '@/components/ui/ModalClose';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { Button } from '@renderer/lib/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
+import { Dialog, DialogContent, DialogContentArea, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -72,12 +72,12 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
       {request && (
         <Dialog open onOpenChange={(open) => { if (!open) cancel(); }}>
           <DialogContent finalFocus className="rounded-2xl bg-background sm:max-w-[480px]" data-testid="market-detail-confirmation">
-            <DialogHeader className="pb-4">
-              <DialogTitle className="text-base font-semibold">{request.title}</DialogTitle>
+            <DialogHeader>
+              <DialogTitle>{request.title}</DialogTitle>
             </DialogHeader>
-            <DialogDescription render={<div />} className="mx-6 mb-5 whitespace-pre-line">
-              {request.description}
-            </DialogDescription>
+            <DialogContentArea>
+              <DialogDescription render={<div />} className="whitespace-pre-line">{request.description}</DialogDescription>
+            </DialogContentArea>
             <DialogFooter>
               <Button variant="outline" onClick={cancel}>{translate('common.cancel')}</Button>
               <Button variant={request.variant ?? 'default'} onClick={() => finish(true)} data-testid="market-detail-confirm">{request.confirmLabel}</Button>

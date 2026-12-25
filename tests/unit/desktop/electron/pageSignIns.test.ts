@@ -26,8 +26,8 @@ async function register(signedIn: () => string | null) {
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const pageSignIns = createPageSignIns(userData)
   registerAccountSessionIpcHandlers({
-    state: { mainWindow: window as never, mainRendererDocument: 1, deviceRuntimeHost: null },
-    identityMigrationPause: { reconnected: async () => {} } as never, accountId: signedIn,
+    state: { mainWindow: window as never, deviceRuntimeHost: null },
+    accountId: signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns,
     accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
@@ -129,4 +129,12 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect((await call('page-sign-ins:list') as { accountId: string }[]).map(entry => entry.accountId).sort()).toEqual([A, B].sort())
     expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-1`, refresh_token: `refresh-${B}-1` })
   })
+})
+
+it('keeps the masked number of an account with no email, for its row in the switcher', async () => {
+  const { call } = await register(() => A)
+  const token = `h.${Buffer.from(JSON.stringify({ phone: '8613800138000' })).toString('base64url')}.s`
+  await call('human-auth-session:write', { ...mirror(A, 1), email: null, access_token: token })
+  expect(await call('page-sign-ins:list')).toEqual([{ accountId: A, email: null, phone: '+86 138 **** 8000', space: null }])
+  expect(fs.readFileSync(path.join(userData, 'page-sign-ins', `${A}.json`), 'utf8')).not.toContain('13800138000')
 })

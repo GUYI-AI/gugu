@@ -1,7 +1,6 @@
 {
   "defaultSeconds": 0.35,
   "seconds": {
-    "gugu:tests/unit/account-migration-dialog.test.tsx": 1.1,
     "gugu:tests/unit/assistantPanelIntegrationPublication.test.ts": 1.2,
     "gugu:tests/unit/core/agent/agentInboxReader.test.ts": 1.8,
     "gugu:tests/unit/core/local/transcriptSources.test.ts": 1.2,
@@ -180,7 +179,6 @@
     "gugu:tests/unit/desktop/hooks/targetModelCatalog.test.tsx": 3.7,
     "gugu:tests/unit/desktop/hooks/useAgentModelNames3938.test.tsx": 1.1,
     "gugu:tests/unit/desktop/layouts/MainLayout.test.ts": 10.2,
-    "gugu:tests/unit/desktop/lib/accountIdentityMigration.test.ts": 1.3,
     "gugu:tests/unit/desktop/lib/assistantEntry.test.ts": 2.8,
     "gugu:tests/unit/desktop/lib/assistantRoutesRetired.test.tsx": 1.1,
     "gugu:tests/unit/desktop/lib/attachmentImageOpen.test.ts": 1.3,

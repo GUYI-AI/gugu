@@ -13,6 +13,8 @@ export function UserMessageActions(props: {
   text: string;
   at?: number;
   generating: boolean;
+  /** The text is the agent's words: the host may mark the copy. */
+  agent?: boolean;
   readOnly?: boolean;
   vars: Pick<MessageVars, 'footerH'>;
   gap?: number;
@@ -46,7 +48,7 @@ export function UserMessageActions(props: {
           return <>
             <button type="button" class={userMessageActionButton} data-slot="message-copy"
               aria-label={copyLabel()} title={copyLabel()}
-              onClick={(event) => { event.stopPropagation(); copy(props.text); }}>
+              onClick={(event) => { event.stopPropagation(); copy(props.agent ? commands().agentCopyText?.(props.text) ?? props.text : props.text); }}>
               <Show when={copied()} fallback={<IconCopy />}><IconCheck /></Show>
             </button>
             <Show when={!props.readOnly && !props.generating && commands().onEditMessage && commands().canRevertMessage?.(itemId)}>

@@ -110,6 +110,10 @@ export type ChatCommands = {
   onCopyError?: (error: unknown) => void;
   /** The host owns clipboard access; shared transcript components never fall back to a WebView API. */
   writeClipboardText?: (text: string) => Promise<void>;
+  /** What a copy of the agent's words puts on the clipboard; absent = the words as they are. */
+  agentCopyText?: (text: string) => string;
+  /** The second line of a file a turn made, as the host words it; absent = the type as it is. */
+  agentFileDetail?: (detail: string) => string;
   canRevertMessage?: (itemId: string) => boolean;
   onEditMessage?: (arg: { itemId: string }) => void;
   /** Host-owned draft: virtual row reuse must not move it to another message. */
