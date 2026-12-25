@@ -193,7 +193,7 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     expect(await call('password_fill', { action: 'start', requestId })).toEqual({ status: 'submitted_unconfirmed' })
     expect(host.privateLogin).toHaveBeenCalledWith(caller.sessionId, expect.objectContaining({ selection, password: 'canary-pass' }))
     // Why nothing was filled in reaches the Agent.
-    vi.mocked(host.privateLogin).mockResolvedValueOnce({ status: 'not_filled', error: 'not in a form' })
+    vi.mocked(host.privateLogin!).mockResolvedValueOnce({ status: 'not_filled', error: 'not in a form' })
     await call('password_fill', request)
     expect(await call('password_fill', { action: 'start', requestId })).toEqual({ status: 'not_filled', error: 'not in a form' })
   })
@@ -203,6 +203,19 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
     const call = await tools(agent, context)
     const fields = Array.from({ length: 64 }, (_, index) => ({ name: `value ${index}`, value: 'x', secret: false }))
     expect(await call('password_save', { action: 'request', origin: 'https://site.example', fields })).toEqual({ status: 'saved', credentialId: item.reference.id })
+  })
+
+  it('on a personal computer it cannot sign in for yet, says so at once and asks nobody', async () => {
+    const { agent, context, posted, calls } = server(() => ({ requestId: '44444444-4444-4444-8444-444444444446', status: 'pending', view: {} }), { privateLogin: null })
+    const call = await tools(agent, context)
+    for (const values of [fill, { fill: [{ field: 'API Key', into: '#key' }] }]) {
+      expect(await call('password_fill', { action: 'request', credentialId: item.reference.id, url: 'https://site.example/login', ...values }))
+        .toEqual({ status: 'not_available', retry: false, error: expect.stringContaining('themselves in the tab') })
+    }
+    expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
+      .toEqual({ status: 'not_available', retry: false, error: expect.not.stringContaining('Gugu server') })
+    expect(calls).toEqual([])
+    expect(posted).toEqual([])
   })
 
   it('says that running a command is for a desktop computer', async () => {
