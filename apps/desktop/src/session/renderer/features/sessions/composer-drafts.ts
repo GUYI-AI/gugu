@@ -43,6 +43,8 @@ type ComposerHandoff = {
   sendWhenReady: boolean;
   /** What a first-screen card put in the box: these words are not the person's typing. */
   words?: string;
+  /** The data files a card on the phone put in with its words. */
+  files?: readonly File[];
 };
 
 /** The unsubmitted input and the existing creation lifecycle follow the draft, not its page. */
@@ -82,7 +84,7 @@ export class ComposerDraft {
 
   /** Words or files the person put in the box. */
   get hasOwnInput(): boolean {
-    return this.pending.length > 0 || (this.prompt.trim() !== '' && this.prompt !== this.handoff?.words);
+    return this.pending.some(({ file }) => !file || !this.handoff?.files?.includes(file)) || (this.prompt.trim() !== '' && this.prompt !== this.handoff?.words);
   }
   /** The person is putting a file in: what a first-screen press has on its way is now theirs to send. */
   holdCardSend(): void {

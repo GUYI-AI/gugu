@@ -89,18 +89,20 @@ it('a conversation that is hidden is still one: no cards', async () => {
   expect(state.ever).not.toHaveBeenCalled()
 })
 
-it('a press leaves the words and this phone for the New Agent page, and opens it unsent; another press replaces them', async () => {
+it('a press leaves the words, the data and this phone for the New Agent page, and opens it unsent; another press replaces them', async () => {
   await render()
   await until('the cards', () => cards().length === 3)
   await clickElement(cards()[0]!)
   expect(open).toHaveBeenCalledTimes(1)
-  expect(draft().prompt).toMatch(/^哪些产品在涨、哪些在掉/)
-  expect(draft().pending).toEqual([])
+  expect(draft().prompt).toMatch(/^看附件里的销售表/)
+  expect(draft().pending.map(({ file }) => file?.name)).toEqual(['示例销售表.csv'])
   expect(draft().folderSelection).toEqual({ deviceId: 'phone-1', folder: null })
   expect(draft().handoff?.sendWhenReady).toBe(false)
-  // Back without sending: they are still offered.
+  // Back without sending: they are still offered, and the page's own copy of the file does not count as the person's.
+  await act(async () => { draft().setPending(draft().pending.map(entry => ({ ...entry, chip: { ...entry.chip, id: 'again' } }))) })
   await clickElement(cards()[1]!)
   expect(draft().prompt).toMatch(/^做一个个人主页/)
+  expect(draft().pending).toEqual([])
 })
 
 it.each([
