@@ -1,3 +1,4 @@
+import { modelRoute } from '@gugu/core/region';
 import { acpFailureReason } from '@gugu/session-core/acp';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { join } from 'node:path';
@@ -572,8 +573,9 @@ function trustedSessionStartFacts(
   input: { forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
   facts: SessionInjectionFacts,
 ) {
+  const route = modelRoute.of(facts.platformModel);
   return {
-    billingRoute: facts.platformModel === null ? 'own' : facts.platformModel ? 'platform' : 'unknown',
+    billingRoute: route === 'agent-default' ? 'unknown' : route,
     // Renderer start payloads can be an older snapshot than the row created by the composer.
     // The conversation facts read above are the shared persisted source for every ACP injection
     // leg, so the provider receives the same effort that platformModelForSession materializes.

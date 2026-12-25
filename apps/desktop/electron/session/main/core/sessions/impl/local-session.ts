@@ -1,3 +1,4 @@
+import { modelRoute } from '@gugu/core/region';
 import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { randomUUID } from 'node:crypto';
@@ -785,11 +786,12 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin } = attempt;
     const { platformModelForSpawn, runContext } = preparation;
     const { probeHarnessModelCatalog } = await import('@main/core/agents/harness-model-catalog');
+    const route = modelRoute.of(platformModelForSpawn);
     const catalog = await probeHarnessModelCatalog(session.providerId, 'tui',
-      !platformModelForSpawn && !runContext.customModel ? runtimeModelId(session.model) : undefined);
+      route !== 'platform' && !runContext.customModel ? runtimeModelId(session.model) : undefined);
     const available = runContext.autoReviewAllowed !== false && catalogAllowsAutoReview(plugin.capabilities.autoApprove.modes,
       { ...catalog, cliVersion: runContext.cliVersion },
-      platformModelForSpawn ? 'platform' : platformModelForSpawn === null ? runContext.customModel ? 'custom' : 'own' : 'unknown',
+      route === 'platform' ? 'platform' : route === 'own' ? runContext.customModel ? 'custom' : 'own' : 'unknown',
       platformModelForSpawn?.modelId ?? runtimeModelId(session.model) ?? (catalog.kind === 'ready' ? catalog.selected : null),
       // A gateway session's reviewer was resolved with its run context; that verdict replaces the main-model name rule.
       runContext.autoReviewAllowed !== undefined ? { ok: runContext.autoReviewAllowed } : undefined);
@@ -821,7 +823,7 @@ export class LocalSessionProvider implements SessionProvider {
       forkFromProviderSessionId: storageForkedProviderSessionId ? undefined : forkFromProviderSessionId,
       isResuming: commandResuming,
       model: model ?? '',
-      ownAccount: platformModelForSpawn === null && !runContext.customModel,
+      ownAccount: modelRoute.of(platformModelForSpawn) === 'own' && !runContext.customModel,
       effort: launchEffort ?? '',
       harnessVersion: compatibleRuntime.harnessVersion,
       fastMode: session.fastMode === true,
