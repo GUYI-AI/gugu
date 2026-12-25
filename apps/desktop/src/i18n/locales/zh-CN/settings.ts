@@ -832,6 +832,7 @@ export default {
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
         "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
         "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
+        "installerOutdated": "下载站上的安装脚本太旧。请先更新下载站上的 install.sh，然后重试。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",

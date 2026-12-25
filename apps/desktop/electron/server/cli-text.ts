@@ -338,8 +338,13 @@ const en: typeof zh = {
   },
 }
 
-/** `LC_ALL`, `LC_MESSAGES`, `LANG`, in the order the C library reads them for messages. */
+/**
+ * `GUGU_LANG` (en or zh) is the language of the desktop app running this command over SSH. Otherwise `LC_ALL`,
+ * `LC_MESSAGES`, `LANG`, in the order the C library reads them for messages.
+ */
 export function terminalLocale(env: NodeJS.ProcessEnv = process.env): SupportedLocale {
+  if (env.GUGU_LANG === 'en') return 'en-US'
+  if (env.GUGU_LANG === 'zh') return 'zh-CN'
   const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG
   return matchSupportedLocale(locale?.split(/[.@]/)[0]) === 'zh-CN' ? 'zh-CN' : 'en-US'
 }
