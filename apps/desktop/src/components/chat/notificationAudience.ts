@@ -1,5 +1,6 @@
 import { chatDb } from '@/lib/supabase'
 import { replica } from '@/lib/replica'
+import type { TurnAnnotation } from '@gugu/core/shared/turnAnnotations'
 
 export interface NotificationAudience {
   directed: boolean; everyone: boolean; everyoneAccepted: boolean
@@ -9,9 +10,9 @@ export interface NotificationAudience {
 
 export const notificationAudience = replica({
   name: 'notificationAudience', scope: 'account', keep: 0,
-  read: async (_owner: string, chatId: string, recipientIds: string[] | null, replyId: string | null): Promise<NotificationAudience> => {
+  read: async (_owner: string, chatId: string, recipientIds: string[] | null, replyId: string | null, annotations: Pick<TurnAnnotation, 'fileItemId'>[] | null): Promise<NotificationAudience> => {
     const { data, error } = await chatDb.rpc('preview_message_notifications', {
-      p_chat_id: chatId, p_to_user_ids: recipientIds, p_reply_to_message_id: replyId,
+      p_chat_id: chatId, p_to_user_ids: recipientIds, p_reply_to_message_id: replyId, p_annotations: annotations,
     })
     if (error) throw error
     if (!data) throw new Error('Notification recipients are unavailable')
