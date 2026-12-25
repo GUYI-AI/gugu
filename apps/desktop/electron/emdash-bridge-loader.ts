@@ -30,6 +30,7 @@ import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } fro
 import { loginShellEnvSnapshot, refreshUserPath } from './shellPath'
 import { heldPlatformModelForSession } from './sessionpage/sessionpage-platform-model'
 import { setGuideLookPicture } from './mcp/gugu-guide-tool'
+import { PAGE_PICTURE_WINDOW_CALL, pagePicturesInWindow } from './page-picture-window'
 import type { CrossMachineSessions } from './cross-machine-sessions'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { createNotificationGate } from './linux-notification-service'
@@ -83,7 +84,9 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     emdashBridge.registerWebviewAttachPolicy()
     // 同理:guide_read apps/ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
     const bridgeForPicture = emdashBridge
-    setGuideLookPicture(process.env.GUGU_SERVER_MODE !== '1' ? () => bridgeForPicture.emdashLookPicture() : null)
+    setGuideLookPicture(deviceKind() === 'server' ? null
+      : process.env.GUGU_SERVER_MODE === '1' ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask)).look
+        : () => bridgeForPicture.emdashLookPicture())
     // @@@5301 同理,加载即注入:会话页 agent 通知的正文。不注入的后果是所有人收到英文兜底,
     // 而且不报错 —— 与上面那条 webview 策略同一类「失败时静默退化」的坑。
     publishSessionHostLocale()
