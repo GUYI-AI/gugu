@@ -2625,6 +2625,18 @@ describe('session timeline service', () => {
         .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
     });
 
+    it.each(['session:archived', 'session:deleted'] as const)('on %s, withdraws what its agent asked the person for, and no other session\'s', async event => {
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      state.rows = [row({ runtime: 'acp' }), row({ id: 'conv-2', runtime: 'acp' })];
+      const request = { itemId: 'password:1', kind: 'permission' as const, title: 'Fill?', options: [], origin: { source: 'password' as const, payload: {} } };
+      const [gone, other] = ['conv-1', 'conv-2'].map(id => asks.ask(id, request, { signal: new AbortController().signal }));
+      const { sessionEvents } = await import('../sessions/session-events');
+      sessionEvents._emit(event, 'conv-1');
+      await expect(gone).resolves.toBe('withdrawn');
+      expect(await settled(other!)).toBe('still asked');
+      asks.withdrawAll('conv-2', 'password');
+    });
+
     it('leaves a host question pending when sent only an option identifier', async () => {
       service.setSessionTimelineFactory(async () => makeTimeline().timeline);
       const controller = new AbortController();

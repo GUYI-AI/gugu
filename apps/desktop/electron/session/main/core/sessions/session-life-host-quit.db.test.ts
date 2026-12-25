@@ -71,6 +71,8 @@ it('control: without the quit gate an endpoint that closes mid-handshake leaves 
   const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
   expect(next.owner.read('s').kind).toBe('failed');
   expect(next.dispatch).not.toHaveBeenCalled();
+  await next.owner.signOut();
+  await old.owner.signOut();
 });
 
 it('a start in flight when the host quits holds its row; the next host delivers it and nothing reports a failure', async () => {
