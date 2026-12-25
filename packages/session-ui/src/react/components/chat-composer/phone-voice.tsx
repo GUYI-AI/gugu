@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { SPEECH_LEVEL } from '@gugu/session-shared/voice-level'
 import { PhoneChatMic } from '../../../icons'
 import { useMessages } from '../../localization/message-provider'
 import type { ComposerVoice } from './composer-voice'
@@ -8,8 +9,6 @@ import './phone-voice.css'
 /* The phone chat's dictation states, as signed (design 手机语音输入, 12-24): the microphone turns into five dots, then a
    wave that follows the voice, with light spreading from it under the words. One key in the corner the whole time. */
 
-/** The app's own threshold for a person speaking (realtime-transcription), on the worklet's 0–1 level. */
-const SPEECH_LEVEL = 0.05
 /** About 0.4 s of speech with no word yet. */
 const HEARD_FRAMES = 4
 const PREP_WORDS_AFTER_MS = 600

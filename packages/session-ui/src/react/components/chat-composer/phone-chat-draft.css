@@ -106,7 +106,7 @@
   height: 32px;
   min-height: 32px;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] button[data-voice-microphone][data-listening] { color: var(--live); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:not([data-voice-off]) button[data-voice-microphone][data-listening] { color: var(--live); }
 /* Provisional widgets are contenteditable=false; don't inherit the phone input's final-text color. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'] .gugu-dictation-partial { color: var(--muted-fg); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] [data-phone-glyphs] svg { width: 20px; height: 20px; stroke-width: 1.75; }

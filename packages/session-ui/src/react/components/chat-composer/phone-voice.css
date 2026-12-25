@@ -3,7 +3,8 @@
 /* The light lies under the words and the files (the bar is already positioned, and fixed when expanded). */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-slot='composer-input'], [data-slot='composer-attachments']) { position: relative; z-index: 1; }
 
-/* Light from the microphone: the louder, the further. Only transform and opacity move. */
+/* Light from the microphone: the louder, the further. The two lights move by transform and opacity; the border's
+   gradient is repainted. */
 [data-phone-voice-glow] {
   position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none;
 }
@@ -41,8 +42,6 @@
 [data-phone-voice-wave] > i { width: 4px; height: 24px; background: currentColor; clip-path: inset(calc(50% - 2px) 0 round 2px); }
 [data-slot='composer'][data-phone-chat-draft][data-voice-state] [data-voice-microphone] > svg { opacity: 0; transform: scale(.4); }
 [data-slot='composer'][data-phone-chat-draft][data-voice-state] [data-phone-voice-wave] { opacity: 1; transform: none; }
-/* Over phone-chat-draft.css's blue while listening, whichever file loads last. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-voice-off] button[data-voice-microphone][data-listening] { color: var(--muted-fg); }
 [data-slot='composer']:is([data-voice-state='prep'], [data-voice-state='done']) [data-phone-voice-wave] > i {
   animation: gg-phone-voice-wait 1.1s calc(var(--i) * .11s) infinite ease-in-out;
 }
