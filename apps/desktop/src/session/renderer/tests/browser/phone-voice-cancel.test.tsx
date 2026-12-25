@@ -36,10 +36,16 @@ vi.mock('@/lib/sessionpageRpc', async original => ({
   ...await original<typeof import('@/lib/sessionpageRpc')>(),
   cancelSessionTurn: mocks.cancelSessionTurn, changeSessionQueue: mocks.changeSessionQueue,
 }))
-vi.mock('@/lib/replica', async original => ({
-  ...await original<typeof import('@/lib/replica')>(), useReplica: (spec: { name: string }) =>
-    spec.name === 'realtimeAgentVoiceCallAvailability' ? mocks.realtime : true, valueOf: (value: boolean) => value,
-}))
+vi.mock('@/lib/replica', async original => {
+  const actual = await original<typeof import('@/lib/replica')>()
+  const offer = { available: true, reason: null }
+  return {
+    ...actual, valueOf: (value: unknown) => value,
+    replica: (spec: Parameters<typeof actual.replica>[0]) => Object.assign(actual.replica(spec),
+      spec.name === 'agentVoiceCallAvailability' ? { reread: async () => offer } : {}),
+    useReplica: (spec: { name: string }) => spec.name === 'realtimeAgentVoiceCallAvailability' ? mocks.realtime : offer,
+  }
+})
 vi.mock('@renderer/features/sessions/voice-call/voice-call', () => ({
   AgentVoiceCall: class {
     constructor(options: ConstructorParameters<typeof AgentVoiceCall>[0]) { mocks.connect(options) }
@@ -55,7 +61,7 @@ it('reports an already-ended mobile delegation without retrying Stop or removing
   mocks.cancelSessionTurn.mockResolvedValue({ cancelled: false, alreadyEnded: true })
   try {
     setLocalePreference('zh-CN')
-    await harness.render(<LocalizationProvider><VoiceCallEntry mobileOwnerId="test-owner" eligible deviceId="phone-host" sessionId="session" send={vi.fn()}
+    await harness.render(<LocalizationProvider><VoiceCallEntry mobileOwnerId="test-owner" eligible reachable deviceId="phone-host" sessionId="session" send={vi.fn()}
       mobileState={{ idle: false, waiting: false, activeTurnId: 'session:1', queued: [{ id: 'next' }] }} /></LocalizationProvider>)
     await act(async () => { await page.getByTestId('phone-voice-call').click() })
     const realtime = mocks.connect.mock.calls[0]![0].realtime!
@@ -71,7 +77,7 @@ it('reports an already-ended mobile delegation without retrying Stop or removing
 it('only starts after confirmation, remembers consent and uses the saved mode after remount', async () => {
   const harness = createReactHarness()
   const render = (id: string) => harness.render(<LocalizationProvider>
-    <VoiceCallEntry mobileOwnerId="test-owner" key={id} panel={harness.container} eligible deviceId="phone-host" sessionId={id} send={vi.fn()} />
+    <VoiceCallEntry mobileOwnerId="test-owner" key={id} panel={harness.container} eligible reachable deviceId="phone-host" sessionId={id} send={vi.fn()} />
   </LocalizationProvider>)
   const dial = () => act(async () => { await page.getByTestId('phone-voice-call').click() })
   try {
@@ -123,7 +129,7 @@ it.each([true, false])('requires first-call consent for single mode (realtime av
   const harness = createReactHarness()
   mocks.realtime = realtime
   const render = (owner?: string) => harness.render(<LocalizationProvider>
-    <VoiceCallEntry mobileOwnerId={owner} eligible deviceId="host" sessionId="session" send={vi.fn()} />
+    <VoiceCallEntry mobileOwnerId={owner} eligible reachable deviceId="host" sessionId="session" send={vi.fn()} />
   </LocalizationProvider>)
   try {
     setLocalePreference('zh-CN')
@@ -160,7 +166,7 @@ it('checks consent again on a single-mode retry when the saved acknowledgement i
     setLocalePreference('zh-CN')
     saveCallDefaults('test-owner', { noticeAccepted: true, mode: 'dual' })
     await harness.render(<LocalizationProvider>
-      <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible deviceId="host" sessionId="session" send={vi.fn()} />
+      <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible reachable deviceId="host" sessionId="session" send={vi.fn()} />
     </LocalizationProvider>)
     await act(async () => { await page.getByTestId('phone-voice-call').click() })
     const first = mocks.connect.mock.calls[0]![0]
@@ -206,7 +212,7 @@ it.each(['zh-CN', 'en-US'] as const)('keeps the live rate and checkmark visible 
     root.style.setProperty('--text-scale', '1.25')
     setLocalePreference(locale)
     await harness.render(<LocalizationProvider>
-      <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible deviceId="phone-host" sessionId="test-rate" send={vi.fn()} />
+      <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible reachable deviceId="phone-host" sessionId="test-rate" send={vi.fn()} />
     </LocalizationProvider>)
     await act(async () => { await page.getByTestId('phone-voice-call').click() })
     await act(async () => { await page.getByRole('radio', { name: zh ? /实时模式/ : /Live/ }).click() })

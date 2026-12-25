@@ -5,11 +5,14 @@ import { createReactHarness } from '../../../../../../../tests/support/testHarne
 import { VoiceCallEntry } from '@renderer/features/sessions/voice-call/voice-call-control'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { followRendererSession } from '@/lib/replica'
+import type { Notice } from '@/lib/notices'
+import type { VoiceCallOffer } from '../../../../../shared/agent-voice-call'
 import { saveCallDefaults } from '@renderer/features/sessions/voice-call/call-settings'
 
-// Whether calls are available is asked again whenever an entry comes on screen, also during a call. The main process
-// answers false both when the service refuses (no credit) and when the question itself fails (agentVoiceGateway.test.ts).
-const mocks = vi.hoisted(() => ({ kind: 'web', available: vi.fn<() => Promise<boolean>>(), ended: vi.fn() }))
+// What the service says is asked when an entry comes on screen, also during a call, and again at every press.
+const mocks = vi.hoisted(() => ({ kind: 'web', available: vi.fn<() => Promise<VoiceCallOffer | boolean>>(),
+  started: vi.fn(), ended: vi.fn(), notify: vi.fn<(notice: Notice) => void>() }))
+vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: mocks.notify }))
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>()
   return { ...actual, platform: { ...actual.platform, get kind() { return mocks.kind } } }
@@ -27,74 +30,154 @@ vi.mock('@renderer/features/sessions/voice-call/voice-call', () => ({
     constructor(private readonly options: { closed: () => void }) {}
     setPreferences() {}
     observeTranscript() {}
-    async start() {}
+    async start() { mocks.started() }
     close() { mocks.ended(); this.options.closed() }
   },
 }))
 
+const OPEN: VoiceCallOffer = { available: true, reason: null }
+const NO_CREDIT: VoiceCallOffer = { available: false, reason: 'credits_exhausted' }
 const store = {
   sessionId: 'session', projectId: 'project', runtimeSessionId: 'session', transcriptRevision: 0, session: null,
   chatState: { transcript: { state: { committedTurns: [], activeTurnSnapshot: null } } }, affordances: { isWorking: false },
 } as never
 const hangUp = () => page.getByRole('button', { name: '挂断' })
 const entry = () => document.querySelector('[data-voice-call-entry]')
+const button = () => page.getByRole('button', { name: '语音通话' })
+const press = () => act(async () => { await button().click() })
+const said = (text: Notice['title'] | Notice['description']) => typeof text === 'function' ? text() : text
+/** The one notice of the last press: its title, description and button. */
+const refusal = async () => {
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledOnce())
+  const { title, description, action } = mocks.notify.mock.calls[0]![0]
+  mocks.notify.mockClear()
+  return [said(title), said(description), said(action?.label)]
+}
+
+let harness: ReturnType<typeof createReactHarness>
+type Shown = { eligible?: boolean; reachable?: boolean; key?: string }
+const desktop = ({ eligible = true, reachable = true }: Shown = {}) => harness.render(<LocalizationProvider>
+  <VoiceCallEntry store={store} panel={harness.container} eligible={eligible} reachable={reachable} deviceId={null} sessionId="session" send={vi.fn()} />
+</LocalizationProvider>)
+const phone = ({ reachable = true, key }: Shown = {}) => harness.render(<LocalizationProvider>
+  <VoiceCallEntry key={key} mobileOwnerId="test-owner" panel={harness.container} eligible reachable={reachable} deviceId="host" sessionId="session" send={vi.fn()} />
+</LocalizationProvider>)
+const settled = () => act(async () => { await Promise.allSettled(mocks.available.mock.results.map(result => result.value)) })
 
 beforeEach(() => {
   setLocalePreference('zh-CN')
   followRendererSession('SIGNED_IN', 'test-owner')
   saveCallDefaults('test-owner', { noticeAccepted: true, mode: 'single' })
-  mocks.available.mockReset().mockResolvedValue(true)
-  mocks.ended.mockReset()
-})
-afterEach(() => { localStorage.removeItem('gugu.agentVoiceCall.defaults.test-owner') })
-
-it('keeps the desktop call bar when calls are no longer available on returning to the conversation', async () => {
   mocks.kind = 'electron'
-  const harness = createReactHarness()
-  const show = (eligible: boolean) => harness.render(<LocalizationProvider>
-    <VoiceCallEntry store={store} panel={harness.container} eligible={eligible} deviceId={null} sessionId="session" send={vi.fn()} />
-  </LocalizationProvider>)
-  try {
-    await show(true)
-    await act(async () => { await page.getByRole('button', { name: '语音通话' }).click() })
-    await expect.element(hangUp()).toBeVisible()
-    await show(false)
-    mocks.available.mockClear().mockResolvedValue(false)
-    await show(true)
-    await vi.waitFor(() => expect(mocks.available).toHaveBeenCalledOnce())
-    await act(async () => { await mocks.available.mock.results[0]!.value })
-    await expect.element(hangUp()).toBeVisible()
-    expect(mocks.ended).not.toHaveBeenCalled()
-    await act(async () => { await hangUp().click() })
-    expect(mocks.ended).toHaveBeenCalledOnce()
-    // Availability still decides whether the next call can start.
-    expect(entry()).toBeNull()
-  } finally {
-    harness.cleanup()
-  }
+  mocks.available.mockReset().mockResolvedValue(OPEN)
+  for (const mock of [mocks.started, mocks.ended, mocks.notify]) mock.mockReset()
+  harness = createReactHarness()
+})
+afterEach(() => {
+  harness.cleanup()
+  // The account leaves with what it was told.
+  followRendererSession('SIGNED_OUT', null)
+  localStorage.removeItem('gugu.agentVoiceCall.defaults.test-owner')
+})
+
+it.each([
+  ['credit ran out', () => Promise.resolve(NO_CREDIT)],
+  ['the question failed', () => Promise.reject(new Error('offline'))],
+])('keeps the desktop call bar on returning to the conversation when %s', async (_name, answer) => {
+  await desktop()
+  await press()
+  await expect.element(hangUp()).toBeVisible()
+  await desktop({ eligible: false })
+  mocks.available.mockClear().mockImplementation(answer)
+  await desktop()
+  await vi.waitFor(() => expect(mocks.available).toHaveBeenCalledOnce())
+  await settled()
+  await expect.element(hangUp()).toBeVisible()
+  expect(mocks.ended).not.toHaveBeenCalled()
+  await act(async () => { await hangUp().click() })
+  expect(mocks.ended).toHaveBeenCalledOnce()
 })
 
 it('does not hang up a phone call when the question asked on opening the page comes back negative', async () => {
   mocks.kind = 'capacitor'
-  const harness = createReactHarness()
-  const open = (key: string) => harness.render(<LocalizationProvider>
-    <VoiceCallEntry key={key} mobileOwnerId="test-owner" panel={harness.container} eligible deviceId="host" sessionId="session" send={vi.fn()} />
-  </LocalizationProvider>)
-  try {
-    await open('first')
-    await expect.element(page.getByTestId('phone-voice-call')).toBeVisible()
-    let answer!: (available: boolean) => void
-    mocks.available.mockReturnValue(new Promise(resolve => { answer = resolve }))
-    await open('again')
-    await act(async () => { await page.getByTestId('phone-voice-call').click() })
-    await expect.element(hangUp()).toBeVisible()
-    await act(async () => { answer(false) })
-    await expect.element(hangUp()).toBeVisible()
-    expect(mocks.ended).not.toHaveBeenCalled()
-    await act(async () => { await hangUp().click() })
-    expect(mocks.ended).toHaveBeenCalledOnce()
-    expect(entry()).toBeNull()
-  } finally {
-    harness.cleanup()
-  }
+  await phone({ key: 'first' })
+  await expect.element(button()).toBeVisible()
+  let answer!: (offer: VoiceCallOffer) => void
+  mocks.available.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  await phone({ key: 'again' })
+  await press()
+  await expect.element(hangUp()).toBeVisible()
+  await act(async () => { answer(NO_CREDIT) })
+  await expect.element(hangUp()).toBeVisible()
+  expect(mocks.ended).not.toHaveBeenCalled()
+  await act(async () => { await hangUp().click() })
+  expect(mocks.ended).toHaveBeenCalledOnce()
+})
+
+it('asks at every press, says why a call cannot start, and starts one as soon as it can', async () => {
+  mocks.available.mockResolvedValue(NO_CREDIT)
+  await desktop()
+  await press()
+  expect(await refusal()).toEqual([expect.stringContaining('积分'), undefined, '充值'])
+  mocks.available.mockResolvedValue({ available: false, reason: 'membership_required' })
+  await press()
+  expect(await refusal()).toEqual(['打不了电话', '开通会员后可用', '开通会员'])
+  mocks.available.mockResolvedValue({ available: false, reason: 'forbidden' })
+  await press()
+  expect(await refusal()).toEqual(['打不了电话', '请切换到个人身份后通话。', undefined])
+  mocks.available.mockRejectedValue(new Error('offline'))
+  await press()
+  expect(await refusal()).toEqual(['打不了电话', '无法连接咕咕，请检查网络。', undefined])
+  expect(mocks.started).not.toHaveBeenCalled()
+  mocks.available.mockResolvedValue(OPEN)
+  await press()
+  await expect.element(hangUp()).toBeVisible()
+  expect(mocks.started).toHaveBeenCalledOnce()
+  expect(mocks.notify).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['the service is not open', async () => ({ available: false, reason: 'model_unavailable' })],
+  ['nobody could say yet', async () => { throw new Error('offline') }],
+  ['a computer on an older version answers without a reason', async () => false],
+])('shows no button while %s', async (_name, answer) => {
+  mocks.kind = 'capacitor'
+  mocks.available.mockImplementation(answer)
+  await phone()
+  await vi.waitFor(() => expect(mocks.available).toHaveBeenCalledOnce())
+  await settled()
+  expect(entry()).toBeNull()
+})
+
+it('says to call from the session\'s own computer', async () => {
+  await desktop({ reachable: false })
+  await press()
+  expect(await refusal()).toEqual(['打不了电话', '请到会话所在的那台电脑上打。', undefined])
+  expect(mocks.started).not.toHaveBeenCalled()
+})
+
+it('keeps the phone button of a computer that went offline only where calls were seen open', async () => {
+  mocks.kind = 'capacitor'
+  await phone({ reachable: false })
+  expect(entry()).toBeNull()
+  expect(mocks.available).not.toHaveBeenCalled()
+  await phone()
+  await expect.element(button()).toBeVisible()
+  await phone({ reachable: false })
+  await press()
+  expect(await refusal()).toEqual(['打不了电话', '设备离线', undefined])
+  expect(mocks.started).not.toHaveBeenCalled()
+})
+
+it('starts nothing when the person left the conversation before the answer', async () => {
+  await desktop()
+  await expect.element(button()).toBeVisible()
+  let answer!: (offer: VoiceCallOffer) => void
+  mocks.available.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  await press()
+  await desktop({ eligible: false })
+  await act(async () => { answer(OPEN) })
+  await desktop()
+  await expect.element(button()).toBeVisible()
+  expect(mocks.started).not.toHaveBeenCalled()
 })

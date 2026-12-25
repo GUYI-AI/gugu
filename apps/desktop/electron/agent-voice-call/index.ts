@@ -6,7 +6,7 @@ import { app, ipcMain, type WebContents } from 'electron'
 import { z } from 'zod'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
-import { type RealtimeVoiceEvent, voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
+import { type RealtimeVoiceEvent, type VoiceCallOffer, voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
   realtimeVoiceChannel, realtimeVoiceEvents, realtimeVoicePromptMaxLength, voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
 import { openRealtimeVoice } from './realtime'
 import { streamRealtimeReport } from './realtime-report'
@@ -49,8 +49,8 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   let registration = Promise.resolve()
   let call: { id: string; sessionId: string; owner: string; expires: number; started: number; activity: number; account: ReturnType<typeof accountId>; ticket?: CallTicket } | undefined
   /** The call entry: an ordinary call the gateway offers, or a developer's realtime key. */
-  async function callAvailable() {
-    return devRealtime || await gateway.ordinaryAvailable()
+  async function callOffer(): Promise<VoiceCallOffer> {
+    return devRealtime ? { available: true, reason: null } : gateway.offer()
   }
   function release(ticket: CallTicket | undefined) {
     if (ticket) void gateway.revoke(ticket).catch(error => voiceFailure('ticket', ticket.sessionId)('rejected', error))
@@ -110,7 +110,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       if (call.ticket && !await gateway.keep(call.ticket, AbortSignal.timeout(10_000))) return null
       return { ticket: call.ticket }
     }
-    if (!await gateway.ordinaryAvailable()) return devRealtime ? {} : null
+    if (devRealtime && !await gateway.offer().then(offer => offer.available, () => false)) return {}
     const ticket = await gateway.issue(AbortSignal.timeout(20_000))
       .catch(error => { warn('rejected', error); return undefined })
     return ticket ? { ticket } : null
@@ -183,7 +183,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     if (sender !== getWindow() || event.senderFrame?.parent !== null) throw new Error('Voice call unavailable')
     const request = requestSchema.parse(payload)
     const owner = `window:${sender.id}`
-    if (request.type === 'available') return callAvailable()
+    if (request.type === 'available') return callOffer()
     if (request.type === 'state') return setState(request, owner, () => sender === getWindow() && !sender.isDestroyed())
     if (request.type === 'cancel') return cancel(request.id, owner)
     if (!active(owner)) throw new Error('Voice call inactive')
@@ -396,7 +396,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       }
       const request = requestSchema.safeParse(payload)
       const data = request.success ? request.data : uploadSchema.parse(payload)
-      if (data.type === 'available') return { result: await callAvailable() }
+      if (data.type === 'available') return { result: await callOffer() }
       const updateCallState = async (data: Extract<z.infer<typeof requestSchema>, { type: 'state' }>) => {
         if (!data.active && upload?.owner === owner) upload = undefined
         const lifetime = new AbortController()

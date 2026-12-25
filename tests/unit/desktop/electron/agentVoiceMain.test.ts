@@ -38,7 +38,7 @@ function fakeGateway() {
     relayUrl: 'https://relay.example.invalid', wsUrl: 'wss://relay.example.invalid/v1/voice-call/recognition',
     renewAt: Date.now() + 300_000, expiresAt: Date.now() + 600_000 })
   return {
-    ordinaryAvailable: vi.fn(async () => true),
+    offer: vi.fn(async (): Promise<{ available: boolean; reason: string | null }> => ({ available: true, reason: null })),
     issue: vi.fn(async (_signal: AbortSignal) => ticket()),
     keep: vi.fn(async () => true),
     revoke: vi.fn(async () => {}),
@@ -107,9 +107,10 @@ it('never announces a call the gateway refused, and ends one whose ticket ended'
 
 it('keeps a developer realtime call working where the gateway offers no ordinary call', async () => {
   const offline = fakeGateway()
-  offline.ordinaryAvailable.mockResolvedValue(false)
+  const refused = { available: false, reason: 'credits_exhausted' }
+  offline.offer.mockResolvedValue(refused)
   const { ipc, ws } = setup(offline)
-  expect(await ipc({ type: 'available' }, voiceCallChannel)).toBe(true)
+  expect(await ipc({ type: 'available' }, voiceCallChannel)).toEqual({ available: true, reason: null })
   expect(await ipc(state, voiceCallChannel)).toBe(true)
   expect(offline.issue).not.toHaveBeenCalled()
   const ready = ipc(start)
@@ -117,8 +118,10 @@ it('keeps a developer realtime call working where the gateway offers no ordinary
   await ready
   // Without the developer key there is no call at all.
   vi.stubEnv('GUGU_DEV_VOICE_CALL_CONFIG', '')
+  offline.issue.mockRejectedValue(new Error('credits_exhausted'))
   const none = setup(offline)
-  expect(await none.ipc({ type: 'available' }, voiceCallChannel)).toBe(false)
+  expect(await none.ipc({ type: 'available' }, voiceCallChannel)).toEqual(refused)
+  expect(await none.phone({ type: 'available' })).toEqual({ result: refused })
   expect(await none.ipc(state, voiceCallChannel)).toBe(false)
 })
 

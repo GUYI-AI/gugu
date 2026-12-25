@@ -84,14 +84,15 @@ it('judges renew_at and expiry on the backend clock, not the local one', async (
   expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(false)
 })
 
-it('offers the ordinary call only when the service says so', async () => {
-  invoke.mockResolvedValueOnce({ ordinary: { available: true, reason: null }, realtime: { available: false } })
-  expect(await createVoiceCallGateway(() => ({}) as never).ordinaryAvailable()).toBe(true)
+it('passes on what the service says about the ordinary call, each time, and never takes a failed question for a no', async () => {
+  const gateway = createVoiceCallGateway(() => ({}) as never)
   invoke.mockResolvedValueOnce({ ordinary: { available: false, reason: 'credits_exhausted' } })
-  expect(await createVoiceCallGateway(() => ({}) as never).ordinaryAvailable()).toBe(false)
-  expect(await createVoiceCallGateway(() => null).ordinaryAvailable()).toBe(false)
+  expect(await gateway.offer()).toEqual({ available: false, reason: 'credits_exhausted' })
+  invoke.mockResolvedValueOnce({ ordinary: { available: true, reason: null }, realtime: { available: false } })
+  expect(await gateway.offer()).toEqual({ available: true, reason: null })
   invoke.mockRejectedValueOnce(new Error('offline'))
-  expect(await createVoiceCallGateway(() => ({}) as never).ordinaryAvailable()).toBe(false)
+  await expect(gateway.offer()).rejects.toThrow('offline')
+  await expect(createVoiceCallGateway(() => null).offer()).rejects.toThrow('signed-in')
 })
 
 it('transcribes one WAV on the ticket ingress with the ticket and a request id', async () => {

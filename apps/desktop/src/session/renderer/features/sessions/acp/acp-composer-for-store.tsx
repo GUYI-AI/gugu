@@ -1163,7 +1163,8 @@ export const ComposerForStore = observer(function ComposerForStore({
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <ChatComposer
         above={promptEditor.preview}
-        beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient && (callMachine === null || callMachine === thisDeviceId))} anchor={composerSlot} />}
+        beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
+          reachable={callMachine === null || callMachine === thisDeviceId} anchor={composerSlot} />}
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}

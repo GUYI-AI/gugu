@@ -10,6 +10,8 @@ import type { VoiceCallTransport } from './voice-call-transport'
 import { RealtimeTask } from './realtime-task'
 import { RealtimeReports } from './realtime-reports'
 import { captureMicrophone, type MicrophoneCapture } from '@/lib/voice/microphone'
+import { microphoneDeniedNotice } from '@/lib/voice/use-voice-input'
+import { notify } from '@/lib/notices'
 
 const log = rendererLogger('voice-call')
 const replyBatchLimit = 200
@@ -131,8 +133,12 @@ export class AgentVoiceCall {
       }, () => this.connectionLost('microphone-ended'), this.context)
       await resume
       if (this.closed) return
-    } catch {
-      if (!this.closed) { this.options.error('mic'); this.close() }
+    } catch (error) {
+      if (this.closed) return
+      const refused = microphoneDeniedNotice(error)
+      if (refused) notify({ key: 'voice-call', ongoing: true, tier: 'error', ...refused })
+      else this.options.error('mic')
+      this.close()
       return
     }
     let stage = 'session-prepare'

@@ -5,6 +5,7 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { z } from 'zod'
 import { invokeVoiceCallTicket, ModelAccessHttpError } from '../model-access'
+import type { VoiceCallOffer } from '../../shared/agent-voice-call'
 import { VoiceCallIngressError, voiceFailure } from './diagnostics'
 
 /**
@@ -23,8 +24,8 @@ export type CallTicket = {
 }
 
 export type VoiceCallGateway = {
-  /** Whether this person can start an ordinary call now; realtime calls are not offered through the gateway yet. */
-  ordinaryAvailable(): Promise<boolean>
+  /** Asks the service each time; a question that fails throws. Realtime calls are not offered through the gateway yet. */
+  offer(): Promise<VoiceCallOffer>
   issue(signal: AbortSignal): Promise<CallTicket>
   /** Renews the ticket once past `renew_at` (its state reports ask). False: the ticket ended, and the call with it. */
   keep(ticket: CallTicket, signal: AbortSignal): Promise<boolean>
@@ -33,6 +34,7 @@ export type VoiceCallGateway = {
 
 /** Refusals that end the ticket: it is never retried. */
 const ENDED = new Set(['session_ended', 'session_not_found', 'signed_out', 'forbidden'])
+const offerSchema = z.object({ available: z.boolean(), reason: z.string().nullable() })
 const ticketSchema = z.object({
   session_id: z.uuid(), token: z.string().min(1).optional(), relay_url: z.url(), ws_url: z.url(),
   renew_at: z.iso.datetime(), expires_at: z.iso.datetime(),
@@ -48,7 +50,6 @@ export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider |
     if (!provider) throw new Error('Voice call needs a signed-in account')
     return requireRuntimeAuth(provider, 'voice call')
   }
-  let capability: { at: number; available: Promise<boolean> } | undefined
   function read(result: Record<string, unknown>, base: Pick<CallTicket, 'sessionId'> & Partial<CallTicket>): CallTicket {
     const answer = ticketSchema.parse(result)
     const token = answer.token ?? base.token
@@ -57,15 +58,9 @@ export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider |
       renewAt: Date.parse(answer.renew_at), expiresAt: Date.parse(answer.expires_at) }
   }
   return {
-    ordinaryAvailable() {
-      // The call entry asks on every render of the toolbar: one answer serves a minute.
-      if (!capability || Date.now() - capability.at > 60_000) {
-        const available = auth().then(account => invokeVoiceCallTicket(account, { action: 'capabilities' }, AbortSignal.timeout(15_000)))
-          .then(result => (result.ordinary as { available?: unknown } | undefined)?.available === true)
-          .catch(error => { voiceFailure('capabilities')('rejected', error); capability = undefined; return false })
-        capability = { at: Date.now(), available }
-      }
-      return capability.available
+    async offer() {
+      const result = await invokeVoiceCallTicket(await auth(), { action: 'capabilities' }, AbortSignal.timeout(15_000))
+      return offerSchema.parse(result.ordinary)
     },
     async issue(signal) {
       const sessionId = randomUUID()
