@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cp, mkdtemp, readFile, realpath, rename as move, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -139,31 +139,47 @@ describe('a synced vault whose files are swapped', () => {
     expect(await rename(next, 'a')).toBe('saved')
     expect(await cloudHolds()).toEqual(['b=b-old', 'renamed=a-new'])
   })
-  it.each([['an edit', 'STORAGE_FAILED'], ['an edit', 'UNAVAILABLE'], ['who may use it', 'STORAGE_FAILED'], ['who may use it', 'UNAVAILABLE']] as const)('is merged again when the cloud has %s and the write here failed (%s), without a restart', async (what, failure) => {
-    const { here, start, cloudHolds } = await computer(), agent = { subject: `agent:${randomUUID()}`, level: 'read' as const }
-    let broken = true
-    const app: App = start(here, async () => { if (broken) app.storage.ready = async () => { throw new VaultError(failure) } }); await app.sync.refresh()
-    const failed = what === 'an edit' ? await edit(app, 'a', 'a-new') : await code(app.vault.setGrants(person, await reference(app, 'a'), [agent]))
-    expect(failed).toBe(what === 'an edit' ? 'STORAGE_FAILED' : failure)
-    broken = false; app.storage.ready = async () => {}
-    // At once, on the older copy that is open here.
-    expect(await rename(app, 'a')).toBe('SYNCING')
-    await app.sync.refresh()
-    expect(await rename(app, 'a')).toBe('saved')
-    expect(await cloudHolds()).toEqual(['b=b-old', `renamed=${what === 'an edit' ? 'a-new' : 'a-old'}`])
-    expect((await app.vault.list(person)).find(item => item.name === 'renamed')!.grants).toEqual(what === 'an edit' ? [] : [agent])
+  // The cloud has the change, this computer could not write it down, and the same password is changed once more.
+  const acts = { 'an edit': (app: App) => edit(app, 'a', 'a-new'), 'a deletion': async (app: App) => code(app.vault.delete(person, randomUUID(), await reference(app, 'a'))),
+    'who may use it': async (app: App) => code(app.vault.setGrants(person, await reference(app, 'a'), [agent])) }
+  const agent = { subject: `agent:${randomUUID()}`, level: 'read' as const }
+  describe.each(['the vault', 'the vault, whose storage is not ready', 'the sync state'] as const)('and %s could not be written, without a restart', what => {
+    it.each(Object.keys(acts) as (keyof typeof acts)[])('%s', async act => {
+      const { here, start, cloud, cloudHolds } = await computer(), state = syncDirectory(here, owner)
+      let broken = true
+      const app: App = start(here, async () => { if (broken && what !== 'the sync state') app.storage.ready = async () => { throw new VaultError(what === 'the vault' ? 'STORAGE_FAILED' : 'UNAVAILABLE') } }); await app.sync.refresh()
+      cloud.net.written = async () => { cloud.net.offline = true; if (what === 'the sync state') { await move(state, `${state}-away`); await writeFile(state, 'x') } }
+      expect(await acts[act](app)).toMatch(/STORAGE_FAILED|UNAVAILABLE/)
+      cloud.net.written = async () => {}; broken = false; app.storage.ready = async () => {}
+      if (what === 'the sync state') { await rm(state); await move(`${state}-away`, state) }
+      // At once, on the older copy that is open here.
+      expect(await rename(app, 'a')).toBe('SYNCING')
+      cloud.net.offline = false; await app.sync.refresh()
+      if (act === 'a deletion') { expect(await passwords(app)).toEqual(['b=b-old']); expect(await cloudHolds()).toEqual(['b=b-old']); return }
+      expect(await rename(app, 'a')).toBe('saved')
+      expect(await cloudHolds()).toEqual(['b=b-old', `renamed=${act === 'an edit' ? 'a-new' : 'a-old'}`])
+      expect((await app.vault.list(person)).find(item => item.name === 'renamed')!.grants).toEqual(act === 'an edit' ? [] : [agent])
+    })
   })
-  it.each(['STORAGE_FAILED', 'UNAVAILABLE'] as const)('does not bring back one deleted in the cloud whose deletion here failed (%s), without a restart', async failure => {
-    const { here, start, cloudHolds } = await computer()
-    let broken = true
-    const app: App = start(here, async () => { if (broken) app.storage.ready = async () => { throw new VaultError(failure) } }); await app.sync.refresh()
-    expect(await code(app.vault.delete(person, randomUUID(), await reference(app, 'a')))).toBe(failure)
-    broken = false; app.storage.ready = async () => {}
-    // It is still in the copy that is open here.
-    expect(await rename(app, 'a')).toBe('SYNCING')
-    await app.sync.refresh()
-    expect(await passwords(app)).toEqual(['b=b-old'])
-    expect(await cloudHolds()).toEqual(['b=b-old'])
+  it('and its answer was lost: the next change of the same password is a conflict, not written over it', async () => {
+    const { start, cloud, cloudHolds } = await computer(), app = start(); await app.sync.refresh()
+    // The pull that follows by itself waits.
+    const pull = vi.spyOn(app.sync, 'refresh').mockResolvedValue({ state: 'off' })
+    cloud.net.written = async () => { throw new Error('connection lost') }
+    expect(await edit(app, 'a', 'a-new')).not.toBe('saved')
+    cloud.net.written = async () => {}
+    expect(await rename(app, 'a')).toBe('STALE_REFERENCE')
+    pull.mockRestore(); await app.sync.refresh()
+    expect(await rename(app, 'a')).toBe('saved')
+    expect(await cloudHolds()).toEqual(['b=b-old', 'renamed=a-new'])
+  })
+  it('is pulled from the start when it was swapped while a pull of changes was under way', async () => {
+    const { start, away, cloud } = await computer()
+    const app = start(); await app.sync.refresh()
+    let once = true
+    cloud.net.pulled = async () => { if (!once) return; once = false; await app.vault.lock(); await away('folder'); await app.vault.list(person) }
+    await app.sync.refresh(); await app.sync.refresh()
+    expect(await passwords(app)).toEqual(['a=a-old', 'b=b-old'])
   })
 })
 

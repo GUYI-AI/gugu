@@ -274,7 +274,8 @@ export class VaultSync {
   // the versions say, and an edit of one would go over the newer value in the cloud. So all is pulled and merged again first.
   private get syncedPath() { return join(this.#o.root, 'synced-vault') }
   private mark(vault: string): Promise<void> { this.#vault = this.#synced = vault; return this.write(this.syncedPath, () => vault) }
-  /** Called by the vault, inside its queue, when it opened this vault.json. It opens either way: a check that failed is
+  /** Called by the vault, inside its queue, when it opened this vault.json, or stays on it after a change that reached only
+   * the cloud. It opens either way: a check that failed is
    * made again before anything is written to the cloud. */
   async opened(vault: string): Promise<void> {
     if (vault === this.#vault) return
@@ -298,7 +299,7 @@ export class VaultSync {
     // Opens the vault. One that cannot be opened now says so where it is used, and is looked at next time.
     if (file.merged) await this.#o.vault.syncExport().catch(() => undefined)
     await this.check(file)
-    const current = await this.fetch(file, file.revision)
+    const since = file.revision, current = await this.fetch(file, since)
     let state = current.initialized ? current : await this.initializeVault(file)
     if (!state) return { state: 'off' }
     if (!state.initialized) throw new SyncError('STATE')
@@ -313,7 +314,7 @@ export class VaultSync {
     const vaultKey = await this.openVaultKey(state, file)
     if (!vaultKey) return { state: 'joining' }
     // A brand-new member pulls everything once, then only what changed.
-    if (!file.merged && file.revision !== '0') { Object.assign(file, { revision: '0', versions: {} }); state = await this.fetch(file, '0') as RemoteState }
+    if (!file.merged && since !== '0') { Object.assign(file, { revision: '0', versions: {} }); state = await this.fetch(file, '0') as RemoteState }
     this.#state = state
     await this.apply(file, state, vaultKey)
     if (!file.merged) await this.merge(file, state, vaultKey)
@@ -584,7 +585,9 @@ export class VaultSync {
     } catch (error) {
       // Another device changed it first (or the key moved on): the person sees a conflict, and the next refresh pulls it.
       this.later()
-      if (vault !== undefined) await this.mark(vault)
+      // The call failed: no version went on, so if the cloud has the change after all, the next one of this item is stale.
+      // Any other failure may have come after its yes, with the version already counted: what is open is behind it now.
+      if (vault !== undefined) await (error instanceof SyncError ? this.mark(vault) : this.opened(vault))
       if (error instanceof SyncError && error.code === 'STALE') throw new VaultError('STALE_REFERENCE')
       throw new VaultError('UNAVAILABLE')
     }

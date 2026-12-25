@@ -222,10 +222,10 @@ export class LocalPasswordVault {
     const sensitive = { credentialId: '', clear() { for (const item of payload.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' } } }
     this.#activeSecrets.add(sensitive)
     const detach = feature?.onInvalidate(() => sensitive.clear()), current = () => { this.current(epoch); feature?.assertCurrent() }
-    // In the cloud and not yet in vault.json. When it ends so, what is open is older than the cloud: it is opened again, and merged.
+    // In the cloud and not yet in vault.json. When it ends so, what is open is behind the cloud, as another vault.json would be.
     let ahead = false
     const publish = async (change: Parameters<ManagementRuntime['publish']>[0]) => { if (this.#dependencies.sync) { await this.#dependencies.sync.publish(change); ahead = true } }
-    return { key, epoch, payload, cleanup, publish, release: () => { detach?.(); sensitive.clear(); this.#activeSecrets.delete(sensitive); if (ahead) this.wipe() }, check: reference => this.check(reference, payload, true), current, record: event => this.record(event),
+    return { key, epoch, payload, cleanup, publish, release: () => { detach?.(); sensitive.clear(); this.#activeSecrets.delete(sensitive); if (ahead) void this.#dependencies.sync!.opened(digest(document)) }, check: reference => this.check(reference, payload, true), current, record: event => this.record(event),
       persist: async value => { current(); const next = { ...document, payload: sealedJson(key, value, binding(document, 'data')) }; await this.#file.persist(next); ahead = false; await this.#dependencies.sync?.wrote(digest(next)); current(); this.#document = next } }
   }
   save(context: object, operationId: string, input: CredentialInput, previous?: CredentialReference, creator?: CredentialGrant): Promise<CredentialSummary> {
