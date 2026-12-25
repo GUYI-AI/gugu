@@ -533,6 +533,46 @@ describe('bringing what the window kept into an account', () => {
     expect(warned).toEqual([`vault sync ${other}`])
   })
 
+  describe('what an earlier version gave a new account of the others\' sign-ins and grants', () => {
+    const NEW = '9967eb6a-0000-4000-8000-000000000000'
+    const at = {
+      signIn: ['integration-tools', 'dws', 'home', 'keychain', 'token'], program: ['integration-tools', 'dws', '1.0', 'bin', 'dws'],
+      access: ['platform-access', 's.json'], operation: ['connection-operations', 'k.json'], service: ['private-service-permissions', 'p.json'],
+      backup: ['backups', 'assistant-project-registrations', 'b.json'], held: ['held-files.json'],
+    }
+    const kept = (id: string) => Object.entries(at).filter(([, file]) => existsSync(path.join(account(id), 'home', ...file))).map(([name]) => name)
+    const copied = (id: string) => {
+      store(id, [])
+      for (const file of Object.values(at)) for (const home of [machine, path.join(account(id), 'home')]) write(file.join(' '), home, ...file)
+      write('2026-12-23T00:00:00Z\n', account(id), 'home', '.machine-home-carried')
+      rmSync(path.join(root, 'accounts-before.json'), { force: true })
+      keepAccountsBefore(root, id)
+    }
+
+    it('goes while it is as it was copied; the program stays, and the computer\'s own', async () => {
+      copied(NEW)
+      expect(await start(NEW)).toMatchObject({ carried: ['others'], left: [] })
+      expect(kept(NEW)).toEqual(['program'])
+      expect(warned).toEqual([[at.held, at.signIn.slice(0, 3), at.access, at.operation, at.service, at.backup.slice(0, 2)].map(file => path.join(...file)).join(', ')])
+      for (const file of Object.values(at)) expect(existsSync(path.join(machine, ...file))).toBe(true)
+    })
+
+    it('stays where one byte is another, where it has more, and where the computer has it no more', async () => {
+      copied(NEW)
+      write(at.access.join('_'), account(NEW), 'home', ...at.access)
+      write('made since', account(NEW), 'home', 'integration-tools', 'dws', 'home', 'config.json')
+      rmSync(path.join(machine, ...at.service))
+      await start(NEW)
+      expect(kept(NEW)).toEqual(['signIn', 'program', 'access', 'service'])
+    })
+
+    it('stays with an account that ran in the window', async () => {
+      copied(A)
+      await start(A)
+      expect(kept(A)).toEqual(Object.keys(at))
+    })
+  })
+
   it('on a Mac, copies the keychain entry to the name the account\'s folder gives it', async () => {
     rmSync(path.join(root, 'harness-connections', 'claude', WORK, '.claude', '.credentials.json'))
     const service = (data: string) => claudeKeychainService({ root: path.join(data, 'harness-connections', 'claude', WORK, '.claude'), suffixed: true })

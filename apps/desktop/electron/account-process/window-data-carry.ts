@@ -144,13 +144,15 @@ export async function carryWindowData(from: From): Promise<{ carried: string[], 
   const before = existsSync(marker) ? recordAt<{ left: string[] }>(marker)?.left ?? [] : null
   if (before?.length === 0) return null
   const by = carrier(from, before)
-  if (before || usedBefore(windowData, machineHome, accountId)) {
+  const older = !before && usedBefore(windowData, machineHome, accountId)
+  if (before || older) {
     await bringConnections(by)
     await bringApps(by)
     await bringAttachments(by)
     await by.attempt('file-store', () => bringFiles(by))
-    await by.attempt('vault', () => dropOthersVaultSync(by))
   }
+  if (!older) await by.attempt('others', () => dropOthersSignIns(by))
+  await by.attempt('vault', () => dropOthersVaultSync(by))
   writeWhole(marker, JSON.stringify({ at: new Date().toISOString(), left: by.left }))
   return { carried: by.carried, left: by.left, ms: Date.now() - started }
 }
@@ -375,6 +377,33 @@ async function dropOthersVaultSync({ accountHome, machineHome, accountId, warn }
     } else warn('kept this, the computer has no other', { name: `vault sync ${id}` })
   }
   return dropped
+}
+
+/**
+ * An earlier carry also gave an account that never ran in the window what the others had connected and been granted. Such a
+ * copy goes while it is byte for byte what the computer's home still has: one used or made since may be the account's own.
+ * Of a tool only its sign-in: the account's own connection may run the program that came along.
+ */
+async function dropOthersSignIns({ accountHome, machineHome, warn }: Carrier): Promise<boolean> {
+  const unchanged = async (copy: string, original: string): Promise<boolean> => {
+    if (!await present(original)) return false
+    const [one, other] = [await lstat(copy), await lstat(original)]
+    if (!one.isDirectory()) return one.isFile() && other.isFile() && one.size === other.size && readFileSync(copy).equals(readFileSync(original))
+    for (const name of await readdir(copy)) if (!await unchanged(path.join(copy, name), path.join(original, name))) return false
+    return other.isDirectory()
+  }
+  const entries = ['held-files.json', ...(await namesIn(homePath(accountHome, 'integration-tools'))).map(tool => path.join('integration-tools', tool, 'home'))]
+  for (const name of ['platform-access', 'connection-operations', 'private-service-permissions', 'backups'] as const) {
+    entries.push(...(await namesIn(homePath(accountHome, name))).map(entry => path.join(name, entry)))
+  }
+  const dropped: string[] = []
+  for (const entry of entries) {
+    if (!await present(path.join(accountHome, entry)) || !await unchanged(path.join(accountHome, entry), path.join(machineHome, entry))) continue
+    await rm(path.join(accountHome, entry), { recursive: true })
+    dropped.push(entry)
+  }
+  if (dropped.length) warn('took out what an earlier version had copied here from the other accounts', { name: dropped.join(', ') })
+  return dropped.length > 0
 }
 
 /** Every id the account's own records name: its journals, the turns an earlier build kept in the database, and its queues. */
