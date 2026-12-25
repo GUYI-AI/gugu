@@ -190,6 +190,12 @@ export function createAccountProcessHost(
     localSocket(deviceId: string): string | null {
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
+    /** A voice call of a session of the account on screen, told to its process; false while signed out. */
+    announceVoiceCall: (sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> =>
+      current === null ? Promise.resolve(false) : processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) }),
+    /** What happened to the computer, told to every account's process (account-ready.ts AccountWindowCalls). */
+    deviceSlept: processes.deviceSlept,
+    hostResumed: processes.hostResumed,
     /** A fresh sign-in for the window's page of `accountId`, from its process (page-sign-ins.ts, design §2). */
     pageSignIn: (accountId: string) => processes.pageSignIn(accountId),
     /** Which account's process `deviceId` is, the shown one or one in the background: null for any other device. */

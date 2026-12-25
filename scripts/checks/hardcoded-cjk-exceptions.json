@@ -6,7 +6,23 @@
     { "text": "for 咕咕", "reason": "The installed phone app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "find 咕咕", "reason": "The installed app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "Apps → 咕咕 →", "reason": "Android settings path; the installed app is labelled 咕咕." },
-    { "text": "drag 咕咕 into Applications", "reason": "The macOS app bundle in the .dmg is named 咕咕." }
+    { "text": "drag 咕咕 into Applications", "reason": "The macOS app bundle in the .dmg is named 咕咕." },
+    {
+      "text": "Allow 咕咕 to",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    },
+    {
+      "text": "allow 咕咕,",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    },
+    {
+      "text": "urn on 咕咕 in",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    },
+    {
+      "text": "Folders → 咕咕, turn",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    }
   ],
   "coreErrorDebt": [
     {

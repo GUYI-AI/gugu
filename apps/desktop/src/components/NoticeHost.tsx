@@ -86,6 +86,13 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
   )
 }
 
+const TIER_ICON = { error: AlertTriangle, warning: AlertTriangle, success: CheckCircle2, info: Info } as const
+/** The strip draws the deck's own marks: the same notice reads the same in both places. */
+const STRIP_ICON = {
+  error: <TIER_ICON.error size={16} />, warning: <TIER_ICON.warning size={16} />, success: <TIER_ICON.success size={16} />, info: <TIER_ICON.info size={16} />,
+  close: <X size={14} />,
+}
+
 /** Each document anchors its strip to its own compose surface. */
 function NoticeStrip({ doc, toasterId, theme, closeLabel }: {
   doc: Document; toasterId?: string; theme: ReturnType<typeof readEffectiveHostTheme>; closeLabel?: string
@@ -97,7 +104,8 @@ function NoticeStrip({ doc, toasterId, theme, closeLabel }: {
     <Toaster
       id={toasterId} endTouchRef={endTouchRef}
       className={anchor ? 'gugu-notices gugu-notices-above-composer' : 'gugu-notices'}
-      style={anchor && ({ '--gugu-notice-center': `${anchor.center}px` } as React.CSSProperties)}
+      style={{ '--width': 'min(440px, 100vw - 24px)', ...(anchor && { '--gugu-notice-center': `${anchor.center}px` }) } as React.CSSProperties}
+      icons={STRIP_ICON}
       position="bottom-center" visibleToasts={1} closeButton offset={offset} mobileOffset={offset}
       theme={theme} toastOptions={closeLabel ? { closeButtonAriaLabel: closeLabel } : undefined}
     />
@@ -105,7 +113,25 @@ function NoticeStrip({ doc, toasterId, theme, closeLabel }: {
 }
 
 const ALERT_TIERS: readonly PersistentNotice['tier'][] = ['error', 'warning']
-const TIER_ICON = { error: AlertTriangle, warning: AlertTriangle, success: CheckCircle2, info: Info } as const
+
+// @@@phone-deck-in-shell The phone shell is a fixed box, so its menus and sheets are stacked inside it: a deck drawn
+// outside paints above all of them whatever their z-index, and the card hid the first row of a chat's menu.
+let deckSlot: HTMLElement | null = null
+const deckSlotListeners = new Set<() => void>()
+function setDeckSlot(node: HTMLElement | null): void {
+  deckSlot = node
+  for (const listener of deckSlotListeners) listener()
+}
+function subscribeDeckSlot(listener: () => void): () => void {
+  deckSlotListeners.add(listener)
+  return () => { deckSlotListeners.delete(listener) }
+}
+const readDeckSlot = () => deckSlot
+
+/** Where the phone shell has the deck drawn, so that it shares a stacking order with the shell's popups. */
+export function NoticeDeckSlot({ tab, atRoot }: { tab: string; atRoot: boolean }) {
+  return <div ref={setDeckSlot} className="contents" data-under-pinned-row={(atRoot && tab === 'chats') || undefined} />
+}
 
 /** 右上角那一叠:还在卡片上的常驻通知(没收进铃铛的),露最新的一张,「‹ 1/N ›」翻其余,后面的卡从底下露出边来。 */
 function NoticeDeck() {
@@ -113,6 +139,7 @@ function NoticeDeck() {
   const all = useSyncExternalStore(persistentNotices.subscribe, persistentNotices.read, persistentNotices.read)
   const list = all.filter((notice) => !notice.deferred && notice.shownInline !== true)
   const [pick, setPick] = useState<string>()
+  const slot = useSyncExternalStore(subscribeDeckSlot, readDeckSlot, readDeckSlot)
   if (list.length === 0) return null
   // 停在用户翻到的那一张;它没了(或还没翻过)就露最新进来的那张。
   const index = Math.max(0, pick === undefined ? list.length - 1 : list.findIndex((notice) => notice.key === pick))
@@ -124,12 +151,13 @@ function NoticeDeck() {
       <IconButton size="sm" aria-label={t('notice.next')} onClick={() => step(1)}><ChevronRight size={14} /></IconButton>
     </div>
   )
-  return (
+  const deck = (
     <div className="gugu-notice-deck" data-testid="notice-deck" data-count={list.length}>
       {list.length > 1 && <div className="gugu-notice-deck-peek" data-depth={list.length > 2 ? 2 : 1} aria-hidden />}
       <NoticeCard notice={list[index]} pager={pager} onLater={() => persistentNotices.defer(list[index].key)} onClose={() => persistentNotices.close(list[index].key)} />
     </div>
   )
+  return slot ? createPortal(deck, slot) : deck
 }
 
 /** 一张常驻通知卡(卡片叠里那张):「以后再说」= 收进铃铛、未读;✕ = 收进铃铛、已读(lib/notices)。 */
@@ -137,12 +165,12 @@ function NoticeCard({ notice, pager, onLater, onClose }: {
   notice: PersistentNotice; pager?: React.ReactNode; onLater: () => void; onClose: () => void
 }) {
   const { t } = useTranslation('common')
-  const { action, tier } = notice
-  const TierIcon = tier ? TIER_ICON[tier] : undefined
-  const icon = notice.waiting ? <LoadingIndicator size="inline" /> : notice.icon ?? (TierIcon && <TierIcon size={16} />)
-  return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key}
+  const { action, cancel, tier } = notice
+  const TierIcon = TIER_ICON[tier ?? 'info']
+  const icon = notice.waiting ? <LoadingIndicator size="inline" /> : notice.icon ?? <TierIcon size={16} />
+  return <section className="gugu-notice-card" data-tier={notice.waiting ? undefined : notice.tier} data-notice-key={notice.key} data-testid={notice.testId} data-phase={notice.phase}
     role={ALERT_TIERS.includes(tier) ? 'alert' : 'status'}>
-    {icon && <div className="gugu-notice-card-icon">{icon}</div>}
+    <div className="gugu-notice-card-icon">{icon}</div>
     <div className="gugu-notice-card-body">
       {notice.title && <div className="gugu-notice-card-title">{noticeText(notice.title)}</div>}
       {notice.description && <div className="gugu-notice-card-description">{noticeText(notice.description)}</div>}
@@ -150,8 +178,8 @@ function NoticeCard({ notice, pager, onLater, onClose }: {
         {pager}
         <span className="gugu-notice-card-spacer" />
         {action && <span className="gugu-notice-card-buttons">
-          {<Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
-          <Button size="sm" variant="primary" onClick={action.onClick}>{noticeText(action.label)}</Button>
+          <Button size="sm" variant="ghost" onClick={cancel?.onClick ?? onLater} data-testid={cancel?.testId}>{cancel ? noticeText(cancel.label) : t('notice.later')}</Button>
+          <Button size="sm" variant="primary" onClick={action.onClick} disabled={action.busy} data-testid={action.testId}>{noticeText(action.label)}</Button>
         </span>}
       </div>}
     </div>
