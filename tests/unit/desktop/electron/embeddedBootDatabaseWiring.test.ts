@@ -13,7 +13,7 @@ function setup() {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
   const sqlite = { name: '/test/data/accounts/A/gugu4.db' }
   const globals = {
-    app: { getPath: () => '/test/data' }, log: logger, path: posix,
+    app: { getPath: () => '/test/data' }, log: logger, dataPath: posix.join,
     sqlite, resolveDatabasePath: () => sqlite.name,
     backupBeforeTaskToSession: phase('task-backup'),
     backupBeforeSessionNaming: phase('naming-backup'),

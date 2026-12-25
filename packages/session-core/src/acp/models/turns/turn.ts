@@ -65,6 +65,8 @@ export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
 export const errorTurnReasonSchema = z.enum([
   'send_failed',
   'prompt_failed',
+  /** The turn ended normally and holds nothing but what was asked: the model answered with nothing. */
+  'empty_reply',
   'process_closed',
   'spawn_failed',
   'initialize_failed',

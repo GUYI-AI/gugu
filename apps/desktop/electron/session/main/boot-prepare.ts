@@ -25,6 +25,7 @@ import { setSessionAcpSessionStopper } from '@main/core/sessions/session-workspa
 import { sessionRuntime } from '@main/core/sessions/session-row-readers'
 import { sessionLife } from '@main/core/sessions/session-life'
 import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
+import { clearTerminalStarts } from './core/pty/terminal-start-file'
 import { log } from '@main/lib/logger'
 
 export type SessionHostBootOptions = {
@@ -119,6 +120,8 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   // policy because it is not a gate: with it missing, an allowed action throws「host is not
   // installed」and the extension is told it failed. ❌ 别把它挪到能静默缺席的地方。
   if (browserFeatures) installAppBridgeRelay()
+
+  clearTerminalStarts()
 
   // --- 咕咕自带的 Node 摆上 agent 的 PATH(gugu-node.ts):早于任何会话起来。装不上只少了这一样,响亮记一笔、不挡启动。
   try {

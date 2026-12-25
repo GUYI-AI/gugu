@@ -1,4 +1,5 @@
 import { useCapability } from '@/lib/installationCapabilities';
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation';
 import { notify } from '@/lib/notices'
 import { i18n } from '@/i18n'
 import '@/lib/connection-copy'
@@ -129,7 +130,7 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
           });
         }
 
-        setTimeout(() => setCopied(false), 2000);
+        setTimeout(() => setCopied(false), COPY_CONFIRMATION_MS);
       } catch (err) {
         log.error('Failed to copy:', err);
         if (!isAutomatic) {

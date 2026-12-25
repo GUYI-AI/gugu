@@ -268,6 +268,11 @@ const scaleImage: typeof nodeScaleImage = async (bytes, contentType, options) =>
   ? (await import('./imagePreview')).rendererScaleImage(bytes, contentType, options)
   : nodeScaleImage(bytes, contentType, options)
 
+// The market's experts, as the App market is read; a plain-Node server has no market.
+const expertMarket = process.versions.electron
+  ? async () => (await import('./sessionpage/host-api/app-market')).cloudAppMarket()
+  : undefined
+
 function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSignal, trackHostRequest]: Parameters<GuguMcpServerFactory<GuguMcpContext>>): McpServer {
   const initial = getContext()
   const search = initial.webSearch?.available() ? initial.webSearch : undefined
@@ -279,7 +284,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
         const latest = getContext()
         if (latest.kind !== 'social') throw new Error('Gugu MCP grant changed context kind')
         return latest
-      }, { signal: grantSignal, trackRequest, state: imState, scaleImage })
+      }, { signal: grantSignal, trackRequest, state: imState, scaleImage, expertMarket })
     : new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
   // session_* 与 app_* 两个域(#4191)与社交域同 server 注册:
   // 一条 grant 只要拿得到其中任一半就两个域全部注册,缺的那一半在调用时报错 —— 工具清单不随

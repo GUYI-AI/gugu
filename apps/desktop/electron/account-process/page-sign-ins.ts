@@ -4,6 +4,7 @@ import { createLogger } from '../lib/logger'
 import { ifPresent, removeStoredFile } from '../server/stored-path'
 import { checkedAccountId } from './account-processes'
 import type { ListedPageSignIn, PageSpace } from '../../shared/account-process-mode'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** One signed-in account's page sign-in, as the window keeps it. */
 export type PageSignIn = { accountId: string; email: string | null; accessToken: string; refreshToken: string }
@@ -27,7 +28,7 @@ export function readPageSpace(value: unknown): PageSpace {
  */
 export function createPageSignIns(userData: string) {
   const log = createLogger('account-process/page-sign-ins')
-  const directory = path.join(userData, 'page-sign-ins')
+  const directory = dataPath(userData, 'page-sign-ins')
   const fileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.sign-in`)
   const rowFileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.json`)
   const spaceFileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.space.json`)

@@ -23,13 +23,14 @@ import { MemoryReadFailed, useAgentPlaces } from './agent-place';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
-import type { Expert } from '@/lib/experts';
+import { isInstalled, type Expert } from '@/lib/experts';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import type { CreatedSession, ExpertCreation } from './create-session-modal/use-create-session-callback';
-import { ComposerExpertPicker, useExpertCatalog } from './composer-expert-picker';
-import { expertChoices } from './expert-choice';
+import { useExpertCatalog } from '@renderer/features/apps/market-experts';
+import { ComposerExpertPicker } from './composer-expert-picker';
+import { expertChoices, pickExpert } from './expert-choice';
 import { handTeamToNewGroup } from './expert-team-handoff';
 
 
@@ -238,7 +239,7 @@ function useAgentExpert(draftKey: string, chatId: string | null, folder: { devic
     picker: (
       <ComposerExpertPicker
         choice={expert}
-        onPick={(next) => expertChoices.set(draftKey, next)}
+        onPick={(next) => pickExpert(draftKey, next)}
         disabled={handing}
         onOpenMarket={() => {
           expertChoices.openedMarketFrom({ draftKey, reopen: chatId ? () => openChatOnScreen(chatId, false) : () => navigate('new-session') });
@@ -249,8 +250,8 @@ function useAgentExpert(draftKey: string, chatId: string | null, folder: { devic
     composerProps: {
       expert: creation,
       ...(handTeam && { sendWithoutProject: handTeam }),
-      // The catalog is read before an expert's agent can be created: its team's members come from it.
-      ...(expert && !catalog && { isContextPending: true }),
+      // An expert's agent can be created once the account has the expert: one picked in the market is on its way (pickExpert).
+      ...(expert && !(catalog && isInstalled(expert)) && { isContextPending: true }),
     },
   };
 }

@@ -36,10 +36,11 @@ const HeroFace = ({ skill }: { skill: Pick<MarketSkill, 'name' | 'source'> }) =>
   <span className="mk-icon is-hero"><AppMonogram name={skill.name} iconDataUrl={skillFace(skill.source)} /></span>
 
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
-export function InstallCount({ n }: { n: number }) {
+/** `atLeast`: `n` is the count rounded down. */
+export function InstallCount({ n, atLeast }: { n: number; atLeast?: boolean }) {
   const { translate, locale: language } = useSessionMessages()
-  return <span className="mk-market-count" title={translate('skillMarket.installs', { count: n.toLocaleString(language) })}>
-    <Download className="size-3" aria-hidden />{compact(n, language)}
+  return <span className="mk-market-count" title={translate('skillMarket.installs', { count: `${n.toLocaleString(language)}${atLeast ? '+' : ''}` })}>
+    <Download className="size-3" aria-hidden />{compact(n, language)}{atLeast && '+'}
   </span>
 }
 
@@ -132,7 +133,7 @@ export async function checkAndInstall(hostKey: string, id: string, options: { fo
 }
 
 /** Shut, and leaves on the page what it said about the last try. */
-export function useSkillOperation(hostKey: string, id: string): Operation {
+function useSkillOperation(hostKey: string, id: string): Operation {
   const key = operationKey(hostKey, id)
   useEffect(() => () => { const now = operations.get(key); if (now && !now.phase) setOperation(key) }, [key])
   return operations.get(key) ?? {}

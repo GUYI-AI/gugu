@@ -1,7 +1,7 @@
 /*
  * Inner sidebar, v16 design (group / project columns share it). Numbers are the design's, measured from the left
  * edge of the 220px column, whose 1px left border is the line between it and the zero list (the design's .list): head block 9px in, 58px tall, radius 12, 40px avatar, collapse button outside the block;
- * section headers 13px with the label 27px in; empty lines 12.5px, 9px in; 14px between sections.
+ * section headers 13px with the label in the rows' name column (42px), the fold chevron in their face column; empty lines 12.5px, 9px in; 14px between sections.
  * Scoped to the column so the zero-level list keeps its own rows.
  */
 [data-region='inner-sidebar'] .gg-inner-head-double {
@@ -110,19 +110,22 @@
    caption, passive, at the rows' name column, so it reads as the section's content and not as another title). */
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child {
   height: 29px;
-  padding: 4px 12px 6px 26px;
+  padding: 4px 11px 6px 42px;
 }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child,
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child * { font-size: var(--font-body); font-weight: 400; }
-[data-region='inner-sidebar'] [data-inner-joined-agents] > :first-child { height: 28px; padding: 10px 12px 0 26px; }
+[data-region='inner-sidebar'] [data-inner-joined-agents] > :first-child { height: 28px; padding: 10px 12px 0 42px; }
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child { gap: 12px; }
-/* The design has the count 12px after the label; the fold chevron hangs in the gutter left of the label instead of between them. */
+/* The design has the count 12px after the label; the fold chevron sits in the rows' face column instead of between them. */
 [data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child { position: relative; }
-[data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child > svg { position: absolute; inset-inline-start: -17px; }
+[data-region='inner-sidebar'] [data-inner-sidebar-section] > :first-child > span:first-child > button:first-child > svg { position: absolute; inset-inline-start: -24px; }
 [data-region='inner-sidebar'] [data-inner-rows] { padding-inline: 8px 6px; }
 /* Rows (design .lrow): 8px in, 18px face, 8px to the name — set by the row itself (sidebar-row-metrics, SessionRowShell's
    LeadingCell), not overridden here. */
-[data-region='inner-sidebar'] [data-topic-row] { gap: 7px; }
+[data-region='inner-sidebar'] [data-topic-row] { gap: 8px; }
+/* A pin alone sits where a one-digit count centres, like the dot and the agents' marks. */
+[data-region='inner-sidebar'] [data-topic-row] ~ * .gg-pinned-mark { width: 18px; justify-content: center; }
+[data-region='inner-sidebar'] [data-other-topics] { height: 28px; padding: 10px 4px 0 34px; }
 /* The design's row (.lrow): radius 9 and 8px on both sides, for agent and topic rows alike (the shared row is a pill). */
 [data-region='inner-sidebar'] [data-inner-rows] :is([data-session-id], [role='listitem']) { border-radius: 9px; padding-inline-end: 8px; }
 /* Row hover actions (pin, archive …): the design's two 14px icons 6px apart, flush with the row's 8px end padding. */

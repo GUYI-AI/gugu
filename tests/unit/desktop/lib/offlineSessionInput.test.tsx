@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
 import { act } from 'react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness, device, renderWithAppProviders } from '../../../support/testHarness'
 import { readComposer } from '../../../support/composerEditor'
 import { stubVisibleIntersection } from '../../../support/visibleIntersection'
@@ -10,7 +10,11 @@ import { installOutboxCore } from '../../../helpers/sessionInputOutbox'
 import { SessionTimelinePage } from '../../../../apps/desktop/src/components/session-watch/SessionTimelinePage'
 import { emptyAgentWatchTimeline } from '../../../../apps/desktop/src/components/session-watch/agent-watch-store'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import { chatService } from '@/lib/chat'
+import { sessionFlowText } from '../../../../apps/desktop/src/components/session-watch/session-flow-catalog'
 import { handoffNativeComposer } from '../../../../apps/desktop/src/lib/nativeComposerHandoff'
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/src/lib/notices', async original => ({ ...await original<object>(), notify }))
 const scope = vi.hoisted(() => ({ pendingPrompt: null as import('@session-chat/state/pending-prompt').PendingPrompt | null, devices: [{ device_id: 'offline-host', is_online: false, capabilities: {} }] }))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', async original => ({ ...await original<object>(), getRendererSession: () => ({ user: { id: 'offline-owner' } }) }))
 vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: scope.devices, phones: [] }) }))
@@ -23,7 +27,8 @@ vi.mock('../../../../apps/desktop/src/components/ui/sheetStack', async original 
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string) => key }))
 vi.mock('../../../../apps/desktop/src/lib/outbox/legacy', () => ({ importLegacyWrites: async () => {} }))
-const harness = createReactHarness()
+let harness: ReturnType<typeof createReactHarness>
+beforeEach(() => { harness = createReactHarness() })
 // The window's one outbox for this account (the app's follows the replica's account).
 let core: ReturnType<typeof installOutboxCore> | undefined
 afterEach(() => { core?.dispose(); core = undefined; harness.cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
@@ -42,4 +47,23 @@ it('accepts and visibly retains a native message without any mounted remote work
   // The transcript owns this ordinary input, so the footer must not draw a second copy.
   expect(harness.container.querySelector('[data-native-input-id]')).toBeNull()
   expect(readComposer(field())).toBe('')
+})
+
+it('keeps a message with a file in the box on an iPhone, whose agent opens none, and says so', async () => {
+  stubVisibleIntersection()
+  core = installOutboxCore({ accountId: 'offline-owner' })
+  scope.pendingPrompt = null
+  const session = { conversationId: 'phone-session', projectId: 'project', title: 'Phone task', runtime: 'acp', agentStatus: 'idle', status: { status: 'idle', detail: null }, agent: { userId: 'phone-agent' } } as SessionpageSessionSummary
+  // Its file is still going up when Send is pressed.
+  vi.spyOn(chatService, 'getOrCreateDM').mockReturnValue(new Promise(() => {}))
+  const iPhone = device('offline-host', [], { platform: 'ios', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } })
+  await renderWithAppProviders(harness, <><SessionInputOutboxHost accountId="offline-owner" /><SessionTimelinePage device={iPhone} session={session} onBack={() => {}} /></>)
+  const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
+  await vi.waitFor(() => expect(field()).not.toBeNull())
+  await act(async () => { await handoffNativeComposer('phone-session', { text: 'Which products fall?', files: [new File(['sales'], 'sales.csv', { type: 'text/csv' })] }) })
+  await vi.waitFor(() => expect(readComposer(field())).toBe('Which products fall?'))
+  await act(async () => { harness.container.querySelector<HTMLButtonElement>('button[aria-label="composer.sendMessage"]')!.click() })
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ description: sessionFlowText('errors.phoneReadsNoFiles') })))
+  expect(readComposer(field())).toBe('Which products fall?')
+  expect(scope.pendingPrompt).toBeNull()
 })

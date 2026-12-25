@@ -928,7 +928,9 @@ export class AcpChatStore {
     starting: PendingPrompt['starting'],
   ): boolean {
     const ordinarySender = sender.filter(row => row.admission !== 'rejected');
-    if (prior?.delivery || ordinarySender.some(row => row.queued === false)) {
+    // The first words, drawn before any row had them, are refused too: the refused row draws them from here, with its resend.
+    const refused = sender.some(row => row.id === prior?.id && row.admission === 'rejected');
+    if (prior?.delivery || refused || ordinarySender.some(row => row.queued === false)) {
       const transcript = this.chatState.transcript.state;
       const pending = projectSessionPendingInput(prior, sender, view?.pending.items ?? [],
         [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])], this._hostEmitsInserts(), view !== null && lifeAtRest(view));

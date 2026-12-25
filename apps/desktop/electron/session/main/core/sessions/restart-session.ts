@@ -18,7 +18,7 @@ import { keepHistoryAcrossRestart } from './session-journal';
 /**
  * spec session-resume:引擎侧什么都没有的会话,换一条新的引擎会话。首轮没跑完的,**照咕咕记着的那句首轮重来**;
  * 跑完过的 ❌ 不重来:那句话的工具可能有副作用(写文件、跑命令),点「重新开始」不等于同意再做一遍。
- * 它等人发下一句话再起。
+ * 新的引擎会话由这里起:撞上「引擎会话没了」的那句话还在队列里等它。
  *
  * 走到这里的只有两种会话,它们留下的是同一种状态:首轮没跑完的(建完就关、首轮本身失败),
  * 和跑完过但引擎侧那条会话后来没了的(rollout 被删、被归档)。两种都不是故障,缺的是
@@ -125,6 +125,9 @@ export async function restartSession(
     await forgetLostAcpSession(sessionId);
     if (replay) sessionLife().enqueue({ sessionId, messageId: replayId, text: replay, kind: 'ordinary',
       turn: { kind: 'prompt', origin: 'manual' } });
+    // Started here, as the terminal leg is: the message that met the missing engine is still queued, and a caller whose
+    // link dropped before this answered never asks for the start.
+    else sessionLife().start(sessionId, 'retry');
   } else {
     // A terminal run Life owns rests first: its engine still holds the old provider session.
     await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });

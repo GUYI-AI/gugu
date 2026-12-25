@@ -16,7 +16,7 @@ function start(ownsLock: boolean, SERVER_MODE = false) {
   const panelLog = { info: vi.fn(), warn: vi.fn() }
   const createLogger = vi.fn((scope: string) => scope === 'browser/saved-login-migration' ? browserLog : panelLog)
   // Claude never ran here: no account to keep for it (claudeLastAccount.test.ts).
-  const claude = { existsSync: () => false, join: posix.join, agentHomesHome: () => '/gugu/home', AGENT_HOMES_DIRNAME: 'agent-homes', humanAuthSessionFile: () => '/gugu/home/auth.json' }
+  const claude = { existsSync: () => false, join: posix.join, homePath: posix.join, agentHomesHome: () => '/gugu/home', AGENT_HOMES_DIRNAME: 'agent-homes', humanAuthSessionFile: () => '/gugu/home/auth.json' }
   const globals = { ...claude, app, createLogger, removeLegacyBrowserLogins, removeLegacyAssistantPanelState, resolveGuguHome, process, SERVER_MODE }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const from = source.indexOf('const hasSingleInstanceLock =')

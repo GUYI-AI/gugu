@@ -1,20 +1,16 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { log } from '@main/lib/logger';
 
 /**
- * Maximum initial-prompt length (in characters) we pass directly on the command
- * line. Beyond this we spill the prompt to a temporary markdown file and hand the
- * agent a short pointer message instead.
+ * Maximum first message (in bytes, as the agent receives it) we pass directly on the command line. Beyond this it
+ * goes to a temporary markdown file and the agent gets a short pointer message instead.
  *
- * Large prompts (e.g. a Linear issue description plus its full comment/activity
- * context) can blow past OS argument limits and crash the underlying CLI — see
- * ENG-1546, where Kilo Code interpreted the prompt as a path and threw
- * ENAMETOOLONG. Spilling to a file keeps the invocation small regardless of the
- * agent, and the agent simply reads the file to recover the full context.
+ * Large prompts (e.g. a Linear issue description plus its full comment/activity context) can blow past OS argument
+ * limits and crash the underlying CLI — see ENG-1546, where Kilo Code interpreted the prompt as a path and threw
+ * ENAMETOOLONG. Bytes, not characters: those limits count bytes, and a Chinese character is three.
  */
-const MAX_INLINE_PROMPT_CHARS = 16_384;
+const MAX_INLINE_PROMPT_BYTES = 16_384;
 
 const TEMP_DIR_PREFIX = 'gugu-prompt-';
 const CONTEXT_FILE_NAME = 'task-context.md';
@@ -28,65 +24,32 @@ function buildPromptPointerMessage(filePath: string): string {
   );
 }
 
-type SpillLargePromptDeps = {
-  maxChars?: number;
-  createTempDir?: () => Promise<string>;
-  writeContextFile?: (filePath: string, contents: string) => Promise<void>;
-  removeTempDir?: (dir: string) => Promise<void>;
-  onError?: (error: unknown, promptLength: number) => void;
-};
-
 export type SpillLargePromptResult = {
-  /** Either the original prompt or a short pointer message to the spilled file. */
+  /** What the agent receives: `render` of the original prompt, or of a short pointer message to the spilled file. */
   prompt: string;
   /** Removes the temp file once the session no longer needs it (no-op if not spilled). */
   cleanup: () => Promise<void>;
 };
 
-const noopCleanup = (): Promise<void> => Promise.resolve();
-
-const defaultDeps: Required<SpillLargePromptDeps> = {
-  maxChars: MAX_INLINE_PROMPT_CHARS,
-  createTempDir: () => mkdtemp(join(tmpdir(), TEMP_DIR_PREFIX)),
-  writeContextFile: (filePath, contents) => writeFile(filePath, contents, 'utf8'),
-  removeTempDir: (dir) => rm(dir, { recursive: true, force: true }),
-  onError: (error, promptLength) =>
-    log.warn('Failed to spill large prompt to file; passing it inline instead', {
-      error: String(error),
-      promptLength,
-    }),
-};
-
 /**
- * If `prompt` is larger than the configured threshold, write it to a temporary
- * markdown file and return a short pointer message instructing the agent to read
- * that file, plus a `cleanup` that deletes the temp dir once the session ends.
- * Otherwise (or if writing fails) return the prompt unchanged with a no-op cleanup.
+ * `render` writes the prompt as the agent receives it: a first message from a chat is wrapped in its delivery
+ * envelope, which stays whole when only the words inside go to the file. A file that cannot be written fails the start.
  */
 export async function spillLargePrompt(
   prompt: string,
-  deps: SpillLargePromptDeps = {}
+  render: (text: string) => string = (text) => text
 ): Promise<SpillLargePromptResult> {
-  const { maxChars, createTempDir, writeContextFile, removeTempDir, onError } = {
-    ...defaultDeps,
-    ...deps,
-  };
+  const whole = render(prompt);
+  if (Buffer.byteLength(whole) <= MAX_INLINE_PROMPT_BYTES) return { prompt: whole, cleanup: () => Promise.resolve() };
 
-  if (prompt.length <= maxChars) return { prompt, cleanup: noopCleanup };
-
-  let dir: string | undefined;
+  const dir = await mkdtemp(join(tmpdir(), TEMP_DIR_PREFIX));
+  const cleanup = () => rm(dir, { recursive: true, force: true });
   try {
-    dir = await createTempDir();
     const filePath = join(dir, CONTEXT_FILE_NAME);
-    await writeContextFile(filePath, prompt);
-    const createdDir = dir;
-    return {
-      prompt: buildPromptPointerMessage(filePath),
-      cleanup: () => removeTempDir(createdDir),
-    };
+    await writeFile(filePath, prompt, 'utf8');
+    return { prompt: render(buildPromptPointerMessage(filePath)), cleanup };
   } catch (error) {
-    if (dir) await removeTempDir(dir).catch(() => {});
-    onError(error, prompt.length);
-    return { prompt, cleanup: noopCleanup };
+    await cleanup().catch(() => {});
+    throw error;
   }
 }

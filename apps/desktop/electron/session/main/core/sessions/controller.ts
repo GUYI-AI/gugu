@@ -30,7 +30,7 @@ import { passwordGrantCandidates } from './password-beta-presentation';
 /**
  * ❌ 这里**没有** createConversation —— 对外只有一个创建动词 `sessionCreate.createSession`
  * (spec session-resume:新建会话必须带首轮)。「在已有工作区里再起一条会话」是内部动作
- * (attachAgentToSession),只服务 fork / 派活 / 侧边会话,不上这张面:堵洞靠「够不着」,
+ * (attachAgentToSession),只服务分叉和 agent.create,不上这张面:堵洞靠「够不着」,
  * 而不是靠再加一道拦。
  *
  * 留在面上的三个动词各自能表达的东西都很窄:分叉/侧边会话只能说「照抄哪条会话」,

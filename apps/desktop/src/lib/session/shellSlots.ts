@@ -64,7 +64,7 @@ export function readShellSlots(w: Window = window): ShellSlots | null {
  * 一个 App 的「谁可以使用」(D-30):它画的是聊天列表、花名册和身份,都在壳里(placesOfChats),所以由壳那边
  * components/appBundle/AppGivenSlotHost.tsx 画进来。键里是它要的全部;会话页的 App 设置页只留这一格。
  */
-export const APP_GIVEN_SLOT_PREFIX = 'app-given:'
+const APP_GIVEN_SLOT_PREFIX = 'app-given:'
 export interface AppGivenSlotProps { hostKey: string; extensionId: string; machineName?: string; blocked?: 'off' | 'revoked' }
 export const appGivenSlotKey = (props: AppGivenSlotProps) =>
   `${APP_GIVEN_SLOT_PREFIX}${JSON.stringify([props.hostKey, props.extensionId, props.machineName ?? null, props.blocked ?? null])}`
