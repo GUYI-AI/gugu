@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 // All user-facing failures share the reason catalog and redacted first-line exit below.
 import { guguReasonInText, type GuguCatalogReason } from '@gugu/session-core/session-record/contract';
@@ -120,6 +121,14 @@ function modelSettingsLabel(kind: GuguCatalogReason): SessionMessageKey {
 
 const MAX_FAILURE_LINE_LENGTH = 280;
 
+/** No answer from a service: the app's own request error, which names the endpoint (`EgressError`), alone or inside another error's words. */
+const EGRESS_FAILURE = /(?:^|: )egress (connect|proxy|proxy-auth|tls|timeout): /;
+const BROWSER_NETWORK_FAILURE = /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.|Network request failed)$/;
+
+export const egressFailureKind = (message: string): string | null => EGRESS_FAILURE.exec(message)?.[1] ?? null;
+/** The network's own words mean nothing to a person: every surface says it could not connect instead. */
+export const isConnectionFailure = (message: string): boolean => EGRESS_FAILURE.test(message) || BROWSER_NETWORK_FAILURE.test(message);
+
 /** 拒绝方原话的那一句(`errorSentence` 后的第一行):保留它说的事,去掉路径、profile、令牌与栈。 */
 export function safeFailureLine(message: string): string {
   // These host-authored failures contain a repair path, not settings or provider output.
@@ -127,6 +136,7 @@ export function safeFailureLine(message: string): string {
   const said = message
     .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
     .replace(/^Error:\s*/, '');
+  if (isConnectionFailure(said)) return i18n.t('errors.offline', { ns: 'common' });
   if (said.startsWith('[session] host bridge unavailable:')) return translateSessionMessage('sessionError.hostUnavailable');
   // A database rule's own words (table and constraint names) mean nothing to a person.
   if (/\bviolates (?:check|foreign key|unique|not-null|exclusion) constraint\b/.test(said)) return translateSessionMessage('sessionError.serverRefused');
