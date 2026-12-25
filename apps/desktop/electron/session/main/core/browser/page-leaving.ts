@@ -25,23 +25,25 @@ export function leavePage<T>(contents: WebContents, go: () => T): T {
 const WORLD = 992;
 const run = (contents: WebContents, code: string, gesture = false) => contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], gesture);
 
-// `navigate` comes in the same turn as the `beforeunload` it leads to, and not at all for what the app does.
+// `navigate` comes in the same turn as the `beforeunload` it leads to, and not at all for what the app does. When the page
+// itself goes back or forward it comes only after the page was let go: where to is not known then, and the page stays unasked.
 const WATCH = `{
   let next;
   navigation.addEventListener('navigate', ({ destination, navigationType, formData, sourceElement }) => {
     if (destination.sameDocument) return;
     const link = sourceElement?.closest('a, area'), form = sourceElement?.form ?? sourceElement;
-    next = { url: destination.url, replace: navigationType === 'replace', formData, enctype: form?.enctype, rel: link?.rel, referrerPolicy: link?.referrerPolicy };
+    next = { url: destination.url, type: navigationType, formData, enctype: form?.enctype, rel: link?.rel, referrerPolicy: link?.referrerPolicy };
     setTimeout(() => { next = undefined; });
   });
   addEventListener('beforeunload', () => { globalThis.leaving = { step: next, at: Date.now() }; });
 }`;
 const take = (now: number) => `globalThis.held = globalThis.leaving?.step; (({ step, at = 0 } = {}) => Math.abs(${now} - at) > 1000 ? '' : step ? 'page' : 'app')(globalThis.leaving)`;
-// Elements of our own, outside the document: the page's click and submit handlers do not run a second time.
+// Elements of our own, outside the document: the page's click and submit handlers do not run a second time. `_self`: the
+// page's `<base target>` may send its links to a new tab.
 const AGAIN = `{
-  const { url, replace, formData, enctype, rel, referrerPolicy } = held, make = (tag, set) => Object.assign(document.createElement(tag), set);
+  const { url, type, formData, enctype, rel, referrerPolicy } = held, make = (tag, set) => Object.assign(document.createElement(tag), set);
   if (formData) {
-    const form = make('form', { method: 'post', action: url, enctype, hidden: true });
+    const form = make('form', { method: 'post', action: url, enctype, target: '_self', hidden: true });
     for (const [name, value] of formData) {
       const field = make('input', { name });
       if (typeof value === 'string') Object.assign(field, { type: 'hidden', value });
@@ -55,8 +57,9 @@ const AGAIN = `{
     document.documentElement.append(form);
     HTMLFormElement.prototype.submit.call(form);
     form.remove();
-  } else if (replace) location.replace(url);
-  else make('a', { href: url, rel: rel ?? '', referrerPolicy: referrerPolicy ?? '' }).click();
+  } else if (type === 'replace') location.replace(url);
+  else if (type === 'reload') location.reload();
+  else make('a', { href: url, target: '_self', rel: rel ?? '', referrerPolicy: referrerPolicy ?? '' }).click();
 }`;
 
 /** Whatever the page was told to do before this has begun, or never will. */
