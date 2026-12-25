@@ -7,10 +7,11 @@ import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { followRendererSession } from '@/lib/replica'
 import type { Notice } from '@/lib/notices'
 import type { VoiceCallOffer } from '../../../../../shared/agent-voice-call'
+import { windowCall } from '@renderer/features/sessions/voice-call/window-call'
 import { saveCallDefaults } from '@renderer/features/sessions/voice-call/call-settings'
 
 // What the service says is asked when an entry comes on screen, also during a call, and again at every press.
-const mocks = vi.hoisted(() => ({ kind: 'web', available: vi.fn<() => Promise<VoiceCallOffer | boolean>>(),
+const mocks = vi.hoisted(() => ({ kind: 'web', micDenied: false, available: vi.fn<() => Promise<VoiceCallOffer | boolean>>(),
   started: vi.fn(), ended: vi.fn(), notify: vi.fn<(notice: Notice) => void>() }))
 vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: mocks.notify }))
 vi.mock('@/platform', async original => {
@@ -27,10 +28,10 @@ vi.mock('@renderer/features/sessions/voice-call/voice-call-transport', () => {
 })
 vi.mock('@renderer/features/sessions/voice-call/voice-call', () => ({
   AgentVoiceCall: class {
-    constructor(private readonly options: { closed: () => void }) {}
+    constructor(private readonly options: { closed: () => void; error: (kind: string) => void }) {}
     setPreferences() {}
     observeTranscript() {}
-    async start() { mocks.started() }
+    async start() { mocks.started(); if (mocks.micDenied) { this.options.error('micDenied'); this.close() } }
     close() { mocks.ended(); this.options.closed() }
   },
 }))
@@ -69,11 +70,13 @@ beforeEach(() => {
   followRendererSession('SIGNED_IN', 'test-owner')
   saveCallDefaults('test-owner', { noticeAccepted: true, mode: 'single' })
   mocks.kind = 'electron'
+  mocks.micDenied = false
   mocks.available.mockReset().mockResolvedValue(OPEN)
   for (const mock of [mocks.started, mocks.ended, mocks.notify]) mock.mockReset()
   harness = createReactHarness()
 })
 afterEach(() => {
+  windowCall.get()?.close()
   harness.cleanup()
   // The account leaves with what it was told.
   followRendererSession('SIGNED_OUT', null)
@@ -167,6 +170,15 @@ it('keeps the phone button of a computer that went offline only where calls were
   await press()
   expect(await refusal()).toEqual(['打不了电话', '设备离线', undefined])
   expect(mocks.started).not.toHaveBeenCalled()
+})
+
+it('points a refused microphone to the system settings', async () => {
+  mocks.micDenied = true
+  await desktop()
+  await press()
+  expect(await refusal()).toEqual(['未获得麦克风权限', '请在系统设置中允许咕咕使用麦克风。', '打开系统设置'])
+  await expect.element(button()).toBeVisible()
+  expect(hangUp().query()).toBeNull()
 })
 
 it('starts nothing when the person left the conversation before the answer', async () => {

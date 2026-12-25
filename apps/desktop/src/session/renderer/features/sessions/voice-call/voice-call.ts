@@ -10,8 +10,7 @@ import type { VoiceCallTransport } from './voice-call-transport'
 import { RealtimeTask } from './realtime-task'
 import { RealtimeReports } from './realtime-reports'
 import { captureMicrophone, type MicrophoneCapture } from '@/lib/voice/microphone'
-import { microphoneDeniedNotice } from '@/lib/voice/use-voice-input'
-import { notify } from '@/lib/notices'
+import { isMicrophoneDenied } from '@/lib/voice/microphone-denied'
 
 const log = rendererLogger('voice-call')
 const replyBatchLimit = 200
@@ -28,7 +27,7 @@ interface CallOptions {
   realtimeInstructions?: string
   singleVoicePrompt?: string
   send: (text: string, id: string) => Promise<unknown>
-  error: (message: 'mic' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
+  error: (message: 'mic' | 'micDenied' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
   activity: (level: number) => void
   realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
@@ -134,11 +133,7 @@ export class AgentVoiceCall {
       await resume
       if (this.closed) return
     } catch (error) {
-      if (this.closed) return
-      const refused = microphoneDeniedNotice(error)
-      if (refused) notify({ key: 'voice-call', ongoing: true, tier: 'error', ...refused })
-      else this.options.error('mic')
-      this.close()
+      if (!this.closed) { this.options.error(isMicrophoneDenied(error) ? 'micDenied' : 'mic'); this.close() }
       return
     }
     let stage = 'session-prepare'

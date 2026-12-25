@@ -7,9 +7,8 @@ import { AgentVoiceCall } from './voice-call'
 import type { VoiceCallRequest } from '../../../../../../shared/agent-voice-call'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 
-const mic = vi.hoisted(() => ({ capture: vi.fn(), notify: vi.fn() }))
-vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: mic.capture }))
-vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: mic.notify }))
+const captureMicrophone = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone }))
 
 function pcm16([frame]: [Float32Array], _rate: 16000) {
   return new Uint8Array(Int16Array.from(frame, value => value * 32768).buffer)
@@ -522,19 +521,17 @@ it('ends a disconnected realtime call visibly without retrying', async () => {
   }
 })
 
-it.each([['NotAllowedError', true], ['NotFoundError', false]] as const)('ends a call whose microphone failed with %s, pointing to the system settings only when it was refused', async (name, refused) => {
+it.each([['NotAllowedError', 'micDenied'], ['NotFoundError', 'mic']])('ends a call whose microphone failed with %s as %s', async (name, kind) => {
   vi.stubGlobal('AudioContext', class { resume = async () => {}; close = async () => {} })
-  mic.capture.mockRejectedValueOnce(new DOMException('', name))
-  mic.notify.mockClear()
+  captureMicrophone.mockRejectedValueOnce(new DOMException('', name))
   const error = vi.fn()
   const closed = vi.fn()
   const request = vi.fn(async () => undefined as never)
   try {
     await new AgentVoiceCall({ sessionId: 'session', transport: { request, subscribeAudio: () => () => {} },
       prepare: async () => null, greeting: () => '', send: vi.fn(), error, closed, activity: vi.fn() }).start()
+    expect(error).toHaveBeenCalledExactlyOnceWith(kind)
     expect(closed).toHaveBeenCalledOnce()
     expect(request).not.toHaveBeenCalled()
-    expect(error.mock.calls).toEqual(refused ? [] : [['mic']])
-    expect(mic.notify.mock.calls.map(([notice]) => notice.action.label())).toEqual(refused ? ['打开系统设置'] : [])
   } finally { vi.unstubAllGlobals() }
 })

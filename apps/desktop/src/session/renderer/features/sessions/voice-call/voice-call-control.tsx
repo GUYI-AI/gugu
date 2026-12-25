@@ -33,6 +33,7 @@ import { pickCallGreeting } from './call-greeting'
 import { Dialog, DialogContent, DialogContentArea, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
 import { readCallDefaults, saveCallDefaults, readCallSettings } from './call-settings'
 import { desktopVoiceCallTransport, deviceVoiceCallTransport } from './voice-call-transport'
+import { microphoneDeniedNotice } from '@/lib/voice/use-voice-input'
 import { platform } from '@/platform'
 import { i18n } from '@/i18n'
 import { notify, dismissNotice, type NoticeSpec } from '@/lib/notices'
@@ -142,9 +143,8 @@ function supportsVoiceCapture() {
 }
 
 /** The button shows where the voice service is open; a live call keeps its bar and hang-up, and an ended one its error. */
-function entryShown(offer: VoiceCallOffer | undefined, held: { desktopCall: WindowCall | null; mobileCall: boolean; error: object | null }) {
-  const open = offer !== undefined && (offer.available || offer.reason !== 'model_unavailable')
-  return open || held.desktopCall !== null || held.mobileCall || held.error !== null
+function entryShown(serviceOpen: boolean, held: { desktopCall: WindowCall | null; mobileCall: boolean; error: object | null }) {
+  return serviceOpen || held.desktopCall !== null || held.mobileCall || held.error !== null
 }
 
 /** Why a call cannot start now, in the words the conversation and dictation already use. */
@@ -156,6 +156,50 @@ function refusalNotice(reason: string | null, translate: SessionTranslate): Pick
   if (reason === 'membership_required') return { description: () => translate('composer.platformModelUpgradeTitle'),
     action: billingLinksAvailable() ? { label: () => translate('chat.membershipJoin'), onClick: openMembershipPage } : undefined }
   return reason === 'forbidden' ? { description: () => translate('voice.call.personalIdentity') } : {}
+}
+
+/** What the session's computer says it offers. A phone asks that computer, so not while it is offline; this one answers for itself. */
+function useVoiceService(deviceId: string | null, shown: boolean, reachable: boolean) {
+  const args: [string | null] | null = shown ? [deviceId] : null
+  const asked = { read: reachable || !deviceId }
+  const offer = valueOf(useReplica(voiceCallAvailability, args, asked))
+  const realtime = useReplica(realtimeAvailability, args, asked)
+  return { open: realtime.state !== 'unknown' && offer !== undefined && (offer.available || offer.reason !== 'model_unavailable'),
+    canUseRealtime: valueOf(realtime) === true }
+}
+
+function refuseCall(notice: Pick<NoticeSpec, 'title' | 'description' | 'action'>, translate: SessionTranslate) {
+  notify({ key: 'voice-call', ongoing: true, tier: 'error', title: () => translate('voice.call.refused'), ...notice })
+}
+
+/** Every press asks again, and says why when a call cannot start: credit or the plan may have changed since the last one. */
+function useCallPress(deviceId: string | null, canCall: boolean, reachable: boolean) {
+  const { translate } = useSessionMessages()
+  const [asking, setAsking] = useState(false)
+  const here = useRef(canCall)
+  useEffect(() => {
+    here.current = canCall
+    return () => { here.current = false }
+  }, [canCall])
+  const press = async (start: () => void) => {
+    if (asking) return
+    dismissNotice('voice-call')
+    if (!reachable) {
+      refuseCall({ description: () => deviceId ? i18n.t('connection.deviceOffline', { ns: 'common' }) : translate('voice.call.otherComputer') }, translate)
+      return
+    }
+    setAsking(true)
+    try {
+      const answer = await voiceCallAvailability.reread(deviceId)
+      // The person may have left this conversation meanwhile.
+      if (!here.current) return
+      if (answer.available) start()
+      else refuseCall(refusalNotice(answer.reason, translate), translate)
+    } catch {
+      if (here.current) refuseCall({ description: () => translate('integrations.errorNetwork') }, translate)
+    } finally { setAsking(false) }
+  }
+  return { asking, press }
 }
 
 function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reachable, deviceId, agentId, agentName, panel, panelRef, send, store, turns, mobileState }: VoiceCallEntryProps & { account: string; callerName?: string | null }) {
@@ -178,19 +222,14 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
   const [appActive, setAppActive] = useState(true)
   const shown = eligible && transport !== null && appActive && supportsVoiceCapture()
   const canCall = shown && reachable
-  const canCallRef = useRef(canCall)
-  // A phone asks the session's computer, so not while that one is offline; this computer answers for itself.
-  const asked = { read: reachable || !deviceId }
-  const offer = valueOf(useReplica(voiceCallAvailability, shown ? [deviceId] : null, asked))
-  const realtime = useReplica(realtimeAvailability, shown ? [deviceId] : null, asked)
-  const canUseRealtime = valueOf(realtime) === true
+  const { open, canUseRealtime } = useVoiceService(deviceId, shown, reachable)
+  const { asking, press } = useCallPress(deviceId, canCall, reachable)
   const [notice, setNotice] = useState<NoticeState>(null)
   const [activeDual, setActiveDual] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle')
   const [muted, setMuted] = useState(false)
   const [level, setLevel] = useState(0)
   const [error, setError] = useState<{ kind: CallError; detail?: string } | null>(null)
-  const [asking, setAsking] = useState(false)
 
   useMobileCallLifecycle(call, setAppActive)
 
@@ -205,10 +244,6 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
       call.current?.close()
     }
   }, [windowOwned, canCall, sessionId, store, transport])
-  useEffect(() => {
-    canCallRef.current = canCall
-    return () => { canCallRef.current = false }
-  }, [canCall])
 
   const mobileIdle = mobileState?.idle && !mobileState.waiting
   useEffect(() => {
@@ -224,7 +259,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
 
   const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
   const mobileCall = !windowOwned && phase !== 'idle'
-  if (!shown || !transport || !entryShown(realtime.state === 'unknown' ? undefined : offer, { desktopCall, mobileCall, error })) return null
+  if (!shown || !transport || !entryShown(open, { desktopCall, mobileCall, error })) return null
 
   const start = (mode: 'dual' | 'single') => {
     const defaults = readCallDefaults(account)
@@ -308,7 +343,10 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
             return { message: translate('voice.call.task.notFound') }
           },
         } : undefined,
-        error: (kind, detail) => setError({ kind, detail: detail ? messageForUser(new Error(detail)) : undefined }),
+        error: (kind, detail) => {
+          if (kind === 'micDenied') refuseCall(microphoneDeniedNotice, translate)
+          else setError({ kind, detail: detail ? messageForUser(new Error(detail)) : undefined })
+        },
         activity: level => { if (owner) windowCall.update(owner, { level }); else setLevel(level) },
         closed: () => {
           observe?.()
@@ -375,7 +413,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
     }
   }
 
-  const pickMode = (retrySingle: boolean) => {
+  const dial = (retrySingle = false) => {
     const defaults = readCallDefaults(account)
     if (!retrySingle && canUseRealtime && !defaults.mode) {
       setNotice({ choose: true, mode: null })
@@ -386,36 +424,13 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
     else setNotice({ choose: false, mode })
   }
 
-  const refuse = (notice: ReturnType<typeof refusalNotice>) => notify({ key: 'voice-call', ongoing: true, tier: 'error',
-    title: () => translate('voice.call.refused'), ...notice })
-
-  /** Every press asks again: what refused the last call (credit, the plan) may have changed since. */
-  const dial = async (retrySingle = false) => {
-    if (asking || desktopCall || mobileCall) return
-    dismissNotice('voice-call')
-    if (!reachable) {
-      refuse({ description: () => deviceId ? i18n.t('connection.deviceOffline', { ns: 'common' }) : translate('voice.call.otherComputer') })
-      return
-    }
-    setAsking(true)
-    try {
-      const answer = await voiceCallAvailability.reread(deviceId)
-      // The person may have left this conversation meanwhile.
-      if (!canCallRef.current) return
-      if (answer.available) pickMode(retrySingle)
-      else refuse(refusalNotice(answer.reason, translate))
-    } catch {
-      if (canCallRef.current) refuse({ description: () => translate('integrations.errorNetwork') })
-    } finally { setAsking(false) }
-  }
-
   const label = translate('voice.call.start')
   return <>
     <CallNotice {...{ notice, setNotice, account, canUseRealtime, start }} />
     <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, error,
       asking,
-      start: () => { void dial() },
-      retrySingle: () => { void dial(true) },
+      start: () => { if (!desktopCall) void press(dial) },
+      retrySingle: () => { void press(() => dial(true)) },
       dismiss: () => setError(null),
       phase, muted, level, preferences, activeDual, mode: canUseRealtime ? preferredMode ?? undefined : undefined, setPreferredMode,
       onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },

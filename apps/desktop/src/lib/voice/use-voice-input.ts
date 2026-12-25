@@ -8,6 +8,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
+import { isMicrophoneDenied } from './microphone-denied'
 import { segmentTranscriber } from './segment-transcription'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
@@ -40,12 +41,9 @@ const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
 const LEVELS = 600
 
-/** What a refused microphone says and where it is changed; null for any other failure to open one. */
-export function microphoneDeniedNotice(error: unknown) {
-  if (!(error instanceof DOMException) || !['NotAllowedError', 'SecurityError'].includes(error.name)) return null
-  return { title: () => translate('voice.denied'), description: () => translate('voice.deniedDescription'),
-    action: { label: () => translate('voice.openSettings'), onClick: () => { void platform.openSystemPermissionSettings('microphone') } } }
-}
+/** What a refused microphone says and where it is changed. */
+export const microphoneDeniedNotice = { title: () => translate('voice.denied'), description: () => translate('voice.deniedDescription'),
+  action: { label: () => translate('voice.openSettings'), onClick: () => { void platform.openSystemPermissionSettings('microphone') } } }
 
 export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createAccess: () => VoiceAccess = createGatewayVoiceAccess, enabled = true, placement?: Parameters<PromptEditorRef['beginDictation']>[0]) {
   const [state, setState] = useState(IDLE)
@@ -228,12 +226,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       setDenied(false)
     } catch (error) {
       if (run.abort.signal.aborted) return
-      const refused = microphoneDeniedNotice(error)
-      setDenied(refused !== null)
+      const permission = isMicrophoneDenied(error)
+      setDenied(permission)
       setFailures(count => count + 1)
       cancel(false)
       notify({ key: 'voice-input', ongoing: true, tier: 'error',
-        ...(refused ?? { title: () => translate('voice.failed'), description: () => translate('voice.failedDescription') }) })
+        ...(permission ? microphoneDeniedNotice : { title: () => translate('voice.failed'), description: () => translate('voice.failedDescription') }) })
     }
   }, [createAccess, editor, cancel, failed, finish, consent, placement])
   useEffect(() => {
