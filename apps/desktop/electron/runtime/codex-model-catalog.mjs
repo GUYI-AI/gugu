@@ -112,7 +112,7 @@ export function codexAutoCompactLimits(model, configuredWindow) {
 }
 
 // The directory declares the levels the gateway takes, and codex refuses a change to one its entry does not list: GPT-5.6's
-// own ladder has no `none`, so a session with thinking off did not start.
+// own ladder has no `none`, so switching thinking off did not take and the session ran on medium.
 function knownModelEntry(known, model, spoken) {
   const listed = known.supported_reasoning_levels ?? []
   const missing = model.efforts.filter((effort) => spoken.has(effort) && !listed.some((level) => level.effort === effort))
