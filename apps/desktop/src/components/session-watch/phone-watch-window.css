@@ -21,7 +21,7 @@
 [data-phone-watch-layout] [data-phone-watch-switch] { position: absolute; inset: 0 0 auto; z-index: 1; height: 32px; display: flex; justify-content: center; align-items: center; gap: 24px; background: var(--bg); }
 [data-phone-watch-layout] [data-phone-watch-switch] button { height: 100%; min-height: 0; padding: 0 4px; border: 0; background: transparent; color: var(--muted-fg); font-size: 12px; font-weight: 400; }
 [data-phone-watch-layout] [data-phone-watch-switch] [aria-selected='true'] { color: var(--fg); font-weight: 500; }
-[data-phone-watch-layout][data-landscape] [data-phone-watch-window] { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); width: auto; height: auto; margin: 0; border-radius: 0; z-index: 30; }
+[data-phone-watch-layout][data-landscape] [data-phone-watch-window] { position: fixed; align-self: stretch; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); width: auto; height: auto; margin: 0; border-radius: 0; z-index: 30; }
 
 
 [data-phone-watch-layout] [data-mode="enlarged"] [data-phone-watch-switch] { top: 48px; }

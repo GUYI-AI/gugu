@@ -90,6 +90,15 @@ it('keeps both source tabs at the top of the small and enlarged picture', async 
   expect(frame.width / frame.height).toBeCloseTo(.8, 2)
 })
 
+it('fills the screen in landscape instead of collapsing to a line', async () => {
+  const { host, model } = await mount(true)
+  await act(async () => model.dispatch({ type: 'enlarge' }))
+  await page.viewport(844, 390)
+  await until('landscape', () => host.querySelector('[data-landscape]') !== null)
+  const frame = host.querySelector('[data-phone-watch-window]')!.getBoundingClientRect()
+  expect([frame.width, frame.height]).toEqual([window.innerWidth, window.innerHeight])
+})
+
 it('keeps the last picture when the source finishes and hides the window with its conversation', async () => {
   const { host, model, context, source } = await mount()
   const picture = host.querySelector('[data-testid="picture-web"]')
