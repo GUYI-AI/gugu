@@ -484,7 +484,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                       void sessionRegistry
                         .get(store.sessionId)
                         ?.restartSession(store.sessionId)
-                        .then(() => store.startAfterRestart())
                         .catch(() => toast({ title: translate('chat.providerSessionMissingTitle'), variant: 'destructive' }))
                         .finally(() => setRestarting(false));
                     },

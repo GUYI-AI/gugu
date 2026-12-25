@@ -50,6 +50,7 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost', (
 
 import { disconnectPhoneDevice, startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
 import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHostEnabled, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { getLocaleSnapshot } from '../../../../apps/desktop/src/i18n/runtime'
 
 /** The OS state as the one holder (the phoneOsState replica) has it. */
 const osShown = () => { const reading = phoneOsState.peek(); return reading.state === 'value' ? reading.value : null }
@@ -224,7 +225,7 @@ describe('one phone endpoint owns registration and RPC', () => {
       test.accessToken = 'renewed-test-access'
       test.authSignal?.()
       await vi.advanceTimersByTimeAsync(0)
-      expect.soft(test.configure).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: 'renewed-test-access' }))
+      expect.soft(test.configure).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: 'renewed-test-access', locale: getLocaleSnapshot().resolvedLocale }))
       expect.soft(test.configure).toHaveBeenCalledTimes(3)
       expect.soft(test.hostState).toHaveBeenCalledOnce()
       expect.soft(test.stopHost).not.toHaveBeenCalled()

@@ -345,7 +345,7 @@ async function bringApps(by: Carrier): Promise<void> {
   for (const id of await by.listed('app-sources', () => namesIn(by.inWindow('app-sources')))) {
     await by.attempt(`app-sources/${id}`, async () => {
       const came = await by.whole(by.inWindow('app-sources', id), by.inAccount('app-sources', id), { durable: false }, () => writeWhole(list, JSON.stringify([...brought.add(id)])))
-      if (!came && !brought.has(id)) by.warn('the account has a source of its own for this App; older agents go on in the one from before', { name: id })
+      if (!came && !brought.has(id)) by.warn('the account has a source of its own for this App; older agents go on in the one from before', { name: id, before: by.inWindow('app-sources', id) })
       return came
     })
   }
