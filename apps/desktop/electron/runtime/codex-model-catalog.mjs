@@ -1,5 +1,6 @@
 import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
-// Codex's model metadata for Gugu platform models — rendered from the gateway model directory.
+// The model metadata Gugu hands Codex: platform models (rendered from the gateway model directory) and
+// connections that go through the format converter.
 //
 // Codex sizes context, compaction and reasoning from a per-model descriptor looked up by slug.
 // A gateway alias (`glm-5.3`, …) has no entry in its bundled catalog, so codex builds a fallback
@@ -25,6 +26,8 @@ import { join } from 'node:path'
 import { CODEX_GENERIC_BASE_INSTRUCTIONS } from './codex-generic-base-instructions.mjs'
 
 export const PLATFORM_MODELS_ENV = 'GUGU_PLATFORM_MODELS'
+/** `1` when this session's connection goes through the bundled format converter (Responses → Chat Completions). */
+export const CONVERTED_CONNECTION_ENV = 'GUGU_CODEX_CONVERTED_CONNECTION'
 
 /**
  * codex's own window for a model it knows nothing about (`model_info_from_slug`: context_window =
@@ -138,21 +141,31 @@ function unknownModelEntry(model, listing) {
   }
 }
 
+// @@@converter-tools - For a model marked `use_responses_lite` Codex sends its tools as an `additional_tools` input item,
+// and after the first request reports changed tools as developer text. The converter drops that item, so such a model had
+// no `exec`: it could neither call a Gugu tool nor run a command (cc-switch 5.11.4 with Codex 0.179.0 and 0.180.0).
+// Without lite the same tools travel in the request's `tools` field, which the converter carries.
+function forConverter(model) {
+  return { ...model, use_responses_lite: false }
+}
+
 /**
  * Write this launcher's catalog and return the config override that points codex at it, plus the
  * models whose window the directory did not state (the caller logs them).
- * No facts in `env` (a session on the user's own Codex account) → nothing to write.
+ * No facts and no converter in `env` (the user's own account, or a connection Codex reaches directly) → nothing to
+ * write. A converted connection that names no model runs Codex's own default, so its whole bundled catalog is rewritten.
  */
 export async function writeCodexModelCatalog(env, readBundledCatalog) {
   const raw = env[PLATFORM_MODELS_ENV]?.trim()
-  if (!raw) return { args: [], windowUnknown: [], dispose() {} }
-  const facts = platformModelFacts(raw)
+  const converted = env[CONVERTED_CONNECTION_ENV] === '1'
+  if (!raw && !converted) return { args: [], windowUnknown: [], dispose() {} }
+  const facts = raw ? platformModelFacts(raw) : null
   let bundled
   try {
     bundled = JSON.parse(await readBundledCatalog()).models
     if (!Array.isArray(bundled)) throw tagCodexStartupFailure(new Error('no "models" array'), 'protocol')
   } catch (error) {
-    // Without it every platform model codex does know (gpt-5.x) would lose its own metadata.
+    // Without it every model codex does know would lose its own metadata.
     throw tagCodexStartupFailure(new Error(
       `Codex bundled model catalog (codex debug models --bundled) failed: ${error?.message ?? error}`,
       { cause: error },
@@ -160,13 +173,14 @@ export async function writeCodexModelCatalog(env, readBundledCatalog) {
   }
   const dir = await mkdtemp(join(tmpdir(), 'gugu-codex-catalog-'))
   const file = join(dir, 'model-catalog.json')
-  const catalog = codexModelCatalog(facts, bundled)
+  const described = facts ? codexModelCatalog(facts, bundled).models : bundled
+  const catalog = { models: converted ? described.map(forConverter) : described }
   await writeFile(file, JSON.stringify(catalog), { mode: 0o600 })
   return {
     // TOML basic string: JSON escaping is valid TOML for a path, backslashes included.
     args: ['-c', `model_catalog_json=${JSON.stringify(file)}`],
     autoCompactLimits: (modelId, window) => codexAutoCompactLimits(catalog.models.find(model => model.slug === modelId), window),
-    windowUnknown: facts
+    windowUnknown: (facts ?? [])
       .filter((fact) => fact.contextWindow === null && !bundledEntryFor(fact.id, bundled))
       .map((fact) => fact.id),
     // Synchronous on purpose: the bridge disposes from its `exit` handler.
