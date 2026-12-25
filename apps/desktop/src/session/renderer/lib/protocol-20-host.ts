@@ -31,6 +31,6 @@ export async function finishOnProtocol20Host(
   if (!read.ok) throw new Error(read.error.message);
   const turns = read.value.ok ? [] : read.value.snapshot.turns;
   if (turns.some(({ referenceId, outcome }) => !!referenceId && referenceId === continueWith.turnReferenceId && outcome?.kind === 'done')) return;
-  const sent = await host.sessionTimeline.sessionSend({ conversationId: sessionId, text: continueWith.text, clientMessageId: continueWith.messageId });
-  if (!sent.ok) throw new Error(sent.error.message);
+  const { enqueueSessionInput } = await import('@/lib/outbox/kinds/sessionInput');
+  await enqueueSessionInput({ deviceId, sessionId, text: continueWith.text, id: continueWith.messageId, queued: false });
 }
