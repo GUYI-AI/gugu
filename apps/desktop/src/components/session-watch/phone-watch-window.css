@@ -14,6 +14,8 @@
 [data-phone-watch-layout] [data-phone-watch-small-actions] .gg-icon-btn.phone-watch-enlarge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 40px; height: 40px; border-radius: var(--radius-circle); }
 [data-phone-watch-layout] .phone-watch-enlarge > svg { width: 20px; height: 20px; }
 [data-phone-watch-layout] [data-phone-watch-window][data-mode='enlarged'] { position: relative; left: auto; top: auto; width: 100%; align-self: center; flex: none; margin-bottom: var(--spacing-sm); border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
+/* A tall, narrow picture still leaves room for the tabs and the buttons side by side. */
+[data-phone-watch-layout] [data-mode='enlarged'][data-source-tabs] { min-width: min(100%, 280px); }
 [data-phone-watch-layout] [data-mode='enlarged'] [data-phone-watch-picture] { top: 48px; bottom: 0; }
 [data-phone-watch-layout] [data-mode='floating'][data-source-tabs] [data-phone-watch-picture] { top: 32px; }
 [data-phone-watch-layout] [data-source-tabs] [data-phone-watch-gesture] { top: 32px; }
