@@ -9,18 +9,20 @@ const stderrLog: EgressBackend['log'] = ({ kind, host, backend }) => {
 
 /**
  * The one transport of every host process: undici and ws, with the system roots added to Node's trust store. Routes
- * come from the environment (headless session host, server, CLI) or, on desktop, from Chromium (install.ts).
+ * come from the environment (headless session host, server, CLI) or, on desktop, from Chromium (install.ts). The entry
+ * passes `explain` (error-text.ts): this module stays free of the interface texts, which workers do not load.
  */
-export function installNodeEgress({ routes = envRoutes(), name = 'node-env', log = stderrLog }: { routes?: RoutesFor; name?: string; log?: EgressBackend['log'] } = {}): void {
+export function installNodeEgress({ routes = envRoutes(), name = 'node-env', log = stderrLog, explain }: { routes?: RoutesFor; name?: string; log?: EgressBackend['log']; explain?: EgressBackend['explain'] } = {}): void {
   installSystemCertificates()
   installProxyRoutes(routes)
-  installEgress(createEgress(nodeEgressBackend({ name, routes, log })))
-  installEnvironmentFetch(createEnvironmentFetch(log))
+  installEgress(createEgress(nodeEgressBackend({ name, routes, log, explain })))
+  installEnvironmentFetch(createEnvironmentFetch(log, explain))
 }
 
 /**
  * Worker processes make requests only on behalf of a harness, in its environment. They install nothing else, so a host
  * request added to a worker later fails loudly ("no backend installed") instead of leaving without the system proxy.
+ * No language either: their proxy failures stay `egress <kind>`, which the renderer puts into the person's own.
  */
 export function installWorkerEgress(): void {
   installSystemCertificates()

@@ -12,7 +12,7 @@ import type { FillInput } from './beta-runtime-port'
 /** Polled while the person may still answer the card on their desktop. */
 const POLL_MS = 3_000
 const POLL_FOR_MS = 31 * 60_000
-type Selection = { form: string; account: string; password: string; submitter?: string }
+type Selection = { account: string; password: string }
 export interface ServerPasswordHost {
   ownerId(): Promise<string | null>
   thisDevice(): Promise<string>
@@ -24,13 +24,15 @@ export interface ServerPasswordHost {
   deliverSave(sessionId: string, requestId: string, status: string, credentialId?: string): Promise<void>
   /** This server's private home: the delivery key lives there. */
   home(): string
-  privateLogin(sessionId: string, input: { url: string; origin: string; selection: Selection; account: string; password: string; signal: AbortSignal }):
-    Promise<{ status: string; cookies: number }>
+  /** Signs in in a browser of this server's own; null on a personal computer, whose Agent works in the person's tabs. */
+  privateLogin: ((sessionId: string, input: { url: string; origin: string; selection: Selection; account: string; password: string; signal: AbortSignal }) =>
+    Promise<{ status: string; error?: string }>) | null
 }
 const unavailable = () => new Error('password_server_unavailable')
 
 /**
- * The password tools on a Gugu server (「本机送」, server-delivery.ts): the same Agent surface as on a desktop, each step
+ * The password tools on a Gugu server (「本机送」, server-delivery.ts), and in a computer's account process, which finds
+ * and saves this way but fills in and runs nothing yet: the same Agent surface as on a desktop, each step
  * answered by the account's desktop that keeps the vault. The request is opened in the Agent's own session here; the
  * outcome is polled from the desktop and told to that session like a local one.
  */
@@ -86,19 +88,22 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
 
   return Object.freeze({
     async run() {
-      return { status: 'not_available', retry: false, error: 'password_run works only for agents on a desktop computer, not on a Gugu server.' }
+      return { status: 'not_available', retry: false, error: host.privateLogin ? 'password_run works only for agents on a desktop computer, not on a Gugu server.'
+        : 'Gugu cannot run commands with saved secrets on this computer yet. Tell the person; do not retry.' }
     },
     async list(context: GuguMcpContext, search: CredentialSearch = {}) {
       // The desktop answers with this Agent's view of every credential; the search runs here, the same as on a desktop.
       return searchCredentials((await vault<AgentCredential[]>({ op: 'list', caller: await caller(context) })).result, search)
     },
     async request(context: GuguMcpContext, _lifetime: AbortSignal, input: FillInput) {
+      if (!host.privateLogin) return { status: 'not_available', retry: false,
+        error: 'Gugu cannot fill in passwords on this computer yet. Tell the person that, and ask them to sign in (or type the value) themselves in the tab you have open; do not retry, and never ask for the password in chat.' }
       // A server's browser takes a login for now: 账号 and 密码 into one form, from the credential of that website.
       const account = input.fill.filter(entry => !entry.code && ['账号', 'account', 'username', '用户名'].includes(entry.field.trim().toLowerCase()))
       const password = input.fill.filter(entry => !entry.code && ['密码', 'password'].includes(entry.field.trim().toLowerCase()))
-      if (!input.credentialId || !input.form || input.fill.length !== 2 || account.length !== 1 || password.length !== 1)
-        return { status: 'invalid_request', retry: false, error: 'On a Gugu server, password_fill fills a login: credentialId, form, and fill with 账号 and 密码.' }
-      const selection: Selection = { form: input.form, account: account[0]!.into, password: password[0]!.into, ...(input.submit ? { submitter: input.submit } : {}) }
+      if (!input.credentialId || input.fill.length !== 2 || account.length !== 1 || password.length !== 1)
+        return { status: 'invalid_request', retry: false, error: 'On a Gugu server, password_fill signs in: credentialId, and fill with exactly 账号 and 密码.' }
+      const selection: Selection = { account: account[0]!.into, password: password[0]!.into }
       const who = await caller(context)
       let origin: string
       try { origin = httpsOrigin(new URL(input.url).origin) } catch { throw unavailable() }
@@ -123,7 +128,7 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
     },
     async start(context: GuguMcpContext, requestId: string) {
       const who = await caller(context), login = logins.get(requestId)
-      if (!login || login.caller.sessionId !== who.sessionId || login.caller.agentId !== who.agentId) throw unavailable()
+      if (!host.privateLogin || !login || login.caller.sessionId !== who.sessionId || login.caller.agentId !== who.agentId) throw unavailable()
       logins.delete(requestId)
       const key = await serverDeliveryKey(host.home())
       const { sealed } = await ask<{ sealed: string }>(login.desktop, { op: 'release', caller: who, requestId, serverKey: key.publicKey })
@@ -131,8 +136,8 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
       let secrets: { account: string; password: string }
       try { secrets = releasedSchema.parse(JSON.parse(opened.toString('utf8'))) } finally { opened.fill(0); key.secretKey.fill(0) }
       const outcome = await host.privateLogin(who.sessionId, { url: login.url, origin: login.origin, selection: login.selection,
-        account: secrets.account, password: secrets.password, signal: AbortSignal.timeout(120_000) }).catch(() => ({ status: 'unavailable', cookies: 0 }))
-      return { status: outcome.status }
+        account: secrets.account, password: secrets.password, signal: AbortSignal.timeout(120_000) }).catch(() => ({ status: 'unavailable', error: undefined }))
+      return { status: outcome.status, ...(outcome.error ? { error: outcome.error } : {}) }
     },
     async save(context: GuguMcpContext, input: SaveProposal & { origin: string; credentialId?: string }) {
       const who = await caller(context)

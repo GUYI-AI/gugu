@@ -3,7 +3,6 @@ import { readPhoneFreeCreditsStatus } from '../mobile/phone-free-credits/phoneFr
 import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
 import { conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
@@ -20,7 +19,7 @@ import { getLocaleSnapshot } from '@/i18n/runtime'
 import type { AppPlatform, SystemPermission, SystemPermissionState } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
-import { openInApps, saveStreamToDevice, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
+import { copyImage, openInApps, saveStreamToDevice, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
 import { nativeMediaPermissions } from './capacitorMediaPermissions'
 import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
@@ -234,11 +233,11 @@ export const capacitorPlatform: AppPlatform = {
   },
   watchOpenedLinks: watchNativeOpenedLinks,
   readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,
-  // 国内版第一版没有「手机当设备」;对应的系统权限和组件由 android/app/src/cn 的清单拿掉。
-  capabilities: { ...base.capabilities, clipboard: true, barcodeScan: true, notifications: true, backgroundWatch: true, appUpdates: true, shareToApps: true, externalFileOpen: true, mobileApps: true, phoneDevice: !CN_BUILD, get conversationNotifications() { return conversationNotificationsAvailable() }, get phoneAgentHost() { return nativePhoneAgentHostAvailable('android') } },
+  capabilities: { ...base.capabilities, clipboard: true, barcodeScan: true, notifications: true, backgroundWatch: true, appUpdates: true, shareToApps: true, externalFileOpen: true, mobileApps: true, phoneDevice: true, get conversationNotifications() { return conversationNotificationsAvailable() }, get phoneAgentHost() { return nativePhoneAgentHostAvailable('android') } },
   async writeClipboardText(value) {
     await Clipboard.write({ string: value })
   },
+  writeClipboardImage: copyImage,
   // @@@android-app-update 应用内更新:与桌面同一套接口、同一个状态形状,界面不分宿主(见 capacitorAppUpdate.ts)。
   checkForUpdates,
   updateState,

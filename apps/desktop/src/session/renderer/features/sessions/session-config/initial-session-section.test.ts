@@ -4,6 +4,11 @@ import { SubscriptionConnections } from '@renderer/features/settings/subscriptio
 import { observer } from 'mobx-react-lite';
 import { composerDrafts } from '../composer-drafts';
 import { useCreateSessionCallback } from '../create-session-modal/use-create-session-callback';
+import { draftPermissionMode } from './initial-session-derive';
+import { NewSessionComposer } from '../new-session-composer';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import type { GuguPermissionMode } from '@gugu/session-core/acp';
+import type { AgentCapabilities } from '@shared/core/agents/agent-payload';
 import type { CreateSessionState } from '../create-session-modal/use-create-session-state';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
@@ -188,6 +193,7 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
 });
 
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
+  getGitRepositoryStore: vi.fn(),
   getProjectManagerStore: vi.fn(() => ({ projects: new Map() })),
   asMounted: vi.fn(() => undefined),
   getProjectStore: vi.fn(() => undefined),
@@ -1451,10 +1457,9 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
-  it('clears project-specific issue and permission choices while preserving the draft prompt', async () => {
+  it('clears project-specific issue choices and keeps the prompt and the picked permission when the project changes', async () => {
     const options = { resetPromptOnProjectChange: false };
     await renderProbe('project-1', options);
-    const defaultPermission = latestState?.permissionMode;
 
     await act(async () => {
       latestState?.setPrompt('Preserve this draft');
@@ -1473,7 +1478,7 @@ describe('useInitialSessionState', () => {
     expect(latestState?.issueContext).toBeNull();
     expect(latestState?.issueContextEditorOpen).toBe(false);
     expect(latestState?.issueMentionContexts).toEqual({});
-    expect(latestState?.permissionMode).toBe(defaultPermission);
+    expect(latestState?.permissionMode).toBe('full-access');
   });
 
   it('removes one issue mention context without removing other issues', async () => {
@@ -3239,5 +3244,192 @@ describe('first-use model defaults (#7582)', () => {
 
   it('uses the free default when Claude’s preferred model is unavailable', () => {
     expect(resolvePlatformModel({ ...catalog, models: [luna] }, 'claude', undefined, null, false)).toBe(luna.id);
+  });
+});
+
+describe('the permission picked in the box is the one the agent starts with', () => {
+  let root: Root;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+    followRendererSession('SIGNED_IN', 'fixture-owner');
+    mocks.invoke.mockRejectedValue(new Error('No handler registered'));
+    mocks.createSession.mockReset().mockResolvedValue(undefined);
+    harnessCatalog(READY_CATALOG);
+    settingsStore.reset();
+    settingsStore.set('sessions', { autoGenerateName: false, autoApproveByDefault: true, includeIssueContextByDefault: false });
+    // The engines' own declarations, not the fixtures above: what a tier becomes for each is read from them.
+    agentFixtureRef.current = (['codex', 'claude', 'pi', 'hermes', 'mimocode'] as const).map((id) => ({
+      id, name: id, installOptions: [], status: 'available', reading: 'installed', capabilities: pluginRegistry.get(id)!.capabilities,
+    }));
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost' });
+    vi.stubGlobal('window', dom.window);
+    vi.stubGlobal('document', dom.window.document);
+    vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
+    vi.stubGlobal('Event', dom.window.Event);
+    vi.stubGlobal('localStorage', dom.window.localStorage);
+    root = createRoot(dom.window.document.getElementById('root')!);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    agentFixtureRef.current = undefined;
+    composerDrafts.discard('box');
+    vi.unstubAllGlobals();
+  });
+
+  type Engine = 'codex' | 'claude';
+  const ASK = { codex: ':read-only', claude: 'default' };
+  const render = (props: Partial<React.ComponentProps<typeof NewSessionComposer>> & { computer?: string; engine?: Engine }) => {
+    const { computer = 'local', engine = 'codex', ...rest } = props;
+    return act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient },
+      React.createElement(NewSessionComposer, { key: computer, draftKey: 'box', projectId: undefined, workspaceId: rest.projectId ? `${rest.projectId}-root` : null, preferredProvider: engine, ...rest }))));
+  };
+  const pickAsk = async () => {
+    expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+    await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+  };
+  const send = () => act(async () => chatComposerProps().onSubmit('touch a file'));
+  /** The engine's own name of the tier the session was created with. */
+  const startedAs = (engine: Engine | 'pi' | 'hermes' | 'mimocode') => {
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    const { permissionMode } = (mocks.createSession.mock.calls[0]![0] as { sessionConfig: { initialSession: { permissionMode: GuguPermissionMode } } }).sessionConfig.initialSession;
+    const { autoApprove } = pluginRegistry.get(engine)!.capabilities;
+    return autoApprove.kind === 'supported' ? autoApprove.modes?.[permissionMode]?.id : undefined;
+  };
+
+  it.each([
+    ['codex', {}], ['claude', {}],
+    ['codex', { birthChatId: 'chat-1', agentCardChatId: 'chat-1' }], ['claude', { birthChatId: 'chat-1', agentCardChatId: 'chat-1' }],
+  ] as const)('%s, sent before a folder is chosen %j', async (engine, group) => {
+    let choose!: (chosen: boolean) => void;
+    const askFolder = () => new Promise<boolean>((resolve) => { choose = resolve; });
+    composerDrafts.set('box', 'touch a file');
+    await render({ engine, ...group, askFolder });
+    await pickAsk();
+    await send();
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    await render({ engine, ...group, projectId: 'project-1' });
+    await act(async () => choose(true));
+    expect(startedAs(engine)).toBe(ASK[engine]);
+  });
+
+  it.each(['codex', 'claude'] as const)('%s, another folder', async (engine) => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ engine, projectId: 'project-1' });
+    await pickAsk();
+    await render({ engine, projectId: 'project-2' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    await send();
+    expect(startedAs(engine)).toBe(ASK[engine]);
+  });
+
+  it('leaving the page and coming back', async () => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await act(async () => root.render(null));
+    await render({ projectId: 'project-1' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    await send();
+    expect(startedAs('codex')).toBe(ASK.codex);
+  });
+
+  it('a folder on another computer, which opens the box anew', async () => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await render({ projectId: 'project-2', computer: 'other-computer' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    await send();
+    expect(startedAs('codex')).toBe(ASK.codex);
+  });
+
+  it.each(['codex', 'claude'] as const)('%s, picked for the next one while the last is still being created', async (engine) => {
+    let created!: () => void;
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((resolve) => { created = resolve; }));
+    composerDrafts.set('box', 'the first');
+    await render({ engine, projectId: 'project-1' });
+    await send();
+    await act(async () => composerDrafts.forKey('box').setPrompt('the second'));
+    await pickAsk();
+    await act(async () => created());
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    mocks.createSession.mockClear();
+    await send();
+    expect(startedAs(engine)).toBe(ASK[engine]);
+  });
+
+  it('picked for the first and left alone: the next one opens with it, and shows nothing else on the way', async () => {
+    let created!: () => void;
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((resolve) => { created = resolve; }));
+    remember({ provider: 'codex', permissionMode: 'full-access' });
+    composerDrafts.set('box', 'the first');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await send();
+    await act(async () => composerDrafts.forKey('box').setPrompt('the second'));
+    const shown = new Set<unknown>();
+    let props = mocks.lastChatComposerProps;
+    Object.defineProperty(mocks, 'lastChatComposerProps', { configurable: true, get: () => props, set: (next: ChatComposerProps) => { props = next; shown.add(next.selectedPermissionMode); } });
+    try { await act(async () => created()); }
+    finally { Object.defineProperty(mocks, 'lastChatComposerProps', { configurable: true, writable: true, value: props }); }
+    expect(composerDrafts.forKey('box').permissionMode).toBeNull();
+    expect([...shown]).toEqual(['read-only']);
+  });
+
+  it('is gone with the sent draft: a box nobody picked in starts from the last used one', async () => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await send();
+    expect(startedAs('codex')).toBe(ASK.codex);
+    expect(composerDrafts.forKey('box').permissionMode).toBeNull();
+    await act(async () => remember({ provider: 'codex', permissionMode: 'full-access' }));
+    expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+    await render({ projectId: 'project-2' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+  });
+
+  describe('after changing the agent', () => {
+    const change = (id: string) => act(async () => chatComposerProps().onAgentChange?.(id));
+    const codexAsk = async () => {
+      composerDrafts.set('box', 'touch a file');
+      remember({ provider: 'codex' });
+      await render({ projectId: 'project-1', preferredProvider: undefined });
+      await pickAsk();
+    };
+
+    it.each([
+      ['pi', 'read-only', 'approval-required'],
+      // These two have no tier that asks before everything: the box says which one it is instead.
+      ['hermes', 'edit', 'default'],
+      ['mimocode', 'edit', 'build'],
+    ] as const)('%s shows the tier it starts with: %s', async (id, tier, native) => {
+      await codexAsk();
+      await change(id);
+      expect(chatComposerProps().selectedPermissionMode).toBe(tier);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toContain(tier);
+      await send();
+      expect(startedAs(id)).toBe(native);
+    });
+
+    it('the pick comes back with an agent that has it', async () => {
+      await codexAsk();
+      await change('hermes');
+      await change('codex');
+      expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+      await send();
+      expect(startedAs('codex')).toBe(ASK.codex);
+    });
+  });
+
+  it('a tier only the chat panel can hold is not used in the terminal', () => {
+    const draft = (id: 'pi' | 'antigravity', sessionpageSurface: 'acp' | 'tui') => draftPermissionMode({
+      capabilities: pluginRegistry.get(id)!.capabilities as unknown as AgentCapabilities, providerId: id, unattended: false,
+      autoApproveByDefault: true, lastStartedConfiguration: null, permissionModeOverride: 'read-only', sessionpageSurface,
+    }).permissionMode;
+    expect([draft('pi', 'acp'), draft('antigravity', 'acp')]).toEqual(['read-only', 'read-only']);
+    expect([draft('pi', 'tui'), draft('antigravity', 'tui')]).toEqual(['full-access', 'edit']);
   });
 });

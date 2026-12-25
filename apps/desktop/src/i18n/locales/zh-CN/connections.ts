@@ -1,5 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-
 export default {
   "device": "设备",
   "platform": "平台",
@@ -55,7 +53,7 @@ export default {
     "authorizationUnavailable": "暂时无法使用授权所需的云端服务。",
     "authorizationTimedOut": "授权环境准备超时，尚未开始授权。",
     "authorizationCreditsExhausted": "积分不足，无法开始授权。",
-    "authorizationMembershipExpired": CN_BUILD ? '暂时无法开始授权。' : "会员已到期，无法开始授权。",
+    "authorizationMembershipExpired": "会员已到期，无法开始授权。",
     "title": "连接应用",
     "note": "账号服务和设备上的数据，供{{name}}执行任务时使用",
     "pageSub": "连接服务与数据，供{{name}}使用。",

@@ -4,7 +4,6 @@ export default {
     "reload": "重新加载"
   },
   "firstInstallImport": {
-    "descriptionWithoutModels": "从这台电脑导入规则、技能和 MCP 服务器",
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
     "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
@@ -365,7 +364,7 @@ export default {
       "loadFailed": "读取智能体失败",
       "actionFailed": "操作失败",
       "tasks": "智能体",
-      "agentSettings": "智能体设置",
+      "agentDetails": "详情",
       "menu": "更多",
       "cancel": "取消",
       "stop": "停止当前智能体",
@@ -559,22 +558,6 @@ export default {
       "consentRequired": "请升级到新版咕咕后再注册。",
       "notRegistered": "此邮箱尚未注册。请点击「换邮箱」返回，再点击「新用户注册」。"
     },
-    "phone": {
-      "subtitle": "用手机号登录，没注册过的会自动注册",
-      "label": "手机号",
-      "placeholder": "请输入手机号",
-      "agreeFirst": "请先勾选同意协议",
-      "sendCode": "获取验证码",
-      "sentTo": "验证码已发送至 +86 {{phone}}",
-      "change": "换个手机号",
-      "invalid": "请输入 11 位中国大陆手机号",
-      "codeRejected": "验证码不对或已过期",
-      "tooSoon": "发送太频繁，{{seconds}} 秒后再试",
-      "limitMinutes": "发送次数太多，请 {{minutes}} 分钟后再试",
-      "limitHours": "发送次数太多，请 {{hours}} 小时后再试",
-      "smsUnavailable": "短信暂时发不出，请稍后再试",
-      "banned": "这个账号已被封禁，无法登录"
-    },
     "otpLabel": "验证码",
     "or": "或",
     "invalidEmail": "邮箱地址格式不正确",
@@ -582,13 +565,6 @@ export default {
     "emailNotAuthorized": "这台服务器还不能给这个邮箱发信，请让管理员配置发信服务（SMTP）。",
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
-    "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
-    "cnConsent": {
-      "title": "服务条款与隐私政策",
-      "agree": "同意并继续",
-      "signOut": "退出登录",
-      "failed": "没保存成功，请重试。"
-    },
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
@@ -956,6 +932,7 @@ export default {
     "spaceSignInAgain": "需要重新登录",
     "spaceSignInClose": "关闭",
     "spaceSwitchFailed": "没能切换账号",
+    "spaceKept": "还在原来的账号。刚登录的账号已放进账号菜单，任务结束后可以从那里切换。",
     "spaceList": "这台电脑上登录的账号",
     "back": "返回",
     "chats": "对话",
@@ -1031,7 +1008,6 @@ export default {
       "unownedAgentDm": "他人的智能体不能私聊，请在共享群聊中与它协作"
     },
     "update": {
-      "availableDescription": "选择“更新”开始下载，或选择“稍后”。",
       "availableTitle": "发现新版本",
       "availableVersion": "发现新版本 v{{version}}",
       "download": "更新",
@@ -1046,11 +1022,9 @@ export default {
         "unknown": "未知错误，请稍后重试。"
       },
       "failedTitle": "更新失败",
-      "later": "稍后",
       "manualDescription": "将咕咕拖入“应用程序”替换旧版，然后重新打开以完成更新。",
       "manualTitle": "安装包已打开",
       "preparing": "准备下载…",
-      "readyDescription": "点击“立即重启更新”安装新版。",
       "readyTitle": "新版本已就绪",
       "restarting": "正在重启…",
       "restartNow": "立即重启更新",

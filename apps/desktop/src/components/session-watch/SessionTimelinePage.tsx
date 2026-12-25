@@ -22,6 +22,7 @@ import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
+import { VoiceCallSlot } from '@renderer/features/sessions/voice-call/voice-call-slot'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
@@ -172,8 +173,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
   useOwnedAgentEntries()
-  // 「智能体设置」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
-  const settingsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
+  // 「详情」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
+  const detailsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
@@ -250,9 +251,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // The centered phone header puts App navigation in the same overflow as session actions.
   const headerActions = (
     <>
+      <VoiceCallSlot sessionId={session.conversationId} />
       <CloudWakeAction credit={wakeCredit} lost={wakeIssue?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems || settingsAgentId ? (
+      {canManage || appItems || detailsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -340,7 +342,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} settingsAgentId={settingsAgentId} />
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={detailsAgentId} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>

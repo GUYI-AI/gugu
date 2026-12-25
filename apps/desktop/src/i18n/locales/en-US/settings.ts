@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -15,7 +14,6 @@ export default {
     "cancelling": "Cancelling…",
     "continueLocalCleanup": "Continue local cleanup",
     "code": "Email verification code",
-    "smsCode": "SMS code",
     "resend": "Resend code",
     "cancel": "Cancel",
     "deleting": "Closing account…",
@@ -111,7 +109,6 @@ export default {
     "unlinked": "Not linked",
     "linkGoogle": "Link Google",
     "unlinkGoogle": "Unlink Google",
-    "phone": "Phone number",
     "sameEmailNote": "Your sign-in email matches Google. Change your email before unlinking Google.",
     "working": "Working…",
     "retry": "Retry",
@@ -374,7 +371,7 @@ export default {
       "manual": "Run on the device",
       "verified": "I verified this fingerprint independently",
       "trust": "Update trust and connect",
-      "promptTitle": "SSH sign-in · {{name}}",
+      "promptTitle": "SSH sign-in, {{name}}",
       "backToTask": "Back to agent",
       "heartbeat": "Heartbeat",
       "reportedUpdate": "Last reported update",
@@ -636,7 +633,6 @@ export default {
       "confirmationRequired": "Updating Gugu on {{name}} requires a restart. Choose when to restart.",
       "waitingIdle": "Agents are running on {{name}}. It will update once they are idle.",
       "updateNow": "Restart and update now",
-      "later": "Later",
       "updateNowConfirm": "Restart Gugu on {{name}} now? Agents running there may be interrupted.",
       "confirmRestart": "Restart",
       "reinstall": "Gugu server on {{name}} is too old to update automatically. Run the install command on the device again:",
@@ -890,7 +886,7 @@ export default {
       "signInNoAccount": "Open Gugu and sign in with this account; the device will appear above.",
       "steps": {
         "mac1": "Open the downloaded .dmg and drag 咕咕 into Applications.",
-        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Devices → What this computer can do in its Gugu and connect.",
+        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Device control in its Gugu and connect.",
         "windows1": "Run the downloaded installer.",
         "desktop3": "Agents can run on this computer; calendar, files and other actions for the assistant are Mac-only for now.",
         "linux1": "Make it executable: right-click the file → Properties → turn on \"Allow executing file as program\", or run the command below in a terminal.",
@@ -1135,7 +1131,7 @@ export default {
     "invalidTier": "Could not read membership information. Update the app and try again."
   },
   "model": {
-    "membersOnly": CN_BUILD ? 'Not available to this account' : "Available with a membership",
+    "membersOnly": "Available with a membership",
     "noMatch": "No matching models",
     "providerName": "Gugu",
     "providedDescription": "Included with your Gugu account",

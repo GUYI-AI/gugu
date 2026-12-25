@@ -4,6 +4,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { Trans, useTranslation } from 'react-i18next'
 import { authService } from '../lib/auth'
+import { AccountKeptError } from '../lib/accountKeptError'
+import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
@@ -22,10 +24,6 @@ import { SignupConsentStep } from './login/SignupConsentStep'
 import { signupConsentAdapter } from './login/signupConsentRuntime'
 import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { PhoneLogin } from './login/PhoneLogin'
-import { completeCodeSignIn } from './login/completeCodeSignIn'
-import { stepMotion } from './login/stepMotion'
 import { Fold, OwnServerEntry, OwnServerField, OwnServerLine } from './login/OwnServer'
 import { useOwnServerForm } from './login/ownServerStore'
 import { edition } from '@gugu/edition/renderer'
@@ -44,6 +42,10 @@ function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
   return <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={label} draggable={false} />
 }
 
+function stepMotion(reduceMotion: boolean, enterFrom: number) {
+  return { initial: reduceMotion ? false as const : { opacity: 0, x: enterFrom }, animate: { opacity: 1, x: 0 },
+    transition: reduceMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' as const } }
+}
 /** While an address is being typed, the form's button connects to it. */
 function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loading: boolean; label: string }) {
   return <Button type="submit" variant="primary" size="xl" disabled={disabled} className="gugu-auth-submit">
@@ -136,10 +138,20 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     setLoading(true)
     setSubmitFailed(false)
     try {
-      const failure = await completeCodeSignIn(t, () => authService.verifyLoginOtp(email, otpCode))
-      if (!failure) return
-      // While resend is disabled, ask the user to check the digits.
-      setError(failure.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : failure.error!)
+      const attempt = sessionCoordinator.beginInteractiveLogin()
+      const result = await authService.verifyLoginOtp(email, otpCode)
+      let failure: string | undefined
+      if (!result.success) {
+        // While resend is disabled, ask the user to check the digits.
+        failure = result.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : result.error ?? t('auth.verifyFailed')
+      } else if (result.session) {
+        await sessionCoordinator.acceptInteractiveSession(attempt, result.session).catch((error: unknown) => {
+          // The coordinator already logs why the local save failed.
+          failure = error instanceof AccountKeptError ? error.message : t('auth.sessionStorageFailed')
+        })
+      }
+      if (failure === undefined) return
+      setError(failure)
       setSubmitFailed(true)
     } finally {
       verifying.current = false
@@ -227,15 +239,6 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
     }} /></p>}
   </>
-  // The China edition signs in with a phone number: no Google, no email, no server of one's own.
-  const phoneCard = () => <div className="gugu-auth-login">
-    <header className="gugu-auth-heading">
-      <LoginBrandMark mobile={mobile} label={t('brand.name')} />
-      <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
-      <p>{t('auth.phone.subtitle')}</p>
-    </header>
-    <PhoneLogin expired={showPhoneLoginExpiry(mobile, authStatus, false) ? t('auth.sessionExpired') : ''} />
-  </div>
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
       <LoginBrandMark mobile={mobile} label={t('brand.name')} />
@@ -255,7 +258,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
     return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{other.pane ?? (showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
-        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : CN_BUILD ? phoneCard() : loginCard())}</div>
+        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard())}</div>
   }
   return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>

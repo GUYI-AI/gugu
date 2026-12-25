@@ -6,6 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { IpcMain } from 'electron'
 import { enUSDeviceActionGroups, zhCNDeviceActionGroups } from '../../shared/locale-subtables'
+import { hostText } from '../../shared/host-localization'
+import { hostCopy } from '../foundation/host-locale-store'
 import {
   DEVICE_ACTION_RESULT_ACK_RPC_TYPE,
   DEVICE_ACTION_RPC_TYPE,
@@ -91,8 +93,8 @@ export function createDeviceActionsRuntime(input: {
   platform?: NodeJS.Platform
 }): DeviceActionsRuntime {
   const store = createDeviceActionGrantsStore(defaultDeviceActionGrantsFile(input.userData))
-  const missing = input.isPackaged
-    ? '这台电脑上的咕咕缺原生组件（安装包不完整），请重新安装咕咕'
+  const missing = () => input.isPackaged
+    ? hostCopy().deviceActions.componentsMissing
     : '开发环境还没编原生组件:在仓库根运行 node scripts/build/build-mac-native.mjs'
   const platform = input.platform ?? process.platform
   let helper: MacHelperClient | null = null
@@ -195,7 +197,7 @@ export function createDeviceActionsRuntime(input: {
         input.log.warn({ group, err: String(error) }, 'device action group connect: could not open System Settings')
         return false
       })
-      return opened ? { ...result, message: `${result.message}(已打开系统设置里对应的那一页)`, openedSettings: true as const } : result
+      return opened ? { ...result, message: hostText(hostCopy().deviceActions.openedSettings, { message: result.message }), openedSettings: true as const } : result
     }
     return result
   }

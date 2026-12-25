@@ -353,15 +353,6 @@ jobs:
         with:
           electron: 'false'
       - run: pnpm exec vitest run --project tooling
-      # The China edition's browser cases run here, on every source pull request: a change that has nothing to do with
-      # China can turn them red, and the full browser project runs only on manual dispatch. A step, not a job of its own:
-      # the pull request is already near the hosted-job budget.
-      - uses: ./.github/actions/setup-playwright
-        with:
-          container-image: ${{ env.PLAYWRIGHT_IMAGE }}
-      - name: China edition browser cases
-        run: pnpm exec vitest run --project session-browser-cn
-        shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
   unit-mac:
     name: macOS unit tests
     needs: changes
@@ -540,10 +531,11 @@ jobs:
           test -x "$RUNNER_TEMP/test-chrome"
           echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/test-chrome" >> "$GITHUB_ENV"
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - name: Agent screenshot regression on the image's Chrome
+      - name: Agent screenshot and server login regressions on the image's Chrome
         run: >-
           pnpm exec vitest run --project session-main --shard=${{ matrix.shard }}/4 --passWithNoTests
           apps/desktop/electron/session/main/core/browser/agent-capture.real-chrome.test.ts
+          apps/desktop/electron/session/main/core/browser/server-private-login.real-chrome.test.ts
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}
