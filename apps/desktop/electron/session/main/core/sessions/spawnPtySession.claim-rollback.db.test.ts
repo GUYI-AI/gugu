@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -202,6 +202,21 @@ describe('spawnPtySession 的启动认领', () => {
       const record = join(root, 'claude', 'projects', '-repo', 'started.jsonl');
       await mkdir(dirname(record), { recursive: true });
       await writeFile(record, `${JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 'started', message: { role: 'user', content: 'typed early' } })}\n`);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it('keeps the id of a harness whose records are in no file of their own', async () => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'hermes' WHERE id = 'started'`);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    // Root reads every folder, whatever its mode.
+    it.skipIf(process.getuid?.() === 0)('keeps the id when a folder its record may be in cannot be read', async () => {
+      const folder = join(root, 'claude', 'projects', '-repo');
+      await mkdir(folder, { recursive: true });
+      await chmod(folder, 0o000);
       await releaseUnusedClaim('started');
       expect(providerSessionIdOf(fixture, 'started')).toBe('started');
     });
