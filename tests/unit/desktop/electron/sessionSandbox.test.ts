@@ -48,6 +48,8 @@ describe('admitSandboxedTool', () => {
     'message_send_as_owner', 'contact_friend', 'message_invite', 'group_add_agent', 'group_set_role', 'group_webhook', 'group_folder_add', 'expert_save', 'password_fill',
     'group_announcement_post', 'topic_delete', 'session_search', 'session_set_parent', 'session_stop',
     'password_credentials', 'owner_friends_list', 'group_avatar_set', 'group_leave', 'activity_list', 'activity_context',
+    'group_bot', 'group_create', 'group_update', 'group_join_decide', 'group_remove_member', 'group_folder_remove', 'topic_invite',
+    'group_announcement_update', 'group_announcement_delete', 'session_archive', 'password_save', 'js_reset',
     'a_tool_nobody_reviewed', 'constructor'])(
     'refuses %s, called by name or through catalog_call', async (tool) => {
       await expect(admitSandboxedTool(plan, tool, {})).rejects.toThrow(REFUSED)
