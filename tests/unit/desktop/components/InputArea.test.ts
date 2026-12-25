@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
-import { ChatStoreProvider, type DraftAttachment, type DraftMention } from '../../../../apps/desktop/src/store/chatContext'
+import { ChatStoreProvider, useDraftStore, type DraftAttachment, type DraftMention } from '../../../../apps/desktop/src/store/chatContext'
 import { chatStore, createReactHarness, holdContacts, message } from '../../../support/testHarness'
 import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
@@ -514,10 +514,18 @@ describe('ChatMessageComposer', () => {
   it('requires Send publicly to publish a private reply and defaults a new reply back to private', async () => {
     const onSend = vi.fn(async () => {})
     const source = message({ sender_user_id: 'ada', to_user_ids: ['me'], is_whisper: true })
-    const renderQuote = async () => harness.render(createElement(ChatMessageComposer, {
-      onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me',
-      quoteContent: { messageId: source.id, senderName: 'Ada', content: 'private', source },
-    }))
+    // The store is the app's own: the choice to go public lives in the chat's draft, and ends with the quote it was made for.
+    let reply!: () => void
+    const Host = () => {
+      const drafts = useDraftStore()
+      reply = () => drafts.setDraftQuote('group-1', { messageId: source.id, senderName: 'Ada', content: 'private', source })
+      return createElement(ChatStoreProvider, { value: { ...chatStore(), ...drafts } }, createElement(ChatMessageComposer, {
+        onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me',
+        quoteContent: drafts.draftQuotes['group-1'], onQuoteConsumed: () => drafts.setDraftQuote('group-1', null),
+      }))
+    }
+    const renderQuote = async () => { await act(async () => reply()) }
+    await harness.render(createElement(Host))
     await renderQuote()
     await act(async () => { (container.querySelector('button[aria-label="改为公开发送"]') as HTMLButtonElement).click() })
     await typeInComposer('public reply')
@@ -556,7 +564,7 @@ describe('ChatMessageComposer', () => {
   it('sends a draft kept private to a peer as a whisper without any reply, and drops that audience after sending', async () => {
     const onSend = vi.fn(async () => {})
     let draftWhispers: Record<string, string> = { 'group-1': 'ada' }
-    const setDraftWhisper = vi.fn((chatId: string, userId: string | null) => { draftWhispers = { ...draftWhispers }; if (userId) draftWhispers[chatId] = userId; else delete draftWhispers[chatId] })
+    const setDraftWhisper = vi.fn((chatId: string, userId: string | false | null) => { draftWhispers = { ...draftWhispers }; if (userId) draftWhispers[chatId] = userId; else delete draftWhispers[chatId] })
     const renderComposer = () => harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers, setDraftWhisper } },
       createElement(ChatMessageComposer, { onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me', groupMembers: [rosterMember('ada', 'Ada')] })))
     await renderComposer()
@@ -571,10 +579,10 @@ describe('ChatMessageComposer', () => {
   })
   it('preserves the reply id when whisper mode was selected manually', async () => {
     const onSend = vi.fn(async () => {})
-    await harness.render(createElement(ChatMessageComposer, {
-      onSend, currentUserId: 'me', whisperTarget: { userId: 'ada', displayName: 'Ada' },
+    await harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers: { 'group-1': 'ada' } } }, createElement(ChatMessageComposer, {
+      onSend, chatId: 'group-1', currentUserId: 'me',
       quoteContent: { messageId: 'public-source', senderName: 'Ada', content: 'public', source: message({ is_whisper: false }) },
-    }))
+    })))
     await typeInComposer('manual private reply')
     await clickSend()
     expect(onSend).toHaveBeenCalledWith('manual private reply', expect.objectContaining({ toUserIds: ['ada'], isWhisper: true, replyToMessageId: 'public-source' }))
@@ -582,14 +590,15 @@ describe('ChatMessageComposer', () => {
   it('#1641 preserves @, reply, whisper, DM, and @all routing precedence', async () => {
     const agent = rosterMember('agent-codex', 'Codex 8', 'agent')
     const onSend = vi.fn(async () => {})
-    const render = async (props: Record<string, unknown>) => {
-      await harness.render(createElement(ChatMessageComposer, {
+    const render = async (props: Record<string, unknown>, whisperTo?: string) => {
+      const draftWhispers: Record<string, string> = whisperTo ? { 'group-1': whisperTo } : {}
+      await harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers } }, createElement(ChatMessageComposer, {
         onSend,
         chatId: 'group-1',
         isGroupChat: true,
         groupMembers: [agent],
         ...props,
-      }))
+      })))
       await flush()
     }
     await render({})
@@ -606,7 +615,7 @@ describe('ChatMessageComposer', () => {
       toUserIds: [],
       replyToMessageId: 'message-1',
     }))
-    await render({ whisperTarget: { userId: 'human-private', displayName: '私聊对象' } })
+    await render({}, 'human-private')
     await typeInComposer('Codex 8 这条只发给人类')
     await clickSend()
     expect(onSend).toHaveBeenLastCalledWith('Codex 8 这条只发给人类', expect.objectContaining({
@@ -839,11 +848,10 @@ describe('ChatMessageComposer', () => {
     expect(document.body.querySelector('[role="listbox"]')).toBeNull()
   })
   it('shares attachment chips and preserves the whisper / quote close controls', async () => {
-    await harness.render(createElement(ChatMessageComposer, {
+    await harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers: { 'group-1': 'u-1' } } }, createElement(ChatMessageComposer, {
       onSend: vi.fn(async () => {}), chatId: 'group-1',
-      whisperTarget: { userId: 'u-1', displayName: 'Ada' }, onExitWhisper: vi.fn(),
       quoteContent: { messageId: 'm-1', senderName: 'Ada', content: 'hi' }, onQuoteConsumed: vi.fn(),
-    }))
+    })))
     await flush()
     await act(async () => {
       window.dispatchEvent(new CustomEvent('__chat_composer_attach_files', { detail: { files: [new File(['x'], 'note.txt', { type: 'text/plain' })] } }))

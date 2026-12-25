@@ -5,7 +5,7 @@ import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useAttachmentObjectUrl } from '@/lib/attachmentBytes'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import type { ChatMessageComposerProps } from './chatComposerModels'
+import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
 import { FileStorageNotice } from './FileStorageNotice'
 import { OneLineQuote } from './OneLineQuote'
 import { quoteLineText } from './quoteLineText'
@@ -14,7 +14,7 @@ import { shownMemberName } from '../../lib/memberFallbackName'
 import { shownAs } from '../../lib/contactDisplayName'
 import { useContactAliases } from '../../hooks/useContactAliases'
 
-export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & {
+export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & ComposerAudience & {
   /** On a phone each line above the composer takes the whole width (ComposerContextRow). */
   phone?: boolean
 }) {
@@ -52,11 +52,11 @@ export function ComposerContextRow({ phone, children }: { phone?: boolean; child
 }
 
 /** The task composer, agent sessions and IM use the same quote line. Source ids are never presentation. */
-export function MessageQuotePreview({ quote, onClear, testId = 'composer-quote' }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment }; onClear?: () => void; testId?: string }) {
+export function MessageQuotePreview({ quote, onClear, testId = 'composer-quote' }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment; unloaded?: boolean }; onClear?: () => void; testId?: string }) {
   const { t } = useTranslation('messaging')
   // The words given are the quote's (a whole message already written by quoteLineText, an excerpt, a session's prompt):
   // they are made one line the same way.
-  return <OneLineQuote variant="bar" testId={testId} sender={quote.senderName} text={quoteLineText(t, { id: '', content: quote.content }, quote.content).text}
+  return <OneLineQuote variant="bar" testId={testId} sender={quote.senderName} text={quoteLineText(t, { id: '', content: quote.content, unloaded: quote.unloaded }, quote.content).text}
     lead={quote.attachment?.kind === 'image' && <QuoteThumb attachment={quote.attachment} />}
     end={onClear && <IconButton size="sm" aria-label={t('composer.cancelQuote')} title={t('composer.cancelQuote')} onClick={onClear}><X /></IconButton>} />
 }

@@ -55,22 +55,22 @@ const EMPTY_MESSAGES: NonNullable<ChatMessageComposerProps['messages']> = []
 /** Chat-specific delivery and context around the same editor used by ACP tasks. */
 export const ChatMessageComposer = observer(function ChatMessageComposer(props: ChatMessageComposerProps) {
   const { chatId, isGroupChat, groupMembers = EMPTY_MEMBERS, currentUserId, agentStatuses = EMPTY_STATUSES,
-    placeholder, mentionToInsert, onMentionInserted, quoteContent, onExitWhisper: exitWhisper,
+    placeholder, mentionToInsert, onMentionInserted, quoteContent,
     messages = EMPTY_MESSAGES, hidden = false } = props
-  const [publicQuote, setPublicQuote] = useState<typeof quoteContent>(null)
   const replySource = quoteContent?.source
   const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
   const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
-  const whisperTo = props.whisperTarget?.userId ?? (chatId ? draftWhispers[chatId] : undefined)
+  const chosen = chatId ? draftWhispers[chatId] : undefined
+  const whisperTo = chosen || undefined
   const delivery = resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
     toUserIds: whisperTo ? [whisperTo] : [],
-    whisper: whisperTo ? true : quoteContent && publicQuote === quoteContent ? false : undefined })
+    whisper: whisperTo ? true : chosen === false ? false : undefined })
   const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
   const aliases = useContactAliases()
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : identitiesById[privatePeer]?.display_name ?? quoteContent?.senderName ?? privatePeer), aliases[privatePeer]) } : null,
-  [privatePeer, groupMembers, props.whisperTarget, identitiesById, quoteContent?.senderName, aliases])
-  const onExitWhisper = useCallback(() => { setPublicQuote(quoteContent); if (chatId) setDraftWhisper(chatId, null); exitWhisper?.() }, [quoteContent, chatId, setDraftWhisper, exitWhisper])
+    ?? identitiesById[privatePeer]?.display_name ?? quoteContent?.senderName ?? privatePeer, aliases[privatePeer]) } : null,
+  [privatePeer, groupMembers, identitiesById, quoteContent?.senderName, aliases])
+  const onExitWhisper = useCallback(() => { if (chatId) setDraftWhisper(chatId, quoteContent ? false : null) }, [quoteContent, chatId, setDraftWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)

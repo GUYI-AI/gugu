@@ -8,7 +8,7 @@ import type { ChatMessageComposerProps } from '../../../../apps/desktop/src/comp
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 import { readComposer, writeComposer } from '../../../support/composerEditor'
 import { plainTextDoc, serializeDoc } from '../../../../packages/session-ui/src/react/components/prompt-editor/serialize'
-import { useChatStore, useTextDraftStore, ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
+import { useChatStore, useDraftStore, ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
 import { chat, chatStore, clickElement, device } from '../../../support/testHarness'
 import { setComposerVerb, takeComposerCarry } from '../../../../apps/desktop/src/lib/composerVerbBridge'
 import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
@@ -149,7 +149,7 @@ describe('chat editor draft writes', () => {
     let choose!: (chatId: string) => void
     const onSend = vi.fn(() => new Promise<void>((_resolve, fail) => { reject = fail }))
     function Host() {
-      const drafts = useTextDraftStore()
+      const drafts = useDraftStore()
       const [base] = useState(chatStore)
       const [chatId, setChatId] = useState('chat')
       choose = setChatId
@@ -207,7 +207,7 @@ describe('chat editor draft writes', () => {
   it('hydrates closed-chat writes once and preserves each chat on switching', async () => {
     let choose!: (chatId: string) => void
     function Host() {
-      const drafts = useTextDraftStore()
+      const drafts = useDraftStore()
       const [base] = useState(chatStore)
       const [chatId, setChatId] = useState('chat')
       choose = setChatId

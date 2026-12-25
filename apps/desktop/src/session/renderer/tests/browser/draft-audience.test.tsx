@@ -10,7 +10,7 @@ import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { writeChatDraft } from '@/store/chatDraftStorage'
-import { ChatStoreProvider, useDraftAttachmentsStore, useDraftStores } from '@/store/chatContext'
+import { ChatStoreProvider, useDraftAttachmentsStore, useDraftStore } from '@/store/chatContext'
 import { chat, chatStore, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
@@ -33,14 +33,16 @@ const identitiesById = { peer: displayIdentity('peer', { display_name: 'Bo' }), 
 const sendMessage = vi.fn(async (): Promise<string | undefined> => undefined)
 const sendAttachments = vi.fn(async (): Promise<string | undefined> => undefined)
 let cases = 0, open: (chatId: string) => void
+const retracted = new Set<string>()
 
 /** The panel over the draft stores a signed-in account has: what they keep outlives the panel. */
 function Panel({ mobile, main }: { mobile: boolean; main: string }) {
   const [chatId, setChatId] = useState(main)
   open = setChatId
-  const drafts = { ...useDraftStores('user-1'), ...useDraftAttachmentsStore() }
+  const drafts = { ...useDraftStore('user-1'), ...useDraftAttachmentsStore() }
   const messages = chatId === main ? [message({ id: `${main}-from-bo`, chat_id: main, sender_user_id: 'peer', content: 'for you only', is_whisper: true, to_user_ids: ['user-1'] }),
-    message({ id: `${main}-from-cy`, chat_id: main, seq: 2, sender_user_id: 'cy', content: 'for everyone' })] : []
+    message({ id: `${main}-from-cy`, chat_id: main, seq: 2, sender_user_id: 'cy', content: 'for everyone' })]
+    .map(one => retracted.has(one.id) ? { ...one, content: '', retracted_at: '2026-12-25T00:00:00Z' } : one) : []
   const surface = <ChatAreaPanel mobile={mobile} />
   return <ChatStoreProvider value={{ ...chatStore(), ...drafts, identitiesById, messages, sendMessage, sendAttachments, activeChatId: chatId, activeChat: chat({ id: chatId, kind: 'group', name: chatId }) }}>
     {mobile ? <PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>{surface}</PhoneViewportShell> : surface}
@@ -256,4 +258,50 @@ it('is still a whisper when the stored draft was dropped over the cap and typed 
   await restart(main)
   expect(whisperBar()).toContain('悄悄话给 Bo')
   expect(await sent('留着')).toMatchObject({ isWhisper: true, toUserIds: ['peer'], replyToMessageId: `${main}-from-bo` })
+})
+
+/** What the disk holds of a chat’s draft (web and phone keep the table in localStorage). */
+const onDisk = (chatId: string) => Object.entries(localStorage).filter(([key]) => key.includes(`/${chatId}/draft`)).map(([, value]) => String(value)).join('')
+
+it.each(matrix)('a whisper reply made public stays public after $how (phone: $mobile)', async ({ mobile, how }) => {
+  const main = `public-${++cases}`
+  await mount(mobile, main)
+  await replyToTheWhisper()
+  await write('留着')
+  await goPublic()
+  await leave[how](mobile, main)
+  expect(whisperBar()).toBe('')
+  expect(quoteBar()).toContain('for you only')
+  await send(mobile)
+  await until('it is sent', () => sendMessage.mock.calls.length === 1)
+  expect((sendMessage.mock.calls[0] as unknown as [string, { isWhisper?: boolean }])[1].isWhisper).toBeFalsy()
+})
+
+it('stores none of the quoted words: they are read from the message as it now is', async () => {
+  const main = `words-${++cases}`
+  await mount(false, main)
+  await replyToTheWhisper()
+  await write('留着')
+  await new Promise(done => setTimeout(done, 600))
+  expect(onDisk(main)).toContain(`${main}-from-bo`)
+  expect(onDisk(main)).not.toContain('for you only')
+  unmount()
+  retracted.add(`${main}-from-bo`)
+  harness = undefined
+  await page.viewport(1200, 790)
+  harness = createReactHarness()
+  Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
+  await renderWithAppProviders(harness, <LocalizationProvider><Panel mobile={false} main={main} /></LocalizationProvider>)
+  await until('the words are back', () => editor()?.textContent?.includes('留着') === true)
+  expect(quoteBar()).not.toContain('for you only')
+  expect(whisperBar()).toContain('悄悄话给 Bo')
+  expect(await sent('留着')).toMatchObject({ isWhisper: true, toUserIds: ['peer'], replyToMessageId: `${main}-from-bo` })
+})
+
+it('never keeps a stored copy for another audience than the draft’s', () => {
+  const main = `huge-${++cases}`
+  writeChatDraft('user-1', main, { text: 'public words' })
+  expect(onDisk(main)).toContain('public words')
+  writeChatDraft('user-1', main, { text: 'long'.repeat(30_000), whisper: 'peer' })
+  expect(onDisk(main)).toBe('')
 })

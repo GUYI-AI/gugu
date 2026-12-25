@@ -11,7 +11,7 @@ import { useToast } from '../toastContext'
 import { revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
 import { contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
-import type { ChatMessageComposerProps } from './chatComposerModels'
+import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
 import { useChatStore } from '../../store/chatContext'
 import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
@@ -30,8 +30,8 @@ type SendSubmission = {
 }
 
 /** Chat delivery owns recipients and rollback; the shared editor only submits its document. */
-export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
-  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper, groupMembers } = props
+export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAudience, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
+  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, groupMembers } = props
   const { attachments, mentionTargets } = draft
   const { writeDraft, setDraftQuote, setDraftWhisper } = useChatStore('writeDraft', 'setDraftQuote', 'setDraftWhisper')
   const { t } = useTranslation('messaging')
@@ -113,7 +113,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
           const first = firstMentionedUserId(typed, delivery.explicit, members)
           if (first !== undefined) rememberGroupMention(currentUserId, chatId, first)
         }
-        if (whisperTarget) onExitWhisper?.()
+        if (chatId && whisperTarget) setDraftWhisper(chatId, null)
       }
 
       const restore = (error: unknown) => {
@@ -127,7 +127,12 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
         if (chatId && isWhisper) {
           setDraftQuote(chatId, current => quoteContent ?? (current?.source?.is_whisper ? null : current))
           setDraftWhisper(chatId, quoteContent?.source?.is_whisper ? null : whisperTarget?.userId ?? null)
-        } else if (chatId && quoteContent) setDraftQuote(chatId, current => current ?? quoteContent)
+        } else if (chatId && quoteContent) {
+          let restored = false
+          setDraftQuote(chatId, current => { restored = !current; return current ?? quoteContent })
+          // It went in public although it answers a whisper: the person chose that, and it stays chosen.
+          if (restored && quoteContent.source?.is_whisper) setDraftWhisper(chatId, false)
+        }
         if (activeChatIdRef.current === draftChatId) {
           // Preserve edits made while sending; the restored draft reacquires the same files' previews.
           writeDraft(chatId, { at: 'start', text: typed })
@@ -171,7 +176,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, setDraftQuote, setDraftWhisper, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, writeDraft, setDraftQuote, setDraftWhisper, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }
