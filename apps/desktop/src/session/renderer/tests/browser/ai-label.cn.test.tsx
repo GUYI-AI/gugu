@@ -118,6 +118,12 @@ it.each([
   { name: 'a fence inside a quote', words: '> ```sh\n> ls\n> ```', copied: 'ls' },
   { name: 'a list of words', words: '1. Build it\n2. `make test`', copied: '1. Build it\n2. `make test`\n[AI]' },
   { name: 'words under a list item', words: '- `npm i`\n\n    then restart', copied: '- `npm i`\n\n    then restart\n[AI]' },
+  // A `>` that the code itself starts with is not a quote marker.
+  { name: 'a redirect inside a fence', words: '```sh\n  > build.log\n```', copied: '  > build.log' },
+  { name: 'a Python prompt inside a fence', words: '```py\n>>> x = 1\n```', copied: '>>> x = 1' },
+  { name: 'a prompt inside a quoted fence', words: '> ```sh\n> > log\n> ```', copied: '> log' },
+  { name: 'an indented block that starts with a redirect', words: '    > out.txt', copied: '> out.txt' },
+  { name: 'a quoted fence followed by words', words: '> ```sh\n> ls\nDone.', copied: '> ```sh\n> ls\nDone.\n[AI]' },
   { name: 'words around a code block', words: 'Run:\n```\nls\n```', copied: 'Run:\n```\nls\n```\n[AI]' },
 ])('copies $name so that code still runs', ({ words, copied }) => {
   expect(aiCopyText(words, true, '[AI]')).toBe(copied);

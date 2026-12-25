@@ -5,7 +5,7 @@ export function withAiNote(text: string, byAi: boolean | undefined, note: string
   return CN_BUILD && byAi && text.trim() ? `${text}\n${note}` : text
 }
 
-const QUOTE = /^(?:[ \t]*>[ \t]?)*/
+const QUOTE = /^ {0,3}>[ \t]?/
 const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/
 const FENCE = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,}|~{3,})[^`]*$/
 const SPANS = /`[^`]+`/g
@@ -16,11 +16,18 @@ const SPANS = /`[^`]+`/g
  */
 function codeOnly(text: string): string | null {
   const code: string[] = []
-  let fence: { mark: string; indent: number } | null = null
+  let fence: { mark: string; indent: number; quoted: number } | null = null
   // Under a list item, an indented line is that item's text, not an indented block.
   let listed = false
   for (const raw of text.split('\n')) {
-    const line = raw.replace(QUOTE, '')
+    // Inside a fence only the quote levels it opened in are markers: a further `>` is the code's own.
+    let line = raw
+    let quoted = 0
+    while (quoted < (fence?.quoted ?? Infinity) && QUOTE.test(line)) {
+      line = line.replace(QUOTE, '')
+      quoted += 1
+    }
+    if (fence && quoted < fence.quoted) fence = null // the quote ended, and its fence with it
     if (fence) {
       if (line.trim().startsWith(fence.mark) && !line.trim().replaceAll(fence.mark[0]!, '')) fence = null
       else code.push(line.replace(new RegExp(`^ {0,${fence.indent}}`), ''))
@@ -28,7 +35,7 @@ function codeOnly(text: string): string | null {
     }
     const opened = FENCE.exec(line)
     if (opened) {
-      fence = { indent: opened[1]!.length, mark: opened[2]! }
+      fence = { indent: opened[1]!.length, mark: opened[2]!, quoted }
       continue
     }
     if (!line.trim()) continue

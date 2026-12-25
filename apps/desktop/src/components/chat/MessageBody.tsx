@@ -53,6 +53,8 @@ type MessageBodyProps = {
 }
 
 /** A message's body; the comments it was sent with (on a send of several files, its captioned file's) are drawn above it. */
+// The one place a message's file cards learn that an agent made the file. Callers can only judge that by who sent the
+// message, which labels too much; once messages carry the server's own mark, it is read here.
 export function MessageBody(props: MessageBodyProps) {
   return <AiWritten.Provider value={props.byAgent === true}><Body {...props} /></AiWritten.Provider>
 }

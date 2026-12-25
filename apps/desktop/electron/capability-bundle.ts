@@ -1168,7 +1168,7 @@ function guguToolNamingLine(
 
 /** China edition only: a document the agent writes says so inside the file (标识办法 art. 4). Code and data files do not. */
 const AI_FILE_LABEL = CN_BUILD ? `<gugu_ai_label>
-你为用户生成或改写 Word、PDF、幻灯片、Excel、TXT、Markdown 文件时，要在文件里写明「内容由 AI 生成」：Word 和 PDF 写在每一页的页脚左边，9 磅，灰色 #666666，原来的页脚和页码保留，Word 的每一节、首页和奇偶页页脚都要写；幻灯片写在每一页的左下角，12 磅，同样的灰色；Excel 在每张表的数据下面空一行，写在 A 列，9 磅，同样的灰色，打印页脚左边也写，以后往下加数据时先把这行挪走；TXT 和 Markdown 在最后单独一行写「（内容由 AI 生成）」。字体跟正文一样，同一处已经有了就不再加。CSV、JSON 和代码文件里不要写，代码仓库里的文件（比如 README）也不要写。
+你为用户生成或改写 Word、PDF、幻灯片、Excel、TXT、Markdown 文件时，要在文件里写明「内容由 AI 生成」：Word 和 PDF 写在每一页的页脚左边，9 磅，灰色 #666666，原来的页脚和页码保留，Word 的每一节、首页和奇偶页页脚都要写；幻灯片写在每一页的左下角，12 磅，同样的灰色；Excel 在每张表的数据下面空一行，写在 A 列，9 磅，同样的灰色，打印页脚左边也写，以后往下加数据时先把这行挪走；TXT 和 Markdown 在最后单独一行写「（内容由 AI 生成）」。字体跟正文一样，同一处已经有了就不再加。CSV、JSON 和代码文件里不要写，代码仓库里的文件（比如 README）也不要写。用户自己的文件，你只改格式、错别字或填几个数时不要加。
 </gugu_ai_label>
 ` : ''
 
