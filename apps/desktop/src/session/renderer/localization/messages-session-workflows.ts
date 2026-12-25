@@ -22,7 +22,6 @@ export const enUSSessionWorkflowMessages = {
 
   'transcript.copySelection': 'Copy selected text',
   'transcript.aiNote': '(AI-generated content)',
-  'transcript.aiFile': 'AI generated',
   'sessionImport.loading': 'Looking for sessions…',
   'sessionImport.listFailed': 'Failed to read sessions: {error}',
   'sessionImport.emptyNoMatch': 'No matching sessions',
@@ -740,7 +739,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
 
   'transcript.copySelection': '复制所选文字',
   'transcript.aiNote': '（内容由 AI 生成）',
-  'transcript.aiFile': 'AI 生成',
   'sessionImport.loading': '正在查找会话…',
   'sessionImport.listFailed': '读取会话失败：{error}',
   'sessionImport.emptyNoMatch': '无匹配的会话',

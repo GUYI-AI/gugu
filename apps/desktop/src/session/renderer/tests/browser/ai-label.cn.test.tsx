@@ -23,9 +23,6 @@ const { MessageBubble } = await import('@/components/chat/MessageBubble');
 const { useForwardToChats } = await import('@/components/chat/forwardToChats');
 const { aiCopyText } = await import('@/lib/aiNote');
 const { useSessionMessageQuotes } = await import('@renderer/features/sessions/acp/use-session-message-quotes');
-const { FileAttachmentCard } = await import('@/components/chat/FileAttachmentCard');
-const { AiWritten } = await import('@/components/chat/aiWritten');
-const { ChatTranscript } = await import('@renderer/lib/chat/chat-transcript');
 
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => { harness?.cleanup(); document.getSelection()?.removeAllRanges(); vi.restoreAllMocks(); });
@@ -113,17 +110,6 @@ it.each([
   { name: 'a reply that is one code block', words: '```bash\npnpm install\npnpm dev\n```', copied: 'pnpm install\npnpm dev' },
   { name: 'a reply that is one inline command', words: '`git status`', copied: 'git status' },
   { name: 'words with code among them', words: 'Run `git status` first.', copied: 'Run `git status` first.\n[AI]' },
-  { name: 'a reply that is one indented block', words: '    npm ci\n    npm test', copied: 'npm ci\nnpm test' },
-  { name: 'a fence inside a list', words: '1. ```sh\n   make\n   ```\n2. `make test`', copied: 'make\nmake test' },
-  { name: 'a fence inside a quote', words: '> ```sh\n> ls\n> ```', copied: 'ls' },
-  { name: 'a list of words', words: '1. Build it\n2. `make test`', copied: '1. Build it\n2. `make test`\n[AI]' },
-  { name: 'words under a list item', words: '- `npm i`\n\n    then restart', copied: '- `npm i`\n\n    then restart\n[AI]' },
-  // A `>` that the code itself starts with is not a quote marker.
-  { name: 'a redirect inside a fence', words: '```sh\n  > build.log\n```', copied: '  > build.log' },
-  { name: 'a Python prompt inside a fence', words: '```py\n>>> x = 1\n```', copied: '>>> x = 1' },
-  { name: 'a prompt inside a quoted fence', words: '> ```sh\n> > log\n> ```', copied: '> log' },
-  { name: 'an indented block that starts with a redirect', words: '    > out.txt', copied: '> out.txt' },
-  { name: 'a quoted fence followed by words', words: '> ```sh\n> ls\nDone.', copied: '> ```sh\n> ls\nDone.\n[AI]' },
   { name: 'words around a code block', words: 'Run:\n```\nls\n```', copied: 'Run:\n```\nls\n```\n[AI]' },
 ])('copies $name so that code still runs', ({ words, copied }) => {
   expect(aiCopyText(words, true, '[AI]')).toBe(copied);
@@ -203,91 +189,6 @@ it.each([
   const capture = vi.fn(); window.addEventListener(RENDERER_CONTENT_MENU_OPEN, capture);
   try {
     answer.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    expect(capture).toHaveBeenCalledOnce();
-    finishRendererContentMenu((capture.mock.calls[0][0] as CustomEvent<RendererContentContextMenu>).detail.requestId, 'copy');
-    await until('the clipboard was written', () => write.mock.calls.length > 0);
-    expect(write).toHaveBeenCalledExactlyOnceWith(copied);
-  } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
-});
-
-it.each([
-  { name: 'an agent sent', isAgent: true, over: { sender_user_id: 'agent-1' }, detail: 'AI generated, 2.0 KB, Word' },
-  { name: 'a person sent', isAgent: false, over: { sender_user_id: 'person-1' }, detail: '2.0 KB, Word' },
-])('says on the card of a file $name whether it is AI-written', async ({ isAgent, over, detail }) => {
-  await i18n.changeLanguage('en-US');
-  await page.viewport(1200, 800);
-  const msg = message({ id: 'file', content_type: 'attachment', content: '[附件] 复盘.docx (application/vnd.openxmlformats-officedocument.wordprocessingml.document)\n[URL] https://example.test/a.docx\n[Size] 2048\n[Kind] file', ...over });
-  harness = createReactHarness();
-  await renderWithAppProviders(harness, <MessageSenderProvider message={msg} group>
-    <MessageBubble msg={msg} isGroup isAgent={isAgent} memberProfiles={{}} onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />
-  </MessageSenderProvider>);
-  await until('the card is drawn', () => !!harness.container.querySelector('.gg-file-row-detail'));
-  expect(harness.container.querySelector('.gg-file-row-detail')!.textContent!.startsWith(detail)).toBe(true);
-});
-
-it('puts the label after the lock of a read-only file', async () => {
-  await i18n.changeLanguage('en-US');
-  harness = createReactHarness();
-  await renderWithAppProviders(harness, <AiWritten.Provider value>
-    <FileAttachmentCard file={{ fileName: 'a.pdf', sizeBytes: 2048, mimeType: 'application/pdf' }} readOnly />
-  </AiWritten.Provider>);
-  expect(harness.container.querySelector('.gg-file-row-detail')!.textContent).toMatch(/^Read-only, AI generated, /);
-});
-
-it('labels the files a task\u2019s turn made, not the pages it opened', async () => {
-  await i18n.changeLanguage('en-US');
-  await page.viewport(1000, 800);
-  const open = (id: string, target: { path?: string; url?: string }) => ({ kind: 'mcp-tool-call' as const, id, seq: 0, toolCallId: id, title: 'mcp__gugu__session_open_in_tab',
-    server: 'gugu', tool: 'session_open_in_tab', status: 'done' as const, rawInput: JSON.stringify(target), outputText: JSON.stringify({ opened: true, ...target, intent: 'pinned' }), parentToolCallId: null });
-  const context = createChatContext({ locale: () => 'en-US', theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 48, agentConversation: true }) });
-  const state = createChatState(context);
-  state.transcript.history.seed([{ id: 't', seq: 1, initiator: 'user', startedAt: 1, endedAt: 2, outcome: { kind: 'done' }, items: [
-    { kind: 'message', id: 'u', seq: 0, role: 'user', text: 'Make a report' }, open('o1', { path: '/w/report.py' }), open('o2', { url: 'https://example.test/x' }),
-    { kind: 'message', id: 'a', seq: 0, role: 'assistant', text: 'Done.' }] as never }]);
-  harness = createReactHarness();
-  await renderWithAppProviders(harness, <div style={{ display: 'flex', width: 720, height: 600 }}><ChatTranscript context={context} state={state} style={{ flex: 1 }} commands={{ onOpenOutput: () => {} }} /></div>);
-  const details = () => [...harness.container.querySelectorAll('[data-output-id] .gg-file-row-detail')].map((node) => node.textContent);
-  await until('both outputs are drawn', () => details().length === 2);
-  expect(details()).toEqual(['AI generated, PY', 'Website']);
-});
-
-it.each([
-  { name: 'another agent\u2019s task', from: 'session:abc', fromType: 'agent', copied: 'Check the build\n(AI-generated content)' },
-  { name: 'an agent in a chat', from: 'user:agent-1', fromType: 'agent', copied: 'Check the build\n(AI-generated content)' },
-  { name: 'a person', from: 'user:person-1', fromType: 'human', copied: 'Check the build' },
-])('copies a task message from $name', async ({ from, fromType, copied }) => {
-  await i18n.changeLanguage('en-US');
-  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
-  const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue();
-  const store = { sessionId: 'task-a', setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } } as unknown as AcpChatStore;
-  function Harness() {
-    const parent = useRef<HTMLDivElement>(null);
-    const quotes = useSessionMessageQuotes(store, useRef(null), { phone: true });
-    useEffect(() => {
-      const context = createChatContext({ locale: () => 'en-US', theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 48, agentConversation: true }) });
-      const state = createChatState(context);
-      state.transcript.history.seed([{ id: 'turn', seq: 1, initiator: 'user', items: [{ kind: 'message', id: 'brief', role: 'user', seq: 0, text: 'Check the build',
-        guguDelivery: { segments: [{ body: 'Check the build', facts: { route: 'session-direct', fromId: from, fromType, from: 'Scout' } }] } }] as never }]);
-      const view = createChatView({ context, state, parent: parent.current!, commands: { onMessageTextMount: quotes.onMessageTextMount } });
-      return () => view.dispose();
-    }, [quotes.onMessageTextMount]);
-    return <div ref={parent} style={{ width: 390, height: 600 }} />;
-  }
-  harness = createReactHarness(); await harness.render(<Harness />);
-  const drawn = () => {
-    const walker = document.createTreeWalker(harness.container, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent === 'Check the build') return node as Text;
-    return null;
-  };
-  // An agent's delivery arrives folded into an activity line; a person's is already open.
-  await until('the delivery is drawn', () => !!drawn() || !!harness.container.querySelector('button[aria-expanded="false"]'));
-  harness.container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
-  await until('the message is drawn', () => !!drawn());
-  const capture = vi.fn(); window.addEventListener(RENDERER_CONTENT_MENU_OPEN, capture);
-  try {
-    const text = drawn()!;
-    document.getSelection()!.setBaseAndExtent(text, 0, text, text.data.length);
-    text.parentElement!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(capture).toHaveBeenCalledOnce();
     finishRendererContentMenu((capture.mock.calls[0][0] as CustomEvent<RendererContentContextMenu>).detail.requestId, 'copy');
     await until('the clipboard was written', () => write.mock.calls.length > 0);

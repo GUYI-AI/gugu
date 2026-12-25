@@ -57,13 +57,11 @@ import { messageForUser } from '@/lib/userFacingError';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { platform } from '@/platform';
 import { aiCopyText } from '@/lib/aiNote';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 
 const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
 const writeClipboardText = (text: string) => platform.writeClipboardText(text);
 const agentCopyText = (text: string) => aiCopyText(text, true, translateSessionMessage('transcript.aiNote'));
-const agentFileDetail = CN_BUILD ? (detail: string) => [translateSessionMessage('transcript.aiFile'), detail].filter(Boolean).join(metadataSeparator()) : undefined;
 
 export type ChatTranscriptProps = Pick<
   ChatViewOptions,
@@ -297,7 +295,6 @@ function transcriptCommands(mountCommands: TranscriptMountCommands, commands: Ch
     onRechargeCredits: billingLinksAvailable() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,
     writeClipboardText,
     agentCopyText,
-    agentFileDetail,
   };
 }
 
