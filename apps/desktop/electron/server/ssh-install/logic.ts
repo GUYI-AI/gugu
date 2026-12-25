@@ -937,11 +937,7 @@ export function classifyInstallFailure(
 /** 那台机器是不是下载站连不上(→ 改走本机下载后传过去)。 */
 export function isNoInternet(result: { code: number | null; stdout: string; stderr: string }): boolean {
   if (result.code === NO_INTERNET_EXIT && result.stdout.includes(NO_INTERNET_MARK)) return true
-  const code = installError(result.stderr)?.code
-  // For an install.sh from before the mark. Delete once the script on the stable download site prints the mark: a stable
-  // release can put the desktop out before the script.
-  if (code === 'old_script') return /查不到版本信息|下载失败:/.test(result.stderr)
-  return code === 'download'
+  return installError(result.stderr)?.code === 'download'
 }
 
 /** 下载脚本的机器可读行 → 版本 / 总量 / 已下字节(每段输出里取最新的)。 */
