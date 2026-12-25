@@ -6,7 +6,7 @@ import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { sendWords } from './messageAlbum'
 import { parseQuotedContent } from './messageQuoteContent'
-import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import type { MessageMenuAbout } from './messageActionItems'
 
@@ -18,7 +18,7 @@ export function messageWords(msg: MessageItem, album: readonly MessageItem[] | n
     const words = sendWords(album ?? [msg])
     const addressed = { ...(words?.row ?? msg), content: words?.caption ?? '' }
     // `said`, what a copy pastes: the person's words, never how the row is stored. A file sent without words has none.
-    const said = parseVoiceAttachmentContent(msg.content)?.transcript ?? words?.caption ?? null
+    const said = attachmentWords(msg.content, words?.caption)
     return { addressed, hasWords: !!words, quotedReply: false, said, stored }
   }
   const text = msg.content_type === 'text'

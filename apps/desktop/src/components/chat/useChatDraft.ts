@@ -141,14 +141,24 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
     attachments: EMPTY_ATTACHMENTS,
   })
 
+  // @@@own-write-echo - the store draws a write later than it is made, and the mirror may have moved on by then (a
+  // choice tapped, a photo removed). The hook's own arrays coming back are not another writer's: taking them as one undid
+  // that change and revoked the preview addresses in use. The shared empties stay out: they also mean a dropped slot.
+  const ownWrites = useRef(new WeakSet<object>())
+  const wrote = useCallback((value: DraftMention[] | DraftAttachment[]) => {
+    if (value !== EMPTY_MENTIONS && value !== EMPTY_ATTACHMENTS) ownWrites.current.add(value)
+  }, [])
+
   // ── Debounced persistence: flush the reconciled snapshot to the store slot after typing pauses ──────────
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flushTo = useCallback((targetKey: string) => {
     const s = synced.current
     setDraft(targetKey, s.text)
+    wrote(s.mentions)
+    wrote(s.attachments)
     setDraftMentions(targetKey, s.mentions)
     setDraftAttachments(targetKey, s.attachments)
-  }, [setDraft, setDraftMentions, setDraftAttachments])
+  }, [setDraft, setDraftMentions, setDraftAttachments, wrote])
   const cancelFlush = useCallback(() => {
     if (flushTimer.current) { clearTimeout(flushTimer.current); flushTimer.current = null }
   }, [])
@@ -173,8 +183,8 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
     const next = applyUpdate(u, mentionsRef.current)
     mentionsRef.current = next
     setMentionsState(next)
-    if (keyRef.current) { synced.current.mentions = next; keepDraft(keyRef.current, { mentions: next }); scheduleFlush() }
-  }, [scheduleFlush, edited, keepDraft])
+    if (keyRef.current) { synced.current.mentions = next; wrote(next); keepDraft(keyRef.current, { mentions: next }); scheduleFlush() }
+  }, [scheduleFlush, edited, keepDraft, wrote])
 
   const setAttachments = useCallback((u: SetStateAction<PendingAttachment[]>) => {
     edited()
@@ -238,8 +248,8 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
 
     // Another composer can write another slot while this one still has unsaved words. Only a change
     // to this exact stored dimension is external; a different chat or an attachment update must not erase typing.
-    if (storeMentions !== previous.mentions && storeMentions !== s.mentions) { mentionsRef.current = storeMentions; setMentionsState(storeMentions); s.mentions = storeMentions }
-    if (storeAtt !== previous.attachments && storeAtt !== s.attachments) {
+    if (storeMentions !== previous.mentions && !ownWrites.current.has(storeMentions)) { mentionsRef.current = storeMentions; setMentionsState(storeMentions); s.mentions = storeMentions }
+    if (storeAtt !== previous.attachments && !ownWrites.current.has(storeAtt)) {
       revokeAttachmentPreviewUrls(attachmentsRef.current)
       const rehydrated = storeAtt.map(withPreviewUrl)
       attachmentsRef.current = rehydrated; setAttachmentsState(rehydrated); s.attachments = storeAtt

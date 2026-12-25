@@ -877,6 +877,7 @@ export default {
     "folder": "Files"
   },
   "history": {
+    "otherTopics": "Other topics",
     "searchTopics": "Search topics",
     "createTopic": "New topic",
     "empty": {

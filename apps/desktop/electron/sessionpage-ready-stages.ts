@@ -25,6 +25,7 @@ import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { listCustomModelEffortFacts } from './model-access'
 import { listAccountToolModels } from './sessionpage/account-tools-ticket'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
+import { createPlatformDraftText } from './sessionpage/platform-draft-text'
 import { installSessionTestHooks } from './session-test-hooks'
 import { syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
 import { restorePlatformRelaySessions } from './sessionpage/sessionpage-platform-model'
@@ -279,6 +280,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // 于是「agent 用 session_list_models 查到的」与「用户在下拉里看到的」不可能分岔。
     // ❌ 别在这里另加过滤或另算一份可用性:那就是第二份判据,它一定会漂。
     emdash.setPlatformModelCatalogResolver((query) => sessionpagePlatformHooks.listModels(query))
+    emdash.setPlatformDraftResolver(createPlatformDraftText(desktopAuthProvider))
     emdash.setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(desktopAuthProvider(), ids))
     emdash.setAccountToolModelsResolver((modalities) => listAccountToolModels(desktopAuthProvider(), modalities))
     // 同一道门的答案随 `agents.modelCatalog` 回给 composer;账号口与上面那条 IPC 同一个(现取,❌ 早到的一问落成 null)。

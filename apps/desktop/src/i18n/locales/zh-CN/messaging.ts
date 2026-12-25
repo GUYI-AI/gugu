@@ -874,6 +874,7 @@ export default {
     "folder": "文件"
   },
   "history": {
+    "otherTopics": "其他话题",
     "searchTopics": "搜索话题",
     "createTopic": "开话题",
     "empty": {
