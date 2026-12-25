@@ -61,6 +61,7 @@ The existing local vault stays the working copy that Agents use (offline reads a
 the cloud first and are applied locally only after the RPC succeeds; offline devices cannot edit. A pull applies remote
 items through the same revocation path as a local edit, so in-flight uses of a changed credential are invalidated.
 First sync on a device with an existing local vault uploads it (same origin + account merge into one item).
+A local vault that is empty although everything was pulled before (its files were removed) pulls everything again.
 
 ## Recovery code
 

@@ -87,8 +87,9 @@ export interface RendererEdition {
     useManaged: () => boolean
     /** Top of the account page. */
     Membership: ComponentType
-    /** Replaces the personal sign-in methods of a managed account. */
-    SignInMethods: ComponentType
+    /** How the shown account signs in, on the account page. `children` are the personal methods; an account that signs
+     * in another way gets its own in their place. */
+    SignInSection: ComponentType<{ children: ReactNode }>
   }
   settings: {
     /** Translation key of what an organization is called, on its row in the account switcher. */

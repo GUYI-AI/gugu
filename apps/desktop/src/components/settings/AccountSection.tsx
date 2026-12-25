@@ -277,11 +277,11 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       </div>
     </SettingsGroup>
 
-    {managed ? <edition.account.SignInMethods /> : <>
+    <edition.account.SignInSection>
       {user && <AccountLoginMethods key={user.id} userId={user.id} mobile={mobile} onEmailChanged={email => updateUser(user.id, { email })} />}
       {user && <PasswordRecoveryGroup />}
       <ReferralAccountPreview />
-    </>}
+    </edition.account.SignInSection>
 
     {mobile && !managed && billing && <GuguSubscriptionRow />}
 

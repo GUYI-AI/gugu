@@ -4,6 +4,8 @@ import { windowAppSelection } from './apps-root';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 
 export type AppAccountRequest =
+  /** One of the account's agents changed in the cloud (sessionpage/owned-agents-changed.ts). */
+  | { kind: 'ownedAgentsChanged'; accountId: string; removed: boolean }
   | { kind: 'page'; accountId: string; call: PageCall }
   | { kind: 'roster'; accountId: string }
   /** The account's own switch and sound for notifications: the window shows what its Agents ask to (app-notifications.ts). */

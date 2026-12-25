@@ -51,15 +51,20 @@ const doing = (what: () => void) => act(async () => { what() })
 const settle = (ms = 500) => act(async () => { await new Promise(done => setTimeout(done, ms)) })
 const toEnd = () => doing(() => { harness.container.scrollTop = harness.container.scrollHeight })
 const listed = (first: string, count: number) => until(`${count} rows from ${first}`, () => names()[0] === first && names().length === count)
-/** Every distinct first row drawn while `what` settles; '-' = no rows on a frame. */
-async function framesOf(what: () => void, ms = 700) {
+/** Every distinct first row drawn while `what` settles; '-' = no rows on a frame. `last`: the row a change ends on, awaited
+ * however long its read takes; without it nothing is to change, and the frames of 700 ms show that. */
+async function framesOf(what: () => void, last?: string) {
   const seen: string[] = []
   let on = true
   const look = () => { if (!on) return; const now = names()[0] ?? '-'; if (seen.at(-1) !== now) seen.push(now); requestAnimationFrame(look) }
   // act would draw only the last frame.
   const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   env.IS_REACT_ACT_ENVIRONMENT = false
-  try { what(); look(); await new Promise(done => setTimeout(done, ms)) } finally { on = false; env.IS_REACT_ACT_ENVIRONMENT = true }
+  try {
+    what(); look()
+    if (last) await until(`${last} drawn`, () => names()[0] === last)
+    await new Promise(done => setTimeout(done, last ? 100 : 700))
+  } finally { on = false; env.IS_REACT_ACT_ENVIRONMENT = true }
   return seen
 }
 
@@ -123,12 +128,12 @@ describe('the skill market', () => {
     asked = []
     expect(await framesOf(() => skillPlace.search('p'))).toEqual(['dev-0'])
     expect(asked).toEqual([])
-    expect(await framesOf(() => skillPlace.search('pdf'))).toEqual(['dev-0', 'pdf-0'])
+    expect(await framesOf(() => skillPlace.search('pdf'), 'pdf-0')).toEqual(['dev-0', 'pdf-0'])
     expect(q('[data-testid="skill-market-chip-all"]')!.getAttribute('aria-current')).toBe('true')
     for (const count of [96, FOUND]) { await toEnd(); await until(`${count} found`, () => names().length === count) }
     await settle()
     expect(asked).toEqual(['pdf:0'])
-    expect(await framesOf(() => skillPlace.search(''))).toEqual(['pdf-0', 'dev-0'])
+    expect(await framesOf(() => skillPlace.search(''), 'dev-0')).toEqual(['pdf-0', 'dev-0'])
     expect(top()).toBe(0)
   })
 
@@ -212,11 +217,11 @@ describe('the skill market', () => {
       followRendererSession('SIGNED_IN', id)
     })
     await restart()
-    expect(await framesOf(() => open('skills'))).toEqual(['-', 'all-0'])
+    expect(await framesOf(() => open('skills'), 'all-0')).toEqual(['-', 'all-0'])
     asked = []
     await restart('https://own.test')
     // Every frame until the new server answers: no row, then its own.
-    expect(await framesOf(() => open('skills'))).toEqual(['-', 'own-all-0'])
+    expect(await framesOf(() => open('skills'), 'own-all-0')).toEqual(['-', 'own-all-0'])
     expect(asked).toEqual(['all:0'])
   })
 })
