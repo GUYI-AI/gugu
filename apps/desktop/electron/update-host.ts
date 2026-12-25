@@ -36,6 +36,7 @@ import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { hostCopy } from './host-locale-store'
 import { hostText, interruptCopy } from '../shared/host-localization'
 import { confirmInterrupt } from './confirm-interrupt'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 type UpdateCheckResult = {
   success: boolean
@@ -105,7 +106,7 @@ export function configureAutoUpdater(deps: { tier: string }) {
     try {
       const count = reportInstallerFailures({
         logPath: installerFailureLogPath(process.env.LOCALAPPDATA, process.execPath),
-        seenPath: join(app.getPath('userData'), 'installer-failures-reported'),
+        seenPath: dataPath(app.getPath('userData'), 'installer-failures-reported'),
         report: (entry) => updaterLogger.error({ entry }, '[updater] 上一次 Windows 安装没有完成(安装器记录)'),
       })
       if (count) updaterLogger.warn({ count }, '[updater] 已记下安装器留下的失败记录')

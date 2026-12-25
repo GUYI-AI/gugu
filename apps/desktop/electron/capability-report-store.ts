@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import type { HarnessSessionSurface } from '@gugu/session-core/agents/plugins'
 import type { CapabilityLoadReport, CapabilityUnit } from './capability-bundle'
+import { homePath } from '@gugu/core/local/state/localData'
 
 /** A session on the session page: the only kind of session that records a report. */
 type CapabilitySessionIdentity = {
@@ -56,7 +56,7 @@ function sameSession(actual: CapabilitySessionIdentity, expected: CapabilitySess
 
 function reportFile(session: CapabilitySessionIdentity, env: NodeJS.ProcessEnv): string {
   const digest = createHash('sha256').update(JSON.stringify(session)).digest('hex')
-  return join(resolveGuguHome(env), 'capability-reports', `${digest}.json`)
+  return homePath(resolveGuguHome(env), 'capability-reports', `${digest}.json`)
 }
 
 function isReport(value: unknown): value is Omit<CapabilityLoadReport, 'discoveredCommands'> & { discoveredCommands?: string[] } {

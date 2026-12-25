@@ -56,6 +56,7 @@ import { reconcileCodexNativeReference } from './codex-native-auth-migration';
 import { planFromAuthJson, type ReportedCodexPlan } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /** Subscription selection and credential routing for installed harnesses. */
 
@@ -540,7 +541,7 @@ export function harnessLoginConnectionId(providerId: string, connectionId: strin
 }
 
 function connectionHome(providerId: Provider, id: string): string {
-  return join(app.getPath('userData'), 'harness-connections', providerId, claudeVaultName(id));
+  return dataPath(app.getPath('userData'), 'harness-connections', providerId, claudeVaultName(id));
 }
 
 /** 连接的保管目录:布局与用户根相同(`<连接 home>/.claude` / `.codex`),登录与用量读取以它为配置根。 */
@@ -584,8 +585,8 @@ function codexSlotPaths(_env?: Record<string, string | undefined>): CodexAuthSlo
   return {
     nativeRoot: managedConfigRoot('codex'),
     vaultRoot: (id) => vaultRoot('codex', id),
-    backupDir: join(app.getPath('userData'), 'harness-connections', 'codex', 'unrecognized-sign-ins'),
-    liveStateFile: join(app.getPath('userData'), 'harness-connections', 'codex', 'managed-live-account.json'),
+    backupDir: dataPath(app.getPath('userData'), 'harness-connections', 'codex', 'unrecognized-sign-ins'),
+    liveStateFile: dataPath(app.getPath('userData'), 'harness-connections', 'codex', 'managed-live-account.json'),
   };
 }
 
@@ -597,7 +598,7 @@ function claudeSlotPaths(_env?: Record<string, string | undefined>): ClaudeAuthS
   return {
     nativeRoot, nativeGlobalConfig: join(nativeRoot, '.claude.json'), nativeSuffixed: true,
     vaultRoot: (id) => vaultRoot('claude', id),
-    backupDir: join(app.getPath('userData'), 'harness-connections', 'claude', 'unrecognized-sign-ins'),
+    backupDir: dataPath(app.getPath('userData'), 'harness-connections', 'claude', 'unrecognized-sign-ins'),
     liveStateFile: join(dirname(nativeRoot), 'live-account.json'),
     store: claudeStore, account: sessionDataAccountId() ?? '', homes: claudeSignInHomes(),
   };
@@ -606,7 +607,7 @@ function claudeSlotPaths(_env?: Record<string, string | undefined>): ClaudeAuthS
 /** An account's own process keeps its sign-ins in its own directory; without one, the accounts of this computer share the app's. */
 function claudeSignInHomes(): NonNullable<ClaudeAuthSlotPaths['homes']> {
   const userData = app.getPath('userData'), account = sessionDataAccountId() ?? '';
-  const signIns = (directory: string) => join(directory, 'harness-connections', 'claude');
+  const signIns = (directory: string) => dataPath(directory, 'harness-connections', 'claude');
   const accountsIn = (directory: string) => readdir(directory).then((names) => names.filter((name) => name !== 'signed-out'), () => []);
   if (isAccountSessionDir(userData, account || null)) {
     const accounts = dirname(userData);
@@ -614,7 +615,7 @@ function claudeSignInHomes(): NonNullable<ClaudeAuthSlotPaths['homes']> {
       list: async () => (await accountsIn(accounts)).map((name) => ({ account: name, root: signIns(join(accounts, name)) })) };
   }
   const shared = signIns(userData);
-  return { shared, list: async () => [{ account, root: shared }], mixed: async () => (await accountsIn(join(userData, 'accounts'))).length > 1 };
+  return { shared, list: async () => [{ account, root: shared }], mixed: async () => (await accountsIn(dataPath(userData, 'accounts'))).length > 1 };
 }
 
 async function defaultConnectionId(providerId: Provider): Promise<string> {
@@ -636,7 +637,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
     // it must not prevent using an unrelated Gugu account or merge a stale auth.json from that store.
     try { await assertCodexFileCredentialStore(sourceRoot); } catch { return false; }
     return reconcileCodexNativeReference({ sourceRoot, managedRoot: paths.nativeRoot,
-    stateRoot: join(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
+    stateRoot: dataPath(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
     rows: () => registry.listAccounts(namespace('codex')),
     commit: async value => {
       await registry.commitCodexNativeReference(value);
@@ -807,7 +808,7 @@ export async function sessionHarnessConnectionId(sessionId: string | undefined):
 }
 
 function antigravityVaultRoot(id: string): string {
-  return join(app.getPath('userData'), 'harness-connections', 'antigravity', id, '.gemini');
+  return dataPath(app.getPath('userData'), 'harness-connections', 'antigravity', id, '.gemini');
 }
 
 function antigravityManagedRoot(): string {
@@ -864,7 +865,7 @@ export async function migrateOwnedHarnessAccounts(
   const account = await registry.getAccount(namespace(providerId), selected);
   const owned = account?.meta?.harnessConnection?.kind === 'account';
   const formerRoot = nativeConfigRoot(providerId, env);
-  const stateDir = join(app.getPath('userData'), 'harness-connections', providerId);
+  const stateDir = dataPath(app.getPath('userData'), 'harness-connections', providerId);
   const oldNativeVault = join(stateDir, 'native', requireNativeHome(providerId).userPath);
   const previousVaultRoot = (id: string) => id === 'native' ? oldNativeVault : vaultRoot(providerId, id);
   const liveStateFile = join(stateDir, 'live-account.json');

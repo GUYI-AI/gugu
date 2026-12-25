@@ -73,8 +73,8 @@ import {
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { atomicWriteText, stateDir } from '../local/state/paths'
+import { homePath } from '../local/state/localData'
 
 export type DeviceRuntimeIdentityClient = DeviceCommandTableClient &
   DeviceHeartbeatTableClient &
@@ -262,7 +262,7 @@ const ACTIVITY_RECONCILE_INTERVAL_MS = 120_000
 const LEGACY_DEVICE_CLEANUP_INTERVAL_MS = 30 * 60_000
 
 function deviceRuntimeOwnerFile(env: NodeJS.ProcessEnv): string {
-  return join(stateDir(env), 'device-runtime-owner.json')
+  return homePath(stateDir(env), 'device-runtime-owner.json')
 }
 
 /** The account this machine's device runtime last ran for; null before it ever ran. Synchronous: the desktop
