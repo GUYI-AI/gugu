@@ -26,6 +26,7 @@ import { resolveServerHome } from './server/server-installation'
 import { SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server/server-names'
 import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
+import { egressErrorText } from './foundation/egress/error-text'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
 import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
@@ -37,7 +38,7 @@ import { HostLocaleStore, environmentLanguages, installHostLocaleStore } from '.
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
 installHostLocaleStore(new HostLocaleStore(environmentLanguages))
-installNodeEgress()
+installNodeEgress({ explain: egressErrorText })
 
 const stderr = (line: string): void => void process.stderr.write(`${line}\n`)
 
