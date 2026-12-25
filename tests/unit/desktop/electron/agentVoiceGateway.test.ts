@@ -19,8 +19,7 @@ const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron
 beforeEach(() => { serverNow.mockImplementation(() => Date.now()) })
 afterEach(() => { vi.resetAllMocks(); vi.useRealTimers() })
 
-const callId = crypto.randomUUID()
-const ticket = (): CallTicket => ({ sessionId: crypto.randomUUID(), callId, deviceId: 'host', token: 'gma-ticket',
+const ticket = (): CallTicket => ({ sessionId: crypto.randomUUID(), token: 'gma-ticket',
   relayUrl: 'https://relay.example.invalid/base', wsUrl: 'wss://relay.example.invalid/base/v1/voice-call/recognition',
   renewAt: Date.now() + 300_000, expiresAt: Date.now() + 600_000 })
 function wav(pcm = Buffer.alloc(3200)) {
@@ -37,43 +36,42 @@ function sse(...events: [string, object][]) {
 }
 const requestId = () => JSON.parse(String(fetch.mock.calls[0][1].body)).request_id as string
 
-it('issues a call ticket for this computer and keeps, renews and revokes it by its ids', async () => {
-  const gateway = createVoiceCallGateway(() => ({}) as never, async () => 'host-device')
+it('issues a call ticket, renews it only once past renew_at and revokes it, all by its id', async () => {
+  const gateway = createVoiceCallGateway(() => ({}) as never)
   invoke.mockImplementation(async (_auth, body: Record<string, unknown>) => ({
-    session_id: body.session_id, call_id: body.call_id, token: body.action === 'issue' ? 'gma-ticket' : undefined,
+    session_id: body.session_id, token: body.action === 'issue' ? 'gma-ticket' : undefined,
     relay_url: 'https://relay.example.invalid/', ws_url: 'wss://relay.example.invalid/v1/voice-call/recognition',
     renew_at: new Date(Date.now() + (body.action === 'renew' ? 300_000 : -1)).toISOString(),
     expires_at: new Date(Date.now() + 600_000).toISOString(),
   }))
-  const held = await gateway.issue(callId, 'phone-1', AbortSignal.timeout(1000))
-  expect(invoke.mock.calls[0][1]).toEqual({ action: 'issue', mode: 'ordinary', session_id: held.sessionId, call_id: callId,
-    device_id: 'host-device', initiator_device_id: 'phone-1' })
+  const held = await gateway.issue(AbortSignal.timeout(1000))
+  expect(invoke.mock.calls[0][1]).toEqual({ action: 'issue', session_id: held.sessionId })
   expect(held).toMatchObject({ token: 'gma-ticket', relayUrl: 'https://relay.example.invalid' })
-  // Past renew_at the report renews (same token), before it a heartbeat.
+  // Past renew_at a report renews (same token); before it, a report asks the service nothing.
   expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(true)
-  expect(invoke.mock.calls[1][1]).toEqual({ action: 'renew', session_id: held.sessionId, call_id: callId, device_id: 'host-device' })
+  expect(invoke.mock.calls[1][1]).toEqual({ action: 'renew', session_id: held.sessionId })
   expect(held.token).toBe('gma-ticket')
   expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(true)
-  expect(invoke.mock.calls[2][1].action).toBe('heartbeat')
+  expect(invoke).toHaveBeenCalledTimes(2)
   await gateway.revoke(held)
-  expect(invoke.mock.calls[3][1]).toEqual({ action: 'revoke', session_id: held.sessionId, call_id: callId, device_id: 'host-device' })
+  expect(invoke.mock.calls[2][1]).toEqual({ action: 'revoke', session_id: held.sessionId })
 })
 
-it('ends the call when the service ends the ticket, and lets a transient failure retry', async () => {
-  const gateway = createVoiceCallGateway(() => ({}) as never, async () => 'host')
-  const held = ticket()
+it('ends the call when the service ends the ticket, and rides out a failed renewal until it expires', async () => {
+  const gateway = createVoiceCallGateway(() => ({}) as never)
+  const due = { ...ticket(), renewAt: Date.now() - 1 }
   invoke.mockRejectedValueOnce(new ModelAccessHttpError('refused', 409, 'session_ended'))
-  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(false)
-  invoke.mockRejectedValueOnce(new ModelAccessHttpError('refused', 409, 'call_in_use'))
-  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(false)
+  expect(await gateway.keep(due, AbortSignal.timeout(1000))).toBe(false)
   invoke.mockRejectedValueOnce(new Error('offline'))
-  await expect(gateway.keep(held, AbortSignal.timeout(1000))).rejects.toThrow('offline')
+  expect(await gateway.keep(due, AbortSignal.timeout(1000))).toBe(true)
+  invoke.mockRejectedValueOnce(new Error('offline'))
+  expect(await gateway.keep({ ...due, expiresAt: Date.now() - 1 }, AbortSignal.timeout(1000))).toBe(false)
 })
 
 it('judges renew_at and expiry on the backend clock, not the local one', async () => {
-  const gateway = createVoiceCallGateway(() => ({}) as never, async () => 'host')
+  const gateway = createVoiceCallGateway(() => ({}) as never)
   const held = ticket()
-  invoke.mockImplementation(async (_auth, body: Record<string, unknown>) => ({ session_id: body.session_id, call_id: body.call_id,
+  invoke.mockImplementation(async (_auth, body: Record<string, unknown>) => ({ session_id: body.session_id,
     relay_url: held.relayUrl, ws_url: held.wsUrl, renew_at: new Date(Date.now() + 900_000).toISOString(),
     expires_at: new Date(Date.now() + 1_200_000).toISOString() }))
   // This computer is 6 minutes behind: by the backend's clock the ticket is past renew_at.
@@ -88,10 +86,10 @@ it('judges renew_at and expiry on the backend clock, not the local one', async (
 
 it('offers the ordinary call only when the service says so', async () => {
   invoke.mockResolvedValueOnce({ ordinary: { available: true, reason: null }, realtime: { available: false } })
-  expect(await createVoiceCallGateway(() => ({}) as never, async () => 'host').ordinaryAvailable()).toBe(true)
+  expect(await createVoiceCallGateway(() => ({}) as never).ordinaryAvailable()).toBe(true)
   invoke.mockResolvedValueOnce({ ordinary: { available: false, reason: 'credits_exhausted' } })
-  expect(await createVoiceCallGateway(() => ({}) as never, async () => 'host').ordinaryAvailable()).toBe(false)
-  expect(await createVoiceCallGateway(() => null, async () => 'host').ordinaryAvailable()).toBe(false)
+  expect(await createVoiceCallGateway(() => ({}) as never).ordinaryAvailable()).toBe(false)
+  expect(await createVoiceCallGateway(() => null).ordinaryAvailable()).toBe(false)
 })
 
 it('transcribes one WAV on the ticket ingress with the ticket and a request id', async () => {

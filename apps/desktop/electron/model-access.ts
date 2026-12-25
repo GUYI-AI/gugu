@@ -216,7 +216,7 @@ export function invokeAccountToolsTicket(
 /** The Agent voice call's ticket actions (gugu-dev#2826; `agent-voice-call/gateway.ts` holds the ticket). */
 export function invokeVoiceCallTicket(
   auth: RuntimeAuth,
-  body: { action: 'capabilities' | 'issue' | 'heartbeat' | 'renew' | 'revoke' } & Record<string, unknown>,
+  body: { action: 'capabilities' } | { action: 'issue' | 'renew' | 'revoke'; session_id: string },
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
   return invokeModelAccessAs(auth, { purpose: 'voice_call', ...body }, signal)

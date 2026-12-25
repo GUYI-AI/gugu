@@ -53,7 +53,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     return devRealtime || await gateway.ordinaryAvailable()
   }
   function release(ticket: CallTicket | undefined) {
-    if (ticket) void gateway.revoke(ticket).catch(error => voiceFailure('ticket', ticket.callId)('rejected', error))
+    if (ticket) void gateway.revoke(ticket).catch(error => voiceFailure('ticket', ticket.sessionId)('rejected', error))
   }
   function ticketOf(owner: string): CallTicket | undefined {
     return call && active(owner) ? call.ticket : undefined
@@ -99,25 +99,24 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   }
 
   /**
-   * Every report of a live call is its ticket's heartbeat; a new call first gets its own ticket. A refusal (signed out,
-   * no plan, no credit, call held elsewhere) leaves the call unregistered: null. Where the gateway offers no ordinary
+   * Every report of a live call keeps its ticket renewed; a new call first gets its own ticket. A refusal (signed out,
+   * no plan, no credit) leaves the call unregistered: null. Where the gateway offers no ordinary
    * call, a developer's realtime key registers the call without a ticket, for the realtime mode only.
    */
   async function callTicket(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, sameCall: boolean,
-    initiatorDeviceId: string | undefined, warn: ReturnType<typeof voiceFailure>): Promise<{ ticket?: CallTicket } | null> {
+    warn: ReturnType<typeof voiceFailure>): Promise<{ ticket?: CallTicket } | null> {
     if (!request.active) return {}
     if (sameCall && call) {
       if (call.ticket && !await gateway.keep(call.ticket, AbortSignal.timeout(10_000))) return null
       return { ticket: call.ticket }
     }
     if (!await gateway.ordinaryAvailable()) return devRealtime ? {} : null
-    const ticket = await gateway.issue(request.id, initiatorDeviceId, AbortSignal.timeout(20_000))
+    const ticket = await gateway.issue(AbortSignal.timeout(20_000))
       .catch(error => { warn('rejected', error); return undefined })
     return ticket ? { ticket } : null
   }
 
-  function setState(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string, authorized: () => boolean,
-    initiatorDeviceId?: string) {
+  function setState(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string, authorized: () => boolean) {
     const warn = voiceFailure('registration', request.id)
     const result = registration.then(async () => {
       if (!authorized()) return false
@@ -129,7 +128,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       }
       const account = accountId()
       if (request.active && call && (sameCall ? !active(owner, request.id) : active(call.owner))) return false
-      const held = await callTicket(request, sameCall, initiatorDeviceId, warn)
+      const held = await callTicket(request, sameCall, warn)
       if (!held) return false
       const { ticket } = held
       try {
@@ -403,7 +402,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
         const lifetime = new AbortController()
         const detach = asker.onDetached(() => lifetime.abort())
         try {
-          const result = await setState(data, owner, () => authorized() && !lifetime.signal.aborted, asker.id)
+          const result = await setState(data, owner, () => authorized() && !lifetime.signal.aborted)
           if (result === true && data.active && lifetime.signal.aborted) {
             void setState({ ...data, active: false }, owner, authorized).catch(() => {})
           }

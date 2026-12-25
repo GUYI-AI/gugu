@@ -34,12 +34,12 @@ class Socket extends EventTarget {
   }
 }
 function fakeGateway() {
-  const ticket = (callId: string) => ({ sessionId: crypto.randomUUID(), callId, deviceId: 'host', token: 'ticket',
+  const ticket = () => ({ sessionId: crypto.randomUUID(), token: 'ticket',
     relayUrl: 'https://relay.example.invalid', wsUrl: 'wss://relay.example.invalid/v1/voice-call/recognition',
     renewAt: Date.now() + 300_000, expiresAt: Date.now() + 600_000 })
   return {
     ordinaryAvailable: vi.fn(async () => true),
-    issue: vi.fn(async (callId: string, _initiator: string | undefined, _signal: AbortSignal) => ticket(callId)),
+    issue: vi.fn(async (_signal: AbortSignal) => ticket()),
     keep: vi.fn(async () => true),
     revoke: vi.fn(async () => {}),
   }
@@ -81,7 +81,7 @@ it('isolates accounts, devices and streams and closes an expired phone lease', a
 it('gives each call its own gateway ticket, keeps it with every report and revokes it at hangup', async () => {
   const { phone, gateway, announce } = setup()
   expect(await phone(state)).toEqual({ result: true })
-  expect(gateway.issue).toHaveBeenCalledExactlyOnceWith(id, 'phone', expect.any(AbortSignal))
+  expect(gateway.issue).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal))
   const ticket = await gateway.issue.mock.results[0].value
   expect(await phone(state)).toEqual({ result: true })
   expect(gateway.issue).toHaveBeenCalledOnce()

@@ -8,15 +8,13 @@ import { invokeVoiceCallTicket, ModelAccessHttpError } from '../model-access'
 import { VoiceCallIngressError, voiceFailure } from './diagnostics'
 
 /**
- * The ordinary voice call through the account gateway (gugu-dev#2826): one call ticket per call and device from
- * model-access (`purpose: "voice_call"`), kept alive by the call's heartbeat, and the call ingress it names for
- * recognition and speech. The provider's credentials stay on the server; a refused, ended or lost ticket ends the call,
- * never another speech path.
+ * The ordinary voice call through the account gateway (gugu-dev#2826): one login ticket per call from model-access
+ * (`purpose: "voice_call"`), renewed while the call goes on and revoked at its end, and the call ingress it names for
+ * recognition and speech. The provider's credentials stay on the server; a refused or ended ticket ends the call, never
+ * another speech path.
  */
 export type CallTicket = {
   sessionId: string
-  callId: string
-  deviceId: string
   token: string
   relayUrl: string
   wsUrl: string
@@ -27,17 +25,16 @@ export type CallTicket = {
 export type VoiceCallGateway = {
   /** Whether this person can start an ordinary call now; realtime calls are not offered through the gateway yet. */
   ordinaryAvailable(): Promise<boolean>
-  issue(callId: string, initiatorDeviceId: string | undefined, signal: AbortSignal): Promise<CallTicket>
-  /** The heartbeat (every state report), renewing first once past `renew_at`. False: the ticket or its lease ended. */
+  issue(signal: AbortSignal): Promise<CallTicket>
+  /** Renews the ticket once past `renew_at` (its state reports ask). False: the ticket ended, and the call with it. */
   keep(ticket: CallTicket, signal: AbortSignal): Promise<boolean>
   revoke(ticket: CallTicket): Promise<void>
 }
 
-/** Refusals that end the ticket: the call ends or a new ticket is issued, the same ticket is never retried. */
-const ENDED = new Set(['session_ended', 'session_not_found', 'call_in_use', 'signed_out', 'forbidden'])
-const DEVICE_ID = /^[A-Za-z0-9._:-]{1,200}$/
+/** Refusals that end the ticket: it is never retried. */
+const ENDED = new Set(['session_ended', 'session_not_found', 'signed_out', 'forbidden'])
 const ticketSchema = z.object({
-  session_id: z.uuid(), call_id: z.uuid(), token: z.string().min(1).optional(), relay_url: z.url(), ws_url: z.url(),
+  session_id: z.uuid(), token: z.string().min(1).optional(), relay_url: z.url(), ws_url: z.url(),
   renew_at: z.iso.datetime(), expires_at: z.iso.datetime(),
 })
 
@@ -45,22 +42,20 @@ function refusal(error: unknown): string | undefined {
   return error instanceof ModelAccessHttpError ? error.reason ?? undefined : undefined
 }
 
-export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider | null,
-  deviceId: () => Promise<string | null | undefined>): VoiceCallGateway {
+export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider | null): VoiceCallGateway {
   async function auth() {
     const provider = authProvider()
     if (!provider) throw new Error('Voice call needs a signed-in account')
     return requireRuntimeAuth(provider, 'voice call')
   }
   let capability: { at: number; available: Promise<boolean> } | undefined
-  function read(result: Record<string, unknown>, base: Pick<CallTicket, 'sessionId' | 'callId' | 'deviceId'> & Partial<CallTicket>): CallTicket {
+  function read(result: Record<string, unknown>, base: Pick<CallTicket, 'sessionId'> & Partial<CallTicket>): CallTicket {
     const answer = ticketSchema.parse(result)
     const token = answer.token ?? base.token
-    if (answer.session_id !== base.sessionId || answer.call_id !== base.callId || !token) throw new Error('The voice call ticket answer is malformed')
-    return { ...base, token, relayUrl: answer.relay_url.replace(/\/$/, ''), wsUrl: answer.ws_url,
+    if (answer.session_id !== base.sessionId || !token) throw new Error('The voice call ticket answer is malformed')
+    return { sessionId: base.sessionId, token, relayUrl: answer.relay_url.replace(/\/$/, ''), wsUrl: answer.ws_url,
       renewAt: Date.parse(answer.renew_at), expiresAt: Date.parse(answer.expires_at) }
   }
-  const target = (ticket: CallTicket) => ({ session_id: ticket.sessionId, call_id: ticket.callId, device_id: ticket.deviceId })
   return {
     ordinaryAvailable() {
       // The call entry asks on every render of the toolbar: one answer serves a minute.
@@ -72,17 +67,13 @@ export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider |
       }
       return capability.available
     },
-    async issue(callId, initiatorDeviceId, signal) {
-      const device = await deviceId()
-      if (!device || !DEVICE_ID.test(device)) throw new Error('This computer has no device id for a voice call')
+    async issue(signal) {
       const sessionId = randomUUID()
       const account = await auth()
-      const body = { action: 'issue', mode: 'ordinary', session_id: sessionId, call_id: callId, device_id: device,
-        ...(initiatorDeviceId && DEVICE_ID.test(initiatorDeviceId) ? { initiator_device_id: initiatorDeviceId } : {}) } as const
       // A busy gateway asks for the same request again; it reuses the ticket id.
       for (let attempt = 0; ; attempt++) {
         try {
-          return read(await invokeVoiceCallTicket(account, body, signal), { sessionId, callId, deviceId: device })
+          return read(await invokeVoiceCallTicket(account, { action: 'issue', session_id: sessionId }, signal), { sessionId })
         } catch (error) {
           if (refusal(error) !== 'gateway_busy' || attempt >= 2) throw error
           await new Promise(resolve => setTimeout(resolve, 500))
@@ -91,24 +82,19 @@ export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider |
       }
     },
     async keep(ticket, signal) {
+      // renew_at and expires_at are on the backend's clock (model-access answers tune serverNow).
+      if (serverNow() < ticket.renewAt) return true
       try {
-        const account = await auth()
-        // renew_at and expires_at are on the backend's clock (model-access answers tune serverNow).
-        if (serverNow() >= ticket.renewAt) {
-          Object.assign(ticket, read(await invokeVoiceCallTicket(account, { action: 'renew', ...target(ticket) }, signal), ticket))
-        } else {
-          await invokeVoiceCallTicket(account, { action: 'heartbeat', ...target(ticket) }, signal)
-        }
+        Object.assign(ticket, read(await invokeVoiceCallTicket(await auth(), { action: 'renew', session_id: ticket.sessionId }, signal), ticket))
         return true
       } catch (error) {
-        voiceFailure('ticket', ticket.callId)('rejected', error)
-        // A transient failure keeps the call until the ticket's own lease runs out; the renderer retries the next report.
-        if (ENDED.has(refusal(error) ?? '') || serverNow() >= ticket.expiresAt) return false
-        throw error
+        voiceFailure('ticket', ticket.sessionId)('rejected', error)
+        // The ticket is good until it expires: the next report renews again.
+        return !ENDED.has(refusal(error) ?? '') && serverNow() < ticket.expiresAt
       }
     },
     async revoke(ticket) {
-      await invokeVoiceCallTicket(await auth(), { action: 'revoke', ...target(ticket) }, AbortSignal.timeout(15_000))
+      await invokeVoiceCallTicket(await auth(), { action: 'revoke', session_id: ticket.sessionId }, AbortSignal.timeout(15_000))
     },
   }
 }
