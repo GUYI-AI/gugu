@@ -652,7 +652,6 @@ export function createMessagesFamily(): ActionFamily {
       platforms: ['darwin'],
       iconApp: '/System/Applications/Messages.app',
       settingsUrl: MAC_PRIVACY('Privacy_AllFiles'),
-      osPermission: '系统设置 → 隐私与安全性 → 完全磁盘访问权限 → 打开咕咕；发信息还要 自动化 → 咕咕 → 打开「信息」',
       /** 读要完全磁盘访问权限、发要自动化:两样都碰一下,都通了才算连上。 */
       probe: (ctx) => withDb(async () => {
         await query(ctx, 'SELECT COUNT(*) AS n FROM chat')
