@@ -25,7 +25,7 @@ import { useAgentMessagePreview } from '../hooks/useAgentMessagePreview'
 import type { RunningToken } from './RunningTokenBar'
 import { useActivityPreviewText } from '../hooks/useActivityPreviewText'
 import { messageFileRefOf, parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
-import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { quoteLineText } from './chat/quoteLineText'
 import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-activity'
 
@@ -143,8 +143,7 @@ function promptWords(message: PromptMessage, t: TFunction<'messaging'>) {
   if (message.content_type === 'card') return parseComposerCard(message.content)?.text ?? t('forward.preview.card')
   if (message.content_type === 'widget') return parseWidgetMessage(message.content)?.text ?? t('forward.preview.card')
   if (message.content_type !== 'attachment') return message.content
-  return parseVoiceAttachmentContent(message.content)?.transcript
-    ?? parseAttachmentContent(message.content, messageFileRefOf({ id: message.id }))?.caption
+  return attachmentWords(message.content, parseAttachmentContent(message.content, messageFileRefOf({ id: message.id }))?.caption)
     ?? quoteLineText(t, message).text
 }
 
