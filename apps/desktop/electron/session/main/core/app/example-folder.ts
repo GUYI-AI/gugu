@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SupportedLocale } from '@gugu/session-shared/format';
 import type { ExampleId, PreparedExample } from '@shared/core/app/first-screen';
-import { EXAMPLE_FILES } from '@shared/core/app/example-files';
+import { EXAMPLE_FILES } from './example-files';
 import { ensureWorkFolder } from './work-folder';
 
 /**

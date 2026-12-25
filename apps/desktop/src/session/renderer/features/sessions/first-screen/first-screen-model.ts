@@ -1,11 +1,13 @@
 import type { ResumeProject, ResumeProjectsPage } from '@shared/core/session-history/session-history';
-import { FIRST_SCREEN_EXAMPLES, type FirstScreenExample } from './examples';
+import { FIRST_SCREEN_EXAMPLES, type FirstScreenExample, type PhoneExample } from './examples';
 
 export const FIRST_SCREEN_CARDS = 3;
 
 export type FirstScreenCard = { project: ResumeProject } | { example: FirstScreenExample };
 
-export const cardKey = (card: FirstScreenCard) => ('project' in card ? card.project.directory : card.example.id);
+export type PhoneCard = { example: PhoneExample };
+
+export const cardKey = (card: FirstScreenCard | PhoneCard) => ('project' in card ? card.project.directory : card.example.id);
 
 /**
  * The cards to draw, or 'pending' while a first project may still turn up (❌ examples that then change under the

@@ -3,17 +3,15 @@ import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { CLISpinner } from '@renderer/lib/components/cliSpinner';
 import { RelativeTime } from '@renderer/lib/ui/relative-time';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { cardKey, type FirstScreenCard } from './first-screen-model';
+import { cardKey, type FirstScreenCard, type PhoneCard } from './first-screen-model';
 import './first-screen-cards.css';
 
 /** Three equal cards under the title: what was last said in a project of this computer, or what an example produces. */
-export function FirstScreenCards({ cards, picking, onPick, phone = false }: {
-  cards: readonly FirstScreenCard[];
+export function FirstScreenCards<Card extends FirstScreenCard | PhoneCard>({ cards, picking, onPick }: {
+  cards: readonly Card[];
   /** The card being opened: none can be pressed meanwhile. */
   picking: string | null;
-  onPick: (card: FirstScreenCard) => void;
-  /** One under another, with the pictures made for a phone's width. */
-  phone?: boolean;
+  onPick: (card: Card) => void;
 }) {
   const { locale, translate } = useSessionMessages();
   return (
@@ -27,7 +25,7 @@ export function FirstScreenCards({ cards, picking, onPick, phone = false }: {
                 <span className="gg-first-screen-ask">{markdownPlainText(card.project.lastPrompt)}</span>
                 {card.project.lastReply && <span className="gg-first-screen-reply">{markdownPlainText(card.project.lastReply)}</span>}
               </span>
-            ) : <img className="gg-first-screen-page" alt="" src={(phone ? card.example.phonePicture : card.example.picture)[locale]} />}
+            ) : <img className="gg-first-screen-page" alt="" src={card.example.picture[locale]} />}
           </span>
           <span className="gg-first-screen-line">
             {picking === cardKey(card) ? <CLISpinner /> : 'project' in card ? <AgentIcon id={card.project.session.engine === 'codex' ? 'codex' : 'claude'} size={16} /> : (

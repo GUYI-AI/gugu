@@ -43,7 +43,7 @@ afterEach(() => { h.cleanup(); composerDrafts.discard(KEY); publishRendererSessi
 it('a new account: the three examples', async () => {
   await render()
   await until('the cards', () => cards().length === 3)
-  expect(cards().map(card => card.textContent)).toEqual(['分析一张销售表', '做一个个人主页', '对比三款扫地机'])
+  expect(cards().map(card => card.textContent)).toEqual(['分析一张销售表', '排一周晚饭', '对比三款扫地机'])
   expect(text()).not.toContain('暂无对话')
 })
 
@@ -89,20 +89,18 @@ it('a conversation that is hidden is still one: no cards', async () => {
   expect(state.ever).not.toHaveBeenCalled()
 })
 
-it('a press leaves the words, the data and this phone for the New Agent page, and opens it unsent; another press replaces them', async () => {
+it('a press leaves the words and this phone for the New Agent page, and opens it unsent; another press replaces them', async () => {
   await render()
   await until('the cards', () => cards().length === 3)
   await clickElement(cards()[0]!)
   expect(open).toHaveBeenCalledTimes(1)
-  expect(draft().prompt).toMatch(/^看附件里的销售表/)
-  expect(draft().pending.map(({ file }) => file?.name)).toEqual(['示例销售表.csv'])
+  expect(draft().prompt).toMatch(/^这是 7 月和 12 月的销售额/)
+  expect(draft().pending).toEqual([])
   expect(draft().folderSelection).toEqual({ deviceId: 'phone-1', folder: null })
   expect(draft().handoff?.sendWhenReady).toBe(false)
-  // Back without sending: they are still offered, and the page's own copy of the file does not count as the person's.
-  await act(async () => { draft().setPending(draft().pending.map(entry => ({ ...entry, chip: { ...entry.chip, id: 'again' } }))) })
+  // Back without sending: they are still offered.
   await clickElement(cards()[1]!)
-  expect(draft().prompt).toMatch(/^做一个适合手机看的个人主页/)
-  expect(draft().pending).toEqual([])
+  expect(draft().prompt).toMatch(/^帮我排一周晚饭/)
 })
 
 it.each([
