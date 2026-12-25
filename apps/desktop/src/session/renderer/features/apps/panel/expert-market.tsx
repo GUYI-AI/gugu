@@ -167,7 +167,7 @@ function ExpertDetail({ catalog, expert, titleId, categoryLabel, onUse, onForge 
       )}
     >
       <div className="flex flex-wrap gap-2">
-        {expert.tags.map((tag) => <span key={tag} className="rounded-md bg-[var(--mk-field)] px-2 py-px text-xs text-[var(--foreground-muted)]">{tag}</span>)}
+        {expert.tags.map((tag) => <span key={tag} className="rounded-md bg-row-hover px-2 py-px text-xs text-[var(--foreground-muted)]">{tag}</span>)}
       </div>
       {team && (
         <section>
@@ -177,7 +177,7 @@ function ExpertDetail({ catalog, expert, titleId, categoryLabel, onUse, onForge 
               <ExpertAvatar expert={person} size={28} />
               {person.name}
               <span className="text-[length:var(--font-body)] text-[var(--foreground-muted)]">{person.profession}</span>
-              {person.id === expert.teamLeadId && <em className="rounded bg-[var(--mk-field)] px-2 text-xs not-italic text-[var(--foreground-muted)]">{translate('expert.lead')}</em>}
+              {person.id === expert.teamLeadId && <em className="rounded bg-row-hover px-2 text-xs not-italic text-[var(--foreground-muted)]">{translate('expert.lead')}</em>}
             </div>
           ))}
         </section>
@@ -185,7 +185,7 @@ function ExpertDetail({ catalog, expert, titleId, categoryLabel, onUse, onForge 
       <section>
         <h5 className={heading}>{translate('expert.askLike')}</h5>
         {expert.quickPrompts.map((prompt) => (
-          <button key={prompt} type="button" className="-mx-3 flex min-h-9 w-[calc(100%+24px)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--mk-field)]"
+          <button key={prompt} type="button" className="-mx-3 flex min-h-9 w-[calc(100%+24px)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-row-hover"
             onClick={() => onUse(expert, prompt)}>
             <ReturnArrow />
             {prompt}
