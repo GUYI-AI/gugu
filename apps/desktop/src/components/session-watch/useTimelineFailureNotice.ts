@@ -55,7 +55,8 @@ export function useTimelineFailureNotice(key: string, readError: string | null, 
     } else if (kind === 'journal' && link !== null) {
       const noticeKey = `timeline-journal:${crypto.randomUUID()}`
       notice.current = noticeKey
-      notify({ key: noticeKey, tier: 'error', title: device === null
+      // Stays until the record is read or the page is left: connecting a disk takes longer than an error's dwell.
+      notify({ key: noticeKey, tier: 'error', duration: Infinity, title: device === null
         ? translateSessionMessage('transcript.condition.journalUnreachable', { link })
         : translateSessionMessage('transcript.condition.journalUnreachableOn', { link, device }), action: {
         label: translateSessionMessage('transcript.condition.retry'),

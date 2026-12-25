@@ -36,7 +36,7 @@ it('says a journal out of reach with its link and machine, and its retry reads a
   expect(toast).not.toHaveBeenCalled()
   expect(notify).toHaveBeenCalledOnce()
   const shown = vi.mocked(notify).mock.calls[0]![0] as { title: string; tier: string; action: { label: string; onClick: () => void } }
-  expect(shown).toMatchObject({ tier: 'error', title: 'transcript.condition.journalUnreachableOn {"link":"/data/session-journal","device":"mac1"}',
+  expect(shown).toMatchObject({ tier: 'error', duration: Infinity, title: 'transcript.condition.journalUnreachableOn {"link":"/data/session-journal","device":"mac1"}',
     action: { label: 'transcript.condition.retry' } })
   shown.action.onClick()
   expect(reload).toHaveBeenCalledOnce()
