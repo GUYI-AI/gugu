@@ -1030,6 +1030,20 @@ describe('pluginRegistry', () => {
     expect(remaining, '一家都没有 = 上面的逐格比对在对空集求值').toBeGreaterThan(0);
   });
 
+  it.each([
+    ['full-access', 'full-access'],
+    ['read-only', 'approval-required'],
+    // A session recorded with a tier Pi does not name still asks.
+    ['edit', 'approval-required'],
+    ['own', undefined],
+  ] as const)('starts Pi in the chat panel set to %s with %s', (permissionMode, value) => {
+    const { env } = pluginRegistry.get('pi')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      { ...channelProbeBundle('pi', 'autonomy', false), autonomy: { permissionMode } },
+    );
+    expect(env.GUGU_PI_AUTONOMY).toBe(value);
+  });
+
   it('declares Pi from its 0.85.1 extension API reading', () => {
     const provider = pluginRegistry.get('pi')!;
     const { units, extension } = provider.capabilities.sessionBundle;

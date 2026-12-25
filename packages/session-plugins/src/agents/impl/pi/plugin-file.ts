@@ -138,7 +138,8 @@ export default function (pi: ExtensionAPI) {
 
   if (autonomy === 'approval-required') {
     pi.on('tool_call', async (event, ctx) => {
-      const allowed = await ctx.ui.confirm('Gugu', 'Allow ' + event.toolName + '?');
+      // The message is the call itself: Gugu asks about that call, as every other agent's approval does (./approval.ts).
+      const allowed = await ctx.ui.confirm(event.toolName, JSON.stringify({ toolCallId: event.toolCallId, input: event.input }));
       if (!allowed) return { block: true, reason: 'Denied by the Gugu permission mode for this session' };
     });
   }
