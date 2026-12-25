@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { X } from '@/lib/icons';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -8,6 +8,8 @@ import { log } from '@renderer/utils/logger';
 export type Bead = { key: string; label: string; face: ReactNode };
 export const MAX_BEADS = 8;
 export const BEAD_FACE = 92;
+/** `--icon-size`: the market's icons take theirs from it. */
+const FACE = { width: BEAD_FACE, height: BEAD_FACE, '--icon-size': `${BEAD_FACE}px` } as CSSProperties;
 
 /**
  * @@@glass-beads - each material is its own face under clear glass; `melted` runs them into one pearl. The beads are one
@@ -34,7 +36,7 @@ export function GlassBeads({ beads, melted, onRemove }: { beads: readonly Bead[]
     <div ref={stage} className="mk-beads" data-melted={melted || undefined} data-testid="expert-forge-beads">
       {beads.map((bead) => (
         <div key={bead.key} className="mk-bead" data-bead={bead.key}>
-          <div className="mk-bead-face">{bead.face}</div>
+          <div className="mk-bead-face" style={FACE}>{bead.face}</div>
           <div className="mk-bead-label">
             <span className="truncate">{bead.label}</span>
             <button type="button" aria-label={translate('forge.remove', { name: bead.label })} onClick={() => onRemove(bead.key)}>
