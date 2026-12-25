@@ -141,6 +141,23 @@ describe('被调用方(DeviceActionHost)', () => {
     host.dispose()
   })
 
+  // The grants can be another process's (a desktop's window): that one not answering is not the person taking one back.
+  it('执行中或交结果前查不到授权:回 no_answer,结果不交出,❌ 说成授权被撤销', async () => {
+    vi.useFakeTimers()
+    for (const run of [() => new Promise<DeviceActionOutcome>(() => undefined), async (): Promise<DeviceActionOutcome> => ({ ok: true, data: { secret: 1 } })]) {
+      const events: Array<Record<string, unknown>> = []
+      let asked = 0
+      const p = { ...provider({ run }), permit: () => asked++ === 0 ? { ok: true as const } : { ok: false as const, code: 'no_answer' as const, message: 'the window did not answer' } }
+      const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+      await host.handleCall(call({ timeout_ms: 120_000 }))
+      await vi.advanceTimersByTimeAsync(15_000)
+      const result = readDeviceActionResult(events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)?.result)
+      expect(result).toMatchObject({ ok: false, code: 'no_answer', message: expect.stringContaining('the window did not answer') })
+      expect(JSON.stringify(result)).not.toMatch(/secret|撤销/)
+      host.dispose()
+    }
+  })
+
   it('交结果前授权已撤:结果不交出,回 revoked(如实说动作可能已经做了)', async () => {
     let granted = true
     const events: Array<Record<string, unknown>> = []

@@ -35,6 +35,7 @@ export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-wi
 export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
 export { setTaskPageWindow } from '@main/core/apps/task-page-window'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
+import { answerScaleImage } from '../imagePreview'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
@@ -261,6 +262,7 @@ export function answerWindowCall(method: string, params: unknown, account: strin
   if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
   if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest)
   if (method === 'appIcon') return answerAppIconCall(params)
+  if (method === 'scaleImage') return answerScaleImage(params, account)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
 /** The link to an account's process of this computer is gone: what it held or waited for in this window ends. */
