@@ -27,7 +27,11 @@ export interface PhoneTeamTab {
    * its first page. `onPushedChange`: another of its pages covers the first one, and the shell puts the tab bar away.
    * The status bar's strip above the page takes `--phone-team-bg`, if the edition sets it on the phone shell.
    */
-  Page: ComponentType<{ active: boolean; onPushedChange: (pushed: boolean) => void }>
+  Page: ComponentType<{
+    active: boolean; onPushedChange: (pushed: boolean) => void
+    /** Called as a page a link opened is closed: the person goes back to where they followed it. Does nothing otherwise. */
+    leaveLink: () => void
+  }>
 }
 
 /** What 「my menu」 can open besides signing an account in again. */
@@ -66,7 +70,7 @@ export interface RendererEdition {
      * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
      */
     accountFrame: (user: AuthUser) => ComponentType<{ user: AuthUser; aside: ReactNode; children: ReactNode }> | null
-    useNavigation: (input: { mobile: boolean; openPhoneTab: () => void }) => void
+    useNavigation: (input: { mobile: boolean; openPhoneTab: (linked?: boolean) => void }) => void
     phoneTab?: PhoneTeamTab
   }
   login: {
