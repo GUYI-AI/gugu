@@ -86,11 +86,10 @@ export default {
   },
   "about": {
     "githubStar": "在 GitHub 上点 Star",
-    "brand": "咕咕",
     "checking": "检查中…",
     "checkUpdates": "检查更新",
     "currentVersion": "当前版本",
-    "iconAlt": "咕咕应用图标",
+    "iconAlt": "{{name}}应用图标",
     "iconAttribution": "图标来自 <iconSet>Solar Icon Set</iconSet>，作者 480 Design，许可 CC BY 4.0",
     "releaseNotes": "更新说明",
     "restartToInstall": "有新版本，重启安装",

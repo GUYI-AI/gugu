@@ -9,6 +9,7 @@ import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
+import { brand, inLanguage } from '@/lib/brand'
 import { platform } from '../../platform'
 import type { CardListed } from '../../platform/types'
 import { presentChatMessage } from '../chatNotificationPresentation'
@@ -75,7 +76,7 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   if (!at.claim(chat, message)) return
   const words = sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) })
   const payload = { ...createChatNotificationPayload({ ...chat, last_message_preview: words || i18n.t('chatList.newMessage', { ns: 'messaging' }) },
-    i18n.t('brand.name', { ns: 'main' }), at.peerName), messageId: message.id, silent: !at.settings.chatSound }
+    inLanguage(brand().name, i18n.language), at.peerName), messageId: message.id, silent: !at.settings.chatSound }
   const failed = (what: string) => (error: unknown) => { log.error({ error: error instanceof Error ? error.name : 'unknown' }, what); return null }
   // #3416 A host that draws conversations is told whose message this is (the other person's / the group's face, the real
   // author); the rest of the hosts get the notification exactly as before. Identity and faces stay on this device.
@@ -143,7 +144,7 @@ export function createCardListing(accountId: string, before: ReadonlyMap<string,
     done = true
     if (!before) return
     const found = listedSince(before, rows, {
-      title: row => createChatNotificationPayload(row, i18n.t('brand.name', { ns: 'main' }), names.peer(row)).title,
+      title: row => createChatNotificationPayload(row, inLanguage(brand().name, i18n.language), names.peer(row)).title,
       caller: names.caller,
       newestMine: names.newestMine,
     })
@@ -170,7 +171,7 @@ export function createMissedCalls(): {
     heard,
     take(rows, names) {
       const found = known ? listedSince(known, rows, {
-        title: row => createChatNotificationPayload(row, i18n.t('brand.name', { ns: 'main' }), names.peer(row)).title,
+        title: row => createChatNotificationPayload(row, inLanguage(brand().name, i18n.language), names.peer(row)).title,
         caller: names.caller,
         newestMine: names.newestMine,
       }) : []

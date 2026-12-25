@@ -1,4 +1,4 @@
-import { brandLogo } from '@/lib/brand'
+import { brand, inTheme } from '@/lib/brand'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -55,7 +55,7 @@ function lineFace(entry: NotificationEntry, sender: Sender, name: string, marked
   const size = faceSize(mobile)
   const mark = (child: React.ReactNode, gugu?: boolean) =>
     <span className={`gg-notification-mark ${faceClass(mobile)}`} data-gugu={gugu || undefined} aria-hidden>{child}</span>
-  if (own) return mark(<img src={brandLogo() ?? 'assets/app/gugu-icon-512.png'} alt="" />, true)
+  if (own) return mark(<img src={inTheme(brand().icon)} alt="" />, true)
   if (program) return mark(<AgentIcon id={program} size={Math.round(size * 0.58)} />)
   if (device) return mark(<KeyRound size={mobile ? 20 : 14} />)
   if (group) return <Avatar variant="group" name={name} avatarUrl={group.avatar ?? null} seed={group.id} size={size} />

@@ -560,10 +560,8 @@ export default {
     "emailPlaceholder": "Email address",
     "emailRequired": "Enter your email address",
     "failed": "The operation failed. Try again later.",
-    "headline": "Don't do it yourself.<break />Let AI.",
     "welcome": "Welcome to Gugu",
     "subtitle": "Sign in and start working with AI",
-    "brandSubtitle": "What you want to do, Gugu helps you get done.",
     "emailLabel": "Email",
     "signup": {
       "start": "Create an account",
@@ -624,9 +622,6 @@ export default {
     "resendCountdown": "Resend code ({{seconds}}s)",
     "retry": "Retry",
     "verifyFailed": "Could not verify the code. Try again."
-  },
-  "brand": {
-    "name": "Gugu"
   },
   "buildArtifact": {
     "expand": "Expand build tag and test notes",

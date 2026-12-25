@@ -1,13 +1,16 @@
 import { useSyncExternalStore, type ComponentType, type ReactNode } from "react"
 import { brand, subscribeBrand, type Brand } from "./brand"
 
-export const useBrand = (): Brand | null => useSyncExternalStore(subscribeBrand, brand)
+export const useBrand = (): Brand => useSyncExternalStore(subscribeBrand, brand)
 
 /** What the edition layer draws in the places that take an organization picture. */
 export interface BrandViews {
-  /** The sign-in page left side, while brand() is set. It fills the side and places `copy` (the line under it), or leaves it out. */
-  LoginSide?: ComponentType<{ copy: ReactNode }>
-  /** An empty page picture; renders the fallback when the organization kept the app own. */
+  /**
+   * The sign-in page left side. It fills the side and places `copy` (the lines under it), or leaves it out;
+   * without a picture of the organization it renders `fallback`, the app own.
+   */
+  LoginSide?: ComponentType<{ copy: ReactNode; fallback: ReactNode }>
+  /** An empty page picture; renders `fallback` without a picture of the organization. */
   EmptyPicture?: ComponentType<{ className: string; fallback: ReactNode }>
 }
 

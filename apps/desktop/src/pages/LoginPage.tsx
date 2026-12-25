@@ -1,13 +1,11 @@
 import { useEffect, useState, useSyncExternalStore, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { Trans, useTranslation } from 'react-i18next'
 import { authService } from '../lib/auth'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
-import loginIllustration from '@/assets/illustrations/buddy-48.svg'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
@@ -22,7 +20,7 @@ import { SignupConsentStep } from './login/SignupConsentStep'
 import { signupConsentAdapter } from './login/signupConsentRuntime'
 import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
-import { brandLogo } from '@/lib/brand'
+import { inLanguage, inTheme } from '@/lib/brand'
 import { brandViews, useBrand } from '@/lib/brand-react'
 import { CN_BUILD } from '@gugu/core/shared/region'
 import { PhoneLogin } from './login/PhoneLogin'
@@ -40,23 +38,23 @@ import { sitePage } from '@gugu/core/shared/siteOrigin'
 const legalTerms = sitePage('zh/terms.html'), legalPrivacy = sitePage('zh/privacy.html')
 const legal = legalTerms && legalPrivacy ? { terms: legalTerms, privacy: legalPrivacy } : null
 
-const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
-  const logo = brandLogo(useBrand())
-  if (logo) return <img className={mobile ? 'gugu-auth-phone-logo' : 'gugu-auth-logo'} data-brand src={logo} alt={label} draggable={false} />
-  if (mobile) return <img src={loginIllustration} alt="" className="gugu-auth-phone-illustration" draggable={false} />
-  return <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={label} draggable={false} />
+  const { icon, phoneArt } = useBrand()
+  if (mobile && phoneArt) return <img src={phoneArt} alt="" className="gugu-auth-phone-illustration" draggable={false} />
+  return <img className={mobile ? 'gugu-auth-phone-logo' : 'gugu-auth-logo'} src={inTheme(icon)} alt={label} draggable={false} />
 }
 
-/** The app's own animation and lines, unless an organization set its look on this device. */
+/** The brand's lines beside the app's animation, or beside the edition's picture of the organization. */
 function LoginSide() {
-  const { t } = useTranslation('main')
-  const own = useBrand(), { LoginSide: Side } = brandViews()
+  const { i18n } = useTranslation('main')
+  const { slogan, subtitle } = useBrand(), { LoginSide: Side } = brandViews()
+  const second = inLanguage(subtitle, i18n.language)
   const copy = <div className="gugu-auth-brand-copy">
-    <p className="gugu-auth-brand-line">{own?.slogan || <Trans i18nKey="auth.headline" ns="main" components={{ break: <br /> }} />}</p>
-    {!own?.slogan && <p className="gugu-auth-brand-sub">{t('auth.brandSubtitle')}</p>}
+    <p className="gugu-auth-brand-line">{inLanguage(slogan, i18n.language)}</p>
+    {second && <p className="gugu-auth-brand-sub">{second}</p>}
   </div>
-  return own && Side ? <Side copy={copy} /> : <><AuthBrandMotion />{copy}</>
+  const ours = <><AuthBrandMotion />{copy}</>
+  return Side ? <Side copy={copy} fallback={ours} /> : ours
 }
 /** While an address is being typed, the form's button connects to it. */
 function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loading: boolean; label: string }) {
@@ -88,6 +86,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   // The login page is outside the product's shell: it reads the keyboard itself (@@@phone-keyboard-inset).
   usePhoneViewport(mobile)
   const { t, i18n } = useTranslation('main')
+  const name = inLanguage(useBrand().name, i18n.language)
   const [step, setStep] = useState<'email' | 'otp'>('email')
   const [email, setEmail] = useState('')
   const [otpCode, setOtpCode] = useState('')
@@ -119,7 +118,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const loginInProgress = otpBlocked || otpRequestPending
   const googleAvailable = !overWindow && googleLogin.available
   const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable,
-    brand: mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined })
+    brand: mobile ? <LoginBrandMark mobile label={name} /> : undefined })
   const showConsent = !other.pane && needsConsent && registering && !confirmedConsent
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }
@@ -244,7 +243,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   // The China edition signs in with a phone number: no Google, no email, no server of one's own.
   const phoneCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
-      <LoginBrandMark mobile={mobile} label={t('brand.name')} />
+      <LoginBrandMark mobile={mobile} label={name} />
       <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
       <p>{t('auth.phone.subtitle')}</p>
     </header>
@@ -252,7 +251,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   </div>
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
-      <LoginBrandMark mobile={mobile} label={t('brand.name')} />
+      <LoginBrandMark mobile={mobile} label={name} />
       <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
       <OwnServerLine text={t('auth.subtitle')} />
     </header>
@@ -273,7 +272,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   }
   return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
-      <aside className="gugu-auth-brand" aria-label={t('brand.name')}><LoginSide /></aside>
+      <aside className="gugu-auth-brand" aria-label={name}><LoginSide /></aside>
       {loginPane()}
     </section>
     <div className="gugu-auth-window-drag" aria-hidden="true" />

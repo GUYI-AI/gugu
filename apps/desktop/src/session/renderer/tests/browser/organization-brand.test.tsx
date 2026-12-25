@@ -3,8 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { Illustration } from '@/components/ui/Illustration';
-import { setBrand, type Brand } from '@/lib/brand';
-import { setBrandViews } from '@/lib/brand-react';
+import { setBrand, type OrganizationBrand } from '@/lib/brand';
+import { setBrandViews, useBrand } from '@/lib/brand-react';
 import { chooseThemePack, setUnchosenAccent, applyThemePackSlots, DEFAULT_THEME_PACK_ID } from '../../lib/theme/theme-pack-store';
 import '@/i18n/registerMainCatalog';
 import '@/styles/tokens.css';
@@ -16,7 +16,7 @@ const idle = { phase: 'idle', busy: false };
 const { LoginPage } = await import('@/pages/LoginPage');
 
 const LOGO = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>';
-const own: Brand = { name: 'Northwind', slogan: 'Ship it together', word: '', logo: LOGO, logoDark: null, accent: null, emptyBare: false };
+const own: OrganizationBrand = { name: 'Northwind', slogan: 'Ship it together', word: '', logo: LOGO, logoDark: null, accent: null, emptyBare: false };
 
 let host: HTMLElement, root: Root;
 function mount(node: React.ReactNode) {
@@ -62,9 +62,10 @@ describe('organization brand', () => {
     setBrand(own);
     await until('the line follows', () => q('.gugu-auth-brand-line')?.textContent === 'Ship it together');
     expect(q('.gugu-auth-brand-sub')).toBeNull();
-    expect(q<HTMLImageElement>('img[data-brand]')!.getAttribute('src')).toBe(LOGO);
+    expect(q<HTMLImageElement>('img.gugu-auth-logo, img.gugu-auth-phone-logo')!.getAttribute('src')).toBe(LOGO);
 
-    setBrandViews({ LoginSide: ({ copy }) => <div data-own-side>{copy}</div> });
+    // The edition's side draws the organization's picture, and ours while the organization has none.
+    setBrandViews({ LoginSide: ({ copy, fallback }) => useBrand().icon.light === LOGO ? <div data-own-side>{copy}</div> : <>{fallback}</> });
     setBrand({ ...own });
     await until('the edition side is drawn', () => q('[data-own-side] .gugu-auth-brand-copy') !== null);
 
@@ -77,7 +78,7 @@ describe('organization brand', () => {
     mount(<Illustration name="no-agents" />);
     await until('our drawing is up', () => q('canvas') !== null);
 
-    setBrandViews({ EmptyPicture: ({ className }) => <div data-own-picture className={className} /> });
+    setBrandViews({ EmptyPicture: ({ className, fallback }) => useBrand().icon.light === LOGO ? <div data-own-picture className={className} /> : <>{fallback}</> });
     setBrand(own);
     await until('their picture takes the box', () => q('[data-own-picture]') !== null);
     expect(q('canvas')).toBeNull();

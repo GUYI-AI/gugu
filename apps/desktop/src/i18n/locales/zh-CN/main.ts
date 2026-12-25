@@ -543,10 +543,8 @@ export default {
     "emailPlaceholder": "邮箱地址",
     "emailRequired": "请填写邮箱地址",
     "failed": "操作失败，请稍后重试",
-    "headline": "别自己做，<break />让 AI 来。",
     "welcome": "欢迎来到咕咕",
     "subtitle": "登录你的账号，开始与 AI 协作",
-    "brandSubtitle": "你想做的，咕咕帮你做到。",
     "emailLabel": "邮箱",
     "signup": {
       "start": "新用户注册",
@@ -607,9 +605,6 @@ export default {
     "resendCountdown": "重新发送 ({{seconds}}s)",
     "retry": "重试",
     "verifyFailed": "验证失败，请重试"
-  },
-  "brand": {
-    "name": "咕咕"
   },
   "buildArtifact": {
     "expand": "展开构建标签与测试说明",

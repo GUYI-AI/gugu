@@ -86,11 +86,10 @@ export default {
   },
   "about": {
     "githubStar": "Star on GitHub",
-    "brand": "Gugu",
     "checking": "Checking...",
     "checkUpdates": "Check for updates",
     "currentVersion": "Current version",
-    "iconAlt": "Gugu app icon",
+    "iconAlt": "{{name}} app icon",
     "iconAttribution": "Icons from <iconSet>Solar Icon Set</iconSet> by 480 Design, licensed CC BY 4.0",
     "releaseNotes": "Release notes",
     "restartToInstall": "Restart to install the update",
