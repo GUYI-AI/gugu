@@ -6,10 +6,10 @@ import {
   type PlatformModelLoad,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { claudePlatformModelOption } from '@gugu/session-core/acp/platform-model-address';
 import { harnessPlatform } from './platform';
 import { CLAUDE_REVIEWER_MODEL, claudeReviewSettings } from './auto-review';
+import { CLAUDE_HOST_ROUTE_ENV } from './host-route';
 
 /**
  * `--settings` 的**文档内容** —— 把这次会话的中转地址与令牌钉在**高于用户 settings 文件**的那一层。
@@ -73,12 +73,12 @@ import { CLAUDE_REVIEWER_MODEL, claudeReviewSettings } from './auto-review';
  * 活清单画的,症状是平台 claude 会话里「你的 Claude 模型」整档消失(#5808)。
  */
 /**
- * China build: the harness stays on the platform. Any of these switches, set by a project's settings file, would move
- * it to a cloud provider's own endpoint and models; pinned empty in the higher-precedence document, they stay off.
+ * A platform session stays on the platform. Claude Code's provider switches move it to a cloud provider's own endpoint
+ * and models; pinned empty in the higher-precedence document, they stay off whichever settings file sets them.
  */
-const PINNED_PROVIDER_SWITCHES: Record<string, string> = CN_BUILD ? Object.fromEntries(
+const PINNED_PROVIDER_SWITCHES: Record<string, string> = Object.fromEntries(
   ['BEDROCK', 'VERTEX', 'FOUNDRY', 'MANTLE', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'GATEWAY']
-    .map((provider) => [`CLAUDE_CODE_USE_${provider}`, ''])) : {}
+    .map((provider) => [`CLAUDE_CODE_USE_${provider}`, '']))
 
 function claudeSettingsOverride(
   platformSettingsEnv: Record<string, string> | undefined,
@@ -306,7 +306,7 @@ export const platformModel: IPlatformModelBehavior = {
     )
     const keyCommand = settingsEnv ? model.platformProvider?.apiKeyCommand : undefined
     return {
-      spawnEnv,
+      spawnEnv: model.platformSettingsEnv ? { ...spawnEnv, ...CLAUDE_HOST_ROUTE_ENV } : spawnEnv,
       ...(keyCommand && settings.settingsOverride
         ? { settingsOverride: { ...settings.settingsOverride, apiKeyHelper: keyCommand } }
         : settings),

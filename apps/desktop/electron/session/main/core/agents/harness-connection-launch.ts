@@ -1,4 +1,4 @@
-import { CODEX_PLATFORM_PROVIDER_ID } from '@gugu/session-plugins/agents';
+import { CLAUDE_HOST_ROUTE_ENV, CODEX_PLATFORM_PROVIDER_ID } from '@gugu/session-plugins/agents';
 import { CODEX_LEGACY_CONNECTION_PROVIDER_ID, withCodexLegacyConnectionProvider } from '@gugu/session-plugins/agents/codex-history';
 /**
  * 选了 Claude 账号 / API 连接时,用户 shell 里继承来的这些认证变量不能顶掉所选的那个
@@ -24,6 +24,7 @@ export function claudeApiKeyEnv(apiKey: string, endpoint?: string, model?: strin
     [bearer ? 'ANTHROPIC_AUTH_TOKEN' : 'ANTHROPIC_API_KEY']: apiKey,
     ...(endpoint ? { ANTHROPIC_BASE_URL: endpoint } : {}),
     ...(model ? { ANTHROPIC_MODEL: model } : {}),
+    ...CLAUDE_HOST_ROUTE_ENV,
   };
 }
 

@@ -563,6 +563,7 @@ export {
 } from './impl/codex/platform-model';
 export { claudeReviewSettings } from './impl/claude/auto-review';
 export { claudeAcpPlatformSessionMeta, claudeSessionFlagSettings, type ClaudeAcpPlatformSessionMeta } from './impl/claude/platform-model';
+export { CLAUDE_HOST_ROUTE_ENV } from './impl/claude/host-route';
 export { materializePiModelConfig } from './impl/pi/session-bundle';
 // 宿主登记中继入口用的变量名 —— 只此一份,❌ 在宿主(local-session)里另写一个字面量。
 export { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from './impl/antigravity/session-bundle';
