@@ -64,6 +64,20 @@ describe('each chat is a step of the back stack', () => {
     expect(onScreen()).not.toContain('gone');
   });
 
+  it('a group gone between two visits to another: Back and Forward go on from where the person is', () => {
+    open('first');
+    open('a');
+    open('gone');
+    open('a');
+    open('c');
+    back();
+    publishChatRemovalFacts('me', (chatId) => chatId === 'gone');
+    expect(at()).toBe('a');
+    expect(history.canGoForward).toBe(true);
+    back();
+    expect(at()).toBe('first');
+  });
+
   it('a group only missing from a list that has not loaded keeps its step', () => {
     open('a');
     navigation.navigate('new-session');
