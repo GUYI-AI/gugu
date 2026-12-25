@@ -3,7 +3,7 @@ import type { SupportedLocale } from '@gugu/session-shared/format';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from '../../../localization/messages-annotations';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
 import { ANNOTATION_EXCERPT_CHARS, annotationFitsMessage, type AnnotationSource, type TurnAnnotation } from '@gugu/core/shared/turnAnnotations';
-import { resolveReplyDelivery, type ReplySource } from '@gugu/core/shared/replyDelivery';
+import type { ReplySource } from '@gugu/core/shared/replyDelivery';
 import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { placeTarget, type FileReference, type SelectionPlace } from '@shared/extensions/file-selection';
@@ -169,7 +169,7 @@ function promptCopy(locale: SupportedLocale) {
  * Localized section names; page evidence never becomes an instruction. A comment that opens a section carries its
  * heading, so the agent's texts joined by a blank line read as one sectioned list.
  */
-type AnnotationAudience = { chatId: string | null; senderUserId?: string | null; whisperId?: string };
+type AnnotationAudience = { chatId: string | null; whisperId?: string };
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** The first whole graphemes of `text` within the excerpt's budget of code points (an emoji sequence is never cut). */
@@ -186,7 +186,8 @@ function excerptPrefix(text: string): string {
 function sourceHidden(item: SessionAnnotation, audience?: AnnotationAudience): boolean {
   if (item.kind !== 'message' || !item.audience?.is_whisper) return false;
   if (!audience || item.source?.kind !== 'chat' || item.source.chatId !== audience.chatId || !audience.whisperId) return true;
-  return resolveReplyDelivery({ senderUserId: audience.senderUserId, source: item.audience })?.toUserIds[0] !== audience.whisperId;
+  // A whisper's words are quoted only to someone already in that whisper.
+  return ![item.audience.sender_user_id, ...item.audience.to_user_ids ?? []].includes(audience.whisperId);
 }
 
 function visibleSource(item: SessionAnnotation, text: string | undefined): AnnotationSource | undefined {

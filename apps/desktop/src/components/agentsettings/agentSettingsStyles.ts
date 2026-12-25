@@ -10,13 +10,6 @@ const tabInactive = 'bg-transparent hover:bg-[var(--hover)] active:bg-[var(--pre
 const tabActive =
   'gg-as-tab--on bg-[var(--bg)] [box-shadow:inset_0_0_0_1px_var(--border-strong)] [&_.gg-as-il]:!hidden [&_.gg-as-if]:!block'
 
-const shareSegmentButtonBase =
-  'gg-as-share-act-seg-btn flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-control)] border-0 text-[length:var(--font-body)] font-[500] !p-2'
-const shareSegmentButtonInactive =
-  'bg-transparent text-[var(--muted-fg)]'
-const shareSegmentButtonActive =
-  'gg-as-share-act-seg-btn--on bg-[var(--bg)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
-
 const profileInputBase =
   'gg-as-profile-input box-border w-full rounded-[var(--radius-xl)] border border-[var(--border-strong)] outline-none !px-3 !py-2.5 focus:border-[var(--primary)]'
 const profileInputDefault =
@@ -69,19 +62,6 @@ export const asClass = {
     'gg-as-tasks-ee !mb-1 grid h-[50px] w-[50px] place-items-center rounded-[var(--radius-xl)] bg-[var(--muted)]',
   tasksSub: 'gg-as-tasks-es text-[length:var(--font-body)]',
 
-  shareRoot: 'gg-as-share-act-root',
-  shareTitle: 'gg-as-share-act-title !mb-4 text-[16px] font-semibold',
-  shareSegment: 'gg-as-share-act-seg flex rounded-[var(--radius-xl)] bg-[var(--muted)] !mb-3 !p-[3px]',
-  shareFwd: 'gg-as-share-act-fwd !px-0 !py-0',
-  shareError: 'gg-as-share-act-error !mt-2 text-[length:var(--font-body)] text-[var(--danger-fg)]',
-  shareExt: 'gg-as-share-act-ext !px-0.5 !py-1.5',
-  shareExtCard:
-    'gg-as-share-act-se-card !mb-3 rounded-[var(--radius-xl)] border border-[var(--border)] text-center !p-[14px]',
-  shareQr:
-    'gg-as-share-act-se-qr !mx-auto !mb-2.5 h-24 w-24 rounded-xl [background:repeating-linear-gradient(45deg,var(--muted),var(--muted)_6px,var(--hover)_6px,var(--hover)_12px)]',
-  shareQrImage: 'gg-as-share-act-se-qr bg-[var(--color-white)] object-contain',
-  shareLink:
-    'gg-as-share-act-se-link flex items-center gap-2 rounded-[var(--radius-xl)] border border-[var(--border-strong)] text-[length:var(--font-body)] text-[var(--muted-fg)] !px-[11px] !py-[9px] [&_span]:min-w-0 [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap',
   aiModelLabel:
     'gg-as-aimodel-label !mb-[7px] text-[length:var(--font-body)] font-[500] text-[var(--muted-fg)]',
   aiModelSelect:
@@ -106,6 +86,3 @@ export function profileInputClass(mode: 'default' | 'readonly' | 'textarea' = 'd
   return cx(profileInputBase, profileInputDefault)
 }
 
-export function shareSegmentButtonClass(active: boolean) {
-  return cx(shareSegmentButtonBase, active ? shareSegmentButtonActive : shareSegmentButtonInactive)
-}

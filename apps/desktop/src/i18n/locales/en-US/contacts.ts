@@ -51,11 +51,7 @@ export default {
   },
   "commonGroups": {
     "empty": "No groups in common",
-    "joined": "Joined",
     "open": "Open group",
-    "requested": "Requested",
-    "requesting": "Requesting",
-    "requestJoin": "Request to join",
     "title": "Groups in common"
   },
   "confirmations": {
@@ -127,7 +123,7 @@ export default {
     "alreadyFriend": "Already connected",
     "clearSearch": "Clear search",
     "emptyHint": "Type a name, Gugu ID or email. Results appear as you type.",
-    "emptyTitle": "Find people and agents",
+    "emptyTitle": "Find people",
     "guguNumberUnassigned": "Gugu ID not assigned",
     "guguNumberValue": "Gugu ID {{number}}",
     "myGuguId": "Your Gugu ID",
@@ -138,7 +134,6 @@ export default {
     "qrSubtitle": "Gugu",
     "requestSent": "Request sent",
     "requestTitle": "Send friend request",
-    "requestToJoin": "Request to join",
     "searchAnother": "Search someone else",
     "searchFailed": "Search failed: {{detail}}",
     "searchPlaceholder": "Search by user, Gugu ID, or email",
@@ -204,22 +199,6 @@ export default {
     "requestTitle": "Request to join group chat",
     "actionLabel": "{{action}} {{group}}",
     "scanToJoin": "Scan to join"
-  },
-  "inviteAgent": {
-    "alreadyInGroup": "Already in a group with this Agent: {{names}}.",
-    "empty": "No contacts available to invite",
-    "failedFor": "Could not invite {{names}}.",
-    "invitationNote": "{{owner}} shared {{agent}} with you.",
-    "invite": "Invite",
-    "noResults": "No contacts found",
-    "processing": "Working…",
-    "rejected": "Declined this Agent’s invitation before: {{names}}.",
-    "searchPlaceholder": "Search contacts",
-    "selectedCount": "{{count}} selected",
-    "selectedCount_one": "{{count}} selected",
-    "selectedCount_other": "{{count}} selected",
-    "sent": "Invitation sent to {{names}}.",
-    "title": "Invite people to use {{name}}"
   },
   "joinGroup": {
     "cannotRequest": "Not accepting requests",
@@ -337,7 +316,6 @@ export default {
     "desiredStatus": "Availability",
     "email": "Email",
     "groupRole": "Group role",
-    "inviteToAgent": "Invite to use Agent",
     "listenModeDescription": "Listen mode",
     "listenModes": {
       "passive": "Passive",
@@ -351,11 +329,8 @@ export default {
     "originalName": "Original name",
     "otherOwnerSource": "From another user",
     "ownedSource": "Created by this account",
-    "privateValue": "Private",
     "profileDialog": "{{name}} profile",
     "projectPath": "Working folder",
-    "publicStatus": "Public status",
-    "publicValue": "Public; people can request to join",
     "removed": "Removed",
     "removeFromGroup": "Remove from group chat",
     "roles": {
@@ -367,8 +342,6 @@ export default {
     "saving": "Saving",
     "setOffline": "Set offline",
     "setOnline": "Set online",
-    "setPrivate": "Make private",
-    "setPublic": "Make public",
     "shareUnavailable": "A Gugu ID is required to share this profile",
     "source": "Source",
     "unconfigured": "Not configured",
