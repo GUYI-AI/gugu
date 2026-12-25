@@ -8,6 +8,7 @@ import { InstallProgressRow } from '@renderer/features/settings/agents-page/Inst
 import { getAgentInstallErrorPresentation } from '@renderer/features/settings/agents-page/agent-install'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { rpc } from '@renderer/lib/ipc'
+import { resolveActiveInstallation } from '@shared/core/agents/agent-payload'
 import { Button } from '../ui/Button'
 import { useNotice } from '@/lib/notices'
 import { valueOf } from '@/lib/replica'
@@ -60,9 +61,9 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
         return fail(getAgentInstallErrorPresentation(result.error, { translate }).message)
       }
       const status = await rpc.agents.getAgentInstallationStatus(id)
-      const managedReady = status?.used.kind === 'method' && status.used.method === 'mise'
-        && status.installations.some((copy) => copy.provenance.ours && copy.provenance.kind === 'mise' && copy.status === 'available')
-      return managedReady ? await ready(id) : fail(t('firstRun.harnessVerifyFailed'))
+      // Installing does not choose a copy: Gugu's has to be the one that runs. A program the person named keeps running.
+      const copy = status && resolveActiveInstallation(status.installations, status.used)
+      return copy?.provenance.ours && copy.status === 'available' ? await ready(id) : fail(t('firstRun.harnessVerifyFailed'))
     } catch (error) {
       fail(messageForUser(error))
     }

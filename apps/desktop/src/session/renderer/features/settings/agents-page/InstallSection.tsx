@@ -12,7 +12,7 @@ import type {
   InstallOption,
   SelectedSource,
 } from '@shared/core/agents/agent-payload';
-import { sameSelection, withRegistryChoice } from '@shared/core/agents/agent-payload';
+import { namesAConcreteTarget, sameSelection, withRegistryChoice } from '@shared/core/agents/agent-payload';
 import { AgentSourceList, type SourceKind } from './AgentSourceList';
 import { resolveHarnessState } from './harness-state';
 import {
@@ -80,7 +80,7 @@ export const InstallSection = observer(function InstallSection({
    */
   const [manualOpen, setManualOpen] = useState(false);
 
-  // 跟随主进程那份 `used`(后台探测、装完/更新完都会改它)。
+  // 跟随主进程那份 `used`。
   //
   // ❌ 别拿 `sourceKey` 当"变没变"的判据:它**故意**不含下载源。拿它比,「只换了下载源」永远
   //    读作没变,读回来的下载源就被原地丢掉 —— 重启后用户发现自己指定的镜像没了。#4271
@@ -146,11 +146,6 @@ export const InstallSection = observer(function InstallSection({
     updateAvailable: hasUpdate,
   });
 
-  const onInstall = () => {
-    if (!managedInstall) return;
-    void vm.install(managedInstall.method, selectedSource.registry);
-  };
-
   /**
    * 手动指定校验通过。
    *
@@ -210,8 +205,8 @@ export const InstallSection = observer(function InstallSection({
         ? 'managed'
         : 'local';
 
-  /** 可用的副本直接切换；未下载的托管副本走既有安装与选源流程。切换时保留下载源(#4271)。 */
-  const onSelect = (kind: SourceKind) => {
+  /** 点哪一行就是换到哪一份;未下载的托管副本装好了才换过去。切换时保留下载源(#4271)。 */
+  const onSelect = async (kind: SourceKind) => {
     const reg = selectedSource.registry ? { registry: selectedSource.registry } : {};
     let ref: SelectedSource | null = null;
     let values: { path?: string; cli?: string } = {};
@@ -221,11 +216,12 @@ export const InstallSection = observer(function InstallSection({
         ? { kind: 'auto', ...reg }
         : { kind: 'pinned', realpath: localCopy.realpath, ...reg };
     } else if (kind === 'managed') {
+      let method = managedCopy?.provenance.kind as InstallMethod;
       if (managedCopy?.status !== 'available') {
-        onInstall();
-        return;
+        if (!managedInstall || !await vm.install(managedInstall.method, selectedSource.registry)) return;
+        method = managedInstall.method;
       }
-      ref = { kind: 'method', method: managedCopy.provenance.kind as InstallMethod, ...reg };
+      ref = { kind: 'method', method, ...reg };
     } else if (kind === 'custom' && customCopy?.pathEntry) {
       const value = customCopy.pathEntry;
       ref =
@@ -245,7 +241,10 @@ export const InstallSection = observer(function InstallSection({
     managedInstall,
     registry: selectedSource.registry,
   });
-  const install = managedInstall ? onInstall : undefined;
+  // 安装 / 升级按钮只装不换:指定了某个程序时装完跑的还是它,所以不给按钮,换用咕咕那份走单选那一行。
+  const install = managedInstall && !namesAConcreteTarget(liveRefFor(selectedSource, vm.installations))
+    ? () => void vm.install(managedInstall.method, selectedSource.registry)
+    : undefined;
   const upgrade = inUse === 'managed' && update
     ? () => void (update.kind === 'update' ? vm.update : vm.install)(update.method, update.registry)
     : inUse !== 'managed' && (describedInstall?.updateAvailable || update) ? install : undefined;
@@ -255,7 +254,7 @@ export const InstallSection = observer(function InstallSection({
   const program = <>
     <AgentSourceList vm={vm} agent={agentPayload} active={describedInstall} inUse={inUse}
       local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade}
-      install={install} upgrade={upgrade} onSelect={onSelect} />
+      managedOffered={!!managedInstall} install={install} upgrade={upgrade} onSelect={(kind) => void onSelect(kind)} />
     <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
   </>;
   return (
@@ -273,7 +272,7 @@ export const InstallSection = observer(function InstallSection({
       {registries.length > 0 && <RefreshFailed reading={sourceVersions} />}
       {!CN_BUILD && <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}
         control={<div className="flex gap-2">
-          {customCopy?.status === 'available' && inUse !== 'custom' && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onSelect('custom')}>{translate('agentsPage.programSwitch')}</Button>}
+          {customCopy?.status === 'available' && inUse !== 'custom' && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void onSelect('custom')}>{translate('agentsPage.programSwitch')}</Button>}
           <Button variant="outline" size="sm" data-testid="manual-override-open" disabled={busy} onClick={() => setManualOpen(true)}>
             {translate(customCopy ? 'agentsPage.customEdit' : 'agentsPage.sourceSpecify')}
           </Button>

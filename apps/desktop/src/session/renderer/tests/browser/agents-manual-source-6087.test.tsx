@@ -39,6 +39,8 @@ function manualInstall(id: 'path' | 'cli', value: string): Installation {
 
 const installations: Installation[] = []
 const setUsedCalls: unknown[] = []
+const installCalls: unknown[] = []
+let installSucceeds = true
 
 const vm = {
   data: null,
@@ -60,7 +62,10 @@ const vm = {
   installingRegistry: undefined,
   updatingMethod: undefined,
   uninstallingMethod: undefined,
-  install: async () => {},
+  install: async () => {
+    installCalls.push(true)
+    return installSucceeds
+  },
   update: async () => {},
   uninstall: async () => {},
   setUsed: async (selection: unknown) => {
@@ -104,6 +109,8 @@ afterEach(() => {
   vm.statusFailure = null
   installations.length = 0
   setUsedCalls.length = 0
+  installCalls.length = 0
+  installSucceeds = true
 })
 
 function mount(): void {
@@ -230,4 +237,21 @@ it('读到过的安装情况再读没成:照旧画着,旁边说一句、带重�
   mount()
   await until('the failure is said', () => host.querySelector('[data-refresh-failed]') != null)
   expect(host.querySelector('[data-refresh-failed] button')).not.toBeNull()
+})
+
+it.each([
+  ['装好了才换过去', true, [{ kind: 'method', method: 'mise' }]],
+  ['装失败,指定的命令原样', false, []],
+])('指定了命令:有新版本也没有升级按钮,点「咕咕管理」%s', async (_label, succeeds, written) => {
+  installSucceeds = succeeds
+  installations.push({ ...manualInstall('cli', 'my-wrapper'), latestVersion: '2.0.0', updateAvailable: true })
+  vm.used = { kind: 'cli', command: 'my-wrapper' }
+  mount()
+
+  const managed = page.getByRole('radio', { name: /Managed by Gugu/ })
+  await expect.element(managed).not.toBeChecked()
+  expect(page.getByRole('button', { name: 'Upgrade', exact: true }).query()).toBeNull()
+  await userEvent.click(managed.element().closest('label')!)
+  await until('install ran', () => installCalls.length === 1)
+  await expect.poll(() => setUsedCalls).toEqual(written)
 })

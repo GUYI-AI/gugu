@@ -50,7 +50,7 @@ function vm(overrides: Partial<HostDependencyInstallation> = {}): HostDependency
     installingRegistry: undefined,
     updatingMethod: undefined,
     uninstallingMethod: undefined,
-    install: vi.fn(async () => {}),
+    install: vi.fn(async () => true),
     update: vi.fn(async () => {}),
     uninstall: vi.fn(async () => {}),
     setUsed: vi.fn(async () => {}),
@@ -75,6 +75,7 @@ async function render(model = vm(), local?: Installation, onUpdate?: () => void)
           busy={model.isInstalling || model.isUpdating || model.isUninstalling}
           hasUpdate={!!local?.updateAvailable}
           onSelect={vi.fn()}
+          managedOffered
           install={install}
           upgrade={onUpdate ?? (local?.updateAvailable ? install : undefined)}
         />

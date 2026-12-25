@@ -1,4 +1,4 @@
-import type { AgentInstallationStatus, AgentPayload } from '@shared/core/agents/agent-payload'
+import { namesAConcreteTarget, type AgentInstallationStatus, type AgentPayload } from '@shared/core/agents/agent-payload'
 import { canUninstallManagedSource, managedInstallOption, resolveManagedSourceUpdate } from '@renderer/features/settings/agents-page/agent-source-actions'
 import { resolveHarnessState } from '@renderer/features/settings/agents-page/harness-state'
 import { describedInstallation, liveRefFor } from '@renderer/features/settings/agents-page/installation-sources'
@@ -18,7 +18,7 @@ export function installedAgentControl(agent: AgentPayload, reading: AgentInstall
   const managedInUse = active?.provenance.ours === true && !!managedUpdate
   const update = managedInUse
     ? managedUpdate
-    : activeUpdate && managedInstall
+    : activeUpdate && managedInstall && !namesAConcreteTarget(liveRefFor(reading.used, reading.installations))
       ? { kind: 'install' as const, method: managedInstall.method, registry }
       : null
   const state = resolveHarnessState({

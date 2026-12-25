@@ -618,6 +618,14 @@ export function readingFromStatus(status: DependencyStatus): InstallationReading
 }
 
 /**
+ * 选中的是一个**具体目标**(某个 realpath / 某条路径 / 某条命令):装别的副本换不掉它。
+ * 「让咕咕装一份」(`kind:'method'`)不在此列 —— 那是个还没兑现的意向,装上就兑现了。
+ */
+export function namesAConcreteTarget(used: SelectedSource): boolean {
+  return used.kind === 'pinned' || used.kind === 'path' || used.kind === 'cli';
+}
+
+/**
  * 有整份副本清单时的读法 —— 比 `deriveHostDependencyStatus` 多分得出「你选的那一份不在了」。
  *
  * 两者刻意分开:`status` 要继续跟着**运行时真会跑哪一份**走(回落自动解析),否则面板写着
@@ -628,11 +636,7 @@ export function readHostDependency(dep: HostDependency): InstallationReading {
   if (chosen) return readingFromStatus(chosen.status);
 
   const auto = resolveActiveInstallation(dep.installations, { kind: 'auto' });
-  // 选中的是一个**具体目标**(某个 realpath / 某条路径 / 某条命令)而它不在了。
-  // 「让咕咕装一份」(`kind:'method'`)不在此列 —— 那本来就是个还没兑现的意向,不是丢了的目标。
-  const namesAConcreteTarget =
-    dep.used.kind === 'pinned' || dep.used.kind === 'path' || dep.used.kind === 'cli';
-  if (namesAConcreteTarget && auto) return 'missing';
+  if (namesAConcreteTarget(dep.used) && auto) return 'missing';
   return auto ? readingFromStatus(auto.status) : 'not-detected';
 }
 

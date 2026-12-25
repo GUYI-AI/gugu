@@ -21,7 +21,7 @@ export function agentVersion(version: string | null | undefined) {
   return version ? `v${version.replace(/^v/, '')}` : null;
 }
 
-export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy, hasUpdate, install, upgrade, onSelect }: {
+export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy, hasUpdate, managedOffered, install, upgrade, onSelect }: {
   vm: HostDependencyInstallation;
   agent: AgentPayload | undefined;
   active: Installation | undefined;
@@ -30,6 +30,8 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
   managed: Installation | undefined;
   busy: boolean;
   hasUpdate: boolean;
+  /** Gugu can install its own copy of this program. */
+  managedOffered: boolean;
   install: (() => void) | undefined;
   upgrade: (() => void) | undefined;
   onSelect: (kind: SourceKind) => void;
@@ -43,7 +45,7 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
   const action = vm.lastInstallError && install ? install : available ? upgrade : install ?? upgrade;
   const actionLabel = failure ? 'agentsPage.retry'
     : available ? 'agentsPage.programUpgrade' : 'apps.installAction';
-  const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : !!install);
+  const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : managedOffered);
   return (
     <div className="gg-settings-surface overflow-hidden" data-testid="agent-installation-row">
       <div className="flex min-h-20 items-center justify-between gap-3 px-4 py-4">
@@ -69,7 +71,7 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
         <InstallFailureDetails failure={failure} />
       </div>}
       {!available && !failure && !busy && agent?.lookup && <div className="px-4 pb-4"><AgentLookupLine lookup={agent.lookup} onCheck={vm.refresh} /></div>}
-      {(available || progressing) && copies.length > 0 && <div role="radiogroup" aria-label={translate('agentsPage.sourceHeading')} className="grid gap-1 p-2 pt-0">
+      {(available || progressing || !install) && copies.length > 0 && <div role="radiogroup" aria-label={translate('agentsPage.sourceHeading')} className="grid gap-1 p-2 pt-0">
         {copies.map(([kind, copy]) => (
           <label key={kind} className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-sm has-[:checked]:bg-row-selected has-[input:enabled]:cursor-pointer has-[input:enabled]:hover:bg-row-hover">
             <input type="radio" className="peer sr-only focus-visible:[&+span]:outline focus-visible:[&+span]:outline-offset-2"
