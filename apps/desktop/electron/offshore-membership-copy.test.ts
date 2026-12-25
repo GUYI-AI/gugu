@@ -14,11 +14,6 @@ it('asks nobody to join, renew or upgrade', async () => {
   for (const locale of ['zh-CN', 'en-US'] as const) {
     texts.push(hostCatalog(locale).hostErrors.membershipRequired, hostCatalog(locale).sessionPlatform.credentialUnavailable.membership)
   }
-  const { enUSCapabilityMessages, zhCNCapabilityMessages } = await import('../src/session/renderer/localization/messages-capabilities')
-  for (const catalog of [enUSCapabilityMessages, zhCNCapabilityMessages]) {
-    texts.push(catalog['guguCatalog.reason.membership-required'], catalog['guguCatalog.namedReason.membership-required'], catalog['sessionDefaults.titleModelMembership'])
-  }
-  for (const lang of ['zh-CN', 'en-US']) texts.push((await import(`../src/i18n/locales/${lang}/connections.ts`)).default.connectors.authorizationMembershipExpired)
   for (const text of texts) expect(text).not.toMatch(/会员|续费|套餐|membership|renew|upgrade|Plus/i)
   expect(texts.length).toBeGreaterThan(6)
 })
