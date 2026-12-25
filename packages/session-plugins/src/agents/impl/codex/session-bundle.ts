@@ -191,7 +191,8 @@ export const codexSessionBundleDescriptor = {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],
     importGroups: regionImportGroups([
-      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers', 'plugins', 'marketplaces'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
+      // Codex 0.180.0's terminal UI writes this on its first start, with no key pressed.
+      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers', 'plugins', 'marketplaces'], selfWritten: ['tui.screen_reader_detection_done'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },

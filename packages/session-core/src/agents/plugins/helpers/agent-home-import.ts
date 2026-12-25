@@ -114,6 +114,19 @@ function project(bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId): Buffe
     (!spec.keys || spec.keys.includes(key)) && !spec.omitKeys?.includes(key)));
   return Buffer.from(spec.path.endsWith('.toml') ? toml.stringify(sorted(subset) as Record<string, unknown>) : stable(subset));
 }
+/** `bytes` without what the harness wrote there by itself; a table that only held that goes too. */
+function withoutSelfWritten(bytes: Buffer, spec: PathSpec): Buffer {
+  const parsed = parseDocument(bytes, spec.path);
+  const remove = (table: Record<string, unknown>, [key, ...rest]: string[]): boolean => {
+    const inner = table[key!];
+    if (!rest.length) return key! in table && delete table[key!];
+    if (!object(inner) || !remove(inner, rest)) return false;
+    if (!Object.keys(inner).length) delete table[key!];
+    return true;
+  };
+  for (const key of spec.selfWritten ?? []) remove(parsed, key.split('.'));
+  return Buffer.from(spec.path.endsWith('.toml') ? toml.stringify(parsed) : stable(parsed));
+}
 const isPlugin = ({ spec }: { spec: PathSpec }) => spec.entries !== undefined || spec.directories !== undefined;
 /** The path an item id names; a plugin's is its name. */
 const itemPath = (id: string) => pluginItemName(id) ?? id.split('#')[0]!;
@@ -510,6 +523,19 @@ function switchOffGroup(
 const enablementDeclarations = (home: ResolvedAgentHome) => pluginDeclarations(home).filter(({ spec }) => spec.enablement);
 const SETTINGS_GROUPS: ReadonlySet<AgentHomeGroupId> = new Set(['settings', 'hooks', 'mcp']);
 
+/** Whether Gugu's file holds more than `base`, or than nothing, beyond what its harness wrote by itself. */
+async function editedInGugu(
+  home: ResolvedAgentHome, path: string, { spec, group }: { spec: PathSpec; group: AgentHomeGroupId }, base: string | undefined,
+): Promise<boolean> {
+  // A file that is not there holds what an empty one would.
+  const nothing = hash(project(Buffer.from(spec.path.endsWith('.toml') ? '' : '{}'), spec, group));
+  const local = localPath(spec.target ?? path), agreed = base ?? nothing;
+  if ((await currentItemHash(home, local, spec, group) ?? nothing) === agreed) return false;
+  if (!spec.selfWritten) return true;
+  const bytes = await snapshot(home.configRoot, join(home.configRoot, local));
+  return !bytes || hash(project(withoutSelfWritten(bytes, spec), spec, group)) !== agreed;
+}
+
 /**
  * Whether Gugu's copy was changed there since it last agreed with the terminal: an imported file edited or removed, a
  * setting, hook or MCP server file added, or a plugin switched, installed or removed. What cannot be read counts.
@@ -524,12 +550,7 @@ async function changedInGugu(home: ResolvedAgentHome, marker: AgentHomeMarker): 
     for (const id of ids) {
       const path = itemPath(id);
       const declaration = files.find((entry) => matchesPath(path, entry.path) && itemId(path, entry.spec) === id);
-      if (!declaration) continue;
-      const { group, spec } = declaration;
-      // A file that is not there holds what an empty one would.
-      const nothing = hash(project(Buffer.from(spec.path.endsWith('.toml') ? '' : '{}'), spec, group));
-      const held = await currentItemHash(home, localPath(spec.target ?? path), spec, group);
-      if ((held ?? nothing) !== (marker.files[id] ?? nothing)) return true;
+      if (declaration && await editedInGugu(home, path, declaration, marker.files[id])) return true;
     }
     const { plugins, failures } = await readPlugins(managedPlugins(home), enablement);
     const held = [...plugins].map(([name, parts]) => [name, switchState(enablement, parts)] as const);
@@ -577,11 +598,14 @@ function recordTook(id: string, { keys }: PathSpec): boolean {
 async function asRecorded(home: ResolvedAgentHome, root: string, id: string, recorded: string) {
   const path = itemPath(id);
   const declared = recordedDeclaration(id);
+  const own = importDeclarations(home).filter((entry) => entry.spec.selfWritten && matchesPath(path, entry.path));
   const matching = async (read: () => Promise<Buffer | null>) => {
     // A file that cannot be read is not known to be as recorded; comparing it reports why.
     try {
       const bytes = await read();
-      return bytes && hash(project(bytes, { ...declared, path })) === recorded ? bytes : undefined;
+      // What the harness wrote there by itself since is no change: the file is compared, and kept, without it.
+      return bytes ? [bytes, ...own.map(({ spec }) => withoutSelfWritten(bytes, spec))]
+        .find((each) => hash(project(each, { ...declared, path })) === recorded) : undefined;
     } catch { return undefined; }
   };
   return {

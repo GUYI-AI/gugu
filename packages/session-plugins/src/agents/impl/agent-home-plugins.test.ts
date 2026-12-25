@@ -866,6 +866,25 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     });
   });
 
+  // Codex's terminal UI writes a key of its own on first start; that is no change of the person's.
+  const firstStart = '\n[tui]\nscreen_reader_detection_done = true\n';
+  it.each<[string, 'follows' | 'stays', (config: string) => string]>([
+    ['the key Codex writes on first start', 'follows', (config) => config + firstStart],
+    ['that key beside another the person set in the same table', 'stays', (config) => `${config}${firstStart}animations = false\n`],
+    ['that key and a setting of the person', 'stays', (config) => `personality = "gugu"\n${config}${firstStart}`],
+    ['a key of the person in that table', 'stays', (config) => `${config}\n[tui]\nanimations = false\n`],
+  ])('takes %s on an upgraded Codex record: a terminal disable %s', async (_change, result, change) => {
+    for (const synced of [false, true]) {
+      const home = await earlier('codex', ['settings']);
+      if (synced) await sync(home);
+      await put(home.configRoot, 'config.toml', change(await text(home.configRoot, 'config.toml')));
+      await install(home, 'codex', { tool: false });
+      await sync(home);
+      await sync(home);
+      expect(await loaded(home, 'codex'), `synced first: ${synced}`).toEqual(result === 'follows' ? [] : ['tool']);
+    }
+  });
+
   async function guguSettings(home: ResolvedAgentHome, edit: (plugins: Record<string, boolean>) => void) {
     const settings = await json(home.configRoot, 'settings.json');
     edit(settings.enabledPlugins);

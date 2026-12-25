@@ -13,6 +13,8 @@ export type AgentHomeImportPath = string | {
   path: string;
   keys?: readonly string[];
   omitKeys?: readonly string[];
+  /** Keys the harness writes into this file on its own, as dotted paths: not a change the person made. */
+  selfWritten?: readonly string[];
   target?: string;
   /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
   isLegacyGeneratedTarget?: (existing: string) => boolean;
