@@ -485,6 +485,22 @@ it('opening the row of a card whose action must be read first (`onCard`, a resta
   }
 })
 
+it('the row of a remote machine card says which machine and what is wrong with it', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'ssh-link:box', title: 'studio-linux', ongoing: true, bell: { name: 'studio-linux', what: 'Gugu is not running there' } })
+  persistentNotices.defer('ssh-link:box')
+  try {
+    await mount(); await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification^="card:ssh-link:box@"]')!
+    expect(line.textContent).toContain('studio-linux')
+    expect(line.textContent).toContain('Gugu is not running there')
+    expect(line.querySelector('[data-gugu]'), 'it is the machine\'s line, not Gugu\'s').toBeNull()
+  } finally {
+    dismissNotice('ssh-link:box')
+  }
+})
+
 it('a deck card closed with ✕ is in the bell as read and not counted; one put off with Later stays unread and counted', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   state.sessions = []
