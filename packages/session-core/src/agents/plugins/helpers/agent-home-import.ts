@@ -117,6 +117,10 @@ function project(bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId): Buffe
 /** `bytes` without what the harness wrote there by itself; a table that only held that goes too. */
 function withoutSelfWritten(bytes: Buffer, spec: PathSpec): Buffer {
   const parsed = parseDocument(bytes, spec.path);
+  const at = (path: string) => path.split('.').reduce<unknown>((value, key) => object(value) ? value[key] : undefined, parsed);
+  // Conditions are read before anything goes: the key one depends on may be the harness's own too.
+  const own = (spec.selfWritten ?? []).flatMap((entry) => typeof entry === 'string' ? [entry]
+    : at(entry.key) === entry.equals && at(entry.with) !== undefined ? [entry.key] : []);
   const remove = (table: Record<string, unknown>, [key, ...rest]: string[]): boolean => {
     const inner = table[key!];
     if (!rest.length) return key! in table && delete table[key!];
@@ -124,9 +128,12 @@ function withoutSelfWritten(bytes: Buffer, spec: PathSpec): Buffer {
     if (!Object.keys(inner).length) delete table[key!];
     return true;
   };
-  for (const key of spec.selfWritten ?? []) remove(parsed, key.split('.'));
+  for (const key of own) remove(parsed, key.split('.'));
   return Buffer.from(spec.path.endsWith('.toml') ? toml.stringify(parsed) : stable(parsed));
 }
+/** What an item is compared by, on either side: its content without what the harness wrote there by itself. */
+const contentHash = (bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId) =>
+  hash(project(spec.selfWritten ? withoutSelfWritten(bytes, spec) : bytes, spec, group));
 const isPlugin = ({ spec }: { spec: PathSpec }) => spec.entries !== undefined || spec.directories !== undefined;
 /** The path an item id names; a plugin's is its name. */
 const itemPath = (id: string) => pluginItemName(id) ?? id.split('#')[0]!;
@@ -403,7 +410,7 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
             ? hooks.reduce<number>((sum, entry: unknown) => sum + (object(entry) && Array.isArray(entry.hooks) ? entry.hooks.length : 1), 0) : 0), 0) : 0;
         } catch { /* Unprojected files may be arbitrary user content. */ }
       }
-      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: hash(projected), count, mcpCount };
+      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: contentHash(content, spec, group), count, mcpCount };
       items.push(item);
       snapshots.push({ ...item, bytes: projected, source: content });
     }
@@ -488,7 +495,7 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
     } else await noteEditedPluginFile(home, path, marker.files[id]!, edited);
     for (const { group, spec } of fed) {
       if (isPlugin({ spec })) plugins = true;
-      else if (kept) marker.files[itemId(path, spec)] ??= hash(project(kept, spec, group));
+      else if (kept) marker.files[itemId(path, spec)] ??= contentHash(kept, spec, group);
       if (!marker.groups.includes(group)) marker.groups.push(group);
     }
     delete marker.files[id];
@@ -544,12 +551,8 @@ async function editedInGugu(
   home: ResolvedAgentHome, path: string, { spec, group }: { spec: PathSpec; group: AgentHomeGroupId }, base: string | undefined,
 ): Promise<boolean> {
   // A file that is not there holds what an empty one would.
-  const nothing = hash(project(Buffer.from(spec.path.endsWith('.toml') ? '' : '{}'), spec, group));
-  const local = localPath(spec.target ?? path), agreed = base ?? nothing;
-  if ((await currentItemHash(home, local, spec, group) ?? nothing) === agreed) return false;
-  if (!spec.selfWritten) return true;
-  const bytes = await snapshot(home.configRoot, join(home.configRoot, local));
-  return !bytes || hash(project(withoutSelfWritten(bytes, spec), spec, group)) !== agreed;
+  const nothing = contentHash(Buffer.from(spec.path.endsWith('.toml') ? '' : '{}'), spec, group);
+  return (await currentItemHash(home, localPath(spec.target ?? path), spec, group) ?? nothing) !== (base ?? nothing);
 }
 
 /**
@@ -776,8 +779,8 @@ async function writeItem(
   guard?.(existing);
   if (existing && mode !== 'reimport') {
     const conflict = items.find((item) => {
+      if (contentHash(existing, item.spec, item.group) === item.hash) return false;
       const managed = project(existing, item.spec, item.group);
-      if (hash(managed) === item.hash) return false;
       if (mode === 'upgrade' && item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8'))) return false;
       if (mode === 'repair' || !projected) return true;
       const incoming = parseDocument(item.bytes, item.spec.path);
@@ -785,7 +788,7 @@ async function writeItem(
       return Object.keys(incoming).some((key) => Object.hasOwn(current, key) && stable(current[key]) !== stable(incoming[key]));
     });
     if (conflict) throw new ManagedConfigurationDiffers(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
-    if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
+    if (items.every((item) => contentHash(existing, item.spec, item.group) === item.hash)) return;
   }
   let bytes = first.bytes;
   if (projected) {
@@ -854,7 +857,7 @@ async function currentItemHash(
   if (stat.isSymbolicLink()) return hash('symlink:' + (await disk.readlink(target)));
   if (stat.size > FILE_LIMIT && !spec.keys && !spec.omitKeys) return streamImportFile(target, undefined, undefined, home.configRoot);
   const bytes = await snapshot(home.configRoot, target);
-  return bytes ? hash(project(bytes, spec, group)) : undefined;
+  return bytes ? contentHash(bytes, spec, group) : undefined;
 }
 function byTarget(items: SnapshotItem[]): SnapshotItem[][] {
   const grouped = new Map<string, SnapshotItem[]>();
@@ -1349,7 +1352,7 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
         for (const entries of byTarget(snapshots.filter((item) => allowed.has(item.id)))) {
           await writeItem(home, entries, 'reimport', (current, currentHash) => {
             for (const item of entries) {
-              const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
+              const managed = currentHash ?? (current ? contentHash(current, item.spec, item.group) : undefined);
               const revision = hash(stable({ base: marker.files[item.id], user: item.hash, managed }));
               if (revisions.get(item.id) !== revision) throw new Error('Configuration changed; review the differences again before importing');
             }
@@ -1367,7 +1370,9 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
   const { items, issues } = collected;
   const selected = items.filter((item) => allowed.has(item.id));
   if (selected.length !== allowed.size) throw new Error('Configuration changed; review the differences again before importing');
-  await commitMarker(selected);
+  // A followed switch-off is agreed with the terminal too: what it does with the plugin next is compared with this.
+  const followed = new Set(off.map((entry) => entry.id));
+  await commitMarker([...selected, ...items.filter((item) => followed.has(item.id) && marker.files[item.id] !== undefined)]);
   return { issues: [...diff.issues, ...issues], imported: selected.length + off.length };
 }
 

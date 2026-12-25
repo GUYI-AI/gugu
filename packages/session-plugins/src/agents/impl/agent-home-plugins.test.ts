@@ -866,13 +866,16 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     });
   });
 
-  // Codex's terminal UI writes a key of its own on first start; that is no change of the person's.
+  // Codex's terminal UI writes keys of its own; that is no change of the person's.
   const firstStart = '\n[tui]\nscreen_reader_detection_done = true\n';
   it.each<[string, 'follows' | 'stays', (config: string) => string]>([
     ['the key Codex writes on first start', 'follows', (config) => config + firstStart],
-    ['that key beside another the person set in the same table', 'stays', (config) => `${config}${firstStart}animations = false\n`],
+    ['animations off beside that key, as Codex writes for a screen reader', 'follows', (config) => `${config}${firstStart}animations = false\n`],
+    ['the start counter Codex keeps', 'follows', (config) => `${config}\n[tui.model_availability_nux]\n"gpt-6" = 2\n`],
+    ['animations on beside that key', 'stays', (config) => `${config}${firstStart}animations = true\n`],
+    ['that key beside another the person set in the same table', 'stays', (config) => `${config}${firstStart}notifications = false\n`],
     ['that key and a setting of the person', 'stays', (config) => `personality = "gugu"\n${config}${firstStart}`],
-    ['a key of the person in that table', 'stays', (config) => `${config}\n[tui]\nanimations = false\n`],
+    ['animations off without that key', 'stays', (config) => `${config}\n[tui]\nanimations = false\n`],
   ])('takes %s on an upgraded Codex record: a terminal disable %s', async (_change, result, change) => {
     for (const synced of [false, true]) {
       const home = await earlier('codex', ['settings']);
@@ -883,6 +886,31 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
       await sync(home);
       expect(await loaded(home, 'codex'), `synced first: ${synced}`).toEqual(result === 'follows' ? [] : ['tool']);
     }
+  });
+
+  it('leaves a Codex counter the terminal already holds out of the comparison once the record is current', async () => {
+    const home = await earlier('codex', ['settings'], { tool: true }, async (user) => put(user, 'config.toml',
+      `${await text(user, 'config.toml')}${firstStart}\n[tui.model_availability_nux]\n"gpt-6" = 1\n`));
+    await sync(home);
+    const config = await text(home.configRoot, 'config.toml');
+    await put(home.configRoot, 'config.toml', config.replace('"gpt-6" = 1', '"gpt-6" = 2'));
+    await install(home, 'codex', { tool: false });
+    await sync(home);
+    expect(await loaded(home, 'codex')).toEqual([]);
+  });
+
+  it.each(['claude', 'codex', 'kimi'] as const)('asks before switching on again a %s plugin edited in Gugu and switched off', async (engine) => {
+    const home = await current(engine);
+    const directory = engine === 'kimi' ? 'plugins/managed/tool' : 'plugins/cache/market/tool/1.0.0';
+    await put(home.configRoot, `${directory}/extra.md`, 'mine');
+    await install(home, engine, { tool: false });
+    await sync(home);
+    expect(await loaded(home, engine)).toEqual([]);
+    await install(home, engine, { tool: true });
+    await sync(home);
+    expect(await loaded(home, engine)).toEqual([]);
+    expect(Object.values(await pluginStates(home))).toEqual(['bothChanged']);
+    expect(await text(home.configRoot, `${directory}/extra.md`)).toBe('mine');
   });
 
   it.each(['unchanged', 'updated'] as const)('keeps a Kimi plugin file edited or removed in Gugu, the terminal\'s %s', async (terminal) => {
