@@ -84,7 +84,7 @@ describe('working a page', () => {
       heard.tell('Page.javascriptDialogClosed', { result })
     }
     // Leaving is the step done again: the page asks a second time, and is let go.
-    const leaving = { open: true, leaving: () => leaving.open, answerLeaving: vi.fn(() => { leaving.open = false; asks(true) }) }
+    const leaving = { open: true, leaving: () => leaving.open, answerLeaving: vi.fn(() => { leaving.open = false; setTimeout(() => asks(true)) }) }
     const view = open({ 'Page.navigate': () => new Promise(() => setTimeout(() => asks(false))) }, leaving)
     await expect(view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)).rejects.toThrow('beforeunload')
     await view.act({ kind: 'dialog', accept: true }, signal)
