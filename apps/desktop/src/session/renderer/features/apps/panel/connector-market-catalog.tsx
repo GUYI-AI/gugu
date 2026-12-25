@@ -1,120 +1,125 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import {
-  appCategory, APP_CATEGORIES, categoryLabel, connectedAppsCatalog, type AppCategoryId, type CatalogApp,
+  appCategory, APP_CATEGORIES, categoryLabel, connectedAppsCatalog, type CatalogApp,
 } from '@/components/connections/connected-app-catalog';
-import { connectorDirectory, directoryNeeds, searchDirectory, type DirectoryEntry } from '@/components/connections/connector-directory';
-import { useReplica } from '@/lib/replica';
+import { connectorDirectory, directoryNeeds, offeredEntries, searchDirectory, type DirectoryEntry } from '@/components/connections/connector-directory';
+import { refreshFailure, retryOf, useReplica, type Reading } from '@/lib/replica';
 import type { LibraryMcpServer } from '@shared/mcp-library';
 import { platform } from '@/platform';
 import { useMcpLibrary } from '@renderer/features/mcp/components/use-mcp-library';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { useMoreOnScroll } from '../skill-market/skill-market';
-import { ShelfSkeleton } from './app-skeletons';
 import { DirectoryDetail, DirectoryIcon } from './connector-directory';
-import { MarketRow, MarketCategoryBar, MarketList } from './desktop-market-list';
+import { MarketRow } from './desktop-market-list';
+import { MarketListingView, MarketPlace, type MarketListing } from './market-listing';
 import { connectorInstall } from './connector-installs';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 
 /** Directory rows drawn at a time: there are far more than a screen holds. */
 const PAGE = 48;
 
+export const connectorPlace = new MarketPlace();
+
+type Row<T> = { app: T } | { entry: DirectoryEntry };
+const categoryOf = (row: Row<CatalogApp>) => 'app' in row ? appCategory(row.app)
+  : Object.hasOwn(APP_CATEGORIES, row.entry.category) ? row.entry.category : 'other';
+
+/** The built-ins connected when the market was opened: they come first, and one connected since stays where it is. */
+function useConnectedAtOpen(apps: readonly CatalogApp[]) {
+  const seen = useRef(new Map<string, boolean>()).current;
+  for (const app of apps) if (app.state !== 'checking' && !seen.has(app.id)) seen.set(app.id, app.state === 'connected');
+  return (app: CatalogApp) => Number(seen.get(app.id) ?? false);
+}
+
 type ConnectorMarketProps<T extends CatalogApp> = {
   apps: readonly T[];
-  query: string;
   open: (id: string) => void;
   icon: (app: T, size: number) => ReactNode;
 };
+const NONE: DirectoryEntry[] = [];
+const NO_DIRECTORY: Reading<DirectoryEntry[]> = { state: 'value', value: NONE, stale: false, error: null };
 
-/** The directory's entries and which of them this computer already has; absent where there is no computer to add one to. */
-type DirectoryShelf = { entries: readonly DirectoryEntry[]; state: 'unknown' | 'value' | 'error'; added: ReadonlyMap<string, LibraryMcpServer> };
-const NO_DIRECTORY: DirectoryShelf = { entries: [], state: 'value', added: new Map() };
-
-function CatalogView<T extends CatalogApp>({
-  apps, query, open, icon, shelf,
-}: ConnectorMarketProps<T> & { shelf: DirectoryShelf }) {
+/** The connector market where `connectorPlace` is: the built-ins, then the directory shipped with the app. */
+function CatalogView<T extends CatalogApp>({ apps, open, icon, directory = NO_DIRECTORY, servers }: ConnectorMarketProps<T> & {
+  directory?: Reading<DirectoryEntry[]>;
+  /** What this computer already has. */
+  servers?: readonly LibraryMcpServer[] | null;
+}) {
   const { translate, locale } = useSessionMessages();
   const host = useLibraryHost();
-  const [category, setCategory] = useState<AppCategoryId | 'all'>('all');
-  const builtin = connectedAppsCatalog(apps, { tab: 'all', query, category: null }, locale);
+  const added = new Map(servers?.map((server) => [server.name, server]));
   const [entry, setEntry] = useState<DirectoryEntry | null>(null);
-  const found = searchDirectory(shelf.entries, query, apps);
-  const categoryOf = (item: DirectoryEntry) => Object.hasOwn(APP_CATEGORIES, item.category) ? item.category : 'other';
+  const entries = directory.state === 'value' ? directory.value : NONE;
+  const offered = useMemo(() => offeredEntries(entries, apps), [entries, apps]);
+  const reading = directory.state === 'unknown';
+  const connectedAtOpen = useConnectedAtOpen(apps);
+
+  const builtins = connectedAppsCatalog(apps, { tab: 'all', query: '', category: null }, locale);
+  const everything: Row<T>[] = [...builtins.results.map((app) => ({ app })), ...offered.map((item) => ({ entry: item }))];
   // The built-ins' categories in their order, then what only the directory has; "Other" stays last.
-  const ids = [...new Set([...builtin.categories.map(({ id }) => id), ...found.map(categoryOf)])]
+  const ids = [...new Set([...builtins.categories.map(({ id }) => id), ...everything.map(categoryOf)])]
     .sort((a, b) => Number(a === 'other') - Number(b === 'other'));
-  const count = (id: AppCategoryId) => builtin.results.filter((app) => appCategory(app) === id).length
-    + found.filter((item) => categoryOf(item) === id).length;
-  // No numbers, and nothing that reads as "none", until the directory is here: a small number first would jump.
-  const counted = shelf.state !== 'unknown';
+  // No numbers until the directory is here: a small number first would jump.
+  const count = (rows: number) => reading ? undefined : rows;
   const choices = [
-    { value: 'all' as const, label: translate('apps.marketCategoryAll'), count: counted ? builtin.results.length + found.length : undefined },
-    ...ids.map((id) => ({ value: id, label: categoryLabel(id, locale), count: counted ? count(id) : undefined })),
+    { value: 'all', label: translate('apps.marketCategoryAll'), count: count(everything.length) },
+    ...ids.map((id) => ({ value: id, label: categoryLabel(id, locale), count: count(everything.filter((row) => categoryOf(row) === id).length) })),
   ];
-  const active = choices.some(({ value }) => value === category) ? category : 'all';
-  const visible = builtin.results
-    .filter((app) => active === 'all' || appCategory(app) === active)
-    .sort((a, b) => Number(b.state === 'connected') - Number(a.state === 'connected'));
-  const listed = found.filter((item) => active === 'all' || categoryOf(item) === active);
-  const scope = `${active}\n${query}`;
-  const [page, setPage] = useState({ scope, size: PAGE });
-  const size = page.scope === scope ? page.size : PAGE;
-  const more = listed.length > size;
-  const rows = visible.length + listed.length;
-  const sentinel = useMoreOnScroll(() => setPage({ scope, size: size + PAGE }), more);
-  const needs = (item: DirectoryEntry) => {
-    const need = directoryNeeds(item);
-    return need && translate(need === 'key' ? 'apps.directory.needsKey' : 'apps.directory.needsConfig');
+
+  const words = connectorPlace.query.trim();
+  const key = words ? `search:${words}` : connectorPlace.category;
+  const matching: Row<T>[] = words
+    ? [...connectedAppsCatalog(apps, { tab: 'all', query: words, category: null }, locale).results.map((app) => ({ app })),
+        ...searchDirectory(offered, words).map((item) => ({ entry: item }))]
+    : key === 'all' ? everything : everything.filter((row) => categoryOf(row) === key);
+  const connectedFirst = matching.flatMap((row) => 'app' in row ? [row] : []).sort((a, b) => connectedAtOpen(b.app) - connectedAtOpen(a.app));
+  const listed = [...connectedFirst, ...matching.slice(connectedFirst.length)];
+  const shown = connectorPlace.pagesOf(key) * PAGE;
+  const listing: MarketListing<Row<T>> = {
+    key, words, rows: listed.length || !reading ? listed.slice(0, shown) : null, ready: !reading,
+    failure: refreshFailure(directory) && { text: translate('apps.connectorDirectoryUnavailable'), retry: retryOf(directory) },
+    rest: reading ? 'loading' : listed.length > shown ? 'more' : null,
   };
+
   const status = (item: DirectoryEntry) => {
-    const server = shelf.added.get(item.server);
+    const server = added.get(item.server);
     const install = connectorInstall(host.key, item.server);
     if (install) return translate(install.running ? 'apps.directory.connecting' : 'apps.directory.connectFailed');
-    if (!server) return needs(item);
+    if (!server) {
+      const need = directoryNeeds(item);
+      return need && translate(need === 'key' ? 'apps.directory.needsKey' : 'apps.directory.needsConfig');
+    }
     if (!server.auth) return translate('apps.directory.added');
     return translate(server.check?.status === 'needs-login' ? 'apps.directory.signInExpired' : 'integrations.deviceConnected');
   };
-  const card = (app: T) => (
-    <MarketRow
-      key={app.id}
-      testId={`connector-market-card-${app.id}`}
-      name={app.name}
-      description={app.description}
-      detail={categoryLabel(appCategory(app), locale)}
-      icon={icon(app, 36)}
-      status={app.state === 'connected' ? translate('integrations.deviceConnected') : undefined}
-      onOpen={() => open(app.id)}
-    />
-  );
   return (
     <>
-      <MarketCategoryBar choices={choices} selected={active} onChange={setCategory} testIdPrefix="connector-market-chip" />
-      {rows > 0 ? (
-        <MarketList title={translate(builtin.searching ? 'apps.searchResults' : 'apps.tabConnectors')} heading={builtin.searching} testId="connector-market-grid">
-          {visible.map((app) => card(app))}
-          {listed.slice(0, size).map((item) => (
-            <MarketRow
-              key={item.id}
-              testId={`connector-directory-card-${item.server}`}
-              name={item.name}
-              description={locale.startsWith('zh') ? item.zh : item.en}
-              detail={categoryLabel(categoryOf(item), locale)}
-              icon={<DirectoryIcon entry={item} />}
-              status={status(item)}
-              statusFailed={connectorInstall(host.key, item.server)?.running === false}
-              onOpen={() => setEntry(item)}
-            />
-          ))}
-        </MarketList>
-      ) : counted ? (
-        <div className="mk-empty" role="status">{translate('apps.noConnectors')}</div>
-      ) : null}
-      {(!counted || more) && (
-        <div ref={sentinel} data-testid="connector-market-more">
-          <ShelfSkeleton more={rows > 0} label={translate('apps.directory.loading')} />
-        </div>
-      )}
-      {shelf.state === 'error' && <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>}
+      <MarketListingView place={connectorPlace} listing={listing} choices={choices} name="connector-market"
+        title={translate('apps.tabConnectors')} empty={translate('apps.noConnectors')}
+        row={(row) => 'app' in row ? (
+          <MarketRow
+            key={row.app.id}
+            testId={`connector-market-card-${row.app.id}`}
+            name={row.app.name}
+            description={row.app.description}
+            detail={categoryLabel(categoryOf(row), locale)}
+            icon={icon(row.app, 36)}
+            status={row.app.state === 'connected' ? translate('integrations.deviceConnected') : undefined}
+            onOpen={() => open(row.app.id)}
+          />
+        ) : (
+          <MarketRow
+            key={row.entry.id}
+            testId={`connector-directory-card-${row.entry.server}`}
+            name={row.entry.name}
+            description={locale.startsWith('zh') ? row.entry.zh : row.entry.en}
+            detail={categoryLabel(categoryOf(row), locale)}
+            icon={<DirectoryIcon entry={row.entry} />}
+            status={status(row.entry)}
+            statusFailed={connectorInstall(host.key, row.entry.server)?.running === false}
+            onOpen={() => setEntry(row.entry)}
+          />
+        )} />
       {entry && <DirectoryDetail entry={entry} onClose={() => setEntry(null)} />}
     </>
   );
@@ -124,19 +129,12 @@ function CatalogView<T extends CatalogApp>({
 const Catalog = observer(CatalogView) as typeof CatalogView;
 
 function WithDirectory<T extends CatalogApp>(props: ConnectorMarketProps<T>) {
-  const directory = useReplica(connectorDirectory, []);
-  const library = useMcpLibrary();
-  return <Catalog {...props} shelf={{
-    // Empty while unread; `state` says so.
-    entries: directory.state === 'value' ? directory.value : [],
-    state: directory.state,
-    added: new Map(library.servers?.map((server) => [server.name, server])),
-  }} />;
+  return <Catalog {...props} directory={useReplica(connectorDirectory, [])} servers={useMcpLibrary().servers} />;
 }
 
 /** A directory entry runs from the computer's own connector list, so a browser is offered the built-ins only. */
 function Market<T extends CatalogApp>(props: ConnectorMarketProps<T>) {
-  return platform.capabilities.agentRuntime ? <WithDirectory {...props} /> : <Catalog {...props} shelf={NO_DIRECTORY} />;
+  return platform.capabilities.agentRuntime ? <WithDirectory {...props} /> : <Catalog {...props} />;
 }
 
 export const ConnectorMarketCatalog = observer(Market) as typeof Market;
