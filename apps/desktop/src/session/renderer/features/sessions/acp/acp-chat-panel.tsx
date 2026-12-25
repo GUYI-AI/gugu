@@ -189,11 +189,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     (view: ChatView) => {
       viewRef.current = view;
       bindReadyView(view);
-      reading.onReady(view);
       setComposerSlot(view.composerSlot);
       setHeroSlot(view.heroSlot);
     },
-    [bindReadyView, reading.onReady]
+    [bindReadyView]
   );
   // transcript 没了时必须把句柄交回去。留着一个已 dispose 的 view 比留 null 更糟：
   // `?.` 不再短路，调用会真的落到一个已释放的 Solid root 上。

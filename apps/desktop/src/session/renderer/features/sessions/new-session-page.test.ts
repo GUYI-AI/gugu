@@ -1230,14 +1230,21 @@ describe('NewSessionPage', () => {
     myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-2', created_at: '2026-12-03T09:00:00Z' }];
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-2' };
     folderMemory.remember.mockClear();
+    mocks.prompt = 'Explain the folder';
+    let finish!: (result: Awaited<ReturnType<typeof openFolderProject>>) => void;
+    vi.mocked(openFolderProject).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     try {
       await renderPage();
       const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]'));
       expect(rows).toHaveLength(1);
       expect(rows[0]?.textContent).toBe('project-2本机 · 上次用的');
+      // The trigger names the folder before it is open. Nothing can be created until then, so nothing is there to remember.
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-2');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      await act(async () => finish({ projectId: 'project-2', folder: { projectId: 'project-2', workspaceId: 'ws-project-2', path: '/work/project-2' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-2');
+        expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
       });
       await act(async () => mocks.onCreated?.({ projectId: 'project-2', sessionId: 's-1' }));
       expect(folderMemory.remember).toHaveBeenCalledWith('tester', NEW_SESSION_DRAFT_KEY, { deviceId: 'this-computer', path: '/work/project-2' });

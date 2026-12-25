@@ -80,6 +80,8 @@ export class VaultSync {
   #view: SyncView = { state: 'off' }
   #queue: Promise<unknown> = Promise.resolve()
   #writes: Promise<unknown> = Promise.resolve()
+  /** Whether this start has looked if the local vault still holds what was pulled (`compare`). */
+  #compared = false
   #closed = false
   #closing?: Promise<void>
   readonly #active = new Set<Promise<unknown>>()
@@ -256,8 +258,21 @@ export class VaultSync {
     } finally { vaultKey.fill(0) }
     return this.fetch(file, '0')
   }
+  /** The next pull starts from nothing again, and what is here merges into it. */
+  private async startOver(file: DeviceFile): Promise<void> {
+    Object.assign(file, { merged: false, revision: '0', versions: {} }); this.#state = undefined; await this.save()
+  }
+  /** An empty vault beside a finished pull was set up anew since (its files were removed): a pull of changes only would
+   * never bring its passwords back. One that cannot be opened now says so where it is used, and is looked at next time. */
+  private async compare(file: DeviceFile): Promise<void> {
+    if (!file.merged || this.#compared) return
+    const local = await this.#o.vault.syncExport().catch(() => undefined)
+    if (local && !local.length) await this.startOver(file)
+    this.#compared = !!local
+  }
   private async step(): Promise<SyncView> {
     const file = await this.load()
+    await this.compare(file)
     const current = await this.fetch(file, file.revision)
     let state = current.initialized ? current : await this.initializeVault(file)
     if (!state) return { state: 'off' }
@@ -266,7 +281,7 @@ export class VaultSync {
     if (me?.status !== 'approved' || me.publicKey !== file.publicKey) {
       // Removed elsewhere, never joined, or approved under a key this device no longer has (reinstalled): edits stay
       // local and merge when this device joins again; a lost key simply asks again.
-      if (file.merged) { Object.assign(file, { merged: false, revision: '0', versions: {} }); this.#state = undefined; await this.save() }
+      if (file.merged) await this.startOver(file)
       if (me?.status === 'refused' && me.publicKey === file.publicKey) return { state: 'refused', recovery: state.recovery }
       return { ...await this.join(file, state, me?.status === 'pending' ? me : undefined), recovery: state.recovery }
     }
