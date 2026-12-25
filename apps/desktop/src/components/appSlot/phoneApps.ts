@@ -135,8 +135,6 @@ interface Index {
    * already — not a new profile (`existing`). No index at all: this is the first start (`pending`).
    */
   firstRun?: FirstRunRecord
-  /** There was no index when this was first read: gugu was new on this phone, not updated. */
-  freshInstall?: boolean
   /**
    * The Apps the person switched off (161 10-16: every App has its switch, as on the desktop): the desktop's
    * `.disabled-extensions.json`, the same list read the same way (`InstalledApps.isEnabled`) — not opened, not
@@ -264,7 +262,7 @@ function parseIndex(stored: string): Index {
   if (!parsed || typeof parsed !== 'object' || !isIdList(parsed.disabled) || !isIdList(parsed.autoUpdateOff)) throw new Error('the App store index is not an index')
   if (!isIdList(parsed.pendingRemovals) || parsed.pendingRemovals?.some((dir) => !/^[a-z0-9][a-z0-9-]{1,63}@[0-9A-Za-z.+-]{1,64}$/.test(dir))) throw new Error('Invalid pending App removals')
   const firstRun = firstRunRecordSchema.safeParse(parsed.firstRun)
-  return { version: 1, installed: parsed.installed ?? {}, serve: parsed.serve ?? {}, firstRun: firstRun.success ? firstRun.data : { state: 'existing' }, freshInstall: parsed.freshInstall === true, disabled: parsed.disabled ?? [], autoUpdateOff: parsed.autoUpdateOff ?? [], pendingRemovals: parsed.pendingRemovals }
+  return { version: 1, installed: parsed.installed ?? {}, serve: parsed.serve ?? {}, firstRun: firstRun.success ? firstRun.data : { state: 'existing' }, disabled: parsed.disabled ?? [], autoUpdateOff: parsed.autoUpdateOff ?? [], pendingRemovals: parsed.pendingRemovals }
 }
 
 /** The Apps an index that cannot be read whole still names, to draw them (none when it is not JSON at all). */
@@ -333,7 +331,7 @@ async function load(): Promise<void> {
     stored = (await appStore.readIndex()).json
     // No index: this phone's first start — the first-run set goes in (161 10-15; silently, owner 10-16).
     if (stored) index = parseIndex(stored)
-    else index = { ...index, firstRun: { state: 'pending' }, freshInstall: true }
+    else index.firstRun = { state: 'pending' }
   } catch (error) {
     unreadable = error instanceof Error ? error.message : String(error)
     log.error({ error: unreadable }, 'the App store index could not be read; it is left as it is and nothing is changed')
@@ -1109,8 +1107,6 @@ export const phoneApps = {
   /** Why this page load could not read the list of Apps here (null: it could); nothing is changed until it can. */
   unreadable: (): string | null => unreadable,
   firstRun,
-  /** Whether gugu was newly installed on this phone, rather than updated over an earlier one. */
-  freshInstall: async (): Promise<boolean> => { await ready(); return index.freshInstall === true },
   installAttachment,
   installFromMarket,
   market,

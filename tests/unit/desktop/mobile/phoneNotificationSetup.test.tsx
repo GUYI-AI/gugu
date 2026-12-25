@@ -5,20 +5,19 @@ import { clickElement, createNode, createReactHarness, waitForCondition } from '
 import { freshReplicaAccount } from '../../../support/replicaAccount'
 
 const phone = vi.hoisted(() => ({
-  brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4, freshInstall: true,
+  brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4, updated: false,
   request: vi.fn(), openChannel: vi.fn(), openPage: vi.fn(), show: vi.fn(), foreground: [] as Array<() => void>,
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   kind: 'capacitor', systemPermissions: ['notifications', 'batteryOptimization'],
-  capabilities: { notifications: true, phoneDevice: true, phoneAgentHost: true, mobileApps: true },
+  capabilities: { notifications: true, phoneDevice: true, phoneAgentHost: true },
   checkSystemPermission: async (permission: string) => permission === 'notifications' ? phone.notifications : phone.battery,
   requestSystemPermission: phone.request, showNotification: phone.show,
   androidNotificationSettings: { read: async () => ({ enabled: phone.notifications === 'granted', importance: phone.importance }), open: phone.openChannel },
   subscribeAppForeground: (listener: () => void) => { phone.foreground.push(listener); return () => { phone.foreground = phone.foreground.filter(value => value !== listener) } },
 } }))
-vi.mock('../../../../apps/desktop/src/components/appSlot/phoneApps', () => ({ phoneApps: { freshInstall: async () => phone.freshInstall } }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({
-  nativePhoneActions: { deviceInfo: async () => ({ brand: phone.brand, manufacturer: phone.brand, install_key: phone.installKey, registration_id: `registration-${phone.installKey}` }), openSettings: phone.openPage },
+  nativePhoneActions: { deviceInfo: async () => ({ brand: phone.brand, manufacturer: phone.brand, install_key: phone.installKey, registration_id: `registration-${phone.installKey}`, updated_install: phone.updated }), openSettings: phone.openPage },
 }))
 vi.mock('../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetup', () => ({ PhoneAgentSetup: () => createElement('form', { 'data-testid': 'agent-guide' }) }))
 vi.mock('../../../../apps/desktop/src/components/ui/Sheet', () => ({ Sheet: ({ children }: { children: ReactNode }) => createElement('section', { role: 'dialog' }, children) }))
@@ -47,7 +46,7 @@ async function open() {
 }
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); phone.foreground = []
-  Object.assign(phone, { brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4, freshInstall: true })
+  Object.assign(phone, { brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4, updated: false })
   phone.request.mockImplementation(async () => { phone.notifications = 'granted'; return 'granted' })
   phone.show.mockResolvedValue({ success: true, displayed: true })
 })
@@ -147,7 +146,7 @@ describe('the first-run notification page', () => {
     ['Xiaomi', { notifications: 'blocked' }, ['notify:blocked']],
     ['OPPO', { importance: 3 }, ['notify:banner']],
   ] as const)('stops someone who updated gugu only for what %s says is off: %o', async (brand, state, listed) => {
-    Object.assign(phone, { brand, freshInstall: false }, state)
+    Object.assign(phone, { brand, updated: true }, state)
     await open()
     await until(listed.length ? 'phone-notification-setup' : 'agent-guide')
     expect(rows()).toEqual(listed)

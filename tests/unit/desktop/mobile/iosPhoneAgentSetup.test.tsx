@@ -22,8 +22,6 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   writeClipboardText: native.copy,
 } }))
 // The first-run notification page comes ahead of this guide and has its own tests (phoneNotificationSetup.test.tsx).
-// The gate asks the Android App store only where there is one; importing it here would reach native sign-in storage.
-vi.mock('../../../../apps/desktop/src/components/appSlot/phoneApps', () => ({ phoneApps: {} }))
 vi.mock('../../../../apps/desktop/src/mobile/local-agent/notificationStep', async original => ({
   ...await original<typeof import('../../../../apps/desktop/src/mobile/local-agent/notificationStep')>(), notificationSetupDone: () => true,
 }))

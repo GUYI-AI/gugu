@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
 import { platform } from '@/platform'
-import { phoneApps } from '@/components/appSlot/phoneApps'
 import { phoneInstallation } from '../phone-device/phoneInstallation'
 import { openPhonePermissions } from '../phone-device/phonePermissionsNavigation'
 import { useReplica } from '@/lib/replica'
@@ -38,8 +37,8 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   const dismissedBeforeIdentity = useRef<string | null>(null)
   const currentSetup = setup?.ownerId === ownerId && setup.request === retry && (!ios || setup.installId === binding?.installationId) ? setup : null
   const phoneHost = platform.kind === 'capacitor' && (platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost)
-  const { installId, installFailure } = useInstallationId(phoneHost || phoneAsksNotifications(), ios, binding?.installationId, retry)
-  const notify = useNotificationPage(installId, !!installFailure)
+  const { installId, updated, installFailure } = useInstallationId(phoneHost || phoneAsksNotifications(), ios, binding?.installationId, retry)
+  const notify = useNotificationPage(installId, updated, !!installFailure)
 
   useEffect(() => {
     if (!phoneHost) return
@@ -151,13 +150,15 @@ function useInstallationId(needed: boolean, ios: boolean, hostInstallation: stri
   useEffect(() => { if (retry > 0 && reads) void phoneInstallation.refresh() }, [retry, reads])
   return {
     installId: !needed ? null : ios ? hostInstallation ?? null : installation.state === 'value' ? installation.value.installId : null,
+    // Android records it; an iPhone has no row it cannot read, so there it would change nothing.
+    updated: reads && installation.state === 'value' && !!installation.value.info.updated_install,
     installFailure: reads && installation.state === 'error' ? installation.error : null,
   }
 }
 
 /** The first-run notification page of this installation: once per installation, whoever signs in, as permissions belong to the
  * phone. `pending`: not decided yet; `page`: what to show. It holds the chat's permission box until it is over. */
-function useNotificationPage(installation: string | null, unreadable: boolean) {
+function useNotificationPage(installation: string | null, updated: boolean, unreadable: boolean) {
   const installId = phoneAsksNotifications() ? installation : null
   const maker = usePhoneMaker()
   const silent = !useDevicePreferences().chatSound
@@ -168,8 +169,6 @@ function useNotificationPage(installation: string | null, unreadable: boolean) {
     if (!installId || !maker || done) return
     let current = true
     const decide = async () => {
-      // The Android App store remembers this; an iPhone has no row it cannot read, so there it changes nothing.
-      const updated = !!platform.capabilities.mobileApps && !await phoneApps.freshInstall()
       const rows = await firstNotificationRows(silent, maker, updated)
       if (!current) return
       if (!rows) finishNotificationSetup(installId)
