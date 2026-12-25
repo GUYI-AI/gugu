@@ -15,6 +15,8 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
 import { holdTaskPage } from './held-task-page'
+import { pageDialogsOf } from './browser-page-dialogs'
+import { leavingEnded, mayLeave } from './page-leaving'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
 import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Chats } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
@@ -192,7 +194,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
   let view: ReturnType<typeof computerPageView>
   try {
     view = computerPageView(page, runtime
-      ? { ready: runtime.ready, capture: params => runtime.capture(params) }
+      ? { ready: runtime.ready, capture: params => runtime.capture(params), leaving: pageDialogsOf(page) }
       : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
         ...(own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
   } catch (error) { runtime?.dispose(); throw error }
@@ -221,11 +223,18 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
       runtime?.setActive(true)
       show('driving')
       worked?.()
+      const go = action.kind === 'navigate' ? () => page.loadURL(action.url)
+        : action.kind === 'history' ? { reload: () => page.reload(), back: () => page.navigationHistory.goBack(), forward: () => page.navigationHistory.goForward() }[action.go] : undefined
+      if (go) mayLeave(page, go)
       try {
         const answer = await view.act(action, request), binding = tab.kind === 'app' && action.kind === 'logs' ? bindings.get(page.id) : undefined
         if (!binding?.reports.length) return answer
         return [...binding.reports.splice(0).map(said => `App reported ${said}`), ...(answer === NO_LOGS ? [] : [answer])].join('\n')
-      } finally { runtime?.setActive(false); show('lent') }
+      } finally {
+        // The call ends as soon as the page is known to ask, in the middle of the turn in which Electron asks here.
+        if (go) setImmediate(leavingEnded, page, go)
+        runtime?.setActive(false); show('lent')
+      }
     },
   }
 }

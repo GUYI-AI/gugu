@@ -11,11 +11,11 @@ const signal = new AbortController().signal
 const node = (id: number, role: string, name: string, parent?: number, children: number[] = []) => ({
   nodeId: String(id), parentId: parent && String(parent), childIds: children.map(String), ignored: false, role: { value: role }, name: { value: name }, backendDOMNodeId: id,
 })
-function open(answers: Record<string, (params: Record<string, never>, session?: string) => unknown>) {
+function open(answers: Record<string, (params: Record<string, never>, session?: string) => unknown>, leaving?: Parameters<typeof computerPageView>[1]['leaving']) {
   send.mockReset()
   send.mockImplementation(async (method: string, params: Record<string, never>, session?: string) => answers[method]?.(params, session) ?? {})
   const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false })
-  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}) })
+  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), leaving })
 }
 const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
 
@@ -75,6 +75,19 @@ describe('working a page', () => {
     await expect(view.act({ kind: 'picture' }, signal)).rejects.toThrow('answerDialog')
     await view.act({ kind: 'dialog', accept: false }, signal)
     expect(sent('Page.handleJavaScriptDialog')[0]![1]).toEqual({ accept: false })
+    await expect(view.act({ kind: 'dialog', accept: true }, signal)).rejects.toThrow('shows no dialog')
+  })
+
+  it('answers "leave this page?" where it is kept when the browser did not wait for an answer', async () => {
+    const leaving = { open: true, leaving: () => leaving.open, answerLeaving: vi.fn(() => { leaving.open = false }) }
+    const view = open({ 'Page.navigate': () => new Promise(() => setTimeout(() => {
+      heard.tell('Page.javascriptDialogOpening', { type: 'beforeunload', message: '' })
+      heard.tell('Page.javascriptDialogClosed', { result: false })
+    })) }, leaving)
+    await expect(view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)).rejects.toThrow('beforeunload')
+    await view.act({ kind: 'dialog', accept: true }, signal)
+    expect(leaving.answerLeaving).toHaveBeenCalledWith(true)
+    expect(sent('Page.handleJavaScriptDialog')).toEqual([])
     await expect(view.act({ kind: 'dialog', accept: true }, signal)).rejects.toThrow('shows no dialog')
   })
 })
