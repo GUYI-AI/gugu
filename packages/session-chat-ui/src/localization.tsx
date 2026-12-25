@@ -426,6 +426,7 @@ const fallbackMessages = {
   'transcript.password.runCommandLines': "The command has {count} lines",
   'transcript.password.runAllow': "Allow",
   'transcript.password.runAllowedWith': "Allowed: {note}",
+  'transcript.password.runNotRun': "The command did not run",
   'composer.approvalNotePlaceholder': 'Tell {agent} what to do…',
   'composer.rejectOnce': 'Deny',
   'transcript.password.hide': "Hide",
