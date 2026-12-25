@@ -4,13 +4,16 @@ type Lifecycle = 'ready' | 'working' | 'cancelling';
 
 const runtime = vi.hoisted(() => {
   let lifecycle: Lifecycle = 'ready';
+  let lastTurnOutcome: 'none' | 'stopped' = 'none';
   const listeners = new Set<(state: { lifecycle: Lifecycle }) => void>();
   return {
-    set(next: Lifecycle) {
+    set(next: Lifecycle, outcome: 'none' | 'stopped' = 'none') {
       lifecycle = next;
+      lastTurnOutcome = outcome;
       for (const listener of [...listeners]) listener({ lifecycle });
     },
     get: () => lifecycle,
+    outcome: () => lastTurnOutcome,
     listeners,
   };
 });
@@ -26,7 +29,7 @@ vi.mock('@gugu/session-wire', async (importOriginal) => ({
   ReplicaState: class {
     ready = Promise.resolve();
     current() {
-      return this.list ? { s1: { sessionId: 's1', lifecycle: runtime.get() } } : { lifecycle: runtime.get() };
+      return this.list ? { s1: { sessionId: 's1', lifecycle: runtime.get() } } : { lifecycle: runtime.get(), lastTurnOutcome: runtime.outcome() };
     }
     onChange(listener: (state: { lifecycle: Lifecycle }) => void) {
       runtime.listeners.add(listener);
@@ -54,17 +57,22 @@ describe('a restart of a replying session', () => {
     const cancelTurn = vi.fn(async () => {
       order.push('cancel');
       queueMicrotask(() => runtime.set('cancelling'));
-      setTimeout(() => { order.push('ended'); runtime.set('ready'); }, 5);
+      setTimeout(() => { order.push('ended'); runtime.set('ready', 'stopped'); }, 5);
       return { success: true };
     });
-    await endRunningReply('s1', cancelTurn).then(() => order.push('restart'));
+    await expect(endRunningReply('s1', cancelTurn).finally(() => order.push('restart'))).resolves.toBe(true);
     expect(cancelTurn).toHaveBeenCalledOnce();
     expect(order).toEqual(['cancel', 'ended', 'restart']);
   });
 
+  it('says a reply that finished before the stop reached it was not cut short', async () => {
+    runtime.set('working');
+    await expect(endRunningReply('s1', async () => { runtime.set('ready'); return { success: true }; })).resolves.toBe(false);
+  });
+
   it('leaves an idle session alone', async () => {
     const cancelTurn = vi.fn(async () => ({ success: true }));
-    await endRunningReply('s1', cancelTurn);
+    await expect(endRunningReply('s1', cancelTurn)).resolves.toBe(false);
     expect(cancelTurn).not.toHaveBeenCalled();
   });
 

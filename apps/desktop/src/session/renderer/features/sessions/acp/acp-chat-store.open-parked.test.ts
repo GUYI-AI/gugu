@@ -1332,6 +1332,35 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(store.session).not.toBeNull());
   });
 
+  it.each(['its host starts it', 'the person retries'])('a page whose session failed to start attaches once when %s', async (how) => {
+    // The page has done all it does on its own.
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    attachment.calls.mockClear();
+    create.mockImplementation(async () => liveSession());
+    const failure = { at: 'channel', message: 'engine refused', cause: { name: 'Error', message: 'engine refused' } };
+    const { store } = storeFor({ providerId: 'claude', forkFromProviderSessionId: 'prov-parent' });
+    store.bootstrap();
+    await vi.waitFor(() => expect(life.start).toHaveBeenCalled());
+    life.settle(store.sessionId, 'failed', failure);
+    await vi.waitFor(() => expect(store.loadError).not.toBeNull());
+    await settled();
+    life.start.mockClear();
+
+    if (how === 'the person retries') {
+      store.retry();
+      await settled();
+    }
+    life.pend(store.sessionId, 'starting', []);
+    expect(store.loadError).toBeNull();
+    running.phases.set(store.sessionId, 'running');
+    life.settle(store.sessionId, 'ready');
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    await settled();
+    expect(attachment.calls).toHaveBeenCalledOnce();
+    expect(life.start).toHaveBeenCalledTimes(how === 'the person retries' ? 1 : 0);
+    store.dispose();
+  });
+
   it('a held delivery is not the person\'s to send or delete: it stays in the conversation, waiting, and a running turn keeps its place', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
