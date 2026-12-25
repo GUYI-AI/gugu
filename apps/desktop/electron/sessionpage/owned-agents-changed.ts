@@ -1,4 +1,5 @@
 import type { RuntimeAuth } from '@gugu/core'
+import { onWindowAttached } from '../server/window-calls'
 
 /**
  * @@@owned-agents-changed - One of my agents was renamed, made or removed anywhere: the window's page hears it on the
@@ -7,7 +8,7 @@ import type { RuntimeAuth } from '@gugu/core'
  *
  * With accounts in their own processes the sessions are in the account's: the window passes the news on over its link and
  * does nothing itself. News that came while no link was open is not kept: the account's process looks once more whenever
- * the window connects (sessionpage-boot-continuation.ts).
+ * the window connects (`lookAgainWhenWindowConnects`). A news that could not be passed on is logged by the page.
  */
 export function createOwnedAgentsChanged(deps: {
   /** The shown account's process; null where the sessions are in this process. */
@@ -27,4 +28,8 @@ export function createOwnedAgentsChanged(deps: {
     const auth = await deps.readAuth()
     if (auth) deps.refreshNamingFacts(auth)
   }
+}
+
+export function lookAgainWhenWindowConnects(changed: (removed: boolean) => Promise<void>, failed: (error: unknown) => void): () => void {
+  return onWindowAttached(() => { void changed(true).catch(failed) })
 }

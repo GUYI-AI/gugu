@@ -18,7 +18,7 @@ import { givesAgentTools } from '@shared/extensions/app-places'
 import { applyOwnerTimeZoneContext } from './server/owner-timezone'
 import type { createAccountResumeHandler } from './server/account-resume-wiring'
 import { createDeviceLinkHost } from './server/device-link-host'
-import { onWindowAttached } from './server/window-calls'
+import { lookAgainWhenWindowConnects } from './sessionpage/owned-agents-changed'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
 import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
@@ -126,7 +126,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
           ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
         },
       })
-      onWindowAttached(() => { void deps.ownedAgentsChanged(true).catch((err: unknown) => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again')) })
+      lookAgainWhenWindowConnects(deps.ownedAgentsChanged, err => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again'))
       await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
         timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
         if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
