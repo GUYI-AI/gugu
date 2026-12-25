@@ -54,6 +54,8 @@ export class AgentVoiceCall {
   private readonly playing = new Map<AudioBufferSourceNode, PlaybackChunk & { start: number }>()
   private pausedAudio: PlaybackChunk[] | undefined
   private readonly queue: string[] = []
+  /** When the queue last stopped being empty. */
+  private queuedAt = 0
   private readonly detector: UtteranceDetector
   private readonly lifetime = new AbortController()
   private readonly task?: RealtimeTask
@@ -674,6 +676,7 @@ export class AgentVoiceCall {
         this.heard.set(key, cursor)
       }
       for (const sentence of readableSentences(item.text, cursor, ended)) {
+        if (!this.queue.length) this.queuedAt = Date.now()
         if (this.queue.length < 24) this.queue.push(sentence)
       }
     }
@@ -697,6 +700,8 @@ export class AgentVoiceCall {
     while (this.queue.length && text.length + 1 + this.queue[0]!.length <= replyBatchLimit) {
       text += ` ${this.queue.shift()!}`
     }
+    // Read with the main process's line for the same request: what is left between them is the way there.
+    log.info({ at: Date.now(), queuedMs: Date.now() - this.queuedAt, characters: text.length }, 'Voice call speech requested')
     this.synthesize(text, this.preferences)
   }
 
