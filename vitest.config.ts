@@ -207,18 +207,13 @@ const framePoint = async ({ frame }: MouseContext, x: number, y: number) => {
   const scale = box.width / await test.evaluate(() => innerWidth)
   return [box.x + x * scale, box.y + y * scale] as const
 }
-// @@@china-browser-cases — the China edition is a build-time constant, and a browser test cannot switch it from inside:
-// a setup file has already loaded the module that holds it when the test file's vi.mock is registered, and the page
-// keeps that module. `*.cn.test.tsx` therefore runs only in session-browser-cn (withChinaBrowserProject below);
-// session-browser leaves those files out. A browser instance's `exclude` replaces its project's, so it is set here.
-const CN_BROWSER_CASES = ['apps/desktop/src/session/renderer/tests/browser/**/*.cn.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.cn.test.{ts,tsx}']
-const browserOptions = (name: string, isolated: string[] = [], leftOut: string[] = []) => ({
+const browserOptions = (name: string, isolated: string[] = []) => ({
   enabled: true as const,
   api: browserApi(name),
   provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
   instances: [
-    { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated, ...leftOut] },
+    { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated] },
     ...isolated.map(file => ({ browser: 'chromium' as const, name: `${name}-${file.split('/').pop()}`, include: [file], ...(SCROLLBARS_SHOWN.includes(file) ? { provider: scrollbarsShown } : {}) })),
   ],
   // @@@pointer-park — the mouse belongs to the page, and the files of one worker run one after another in that page:
@@ -252,14 +247,6 @@ function collectRest(rest: string, projects: TestProjectInlineConfiguration[]): 
   return projects.map((p) => p.test?.name === rest
     ? { ...p, test: { ...p.test, exclude: [...(p.test.exclude ?? []), ...elsewhere] } }
     : p)
-}
-
-// @@@china-browser-cases — the copy of session-browser that runs `*.cn.test.tsx`, compiled as the China edition.
-function withChinaBrowserProject(projects: TestProjectInlineConfiguration[]): TestProjectInlineConfiguration[] {
-  return projects.flatMap((p) => p.test?.name !== 'session-browser' ? [p] : [p,
-    { ...p, plugins: [solidPlugin(), pdfjsResources()], define: { __GUGU_REGION__: JSON.stringify('cn') },
-      test: { ...p.test, name: 'session-browser-cn', include: CN_BROWSER_CASES, browser: browserOptions('session-browser-cn') } },
-  ])
 }
 
 export default defineConfig({
@@ -313,7 +300,7 @@ export default defineConfig({
     hookTimeout: 0,
     // Every project extends this root: byte arrays compare as bytes, not element by element (see the file).
     setupFiles: [resolve(__dirname, 'tests/support/byte-equality.ts')],
-    projects: collectRest('gugu', withChinaBrowserProject([
+    projects: collectRest('gugu', [
       {
         // 咕咕自身的单测。
         // 环境默认 node,不是 jsdom:实测这 463 个文件里只有 28% 碰 DOM,而 jsdom 每个文件要多付
@@ -563,7 +550,7 @@ export default defineConfig({
             'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
             ...SCROLLBARS_SHOWN,
-          ], CN_BROWSER_CASES),
+          ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
@@ -619,6 +606,6 @@ export default defineConfig({
           },
         },
       },
-    ])),
+    ]),
   },
 })
