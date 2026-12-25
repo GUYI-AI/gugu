@@ -896,8 +896,8 @@ export class TurnFold {
       const at = entry.at ?? this.lastAt ?? this.now();
       this.lastAt = at;
       if (entry.boundary) {
-        // A try that ended with nothing drawn: the turn ends as its last try did.
-        if (this.lastBoundaryRetries) this.parser.goOnAfterFailure();
+        // A try that ended with nothing drawn: the turn ends as its last try did. A failure that is no try (the phone's own end mark) says nothing new.
+        if (this.lastBoundaryRetries && (entry.boundary.kind !== 'turn_failed' || entry.boundary.retries)) this.parser.goOnAfterFailure();
         this.lastBoundaryMessageId = entry.boundary.messageId ?? null;
         this.lastBoundaryRetries = entry.boundary.kind === 'turn_failed' && entry.boundary.retries === true;
         // 边界不是内容：它不进时间线，只把当前这一轮关掉并给它结局。没有活着的一轮时 reducer 自己 no-op。
