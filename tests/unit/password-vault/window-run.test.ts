@@ -40,11 +40,13 @@ const context = { kind: 'social', expectedOwnerUserId: a, subjectId: agentId, na
 const page = { webContents: { mainFrame: {}, send() {} }, isDestroyed: () => false }
 type Told = { result: RunEnded; output?: RunOutput | { error: string } }
 let shown: string | null, linked: boolean, told: Told[], refused: string | null, sent: string[], runs: string[]
+let slow: (payload: unknown) => Promise<void> | undefined, asking: () => Promise<void> | undefined
 let broken: PromiseWithResolvers<never>, gone: (sessionId: string) => void, execute: BetaRunHost['execute']
 
 /** The link: JSON both ways, and what waits on it fails when it closes. */
 const callWindow = async (payload: unknown) => {
   if (!linked) throw new Error('No window of this computer is connected')
+  await slow(payload)
   sent.push(JSON.stringify(payload))
   const answer = await Promise.race([window.answerPasswordWindowCall(JSON.parse(JSON.stringify(payload)), a), broken.promise])
   sent.push(JSON.stringify(answer))
@@ -54,7 +56,7 @@ function breakLink() { linked = false; broken.promise.catch(() => {}); broken.re
 const agent = () => createServerPasswordAgent({
   ownerId: async () => a, thisDevice: async () => device, desktops: async () => [device], call: (_device, payload) => callWindow(payload),
   describe: () => ({ agentName: '研究助理', sessionTitle: '查用量' }), deliver: async () => {}, deliverSave: async () => {}, home: () => h.root, privateLogin: null,
-  runs: { refusal: async () => refused, deliver: async (result, output) => { told.push({ result, ...(output ? { output } : {}) }) }, onSessionGone: listener => { gone = listener } },
+  runs: { refusal: async () => { await asking(); return refused }, deliver: async (result, output) => { told.push({ result, ...(output ? { output } : {}) }) }, onSessionGone: listener => { gone = listener } },
 })
 const person = (command: PasswordUiCommand) => h.person({ sender: page.webContents, senderFrame: page.webContents.mainFrame }, shown, command)
 const cards = async () => { const reply = await person({ type: 'snapshot' }); return reply.ok ? reply.snapshot.runs ?? [] : [] }
@@ -72,6 +74,7 @@ async function onCard(process = agent(), command?: string) {
 }
 
 beforeEach(async () => {
+  slow = asking = () => undefined
   shown = a; linked = true; told = []; refused = null; sent = []; runs = []; broken = Promise.withResolvers<never>()
   h.asks.length = h.logged.length = 0
   h.mayRun = run => mayRunPasswordCommand(run)
@@ -183,6 +186,50 @@ describe('password_run of an Agent whose account has its own process: the window
     await vi.advanceTimersByTimeAsync(5 * 60_000 + 100)
     expect(await heard(3)).toMatchObject({ result: { decision: 'expired' } })
     expect([runs, await cards()]).toEqual([[], []])
+  })
+
+  // What the window is told may still be on its way when the person says yes there.
+  it.each([
+    ['a no where the session is', () => h.asks.at(-1)!.reject(), 'rejected'],
+    ['the session archived', async () => { gone(sessionId) }, 'invalidated'],
+  ] as const)('starts nothing after %s, even when the yes on the card comes before the window hears of it', async (_name, endHere, decision) => {
+    const { requestId } = await onCard(), late = Promise.withResolvers<void>()
+    slow = payload => (payload as { op?: string }).op === 'runEnd' ? late.promise : undefined
+    const ending = endHere()
+    expect(await allow(requestId)).toMatchObject({ ok: true })
+    const { result } = await heard()
+    late.resolve()
+    await ending
+    expect(result).toMatchObject({ decision })
+    expect([runs, told]).toEqual([[], [{ result }]])
+  })
+
+  it('starts nothing when the session is archived while it is being asked', async () => {
+    const { requestId } = await onCard(), looked = Promise.withResolvers<void>()
+    asking = () => looked.promise
+    await allow(requestId)
+    expect(h.asks[0]!.unanswered()).toBe(false)
+    gone(sessionId)
+    looked.resolve()
+    expect(await heard()).toMatchObject({ result: { decision: 'invalidated' } })
+    expect(runs).toEqual([])
+  })
+
+  it('does not call a running command ended when its session is archived, nor when the link then breaks', async () => {
+    execute = async (command, _cwd, _env, signal, started) => {
+      started(); runs.push(command)
+      await new Promise(resolve => signal.addEventListener('abort', resolve))
+      return { exitCode: 0, signal: null, stdout: '', stderr: '' }
+    }
+    const { requestId } = await onCard()
+    await allow(requestId)
+    await vi.waitFor(() => expect(runs).toHaveLength(1))
+    gone(sessionId)
+    await h.asks[0]!.reject()
+    breakLink()
+    const { result, output } = await heard()
+    expect(result).toMatchObject({ decision: 'allowed' })
+    expect((output as { error: string }).error).toMatch(/part of it may have run/)
   })
 
   it('takes the card away when the session is archived or deleted, and only that session\'s', async () => {

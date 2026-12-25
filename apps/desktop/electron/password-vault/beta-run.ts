@@ -62,6 +62,23 @@ const STREAM_CHARS = 10_000
 const clipped = (text: string) => text.length <= STREAM_CHARS ? text
   : `${text.slice(0, STREAM_CHARS / 2)}\n…（中间省略 ${text.length - STREAM_CHARS} 个字符）…\n${text.slice(-STREAM_CHARS / 2)}`
 
+/** The saved value each variable takes, for the run and as the card names it. */
+function namedValues(items: readonly PasswordItem[], asked: RunInput['secrets']): { sources: Source[]; secrets: PasswordRunRequest['secrets']; origin: string } | { error: string } {
+  const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
+  let origin = ''
+  for (const entry of asked) {
+    const item = items.find(candidate => candidate.reference.id === entry.credentialId)
+    if (!item) return { error: `No saved credential ${entry.credentialId}; find it with password_credentials.` }
+    const key = valueKey(item, entry.field)
+    if (!key) return { error: `Name which value ${entry.env} takes with field: ${[...(item.hasPassword ? ['password'] : []), ...item.fields.map(value => value.name)].join(', ')}.` }
+    origin ||= item.origin
+    sources.push({ env: entry.env, reference: item.reference, key })
+    const field = key === 'password' || key === 'account' ? key : item.fields.find(value => value.id === key)!.name
+    secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname, credentialId: item.reference.id, field })
+  }
+  return { sources, secrets, origin }
+}
+
 const DENIED = "The owner's password permission rules do not let this Agent use saved values."
 /** What is wrong with a request as given, before any saved entry is looked at. Characters are not: the card shows
  * each as it is or as a code (`passwordRunVisible`). A NUL cannot reach a command at all. */
@@ -112,18 +129,9 @@ export class BetaPasswordRuns {
     const wrong = inputProblem(input)
     if (wrong) return invalid(wrong)
     const cwd = realpathSync(input.cwd)
-    const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
-    let origin = ''
-    for (const entry of input.secrets) {
-      const item = items.find(candidate => candidate.reference.id === entry.credentialId)
-      if (!item) return invalid(`No saved credential ${entry.credentialId}; find it with password_credentials.`)
-      const key = valueKey(item, entry.field)
-      if (!key) return invalid(`Name which value ${entry.env} takes with field: ${[...(item.hasPassword ? ['password'] : []), ...item.fields.map(value => value.name)].join(', ')}.`)
-      origin ||= item.origin
-      sources.push({ env: entry.env, reference: item.reference, key })
-      const field = key === 'password' || key === 'account' ? key : item.fields.find(value => value.id === key)!.name
-      secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname, credentialId: item.reference.id, field })
-    }
+    const named = namedValues(items, input.secrets)
+    if ('error' in named) return invalid(named.error)
+    const { sources, secrets, origin } = named
     const requestId = remote?.requestId ?? randomUUID()
     const { agentName, sessionTitle } = remote ?? this.host.describe(caller.agentId, caller.sessionId)
     const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, agentName, sessionTitle,
