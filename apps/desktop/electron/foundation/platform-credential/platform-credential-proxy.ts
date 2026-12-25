@@ -1,7 +1,9 @@
 import type { IncomingMessage, IncomingHttpHeaders, ServerResponse } from 'node:http'
 import { finished, pipeline, Readable } from 'node:stream'
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web'
-import { egress, EgressError, egressErrorText } from '@gugu/core/shared/egress'
+import { egress, EgressError } from '@gugu/core/shared/egress'
+import { egressErrorText } from '../egress/error-text'
+import { hostCopy } from '../host-locale-store'
 import { PlatformStreamTimingRecorder, type PlatformStreamTiming } from './platform-stream-timing'
 import { PlatformHttpErrorRecorder, type PlatformHttpErrorDiagnostic } from './platform-http-error'
 
@@ -210,7 +212,7 @@ export async function proxyPlatformCredentialRequest(
       if (!response.headersSent) {
         response.writeHead(502, { 'content-type': 'application/json' })
         response.end(JSON.stringify({ type: 'error', error: {
-          type: 'api_error', message: error instanceof EgressError ? egressErrorText(error.kind) : '模型请求未获得响应，请查看任务日志。',
+          type: 'api_error', message: error instanceof EgressError ? egressErrorText(error.kind) : hostCopy().egress.modelNoAnswer,
         } }))
       }
       else response.destroy()

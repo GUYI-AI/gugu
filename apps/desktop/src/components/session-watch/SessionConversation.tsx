@@ -218,15 +218,15 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
-      phoneTray,
-      voiceCall: onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
-        mobileState={mobileCallState(timeline, agentWorking)}
-        eligible={visibility.shown && hostReachable && !timelineUnavailable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : undefined },
+      phoneTray },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
     <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? pendingSends[0] ?? null} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
       onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null); reading.onReady(ready) }} className="relative min-h-0 flex-1" />
-    {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>{outputs.panel}{options.confirmation}{draftPreview.panel}
+    {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>
+    {onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
+        mobileState={mobileCallState(timeline, agentWorking)}
+        eligible={visibility.shown && !timelineUnavailable} reachable={hostReachable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : null}{outputs.panel}{options.confirmation}{draftPreview.panel}
   </MessageProvider></SessionUiTheme>
 }
 
@@ -698,7 +698,7 @@ function renderSessionComposer(
     | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean },
   { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
-    receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray, voiceCall }: {
+    receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
     approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
@@ -724,7 +724,6 @@ function renderSessionComposer(
     changeAttachments: ReturnType<typeof sessionAttachmentActions>['changeAttachments']
     draftPreview: ReturnType<typeof useDraftAttachmentPreview>
     phoneTray: ReturnType<typeof useSessionPhoneTray>
-    voiceCall?: ReactNode
   },
 ) {
   return <>
@@ -751,8 +750,7 @@ function renderSessionComposer(
         { submit, editor, composerDraft, sending, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
-      beforeSubmit={mobile ? undefined : voiceCall}
-      phoneChatActions={mobile ? header => phoneTray.actions(header, true, voiceCall) : undefined}
+      phoneChatActions={mobile ? header => phoneTray.actions(header) : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
       toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} onPickFile={() => input.current?.click()} />} />
     {phoneTray.panel}

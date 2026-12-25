@@ -198,6 +198,5 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
 }
 
 export function AgentConversationComposer(props: ComponentProps<typeof ChatComposer>) {
-  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} />
-  </>;
+  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} /></>;
 }
