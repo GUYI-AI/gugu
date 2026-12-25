@@ -689,6 +689,15 @@ export class SessionLife {
     return this.drain(entry); // the entry, not the id: a delete removes it from the map before its IO ends
   }
 
+  /**
+   * The session's workspace is torn down (the app quits, its project closes): what runs stops, and stays stopped until its
+   * person starts it again. A failed start runs nothing, and its failure is not theirs: it stays as it is, so the
+   * next message starts the session.
+   */
+  async stopForTeardown(sessionId: string): Promise<void> {
+    if (this.entry(sessionId).life.kind !== 'failed') await this.interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' });
+  }
+
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
   async discardRow(sessionId: string, messageId: string): Promise<void> {
     const row = this.ports.store(sessionId).unaccepted(sessionId).find(item => item.message.id === messageId);
