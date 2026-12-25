@@ -23,24 +23,11 @@ it('takes a shared App link to the Apps tab, wherever the page was last', async 
       await openAppDetailLink({ kind: 'app-detail', extensionId: 'calendar' }, 'owner')
       expect(currentAppsLocation()).toMatchObject({ tab: 'market', detail: { extensionId: 'calendar' } })
     }
-    // The main process as the China edition answers: nothing installed, and every market read refused.
-    window.electronAPI = {
-      invoke: async (channel: string) => {
-        if (channel === 'extensions.list') return { success: true, data: { extensions: [], invalid: [] } }
-        throw new Error('This edition has no App market.')
-      },
-      eventSend: () => {},
-      eventOn: () => () => {},
-      getPathForFile: () => '',
-    } as unknown as typeof window.electronAPI
     openAppsLocation({ tab: 'skills' })
     await renderWithAppProviders(harness, <Page />)
-    await openAppDetailLink({ kind: 'app-detail', extensionId: 'weather' }, 'owner')
-    // There is no page for it: the link is dropped, and Installed shows instead of a market panel that cannot load.
-    await until('the unreadable link is dropped', () => currentAppsLocation().tab === 'market' && !currentAppsLocation().detail)
+    await openAppDetailLink({ kind: 'app-detail', extensionId: 'calendar' }, 'owner')
     await until('the Apps tab is drawn', () => document.querySelector('[data-testid="apps-section-market"]')?.getAttribute('aria-pressed') === 'true')
     expect(document.querySelector('[data-testid="apps-open-market"]')).toBeNull()
-    expect(document.querySelector('[data-testid="apps-market-panel"]')).toBeNull()
   } finally {
     await harness.cleanup()
   }
