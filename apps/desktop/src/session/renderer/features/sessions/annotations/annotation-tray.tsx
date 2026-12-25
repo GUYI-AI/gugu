@@ -51,7 +51,7 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
   return (
     <div data-composer-annotations className="col-span-full flex min-w-0">
       <div className="inline-flex items-center rounded-md bg-[var(--em-surface-base-selected)]">
-        <Popover>
+        <Popover onOpenChange={open => { if (!open) setEditing(null); }}>
           <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-2 rounded-l-md rounded-r-none" />}>
             {translate('annotations.count', { count: draft.items.length })}
           </PopoverTrigger>
@@ -79,7 +79,7 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
                 </div>
                 {item.text && <blockquote className="line-clamp-3 whitespace-pre-wrap text-xs text-foreground-muted">{item.text}</blockquote>}
                 {editing === item.id ? (
-                  <AnnotationEditor inList needsText={item.kind !== 'browser'} initialValue={item.annotation}
+                  <AnnotationEditor inList needsText={item.kind !== 'browser'} initialValue={item.annotation} onEdit={value => draft.update(item.id, value)}
                     onSave={value => { draft.update(item.id, value); setEditing(null); }} onCancel={() => setEditing(null)} />
                 ) : <p className="whitespace-pre-wrap break-words text-sm">{item.annotation}</p>}
               </div>

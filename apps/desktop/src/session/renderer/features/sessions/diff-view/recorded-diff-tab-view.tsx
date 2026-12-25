@@ -58,6 +58,7 @@ const RecordedDiffView = observer(function RecordedDiffView({ change }: Pick<Rec
         {open && createPortal(<div className="sticky left-0 w-80 max-w-full px-2 py-2">
           <AnnotationEditor needsText key={`${open.patchIndex}:${open.rowIndex}`}
             number={opened?.number ?? draft.nextAnnotationNumber} initialValue={opened?.annotation}
+            onEdit={opened ? value => draft.update(opened.id, value) : undefined}
             onRemove={opened ? () => { draft.remove(opened.id); close(); } : undefined}
             onSave={value => {
               if (opened) draft.update(opened.id, value);

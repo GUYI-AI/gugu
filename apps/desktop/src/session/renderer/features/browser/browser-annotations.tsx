@@ -42,6 +42,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
   const { translate } = useSessionMessages();
   const draft = sessionAnnotations.forConversation(conversation);
   const root = useRef<HTMLDivElement>(null);
+  const editor = useRef<{ cancel: () => void }>(null);
   const [browsing, setBrowsing] = useState(false);
   const [hover, setHover] = useState<BrowserAnnotationTarget | null>(null);
   const [selection, setSelection] = useState<BrowserAnnotationInspection | null>(null);
@@ -104,7 +105,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
           log.error({ error, browserId }, 'Could not retain annotation browsing focus');
         });
       }
-      if (event.key === 'Escape') { if (editorOpen) { setSelection(null); setEditingId(null); } else onExit(); }
+      if (event.key === 'Escape') { if (editorOpen) editor.current?.cancel(); else onExit(); }
     };
     const up = (event: KeyboardEvent) => { if (event.code === 'Space') stopBrowsing(); };
     const blur = () => stopBrowsing();
@@ -208,7 +209,8 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
       {editorTarget && <div data-browser-annotation-input className={cn(annotationAboveClass, 'absolute top-2 z-[2] w-[min(var(--box),calc(100%_-_16px))] [--box:320px] pointer-coarse:[--box:560px]')}
         style={{ left: `clamp(8px, ${editorTarget.rect.x / editorTarget.viewport.width * 100}%, max(8px, calc(100% - var(--box) - 8px)))`,
           height: `clamp(0px, ${editorTarget.rect.y / editorTarget.viewport.height * 100}% - 16px, calc(100% - 16px))` }}>
-        <AnnotationEditor key={editing?.id ?? 'new'} number={editing?.number ?? draft.nextAnnotationNumber} initialValue={editing?.annotation}
+        <AnnotationEditor ref={editor} key={editing?.id ?? 'new'} number={editing?.number ?? draft.nextAnnotationNumber} initialValue={editing?.annotation}
+          onEdit={editing ? value => draft.update(editing.id, value) : undefined}
           busy={busy} onSave={value => void save(value)} onCancel={closeEditor}
           onRemove={editing ? () => { draft.remove(editing.id); closeEditor(); } : undefined} />
       </div>}

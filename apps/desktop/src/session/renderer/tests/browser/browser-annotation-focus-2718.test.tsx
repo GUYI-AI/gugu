@@ -147,6 +147,13 @@ it('reopens a saved marker at its anchor, preserves its number and deletes from 
   await act(async () => { field()!.select(); await userEvent.keyboard('Discarded edit{Escape}'); });
   expect(draft.items[0]?.annotation).toBe('Updated note');
   expect(marker()).not.toBeNull();
+  // Escape with the focus outside the box cancels it just the same.
+  await act(async () => { await userEvent.click(marker()!); });
+  await act(async () => { await userEvent.keyboard(' half'); });
+  expect(draft.items[0]?.annotation).toBe('Updated note half');
+  await act(async () => { root.querySelector<HTMLElement>('[data-browser-annotation-layer]')!.focus(); await userEvent.keyboard('{Escape}'); });
+  expect(editor()).toBeNull();
+  expect(draft.items[0]?.annotation).toBe('Updated note');
   await act(async () => { await userEvent.click(marker()!); });
   await act(async () => { await userEvent.click(editor()!.querySelector('button')!); });
   expect(draft.items).toHaveLength(0);
