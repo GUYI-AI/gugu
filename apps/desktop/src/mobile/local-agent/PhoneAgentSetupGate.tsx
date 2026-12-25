@@ -157,11 +157,11 @@ function useInstallationId(needed: boolean, ios: boolean, hostInstallation: stri
 }
 
 /** The first-run notification page of this installation: once per installation, whoever signs in, as permissions belong to the
- * phone. `pending`: not decided yet; `page`: what to show. It holds the chat's permission box until it is over. */
+ * phone. `pending`: not decided yet; `page`: what to show. It holds the chat's permission box. */
 function useNotificationPage(installation: string | null, updated: boolean, unreadable: boolean) {
   const installId = phoneAsksNotifications() ? installation : null
   const maker = usePhoneMaker()
-  const silent = !useDevicePreferences().chatSound
+  const { chatMessages, chatSound } = useDevicePreferences(), silent = !chatSound
   const [decided, setDecided] = useState<{ installId: string; rows: NotificationRows | null } | null>(null)
   // Already gone through on this installation: known in the same render, so the usual start waits for nothing.
   const done = !!installId && notificationSetupDone(installId)
@@ -169,7 +169,8 @@ function useNotificationPage(installation: string | null, updated: boolean, unre
     if (!installId || !maker || done) return
     let current = true
     const decide = async () => {
-      const rows = await firstNotificationRows(silent, maker, updated)
+      // Chat notifications switched off in Gugu: nothing on this phone is missing for them.
+      const rows = chatMessages ? await firstNotificationRows(silent, maker, updated) : null
       if (!current) return
       if (!rows) finishNotificationSetup(installId)
       setDecided({ installId, rows })
@@ -181,12 +182,14 @@ function useNotificationPage(installation: string | null, updated: boolean, unre
     return () => { current = false }
   }, [installId, maker, done]) // eslint-disable-line react-hooks/exhaustive-deps
   const rows = done ? null : decided && decided.installId === installId ? decided.rows : undefined
-  const held = phoneAsksNotifications() && (installId ? rows !== null : !unreadable)
+  // For as long as this phone has the page, the system's box is asked from it alone, not again by the first chat opened.
+  const held = phoneAsksNotifications() && !unreadable
   useEffect(() => { holdAlertPermissionAsk(held) }, [held])
   const finish = () => {
     if (!installId) return
-    finishNotificationSetup(installId)
+    // Closed first: web storage that cannot be written must not keep the page open.
     setDecided({ installId, rows: null })
+    finishNotificationSetup(installId)
   }
   return { pending: !!installId && rows === undefined, page: rows && maker ? { rows, maker } : null, finish }
 }

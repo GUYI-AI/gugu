@@ -26,6 +26,7 @@ import { PhoneAgentSetupGate } from '../../../../apps/desktop/src/mobile/local-a
 import { firstNotificationRows, phoneMaker } from '../../../../apps/desktop/src/mobile/local-agent/notificationStep'
 import { PhoneNotificationRows } from '../../../../apps/desktop/src/mobile/local-agent/PhoneNotificationRows'
 import { requestAlertPermissionOnce } from '../../../../apps/desktop/src/lib/devices/systemPermissions'
+import { writeDevicePreferences } from '../../../../apps/desktop/src/lib/devices/devicePreferences'
 
 const active: Array<ReturnType<typeof createReactHarness>> = []
 let owner = 0
@@ -177,6 +178,43 @@ describe('the first-run notification page', () => {
     h.cleanup()
     await open(); await until('agent-guide')
     expect(byId('phone-notification-setup')).toBeNull()
+  })
+})
+
+describe('the first-run notification page stays out of the way', () => {
+  afterEach(() => writeDevicePreferences({ chatMessages: true }))
+  it('lists nothing for someone who switched chat notifications off in Gugu', async () => {
+    Object.assign(phone, { brand: 'Xiaomi', updated: true, notifications: 'blocked', battery: 'prompt' })
+    writeDevicePreferences({ chatMessages: false })
+    await open(); await until('agent-guide')
+    expect(byId('phone-notification-setup')).toBeNull()
+  })
+  it('does not leave the system box to the first chat opened after "Not now"', async () => {
+    phone.notifications = 'prompt'
+    await open(); await rowIs('notify', 'ask')
+    await tap('phone-notify-later'); await until('agent-guide')
+    requestAlertPermissionOnce()
+    await act(async () => {})
+    expect(phone.request).not.toHaveBeenCalled()
+  })
+  it('closes even when the web storage cannot keep that it was seen', async () => {
+    phone.notifications = 'blocked'
+    await open(); await rowIs('notify', 'blocked')
+    const real = localStorage, refused = vi.fn()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => real.getItem(key), removeItem: (key: string) => real.removeItem(key),
+      setItem: (key: string, stored: string) => {
+        if (!key.startsWith('gugu.phoneNotificationSetup')) return real.setItem(key, stored)
+        refused(); throw new DOMException('full', 'QuotaExceededError')
+      },
+    })
+    const swallow = (event: ErrorEvent) => event.preventDefault()
+    window.addEventListener('error', swallow)
+    try {
+      await tap('phone-notify-later'); await until('agent-guide')
+      expect(byId('phone-notification-setup')).toBeNull()
+      expect(refused).toHaveBeenCalled()
+    } finally { window.removeEventListener('error', swallow); vi.unstubAllGlobals() }
   })
 })
 
