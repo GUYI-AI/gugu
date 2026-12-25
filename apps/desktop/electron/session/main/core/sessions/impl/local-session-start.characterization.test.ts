@@ -147,7 +147,7 @@ describe('local session startup through the terminal provider', () => {
   });
 
   it('rejects a task-chat envelope before resolving, spilling or spawning a keystroke-only prompt', async () => {
-    const resolveEnvelope = vi.fn(async () => 'unused envelope');
+    const resolveEnvelope = vi.fn(async () => (text: string) => `unused envelope ${text}`);
     setEmdashPtyChatStartupEnvelope(resolveEnvelope);
     const taskChatSession = { ...session, taskChatId: 'group-1', initialMessageId: 'source-message' };
 
@@ -158,6 +158,28 @@ describe('local session startup through the terminal provider', () => {
     expect(resolveEnvelope).not.toHaveBeenCalled();
     expect(spillLargePrompt).not.toHaveBeenCalled();
     expect(spawnLocalPty).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when a long first message cannot be written, and a retry lands the same message', async () => {
+    const landed: string[] = [];
+    setEmdashPtyChatStartupEnvelope(async ({ messageId, text }) => {
+      landed.push(`${messageId}: ${text}`);
+      return (body) => `<envelope>${body}</envelope>`;
+    });
+    const noSpace = new Error('ENOSPC: no space left on device');
+    const atSpawn = new Error('stop before launching an actual engine');
+    vi.mocked(spillLargePrompt)
+      .mockRejectedValueOnce(noSpace)
+      .mockImplementationOnce(async (text, render) => ({ prompt: render!(text), cleanup: async () => {} }));
+    setEmdashPtySessionpageHook(async () => { throw atSpawn; });
+    const chatSession: Session = { ...session, providerId: 'claude', startupOrigin: 'chat-page', initialMessageId: 'first-message' };
+    const runner = provider();
+    await expect(runner.startSession(chatSession, undefined, false, 'the whole text')).rejects.toBe(noSpace);
+    expect(emitSessionSpawnFailure).toHaveBeenCalledExactlyOnceWith(chatSession, noSpace);
+    expect(spawnLocalPty).not.toHaveBeenCalled();
+    await expect(runner.startSession(chatSession, undefined, false, 'the whole text')).rejects.toBe(atSpawn);
+    // The same id both times: the chat's write is idempotent on it, so the person's message is there once.
+    expect(landed).toEqual(['first-message: the whole text', 'first-message: the whole text']);
   });
 });
 
