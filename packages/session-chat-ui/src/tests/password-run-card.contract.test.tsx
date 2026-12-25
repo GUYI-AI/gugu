@@ -145,6 +145,36 @@ describe('password_run card at every text size', () => {
       expect(reading.dom, `${width}px`).toBe(Math.round(reading.computed))
     }
   })
+  it.each([false, true])('names every entry the command takes, whole, while the command is folded (links: %s)', async (links) => {
+    const names = ['Demo API', 'GitHub 发布流水线令牌', '阿里云对象存储访问密钥', 'Cloudflare DNS 管理令牌', 'Stripe 生产环境正式密钥', 'Token-'.repeat(20)]
+    const secrets = names.map((credential, at) => ({ env: `KEY_${at}`, credential, credentialId: `c${at}`, field: 'API Key' }))
+    const vault = window as unknown as { passwordVaultBeta?: unknown }
+    if (links) vault.passwordVaultBeta = { invoke: async () => ({ ok: false }), subscribe: () => () => {} }
+    try {
+      // 184px is a split pane on a computer, where the text size is always 1; a phone's card is 296px at least.
+      for (const scale of [1, 1.25, 2]) for (const width of scale === 1 ? [184, 296, 519, 896] : [296, 340, 519]) {
+        document.documentElement.style.setProperty('--text-scale', String(scale))
+        const reading = await renderAndMeasureUnit(messageUnitDef, row({ secrets }), makeContractCtx({ width, isCollapsed: () => false }), host => {
+          // A name drawn past a box that clips it is a name nobody sees; the space a line wraps at has no ink.
+          let unseen = 0, found = 0; const texts = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+          while (texts.nextNode()) {
+            const text = texts.currentNode.textContent!
+            if (!names.includes(text.replace(/\n/g, ''))) continue
+            found++
+            const range = document.createRange(); range.setStart(texts.currentNode, 0); range.setEnd(texts.currentNode, text.trimEnd().length)
+            const ink = range.getBoundingClientRect()
+            for (let box = texts.currentNode.parentElement; box && box !== host; box = box.parentElement) {
+              const edge = box.getBoundingClientRect()
+              if (getComputedStyle(box).overflowX !== 'visible' && (ink.right > edge.right + 1 || ink.bottom > edge.bottom + 1)) { unseen++; break }
+            }
+          }
+          return { ...cut(host), unseen, found, links: host.querySelectorAll('button[title]').length }
+        })
+        expect(reading.inspected, `${scale}x ${width}px`).toEqual({ ...whole, unseen: 0, found: names.length, links: links ? names.length : 0 })
+        expect(reading.dom, `${scale}x ${width}px`).toBe(Math.round(reading.computed))
+      }
+    } finally { delete vault.passwordVaultBeta }
+  })
   it('marks a space only where a line broke at it', async () => {
     const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: 'echo one two three', cwd: '/work/my notes' }), makeContractCtx({ width: 640, isCollapsed: () => true }), host => ({ marks: host.querySelectorAll('[data-hung-space]').length }))
     expect(reading.inspected).toEqual({ marks: 0 })

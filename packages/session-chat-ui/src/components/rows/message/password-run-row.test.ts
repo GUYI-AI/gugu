@@ -101,7 +101,7 @@ it('draws entry and field names as they are, naming what it shows as codes', () 
   document.body.append(host);
   const dispose = render(() => createComponent(PasswordRunCard, { request: { ...result.request, secrets: [{ env: 'KEY', credential: 'Demo\u2800API\u202e', credentialId: 'c', field: 'To\nken' }] },
     result, toggle: { id: 't', open: true } }), host);
-  expect(host.textContent).toContain('Uses Demo‹U+2800›API‹U+202E›');
+  expect(host.textContent).toContain('UsesHideDemo‹U+2800›API‹U+202E›');
   expect(host.textContent).toContain('$KEY is the To‹U+000A›ken of “Demo‹U+2800›API‹U+202E›”');
   expect([...host.querySelectorAll('[role=alert]')].map(node => node.textContent!.replace(/\n/g, ''))).toContain('Holds special characters, shown as codes: ‹U+2800› ‹U+202E› ‹U+000A›');
   dispose(); host.remove();

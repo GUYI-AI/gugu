@@ -85,10 +85,13 @@ function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, 
   // The title's own 2px above and below.
   const title = broken(shown.name, inner - TILE - GAP, `600 ${16 * scale}px ${SANS}`), description = broken(shown.description, inner, sayFont)
   const warnings = shown.warnings.map(warning => broken(warning, inner, sayFont)), secrets = shown.secrets.map(secret => broken(secret, inner - BOX * 2, FACT_FONT))
-  const drawn = { ...shown, title, description, warnings, secrets }
+  // A line of its own for each entry, whole also while the command is folded: which keys go in is what is being allowed.
+  const entries = shown.entries.map(entry => ({ ...entry, credential: broken(entry.credential, inner, `500 ${13 * scale}px ${SANS}`) }))
+  const drawn = { ...shown, title, description, warnings, secrets, entries }
   const head = Math.max(TILE, linesIn(title) * TITLE_LINE * scale + 4)
   let height = 2 + PAD * 2 + head + GAP + linesIn(description) * line + GAP + line + GAP + FOOT_PAD + line
   for (const warning of warnings) height += linesIn(warning) * line + GAP
+  for (const entry of entries) height += linesIn(entry.credential) * line
   if (!open) return { ...drawn, more: null, height }
   const runsIn = t('transcript.password.runCwd', { cwd: shown.cwd }), where = brokenLines(runsIn, inner - BOX * 2 - INDENT, FACT_FONT, runsIn.indexOf(shown.cwd))
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
@@ -204,15 +207,18 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     </div>
     <p class="gg-ask-say" style={words}>{layout().description}</p>
     <For each={layout().warnings}>{warning => <p role="alert" style={{ ...words, margin: 0, color: 'var(--danger-fg)' }}>{warning}</p>}</For>
-    <div style={{ height: scaled(LINE), display: 'flex', 'justify-content': 'space-between', gap: '12px', 'flex-shrink': 0, 'font-size': scaled(13), color: 'var(--muted-fg)' }}>
-      <span style={line}>{t('transcript.password.runUses')} <For each={layout().entries}>{(secret, index) => <>
-        {index() ? t('transcript.password.listSeparator') : ''}<Show when={ui()} fallback={secret.credential}>
-          <button type="button" title={t('transcript.password.runOpenEntry')} style={{ ...textButton, color: 'var(--fg)', 'font-weight': 500, 'text-decoration': 'underline', 'text-underline-offset': '3px' }}
-            onClick={() => openEntry(secret.credentialId)}>{secret.credential}</button></Show>
-      </>}</For></span>
-      <button type="button" class="gg-ask-more" style={{ 'align-self': 'auto', 'white-space': 'nowrap' }} aria-expanded={open()} data-collapse-id={props.toggle?.id}
-        onClick={() => { if (!props.toggle) setShownHere(value => !value) }}>
-        {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>
+    <div style={{ 'flex-shrink': 0, 'font-size': scaled(13), color: 'var(--muted-fg)' }}>
+      <div style={{ height: scaled(LINE), display: 'flex', 'justify-content': 'space-between', gap: '12px' }}>
+        <span style={line}>{t('transcript.password.runUses')}</span>
+        <button type="button" class="gg-ask-more" style={{ 'align-self': 'auto', 'white-space': 'nowrap' }} aria-expanded={open()} data-collapse-id={props.toggle?.id}
+          onClick={() => { if (!props.toggle) setShownHere(value => !value) }}>
+          {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>
+      </div>
+      <For each={layout().entries}>{entry => <div style={{ ...words, color: 'var(--fg)', 'font-weight': 500 }}>
+        <Show when={ui()} fallback={entry.credential}>
+          <button type="button" title={t('transcript.password.runOpenEntry')} style={{ ...textButton, ...wraps, display: 'block', color: 'inherit', 'text-align': 'start', 'text-decoration': 'underline', 'text-underline-offset': '3px' }}
+            onClick={() => openEntry(entry.credentialId)}>{entry.credential}</button></Show>
+      </div>}</For>
     </div>
     <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0 }}>
       <div style={{ color: 'var(--muted-fg)', 'font-size': '12px', 'font-family': SANS, 'line-height': `${FACT_LINE}px` }}>
