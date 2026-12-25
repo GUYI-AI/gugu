@@ -10,6 +10,9 @@ import { createContactsFamily } from '../../../../apps/desktop/electron/device-a
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 let dir: string
 let stores = 0
