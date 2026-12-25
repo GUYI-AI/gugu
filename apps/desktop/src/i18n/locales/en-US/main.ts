@@ -1053,7 +1053,6 @@ export default {
       "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
     },
     "update": {
-      "availableDescription": "Choose Update to start downloading, or choose Later.",
       "availableTitle": "A new version is available",
       "availableVersion": "Version {{version}} is available",
       "download": "Update",
@@ -1068,11 +1067,9 @@ export default {
         "unknown": "Unknown error. Try again later."
       },
       "failedTitle": "Update failed",
-      "later": "Later",
       "manualDescription": "Drag Gugu into Applications to replace the old version, then reopen it to finish updating.",
       "manualTitle": "The installer is open",
       "preparing": "Preparing download…",
-      "readyDescription": "Choose Restart and update to install the new version.",
       "readyTitle": "The new version is ready",
       "restarting": "Restarting…",
       "restartNow": "Restart and update",

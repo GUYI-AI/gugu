@@ -20,6 +20,7 @@ import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { useMobileShellDiagnostics } from '@/mobile/useMobileListDiagnostics'
 import { PhoneTabBar as MobileTabBar } from '@/mobile/PhoneTabBar'
 import { MeHost } from '../components/me/MeMenu'
+import { NoticeDeckSlot } from '../components/NoticeHost'
 import { installPhoneScreen, phoneChatUnder, showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
@@ -1169,7 +1170,7 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
-      {mobile && <UpdateBanner />}
+      {mobile && <><NoticeDeckSlot /><UpdateBanner /></>}
       <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
         // 界面减法: no far-left rail; its places are in my menu, at the foot of the session page's sidebar.

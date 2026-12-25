@@ -144,12 +144,12 @@ function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }
 }
 
 /** A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
- *  Cancel): its row puts the card back in front of the person. A card that is gone still opens its web page. */
+ *  Cancel), or whose action must be read first (`onCard`: a restart): its row puts the card back in front of the person. A card that is gone still opens its web page. */
 function openCardRow(entry: NotificationEntry): void {
   const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
   const notice = persistentNotices.read().find(card => card.key === noticeKey)
   markEntryRead(entry.key)
-  if (notice?.action) notice.action.onClick()
+  if (notice?.action && !notice.action.onCard) notice.action.onClick()
   else if (!notice && entry.link) openExternalLinkInBrowser(entry.link)
   else persistentNotices.reopen(noticeKey)
 }

@@ -26,6 +26,16 @@ export function noticeText<T extends ReactNode>(text: T | (() => string)): T | s
   return typeof text === 'function' ? (text as () => string)() : text
 }
 
+export interface NoticeAction {
+  label: NoticeText
+  onClick: () => void
+  /** Already pressed, or not possible yet: drawn, not pressable. */
+  busy?: boolean
+  /** Pressed only on the card, where the person reads what it does (a restart): its bell row puts the card back instead. */
+  onCard?: boolean
+  testId?: string
+}
+
 interface NoticeBase {
   /** 同 key = 同一条,原地更新。不给 = 一次性的新提示。 */
   key?: string
@@ -40,11 +50,19 @@ interface NoticeBase {
   variant?: 'default' | 'destructive'
   /** A standing notice's line in the bell, when it is not Gugu's own: whose it is and what happened (its title otherwise). */
   bell?: { name: string; what: string }
+  /** What this standing notice is about, when its title does not tell two matters apart (a machine's name). A card the
+   *  person closed comes back for another matter, after a restart too; never for the same one in other words, nor for work under way (`waiting`). */
+  matter?: string
   /** This decision is already visible at its point of use. Keep it available from the notification list. */
   shownInline?: boolean
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
-  action?: { label: NoticeText; onClick: () => void }
+  action?: NoticeAction
+  /** A standing notice's quieter button in place of 「以后再说」: the way back out of a question the card is asking. */
+  cancel?: Omit<NoticeAction, 'busy' | 'onCard'>
+  /** The card's own test id (and the state it is in), for a card whose words are all in its title. */
+  testId?: string
+  phase?: string
   /** The web page the action leads to: the card's bell row still opens it once the card is gone (after a restart). */
   link?: string
   icon?: ReactNode
@@ -278,7 +296,7 @@ interface PersistentStore {
   unwatch?: () => void
   troubleAt?: number
 }
-type OffDeck = { entry: string; by: string | null }
+type OffDeck = { entry: string; by: string | null; matter?: string | null }
 const PERSISTENT = Symbol.for('gugu.notice.persistent')
 const OFF_DECK_KEY = 'gugu.notices.offDeck.v1'
 function persistent(): PersistentStore {
@@ -288,16 +306,16 @@ function persistent(): PersistentStore {
 }
 function readOffDeck(): Map<string, OffDeck> {
   try {
-    const rows = JSON.parse(localStorage.getItem(OFF_DECK_KEY) ?? '[]') as [string, string, string | null][]
-    return new Map(rows.map(([key, entry, by]) => [key, { entry, by }]))
+    const rows = JSON.parse(localStorage.getItem(OFF_DECK_KEY) ?? '[]') as [string, string, string | null, (string | null)?][]
+    return new Map(rows.map(([key, entry, by, matter]) => [key, { entry, by, matter }]))
   } catch { return new Map() }
 }
 /** Off the deck or back on it: the card's own state, kept on this device so a closed card stays closed. */
-function setOffDeck(key: string, entryKey: string | null): void {
+function setOffDeck(key: string, entryKey: string | null, matter?: string): void {
   const { offDeck } = persistent()
   if (entryKey === null ? !offDeck.delete(key) : offDeck.get(key)?.entry === entryKey) return
-  if (entryKey !== null) offDeck.set(key, { entry: entryKey, by: replicaAccount().id })
-  try { localStorage.setItem(OFF_DECK_KEY, JSON.stringify([...offDeck].map(([k, v]) => [k, v.entry, v.by]))) } catch { /* The window keeps it. */ }
+  if (entryKey !== null) offDeck.set(key, { entry: entryKey, by: replicaAccount().id, matter })
+  try { localStorage.setItem(OFF_DECK_KEY, JSON.stringify([...offDeck].map(([k, v]) => [k, v.entry, v.by, v.matter]))) } catch { /* The window keeps it. */ }
 }
 function refresh(): void {
   const store = persistent()
@@ -317,6 +335,11 @@ function publish(live: readonly LiveNotice[]): void {
 }
 let persistentSeq = 0
 
+/** A card closed before `matter` was kept has none: it stays closed. */
+function isAnother(closed: string | null | undefined, matter: string): boolean {
+  return closed != null && closed !== matter
+}
+
 function showPersistent(notice: Notice): string {
   const key = notice.key ?? `notice#${++persistentSeq}`
   const { live, offDeck } = persistent()
@@ -327,7 +350,7 @@ function showPersistent(notice: Notice): string {
   // 离开卡片叠的,同一件事还在原样往前走(进度在动、说明在变)就还不在卡片叠上;这个窗口里换了说法 = 进到了新的状态
   // (可用 → 已就绪、安装中 → 失败),是新的事:它回到卡片叠上。铃铛里那一条照旧。认不认得一条只看 key。
   // Shown where it is decided (`shownInline`): never on the deck, one entry in the bell. Once it is not, it is a deck card.
-  if ((current?.shownInline && !notice.shownInline) || (current && changed)) setOffDeck(key, null)
+  if ((current?.shownInline && !notice.shownInline) || (notice.matter === undefined ? current && changed : !notice.waiting && isAnother(offDeck.get(key)?.matter, notice.matter))) setOffDeck(key, null)
   const next: LiveNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq }
   publish(current ? live.map((entry) => (entry === current ? next : entry)) : [...live, next])
   if (notice.shownInline && !offDeck.has(key)) putInBell(key, false)
@@ -344,7 +367,7 @@ function putInBell(key: string, read: boolean): void {
   const { bell } = notice
   addEntry({ key: entryKey, kind: 'card', at, read, title: bell?.name ?? noticeText(notice.title) ?? '',
     detail: bell?.what, link: notice.link, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
-  setOffDeck(key, entryKey)
+  setOffDeck(key, entryKey, notice.matter)
   refresh()
 }
 

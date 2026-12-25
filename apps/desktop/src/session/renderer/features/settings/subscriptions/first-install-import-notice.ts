@@ -1,6 +1,8 @@
+import { createElement } from 'react'
 import { CN_BUILD } from '@gugu/core/shared/region';
 import { i18n } from '@/i18n'
 import { customModels } from '@renderer/features/sessions/session-config/custom-models'
+import { Import } from '@/lib/icons'
 import { notify, persistentNotices, withdrawNotice } from '@/lib/notices'
 import { replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
@@ -53,7 +55,7 @@ export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], ma
   // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
   notify({
     key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t(CN_BUILD ? 'firstInstallImport.descriptionWithoutModels' : 'firstInstallImport.description'),
-    ongoing: true,
+    ongoing: true, icon: createElement(Import, { size: 16 }),
     action: { label: () => t('settings.dataImport.action'), onClick: () => {
       openAgentHomeImportPage(machine)
       persistentNotices.close(noticeKey)

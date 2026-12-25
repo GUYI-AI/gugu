@@ -10,6 +10,25 @@ function installPercent(ratio: number): number {
   return ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : 100
 }
 
+/** The bar alone; `null` = no denominator yet, so it only shows that something is moving. */
+export function InstallProgressTrack({ ratio, compact = false, className = 'mt-1 h-1.5' }: { ratio: number | null | undefined; compact?: boolean; className?: string }) {
+  const fill = compact ? 'bg-foreground' : 'bg-foreground-info'
+  return (
+    <div data-testid="install-progress-track" className={`overflow-hidden rounded-full bg-background-2 ${className}`}>
+      {/* 设置行只画有真实分母的进度;其他既有入口保留原有未知进度样式。 */}
+      {ratio != null ? (
+        <span
+          data-testid="install-progress-determinate"
+          className={`block h-full w-full origin-left ${fill} transition-transform duration-500 motion-reduce:transition-none`}
+          style={{ transform: `scaleX(${ratio})` }}
+        />
+      ) : (
+        <span data-testid="install-progress-indeterminate" className={`gg-progress-indeterminate block h-full w-[38%] ${fill}`} />
+      )}
+    </div>
+  )
+}
+
 /**
  * 安装进行中那一格：一句「在干什么、到哪了、多快、还要多久」＋ 取消 ＋ 一条进度条。
  *
@@ -35,7 +54,6 @@ export function InstallProgressRow({
   const [cancelRequested, setCancelRequested] = useState(false)
   const line = installProgressLine(progress, translate)
   const ratio = line?.ratio
-  const fill = compact ? 'bg-foreground' : 'bg-foreground-info'
   const heading =
     progress?.phase === 'downloading'
       ? translate('agentsPage.phaseDownloadingPackage')
@@ -75,26 +93,7 @@ export function InstallProgressRow({
           {translate('agentsPage.installCancel')}
         </Button>
       </div>
-      {(!compact || ratio != null) && (
-        <div
-          data-testid="install-progress-track"
-          className="mt-1 h-1.5 overflow-hidden rounded-full bg-background-2"
-        >
-          {/* 设置行只画有真实分母的进度；其他既有入口保留原有未知进度样式。 */}
-          {ratio != null ? (
-            <span
-              data-testid="install-progress-determinate"
-              className={`block h-full w-full origin-left ${fill} transition-transform duration-500 motion-reduce:transition-none`}
-              style={{ transform: `scaleX(${ratio})` }}
-            />
-          ) : (
-            <span
-              data-testid="install-progress-indeterminate"
-              className="gg-progress-indeterminate block h-full w-[38%] bg-foreground-info"
-            />
-          )}
-        </div>
-      )}
+      {(!compact || ratio != null) && <InstallProgressTrack ratio={ratio} compact={compact} />}
     </>
   )
 }
