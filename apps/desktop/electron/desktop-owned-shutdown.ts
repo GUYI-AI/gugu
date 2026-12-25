@@ -8,6 +8,7 @@ import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { TunnelEndpoint } from './server/tunnel-endpoint'
 import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { killAllCodexModelReadsSync } from './foundation/codex-model-process'
 import { createLogger } from './lib/logger'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
@@ -56,6 +57,8 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
     phase('droid-daemon', () => droidDaemonSessionDelivery.dispose()),
     // 首启 / 设置里装 agent 的 `mise install`(自成一组、没有时限):不收就在实例停掉后接着跑,还占着继承来的调试端口。
     phase('mise', killAllMiseProcessesSync),
+    // A codex still being asked for its model table (up to five minutes) is this app's too.
+    phase('codex-model-read', killAllCodexModelReadsSync),
     // #7199 Mac 小助手:同一条规矩,漏了它每重启一次就留一个孤儿。
     phase('device-actions', () => deps.deviceActionsRuntimeInstance()?.dispose()),
     // 远程隧道的 frpc(两头各一条):server 模式经 SIGTERM 走上面的 killEnginesOnCrash,桌面走这里。

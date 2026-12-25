@@ -33,6 +33,7 @@ import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
 import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { killAllCodexModelReadsSync } from './foundation/codex-model-process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
@@ -1093,6 +1094,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['droid-daemon', () => droidDaemonSessionDelivery.disposeSync()],
     ['extension-programs', () => state.emdashBridge?.emdashAppPrograms().killAllSync()],
     ['mise', killAllMiseProcessesSync],
+    ['codex-model-read', killAllCodexModelReadsSync],
     ['remote-tunnel', () => {
       state.closeTunnelMachines?.()
       serverTunnelHost.currentEndpoint()?.stop()
