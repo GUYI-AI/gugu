@@ -1,11 +1,4 @@
-/**
- * 新账号的第一次打开(product spec,#7348):认识你 → 认识咕咕 → 开通咕咕。
- * 这里只放纯规则:身份怎么存、走到哪一屏。读写库在 app 侧(apps/desktop/src/lib/firstRun.ts)。
- *
- * 进度记在账号上,两格各有归处:
- * - 「认识你」做完 = 账号设置(identity.user_settings,scope 'user')里有了身份 —— 只有本人能读,不进公开名片;
- * - 「认识咕咕」做完 = identity.users.onboarded_at 有值。老账号由迁移一次性补上,所以不补走。
- */
+/** 账号上的「身份」(设置 → 账户里改):纯规则。读写库在 app 侧。 */
 
 export const OCCUPATION_KEYS = ['student', 'research', 'engineering', 'product', 'design', 'marketing'] as const
 type OccupationKey = (typeof OCCUPATION_KEYS)[number]
@@ -15,19 +8,6 @@ export const OCCUPATION_OTHER_MAX = 40
 
 /** 账号上的「身份」:预设之一,或「其他」+ 人写的一句。 */
 export type Occupation = { key: OccupationKey } | { key: 'other'; text: string }
-
-export type FirstRunStage = 'profile' | 'intro' | 'done'
-
-export type FirstRunHarness = 'claude' | 'codex'
-
-/** 用户确认选择后记这一格；换设备或中途退出不重复已完成的推荐步骤。 */
-export function completedFirstRunHarness(config: Record<string, unknown>): FirstRunHarness[] | null {
-  const value = config.firstRunHarness
-  if (value === undefined) return null
-  if (value === 'claude' || value === 'codex') return [value]
-  if (Array.isArray(value) && value.length > 0 && value.every((id: unknown) => id === 'claude' || id === 'codex')) return [...new Set(value)]
-  throw new Error('user_settings.firstRunHarness is malformed')
-}
 
 const PROFILE_KEY = 'profile'
 
@@ -63,10 +43,4 @@ export function withOccupation(config: Record<string, unknown>, occupation: Occu
 export function occupationComplete(occupation: Occupation | null): occupation is Occupation {
   if (!occupation) return false
   return occupation.key !== 'other' || occupation.text.trim().length > 0
-}
-
-/** 走到哪一屏:认识咕咕做完就是走完;否则身份没填 = 认识你,填了 = 认识咕咕。 */
-export function firstRunStage(progress: { onboardedAt: string | null; occupation: Occupation | null }): FirstRunStage {
-  if (progress.onboardedAt) return 'done'
-  return occupationComplete(progress.occupation) ? 'intro' : 'profile'
 }

@@ -1,4 +1,3 @@
-import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useContactsPanelReads } from './contacts/useContactsPanelReads'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -175,7 +174,7 @@ function ContactsThreeSectionSidebar({
 /**
  * 桌面详情列的外壳。原来四个分支各写一遍 `<main style>` + 一条 50px 空 header 条
  * （截图里 y≈77 那条只有线、上面什么都没有的横杠）。现在统一成 Pane detail + PaneHeader：
- * 列头有内容（当前联系人/群名），与会话头同高同线，切 tab 时标题基线不跳。
+ * 列头写这是什么资料（名字只在卡片上写一次），与会话头同高同线，切 tab 时标题基线不跳。
  */
 function CpaneShell({ title, overlay, children }: { title?: string; overlay?: ReactNode; children: ReactNode }) {
   return (
@@ -755,7 +754,6 @@ export const ContactsPanel = memo(function ContactsPanel({
       ?? null,
     [contacts, selectedContactId, sharedGroupAgents, sections]
   )
-  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
   const selectedSidebarGroup = useMemo(
     () => groupChats.find((g) => g.id === selectedSidebarGroupId) ?? null,
     [groupChats, selectedSidebarGroupId]
@@ -893,7 +891,7 @@ export const ContactsPanel = memo(function ContactsPanel({
           })
           return (
             <CpaneShell
-              title={selectedShownName}
+              title={ct('profile.agentProfile')}
               overlay={
                 <>
                   {cpaneSettingsContact?.id === selectedSidebarContact.id ? (
@@ -931,7 +929,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         }
         // human contact — 设计稿人物 cpane = 仅头像/名称 + 发消息卡片；旧 HumanDetail 不在设计稿 → 不 stack。
         return (
-          <CpaneShell title={selectedShownName}>
+          <CpaneShell title={ct('profile.personProfile')}>
             <PersonContactProfileCard
               contact={selectedSidebarContact}
               onSwitchToChat={onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}

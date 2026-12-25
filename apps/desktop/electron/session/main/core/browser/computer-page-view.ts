@@ -7,6 +7,9 @@ import { cssPixelScreenshot } from './css-pixel-screenshot'
 const index = z.number().int().positive()
 const place = z.union([index, z.tuple([z.number().min(0).max(16_384), z.number().min(0).max(16_384)])])
 const text = z.string().max(100_000)
+/** Base64 characters. A larger picture is sent as a JPEG. */
+const LARGEST_PNG = 5 * 1024 * 1024
+
 /** Everything a script may ask of a page, whole: what is not named here cannot be asked. */
 export const computerPageAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('picture') }).strict(),
@@ -331,7 +334,9 @@ export function computerPageView(page: WebContents, options: {
 
   /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale (@@@css-pixel-picture). */
   async function picture(cdp: (method: string, params?: Record<string, unknown>) => Promise<unknown>): Promise<string> {
-    return (await cssPixelScreenshot(cdp, { format: 'png' })).data
+    const png = (await cssPixelScreenshot(cdp, { format: 'png' })).data
+    // A large view full of photos makes a PNG no link to an account's process takes; the JPEG has the same pixels.
+    return png.length <= LARGEST_PNG ? png : (await cssPixelScreenshot(cdp, { format: 'jpeg', quality: 80 })).data
   }
 
   return {

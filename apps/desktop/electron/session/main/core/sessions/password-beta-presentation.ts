@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
+import type { PasswordGrantCandidate } from '@gugu/core/shared/passwordBetaProtocol'
 import { boundSessionName, knownSessionName } from './session-name'
 
 const readable = (value: string | undefined, fallback: string) => {
@@ -29,7 +30,6 @@ export function passwordGrantSubjects(ownerId: string, agentId: string, sessionI
   return [`agent:${agentId}`]
 }
 
-interface PasswordGrantCandidate { subject: string; name: string }
 /** Who the person can authorize on a credential: their bound task Agents. Presentation only. */
 export function passwordGrantCandidates(ownerId: string): PasswordGrantCandidate[] {
   const out = new Map<string, PasswordGrantCandidate>()

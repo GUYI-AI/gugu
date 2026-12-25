@@ -67,9 +67,9 @@ it.each(scenarios.flatMap(scenario => (['zh-CN', 'en-US'] as const).flatMap(loca
       sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
       onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
     const file = () => harness.container.querySelector<HTMLElement>(entry === 'edit card'
-      ? '[data-slot="file-change-summary"] [role="button"][title]' : 'a[href="src/report.md"]');
+      ? '[data-slot="file-change-summary"] .gg-file-row > button' : 'a[href="src/report.md"]');
     await until('the phone renders the file entry', () => !!file());
-    expect(file()!.hasAttribute('aria-disabled')).toBe(false);
+    expect(file()!.matches(':disabled, [aria-disabled]')).toBe(false);
     await clickElement(file()!);
     if (!key) {
       await until('the existing phone preview displays the working copy\'s bytes', () => document.body.textContent?.includes(contents) === true);

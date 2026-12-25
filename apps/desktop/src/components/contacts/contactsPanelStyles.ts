@@ -87,18 +87,18 @@ export const profileCardStyles = {
     'gg-c-cpane-gugu mt-2 flex items-center gap-2 text-sm text-[var(--muted-fg)]',
   guguNumberLabel: 'gg-c-cpane-gugu-label text-[var(--text-secondary)]',
   originalName: 'max-w-[300px] truncate',
-  // #5645 备注行:对齐微信「朋友资料 → 备注」——左标签、右一整条填写框。灰底与铅笔都只在悬停/编辑时出现:
+  // #5645 备注行:和上面的「咕咕号」同一种行,居中,框跟着字宽。灰底与铅笔都只在悬停/编辑时出现:
   // 灰底的意思是「这块可以点进去改」,平时不该常驻(owner:颜色要有意义)。
-  aliasRow: 'gg-c-cpane-alias mt-5 flex w-[360px] max-w-full items-center gap-4',
+  aliasRow: 'gg-c-cpane-alias mt-1 flex max-w-full items-center',
   aliasLabel: 'shrink-0 text-sm text-[var(--text-secondary)]',
   aliasBox:
-    'group/alias relative flex min-w-0 flex-1 items-center',
+    'group/alias relative -mr-2 flex min-w-0 items-center',
   aliasInput:
-    'h-9 w-full rounded-[var(--radius-control)] pl-3 pr-9 text-sm text-[var(--fg)] hover:bg-[var(--bg-secondary)]',
+    'h-7 max-w-[280px] rounded-[var(--radius-control)] px-2 text-sm text-[var(--fg)] [field-sizing:content] hover:bg-[var(--bg-secondary)]',
   // owner:铅笔悬停才出现;正在输入时也收起(它只是「可编辑」的提示,不是按钮)
   aliasPen:
-    'pointer-events-none absolute right-3 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',
-  actions: 'gg-c-cpane-acts -ml-3 mt-6 flex gap-1',
+    'pointer-events-none absolute left-full ml-1 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',
+  actions: 'gg-c-cpane-acts mt-6 flex gap-1',
   // 2026-09-22 按 design.md:「icons dropped into tinted tiles」在反对清单上 —— 原来是三块 130px 带底色圆角砖。
   // 改成一行文字按钮:图标回到文字左边,8px 矩形、无常驻底色(只在 hover/press 出),层级靠字重与留白。
   // 原裁决:与 ContactsPanel 行同款的 --bg-secondary 色块。
@@ -107,5 +107,5 @@ export const profileCardStyles = {
   // 名片里一行等分的次级动作(每格约 80px,宽度归外面的格子):图标在上、字在下,放不下时字折行。
   actionStacked: 'min-w-0 flex-col justify-start gap-1 px-1 text-center text-xs leading-4 [overflow-wrap:anywhere]',
   delete:
-    'gg-c-cpane-del !-ml-3 !mt-5 inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border-0 bg-transparent !px-3 !py-2 text-sm font-medium text-[var(--danger-fg)] [font-family:inherit] hover:bg-[var(--danger-tint)]',
+    'gg-c-cpane-del !mt-5 inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border-0 bg-transparent !px-3 !py-2 text-sm font-medium text-[var(--danger-fg)] [font-family:inherit] hover:bg-[var(--danger-tint)]',
 } as const

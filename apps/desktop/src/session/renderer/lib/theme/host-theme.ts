@@ -13,7 +13,7 @@
  * 会话页的 provider 用 useSyncExternalStore 订阅它 —— 没有第二处可以漂。
  *
  * **偏好**(用户在设置里选的)与**真值**(当下到底是浅还是深)是两层。
- * 偏好存在这台设备的偏好里(lib/devicePreferences.ts:桌面 = 主进程的 app 设置,主进程据它落 mac 原生外观和终端配色;
+ * 偏好存在这台设备的偏好里(lib/devicePreferences.ts:桌面 = 窗口自己的文件,主进程据它落 mac 原生外观和终端配色;
  * web / 手机 = localStorage `app-theme`),取值 `light` / `dark` / `system`;旧 `plain-white` 按浅色读取。真值永远是解析后的
  * `light` / `dark`,落在 `<html data-theme>` 上。选了 `system` 时真值随系统外观走,
  * 由 `startHostThemeSystemSync()` 一处负责改写属性 —— 两个 React 根都只是观察者。

@@ -1,3 +1,4 @@
+import { OwnServerButton } from '@/pages/login/OwnServer';
 import { Archive, Clock, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -61,11 +62,11 @@ function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, p
 }
 
 const PLUS_PX = 34;
-const ACTION_ROW_END_INSET_PX = 8;
+const ACTION_ROW_END_INSET_PX = 4;
 
 export function followTopRow(row: HTMLElement, progress: number, railLayout: boolean) {
   const railInset = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
-  row.style.paddingInline = railLayout ? `${railInset}px` : `12px ${ACTION_ROW_END_INSET_PX}px`;
+  row.style.paddingInline = railLayout ? `${railInset}px` : `var(--sidebar-line) ${ACTION_ROW_END_INSET_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
   const actions = plus?.previousElementSibling as HTMLElement | null;
   rideOntoRail(plus, actions, progress, railLayout, () => ({
@@ -162,15 +163,7 @@ function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; o
   );
 }
 
-const LIST_GUTTER_OPEN_PX = 14;
 export const ONE_LIST_ROW_SIZE_PX = 52;
-const LIST_GUTTER_RAIL_PX = (SIDEBAR_RAIL_PX - ONE_LIST_ROW_SIZE_PX) / 2;
-
-/** Horizontal motion of the rows before the rail layout takes over. */
-export function followListOffset(element: HTMLElement, progress: number, railLayout: boolean) {
-  const shift = railLayout ? 0 : (LIST_GUTTER_RAIL_PX - LIST_GUTTER_OPEN_PX) * (1 - progress);
-  element.style.transform = shift ? `translateX(${shift}px)` : '';
-}
 
 /**
  * C9, the two tips (sidebar-intro). Whether each is still owed is stored in the app settings (`interface`, the store the
@@ -201,7 +194,7 @@ function useSidebarTips(expanded: boolean, historyShown: boolean) {
   const { ref: headRef, shown: onScreen } = useConversationVisibility(up.size > 0);
   const notificationsOpen = useSidebarNotificationsOpen();
   const touring = useTourOnScreen();
-  const tip = sidebarTipShown(stored, up, { expanded, onScreen, notificationsOpen, touring });
+  const tip = sidebarTipShown(stored, up, { expanded, historyShown, onScreen, notificationsOpen, touring });
   return { headRef, tip, end };
 }
 
@@ -236,9 +229,11 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
       <SidebarSpace
         ref={headRef}
         controls={0}
-        className="mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
+        className="relative mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
         data-sidebar-head=""
-      />
+      >
+        {!railLayout && <div className="gg-own-lane"><OwnServerButton /></div>}
+      </SidebarSpace>
       {/* C9 beside the tip's button, in the feature tour's card without its shade: it is contextual and blocks nothing,
           so it takes no focus. The collapse tip points to the draggable edge and the history tip opens above its button. */}
       {tip && card && (
@@ -273,8 +268,8 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
 });
 
 /**
- * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 36 face + 4 around it, open and on the rail. Its centre
- * is 12 + 4 + 18 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
+ * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 40 face + 2 around it, open and on the rail. Its centre
+ * is 12 + 2 + 20 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
  * move or resize where the layout flips; ❌ a size per layout (it jumped there).
  */
 const ME_TRIGGER_PX = 44;
@@ -321,9 +316,12 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const historyLabel = translate('sidebar.sessionHistory');
   const historyShown = isCurrentView(currentView, 'session-history');
   return (
+    <>
+    {/* @@@own-server - the rail has no room at the head's end, so the mark sits above the bell. */}
+    {railLayout && <div className="gg-own-rail"><OwnServerButton size="md" /></div>}
     <div
       ref={footRef}
-      className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1')}
+      className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1 [&>[data-notification-slot]]:-mr-[6px]')}
       data-sidebar-foot=""
     >
       <MeSlot rail={railLayout} />
@@ -362,5 +360,6 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
       )}
       <NotificationSlot part="toggle" tone="strong" />
     </div>
+    </>
   );
 });

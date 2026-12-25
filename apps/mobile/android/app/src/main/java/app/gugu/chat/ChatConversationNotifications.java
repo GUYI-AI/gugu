@@ -41,16 +41,17 @@ import org.json.JSONObject;
  * the total and the latest message; expanded, one line per conversation. With one conversation it is that conversation's
  * own notification: MessagingStyle with the real author as a Person per message, backed by a long-lived conversation
  * shortcut whose icon is the conversation's face (the other person for a direct chat, the group's picture for a group),
- * and a tap opens it. With several it lists them, and a tap opens the unread list. Faces arrive drawn by the renderer
- * from the identity directory; this class only shows them. A face that is missing or unreadable is shown as the
- * unavailable state, never as another identity's picture.
+ * and a tap opens it. With several it lists them. Either way a tap opens the newest message, the one the closed card
+ * shows, in its conversation; a card of several stays for the others, and the one opened leaves it once read. Faces
+ * arrive drawn by the renderer from the identity directory; this class only shows them. A face that is missing or
+ * unreadable is shown as the unavailable state, never as another identity's picture.
  */
 final class ChatConversationNotifications {
     static final String ACTION_OPEN = "app.gugu.chat.OPEN_CHAT_NOTIFICATION";
     static final String EXTRA_CHAT_ID = "chatId";
     static final String EXTRA_ACCOUNT_ID = "accountId";
-    /** The card held several conversations: the tap opens the unread list. */
-    static final String EXTRA_UNREAD = "unread";
+    /** The message the tap is for; absent when the card only knows the conversation (ChatInbox.listed). */
+    static final String EXTRA_MESSAGE_ID = "messageId";
     private static final String EXTRA_OWNER = "gugu_owner";
     /** On the card this class draws: a card under the same tag without it is the push service's. */
     private static final String EXTRA_CARD = "gugu_card";
@@ -188,7 +189,8 @@ final class ChatConversationNotifications {
         boolean single = conversations.size() == 1;
         Face shown = face != null && face.chatId.equals(top.chatId) ? face : null;
 
-        Intent open = single ? openIntent(context, accountId, top.chatId) : unreadIntent(context, accountId);
+        Intent open = openIntent(context, accountId, top.chatId);
+        if (!latest.id.startsWith(ChatInbox.LISTED_ID_PREFIX)) open.putExtra(EXTRA_MESSAGE_ID, latest.id);
         Bundle mark = new Bundle();
         mark.putBoolean(EXTRA_CARD, true);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelId)
@@ -197,7 +199,8 @@ final class ChatConversationNotifications {
             .addExtras(mark)
             .setWhen(latest.sentAt)
             .setShowWhen(true)
-            .setAutoCancel(true)
+            // Tapping a card of several opens one of them: the others are still unread and stay on it (see read()).
+            .setAutoCancel(single)
             // Every new message alerts as its own did before; a redraw (a read, a late picture) never does.
             .setSilent(!alert)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -264,15 +267,6 @@ final class ChatConversationNotifications {
             // Unique per conversation: PendingIntents match on action and data, not on extras.
             .setData(Uri.parse("gugu-chat-notification:" + ChatConversationNotification.ownerKey(accountId) + ":" + Integer.toHexString(chatId.hashCode())))
             .putExtra(EXTRA_CHAT_ID, chatId)
-            .putExtra(EXTRA_ACCOUNT_ID, accountId)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-    }
-
-    private static Intent unreadIntent(Context context, String accountId) {
-        return new Intent(context, MainActivity.class)
-            .setAction(ACTION_OPEN)
-            .setData(Uri.parse("gugu-chat-notification:" + ChatConversationNotification.ownerKey(accountId) + ":unread"))
-            .putExtra(EXTRA_UNREAD, true)
             .putExtra(EXTRA_ACCOUNT_ID, accountId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     }

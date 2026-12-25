@@ -111,6 +111,11 @@ const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   },
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
+const blobBytes = (blob: Blob): FileBytes => ({
+  size: blob.size,
+  async read(offset, length) { return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()) },
+  async dispose() {},
+})
 const imageCache = { match: async (request: string) => (await attachmentCache()).match(request), put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
 type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview'>
 /**
@@ -170,9 +175,16 @@ function mainCloudProviders(): CloudProviders {
 const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
   : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
+  // @@@phone-kept-copy - With no main process (the phone, the web) this machine's bytes of a sha are the copy the page kept;
+  // without it, sharing or opening a file already on screen downloaded all of it again. Imported late: it imports this module.
   async here(sha256, context) {
-    const file = await storedBytes(context, sha256)
-    return file ? servedBytes(context, file) : null
+    if (mainKeepsFiles) {
+      const file = await storedBytes(context, sha256)
+      return file ? servedBytes(context, file) : null
+    }
+    const { keptAttachmentCopy } = await import('../attachmentLocalCopies')
+    const kept = await keptAttachmentCopy(sha256, '')
+    return kept ? blobBytes(kept) : null
   },
   async local(context) {
     const revision = await native('local', context) as FileRevision | null

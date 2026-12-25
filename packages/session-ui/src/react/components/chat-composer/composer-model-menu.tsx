@@ -232,7 +232,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
   const submenuAnchor = submenuState.anchor;
   const [submenuSide, setSubmenuSide] = useState<ReturnType<typeof sideAwayFromPicker>>(null);
   useLayoutEffect(() => {
-    if (submenuState.open) setSubmenuSide(sideAwayFromPicker(submenuAnchor, picker ?? null, SUBMENU_WIDTH));
+    if (submenuState.open) setSubmenuSide(sideAwayFromPicker(submenuAnchor, picker ?? null, SUBMENU_WIDTH + styles.BESIDE_GAP));
   }, [submenuState.open, submenuAnchor, picker]);
   const initialSubmenuFocus = () => {
     if (!focusSubmenu.current) return false;
@@ -272,7 +272,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
     // ❌ Towards the list: it covered the model list it belongs to (UI-154).
     const side = submenuSide ?? 'right';
     return <HoverCard id={submenuId} anchor={submenuAnchor} ownPopup={submenuAnchor?.closest<HTMLElement>('[data-hover-card]')}
-      controller={submenu} side={side} align="start" sideOffset={side === 'bottom' ? 4 : styles.MODEL_DETAIL_PAD_X}
+      controller={submenu} side={side} align="start" sideOffset={side === 'bottom' ? 4 : styles.MODEL_DETAIL_PAD_X + styles.BESIDE_GAP}
       collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
       className={cx(menu.menuSurfaceOnPopover, styles.detailSubmenu)}
       initialFocus={initialSubmenuFocus}>
@@ -816,7 +816,7 @@ export function ComposerModelMenu({
             fastMode={fastMode} onFastModeChange={onFastModeChange} renderFastModeHint={renderFastModeHint}
             disabled={disabled} phoneActions={phoneActions} onCommit={() => setModelPanelOpen(false)} />
         </Combobox.Content>
-        <HoverCard ownPopup={panelEl} controller={detailCard} side="right" align="start" sideOffset={0}
+        <HoverCard ownPopup={panelEl} controller={detailCard} side="right" align="start" sideOffset={4 + styles.BESIDE_GAP}
           className={styles.modelDetailCard}>
           {({ activeKey, anchor }) => {
             const detailItem = modelItems.find(item => item.id === activeKey);

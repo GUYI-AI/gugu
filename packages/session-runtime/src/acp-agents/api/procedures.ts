@@ -151,8 +151,8 @@ export function createAcpProcedures(runtime: AcpRuntime) {
     }): Promise<Result<void, AcpSteerQueuedPromptError>> {
       return runtime.steerQueuedPrompt(input.sessionId, input.id);
     },
-    cancelTurn(input: { sessionId: string; turnId?: string; personStop?: true }): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
-      return runtime.cancelTurn(input.sessionId, input.turnId, input.personStop);
+    cancelTurn(input: { sessionId: string; turnId?: string; personStop?: true; forMessage?: true }): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+      return runtime.cancelTurn(input.sessionId, input.turnId, input.personStop, input.forMessage);
     },
     finishHistoryRevert(input: { sessionId: string }): void { runtime.finishHistoryRevert(input.sessionId); },
     revertSession(input: { sessionId: string; anchor: string; restoreFiles?: boolean }) {
@@ -202,8 +202,9 @@ export function createAcpProcedures(runtime: AcpRuntime) {
       sessionId: string;
       requestId: string;
       optionId: string;
+      note?: string;
     }): Result<void, AcpResolvePermissionError> {
-      return runtime.resolvePermission(input.sessionId, input.requestId, input.optionId);
+      return runtime.resolvePermission(input.sessionId, input.requestId, input.optionId, input.note);
     },
     exportACPTranscript(input: {
       sessionId: string;

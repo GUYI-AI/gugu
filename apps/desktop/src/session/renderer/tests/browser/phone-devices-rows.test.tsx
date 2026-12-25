@@ -42,7 +42,11 @@ it('at 360px in English an offline machine keeps its whole name, and the rows st
   expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
   const body = harness.container.querySelector<HTMLElement>('.gg-settings-body')!;
   const edge = body.getBoundingClientRect().left + parseFloat(getComputedStyle(body).paddingLeft);
-  expect(row.querySelector('.gg-device-summary svg')!.getBoundingClientRect().left).toBeCloseTo(edge, 0);
+  // The status dot leads the first line. The platform icon comes after it.
+  const dot = row.querySelector('.gg-recovery-status i')!.getBoundingClientRect();
+  expect(dot.left).toBeCloseTo(edge, 0);
+  expect(row.querySelector('.gg-device-summary svg')!.getBoundingClientRect().left).toBeGreaterThanOrEqual(dot.right);
+  expect(row.querySelector('.gg-device-identity small')!.getBoundingClientRect().left).toBeCloseTo(edge, 0);
 });
 
 // A device's page on a phone: "Files sent from aibox" and its hint keep the row's width, with the choice under them when

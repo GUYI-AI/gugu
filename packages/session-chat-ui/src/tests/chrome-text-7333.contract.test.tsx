@@ -180,7 +180,8 @@ describe('the small marks in the caption tier (#7333 chrome)', () => {
       const name = row.querySelector<HTMLElement>('.gg-file-row-name')
       readSlot(read, 'name', name, box)
       readSlot(read, 'type', row.querySelector('.gg-file-row-detail'), box)
-      if (name) { read.cut = name.scrollWidth > name.clientWidth ? 1 : 0; read.nameWeight = Number(getComputedStyle(name).fontWeight) }
+      const stem = name?.firstElementChild
+      if (name && stem) { read.cut = stem.scrollWidth > stem.clientWidth ? 1 : 0; read.suffix = name.textContent!.endsWith('.pdf') && name.scrollWidth <= name.clientWidth ? 1 : 0; read.nameWeight = Number(getComputedStyle(name).fontWeight) }
       read.pdfGlyph = row.querySelector('.gg-file-row-icon svg')?.getAttribute('data-file-icon') === 'pdf' ? 1 : 0
       return read
     })
@@ -193,6 +194,7 @@ describe('the small marks in the caption tier (#7333 chrome)', () => {
     expect(read.chipHeight).toBe(FILE_ROW.height)
     expect(read.chipWidth, 'the row is fixed-width, not as wide as its name').toBe(FILE_ROW.width)
     expect(read.cut, 'the long name was not cut: the ellipsis is untested').toBe(1)
+    expect(read.suffix, 'only the stem shortens: the suffix stays in sight').toBe(1)
     expect(reading.dom).toBe(reading.computed)
   })
 })

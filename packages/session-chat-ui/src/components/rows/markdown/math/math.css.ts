@@ -27,6 +27,9 @@ export const mathBlock = style({
   // A formula wider than the transcript scrolls rather than being clipped or
   // reflowed; KaTeX does not line-break. Mirrors the code block's containment.
   overflowX: 'auto',
+  // The fade of a wide table (markdown.css): there is more on that side.
+  animation: 'gg-md-more-inline linear',
+  animationTimeline: 'scroll(self inline)',
   overflowY: 'hidden',
   lineHeight: 'normal',
   // No colour of its own: the formula takes the text colour of the surface it sits on, as the text around it does

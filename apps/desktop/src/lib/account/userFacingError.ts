@@ -7,6 +7,7 @@ import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/c
 import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
 import { authSessionFailureCopy } from './authSessionFailureCopy'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
+import { moderationRefusal } from '@/lib/moderationRefusal'
 
 const CONVERSATION_FAILURES = {
   GHH01: 'groupSettings.hideHistoryRetired',
@@ -86,6 +87,8 @@ export function messageForUser(error: unknown, display?: ErrorDisplay): string {
   if (auth) return auth
   const kind = codexStartupKind(error)
   if (isCodexProviderStartupKind(kind)) return sessionStartupFailureCopy({ startupReason: kind }, translateSessionMessage)
+  const moderated = moderationRefusal(error)
+  if (moderated) return i18n.t(`safety.denied.${moderated}`, { ns: 'messaging' })
   const denial = serverDenial(error)
   if (denial) return translateSessionMessage(CONVERSATION_FAILURES[denial])
   return transportOrFallback(error, display)
@@ -99,7 +102,8 @@ function transportOrFallback(error: unknown, display?: ErrorDisplay): string {
     if (display?.scope) rendererLogger(display.scope).warn({ name: 'EgressError', kind: egress[1] }, 'operation failed')
     return i18n.t('errors.offline', { ns: 'common' })
   }
-  if (!display) return safeFailureLine(raw)
+  // The browser's own words for a dead connection are no sentence for a person, with or without a caller's fallback.
+  if (!display) return networkFailure.test(raw) ? i18n.t('errors.offline', { ns: 'common' }) : safeFailureLine(raw)
 
   // This opt-in keeps opaque errors out of normal UI. Never log arbitrary response text, URLs, or identifiers.
   const network = networkFailure.test(raw)

@@ -4,19 +4,24 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 import { durFast } from '@session-ui/styles/effects/animations.css';
 
 // The queue is a compact card above the composer. The composer stack has no backing of its own
-// (messages scroll past behind it), so the card carries the composer's surface itself.
+// (messages scroll past behind it), so the card carries the composer's surface and outline itself. Its words stand on the
+// line of the input's own (23px: 1 border + 4 + 18).
 const bandContainer = createContainer();
 export const band = style({
   containerName: bandContainer,
   containerType: 'inline-size',
   minWidth: 0,
-  padding: '0.25rem 0.5rem',
+  padding: '0.25rem',
   marginBottom: '0.5rem',
-  borderRadius: tokenVars.radiusMd,
+  border: `1px solid ${vars.border}`,
+  borderRadius: tokenVars.radiusXl,
   backgroundColor: `var(--composer-bg, ${vars.surfaceBaseEmphasis})`,
-  color: vars.foregroundMuted,
+  color: vars.foreground,
   fontSize: tokenVars.textSm,
 });
+
+// The width below which the band's words give way (see leadingSlot).
+const NARROW_BAND = `${bandContainer} (max-width: 19.5em)`;
 
 export const list = style({
   display: 'flex',
@@ -35,7 +40,8 @@ export const row = style({
   gap: '0.5rem',
   minHeight: '2rem',
   borderRadius: tokenVars.radiusMd,
-  padding: '0.125rem 0.25rem',
+  padding: '0.125rem 0.375rem 0.125rem 1.125rem',
+  '@container': { [NARROW_BAND]: { paddingInline: '0.25rem' } },
   selectors: {
     '&:hover, &:focus-within': { backgroundColor: vars.surfaceHover },
     '&[data-dragging]': { opacity: 0.56 },
@@ -49,9 +55,10 @@ export const row = style({
 // queue glyph and stays as the slot's title, as the composer's own labels give way to icons
 // (@@@composer-toolbar-disclosure). In em of the band's own text (a container query's em is the container's), so it
 // scales with the words it makes room for: 19.5em (≈272px at 14px) still leaves the widest actions (en) a few glyphs.
-const NARROW_BAND = `${bandContainer} (max-width: 19.5em)`;
 export const leadingSlot = style({ position: 'relative', display: 'flex', alignItems: 'center', height: '1.25rem' });
 export const receiptLabel = style({ color: vars.foregroundMuted, whiteSpace: 'nowrap', lineHeight: '1.25rem' });
+// Several waiting in a row say it once, at the top; the rest keep its room so their words line up.
+export const repeated = style({ opacity: 0 });
 export const queueLabel = style([receiptLabel, {
   '@container': { [NARROW_BAND]: { display: 'none' } },
 }]);

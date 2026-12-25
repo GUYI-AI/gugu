@@ -7,6 +7,7 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { revisionSha } from '@gugu/core/shared/fileResolver'
 import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
 import { openImageFromThumb } from '../../lib/imageViewer'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { Markdown } from '../markdown/Markdown'
 import type { MentionRender } from './useMentionRender'
@@ -75,7 +76,7 @@ function AlbumTiles({ parts, chatId, awaited }: { parts: Part[]; chatId: string;
     })
     return layoutAlbum([...ratios, ...Array<number>(awaited).fill(ratios.at(-1) ?? 1)], ALBUM_WIDTH)
   }, [parts, awaited])
-  return <div className="relative w-[min(280px,calc(100cqw_-_var(--gg-msg-actions-w,0px)_-_24px))] max-w-full" style={albumBox(layout)} data-testid="message-album-tiles">
+  return <div className="relative w-[min(280px,calc(100cqw_-_var(--gg-msg-actions-w,0px)_-_var(--gg-bubble-inset,24px)))] max-w-full" style={albumBox(layout)} data-testid="message-album-tiles">
     {parts.map((part, index) => <AlbumTile key={part.member.id} part={part} chatId={chatId} style={tileBox(layout.tiles[index]!, layout)} />)}
     {layout.tiles.slice(parts.length).map((tile, index) => <div key={`awaited-${index}`} data-attachment-pending className="chat-inline-image--awaiting absolute bg-[var(--muted)]" style={tileBox(tile, layout)} />)}
   </div>
@@ -103,7 +104,7 @@ function AlbumTile({ part: { member, meta: sent }, chatId, style }: { part: Part
   }, [ready, sourceKey, revision, meta.fileName, meta.mimeType, chatId, member.id, size?.width, size?.height])
   const failed = member.local_send_state === 'failed'
   return <div ref={box as RefObject<HTMLDivElement>} data-message-file={member.id} data-album-failed={failed || undefined} className="absolute overflow-hidden bg-[var(--muted)]" style={style}>
-    <Button variant="ghost" size="icon" aria-label={meta.fileName} disabled={!ready} onClick={() => img.current && openImageFromThumb(img.current)}
+    <Button variant="ghost" size="icon" aria-label={meta.fileName} disabled={!ready} onClick={() => { if (img.current) { noteDeliveryOpened(member); openImageFromThumb(img.current) } }}
       className={`relative block size-full min-h-0 rounded-none border-0 p-0 max-[719px]:min-h-0 max-[719px]:w-full ${ready ? 'cursor-zoom-in' : 'cursor-default'}${ready && view.arrived ? ' bg-[var(--muted)]' : ''}`}>
       {ready && <img ref={img} src={view.objectUrl} data-image-viewer-src={view.objectUrl} alt={meta.fileName}
         data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} draggable={false}

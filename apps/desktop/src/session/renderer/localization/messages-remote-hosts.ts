@@ -1,6 +1,8 @@
 // #6264「会话页里的别的机器」:连接状态、断线重连、机器菜单的文案。
 // 写给不懂技术的人:只说发生了什么、接下来会怎样 / 要做什么;技术原文进日志或悬停。
 
+import { CN_BUILD } from '@gugu/core/shared/region'
+
 export const enUSRemoteHostMessages = {
   // ── 侧栏:机器名旁那颗点 ─────────────────────────────────────────────────
   'remoteHost.ssh.disconnected': 'Disconnected on this computer',
@@ -40,7 +42,7 @@ export const enUSRemoteHostMessages = {
   'remoteHost.status.asleep': '{device} is asleep and wakes when needed',
   'remoteHost.status.waking': 'Waking {device}…',
   'remoteHost.status.wakeFailed': "Could not wake {device}",
-  'remoteHost.wake.membershipExpired': "Your membership has expired, so {device} is asleep. Renew, or migrate it back to your own computer.",
+  'remoteHost.wake.membershipExpired': CN_BUILD ? 'Cloud resources are paused, so {device} is asleep. You can migrate it back to your own computer.' : "Your membership has expired, so {device} is asleep. Renew, or migrate it back to your own computer.",
   'remoteHost.wake.timeout': "{device} did not wake within 2 minutes. Try again later.",
   'remoteHost.wake.network': "Could not reach the service, so {device} cannot be woken. Check your network and try again.",
   'remoteHost.wake.signedOut': "You have been signed out. Sign in again and retry.",
@@ -53,6 +55,9 @@ export const enUSRemoteHostMessages = {
   'remoteHost.agoHours': '{count} h ago',
   'remoteHost.agoDays': '{count} d ago',
   'remoteHost.installOnCreate': '{agent} is not installed on {device}; it installs when you send.',
+  'remoteHost.installOnCreateHere': '{agent} is not installed on this computer; it installs when you send.',
+  'remoteHost.installingHere': 'Installing {agent}…',
+  'remoteHost.installingDetailHere': 'Installing {agent}, {progress}',
   'remoteHost.installing': 'Installing {agent} on {device}…',
   'remoteHost.installingDetail': 'Installing {agent} on {device}, {progress}',
   // ── 聊天界面:消息列表末尾那一行 ─────────────────────────────────────────
@@ -178,7 +183,7 @@ export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'remoteHost.status.asleep': '{device} 已休眠，需要时自动唤醒',
   'remoteHost.status.waking': '正在唤醒 {device}…',
   'remoteHost.status.wakeFailed': '无法唤醒 {device}',
-  'remoteHost.wake.membershipExpired': '会员已到期，{device} 已休眠。请续费，或将其迁移回你自己的电脑。',
+  'remoteHost.wake.membershipExpired': CN_BUILD ? '云端资源已停用，{device} 已休眠。可以将其迁移回你自己的电脑。' : '会员已到期，{device} 已休眠。请续费，或将其迁移回你自己的电脑。',
   'remoteHost.wake.timeout': '{device} 两分钟内未唤醒，请稍后重试。',
   'remoteHost.wake.network': '无法连接服务，{device} 无法唤醒。请检查网络后重试。',
   'remoteHost.wake.signedOut': '登录已失效，请重新登录后重试。',
@@ -191,6 +196,9 @@ export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'remoteHost.agoHours': '{count} 小时前',
   'remoteHost.agoDays': '{count} 天前',
   'remoteHost.installOnCreate': '{device} 上未安装 {agent}，发送时会自动安装。',
+  'remoteHost.installOnCreateHere': '这台电脑上未安装 {agent}，发送时会自动安装。',
+  'remoteHost.installingHere': '正在安装 {agent}…',
+  'remoteHost.installingDetailHere': '正在安装 {agent}，{progress}',
   'remoteHost.installing': '正在 {device} 上安装 {agent}…',
   'remoteHost.installingDetail': '正在 {device} 上安装 {agent}，{progress}',
   'remoteHost.condition.sessionGone': '{device} 上已不存在此智能体',

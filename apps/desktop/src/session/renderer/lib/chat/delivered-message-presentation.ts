@@ -173,7 +173,7 @@ export async function deliveredVideo(link: string): Promise<{ url: string; relea
 }
 
 /** The file a transcript row's link names: a message's file or a chat-folder file, read as the chat reads it. */
-function deliveredSource(link: string | undefined): Extract<AttachmentSource, { kind: 'message' | 'item' }> | null {
+export function deliveredSource(link: string | undefined): Extract<AttachmentSource, { kind: 'message' | 'item' }> | null {
   const messageId = link ? parseSentAttachmentLink(link)?.messageId : undefined;
   const file = messageId || !link ? null : parseGroupFileLink(link);
   return messageId ? { kind: 'message', messageId } : file ? { kind: 'item', itemId: file.itemId } : null;

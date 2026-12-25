@@ -5,7 +5,7 @@ import { openProject } from '@main/core/projects/operations/openProject';
 import { projectManager } from '@main/core/projects/project-manager';
 import { recordStartFailure } from '@main/core/session-timeline/start-failures';
 import { appSettingsService } from '@main/core/settings/settings-service';
-import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
+import { randomSessionName } from '@shared/core/sessions/random-session-name';
 import {
   commitCreateSession,
   finalizeCreateSession,
@@ -74,8 +74,8 @@ vi.mock('@main/core/projects/project-manager', () => ({
 vi.mock('@main/core/settings/settings-service', () => ({
   appSettingsService: { get: vi.fn() },
 }));
-vi.mock('@main/core/sessions/name-generation/generateSessionName', () => ({
-  generateRandom: vi.fn(() => 'random-task-name'),
+vi.mock('@shared/core/sessions/random-session-name', () => ({
+  randomSessionName: vi.fn(() => 'random-task-name'),
 }));
 vi.mock('@main/core/sessions/operations/createSession', () => ({
   prepareCreateSession: vi.fn(),
@@ -167,7 +167,7 @@ function createdSession():
 describe('executeSessionCreate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(generateRandom).mockReturnValue('random-task-name');
+    vi.mocked(randomSessionName).mockReturnValue('random-task-name');
     vi.mocked(appSettingsService.get).mockResolvedValue(null as never);
     vi.mocked(projectManager.getProject).mockReturnValue({} as never);
     vi.mocked(prepareCreateSession).mockResolvedValue({ success: true, data: preparedData });

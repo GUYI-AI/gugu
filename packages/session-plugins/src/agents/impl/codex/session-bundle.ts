@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { mcpToggleDirective } from '@gugu/session-core/mcp';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization } from '../../helpers/session-mcp';
 import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
+import { regionImportGroups } from '../../helpers/region-import-groups';
 import { codexNotifyConfigValue, isLegacyCodexTrustFile, stripLegacyCodexNotify } from './hooks';
 import { CODEX_PLATFORM_PROVIDER_ID, codexPlatformProviderConfigArgs } from './platform-provider-args';
 import { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './platform-models';
@@ -188,12 +189,12 @@ export const codexSessionBundleDescriptor = {
   configRoot: {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],
-    importGroups: [
+    importGroups: regionImportGroups([
       { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
-    ],
+    ]),
     historySession: (path: string) => {
       if (!/\.jsonl(?:\.(?:zst|gz))?$/.test(path)) return null;
       const id = path.split('/').at(-1)!.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0]?.toLowerCase() ?? path;

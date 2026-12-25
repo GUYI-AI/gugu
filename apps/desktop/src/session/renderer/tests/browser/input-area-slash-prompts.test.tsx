@@ -18,7 +18,7 @@ let host: HTMLDivElement
 const onSend = vi.fn(async (_text: string) => {})
 const menu = () => document.querySelector<HTMLElement>('[data-slot="composer-menu"][role="listbox"]')
 const selected = () => menu()?.querySelector('[aria-selected="true"]') ?? null
-const manage = () => menu()?.querySelector<HTMLElement>('[aria-label="Manage my skills"]') ?? null
+const manage = () => menu()?.querySelector<HTMLElement>('[aria-label="Manage my prompts"]') ?? null
 const draft = () => page.getByTestId('chat-composer').element().textContent
 
 async function type(prompts: string[], text: string, width = 1100) {
@@ -82,7 +82,7 @@ it('the + on the title opens the skills Installed page, by the pointer and by th
 it('with no prompt yet the title and its + are still there, and Enter sends what was typed', async () => {
   await type([], 'this or that /')
   await until('the + is there', () => manage() !== null)
-  expect(menu()!.textContent).toContain('My skills')
+  expect(menu()!.textContent).toContain('My prompts')
   expect(selected()).toBeNull()
   await userEvent.keyboard('{Enter}')
   await until('the words are sent', () => onSend.mock.calls.length === 1)

@@ -70,7 +70,7 @@ describe('contacts page: groups on the left, the chosen group spread on the righ
     expect([...family[0]!.querySelectorAll<HTMLElement>('[data-contact-id]')].map((node) => node.dataset.contactId)).toEqual(['arch', 'front', 'css', 'review'])
     expect(shownIds()).toEqual(['arch', 'front', 'css', 'review', 'solo'])
     await clickElement(pane().querySelector('[data-contact-id="front"]') as HTMLElement)
-    expect($('[data-testid="contacts-detail-drawer"] [data-slot="pane-header"]')?.textContent).toBe('前端设计')
+    expect($('[data-testid="contacts-detail-drawer"]')?.textContent).toContain('前端设计')
   })
 
   it('folds a parent with more than five children into "…+N" and unfolds it in place', async () => {
@@ -99,6 +99,6 @@ describe('contacts page: groups on the left, the chosen group spread on the righ
   it('opening a contact from elsewhere switches the left column to its group and opens it', async () => {
     await render([agent('arch', '架构师'), contact({ id: 'alice', display_name: 'Alice' })], [], { externalContactId: 'alice' })
     expect(nav('people').hasAttribute('data-selected')).toBe(true)
-    expect($('[data-testid="contacts-detail-drawer"] [data-slot="pane-header"]')?.textContent).toBe('Alice')
+    expect($('[data-testid="contacts-detail-drawer"]')?.textContent).toContain('Alice')
   })
 })

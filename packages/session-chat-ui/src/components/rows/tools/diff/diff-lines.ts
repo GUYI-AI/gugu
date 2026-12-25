@@ -46,6 +46,27 @@ export function patchStats(patch: SessionPatch): { adds: number; dels: number } 
   return countChanges(parsePatchRows(patch));
 }
 
+const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+
+/**
+ * What stands before each hunk in place of its `@@` line: how many unchanged lines the diff left out there. A fragment's
+ * line numbers are its own, not the file's, so nothing is counted for it.
+ */
+export function omittedLines(rows: readonly DiffRow[]): ReadonlyMap<number, number> {
+  const omitted = new Map<number, number>();
+  let next = 1;
+  rows.forEach((row, index) => {
+    const hunk = row.type === 'hunk' ? HUNK.exec(row.text) : null;
+    if (!hunk) return;
+    const count = Number(hunk[2] ?? 1);
+    // An empty side is numbered by the line before it.
+    const start = Number(hunk[1]) + (count === 0 ? 1 : 0);
+    omitted.set(index, Math.max(0, start - next));
+    next = start + count;
+  });
+  return omitted;
+}
+
 /** Keep the hunk marker in view; omitted rows are explicitly signalled by the caller. */
 export function selectPreview(rows: DiffRow[], maxLines = 12, _context = 1): DiffRow[] {
   const hunk = rows.findIndex(row => row.type === 'hunk');

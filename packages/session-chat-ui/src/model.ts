@@ -142,6 +142,8 @@ export type ChatMessage = {
   conversationFull?: boolean;
   /** View-only: the closing reply of a finished turn — the only agent bubble with the time / copy row (design 0 `tail`). */
   conversationTail?: boolean;
+  /** The last bubble of a turn still running: it keeps the action row's room, so the page does not move when the turn ends. */
+  conversationTailHeld?: boolean;
   /** View-only: the closing actions are rendered after this reply’s artifacts. */
   conversationActionsMoved?: true;
   /**
@@ -749,4 +751,8 @@ export type ChatItem =
   | ChatExecute
   | ChatDiff
   | ChatResourceLink
-  | ChatPlan;
+  | ChatPlan
+  | ChatApprovalReceipt;
+
+/** The answered approval card of a call, standing on its own ahead of the work it allowed or refused. */
+export type ChatApprovalReceipt = { kind: 'approval-receipt'; id: string; call: ToolNode };

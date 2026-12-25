@@ -1,5 +1,6 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
-import { access, readdir } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
 import { homedir } from 'node:os';
 import { eq } from 'drizzle-orm';
@@ -244,19 +245,6 @@ export function defaultAgentHomeGroups(groups: readonly { id: AgentHomeGroupId }
 
 type AgentHome = NonNullable<ReturnType<typeof homeFor>>;
 
-async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
-  if (await readAgentHomeMarker(home)) return false;
-  // Detection is read-only and does not require the original CLI to remain
-  // installed. An absent or empty native directory is not an import offer.
-  const root = sourceRootOrDefer(home);
-  if (root === null) return false;
-  const entries = await readdir(root).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  return entries.some((name) => name !== '.DS_Store');
-}
-
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   // Reads observe migration state without starting or waiting for the copy/index job.
   const planned = upgradedOnly && upgradeProfile !== undefined ? (await upgradeProviders())?.has(providerId) : false;
@@ -328,7 +316,9 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     if (providerIds && !providerIds.includes(providerId)) continue;
     if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
     const home = homeOrDefer(providerId);
-    if (!home || (firstInstallOnly ? !await hasFirstInstallSource(home) : sourceRootOrDefer(home) === null)) continue;
+    if (!home || sourceRootOrDefer(home) === null) continue;
+    // First run offers only what was never imported; whether it holds anything to offer is the scan's groups.
+    if (firstInstallOnly && await readAgentHomeMarker(home)) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
     if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);
   }
@@ -378,6 +368,8 @@ function bringDeclaredSignIn(home: AgentHome) {
  * Claude keep their account connections, which reference or carry the sign-in themselves.
  */
 async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
+  // China build: configuration is carried over, a sign-in of the person's own is not.
+  if (CN_BUILD) return;
   if (home.signIn) {
     const upgradeSignIn = await bringDeclaredSignIn(home);
     return upgradeSignIn ? { upgradeSignIn } : undefined;

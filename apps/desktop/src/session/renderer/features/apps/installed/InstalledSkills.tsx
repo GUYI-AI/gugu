@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { BookOpen, ChevronLeft, Ellipsis, FileText, Plus } from '@/lib/icons'
 import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
 import { onAccountChange, replicaAccount, retryOf, useReplica } from '@/lib/replica'
 import { rendererLogger } from '@/lib/log'
@@ -15,7 +15,7 @@ import { useOpenWebLink } from '@/hooks/useOpenWebLink'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
-import { openAppsLocation } from '@renderer/features/apps/apps-location'
+import { hasMarket, openAppsLocation } from '@renderer/features/apps/apps-location'
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
 import { SHARED_SKILLS_GROUP, SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
@@ -30,8 +30,8 @@ type Render = (items: readonly InstalledItem[], state: { loading?: boolean; erro
 
 export const skillIcon = (size: number) =>
   <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><BookOpen size={Math.round(size * .5)} /></span>
-/** A skill that is a text the person or an App wrote (a prompt, `prompt-library.ts`): picking it in `/` inserts the text. */
-const textSkillIcon = (size: number) =>
+/** A prompt the person or an App wrote (`prompt-library.ts`): picking it in `/` inserts its text; agents are not given it. */
+const promptIcon = (size: number) =>
   <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><FileText size={Math.round(size * .5)} /></span>
 
 /** A market skill's row icon: its publisher's picture, like the market's rows. */
@@ -107,11 +107,11 @@ export function SkillFileView({ skill, projectId, meta, onBack }: Opened & { pro
 }
 
 /**
- * The 技能 section on this device (#1800, owner msg:2eed1d6f): My skills — the person's own texts, kept with the account
+ * The 技能 section on this device (#1800, owner msg:2eed1d6f): My prompts — the person's own, kept with the account
  * (the former Prompts page, owner msg:bdfed5e1) —; the skills added in Gugu, which every agent here gets; the skills Apps
- * bring, with the Apps' texts; and Imported — each harness's own skills and Data import copies, by source, one switch per
+ * bring, with the Apps' prompts; and Imported — each harness's own skills and Data import copies, by source, one switch per
  * source (every agent, or only its own). Every group is one folded line with its count. Opening a skill shows its
- * SKILL.md in place; opening a text edits it.
+ * SKILL.md in place; opening a prompt edits it.
  */
 export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenApp: (appId: string) => void }) {
   const { t } = useTranslation('main')
@@ -129,13 +129,13 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   if (opened) return <SkillFileView {...opened} onBack={() => setOpened(null)} />
   const groupHeads = new Map<string, InstalledGroupHead>()
   const items: InstalledItem[] = []
-  // My skills: the same on every device, so whichever is picked, and also while that device is away or not read yet; the
+  // My prompts: the same on every device, so whichever is picked, and also while that device is away or not read yet; the
   // heading's + writes a new one, also before there is any.
-  groupHeads.set(MINE, { title: t('installedManager.mySkills'), keep: true, aside: <MarketButton variant="ghost" size="icon-sm"
+  groupHeads.set(MINE, { title: t('installedManager.myPrompts'), keep: true, countLabel: (count) => t('installedManager.promptCount', { count }), aside: <MarketButton variant="ghost" size="icon-sm"
     aria-label={translate('prompts.new')} title={translate('prompts.new')} disabled={texts.isBusy} onClick={texts.createPrompt}><Plus aria-hidden /></MarketButton> })
-  if (texts.error && !texts.hasData) items.push({ id: 'mine:error', name: translate('prompts.loadFailed'), icon: textSkillIcon, group: MINE })
+  if (texts.error && !texts.hasData) items.push({ id: 'mine:error', name: translate('prompts.loadFailed'), icon: promptIcon, group: MINE })
   for (const prompt of texts.prompts) items.push({
-    id: `mine:${prompt.id}`, name: prompt.title, version: prompt.prompt.split(/\r?\n/, 1)[0], searchText: prompt.prompt, icon: textSkillIcon, group: MINE,
+    id: `mine:${prompt.id}`, name: prompt.title, version: prompt.prompt.split(/\r?\n/, 1)[0], searchText: prompt.prompt, icon: promptIcon, group: MINE,
     open: () => texts.editPrompt(prompt), remove: () => texts.deletePrompt(prompt), busy: texts.isBusy,
   })
   if (host.remote?.online === false) return render(items, { groupHeads })
@@ -158,8 +158,8 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
       icon: market ? marketFace(skill.name, market.repo) : skillIcon,
       // One from the market says so and leads back to its page there.
       open: open(skill, market ? <span className="gg-installed-skill-meta">{t('installedManager.skillFrom.library')}
-        <MarketButton size="xs" variant="link" onClick={() => openAppsLocation({ tab: 'skills', detail: { page: 'skill', extensionId: market.id } })}>
-          {t('installedManager.viewInMarket')}</MarketButton></span> : t('installedManager.skillFrom.library')),
+        {hasMarket('skills') && <MarketButton size="xs" variant="link" onClick={() => openAppsLocation({ tab: 'skills', detail: { page: 'skill', extensionId: market.id } })}>
+          {t('installedManager.viewInMarket')}</MarketButton>}</span> : t('installedManager.skillFrom.library')),
       enabled: skill.enabled,
       setEnabled: async (value) => {
         try { await library.setEnabled(skill.id, value) }
@@ -187,7 +187,7 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   if (!host.remote) {
     if (texts.appPromptsFailed) {
       const retry = texts.appPromptsRetry
-      items.push({ id: 'app-text:error', name: t('installedManager.appSkillsFailed'), icon: textSkillIcon, group: appGroup,
+      items.push({ id: 'app-text:error', name: t('installedManager.appSkillsFailed'), icon: promptIcon, group: appGroup,
         ...(retry && { version: t('staleRead.retry', { ns: 'common' }), open: () => { void retry() } }) })
     } else {
       items.push(...appTexts(texts, appGroup, translate))
@@ -247,7 +247,7 @@ const MINE = 'mine'
  */
 function appTexts(texts: PromptLibraryActions, group: string, translate: ReturnType<typeof useSessionMessages>['translate']): InstalledItem[] {
   return (texts.appPrompts ?? []).map((prompt) => ({
-    id: `app-text:${prompt.key}`, name: prompt.title, searchText: prompt.prompt, icon: textSkillIcon, group,
+    id: `app-text:${prompt.key}`, name: prompt.title, searchText: prompt.prompt, icon: promptIcon, group,
     version: prompt.state === 'modified' ? `${prompt.appName} · ${translate('prompts.modified')}` : prompt.appName,
     open: prompt.state === 'hidden' ? undefined : () => texts.editAppPrompt(prompt),
     enabled: prompt.state !== 'hidden', busy: texts.isBusy,
@@ -277,21 +277,37 @@ function SourceShareMenu({ source, own, shared, onPick }: { source: string; own:
   </>
 }
 
-/** 「添加技能」: a folder on this computer, linked where it is (it must hold a SKILL.md with a name and a description). */
+/**
+ * 「添加技能」: write a prompt here (kept with the account), or add a skill from a folder on this computer, linked where it
+ * is (it must hold a SKILL.md with a name and a description). Each choice carries the icon of the rows it adds.
+ */
 export function AddSkillButton() {
   const { t } = useTranslation('main')
   const host = useLibraryHost()
   const library = useSkillLibrary()
+  const texts = usePromptLibraryActions()
   const add = async () => {
     const path = await platform.selectDirectory()
     if (!path) return
     await library.addFolder(path).catch(() => notify({ tier: 'error', title: t('installedManager.addSkillFailed') }))
   }
-  // The folder picker is this computer's: another device's library takes folders on that device.
   return (
-    <MarketButton size="sm" disabled={!!host.remote || library.list.state !== 'value'} onClick={() => void add()}>
-      <Plus className="size-4" aria-hidden />
-      {t('installedManager.addSkill')}
-    </MarketButton>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<MarketButton size="sm" />}>
+        <Plus className="size-4" aria-hidden />
+        {t('installedManager.addSkill')}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem disabled={texts.isBusy} onClick={texts.createPrompt}>
+          <FileText className="size-4" aria-hidden />
+          {t('installedManager.addPrompt')}
+        </DropdownMenuItem>
+        {/* The folder picker is this computer's: another device's library takes folders on that device. */}
+        <DropdownMenuItem disabled={!!host.remote || library.list.state !== 'value'} onClick={() => void add()}>
+          <BookOpen className="size-4" aria-hidden />
+          {t('installedManager.addSkillFolder')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

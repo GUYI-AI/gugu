@@ -1,3 +1,5 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
+
 export const BROWSER_PARTITION_PREFIX = 'persist:gugu-browser';
 /** 改名前的分区前缀。只用来把磁盘上的旧分区目录搬到新名字下(见 browser-partition-cleanup.ts)。 */
 export const LEGACY_BROWSER_PARTITION_PREFIX = 'persist:emdash-browser';
@@ -136,7 +138,7 @@ export type BrowserDiagnosticsEntry = {
 };
 
 export const BROWSER_DEFAULT_URL = 'about:blank';
-const BROWSER_DEFAULT_SEARCH_URL = 'https://www.google.com/search';
+const BROWSER_DEFAULT_SEARCH_URL = CN_BUILD ? 'https://cn.bing.com/search' : 'https://www.google.com/search';
 
 const BROWSER_RESERVED_SCHEMES = new Set(['about', 'data', 'file', 'http', 'https', 'javascript']);
 
@@ -315,13 +317,6 @@ export function browserPartitionForProfile(
 
 export function isNamedBrowserProfileId(value: string): boolean {
   return value !== BROWSER_ISOLATED_PROFILE_ID && /^[a-z0-9][a-z0-9-]{0,63}$/.test(value);
-}
-
-/** A named profile's partition (the default or one the person made); isolated and old per-tab partitions are not. */
-export function isNamedBrowserProfilePartition(partition: string): boolean {
-  if (partition === BROWSER_PROFILE_PARTITION) return true;
-  const prefix = `${BROWSER_PROFILE_PARTITION}-`;
-  return partition.startsWith(prefix) && isNamedBrowserProfileId(partition.slice(prefix.length));
 }
 
 export function normalizeBrowserProfileSelection(

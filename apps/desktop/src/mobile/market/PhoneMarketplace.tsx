@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import { deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -24,13 +23,13 @@ import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine
 import { usePanelScroll } from '@/hooks/usePanelScroll'
 import { PhoneSkillInstalled, PhoneSkillMarket } from './PhoneSkillMarket'
 import { lastSkillComputer } from '@renderer/features/apps/skill-market/skill-market'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import './phone-market.css'
-
-/** What 已安装 lists for this phone itself: its Apps and connectors, its own agent only while phones run agents, no skills. */
-const onThisPhone = (area: Area) => area !== 'skills' && (area !== 'agents' || PHONE_AGENT_HOSTING)
 
 const AREAS = ['agents', 'apps', 'connectors', 'skills'] as const
 type Area = typeof AREAS[number]
+// The China build has no App market and no skill market; what is installed stays reachable through 已安装.
+const MARKET_AREAS: readonly Area[] = CN_BUILD ? ['agents', 'connectors'] : AREAS
 
 interface Props {
   initialArea: Area
@@ -56,7 +55,7 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
   const catalogHost = desktopDevices.find(device => device.is_online) ?? desktopDevices[0] ?? null
   return <QueryClientProvider client={queryClient}>
     <div className="phone-market" data-testid="phone-market">
-      <MarketAreas area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
+      <MarketAreas areas={MARKET_AREAS} area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
         {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
         {(area === 'apps' || requestedApp) && <MobileAppsSection mode={area === 'apps' ? 'market' : 'detail'} devices={desktopDevices}
           appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
@@ -70,7 +69,8 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
   </QueryClientProvider>
 }
 
-function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
+function MarketAreas({ areas = AREAS, area, onAreaChange, showTabs = true, children }: {
+  areas?: readonly Area[]
   area: Area
   onAreaChange(area: Area): void
   showTabs?: boolean
@@ -78,7 +78,7 @@ function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
 }) {
   const { t } = useTranslation('main')
   const id = useId()
-  const items = AREAS.map(value => ({ value, label: t(`phoneMarket.${value}`), panelId: `${id}-${value}` }))
+  const items = areas.map(value => ({ value, label: t(`phoneMarket.${value}`), panelId: `${id}-${value}` }))
   return <>
     {showTabs && <div className="phone-market-tabs">
       <SegmentedTabs items={items} value={area} onChange={onAreaChange} ariaLabel={t('settings.nav.apps')} />
@@ -87,7 +87,7 @@ function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
   </>
 }
 
-/** 「设备」 above 已安装: this phone (where it holds any: `onThisPhone`), each computer, and the account for connectors. */
+/** 「设备」 above 已安装: this phone (not for skills: the phone keeps none), each computer, and the account for connectors. */
 function InstalledDevicePicker({ area, devices, thisPhone, scope, onSelect }: {
   area: Area; devices: readonly Device[]; thisPhone: Device | null; scope: string; onSelect(id: string): void
 }) {
@@ -96,7 +96,7 @@ function InstalledDevicePicker({ area, devices, thisPhone, scope, onSelect }: {
   return <div className="phone-market-device">
     {t('phoneMarket.device')}
     <MachinePicker selectedId={scope} onSelect={onSelect} offlineSelectable twoLineRows
-      machines={[...(!onThisPhone(area) ? [] : [{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' as const }]), ...devices.map(machineChoiceFromDevice)]}
+      machines={[...(area === 'skills' ? [] : [{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' as const }]), ...devices.map(machineChoiceFromDevice)]}
       account={area === 'connectors' ? { id: 'account', label: t('phoneMarket.accountConnections') } : undefined} />
   </div>
 }
@@ -106,7 +106,7 @@ function InstalledArea({ area, selected, selectedId, devices, thisPhone }: {
 }) {
   if (area === 'agents') return selected
     ? <PhoneMarketAgents key={selected.device_id} device={selected} targets={devices} installed />
-    : onThisPhone(area) ? <PhoneMarketLocalAgents device={thisPhone} /> : <PhoneMarketAgents device={null} targets={devices} installed />
+    : <PhoneMarketLocalAgents device={thisPhone} />
   if (area === 'apps') return selected
     ? <PhoneMarketRemoteApps key={selected.device_id} device={selected} devices={devices} />
     : <MobileAppsSection mode="installed" devices={devices} />
@@ -124,7 +124,7 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
   const [area, setArea] = useState(initialArea)
   const [deviceId, setDeviceId] = useState(initialArea === 'skills' ? lastSkillComputer.deviceId : '')
   const [detail, setDetail] = useState<SettingsDetailState>(null)
-  const selected = devices.find(device => device.device_id === deviceId) ?? (onThisPhone(area) ? undefined : devices.find(device => area === 'agents' && device.is_online) ?? devices[0])
+  const selected = devices.find(device => device.device_id === deviceId) ?? (area === 'skills' ? devices[0] : undefined)
   const scope = selected?.device_id ?? (area === 'connectors' && deviceId !== 'this-phone' ? 'account' : 'this-phone')
   const selectedId = scope === 'account' ? null : selected?.device_id ?? thisPhone?.device_id ?? null
   const attachScroll = usePanelScroll(JSON.stringify([scope, area, detail?.key]))

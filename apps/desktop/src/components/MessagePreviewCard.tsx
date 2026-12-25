@@ -1,6 +1,8 @@
 // @@@6357 working 栏悬浮卡 MessagePreview:版式照 assistant-ui SharedConversation,浮层档 tokens,
 // 承载信息的字只用 --fg / --text-secondary(tertiary 过不了 AA)。
 import { metadataSeparator } from '@/i18n/format'
+import { shownAs } from '@/lib/contactDisplayName'
+import { useContactAliases } from '@/hooks/useContactAliases'
 import { useEffect } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useTranslation } from 'react-i18next'
@@ -210,7 +212,8 @@ export function MessagePreviewCard({
   const hostLabel = hostDeviceId ? devices.find(device => device.device_id === hostDeviceId)?.label.trim() : undefined
   const { messages, identitiesById } = useChatStore()
   const identity = (id: string): (typeof identitiesById)[string] | undefined => identitiesById[id]
-  const displayName = useShownAgentName({ name: rawDisplayName, createdAt: identity(token.id)?.created_at ?? undefined })
+  const aliases = useContactAliases()
+  const displayName = shownAs(useShownAgentName({ name: rawDisplayName, createdAt: identity(token.id)?.created_at ?? undefined }), aliases[token.id])
   const promptIds = (preview?.entries ?? []).flatMap((entry) =>
     entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
   )
@@ -224,7 +227,7 @@ export function MessagePreviewCard({
     const sender = identity(id)
     return { name: sender?.display_name ?? '', createdAt: sender?.type === 'agent' ? sender.created_at ?? undefined : undefined }
   }))
-  const senderName = (id: string | null) => id ? senderNames[senderIds.indexOf(id)] ?? '' : ''
+  const senderName = (id: string | null) => id ? shownAs(senderNames[senderIds.indexOf(id)] ?? '', aliases[id]) : ''
   const meta = [t(`runtime.stateWord.${token.stateKey}`),
     token.toolCount > 0 ? `${token.toolCount} ${t('runtime.toolCallUnit')}` : null, formatRelativeTime(token.lastActiveAt) ?? t('runtime.justNow'),
   ].filter(Boolean).join(metadataSeparator())

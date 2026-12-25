@@ -4,14 +4,14 @@
   border-bottom: 0;
 }
 
+/* The 44px hit boxes reach 4px past the drawn circles: 8px here puts the circles on the messages' and the composer's
+   12px edge, where a group's are, in the same ink. An App opened from the chat keeps its back button there. */
+[data-phone-shell] .gg-aw > .gg-pane-header[data-mobile][data-phone-header-row='session'] { padding-inline: 8px; }
+[data-phone-shell] .gg-aw > .gg-pane-header[data-mobile][data-phone-header-row='session'] .gg-icon-btn { color: var(--fg); }
+
 .gg-aw .gg-aw-body[data-fill='true'] {
   padding-inline: 0;
   padding-bottom: 0;
-}
-
-.gg-aw .gg-aw-thread-host [data-slot='composer-attachments'] {
-  flex-wrap: nowrap;
-  overflow-x: auto;
 }
 
 /* A directory is a set of conversations, not a table of devices. */

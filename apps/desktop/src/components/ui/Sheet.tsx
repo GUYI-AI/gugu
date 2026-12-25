@@ -117,8 +117,9 @@ interface SheetProps {
   closeOnBackdrop?: boolean
   /** Keep the scrim and outside dismissal, but let the underlying surface handle the same tap. */
   backgroundInteractive?: boolean
-  /** Add the standard scrim when this sheet opens inside another dialog. */
-  dimNested?: boolean
+  /** Add the standard scrim when this sheet opens inside another dialog. 'soft': a small question's lighter scrim on
+   *  the desktop, nested or not (the registered modals' one). */
+  dimNested?: boolean | 'soft'
   /**
    * Stacking order. Default: just above the sheet it is opened from (each Sheet tells its content its layer), else
    * var(--z-modal) —— a dialog opened inside Settings or a page modal (--z-settings) is never drawn under it.
@@ -192,7 +193,7 @@ export function Sheet({
     }
   }
   const interaction = sheetInteraction(backgroundInteractive)
-  const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }),
+  const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: dimNested === 'soft' && !mobile ? 'var(--bg-overlay-soft)' : 'var(--bg-overlay-modal)' }),
     pointerEvents: interaction.backdropPointerEvents }
   const desktopStyle: CSSProperties = {
     width: desktopWidth, maxWidth: '100%',

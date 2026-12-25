@@ -905,7 +905,7 @@ it('owner 11-27: an unverified connection is listed like any other, with no mark
   state.rows = [{ ...record(), keySaved: true, unverified: true, unverifiedReason: { reason: 'model-not-found', modelId: 'gemini-4-neon' }, models: [{ id: 'gemini-4-neon' }] }];
   render(<Sheet ariaLabel="Settings" zIndex="var(--z-settings)" onClose={() => {}}><CustomModelsGroup /></Sheet>);
   await expect.element(page.getByText('Existing provider')).toBeVisible();
-  expect(document.body.textContent).not.toMatch(/未验证|中转不提供/);
+  expect(document.body.textContent).not.toMatch(/未验证|不向此 Key 提供/);
 });
 it('Test connection says a relay does not offer the named model instead of that it connected', async () => {
   state.probe = { endpoints: [], models: ['other', 'm'], unserved: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], failures: [{ step: 'openai-chat-completions', reason: 'model-not-found' }] };
@@ -914,7 +914,7 @@ it('Test connection says a relay does not offer the named model instead of that 
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'm');
   await userEvent.click(page.getByTestId('custom-model-test'));
-  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('The relay does not offer m.');
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('This address does not offer m for this key.');
 });
 // owner 2026-11-27 02:28: on a long form the refusal sat at its bottom, out of view, in English; the button only flickered.
 it('a save the settings process refuses is said beside Save, translated, with the next step, on the longest form', async () => {

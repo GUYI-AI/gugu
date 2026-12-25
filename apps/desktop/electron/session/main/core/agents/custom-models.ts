@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,7 +19,7 @@ import { migrateCustomModels } from './custom-model-migration';
 import { describeDiscoveryIssues, discoverLocalConnections, discoveredSecret, discoveryIdentity, keyLast4, type DiscoveredConnection } from './local-connection-discovery';
 import { nativeConfigRoot } from './native-config-root';
 import { connectionProbeEnv } from './connection-endpoint-env';
-import { listEndpointModels, probeEndpointProtocols, verifyEndpointModel } from './connection-endpoint-probe';
+import { askEndpointsForModel, listEndpointModels, probeEndpointProtocols } from './connection-endpoint-probe';
 import { getCustomModelEffortResolver } from './platform-model-catalog-hook';
 
 const namespace = 'models:custom';
@@ -200,6 +201,7 @@ async function pendingCandidate(id: string): Promise<DiscoveredConnection | unde
 }
 
 export async function listCustomModels(): Promise<CustomModelConnection[]> {
+  if (CN_BUILD) return [];
   migrateCustomModelConnections();
   return serializeCustomModelWrite(async () => {
     const candidates = await scanLocal();
@@ -365,9 +367,13 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
     await rememberModelCatalog(input.connectionId, key, result, meta =>
       meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
   }
-  return input.modelId && result.kind === 'unlisted' && result.reason === 'no-list'
-    ? verifyEndpointModel(target, input.modelId)
-    : result;
+  // A list says nothing about the named model: Volcengine Ark's coding plan lists models the plan then refuses.
+  if (!input.modelId || !endpoints || (result.kind === 'unlisted' && result.reason !== 'no-list')) return result;
+  const answer = await askEndpointsForModel(endpoints, { modelId: input.modelId, apiKey: key, env: target.env });
+  if (answer === 'connected') return result.kind === 'listed' ? result : { kind: 'connected' };
+  return answer === 'model-not-found' || answer === 'refused'
+    ? { kind: 'model-refused', reason: answer, models: result.kind === 'listed' ? result.models : [] }
+    : { kind: 'unlisted', reason: answer };
 }
 
 /** Probes an address for the protocols it answers, with a typed key or the one a saved connection holds; runs on the machine whose key it is. */
@@ -408,6 +414,8 @@ export type ResolvedCustomModel = {
   entries: CustomModelEntry[];
   upstreamEndpoint: string;
   supportsToolSearch: boolean;
+  /** A Claude model is known at the address: the session's own, one saved on the connection, or one in its last list. */
+  servesClaude: boolean;
   routeId?: string;
   removed?: boolean;
   /** The harness speaks another protocol and reaches this connection through a format converter. */
@@ -599,6 +607,11 @@ function routedCustomModelEntries(
     ? routedEntries : [{ id: modelId }, ...routedEntries]);
 }
 
+function knowsClaudeModel(meta: CustomModelMeta, modelId: string | undefined): boolean {
+  const saved = [...meta.models, ...(meta.disabledModels ?? [])].map(({ id }) => id);
+  return [modelId ?? '', ...saved, ...(meta.catalogModels ?? [])].some((id) => /claude/i.test(id));
+}
+
 function routeSupportsToolSearch(meta: CustomModelMeta, upstream: CustomModelMeta['endpoints'][number]): boolean {
   // Preset identity alone does not describe a route with an overridden address.
   const preset = providerPresets.find(({ id }) => id === meta.preset);
@@ -653,7 +666,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
     connectionId: ref.connectionId, name,
     apiKey, endpoint,
     models, protocol: selected.harnessProtocol ?? protocol, capabilities: selectedEntry, entries, routeId,
-    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, removed: meta.removed, ...(selected.harnessProtocol ? { converted: true } : {}),
+    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, servesClaude: knowsClaudeModel(meta, ref.modelId), removed: meta.removed, ...(selected.harnessProtocol ? { converted: true } : {}),
     ...(config?.effort && customModelEfforts(selectedEntry, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(config.effort) ? { effort: config.effort } : {}),
   };
 }

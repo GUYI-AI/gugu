@@ -19,6 +19,7 @@ public final class GuguTextSelectionPlugin: CAPPlugin, CAPBridgedPlugin {
               let width = appearance["width"] as? Double, width > 0,
               let height = appearance["height"] as? Double, height > 0,
               let viewportWidth = appearance["viewportWidth"] as? Double, viewportWidth > 0,
+              let bubble = appearance["bubble"] as? [String: Any],
               let runs = call.getArray("runs") as? [[String: Any]],
               let paragraphs = call.getArray("paragraphs") as? [[String: Any]],
               let blocks = call.getArray("blocks") as? [[String: Any]],
@@ -77,7 +78,21 @@ public final class GuguTextSelectionPlugin: CAPPlugin, CAPBridgedPlugin {
 private final class NativeSelectionTextView: UITextView {
     var onCopy: (() -> Void)?
     var onComment: (() -> Void)?
+    /** The message's bubble in the page: a touch anywhere on it is the text's, so its padding behaves like its words. */
+    var bubble = CGRect.null
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        super.point(inside: point, with: event) || bubble.contains(convert(point, to: superview))
+    }
     override func copy(_ sender: Any?) { super.copy(sender); onCopy?() }
+    /** A single tap beside a selection collapses it, so inside the message that tap never begins. A tap on the selected words stays UIKit's: it brings their menu back. */
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        if let tap = recognizer as? UITapGestureRecognizer, tap.numberOfTapsRequired == 1,
+           let selection = selectedTextRange, !selection.isEmpty,
+           !selectionRects(for: selection).contains(where: { $0.rect.contains(tap.location(in: self)) }) {
+            return false
+        }
+        return super.gestureRecognizerShouldBegin(recognizer)
+    }
     @objc func comment(_ sender: Any?) { onComment?() }
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         action == #selector(comment(_:)) ? onComment != nil : super.canPerformAction(action, withSender: sender)
@@ -144,15 +159,20 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         view.addSubview(body)
     }
 
+    /** A web rectangle (CSS pixels) in this page's coordinates. */
+    private func pageFrame(_ rect: [String: Any]) -> CGRect {
+        let scale = view.bounds.width / (appearance["viewportWidth"] as? Double ?? view.bounds.width)
+        return CGRect(x: (rect["x"] as? Double ?? 0) * scale,
+                      y: view.safeAreaInsets.top + (rect["y"] as? Double ?? 0) * scale,
+                      width: (rect["width"] as? Double ?? view.bounds.width) * scale,
+                      height: max(1, (rect["height"] as? Double ?? view.bounds.height) * scale))
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let scale = view.bounds.width / (appearance["viewportWidth"] as? Double ?? view.bounds.width)
-        richLayout.scale = scale
-        let width = (appearance["width"] as? Double ?? view.bounds.width) * scale
-        let height = max(1, (appearance["height"] as? Double ?? view.bounds.height) * scale)
-        body.frame = CGRect(x: (appearance["x"] as? Double ?? 0) * scale,
-                            y: view.safeAreaInsets.top + (appearance["y"] as? Double ?? 0) * scale,
-                            width: width, height: height)
+        richLayout.scale = view.bounds.width / (appearance["viewportWidth"] as? Double ?? view.bounds.width)
+        body.frame = pageFrame(appearance)
+        if let bubble = appearance["bubble"] as? [String: Any] { body.bubble = pageFrame(bubble) }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -196,9 +216,9 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         _ = closePage()
     }
 
+    /** Only a tap outside the message closes the page; the text view takes the touches on its bubble. */
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let target = touch.view else { return true }
-        return !target.isDescendant(of: body)
+        touch.view?.isDescendant(of: body) != true
     }
 
     @objc private func closePage() -> Bool {

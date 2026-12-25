@@ -1,13 +1,12 @@
 import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
 import { Fragment, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronRight, X } from '@/lib/icons'
+import { Check, ChevronRight } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
 import { notify } from '@/lib/notices'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Button } from '@/components/ui/Button'
-import { IconButton } from '@/components/ui/IconButton'
-import { Sheet } from '@/components/ui/Sheet'
+import { AskSheet, AskText } from '@/components/ui/Ask'
 import { Switch } from '@/components/ui/Switch'
 import { SearchInput } from '@renderer/lib/ui/search-input'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
@@ -73,7 +72,7 @@ function ItemTile({ item, selected, managing, onSelect }: {
  * a caption once above it (the first of a run of such groups). `keep`: drawn with no rows too, first (its `aside` adds
  * the first). ❌ A box per group (owner msg:7a8551fa).
  */
-export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode; keep?: boolean }
+export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode; keep?: boolean; countLabel?: (count: number) => string }
 /** A plain heading's words when they are not its group key: a folder's group is keyed by its path, headed by its name. */
 export type InstalledGroupLabel = { text: string; title: string }
 export type InstalledItemsState = {
@@ -179,7 +178,7 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
           })}>
             <ChevronRight size={14} className="gg-installed-fold-arrow" aria-hidden />
             <span className="gg-installed-fold-title">{head.title}</span>
-            <span className="gg-installed-fold-count">{t('installedManager.groupCount', { count: rows.length })}</span>
+            <span className="gg-installed-fold-count">{head.countLabel?.(rows.length) ?? t('installedManager.groupCount', { count: rows.length })}</span>
           </button>
           {head.aside}
         </div>
@@ -232,22 +231,16 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
           : groups.length === 0 && !loading && !error ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
           : groups.filter((one) => !kept.includes(one)).map(drawGroup)}
       </div>
-      {confirming && <Sheet ariaLabel={t('installedManager.removeTitle', { section: phrase })}
-        dimNested zIndex="var(--z-settings-modal)" onClose={() => setConfirming(false)}>
-        <div className="gg-installed-confirm">
-          <div className="gg-installed-bar">
-            <h3>{t('installedManager.removeTitle', { section: phrase })}</h3>
-            <IconButton aria-label={t('dialog.close', { ns: 'common' })} onClick={() => setConfirming(false)}><X size={16} /></IconButton>
-          </div>
-          <p>{t('installedManager.removeDescription', { count: removable.length, section: phrase, device: remoteLabel ?? t('installedManager.thisComputer') })}</p>
-          <div className="gg-installed-tools">
-            <Button size="sm" variant="secondary" onClick={() => setConfirming(false)}>{t('installedManager.cancel')}</Button>
-            <Button size="sm" variant="danger" disabled={busy || removable.length === 0} onClick={() => { void batch('remove', removable) }}>
-              {t('installedManager.confirmRemove')}
-            </Button>
-          </div>
-        </div>
-      </Sheet>}
+      {confirming && <AskSheet title={t('installedManager.removeTitle', { section: phrase })}
+        zIndex="var(--z-settings-modal)" onClose={() => setConfirming(false)}
+        actions={<>
+          <Button onClick={() => setConfirming(false)}>{t('installedManager.cancel')}</Button>
+          <Button variant="danger" disabled={busy || removable.length === 0} onClick={() => { void batch('remove', removable) }}>
+            {t('installedManager.confirmRemove')}
+          </Button>
+        </>}>
+        <AskText>{t('installedManager.removeDescription', { count: removable.length, section: phrase, device: remoteLabel ?? t('installedManager.thisComputer') })}</AskText>
+      </AskSheet>}
     </section>
   )
 }

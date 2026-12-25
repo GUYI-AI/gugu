@@ -11,7 +11,7 @@ import { isDownloadConnectionError, isTransientFileReadError } from '@gugu/core/
 import { formatAttachmentSize, isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { downloadBlob } from '../../lib/download'
+import { saveWithFeedback } from '../../lib/files/saveFeedback'
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
 import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
@@ -544,7 +544,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     if (file.source.kind === 'hosted' && file.source.download) { file.source.download(); return }
     // A chat's file is saved the one way a message's Download saves it (main, from this machine's copy, on the desktop);
     // what is only here (a copy this device is sending, a folder document's text) is saved from the page.
-    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata)) ? previewBytes(file).then(({ blob }) => downloadBlob(blob, savedName)) : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
+    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata))
+      ? saveWithFeedback(key, savedName, async task => task.save((await previewBytes(file, { progress: task.progress })).blob, savedName))
+      : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'preview file download failed'); toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
     })

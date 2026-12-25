@@ -21,7 +21,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
 import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
-import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
+import { displayAgentReferences, isMentionMarkerUrl, mentionKind } from '../../lib/mentionMdast'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
 import { rehypeWholeNames } from './wholeNames'
@@ -36,6 +36,7 @@ const FilePicture = lazy(() => import('./MarkdownPicture').then(module => ({ def
 const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.WebPicture })))
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink } from '../../lib/guguLinks'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { followMessageLink } from '../../lib/messages/followMessageLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
@@ -104,7 +105,8 @@ function rehypeMemberMentions(marker: string | undefined) {
         visit(child)
         const href = child.tagName === 'a' && typeof child.properties.href === 'string' ? child.properties.href : undefined
         if (!isMentionMarkerUrl(href)) return [child]
-        return marker && href === marker ? [{ type: 'element', tagName: 'span', properties: { dataMention: 'true' }, children: child.children }] : child.children
+        const kind = mentionKind(href, marker)
+        return kind ? [{ type: 'element', tagName: 'span', properties: { dataMention: kind === 'self' ? 'self' : 'true' }, children: child.children }] : child.children
       })
     }
     visit(tree)
@@ -260,6 +262,7 @@ export const Markdown = memo(function Markdown({
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
     const link = event.metaKey || event.ctrlKey ? besideLink(href) : href
+    noteDeliveryOpened(message, href)
     return !!link && ((message ? followMessageLink(link, { message }) : followMessageLink(link)) || !!onOpenLink?.(href, event) || openWebLink(href, event))
   }
   const linkClick = (href: string) => (event: MouseEvent) => {

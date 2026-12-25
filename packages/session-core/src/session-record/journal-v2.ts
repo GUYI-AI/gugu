@@ -1,8 +1,9 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { TranscriptSessionNotice } from '../acp/models/turns/session-notice';
+import type { ToolApproval } from '../acp/models/turns/tool-calls';
 import { ownMessageId } from '../acp/native-prompt';
 import { recordCallId } from './runtime-turn';
-import { parseJson } from './sources/shared';
+import { parseJson, REASONING_MESSAGE_ID } from './sources/shared';
 
 /**
  * @@@journal-v2 - gugu's journal holds only what gugu alone knows, and refers to the agent's transcript for the rest
@@ -453,12 +454,17 @@ class RecordIndex {
       if (call) this.calls.set(`tool:${call}`, item);
       if (item.kind === 'compaction' && item.compactionId) this.calls.set(`compaction:${item.compactionId}`, item);
       const own = ownMessageId(item);
-      if (own) {
-        const key = `message:${own}/${item.kind === 'thinking' ? 'thinking' : 'text'}`;
-        const list = this.words.get(key);
-        if (list) list.push(item); else this.words.set(key, [item]);
-      }
+      if (!own) continue;
+      this.keep(`message:${own}/${item.kind === 'thinking' ? 'thinking' : 'text'}`, item);
+      // Reasoning a record numbers by part is also looked up by its message: some agents stream it under that.
+      const message = item.kind === 'thinking' ? item._meta?.[REASONING_MESSAGE_ID] : undefined;
+      if (typeof message === 'string' && message !== own) this.keep(`message:${message}/thinking`, item);
     }
+  }
+
+  private keep(key: string, item: TranscriptItem): void {
+    const list = this.words.get(key);
+    if (list) list.push(item); else this.words.set(key, [item]);
   }
 
   item(ref: JournalRef): TranscriptItem | undefined {
@@ -492,7 +498,8 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
       return children.length ? [{ ...shell, children } as TranscriptItem] : [];
     }
     const found = foundIn(index, shell, ref, settled || !!ref.final);
-    if (found && !found.short) return [found.item];
+    const kept = keptOf(found, ref, [turn, ...parts]);
+    if (kept) return kept;
     const name = ref.t ? `${ref.r}/${ref.t}` : ref.r;
     if (!ref.final && !missing.includes(name)) missing.push(name);
     if (!settled && !ref.final) return [];
@@ -506,10 +513,27 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
 /** The transcript's item for a reference; `short`: it holds fewer of a message's words (`had`) than were drawn (`len`). */
 type Found = { item: TranscriptItem; short?: true; had?: number };
 
-/** A call as the transcript holds it, under the id, place and title the journal drew it with. */
+/**
+ * What a reference draws when nothing of it is lost; `undefined`: the transcript holds none, or only part, of it. A
+ * harness's notice that a request failed is drawn live as the agent's text, so it is journaled as a reference, while
+ * reading the record it is the turn's outcome and never words (`claude-jsonl`): it draws nothing and nothing is lost. It
+ * is known by its length, all the journal keeps of it, against what the turn says it failed with.
+ */
+function keptOf(found: Found | undefined, ref: JournalRef, turns: readonly TranscriptTurn[]): TranscriptItem[] | undefined {
+  if (found) return found.short ? undefined : [found.item];
+  if (ref.t !== 'text' || ref.from !== undefined || ref.len === undefined) return undefined;
+  const failedWith = turns.some(({ outcome }) => outcome?.kind === 'error' && (outcome.said?.length === ref.len || outcome.detail?.length === ref.len));
+  return failedWith ? [] : undefined;
+}
+
+/**
+ * A call as the transcript holds it, under the id, place and title the journal drew it with, and with the answer a person
+ * gave on its approval card, which only the journal has (`ToolApproval`).
+ */
 function callOf(shell: TranscriptItem, found: TranscriptItem | undefined): Found | undefined {
-  const title = (shell as { title?: unknown }).title;
-  return found ? { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}) } as TranscriptItem } : undefined;
+  if (!found) return undefined;
+  const { title, approval } = shell as { title?: unknown; approval?: ToolApproval };
+  return { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}), ...(approval ? { approval } : {}) } as TranscriptItem };
 }
 
 /**

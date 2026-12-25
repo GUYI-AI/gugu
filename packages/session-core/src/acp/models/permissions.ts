@@ -47,7 +47,8 @@ export function permissionTitle(request: AcpPermissionRequest): string {
 /** Approval text describes the requested operation without manufacturing a tool. */
 export function permissionDescription(request: AcpPermissionRequest): string | undefined {
   const subject = request.subject;
-  const parts = [request.description];
+  // Claude's adapter words its explanation as `Reason: …`; the card shows the sentence itself.
+  const parts = [request.description?.replace(/^Reason:\s*/, '')];
   if (subject?.type === 'command') {
     if (typeof subject.command === 'string') parts.push(subject.command);
     if (typeof subject.cwd === 'string') parts.push(subject.cwd);

@@ -1,3 +1,5 @@
+// Read by both the live Codex bridge (`codex-app-server-acp.mjs`) and the rollout parser (`session-record/sources/
+// codex-jsonl.ts`): a change here changes Codex history too and bumps its `resumeVersion` (@@@version-knobs).
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 

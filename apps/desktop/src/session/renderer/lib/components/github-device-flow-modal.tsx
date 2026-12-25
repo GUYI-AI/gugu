@@ -7,7 +7,7 @@ import { platform } from '@/platform';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { messageForUser } from '@/lib/userFacingError';
-import { AlertCircle, Check, Copy, ExternalLink } from '@/lib/icons'
+import { Check, Copy, ExternalLink } from '@/lib/icons'
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { LibraryHostDialogStatus, LibraryHostFieldset, LibraryHostScope } from '@renderer/features/library/library-host-scope';
@@ -70,12 +70,9 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<GitHubUser | null>(null);
-  const [browserOpening, setBrowserOpening] = useState(false);
-  const [browserOpenCountdown, setBrowserOpenCountdown] = useState(3);
 
   const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const hasAutocopied = useRef(false);
-  const hasOpenedBrowser = useRef(false);
   const authSucceededRef = useRef(false);
 
   // Cancel the auth flow if the modal is dismissed before auth completes
@@ -116,7 +113,6 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
     setUser(null);
     setCopied(false);
     hasAutocopied.current = false;
-    hasOpenedBrowser.current = false;
   }, []);
 
   const copyToClipboard = useCallback(
@@ -162,29 +158,10 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
       setVerificationUri(data.verificationUri);
       setTimeRemaining(data.expiresIn);
 
-      // Auto-copy code
+      // Auto-copy code. The page itself opens only from the button or its keys.
       if (!hasAutocopied.current) {
         hasAutocopied.current = true;
         void copyToClipboard(data.userCode, true);
-
-        // Show countdown and open browser after 3 seconds
-        setBrowserOpening(true);
-        let countdown = 3;
-        const countdownTimer = setInterval(() => {
-          countdown--;
-          setBrowserOpenCountdown(countdown);
-          if (countdown <= 0) {
-            clearInterval(countdownTimer);
-          }
-        }, 1000);
-
-        setTimeout(() => {
-          setBrowserOpening(false);
-          if (!hasOpenedBrowser.current) {
-            hasOpenedBrowser.current = true;
-            void rpc.app.openExternal(data.verificationUri);
-          }
-        }, 3000);
       }
     });
 
@@ -268,40 +245,16 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
       <LibraryHostFieldset>
       <DialogContentArea className="gap-4">
         {success ? (
-          <div className="rounded-lg border border-border/60 bg-background/60 p-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-background-success">
-                <Check className="h-4 w-4 text-foreground-success" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-foreground">{translate('github.deviceConnectedDetail')}</p>
-                {user ? (
-                  <div className="mt-1 flex min-w-0 items-center gap-2">
-                    {user.avatar_url ? (
-                      <img
-                        src={user.avatar_url}
-                        alt={user.name || user.login}
-                        className="h-5 w-5 shrink-0 rounded-full"
-                      />
-                    ) : null}
-                    <p className="text-foreground-muted truncate text-xs">@{user.login}</p>
-                  </div>
-                ) : null}
-              </div>
-            </div>
+          <div className="flex items-center gap-2">
+            <Check className="size-4 shrink-0 text-foreground-success" />
+            <span>{translate('github.deviceConnectedDetail')}</span>
+            {user ? <span className="flex min-w-0 items-center gap-1.5 text-foreground-muted">
+              {user.avatar_url ? <img src={user.avatar_url} alt={user.name || user.login} className="size-5 shrink-0 rounded-full" /> : null}
+              <span className="truncate">@{user.login}</span>
+            </span> : null}
           </div>
         ) : error ? (
-          <div className="rounded-lg border border-border-destructive bg-background-destructive p-3">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-foreground-destructive" />
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground-destructive">
-                  {translate('github.deviceFailed')}
-                </p>
-                <p className="mt-1 text-xs text-foreground-destructive/80">{error}</p>
-              </div>
-            </div>
-          </div>
+          <p role="alert" className="text-foreground-destructive">{error}</p>
         ) : (
           <>
             <p className="text-sm text-foreground-muted">
@@ -344,14 +297,8 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
               </div>
             </div>
 
-            {browserOpening ? (
-              <div className="rounded-lg border border-border-info bg-background-info p-3 text-sm text-foreground-info">
-                {translate('github.deviceOpening', { seconds: browserOpenCountdown })}
-              </div>
-            ) : null}
-
-            <div className="flex items-center justify-between gap-3 text-xs text-foreground-muted">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs whitespace-nowrap text-foreground-muted">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <LoadingIndicator size="inline" />
                 <span>{translate('github.deviceWaiting')}</span>
                 {timeRemaining > 0 ? (
@@ -389,7 +336,7 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copied ? translate('github.deviceCodeCopied') : translate('github.deviceCopyAction')}
             </Button>
-            <Button onClick={openGitHub} disabled={!verificationUri || browserOpening}>
+            <Button onClick={openGitHub} disabled={!verificationUri}>
               <ExternalLink className="h-4 w-4" />
               {translate('github.deviceOpenAction')}
             </Button>

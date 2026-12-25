@@ -72,6 +72,9 @@ vi.mock('@main/core/apps/app-bridge-relay', async (original) => {
   return { ...(await original<object>()), invokeInEmbedder: (...args: unknown[]) => state.invoke(...args) };
 });
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+// A page bound to a task looks its machine up with an import() nothing awaits; its modules went on loading into the next
+// test file of the worker (which shares it, vitest.config.ts) and left that file with this one's `electron` mock.
+vi.mock('./app-programs-elsewhere', async (load) => ({ ...await load<typeof import('./app-programs-elsewhere')>(), sessionMachine: async () => null }));
 const { bindAppSurface, unbindAppSurface, registerAppBridge } = await import('./app-bridge');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
 registerAppBridge();

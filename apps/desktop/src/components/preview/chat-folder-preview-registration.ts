@@ -161,7 +161,7 @@ async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
     if (found?.kind !== 'file') preview.beside.delete(path);
     // The whole file, never a piece: the WebView applies a range to an intercepted response itself (GuguPreviewOrigins.java).
     const answer = await answerBesideDocument(found, { path, range: null, copy: preview.copy, csp: preview.csp });
-    // A teammate's machine is not in our device list. The page watches the adjacent item, never the HTML file.
+    // Someone else's machine is not in our device list. The page watches the adjacent item, never the HTML file.
     if (found?.kind === 'offline') preview.onOffline({ machine: found.machine, deviceId: found.deviceId, itemId: found.itemId });
     return answer;
   } catch {

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useCapability } from '@/lib/installationCapabilities'
 import { InvitationPanel } from './InvitationPanel'
-import { ReferralClaimField, type ClaimOnContinue } from './ReferralClaimField'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
 import { SharePosterDialog, type SharePosterDialogProps } from '../SharePosterDialog'
@@ -16,6 +15,7 @@ import { useReferral } from './useReferral'
 import { referralOffer } from './referralOffer'
 import '../../i18n/registerMainCatalog'
 import './referralPreview.css'
+import { OnComputer, ReadFailed } from '@/components/ui/ReadFailed'
 
 const useReferralEnabled = () => useCapability('billing')
 
@@ -112,13 +112,13 @@ export function ReferralAccountPreview() {
 function ReferralAccountEntry() {
   const { user } = useAuth()
   const { t } = useTranslation('main')
-  const { data, failed } = useReferral(user?.id)
+  const { data, failed, reload } = useReferral(user?.id)
   const [open, setOpen] = useState(false)
   const offer = data ? referralOffer(data) : null
   return <>
     <SettingsGroup className="gg-referral-account-preview">
       <SettingsRow title={t('referralPreview.invite')}
-        description={offer ? t(`referrals.offer.${offer.key}`, offer) : t(failed ? 'referrals.unavailable' : 'referrals.loading')}
+        description={offer ? t(`referrals.offer.${offer.key}`, offer) : failed ? <OnComputer><ReadFailed kind="item" message={t('referrals.unavailable')} onRetry={reload} /></OnComputer> : t('referrals.loading')}
         control={<div className="flex items-center gap-3">
           {data && <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('referrals.accountCount', { count: data.successful_invitations })}</span>}
           <Button variant="secondary" size="sm" data-testid="referral-preview-account" onClick={() => setOpen(true)}>{t('referrals.invite')}</Button>
@@ -126,9 +126,4 @@ function ReferralAccountEntry() {
     </SettingsGroup>
     {open && <ReferralSharePreview zIndex="var(--z-settings-modal)" onClose={() => setOpen(false)} />}
   </>
-}
-
-export function ReferralCodePreview({ userId, claimOnContinue }: { userId: string; claimOnContinue: ClaimOnContinue }) {
-  if (!useReferralEnabled()) return null
-  return <ReferralClaimField key={userId} userId={userId} claimOnContinue={claimOnContinue} />
 }

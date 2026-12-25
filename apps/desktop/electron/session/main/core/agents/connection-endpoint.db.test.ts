@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { automations, kv, providerAccounts, sessions, appSettings } from '@main/db/schema';
 import { customModelOptionId, customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import { saveCustomModelSchema } from '@gugu/session-core/workspace-server/agent-config';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
@@ -341,7 +342,7 @@ it('restarts for a model on another path than the session was launched on, also 
   expect(await customModelNeedsRestart('live', 'a')).toBe(false);
 });
 
-it('only performs a model request from an explicit test when no models are listed', async () => {
+it('performs a model request only from an explicit test that names a model', async () => {
   const fetcher = vi.fn(async (_url: string, init?: RequestInit) => new Response(null, { status: init?.method === 'POST' ? 200 : 404 }));
   stubTransport(fetcher);
   const input = { apiKey: 'fixture-secret', endpoints: [{ protocol: 'anthropic-messages' as const, baseUrl: 'https://provider.test/anthropic' }] };
@@ -349,9 +350,25 @@ it('only performs a model request from an explicit test when no models are liste
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(await testCustomModel({ ...input, modelId: 'model-1' })).toEqual({ kind: 'connected' });
   const [url, init] = fetcher.mock.calls[2]!;
-  expect(url).toBe('https://provider.test/anthropic/v1/messages/count_tokens');
+  expect(url).toBe('https://provider.test/anthropic/v1/messages');
   expect(new Headers(init?.headers).get('x-api-key')).toBe('fixture-secret');
   expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'model-1' });
+});
+
+// Volcengine Ark's coding plan lists the whole Ark catalogue and answers 404 UnsupportedModel for a model outside the plan.
+it('an explicit test fails on a listed model the address then refuses, and keeps the list', async () => {
+  const unsupported = '{"error":{"code":"UnsupportedModel","message":"The requested model does not support the coding plan feature.","param":"","type":""}}';
+  const paths: string[] = [];
+  stubTransport(async (url: string, init?: RequestInit) => {
+    paths.push(new URL(url).pathname);
+    if (init?.method !== 'POST') return Response.json({ data: [{ id: 'in-plan' }, { id: 'retired' }] });
+    return JSON.parse(String(init.body)).model === 'in-plan' ? Response.json({}) : new Response(unsupported, { status: 404 });
+  });
+  const ark = providerPresets.find(({ id }) => id === 'ark-coding')!;
+  const input = { apiKey: 'fixture-secret', endpoints: ark.endpoints.map(({ protocol, baseUrl }) => ({ protocol, baseUrl })) };
+  expect(await testCustomModel({ ...input, modelId: 'retired' })).toEqual({ kind: 'model-refused', reason: 'model-not-found', models: ['in-plan', 'retired'] });
+  expect(paths).toEqual(['/api/coding/v3/models', '/api/coding/v1/messages', '/api/coding/v3/chat/completions', '/api/coding/v3/responses']);
+  expect(await testCustomModel({ ...input, modelId: 'in-plan' })).toEqual({ kind: 'listed', models: ['in-plan', 'retired'] });
 });
 
 async function listen(server: Server): Promise<string> {
@@ -389,7 +406,7 @@ it.each([301, 302, 303, 307, 308].flatMap((status) => [
     // Negative control: forcing automatic following reaches the target and, on the same origin, leaks the dummy saved key.
     const realFetch = globalThis.fetch;
     stubTransport((url, init) => realFetch(url, { ...init, redirect: 'follow' }));
-    expect(await testCustomModel(input)).toEqual({ kind: 'listed', models: ['redirected-model'] });
+    expect(await testCustomModel({ ...input, modelId: undefined })).toEqual({ kind: 'listed', models: ['redirected-model'] });
     expect(redirectedRequests).toEqual([destination === 'same-origin' ? 'Bearer fixture-secret' : undefined]);
     installEnvironmentFetch(createEnvironmentFetch());
     originalRequests.length = 0; redirectedRequests.length = 0;

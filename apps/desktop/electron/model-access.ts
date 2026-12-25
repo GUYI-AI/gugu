@@ -1,17 +1,17 @@
 import { isUserFacingModelId } from '@gugu/session-core/acp/client'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { REGION_MODELS } from '@gugu/core/shared/regionModels'
 import { customModelEffortResultSchema, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model'
 import { egress } from '@gugu/core/shared/egress'
 import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { identityFundingTaskId, assertSameTeamFunding, assertTeamTaskActor, assertTeamTaskSession, teamAuthSessionId, parseTeamTaskFunding, teamIssueContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from './team-model-funding'
-import { teamAccountTokenHint } from '../shared/team-account-claims'
-import { teamCreditStopReason, type TeamCreditStopReason } from '@gugu/session-core/session-record/team-credits'
+import { edition } from '@gugu/edition/main'
+import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { createTaskPayerStore } from './task-payer-store'
 import { hostCopy } from './host-locale-store'
 import { hostText } from '../shared/host-localization'
-import { createTeamIssueIntentStore, type TeamIssueBody, type TeamIssueSlot } from './team-issue-intents'
 import {
   agentModelSelectionForProtocol,
   atomicWriteText,
@@ -81,7 +81,7 @@ interface PlatformModelCatalogItem {
 }
 
 export interface IssuedModelAccess {
-  teamTask?: TeamTaskIdentity
+  payer?: TicketPayer
   accessSessionId: string
   relayUrl: string
   token: string
@@ -140,7 +140,7 @@ const modelAccessFetch = withServerClock((url: string, init: RequestInit): Promi
  * `reason` 是服务端给的机读定性(目前只有 `membership_required`,#7056);没给 = null。
  */
 export class ModelAccessHttpError extends Error {
-  constructor(message: string, readonly status: number, readonly reason: string | null = null, readonly code?: string, readonly reason_code?: TeamCreditStopReason) {
+  constructor(message: string, readonly status: number, readonly reason: string | null = null, readonly code?: string, readonly reason_code?: string) {
     super(message)
     this.name = 'ModelAccessHttpError'
   }
@@ -166,8 +166,8 @@ const SPOKEN_SERVER_REASONS: ReadonlyMap<string, ModelAccessFailureReason> = new
  * 本机这一侧:没登录、登录服务明说票不认 = 登录失效;登录服务连不上 / 5xx / 超时 = 咕咕这边出错了(规格:停库 ❌ 说成登录失效)。
  */
 export function modelAccessFailureReason(error: unknown): ModelAccessFailureReason {
-  const team = teamModelStopReason(error)
-  if (team) return team === 'team_credits_exhausted' ? 'team-credits-exhausted' : 'team-monthly-cap-reached'
+  const stop = edition.funding.stop(error)
+  if (stop) return stop.reason
   if (error instanceof RuntimeAuthUnavailableError) return 'service-unavailable'
   if (error instanceof RuntimeAuthError) return 'signed-out'
   if (error instanceof ModelAccessUnreachableError) return 'unreachable'
@@ -192,7 +192,7 @@ async function invokeModelAccess(
   const auth = await requireRuntimeAuth(authProvider, operation)
   if (typeof body.session_id === 'string') {
     const ledger = await readAccessLedgerEntry(accessLedgerPath(body.session_id))
-    assertTeamTaskActor(auth, ledger?.teamTask)
+    edition.funding.assertActor(auth, edition.funding.stored(ledger))
   }
   return invokeModelAccessAs(auth, body)
 }
@@ -240,11 +240,11 @@ async function invokeModelAccessAs(
   if (!response.ok) {
     const refusal = payload.error && typeof payload.error === 'object' ? payload.error as Record<string, unknown> : null
     throw new ModelAccessHttpError(
-      refusal ? 'Team model access was refused' : typeof payload.error === 'string' ? payload.error : `model access HTTP ${response.status}`,
+      refusal ? 'Model access was refused' : typeof payload.error === 'string' ? payload.error : `model access HTTP ${response.status}`,
       response.status,
       typeof payload.reason === 'string' && payload.reason ? payload.reason : null,
       typeof refusal?.code === 'string' ? refusal.code : undefined,
-      teamCreditStopReason(refusal?.reason_code) ?? undefined,
+      typeof refusal?.reason_code === 'string' ? refusal.reason_code : undefined,
     )
   }
   return payload
@@ -364,24 +364,8 @@ export async function issuePlatformModelAccess(input: {
 }): Promise<IssuedModelAccess> {
   const auth = await requireRuntimeAuth(input.authProvider, 'platform model token')
   const prior = input.keepFromAccessSessionId ? await readAccessLedgerEntry(accessLedgerPath(input.keepFromAccessSessionId)) : null
-  assertTeamTaskSession(auth, prior?.teamTask)
-  if (input.keepFromAccessSessionId && teamAccountTokenHint(auth.accessToken) === 'team' && !prior?.teamTask) throw new TeamFundingError('team_identity_required')
-  const localTaskId = prior?.teamTask?.funding.task_id ?? (input.sessionId ? identityFundingTaskId(auth, input.sessionId) : null)
-  const issueSlot: TeamIssueSlot = { actorUserId: auth.userId, localTaskId, agentUserId: input.agentUserId,
-    engineId: input.engineId, modelId: input.modelId, protocol: input.protocol, providerSessionId: input.providerSessionId ?? null,
-    keepFromAccessSessionId: input.keepFromAccessSessionId ?? null }
-  const intents = createTeamIssueIntentStore(resolveGuguHome(process.env))
-  const pending = teamAccountTokenHint(auth.accessToken) === 'team' ? await intents.read(issueSlot) : null
-  const authSessionId = teamAccountTokenHint(auth.accessToken) === 'team' ? teamAuthSessionId(auth) : null
-  if (pending && pending.auth_session_id !== authSessionId) throw new TeamFundingError('team_task_auth_session_changed')
-  let taskId = pending?.body.task_id ?? localTaskId ?? randomUUID()
-  if (prior?.teamTask && input.sessionId && identityFundingTaskId(auth, input.sessionId) !== taskId) throw new Error('A replacement cannot change the team task')
-  const payers = createTaskPayerStore(resolveGuguHome(process.env)), existing = await payers.read(taskId)
-  if (existing && existing.actorUserId !== auth.userId) throw new Error('The task belongs to another account')
-  let expected = prior?.teamTask ?? existing?.teamTask
-  const team = await teamIssueContext(auth, taskId, modelAccessFetch, expected, pending ? {
-    teamId: pending.body.team_id, memberIdentityId: pending.body.member_identity_id,
-  } : undefined)
+  const home = resolveGuguHome(process.env)
+  const payers = createTaskPayerStore(home)
   const body = {
     action: 'issue',
     agent_user_id: input.agentUserId,
@@ -390,22 +374,22 @@ export async function issuePlatformModelAccess(input: {
     protocol: input.protocol,
     provider_session_id: input.providerSessionId ?? null,
     ...(input.keepFromAccessSessionId ? { keep_from_session_id: input.keepFromAccessSessionId } : {}),
-    ...(team ? { team_id: team.teamId, member_identity_id: team.memberIdentityId, task_id: taskId, expected_membership_revision: team.membershipRevision } : {}),
   }
-  const intent = team ? await intents.prepare(issueSlot, body as TeamIssueBody, authSessionId!) : null
-  if (intent && intent.body.task_id !== taskId) {
-    // Concurrent utility callers adopt the first persisted intent, including its generated task ID.
-    taskId = intent.body.task_id
-    const bound = await payers.read(taskId)
-    if (bound && bound.actorUserId !== auth.userId) throw new TeamFundingError('team_identity_required')
-    expected = prior?.teamTask ?? bound?.teamTask
-  }
-  await payers.reserve({ version: 1, taskId, actorUserId: auth.userId, kind: team ? 'team' : 'personal',
-    ...(team ? { teamId: team.teamId, memberIdentityId: team.memberIdentityId } : {}) })
+  const claim = await edition.funding.claim({
+    auth, prior: edition.funding.stored(prior), keepFromAccessSessionId: input.keepFromAccessSessionId ?? null,
+    sessionId: input.sessionId, request: body,
+    slot: { agentUserId: input.agentUserId, engineId: input.engineId, modelId: input.modelId, protocol: input.protocol,
+      providerSessionId: input.providerSessionId ?? null },
+    payers, fetch: modelAccessFetch, home,
+  })
+  const taskId = claim?.taskId ?? input.sessionId ?? randomUUID()
+  const existing = await payers.read(taskId)
+  if (existing && existing.actorUserId !== auth.userId) throw new Error('The task belongs to another account')
+  await payers.reserve(claim?.payer ?? { version: 1, taskId, actorUserId: auth.userId, kind: 'personal' })
   let payload: Record<string, unknown>
-  try { payload = await invokeModelAccessAs(auth, intent ? { ...intent.body, idempotency_key: intent.idempotency_key } : body) }
+  try { payload = await invokeModelAccessAs(auth, claim?.request ?? body) }
   catch (cause) {
-    if (intent && cause instanceof ModelAccessHttpError && ['issue_intent_ended', 'issue_revision_conflict'].includes(cause.code ?? '')) await intents.finish(issueSlot, intent)
+    if (cause instanceof ModelAccessHttpError) await claim?.refused(cause.code)
     throw cause
   }
   const protocol = payload.protocol
@@ -413,24 +397,19 @@ export async function issuePlatformModelAccess(input: {
     throw new Error('model access response has an invalid protocol')
   }
   const accessSessionId = required(payload.session_id, 'session_id')
-  let teamTask: TeamTaskIdentity | undefined
+  let payer: TicketPayer | undefined
   try {
-    if (team) {
-      const funding = parseTeamTaskFunding(payload.funding)
-      if (funding.team_id !== team.teamId || funding.member_id !== team.memberId || funding.task_id !== taskId) throw new Error('Team funding does not match the authorized task')
-      if (expected) assertSameTeamFunding(funding, expected.funding)
-      teamTask = { actorUserId: auth.userId, memberIdentityId: team.memberIdentityId, authSessionId: authSessionId!, funding }
-      await payers.lockTeam(taskId, teamTask)
-    } else if (payload.funding && (payload.funding as { kind?: unknown }).kind === 'team') throw new Error('Unexpected team funding on personal access')
+    if (claim) payer = await claim.accept(payload)
+    else if (payload.funding && (payload.funding as { kind?: unknown }).kind !== 'personal') throw new Error('Unexpected funding on personal access')
   } catch (cause) {
     // A minted but invalid ticket still needs settlement tracking if its immediate revocation fails.
     await recordIssuedAccess(auth, accessSessionId, input.sessionId)
     await revokePlatformModelAccess(input.authProvider, accessSessionId)
     throw cause
   }
-  await recordIssuedAccess(auth, accessSessionId, input.sessionId, teamTask)
+  await recordIssuedAccess(auth, accessSessionId, input.sessionId, payer)
   const issued: IssuedModelAccess = {
-    ...(teamTask ? { teamTask } : {}),
+    ...(payer ? { payer } : {}),
     accessSessionId,
     relayUrl: required(payload.relay_url, 'relay_url').replace(/\/$/, ''),
     token: required(payload.token, 'token'),
@@ -446,7 +425,7 @@ export async function issuePlatformModelAccess(input: {
       ? { modelId: payload.model_id.trim() }
       : {}),
   }
-  if (intent) await intents.finish(issueSlot, intent)
+  await claim?.settled()
   return issued
 }
 
@@ -554,7 +533,7 @@ const ledgerLog = createLogger('platform-access-ledger')
  * 文件只含撤销需要的标识(id、属主、签发进程、签发时刻、会话),❌ 令牌、❌ 中转地址。0600,目录 0700。
  */
 type AccessLedgerEntry = {
-  teamTask?: TeamTaskIdentity
+  payer?: TicketPayer
   accessSessionId: string
   /** 撤销以票的属主身份调用 ⇒ 结清只能在这个账号登录时进行。 */
   ownerUserId: string
@@ -586,7 +565,7 @@ function accessLedgerPath(accessSessionId: string): string {
   return join(accessLedgerDir(), `${accessSessionId}.json`)
 }
 
-async function recordIssuedAccess(auth: RuntimeAuth, accessSessionId: string, sessionId?: string, teamTask?: TeamTaskIdentity): Promise<void> {
+async function recordIssuedAccess(auth: RuntimeAuth, accessSessionId: string, sessionId?: string, payer?: TicketPayer): Promise<void> {
   try {
     const entry: AccessLedgerEntry = {
       accessSessionId,
@@ -595,7 +574,7 @@ async function recordIssuedAccess(auth: RuntimeAuth, accessSessionId: string, se
       processStartedAt: new Date(await ownProcessStartedAt()).toISOString(),
       issuedAt: new Date().toISOString(),
       ...(sessionId ? { sessionId } : {}),
-      ...(teamTask ? { teamTask } : {}),
+      ...(payer ? { payer } : {}),
     }
     await mkdir(accessLedgerDir(), { recursive: true, mode: 0o700 })
     await atomicWriteText(accessLedgerPath(accessSessionId), `${JSON.stringify(entry)}\n`)
@@ -795,12 +774,10 @@ export async function renewPlatformModelAccess(
 ): Promise<{ expiresAt: string; membershipLocked: readonly string[] }> {
   const ledger = await readAccessLedgerEntry(accessLedgerPath(accessSessionId))
   const auth = await requireRuntimeAuth(authProvider, 'platform model renewal')
-  assertTeamTaskSession(auth, ledger?.teamTask)
-  const hint = teamAccountTokenHint(auth.accessToken)
-  if (hint === 'unknown' || (hint === 'team' && !ledger?.teamTask)) throw new TeamFundingError('team_identity_required')
+  const checkRenewal = edition.funding.renewal(auth, edition.funding.stored(ledger))
   const payload = await invokeModelAccessAs(auth, { action: 'renew', session_id: accessSessionId })
   const locked = membershipLockedAliases(payload.membership_locked)
-  if (ledger?.teamTask) assertSameTeamFunding(parseTeamTaskFunding(payload.funding), ledger.teamTask.funding)
+  checkRenewal(payload)
   return { expiresAt: required(payload.expires_at, 'expires_at'), membershipLocked: locked }
 }
 
@@ -825,10 +802,17 @@ export async function resolveAgentModelLaunch(input: {
   access: IssuedModelAccess | null
 }> {
   // 同上:存下来的协议可能是旧的,签令牌前按引擎重新算 —— 白名单与计费那一栏都看它。
-  const selection = agentModelSelectionForProtocol(
+  const protocol = platformProtocolForEngine(input.engineId)
+  let selection = agentModelSelectionForProtocol(
     input.selection ?? await agentLevelModelSelection(input.agentUserId, input.env),
-    platformProtocolForEngine(input.engineId),
+    protocol,
   )
+  // China build: an agent left on the harness's own model, or on its own key, runs the default platform model.
+  if (CN_BUILD && selection.source !== 'platform') {
+    if (!protocol) throw new Error(`${input.engineId} is not available in this edition`)
+    const modelId = REGION_MODELS.defaultModel[input.engineId] ?? REGION_MODELS.freeModel
+    selection = { source: 'platform', modelId, protocol }
+  }
   if (selection.source === 'default') return { selection, model: null, env: {}, access: null }
   if (selection.source === 'byok') return { selection, model: selection.modelId, env: {}, access: null }
 

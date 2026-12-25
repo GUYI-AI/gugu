@@ -1,3 +1,5 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { useIpRegionField } from '../safety/useSafety'
 import { useSettingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
@@ -32,7 +34,8 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
-import { useTeamAccount } from '@/features/team/context'
+import { edition } from '@gugu/edition/renderer'
+import { PhoneSpaceRows } from '../me/PhoneSpaceRows'
 
 interface NavItem {
   key: ActiveSection
@@ -45,7 +48,7 @@ type NavGroupId = SettingsGroupId | 'diagnostics'
 
 // Desktop organization is independent of the existing mobile Settings order.
 const DESKTOP_NAV_GROUPS: readonly { id: NavGroupId; sections: readonly ActiveSection[] }[] = [
-  { id: 'account', sections: ['account', 'team', 'subscriptions', 'usage'] },
+  { id: 'account', sections: ['account', 'organization', 'subscriptions', 'usage'] },
   { id: 'preferences', sections: ['general', 'data-import', 'interface', 'model', 'permissions', 'passwords'] },
   { id: 'work', sections: ['sessions', 'devices', 'browser', 'files'] },
   { id: 'diagnostics', sections: ['resource-monitor', 'help', 'about'] },
@@ -151,7 +154,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'usage',   labelKey: 'settings.nav.usage', il: <IlUsage />,   ib: <IbUsage />   },
   { key: 'files', labelKey: 'settings.nav.files', il: <Folder size={15} />, ib: <FolderFilled size={15} /> },
   { key: 'subscriptions', labelKey: 'settings.nav.subscriptions', il: <IlSubscriptions />, ib: <IbSubscriptions /> },
-  { key: 'team', labelKey: 'settings.nav.team', il: <Buildings size={15} />, ib: <Buildings size={15} /> },
+  { key: 'organization', labelKey: edition.settings.organizationLabelKey, il: <Buildings size={15} />, ib: <Buildings size={15} /> },
   { key: 'apps',    labelKey: 'settings.nav.apps', il: <IlApps />,    ib: <IbApps />    },
   { key: 'phone',   labelKey: 'settings.nav.phone', il: <IlPhone />,   ib: <IbPhone />   },
   { key: 'about',   labelKey: 'settings.nav.about', il: <IlAbout />,   ib: <IbAbout />   },
@@ -168,9 +171,15 @@ function warmSettingsSection(key: string): void {
   if (key === 'model' && platformModels.peek().state === 'unknown') void platformModels.prefetch()
 }
 
+/** China edition: my own IP region, under my number. */
+function IpRegionLine({ userId }: { userId: string }) {
+  const field = useIpRegionField(userId)
+  return field ? <div className="gg-settings-identity-id">{field.label} {field.value}</div> : null
+}
+
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
-  const sections = useSettingsSectionsForAccount(availableSections, useTeamAccount(), mobile)
+  const sections = useSettingsSectionsForAccount(availableSections, edition.account.useManaged(), mobile)
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
@@ -222,6 +231,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 </span>
               ) : t('settings.guguNumberUnassigned')}
             </div>
+            {CN_BUILD ? <IpRegionLine userId={user.id} /> : null}
           </div>
         )}
 
@@ -272,6 +282,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                     />
                   )
                 })}
+                {mobile && group.id === 'account' && <PhoneSpaceRows />}
                 </div>
               </div>
             )

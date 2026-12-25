@@ -10,12 +10,13 @@ import { OneLineQuote } from './OneLineQuote'
 import { ComposerCardMark } from './ComposerCardView'
 import { quoteLineText } from './quoteLineText'
 import { shownMemberName } from '../../lib/memberFallbackName'
+import { shownAs } from '../../lib/contactDisplayName'
 
 /** 被引那条是谁说的;说话的身份已移除时照样写名字,带「（已移除）」(#4028)。 */
 function quotedSenderName(msg: MessageItem, memberProfiles: Record<string, MemberProfileCardModel> | undefined): string | null {
   if (!msg.reply_to_sender_user_id) return null
   const sender = memberProfiles?.[msg.reply_to_sender_user_id]
-  return shownMemberName(resolveOrLoud(sender?.displayName, `reply sender ${msg.reply_to_message_id ?? msg.id}`), sender?.removedAt)
+  return shownMemberName(shownAs(resolveOrLoud(sender?.displayName, `reply sender ${msg.reply_to_message_id ?? msg.id}`), sender?.alias), sender?.removedAt)
 }
 
 /**
@@ -38,14 +39,14 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
   // A retracted original reads as gone once loaded. Before it loads the line comes from the server's reply preview,
   // which carries no words for it only after migration 20261219182500_close_message_retraction (that turns retracted
   // rows into deleted ones, which the preview skips); the same line before and after loading depends on it.
-  const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content, gone: !!source?.retracted_at },
-    noticeText ?? partialQuotedContent(msg)?.quoteText)
+  const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content, gone: !!source?.retracted_at, blocked: msg.reply_blocked || source?.blocked },
+    msg.reply_blocked || source?.blocked ? null : noticeText ?? partialQuotedContent(msg)?.quoteText)
   const sender = card ? t(composerCardCopy[card].head) : quotedSenderName(msg, memberProfiles)
   // @@@bubble-quote-width - the line is as wide as its words, never wider than the reply under it (one-line-quote.css).
   return <div className="gg-bubble-quote">
     <OneLineQuote variant="inline" mine={msg.is_mine} testId="message-reply-quote"
       lead={card && <ComposerCardMark type={card} agentUserId={quoterIsAgent ? msg.sender_user_id : null} size={12} />}
-      sender={sender} text={text}
+      sender={sender} senderPrivate={!card && !!memberProfiles?.[msg.reply_to_sender_user_id ?? '']?.alias} text={text}
       label={t('message.showQuoted')} onOpen={onShowMessage && target ? () => onShowMessage(target) : undefined} />
   </div>
 }

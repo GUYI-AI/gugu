@@ -975,13 +975,14 @@ export function buildExtensionEnvelope(input: {
  * 咕咕系统 adapter（#6593）：咕咕自己要告诉这条会话的一件事。发信方就是咕咕，与聊天里的系统消息同一个
  * 名字与锚（`Gugu` / `system:gugu`）；它不来自任何聊天，所以没有 chat 那几格。
  */
-export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; at: string }): string {
+export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; context?: string; at: string }): string {
   return renderDeliveryEnvelope({
     route: 'system',
     from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
+    ...(input.context ? { messageContext: input.context } : {}),
     content: input.content,
   })
 }

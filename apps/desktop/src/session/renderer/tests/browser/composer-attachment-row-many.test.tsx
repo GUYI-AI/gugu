@@ -2,6 +2,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatComposer, type ComposerAttachment } from '@gugu/session-ui/react/components'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -88,7 +89,7 @@ describe('real mobile composer attachment grid', () => {
     expect(viewed).not.toHaveBeenCalled()
   })
 
-  it('preserves desktop wrapping and visible names', async () => {
+  it('keeps every desktop chip the same size and says a reason of its own under them', async () => {
     harness = createReactHarness()
     await harness.render(<div style={{ width: 390 }}><SessionLocalizationProvider><ChatComposer
       attachments={Array.from({ length: 11 }, (_, i) => failed(i))} onSubmit={() => {}} /></SessionLocalizationProvider></div>)
@@ -97,7 +98,20 @@ describe('real mobile composer attachment grid', () => {
     expect(chips.at(-1)!.getBoundingClientRect().top).toBeGreaterThan(chips[0]!.getBoundingClientRect().top)
     const name = [...chips[0]!.querySelectorAll('span')].find(el => el.textContent === 'notes-0.txt')!
     expect(name.getBoundingClientRect().width).toBeGreaterThan(0)
-    expect(harness.container.querySelector<HTMLElement>('[data-slot="composer-attachment-error"]')!.getBoundingClientRect().height).toBe(0)
+    const reason = harness.container.querySelector<HTMLElement>('[data-slot="composer-attachment-error"]')!
+    expect(reason.getBoundingClientRect().height).toBeGreaterThan(0)
+    expect(reason.textContent).toContain(failed(0).meta)
+    expect(reason.querySelector('button')?.getBoundingClientRect().height ?? 0, 'the chip holds the retry').toBe(0)
+
+    const generic = translateSessionMessage('composer.attachmentUploadFailed')
+    const states: ComposerAttachment[] = [{ ...file(0), name: 'a.md' }, { ...file(1), name: `${'long name '.repeat(12)}.pdf` },
+      { ...file(2), state: 'uploading', progress: 40, meta: '40%' }, { ...file(3), state: 'error', meta: generic, retryable: true }]
+    await harness.render(<div style={{ width: 720 }}><SessionLocalizationProvider><ChatComposer
+      attachments={states} onAttachmentsChange={() => {}} onRetryAttachment={() => {}} onSubmit={() => {}} /></SessionLocalizationProvider></div>)
+    const sizes = [...harness.container.querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')].map(chip => chip.getBoundingClientRect())
+    expect(new Set(sizes.map(size => `${Math.round(size.width)}x${Math.round(size.height)}`)).size).toBe(1)
+    expect(sizes.filter(size => size.top === sizes[0]!.top), 'three to a row').toHaveLength(3)
+    expect(harness.container.querySelector<HTMLElement>('[data-slot="composer-attachment-error"]')!.getBoundingClientRect().height, 'the chip already says it').toBe(0)
   })
 
   it('limits real ordinary-chat file picks before preview work and allows a replacement after removal', async () => {

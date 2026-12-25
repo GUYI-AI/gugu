@@ -72,33 +72,13 @@ export async function listEndpointModels(
  */
 export const PROBE_OUTPUT_TOKENS = 16;
 
-/** Try a tiny request only after the person asks to test a named model. */
-export async function verifyEndpointModel(input: Endpoint, modelId: string, fetchImpl?: Fetch): Promise<ConnectionModelList> {
-  const { root, headers } = endpointRequest(input);
-  headers.set('content-type', 'application/json');
-  const messages = [{ role: 'user', content: 'OK' }];
-  const probes = {
-    'anthropic-messages': { path: '/messages/count_tokens', payload: { model: modelId, messages } },
-    'openai-responses': { path: '/responses', payload: { model: modelId, input: 'OK', max_output_tokens: PROBE_OUTPUT_TOKENS, store: false } },
-    'openai-chat-completions': { path: '/chat/completions', payload: { model: modelId, messages, max_completion_tokens: PROBE_OUTPUT_TOKENS } },
-    'gemini-generate-content': {
-      path: `/models/${encodeURIComponent(modelId.replace(/^models\//, ''))}:countTokens`,
-      payload: { contents: [{ parts: [{ text: 'OK' }] }] },
-    },
-  };
-  const { path, payload } = probes[input.protocol];
-  const result = await requestEndpoint<ConnectionModelList>(fetchImpl, root + path, { method: 'POST', headers, body: JSON.stringify(payload) }, input.env, async (response) => {
-    if (response.ok) return { kind: 'connected' };
-    return { kind: 'unlisted', reason: response.status === 401 || response.status === 403 ? 'unauthorized' : 'unreachable' };
-  }, { protocol: input.protocol, deadline: input.deadline });
-  return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
-}
-
 type ProtocolProbe = CustomModelProtocolProbe;
 type ProbeReason = ProtocolProbe['failures'][number]['reason'];
+/** What one request about a named model came to. */
+type ModelAnswer = 'connected' | Exclude<ProbeReason, 'no-model'>;
 
 /** The smallest generating request each protocol accepts; any 2xx proves the address speaks it. */
-async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelId: string): Promise<'connected' | ProbeReason> {
+async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelId: string): Promise<ModelAnswer> {
   const { root, headers } = endpointRequest(input);
   headers.set('content-type', 'application/json');
   const messages = [{ role: 'user', content: 'OK' }];
@@ -113,7 +93,7 @@ async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelI
   };
   const probe = probes[input.protocol];
   if (!probe) return 'refused';
-  const result = await requestEndpoint<'connected' | ProbeReason>(fetchImpl, root + probe.path, { method: 'POST', headers, body: JSON.stringify(probe.payload) }, input.env, async (response) => {
+  const result = await requestEndpoint<ModelAnswer>(fetchImpl, root + probe.path, { method: 'POST', headers, body: JSON.stringify(probe.payload) }, input.env, async (response) => {
     if (response.ok) return 'connected';
     if (response.status === 401 || response.status === 403) return 'unauthorized';
     return await saysModelNotServed(response) ? 'model-not-found' : 'refused';
@@ -121,16 +101,32 @@ async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelI
   return result.ok ? result.value : result.reason;
 }
 
-const MODEL_NOT_SERVED = /model_not_found|not_found_error[^}]{0,200}\bmodel\b|\bmodels?\b[^"\n]{0,160}\b(?:not found|does not exist|not supported)\b/i;
+const MODEL_NOT_SERVED = /model_not_found|"(?:UnsupportedModel|ModelNotOpen)"|not_found_error[^}]{0,200}\bmodel\b|\bmodels?\b[^"\n]{0,160}\b(?:not found|does not exist|not supported)\b/i;
 
 /**
  * The address's own word that it does not offer the model: OpenAI and the relays shaped like it answer `model_not_found`,
- * Anthropic a `not_found_error` naming the model, Gemini a 404 saying the model is not found. Only that word is read
- * (as a yes/no), never passed on.
+ * Anthropic a `not_found_error` naming the model, Gemini a 404 saying the model is not found, Volcengine Ark
+ * `UnsupportedModel` (outside the coding plan) or `ModelNotOpen` (not activated for the account):
+ * https://docs.volcengine.com/docs/ark/error-codes. Only that word is read (as a yes/no), never passed on.
  */
 async function saysModelNotServed(response: Response): Promise<boolean> {
   if (response.status !== 400 && response.status !== 404) return false;
   return MODEL_NOT_SERVED.test((await response.text().catch(() => '')).slice(0, 4096));
+}
+
+/**
+ * Asks each known endpoint about one model, side by side, only after the person asks to test it. One that takes it is
+ * enough: a provider may serve a model on some of its protocols only.
+ */
+export async function askEndpointsForModel(
+  endpoints: readonly { protocol: ModelProtocol; baseUrl: string }[],
+  input: { modelId: string; apiKey: string; env?: NodeJS.ProcessEnv },
+  fetchImpl?: Fetch,
+): Promise<ModelAnswer> {
+  const deadline = AbortSignal.timeout(CUSTOM_MODEL_PROBE_DEADLINE_MS);
+  const answers = await Promise.all(endpoints.map(({ protocol, baseUrl }) =>
+    sendMinimal(fetchImpl, { endpoint: baseUrl, protocol, apiKey: input.apiKey, env: input.env, deadline }, input.modelId)));
+  return (['connected', 'model-not-found', 'unauthorized'] as const).find((answer) => answers.includes(answer)) ?? answers[0] ?? 'unreachable';
 }
 
 /**

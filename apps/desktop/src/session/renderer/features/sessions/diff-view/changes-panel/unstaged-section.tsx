@@ -142,7 +142,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
         count={changes.length}
         selectionState={changesView.unstagedSelectionState}
         onToggleAll={() => changesView.toggleAllUnstaged()}
-        actions={<ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.changed')} />}
+        actions={hasChanges && <ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.changed')} />}
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {!hasChanges && (
@@ -160,7 +160,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
                   size="xs"
                   onClick={handleDiscardSelection}
                   title={translate('changes.discardSelected')}
-                  className="text-foreground-destructive"
+                  className="text-foreground-muted hover:text-foreground-destructive hover:no-underline [&:focus-visible:not([data-pointer-focus])]:text-foreground-destructive"
                 >
                   <Undo2 className="size-3" />
                   {translate('changes.discard')}
@@ -184,7 +184,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
                   disabled={!hasChanges}
                   onClick={handleDiscardAll}
                   title={translate('changes.discardAllChanges')}
-                  className="text-foreground-destructive"
+                  className="text-foreground-muted hover:text-foreground-destructive hover:no-underline [&:focus-visible:not([data-pointer-focus])]:text-foreground-destructive"
                 >
                   <Undo2 className="size-3" />
                   {translate('changes.discardAll')}

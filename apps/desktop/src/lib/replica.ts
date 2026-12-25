@@ -59,9 +59,9 @@ export function valueOf<V>(reading: Reading<V>): V | undefined {
 }
 
 /** The reading's own retry, for a 「重试」 drawn by hand beside its failure (none before the first answer). */
-export function retryOf(reading: Reading<unknown>): (() => void) | undefined {
+export function retryOf(reading: Reading<unknown>): (() => Promise<void>) | undefined {
   const retry = reading.state === 'unknown' ? undefined : reading.retry
-  return retry ? () => void retry() : undefined
+  return retry ? () => retry() : undefined
 }
 
 type Scope = 'account' | 'device'
@@ -481,11 +481,9 @@ function forgetAccount(id: string): void {
 }
 
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
-let identityGeneration: string | null = null
-export function followRendererSession(event: string, userId: string | null, generation?: string): void {
+export function followRendererSession(event: string, userId: string | null): void {
   if (userId) {
-    if (account.id && (account.id !== userId || (generation !== undefined && identityGeneration !== null && identityGeneration !== generation))) forgetAccount(account.id)
-    identityGeneration = generation ?? identityGeneration
+    if (account.id && account.id !== userId) forgetAccount(account.id)
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
@@ -493,7 +491,6 @@ export function followRendererSession(event: string, userId: string | null, gene
     return
   }
   if (event === 'SIGNED_OUT') {
-    identityGeneration = null
     if (account.id) forgetAccount(account.id)
     setAccount({ id: null, live: false })
     return
@@ -501,9 +498,7 @@ export function followRendererSession(event: string, userId: string | null, gene
   setAccount({ id: account.id, live: false })
 }
 
-const readIdentityGeneration = (user: { app_metadata?: Record<string, unknown> }) => String(user.app_metadata?.gugu_identity_generation ?? 0)
-observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
-  session ? readIdentityGeneration(session.user) : undefined))
+observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)
@@ -716,6 +711,37 @@ function retryOfKey(key: QueryKey): Retry {
     retries.set(hash, retry)
   }
   return retry
+}
+
+/**
+ * A pull on a page (@@@asked-for): every reading on screen is read again. Rejects when one stays unread: its read failed,
+ * or waits for a link that is down. One that had nothing to show before the pull is not counted: it says so where it
+ * would be, and on a phone some never answer (a computer's own settings). Settled when none is being read any more, not by the reads' promises: a paused one
+ * answers its promise at once, or never. Rejects too when one is still being read after `patienceMs`: the read carries
+ * on by itself, and nothing here goes on watching it.
+ */
+export async function refreshShown(patienceMs: number): Promise<void> {
+  const cache = queryClient.getQueryCache()
+  const shown = cache.findAll({ type: 'active', predicate: (query) => definitions.has(String(query.queryKey[0])) })
+  const blank = new Set(shown.filter((query) => query.state.status === 'error' && query.state.data === undefined))
+  for (const { queryKey } of shown) {
+    refreshAsked(definitions.get(String(queryKey[0]))!, { queryKey, exact: true }).catch(() => undefined) // the reading says it
+  }
+  let stop = () => {}
+  let late: ReturnType<typeof setTimeout> | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const settled = () => { if (shown.every((query) => query.state.fetchStatus !== 'fetching')) resolve() }
+      stop = cache.subscribe(settled)
+      late = setTimeout(() => reject(new Error('still reading')), patienceMs)
+      settled()
+    })
+  } finally {
+    clearTimeout(late)
+    stop()
+  }
+  const unread = shown.find((query) => !blank.has(query) && (query.state.fetchStatus === 'paused' || query.state.status === 'error'))
+  if (unread) throw unread.state.error ?? new Error('offline')
 }
 
 /**

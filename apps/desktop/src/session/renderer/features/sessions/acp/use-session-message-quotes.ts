@@ -7,16 +7,19 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
 import { resolveAttachmentMimeType } from '@gugu/core/shared/imageMime.mjs';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
-import { chatMenuFile, messageFileActions, useMessageFileHandlers, type MenuFile } from '@/components/chat/messageFileActions';
+import { chatMenuFile, messageFileActions, originalBytes, useMessageFileHandlers, type MenuFile } from '@/components/chat/messageFileActions';
+import { downloadAttachment } from '@/lib/attachmentBytes';
+import { deliveredSource } from '@renderer/lib/chat/delivered-message-presentation';
 import { rendererLogger } from '@/lib/log';
 import { platform } from '@/platform';
 import { notifyCopied } from '@/lib/copyFeedback';
+import { aiCopyText } from '@/lib/aiNote';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
 import { sessionMessageQuoteSource } from './session-message-quote';
 import { linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
-import { sessionForwardPieces } from './session-message-forward';
+import { fromAgent, sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
 import { openCommentLine } from '../annotations/selection-line';
@@ -44,10 +47,12 @@ type SessionMessageActions = {
 };
 
 /**
- * A task's own attachment as a menu's file (@@@message-menu-file): its bytes are read where its thumbnail reads them
- * (`resolveAttachment`). A path attachment is read only as a picture: a file there has nothing to read, so no Download.
- * Its name is a label ("Image 1"), so its type is its inline bytes', its path's, or, for one its strip draws as a picture
- * (no kind, or `image`), a picture's.
+ * A task's own attachment as a menu's file (@@@message-menu-file). One the words link (`fileLinkLines`) is a chat's file
+ * and is read as one: `resolveAttachment` answers only the row's thumbnail for it — a small picture, and nothing for a
+ * file that is not a picture. Any other has its bytes read where its thumbnail reads them (`resolveAttachment`); a path
+ * attachment is read only as a picture: a file there has nothing to read, so no Download.
+ * Its name may be a label ("Image 1"), so its type is its inline bytes', its path's, or, for one its strip draws as a
+ * picture (no kind, or `image`), a picture's.
  */
 function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: ChatCommands | undefined): MenuFile | null {
   if (!attachment) return null;
@@ -55,6 +60,9 @@ function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: Ch
   const readable = resolve && (attachment.kind !== 'file' || !path);
   const declared = /^data:([^;,]+)/.exec(attachment.dataUrl ?? '')?.[1] ?? (attachment.kind === 'file' ? undefined : 'image/*');
   const mimeType = resolveAttachmentMimeType(path ?? '', declared);
+  const linked = deliveredSource(attachment.href) ?? deliveredSource(attachment.id);
+  if (linked) return { fileName: attachment.name, mimeType,
+    read: () => originalBytes(linked), download: () => downloadAttachment(linked, attachment.name) };
   return { fileName: attachment.name, mimeType, ...(readable ? { read: async () => {
     const url = attachment.dataUrl ?? await resolve(attachment);
     if (!url) throw new Error('The attachment cannot be read');
@@ -134,6 +142,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const selection = menu.kind === 'selection' ? menu.text : undefined, at = menu.kind === 'selection' ? menu.at : null;
       const message = target.message();
       const text = selection ?? message.text;
+      const copied = (words: string, picked?: Range | null) => aiCopyText(words, message.role === 'assistant' || fromAgent(message.guguDelivery?.segments[0]?.facts), translateCurrent('transcript.aiNote'), picked);
       const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
       const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file'
         ? fileTargetRows(menu.file, message, current.sessionId, target.commands?.(), { mobile: !!acts.phone, ...latest.current.fileHandlers }) : {};
@@ -147,7 +156,8 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       // Android's handles stay with the system: Copy reads the adjusted selection.
       if (range) {
         void showRendererContentMenu([{ id: 'copy', label: translateCurrent('transcript.copySelection') }], { x: event.clientX, y: event.clientY }, range).then(action => {
-          if (alive.current && latest.current.store === current && action === 'copy') copy(text, root.ownerDocument.getSelection()?.toString());
+          const live = root.ownerDocument.getSelection(), adjusted = live?.toString();
+          if (alive.current && latest.current.store === current && action === 'copy') copy(copied(adjusted?.trim() ? adjusted : text, adjusted?.trim() && live?.rangeCount ? live.getRangeAt(0) : range));
         }).catch(error => log.error({ error }, 'Message copy menu failed'));
         return;
       }
@@ -162,7 +172,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         showRendererMessageMenu({
           x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles.at(0)?.fileName ?? '', about,
           ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user' } } : {}),
-          onCopy: about === 'image' || about === 'image-only' ? copyAttachment : usable(() => copy(text)),
+          onCopy: about === 'image' || about === 'image-only' ? copyAttachment : usable(() => copy(copied(text, selection === undefined ? undefined : at))),
           // Phone selections are copied only. Quotes need a durable source.
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
             // The files linked after the words are the quote's files: the card shows them, so their lines go.

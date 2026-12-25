@@ -24,6 +24,8 @@ export const UI_EVENTS = {
   sessionpageShareAgent: '__sessionpage_share_agent',
   // 设置「关于」与会话页报障入口共用同一个全局反馈弹窗(product spec)。
   sessionpageOpenFeedback: '__sessionpage_open_feedback',
+  /** The organization pages of a managed account: `detail.section` names one (`usage`, …). */
+  openOrganization: 'gugu:open-organization',
   // 会话页要打开设置(⌘, / 应用菜单 / 命令面板 / 浏览器工具栏):设置是壳的弹窗(product spec),
   // detail = { section?: ActiveSection },缺省落在「账户」。
   openSettings: '__open_settings',
@@ -44,6 +46,8 @@ export const UI_EVENTS = {
   createAgentInGroup: '__create_agent_in_group',
   // 「添加成员」 (detail = { chatId }): the shell draws the member picker (GroupAddMembersHost).
   addGroupMembers: '__add_group_members',
+  // 「添加好友」 from a place that is not a component (detail = { id, name, avatarUrl, currentUserId }): FriendRequestHost.
+  requestFriend: '__request_friend',
   // Something was asked of a chat (摩擦单 F10, 真源原则 13): a file or an App beside it (askChat, chat-tabs), a
   // message in its list (askReveal) — the view showing that chat takes it, now or when it shows it.
   chatAsked: '__chat_asked',

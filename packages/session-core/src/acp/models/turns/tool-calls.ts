@@ -52,6 +52,8 @@ export interface BaseToolCallItem {
   images?: ToolImage[];
   /** 历史传输投影里替代 `images` 的那一格:每张图的类型和大小。见 `ToolImageRef`。 */
   imageRefs?: ToolImageRef[];
+  /** The answered approval card of this call; see `ToolApproval`. */
+  approval?: ToolApproval;
   /**
    * 这次调用**留下了一个还在跑的后台任务**(claude 的 `run_in_background` Bash、
    * workflow),供应商给的任务 id(#5117)。停它时报给供应商的是这次调用的 `toolCallId`。
@@ -270,6 +272,30 @@ export function catalogCall(tool: string, rawInput: string | undefined): { tool:
   }
 }
 
+/**
+ * What a person answered on this call's approval card, as the card said it. Only gugu knows it: no provider record
+ * holds it, so it is kept on the call and drawn as the answered card.
+ */
+export const toolApprovalSchema = z.object({
+  /** The request's own title. */
+  title: z.string(),
+  /** What the card was about, and what it took from the request (`approvalFacts`). */
+  about: z.enum(['command', 'edit', 'read']).optional(),
+  purpose: z.string().optional(),
+  files: z.array(z.string()).readonly().optional(),
+  /** The agent's reason for asking. */
+  description: z.string().optional(),
+  /** The tool the agent named, for a call that is neither a command nor a file change. */
+  named: z.string().optional(),
+  /** The kind of the option chosen (`allow_once`, `reject_once`, …). */
+  answer: z.string(),
+  /** Words sent with a refusal. */
+  note: z.string().optional(),
+  /** The lines of a refused change (`diffLines`): a change that was not made is in no record. */
+  diff: z.array(z.string()).readonly().optional(),
+});
+export type ToolApproval = z.infer<typeof toolApprovalSchema>;
+
 const toolChildrenSchema: z.ZodType<ToolNode[]> = z.lazy(() => z.array(toolNodeSchema));
 
 export const baseToolCallItemSchema = z.object({
@@ -307,6 +333,7 @@ export const baseToolCallItemSchema = z.object({
   images: z.array(toolImageSchema).optional(),
   /** 发给手机那一份里的图(只有类型和大小);见 `toolImageRefSchema`。 */
   imageRefs: z.array(toolImageRefSchema).optional(),
+  approval: toolApprovalSchema.optional(),
   /** 供应商自己的工具名(标题是显示名时);见 BaseToolCallItem。 */
   toolName: z.string().optional(),
   /** 这次调用留下的后台任务 id;它还在跑,直到 `backgroundTaskDone`(#5117)。 */

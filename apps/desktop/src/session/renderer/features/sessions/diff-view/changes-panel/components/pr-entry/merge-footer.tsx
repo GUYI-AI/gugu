@@ -44,9 +44,9 @@ export function MergeFooter({
   const mergeStatusTitle = bypassEnabled ? translate('pr.bypassEnabled') : uiState.title;
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2.5">
+    <div className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-2">
       <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <MergeStatusIcon className={cn('size-4 shrink-0', iconClass)} />
           <p className="truncate text-sm leading-tight text-foreground">{mergeStatusTitle}</p>
         </div>

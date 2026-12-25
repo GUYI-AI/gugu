@@ -110,10 +110,26 @@ public class PrivateFileSinkTest {
     @Test public void invalidSizesDigestsAndPathNamesNeverAllocateAStage() throws Exception {
         File root = temporary.newFolder();
         for (long size : new long[] { -1, 9007199254740992L }) refuses(() -> new PrivateFileSink(root, "file", size, sha(new byte[0])));
-        for (String digest : new String[] { null, "", "a".repeat(63), "A".repeat(64), "g".repeat(64) })
+        for (String digest : new String[] { "", "a".repeat(63), "A".repeat(64), "g".repeat(64) })
             refuses(() -> new PrivateFileSink(root, "file", 0, digest));
         for (String name : new String[] { null, "", ".", "..", "../escape", "a/b", "a\\b", "line\nfeed", "nul\u0000byte" })
             refuses(() -> new PrivateFileSink(root, name, 0, sha(new byte[0])));
+        assertArrayEquals(new String[0], root.list());
+    }
+
+    @Test public void aDigestNamedAtCommitIsHeldToTheBytesLikeOneNamedAtTheStart() throws Exception {
+        File root = temporary.newFolder();
+        byte[] bytes = binary(PrivateFileSink.FRAME_BYTES + 3);
+        PrivateFileSink late = new PrivateFileSink(root, "late.mp4", bytes.length, null);
+        late.write(Arrays.copyOfRange(bytes, 0, PrivateFileSink.FRAME_BYTES));
+        late.write(Arrays.copyOfRange(bytes, PrivateFileSink.FRAME_BYTES, bytes.length));
+        assertArrayEquals(bytes, Files.readAllBytes(late.commit(sha(bytes)).toPath()));
+        late.abort();
+        for (String digest : new String[] { null, sha(new byte[0]) }) {
+            PrivateFileSink wrong = new PrivateFileSink(root, "wrong", 1, null);
+            wrong.write(new byte[] { 1 });
+            refuses(() -> wrong.commit(digest));
+        }
         assertArrayEquals(new String[0], root.list());
     }
 

@@ -3,7 +3,8 @@ import { readPhoneFreeCreditsStatus } from '../mobile/phone-free-credits/phoneFr
 import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
-import { schedulePhoneNotification } from './phoneNotificationOutlet'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
 import { conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
@@ -19,13 +20,15 @@ import { getLocaleSnapshot } from '@/i18n/runtime'
 import type { AppPlatform, SystemPermission, SystemPermissionState } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
-import { openInApps, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
+import { openInApps, saveStreamToDevice, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
 import { nativeMediaPermissions } from './capacitorMediaPermissions'
 import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
 import { openBrowser, subscribeBrowserFinished } from './capacitorOAuthBrowser'
 import { googleIdentityLinkUrl } from '../../shared/google-authorization-url'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
+
+import { phonePageSignInPlatform } from './mobileRuntimeRegistry'
 
 const base = createUnsupportedPlatform('capacitor', 'Capacitor')
 declare const __GUGU_TIER__: string
@@ -141,6 +144,9 @@ function backgroundWatchSettings({ label, text }: BackgroundWatchNotice) {
     silent: true,
     // 点它回到咕咕。
     resume: true,
+    // 系统通知类别页上的名字与说明:不给就是插件自带的包名和一句英文。
+    channelName: hostCatalog(resolvedLocale()).notificationChannels.backgroundWatch,
+    channelDescription: hostCatalog(resolvedLocale()).backgroundWatch.text,
     // 后台时告诉 WebView「你还看得见」,否则 Chromium 会把页面里的定时器冻掉。
     disableWebViewOptimization: true,
   }
@@ -173,6 +179,7 @@ const notificationChannels = registerPlugin<{
   ensureQuietChannel(options: { name: string }): Promise<{ id: string }>
   readStatus(options: { alertChannelId: string; silent: boolean }): Promise<{ enabled: boolean; importance?: number }>
   openSettings(options: { alertChannelId: string; silent: boolean; appWide: boolean }): Promise<void>
+  tidy(options: { channels: Array<{ id: string; name: string; description?: string }>; retired: string[] }): Promise<void>
 }>('GuguNotificationChannels')
 let channelsReady: Promise<string> | null = null
 
@@ -190,9 +197,28 @@ function ensureNotificationChannels(): Promise<string> {
   return channelsReady
 }
 
+/**
+ * Android keeps a category as it was made until it is made again, and keeps one nothing posts to any more. Renaming by
+ * ID leaves what the person chose for it (banner, sound) untouched; a category that does not exist yet is not made here.
+ * `default` is made by the local-notifications plugin on every start and nothing of ours posts to it.
+ */
+function tidyNotificationChannels(): Promise<void> {
+  const { notificationChannels: names, backgroundWatch } = hostCatalog(resolvedLocale())
+  return notificationChannels.tidy({
+    channels: [
+      { id: ALERT_CHANNEL_ID, name: names.alerts },
+      { id: 'gugu-alerts-quiet-v2', name: names.quiet },
+      { id: 'anuradev-capacitor-background-mode-id-v3-silent', name: names.backgroundWatch, description: backgroundWatch.text },
+      { id: 'phone-agent-host', name: names.phoneAgent },
+    ],
+    retired: ['default', 'gugu-alerts-quiet', 'anuradev-capacitor-background-mode-id-v3'],
+  })
+}
+
 
 export const capacitorPlatform: AppPlatform = {
   ...base,
+  ...phonePageSignInPlatform,
   accountClosure: nativeAndroidAccountClosure,
   accountClosureV2: nativeAndroidAccountClosureV2,
   textSelection: nativeTextSelection,
@@ -208,7 +234,8 @@ export const capacitorPlatform: AppPlatform = {
   },
   watchOpenedLinks: watchNativeOpenedLinks,
   readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,
-  capabilities: { ...base.capabilities, clipboard: true, barcodeScan: true, notifications: true, backgroundWatch: true, appUpdates: true, shareToApps: true, externalFileOpen: true, mobileApps: true, phoneDevice: true, get conversationNotifications() { return conversationNotificationsAvailable() }, get phoneAgentHost() { return nativePhoneAgentHostAvailable('android') } },
+  // 国内版第一版没有「手机当设备」;对应的系统权限和组件由 android/app/src/cn 的清单拿掉。
+  capabilities: { ...base.capabilities, clipboard: true, barcodeScan: true, notifications: true, backgroundWatch: true, appUpdates: true, shareToApps: true, externalFileOpen: true, mobileApps: true, phoneDevice: !CN_BUILD, get conversationNotifications() { return conversationNotificationsAvailable() }, get phoneAgentHost() { return nativePhoneAgentHostAvailable('android') } },
   async writeClipboardText(value) {
     await Clipboard.write({ string: value })
   },
@@ -240,8 +267,7 @@ export const capacitorPlatform: AppPlatform = {
     // The plugin retains a cold-start tap until this first subscription, after MainLayout is ready.
     void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
       if (!active || event.actionId !== 'tap') return
-      const chatId: unknown = event.notification.extra?.chatId
-      listener({ chatId: typeof chatId === 'string' && chatId.length > 0 ? chatId : null })
+      listener(localNotificationTap(event.notification.extra))
     }).then(
       (registered) => {
         handle = registered
@@ -308,6 +334,7 @@ export const capacitorPlatform: AppPlatform = {
   androidNotificationSettings: {
     read: (silent) => notificationChannels.readStatus({ alertChannelId: ALERT_CHANNEL_ID, silent }),
     open: (silent, appWide) => notificationChannels.openSettings({ alertChannelId: ALERT_CHANNEL_ID, silent, appWide }),
+    tidy: tidyNotificationChannels,
   },
   setBackgroundWatch,
   // @@@share-with-apps 系统分享两个方向,见 capacitorShare.ts。
@@ -315,6 +342,7 @@ export const capacitorPlatform: AppPlatform = {
   subscribeIncomingShares,
   openRemoteFile: openInApps,
   saveFile: saveToDevice,
+  saveStream: saveStreamToDevice,
   checkSystemPermission,
   async requestSystemPermission(permission) {
     if (permission === 'notifications') {

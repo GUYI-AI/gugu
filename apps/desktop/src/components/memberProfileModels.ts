@@ -4,6 +4,7 @@ import type { MemberProfileCardModel } from './MemberProfileCard'
 import type { Popover } from './ui/Popover'
 import { messageReferencedUserIds } from '../lib/messages/messageReferencedUserIds'
 import { isDom } from '@shared/dom-realm'
+import { shownAs } from '../lib/contactDisplayName'
 
 export type MemberProfileSide = 'left' | 'right'
 
@@ -47,6 +48,18 @@ export function toIdentityProfile(identity: Identity, role: GroupMemberRole = 'm
     agentStatus: identity.type === 'agent' ? identity.removed_at ? 'removed' : status : undefined,
     listenMode: agent?.listen_mode,
   }
+}
+
+/** A profile with my aliases: the person's, and in an agent's `ownerDisplayName` (only ever drawn) its owner's. */
+export function withMyAliases(profile: MemberProfileCardModel, aliases: Readonly<Record<string, string | null>>): MemberProfileCardModel {
+  const alias = aliases[profile.id]
+  const ownerAlias = profile.ownerUserId ? aliases[profile.ownerUserId] : null
+  if (!alias && !ownerAlias) return profile
+  return { ...profile, alias, ownerAlias }
+}
+
+export function memberShownName(profile: Pick<MemberProfileCardModel, 'displayName' | 'alias'>): string {
+  return shownAs(profile.displayName, profile.alias)
 }
 
 export function toHumanProfile(member: GroupMemberItem, identity: Identity): MemberProfileCardModel { return toIdentityProfile(identity, member.role, 'group') }

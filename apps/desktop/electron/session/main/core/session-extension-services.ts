@@ -29,7 +29,7 @@ type PromptLibrary = typeof import('./prompt-library/service').promptLibraryServ
 export const personalAppPrompts = async (): Promise<Pick<PromptLibrary, 'getPrompts' | 'editPrompts'>> =>
   (await import('./prompt-library/service')).promptLibraryService;
 type DesktopApp = typeof import('./app/service').appService;
-export const desktopOpenIn = async (): Promise<Pick<DesktopApp, 'openIn' | 'openInMenu' | 'rememberOpenIn'>> =>
+export const desktopOpenIn = async (): Promise<Pick<DesktopApp, 'openIn'>> =>
   (await import('./app/service')).appService;
 export const appAgentRoster = async (env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession(env);
 export const appLocalSessionAgent = async (sessionId: string, env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).localAgentForSession(sessionId, env);
@@ -117,17 +117,19 @@ export async function sessionIndexFacts() {
 export const appPageProtocol = () => Promise.all([import('./browser/leased-page-protocol'), import('./browser/page-protocol-maintenance')]);
 
 export async function desktopSessionPages() {
-  const [{ browserWebContentsRegistry }, [{ leasePageProtocol }]] = await Promise.all([
-    import('./browser/browser-webcontents-registry'), appPageProtocol(),
+  const [{ browserWebContentsRegistry }, { acquireBrowserPage }, views, [{ leasePageProtocol }]] = await Promise.all([
+    import('./browser/browser-webcontents-registry'), import('./browser/browser-page-runtime'),
+    import('./browser/browser-page-views'), appPageProtocol(),
   ]);
-  const find = (sessionId: string, browserId: string) => browserWebContentsRegistry.browserForConversation(browserId, { kind: 'session', sessionId });
-  return { find, leasePageProtocol };
+  const find = (sessionId: string, browserId: string) => browserWebContentsRegistry.browsersOfSession(sessionId).find(page => page.browserId === browserId);
+  const { browserPagePresentation, leaseBrowserPagePresentation, onBrowserPagePresentation } = views;
+  return { find, acquireBrowserPage, browserPagePresentation, leaseBrowserPagePresentation, onBrowserPagePresentation, leasePageProtocol };
 }
 
 export const appEditableContext = async () => (await import('./context-menu/editable-context-menu')).captureEditableContext;
 export const appContentMenu = async () => (await import('./context-menu/content-context-menu')).showContentContextMenu;
 export const serverBrowserFactory = async () => (await import('./browser/server-session-browser')).createServerSessionBrowser;
-export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/browser-page-views')).sessionPageForScreen(id);
+export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id);
 export const nativeSessionScreenModule = () => import('./browser/session-app-page-screen');
 export const nativeSessionScreen = async () => (await nativeSessionScreenModule()).connectSessionAppPageScreen;
 

@@ -1,9 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useContext, type CSSProperties } from 'react'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { AiWritten } from './aiWritten'
 import { metadataSeparator } from '@/i18n/format'
 import { Download, Lock } from '@/lib/icons'
 import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentTypeKey } from '@gugu/core/shared/ui/attachmentType'
-import { fileRowStyle } from '@gugu/session-shared/file-row'
+import { fileNameParts, fileRowStyle } from '@gugu/session-shared/file-row'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import '@gugu/session-shared/file-row.css'
 import type { ResourceContext } from '@/session/shared/resource-actions'
@@ -31,7 +33,10 @@ interface FileAttachmentCardProps {
 export function FileAttachmentCard({ file, isMine = false, details, readOnly = false, onOpen, onDownload, downloadLabel, resource }: FileAttachmentCardProps) {
   const { t } = useTranslation('messaging')
   const type = attachmentTypeKey(file)
-  const metadata = [readOnly ? t('attachmentView.readOnly') : null, formatAttachmentSize(file.sizeBytes), type ? t(`attachmentView.types.${type}`) : null].filter(Boolean).join(metadataSeparator())
+  const name = fileNameParts(file.fileName)
+  // First after the lock: the line is cut at its end, so the label must not be last.
+  const aiWritten = useContext(AiWritten) && CN_BUILD
+  const metadata = [readOnly ? t('attachmentView.readOnly') : null, aiWritten ? t('message.aiSent') : null, formatAttachmentSize(file.sizeBytes), type ? t(`attachmentView.types.${type}`) : null].filter(Boolean).join(metadataSeparator())
   const card = (
     <div className="gg-file-rows gg-hfile" data-mine={isMine || undefined} style={fileRowStyle() as CSSProperties}>
       <div className="gg-file-row" data-kind="file">
@@ -40,7 +45,7 @@ export function FileAttachmentCard({ file, isMine = false, details, readOnly = f
             <FileMark name={file.fileName} mime={file.mimeType} off={file.kind === 'image'} />
           </span>
           <span className="gg-file-row-text">
-            <span className="gg-file-row-name">{file.fileName}</span>
+            <span className="gg-file-row-name"><span>{name.stem}</span>{name.suffix}</span>
             <span className="gg-file-row-detail">{!details && readOnly ? <Lock size={12} aria-hidden="true" className="mr-0.5 inline-block align-[-1px]" /> : null}{details ?? metadata}</span>
           </span>
         </button>

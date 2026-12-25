@@ -76,4 +76,10 @@ describe('noticeAppsAutoUpdated', () => {
     noticeAppsAutoUpdated('local', { updated: [], asks: [{ id: 'radar', from: '0.3.0', version: '0.6.0' }] });
     expect(h.notices.map(({ key }) => key)).toEqual(['app-update-asks:radar@0.5.0', 'app-update-asks:radar@0.6.0']);
   });
+
+  it('the first news of a run forgets a card closed in an earlier one: the key’s number starts over', () => {
+    noticeAppsAutoUpdated('fresh', { updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [] });
+    noticeAppsAutoUpdated('fresh', { updated: [{ id: 'radar', from: '0.3.0', version: '0.4.0' }], asks: [] });
+    expect(h.dismissed).toEqual(['apps-auto-updated:fresh#0']);
+  });
 });

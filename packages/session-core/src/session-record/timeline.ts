@@ -1,5 +1,5 @@
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
-import { drawnWith, insertTurn, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
+import { drawnWith, insertTurn, placeWaiting, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
 import { InsertEchoes } from './insert-echoes';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -284,6 +284,8 @@ class RecordTimeline implements SessionTimeline {
   private storedPlaceholders = new Set<string>();
   private readonly ownInsertTurns = new Map<string, { input: Placeholder; turn: TranscriptTurn }>();
   private standalone: Placeholder[] = [];
+  /** Those of `standalone` the host placed in a turn that opened over them, by id: the turn (`PlacedInsert.opening`). */
+  private openedIn = new Map<string, string>();
   /** The undelivered inserts, oldest first: each drawn among the turns where it was sent (`placeholders`). */
   private undelivered: Placeholder[] = [];
   /** The same, by the id of the turn each is drawn as. */
@@ -717,7 +719,10 @@ class RecordTimeline implements SessionTimeline {
     if (this.disposed || inserts === this.inserts) return;
     this.inserts = inserts;
     this.insertsRevision += 1;
-    const own = inserts.flatMap(({ insert, place }) => place ? [] : [insert]);
+    // One the host placed in a turn that opened over it stands on its own here until this timeline has that turn.
+    const opening = inserts.filter(({ insert, place }) => place?.opening && !undelivered(insert));
+    this.openedIn = new Map(opening.map(({ insert, place }) => [insert.id, place!.turn]));
+    const own = inserts.flatMap(({ insert, place }) => place && !this.openedIn.has(insert.id) ? [] : [insert]);
     const ids = new Set(own.map(input => input.id));
     for (const id of this.ownInsertTurns.keys()) if (!ids.has(id)) this.ownInsertTurns.delete(id);
     this.standalone = own.filter(input => !undelivered(input));
@@ -958,11 +963,14 @@ class RecordTimeline implements SessionTimeline {
     const heldCount = live.length - (this.runtimeTurn ? 1 : 0);
     // An insert that came while nothing ran is a turn of its own until the agent's turn that took it has it. It stands
     // after the turns that had ended by then, before the turn that runs now. It is nobody's copy, and nothing is its.
-    const own = this.standalone.filter(input => !this.echoes.has(input.id)).map(input => this.ownInsertTurn(input));
+    // One the running turn opened over stands in that turn (`placeWaiting`).
+    const opened = this.openedOver();
+    const here = (id: string) => opened === this.inserts ? this.openedIn.get(id) : opened.find((one) => one.insert.id === id)?.place?.turn;
+    const own = this.standalone.filter(input => !this.echoes.has(input.id) && !all.some((one) => one.turn.id === here(input.id))).map(input => this.ownInsertTurn(input));
     // An undelivered message is nobody's copy: the runtime's turns replace their copies among the others only.
     const pending = this.undeliveredTurns;
     const others = pending.size ? tail.filter((turn) => !pending.has(turn.id)) : tail;
-    const drawn = withDrawnTurns(others, live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn)) })));
+    const drawn = withDrawnTurns(others, live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn), one.turn === this.runtimeTurn ? opened : this.inserts) })));
     const running = drawn.splice(drawn.length - live.length);
     const placed = others === tail ? drawn : byPlace(drawn, tail.filter((turn) => pending.has(turn.id)));
     const shown = [...placed, ...running.slice(0, heldCount), ...own, ...running.slice(heldCount)];
@@ -1012,14 +1020,21 @@ class RecordTimeline implements SessionTimeline {
     return turn;
   }
 
+  /** The inserts, those the running turn opened over placed in it also before the host says so (the two come by separate channels). */
+  private openedOver(): readonly HeldInsert[] {
+    const turn = this.runtimeTurn;
+    const waiting = turn && this.standalone.some((input) => !this.openedIn.has(input.id) && !this.echoes.has(input.id) && (input.sentAt ?? -Infinity) > (turn.startedAt ?? Infinity));
+    return waiting ? placeWaiting(turn, this.inserts) : this.inserts;
+  }
+
   /** A runtime turn as drawn among the inserts (`drawnWith`); the same object while neither changes. */
-  private withInsertsOf(turn: TranscriptTurn): TranscriptTurn {
-    if (this.inserts.length === 0) return turn;
-    const kept = this.insertedTurns.get(turn);
+  private withInsertsOf(turn: TranscriptTurn, inserts = this.inserts): TranscriptTurn {
+    if (inserts.length === 0) return turn;
+    const kept = inserts === this.inserts ? this.insertedTurns.get(turn) : undefined;
     if (kept?.revision === this.insertsRevision) return kept.value;
-    const value = drawnWith(turn, this.inserts,
+    const value = drawnWith(turn, inserts,
       (insert) => this.deps.onError?.(new Error(`timeline: the item insert ${insert.id} stood after is gone from turn ${turn.id}`)));
-    this.insertedTurns.set(turn, { revision: this.insertsRevision, value });
+    if (inserts === this.inserts) this.insertedTurns.set(turn, { revision: this.insertsRevision, value });
     return value;
   }
 
@@ -1089,7 +1104,8 @@ class RecordTimeline implements SessionTimeline {
     // Turns that went to the store are published once more as they were written, then let go.
     const shown = new Set(turns.map((turn) => turn.id));
     const leaving = [...this.leaving.values()].filter((turn) => !shown.has(turn.id));
-    this.leaving = new Map();
+    // One the runtime still draws has not left yet: it waits for the publish that no longer shows it.
+    this.leaving = new Map([...this.leaving].filter(([id]) => shown.has(id)));
 
     // 先把要变的都算出来放一边，确认真有变化才提交 —— seq 只在有变化时前进。
     const { staged, alive } = this.stagePublishedTurns([...leaving, ...turns], nextSeq);
@@ -1105,6 +1121,9 @@ class RecordTimeline implements SessionTimeline {
       this.published.delete(id);
       this.knowSeq(id, entry.turn.seq);
     }
+    // @@@remember-left - before the return below: a turn stored as it was published changes nothing here, and a reader
+    // that was away is still sent it only through `leftAt`.
+    for (const turn of leaving) this.leaveTail(turn.id, turn.seq, (staged.get(turn.id) ?? this.published.get(turn.id)!).touchedSeq);
     if (!dirty && staged.size === 0 && stagedSteps.size === 0 && settledSubagents.length === 0 && gone.length === 0) return;
 
     this.seq = nextSeq;
@@ -1112,7 +1131,6 @@ class RecordTimeline implements SessionTimeline {
       this.published.set(id, entry);
       this.removed.delete(id);
     }
-    for (const turn of leaving) this.leaveTail(turn.id, turn.seq, this.published.get(turn.id)?.touchedSeq ?? nextSeq);
     for (const id of gone) {
       // 轮消失只可能来自分叉/回滚：得显式告诉手机把它抹掉，否则它会永远挂在那儿。
       this.published.delete(id);
@@ -1348,7 +1366,12 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     title: request.title,
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(request.detail !== undefined ? { detail: request.detail } : {}),
+    ...(request.description ? { description: request.description } : {}),
     ...(request.tool !== undefined ? { tool: request.tool } : {}),
+    ...(request.about ? { about: request.about } : {}),
+    ...(request.purpose ? { purpose: request.purpose } : {}),
+    ...(request.files ? { files: request.files } : {}),
+    ...(request.readFiles ? { readFiles: request.readFiles } : {}),
     ...(request.options.length > 0 ? { options: request.options } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
     ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'

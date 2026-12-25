@@ -12,6 +12,7 @@ function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolea
   const dialog = { showMessageBox: vi.fn(async () => ({ response: 1 })) }
   const writeAppState = vi.fn((value: Record<string, unknown>) => { state = value })
   const globals = {
+    windowAppearance: () => null,
     readAppState: () => state,
     writeAppState,
     tellHostPresentationChanged: vi.fn(),

@@ -29,7 +29,8 @@ function sectionShares(expanded: ExpandedSections, span: number): number[] {
   return [...SECTIONS.map((key) => (expanded[key] ? rest / open : header)), open ? 0 : rest];
 }
 
-const Section = ({ children }: { children: React.ReactNode }) => <div className="flex h-full flex-col overflow-hidden">{children}</div>;
+// The divider is drawn over a section's last pixel; a folded one would show its hidden content through it.
+const Section = ({ children }: { children: React.ReactNode }) => <div className="flex h-full flex-col overflow-hidden pb-px">{children}</div>;
 
 export const ChangesPanel = observer(function ChangesPanel({ isVisible }: { isVisible?: boolean }) {
   const sessionView = useWorkspaceSurface();

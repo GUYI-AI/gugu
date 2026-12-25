@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { projectionInput, type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
 
@@ -31,12 +31,6 @@ describe('the person\'s input on a task page\'s picture, as page input (#1607 no
     expect(sessionAppPageInput({ kind: 'key', action: 'down', key: 'a', modifiers: ['meta'] }, frame, own)[0]!.params)
       .toMatchObject({ key: 'a', modifiers: 4, windowsVirtualKeyCode: 65 });
     expect(sessionAppPageInput({ kind: 'text', text: '你好' }, frame, own)).toEqual([{ method: 'Input.insertText', params: { text: '你好' } }]);
-    // An IME's uncommitted text is shown in the page; '' ends it without text.
-    expect(sessionAppPageInput({ kind: 'composition', text: 'nih', cursor: 3 }, frame, own))
-      .toEqual([{ method: 'Input.imeSetComposition', params: { text: 'nih', selectionStart: 3, selectionEnd: 3 } }]);
-    expect(projectionInput({ kind: 'composition', text: 'nih', cursor: 3 })).toEqual({ kind: 'composition', text: 'nih', cursor: 3 });
-    expect(() => projectionInput({ kind: 'composition', text: 'ni', cursor: 3 })).toThrow();
-    expect(() => projectionInput({ kind: 'composition', text: 'ni', cursor: 0.5 })).toThrow();
     // Leaving releases exactly what is still held.
     expect(releaseHeld(own).map(command => command.params)).toEqual([
       { type: 'keyUp', key: 'Enter' }, { type: 'keyUp', key: 'ArrowDown' }, { type: 'keyUp', key: 'a' },
@@ -45,7 +39,7 @@ describe('the person\'s input on a task page\'s picture, as page input (#1607 no
   });
 });
 
-function fakePage() {
+function fakePage(over: Pick<SessionAppPageScreenTarget, 'ordered' | 'surface'> = {}) {
   const emitter = new EventEmitter();
   let onFrame: ((frame: SessionAppPageScreenFrame) => void) | null = null;
   const page = {
@@ -58,6 +52,7 @@ function fakePage() {
     control: vi.fn(async () => {}),
     on: (event: 'state', listener: () => void) => emitter.on(event, listener),
     off: (event: 'state', listener: () => void) => emitter.off(event, listener),
+    ...over,
   } satisfies SessionAppPageScreenTarget;
   return { page, paint: (data = 'aGVsbG8=') => onFrame?.({ data, width: 1280, height: 720 }), destroy: () => emitter.emit('destroyed'),
     changed: () => emitter.emit('state') };
@@ -88,7 +83,7 @@ describe('a task page watched from another computer', () => {
   });
 
   it('hands each input to Chrome before the one before it is answered, in order, on an older picture too', async () => {
-    const { page, paint } = fakePage();
+    const { page, paint } = fakePage({ ordered: true });
     // A busy page: Chrome answers none of them yet.
     page.input.mockImplementation(() => new Promise(() => {}));
     const packets: ProjectionHostPacket[] = [];
@@ -109,6 +104,48 @@ describe('a task page watched from another computer', () => {
     expect(page.input.mock.calls.map(call => ((call as unknown[])[1] as { text: string }).text))
       .toEqual(Array.from({ length: 100 }, (_, index) => String(index + 1)));
     viewer.close();
+  });
+
+  it('a tab on this computer takes an input only after the one before it, so Enter does not overtake the text', async () => {
+    const { page, paint } = fakePage();
+    let inserted: () => void = () => {};
+    page.input.mockImplementationOnce(() => new Promise<object>(resolve => { inserted = () => resolve({}); }));
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-screen-native', async () => page, packet => packets.push(packet));
+    paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    const text = viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'hello' } });
+    const enter = viewer.receive({ type: 'input', generation, frame: 1, sequence: 2, input: { kind: 'key', action: 'down', key: 'Enter' } });
+    await tick();
+    expect(page.input).toHaveBeenCalledTimes(1);
+    inserted();
+    await Promise.all([text, enter]);
+    expect(page.input).toHaveBeenLastCalledWith('Input.dispatchKeyEvent', expect.objectContaining({ key: 'Enter' }));
+    viewer.close();
+  });
+
+  it('two viewers of one tab share its screen: one capture, and one of them drives at a time', async () => {
+    // This computer's tabs are wrapped anew for every viewer; the tab itself is the surface.
+    const surface = {};
+    const first = fakePage({ surface }), second = fakePage({ surface });
+    const packets: ProjectionHostPacket[][] = [[], []];
+    const one = await connectSessionAppPageScreen('task-screen-shared', async () => first.page, packet => packets[0]!.push(packet));
+    const two = await connectSessionAppPageScreen('task-screen-shared', async () => second.page, packet => packets[1]!.push(packet));
+    first.paint();
+    await tick();
+    expect(second.page.startScreen).not.toHaveBeenCalled();
+    const [a, b] = packets.map(list => (list[0] as { generation: string }).generation);
+    await one.receive({ type: 'ack', generation: a!, frame: 1 });
+    await two.receive({ type: 'ack', generation: b!, frame: 1 });
+    const input = { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } as const;
+    await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 1, input });
+    await expect(two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input })).rejects.toThrow('controlled by another viewer');
+    one.close();
+    two.close();
+    await tick();
+    expect(first.page.stopScreen).toHaveBeenCalledOnce();
   });
 
   it('the toolbar there sees where the page is as it changes, and drives it', async () => {

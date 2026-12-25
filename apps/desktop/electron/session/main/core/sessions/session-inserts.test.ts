@@ -26,6 +26,7 @@ const submitted = (id: string): TranscriptItem => ({ kind: 'message', id: `nativ
   _meta: { guguClientMessageId: id } });
 const turn = (id: string, items: TranscriptItem[], ended = false): TranscriptTurn => ({ id, seq: 1, initiator: 'user', startedAt: 1000, items,
   ...(ended ? { endedAt: 2000, outcome: { kind: 'done' as const } } : {}) });
+const tool = (id: string): TranscriptItem => ({ kind: 'execute-tool-call', id, seq: 1, toolCallId: id, title: id, status: 'done' });
 const holds = (sessionId: string, id: string) => sessionInserts(sessionId).some((one) => one.insert.id === id);
 
 describe('the host lets go of a message on its own once the turn that took it ends', () => {
@@ -36,7 +37,8 @@ describe('the host lets go of a message on its own once the turn that took it en
     view = lifeOf('late-commit', []);
     expect(holds('late-commit', 'a')).toBe(true);
     runningTurnIs('late-commit', turn('A', [submitted('a')]));
-    runningTurnIs('late-commit', turn('B', [submitted('b')]));
+    // B's own message was sent after `a`: a turn starts at the send of the message that opens it.
+    runningTurnIs('late-commit', { ...turn('B', [submitted('b')]), startedAt: 5000 });
     // A's commit arrives while B runs (a late tail, a background command that ends).
     turnEnded('late-commit', turn('A', [submitted('a')], true));
     expect(holds('late-commit', 'a')).toBe(false);
@@ -206,5 +208,35 @@ describe('a terminal session', () => {
     expect(sessionInserts('pty-1')).toEqual([]);
     view = lifeOf('pty-1', []);
     expect(sessionInserts('pty-1')).toEqual([]);
+  });
+});
+
+describe('messages sent one after another while the session starts', () => {
+  const said = (id: string): TranscriptItem => submitted(id);
+  /** `lifeOf` sends every row at 4000: these one after another. */
+  const sentInOrder = (sessionId: string, rows: Row[], first = 0) => {
+    const life = lifeOf(sessionId, rows);
+    return { ...life, pending: { ...life.pending, items: life.pending.items.map((item, i) => ({ ...item, sentAt: 4000 + 100 * (first + i) })) } } as LifeView;
+  };
+
+  it('keep that order in the turn the first opens, with one sent before the agent read the second', () => {
+    view = sentInOrder('opened', [{ id: 'one', state: 'dispatching' }, { id: 'two', state: 'queued' }]);
+    expect(holds('opened', 'two')).toBe(true);
+    const running = { ...turn('T', [said('one')]), startedAt: 4000 };
+    runningTurnIs('opened', running);
+    view = sentInOrder('opened', [{ id: 'two', state: 'dispatching' }, { id: 'three', state: 'queued' }], 1);
+    expect(holds('opened', 'three')).toBe(true);
+    const ended = { ...running, items: [said('one'), tool('work'), said('two'), said('three')], endedAt: 9000, outcome: { kind: 'done' as const } };
+    expect(turnAsDrawn('opened', ended).items.map((item) => item.id)).toEqual(['native-one', 'two', 'three', 'work']);
+  });
+
+  it('are not placed in an Agent card\'s command turn, which comes before the card\'s own message', () => {
+    view = sentInOrder('card', [{ id: 'card', state: 'dispatching' }, { id: 'two', state: 'queued' }]);
+    expect(holds('card', 'two')).toBe(true);
+    const command = { kind: 'message', id: 'card:command', seq: 0, role: 'user', text: '/model x', _meta: { guguClientMessageId: 'card:command' } } as TranscriptItem;
+    runningTurnIs('card', { ...turn('C', [command]), startedAt: 4000 });
+    turnEnded('card', { ...turn('C', [command], true), startedAt: 4000 });
+    runningTurnIs('card', { ...turn('T', [said('card')]), startedAt: 4000 });
+    expect(sessionInserts('card').find((one) => one.insert.id === 'two')?.place).toMatchObject({ turn: 'T', after: 'native-card' });
   });
 });

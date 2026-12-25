@@ -10,10 +10,8 @@ import { useChatStore } from '../../store/chatContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
-/* 三个分区的空态 CTA 竖着排在一列窄边栏里，各自按文字长度收缩就是三种宽度。
-   用共享 <Button> 拿到统一的高度/字号/圆角，再给一个共同的最小宽度让三者对齐。 */
-const ctaStyle: React.CSSProperties = { minWidth: 104 }
 /* 无框文本动作。padding 撑到 44px 命中区、再用等量负 margin 抵消占位 ——
    移动壳（<720px）要求触控目标 ≥44px，而这里视觉上必须仍是「一行字」，不能真占 44px 高。
    ❌ 别写成 padding:0：那样命中区只有文字本身那 18px，手指点不中。 */
@@ -35,7 +33,7 @@ function StateWrap({ align, children, row }: { align: 'start' | 'center'; childr
         alignItems: row && !centered ? 'baseline' : (centered ? 'center' : 'flex-start'),
         justifyContent: row && !centered ? 'flex-start' : 'center',
         gap: row && !centered ? 10 : 8,
-        padding: centered ? '32px 16px' : '6px 8px 10px',
+        padding: centered ? '32px 16px' : '6px var(--contacts-note-inset, 8px) 10px',
         textAlign: centered ? 'center' : 'left',
       }}
     >
@@ -84,6 +82,7 @@ export function ContactsSectionState({
   isEmpty,
   cta,
   emptyLabel,
+  failed = '',
   onRetry,
   align = 'start',
 }: {
@@ -91,6 +90,8 @@ export function ContactsSectionState({
   isEmpty: boolean
   cta?: ContactsSectionCta | null
   emptyLabel?: string
+  /** What could not be read, by name: two of these can stand under each other. */
+  failed?: string
   onRetry?: () => void
   align?: 'start' | 'center'
 }): React.ReactElement | null {
@@ -100,12 +101,7 @@ export function ContactsSectionState({
   }
   if (status === 'error') {
     return (
-      <StateWrap align={align}>
-        <span style={captionStyle}>{t('common.loadFailed')}</span>
-        {onRetry ? (
-          <Button variant="secondary" size="sm" onClick={onRetry} style={ctaStyle}>{t('common.retry')}</Button>
-        ) : null}
-      </StateWrap>
+      <StateWrap align={align}><ReadFailed kind={align === 'center' ? 'page' : 'block'} message={failed} onRetry={onRetry} /></StateWrap>
     )
   }
   // status === 'ready'(权威快照)
@@ -117,10 +113,12 @@ export function ContactsSectionState({
 
 // 预接线:个人分区加载真值(从 store 读 contactsStatus + 重试),ContactsPanel 只传 isEmpty/onAddContact,
 // 不再 prop-drill 状态(冻结 god 文件不可增行)。onAddContact 缺省(标签过滤视图)→ 回退纯文案「暂无联系人」。
-export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'start' }: {
+export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'start', page = false }: {
   isEmpty: boolean
   onAddContact?: () => void
   align?: 'start' | 'center'
+  /** The page itself is empty (as ContactsAgentSectionState). */
+  page?: boolean
 }) {
   const { t } = useTranslation('contacts')
   const { contactsStatus, refreshContacts } = useContactsStore()
@@ -128,10 +126,12 @@ export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'sta
     <ContactsSectionState
       status={contactsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshContacts() }}
+      onRetry={() => refreshContacts()}
       align={align}
       emptyLabel={t('panel.noContacts')}
-      cta={onAddContact ? { caption: t('panel.noContactsYet'), actionLabel: t('panel.addContact'), onAction: onAddContact, testId: AUTOMATION_TEST_IDS.contactsPersonEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsPersonEmptyAction } : null}
+      failed={t('panel.contactsUnread')}
+      cta={onAddContact ? { caption: t('panel.noContactsYet'), actionLabel: t('panel.addContact'), onAction: onAddContact, testId: AUTOMATION_TEST_IDS.contactsPersonEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsPersonEmptyAction,
+        ...(page ? { art: <Illustration name="add-contact" />, hint: t('panel.noContactsPageHint') } : {}) } : null}
     />
   )
 }
@@ -152,9 +152,10 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
     <ContactsSectionState
       status={contactsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshContacts() }}
+      onRetry={() => refreshContacts()}
       align={align}
       emptyLabel={t('panel.noAgents')}
+      failed={t('panel.agentsUnread')}
       cta={onCreateAgent ? { caption: t(page ? 'panel.noAgentsPage' : 'panel.noAgentsYet'), actionLabel: t('panel.createAgent'), onAction: onCreateAgent, testId: AUTOMATION_TEST_IDS.contactsAgentEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsAgentEmptyAction,
         ...(page ? { art: <Illustration name="no-agents" />, hint: t('panel.noAgentsPageHint') } : {}) } : null}
     />
@@ -162,10 +163,11 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
 }
 
 // 预接线:群组分区加载真值(群来自会话投影:从 store 读 groupChatsStatus,重试 = 重读投影)。
-export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'start' }: {
+export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'start', page = false }: {
   isEmpty: boolean
   onCreateGroup?: () => void
   align?: 'start' | 'center'
+  page?: boolean
 }) {
   const { t } = useTranslation('contacts')
   const { groupChatsStatus } = useContactsStore()
@@ -174,10 +176,12 @@ export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'sta
     <ContactsSectionState
       status={groupChatsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshChats() }}
+      onRetry={() => refreshChats()}
       align={align}
       emptyLabel={t('panel.noGroups')}
-      cta={onCreateGroup ? { caption: t('panel.noGroupsYet'), actionLabel: t('panel.createGroup'), onAction: onCreateGroup, testId: AUTOMATION_TEST_IDS.contactsGroupEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsGroupEmptyAction } : null}
+      failed={t('panel.groupsUnread')}
+      cta={onCreateGroup ? { caption: t('panel.noGroupsYet'), actionLabel: t('panel.createGroup'), onAction: onCreateGroup, testId: AUTOMATION_TEST_IDS.contactsGroupEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsGroupEmptyAction,
+        ...(page ? { art: <Illustration name="join-group" />, hint: t('panel.noGroupsPageHint') } : {}) } : null}
     />
   )
 }

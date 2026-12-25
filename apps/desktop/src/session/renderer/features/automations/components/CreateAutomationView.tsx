@@ -128,7 +128,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
                 value={name}
                 onChange={setName}
                 placeholder={translate('automations.createNamePlaceholder')}
-                className="h-9 text-sm"
+                className="h-9 rounded-lg border border-solid border-border px-3 text-sm"
               />
             </Field>
             <AutomationSettingsFields

@@ -9,6 +9,7 @@
  *  - `Tray`:没有托盘。
  */
 import { EventEmitter } from 'node:events'
+import { windowAppearance } from '../foundation/window-appearance'
 import { headless } from '../sessionpage/host-api/server-shim'
 import { holdDirectory, holdsAnyDirectory, releaseHeldDirectories } from './server-account-instance-lock'
 
@@ -96,7 +97,10 @@ const serverAppExtras = {
   setAboutPanelOptions: (_options: unknown): void => {},
   setAppUserModelId: (_id: string): void => {},
   setBadgeCount: (_count?: number): boolean => false,
+  // An account's process of the desktop speaks its window's language (foundation/window-appearance.ts).
   getPreferredSystemLanguages: (): string[] => {
+    const window = windowAppearance()
+    if (window) return [window.locale]
     const lang = process.env.LANG?.split('.')[0]?.replace('_', '-')
     return lang ? [lang] : []
   },

@@ -30,7 +30,7 @@ export function VirtualizedChangesList<T extends ChangeRow>({
 }: VirtualizedChangesListProps<T>) {
   return (
     <GrowingList
-      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1', className)}
+      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1 [scrollbar-gutter:stable] pointer-fine:pr-0', className)}
       count={changes.length}
       getKey={(index) => changes[index]!.path}
       gap={2}

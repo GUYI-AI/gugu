@@ -20,7 +20,7 @@ export function registerGuguComputerTools(server: McpServer, session: () => Prom
     const { code, timeout_ms } = raw as z.infer<typeof schema>
     const { output, error } = await (await session()).run(code, timeout_ms ?? 30_000, signal)
     const content = output.map(part => 'image' in part
-      ? { type: 'image' as const, data: part.image, mimeType: 'image/png' }
+      ? { type: 'image' as const, data: part.image, mimeType: part.image.startsWith('/9j/') ? 'image/jpeg' : 'image/png' }
       : { type: 'text' as const, text: part.text })
     if (error !== undefined) content.push({ type: 'text', text: error })
     return { content: content.length ? content : [{ type: 'text' as const, text: 'Done.' }], ...(error !== undefined ? { isError: true } : {}) }

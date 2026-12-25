@@ -743,7 +743,8 @@
   }
   .mk-rail:not([data-open]) { display: none; }
   .mk-rail-button {
-    display: flex;
+    /* The forge has nothing to narrow: it puts the button away (expert-forge.css). */
+    display: var(--mk-rail-button, flex);
     width: var(--mk-rail-width);
     height: var(--control-h-md);
     flex: none;

@@ -26,6 +26,7 @@ import type {
   TranscriptThinking,
   ToolCallItem,
   ToolGroup,
+  ToolApproval,
   ToolImage,
   ToolNode,
   ToolStatus,
@@ -160,6 +161,8 @@ type ToolPayloadFields = {
   backgroundTaskId?: string;
   /** 那个后台任务的完成通知到了(#5117)。 */
   backgroundTaskDone?: true;
+  /** The answered approval card; see `ToolApproval`. */
+  approval?: ToolApproval;
 };
 
 function toolPayloadFields(params: ToolPayloadFields): ToolPayloadFields {
@@ -173,6 +176,7 @@ function toolPayloadFields(params: ToolPayloadFields): ToolPayloadFields {
     ...(params.backgroundTaskDone !== undefined
       ? { backgroundTaskDone: params.backgroundTaskDone }
       : {}),
+    ...(params.approval !== undefined ? { approval: params.approval } : {}),
   };
 }
 
@@ -212,6 +216,7 @@ export function createToolCallItem(params: {
   images?: ToolImage[];
   backgroundTaskId?: string;
   backgroundTaskDone?: true;
+  approval?: ToolApproval;
   terminalId?: string;
   exitStatus?: TerminalExit;
   locations: ReadonlyArray<NormalizedToolLocation>;

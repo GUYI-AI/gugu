@@ -157,3 +157,19 @@ describe('MessageList sender avatar mention', () => {
     expect(onMention).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('MessageList multi-select', () => {
+  it('draws a system notice as ever: no tick, nothing to press', async () => {
+    const onToggleSelect = vi.fn()
+    const rows = [
+      row('joined', 1, { content_type: 'system', sender_user_id: null, client_message_id: 'member-joined:joined:user-2' }),
+      row('words', 2),
+    ]
+    await renderList(rows, { rowProps: { ...rowPropsFor(rows), selectMode: true, onToggleSelect } })
+    expect(harness.container.querySelectorAll('[role="checkbox"]')).toHaveLength(1)
+    const notice = harness.container.querySelector<HTMLElement>('[data-testid="member-join-notice"]')!
+    expect(notice.closest('[inert]')).not.toBeNull()
+    await act(async () => { notice.click() })
+    expect(onToggleSelect).not.toHaveBeenCalled()
+  })
+})

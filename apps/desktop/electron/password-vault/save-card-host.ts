@@ -19,7 +19,7 @@ const openedSchema = z.strictObject({ requestId: z.string().uuid(), nonce: z.str
 function scopedSaveReply(reply: PasswordUiReply, pending: ReturnType<BetaPasswordSaves['card']>, requestId: string): PasswordUiReply {
   // A remote card cannot enumerate the vault, manage grants or reveal a stored secret.
   return reply.ok ? { ok: true, snapshot: { items: reply.snapshot.items.filter(item => item.reference.id === pending.view.credentialId),
-    approvals: [], saves: reply.snapshot.saves.filter(request => request.requestId === requestId), candidates: [], outcomes: reply.snapshot.outcomes?.filter(outcome => outcome.requestId === requestId) }, ...(reply.draft ? { draft: reply.draft } : {}) } : reply
+    approvals: [], saves: reply.snapshot.saves.filter(request => request.requestId === requestId), outcomes: reply.snapshot.outcomes?.filter(outcome => outcome.requestId === requestId) }, ...(reply.draft ? { draft: reply.draft } : {}) } : reply
 }
 
 function saveCardCommand(opened: z.infer<typeof openedSchema>, requestId: string, pending: ReturnType<BetaPasswordSaves['card']>) {
@@ -50,7 +50,7 @@ export function passwordSaveCardHandler(within: <R>(owner: string, operation: (v
           // A new proposal has no stored credential to read. Its draft must not depend on opening the vault.
           const items = pending.result === 'pending' && pending.view.credentialId ? (await value.items()).filter(item => item.reference.id === pending.view.credentialId) : []
           if (pending.result === 'pending' && pending.view.credentialId && !items.length) throw new Error('unavailable')
-          reply = { ok: true, snapshot: { items, approvals: [], saves: value.saves.pending(), candidates: [], outcomes: value.saves.outcomes() },
+          reply = { ok: true, snapshot: { items, approvals: [], saves: value.saves.pending(), outcomes: value.saves.outcomes() },
             ...(command.type === 'save-draft' ? { draft: value.saves.draft(input.requestId) } : {}) }
         }
         const scoped = scopedSaveReply(reply, pending, input.requestId)

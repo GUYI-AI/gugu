@@ -1,8 +1,5 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
-import './team-payment-checkout' // load order only: used by ./team-payment-host
-import { IdentityMigrationPause } from './account-identity-migration-pause'
-import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
@@ -15,6 +12,7 @@ import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } fro
 import { createClosureAuthChange } from './account-closure/auth-change'
 import type { createDesktopClosureService } from './account-closure/service'
 import './browser-user-agent-bootstrap'
+import './offshore-services'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
 import './server/usage-sync' // load order only: used by ./server/desktop-server-boot
@@ -117,7 +115,7 @@ import {
   setCoreLoggerFactory
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
-import { registerTeamPaymentHost } from './team-payment-host'
+import { edition as windowEdition } from '@gugu/edition/window'
 import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
@@ -163,8 +161,6 @@ import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
-import { settleResidualPlatformModelAccess } from './model-access'
-import { heldPlatformSessionsThatOutliveHost } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
@@ -243,6 +239,7 @@ import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-link-ipc' // load order only: used by ./ssh-machines-host
+import { callAccountApp } from './server/account-app-calls'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
@@ -326,6 +323,7 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
+import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
@@ -495,6 +493,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
   window: () => state.mainWindow,
   copy: () => hostCopy().accountProcess,
   homeChanged: (home) => {
+    state.emdashBridgeModule?.setWindowAppAccount(home?.accountId ?? null)
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
@@ -505,6 +504,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_UNREAD_CHANNEL, Object.fromEntries(accountUnread))
   },
+  appearance: () => ({ locale: currentHostLocale(), dark: readWindowTone() === 'dark' }),
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
 // Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
@@ -585,6 +585,7 @@ const {
   trayHost,
   refreshApplicationMenu,
 })
+if (accountProcessHost) hostPresentationListeners.add(() => accountProcessHost.appearanceChanged())
 
 const selfGuguNumber = createSelfGuguNumber({
   userId: accountId,
@@ -685,6 +686,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   setPrimaryGuguMcpHost: (host) => { state.primaryGuguMcpHost = host },
   stableMcpPersistence,
   integrationMcpServersFor: integrationMcp.serversFor,
+  signedInMcpServerFor: integrationMcp.signedInServerFor,
   integrationMcpLogger,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
@@ -759,17 +761,14 @@ registerAppServicesIpcHandlers({
   installUpdate: () => updateHost.installUpdate(),
   updaterLogger: () => updaterLogger,
 })
-const teamPaymentCheckout = registerTeamPaymentHost({
-  auth: readAuth,
-  getWindow: () => state.mainWindow,
-  title: () => hostCopy().teamPaymentTitle,
-})
+const editionHost = windowEdition.register({ auth: readAuth, getWindow: () => state.mainWindow })
 registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
   remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
+  accountProcessDevice: accountProcessHost?.deviceId,
   links: () => state.sshLinks,
   linkReaches,
   hasEmdashBridge: () => !!state.emdashBridge,
@@ -900,7 +899,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
-    teamPaymentCheckout.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
+    editionHost.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
@@ -923,26 +922,16 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
-const identityMigrationPause = new IdentityMigrationPause({
-  owner: accountId,
-  pause: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
-  settle: async () => {
-    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider())
-    if (settled.failed.length || heldPlatformSessionsThatOutliveHost().length) {
-      throw new Error('Account identity migration still has unsettled model sessions')
-    }
-  },
-  resume: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
-})
 registerAccountSessionIpcHandlers({
   state,
-  identityMigrationPause,
   accountId,
   humanAuthSessionIpc,
   accountProcesses: accountProcessHost,
   pageSignIns,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
+  serverMode: SERVER_MODE,
+  handleShellChannel,
 })
 
 registerDialogIpcHandlers({ mainWindow: () => state.mainWindow })
@@ -993,6 +982,7 @@ const reportShutdownPhase = (event: ShutdownPhaseEvent): void => {
   shutdownLogger.info(event, `[shutdown] phase=${event.phase} state=${event.state} elapsedMs=${event.elapsedMs}${error}`)
 }
 
+app.on('before-quit', () => shutdownLogger.info({ from: quitCaller(new Error().stack) }, 'quit asked'))
 // 正常退出:留一句,下次开机收残据此说「重启打断了这一轮」,❌ 说成没正常退出。
 app.on('before-quit', () => noteExitReason(app.getPath('userData'), 'restart'))
 app.on('before-quit', createRuntimeBeforeQuitHandler({
@@ -1208,6 +1198,11 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   if (state.emdashBridge) return state.emdashBridge
   return adoptEmdashBridge({
     emdashBridgeModule: () => state.emdashBridgeModule,
+    callAccountApp: request => {
+      const home = accountProcessHost?.home()
+      if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
+      return callAccountApp(state.sshLinks, home, request)
+    },
     setEmdashBridge: (bridge) => {
       state.emdashBridge = bridge
       // Beats before the agents were looked up kept the row's list; write the found one now, not at the next beat.

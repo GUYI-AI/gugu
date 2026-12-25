@@ -11,6 +11,7 @@ import type { MintGrant } from '../server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
 import { ifPresent, removeStoredFile, signOutRecordBeside } from '../server/stored-path'
 import { sessionDataDirFor } from '../../shared/session-layout'
+import type { WindowAppearance } from '../foundation/window-appearance'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -21,8 +22,9 @@ import { sessionDataDirFor } from '../../shared/session-layout'
  * nothing in there but the one carry of a key an earlier build sealed (account-process-host.ts @@@sealed-key-carry). The
  * process keeps its own key there, as a server's account does (electron-shim.ts @@@host-secret-key).
  *
- * The process's stdin is the window's control channel and stays open: the first line `{ account, directory }`,
- * then `{ op: 'grant', grant }` when the process asks for one; its end stops the process. A sign-out is a process of its
+ * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, appearance }`,
+ * then `{ op: 'grant', grant }` when the process asks for one, and `{ op: 'appearance', appearance }` whenever what the
+ * window is drawn in changes (foundation/window-appearance.ts); its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
@@ -46,6 +48,8 @@ export type AccountProcessesDeps = {
    * data was split per account (session-data-dir.ts `makeAccountDirectory`), and what of the machine's home is the
    * account's carried into its own (account-home-carry.ts). The process starts once this is done; it never makes it. */
   makeDirectory: (accountId: string) => void | Promise<void>
+  /** What the window is drawn in now (`appearanceChanged` says it moved). */
+  appearance: () => WindowAppearance
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
@@ -189,7 +193,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    */
   function start(accountId: string, mint: MintGrant, over: () => void): Entry {
     const t0 = Date.now()
-    const { child, ended, logFile } = spawnAccount(accountId, {})
+    const { child, ended, logFile } = spawnAccount(accountId, { appearance: deps.appearance() })
     const ready = Promise.withResolvers<RunningAccount>()
     let settled = false
     // Not coming up (it cannot serve, no grant, no report in time): that run is over.
@@ -425,6 +429,19 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       } finally {
         clearTimeout(timer)
         entry.pageSignIns.delete(id)
+      }
+    },
+
+    /** The window is drawn differently: every account's running process is told. One yet to start reads it in its first line. */
+    appearanceChanged(): void {
+      const appearance = deps.appearance()
+      for (const accountId of intents.keys()) {
+        const entry = liveRun(accountId)?.entry
+        if (!entry || entry.stopping) continue
+        writeLine(entry.child, { op: 'appearance', appearance }).catch((error: unknown) => {
+          // Ended meanwhile: its next start reads it.
+          if (!entry.stopping && entries.get(accountId) === entry) deps.log.error('the window\'s appearance did not reach the account process', { accountId, error: String(error) })
+        })
       }
     },
 

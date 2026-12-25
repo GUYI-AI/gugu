@@ -26,8 +26,8 @@ import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
-import { platform } from '@/platform'
 import { useDevicesStore } from '@/store/devicesContext'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
@@ -59,7 +59,9 @@ import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
-import { AgentPlaceTriggerContent, MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
+import { MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
+import { ChevronDown, Folder } from '@/lib/icons'
+import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import '../../components/session-watch/session-flow-catalog'
@@ -182,7 +184,8 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
+  const phoneAgents = usePhoneAgentsOffered()
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
@@ -200,7 +203,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
     <CreateTarget machine={machine ?? kept} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} place={{ ...place.control, label: placeLabel(place.where) }} scopeChatId={agentCardGroup?.chatId ?? null} />
+      busy={busy} configuration={configuration} newAgent scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   // Nothing to start in: said above the input, which stays (a send asks for the folder).
@@ -208,7 +211,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
   ) : place.readFailed ? <div className="gg-phone-place-read-failed"><MemoryReadFailed shown retry={place.retry} /></div>
   : place.unavailable && !loading && !error ? <>
-    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup || !platform.capabilities.phoneAgentHost ? 'noGroupComputer' : 'noOnlineComputer')}</p>
+    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : phoneAgents ? 'noOnlineComputer' : 'connectComputer')}</p>
     {!agentCardGroup && <PhoneHostSetupEntry />}
   </> : null
   return (
@@ -477,6 +480,7 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
+  const openAgentSheet = useRef<(() => void) | null>(null)
   // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
   const phoneTray = { scope: JSON.stringify([deviceId, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
@@ -627,25 +631,35 @@ function CreateOnMachine({
     {lastUsedNotice}
     {groupRecoveryNotice}
     {placeNotice}
-    {/* The new Agent's place: the desktop's one trigger (「computer · folder」) over the same folder choice. The model is
-        chosen with the composer's Agent key, as the desktop's with its composer model key, and named here in words. */}
+    {/* The new Agent's place and, under it, its agent and model, each a row in words that opens its choice (owner 12-24).
+        The folder's name comes first, then its computer. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
         aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
         disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>
-        <AgentPlaceTriggerContent label={folder.waiting ? null : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')} />
+        <Folder aria-hidden />
+        {folder.waiting ? <Unknown className="w-20" />
+          : <><span className="truncate">{folder.where?.folder ?? folder.where?.device ?? translateSessionMessage('groupAgent.chooseFolder')}</span>
+            {folder.where?.folder && <span className="gg-phone-target-device truncate">{folder.where.device}</span>}</>}
+        <ChevronDown aria-hidden />
       </ButtonPrimitive>
-      {/* owner 12-18: the model stays in sight as words beside the place; while its catalogue is read it holds the unknown
-          slot (❌ a loading sentence above, a raw id, then the name). */}
-      {deviceId && <span className="gg-phone-target-model" data-testid="phone-task-target-model">
+      {/* owner 12-18: the model stays in sight as words by the place; while its catalogue is read it holds the unknown
+          slot (❌ a loading sentence above, a raw id, then the name). A computer that is offline, or whose options could not
+          be read, has no read under way: no words and no slot. */}
+      {deviceId && online && !(optionsError && !options) && <ButtonPrimitive className={`${agentPlaceTriggerClassName} gg-phone-target-model`} data-testid="phone-task-target-model"
+        // Tappable while the default is still read, as the only way to another engine; the sheet lists no model until then,
+        // so none picked here is overwritten by the default.
+        aria-haspopup="dialog" disabled={targetBusy} onClick={() => openAgentSheet.current?.()}>
+        <PhoneAgentsGlyph />
         {readingModelDefault ? <Unknown className="w-16" />
-          : [options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}
-      </span>}
+          : <span className="truncate">{[options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}</span>}
+        <ChevronDown aria-hidden />
+      </ButtonPrimitive>}
     </div>
   </>
   const creationControls = target(targetBusy, {
-      options, selection, models, modelsState,
+      options, selection, models, modelsState, openSheet: openAgentSheet,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
         modelTouched.current = next.harness === selection.harness && (modelTouched.current || modelPicked === true)

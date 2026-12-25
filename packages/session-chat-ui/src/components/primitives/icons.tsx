@@ -12,7 +12,7 @@ export { MentionSymbolIcon } from './icons/MentionSymbolIcon';
 export { PlanCompletedIcon } from './icons/PlanCompletedIcon';
 export { PlanPendingIcon } from './icons/PlanPendingIcon';
 export { FileTile } from './icons/FileTile';
-export { IconChevronDown, IconChevronRight, IconGlobe } from './icons/OutputIcons';
+export { IconChevronDown, IconGlobe, IconMore } from './icons/OutputIcons';
 export { IconSquareTerminal } from './icons/IconSquareTerminal';
 export { IconUser } from './icons/IconUser';
 export { IconX } from './icons/IconX';

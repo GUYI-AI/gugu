@@ -24,7 +24,7 @@ import {
 import type { DeviceRpcAskerContext, DeviceRpcHandlerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
-import { MACHINE_SHELL_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
+import { MACHINE_SHELL_CHANNELS, OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
 import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
@@ -45,9 +45,12 @@ export const REMOTE_MACHINE_FACTS: ReadonlySet<string> = new Set(['app.getHomeDi
 const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
   ...windowChannels(NAMESPACE_ROUTES).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
   // Opens an App or a link's target on this machine's screen when nobody asked from an App page (gugu-links.ts).
-  'extensions.openLink',
+  'extensions.openLink', 'extensions.activate',
+  // This computer's Open in preferences are for its own window.
+  'app.openInMenu', 'app.rememberOpenIn',
   /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
   'sessions.reportSessionsOnScreen',
+  ...OWN_WINDOW_CHANNELS,
 ]);
 /** The layout memory of the screen showing the page (the account's, but never another computer's to write). */
 const REMOTE_DENIED_NAMESPACES = new Set(['viewState']);
@@ -238,6 +241,12 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       // The reader says what it can read packed; one that says nothing is sent every frame as it is.
       const pack = (payload as { pack?: unknown }).pack;
       openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK), askerPolicy(ctx));
+      // The window of this computer turned to this account, perhaps over a link open all along: it is told again which
+      // App background pages to run, having taken none while it showed another account.
+      if (ctx.window) {
+        void import('../core/apps/app-background').then(({ syncAppBackgrounds }) => syncAppBackgrounds())
+          .catch((error: unknown) => log.warn('[session-host-device] App backgrounds were not told', { error: String(error) }));
+      }
       return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
     },
     [SESSION_HOST_RPC.frame]: (payload) => forwardDeviceWindowFrames(clients, payload),

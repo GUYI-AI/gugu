@@ -221,7 +221,7 @@ export function permissionChannelError(
 /** 回答一个权限请求(ACP 腿)。提问走 `deliverQuestionAnswer`。 */
 export async function deliverPermissionDecision(
   target: SessionWriteTarget,
-  input: { itemId: string; optionId: string }
+  input: { itemId: string; optionId: string; note?: string }
 ): Promise<void> {
   const unavailable = permissionChannelError(target, 'permission');
   if (unavailable) throw unavailable;
@@ -230,6 +230,7 @@ export async function deliverPermissionDecision(
     sessionId: target.id,
     requestId: input.itemId,
     optionId: input.optionId,
+    ...(input.note ? { note: input.note } : {}),
   });
   if (!result.success) {
     throw new SessionWriteError(

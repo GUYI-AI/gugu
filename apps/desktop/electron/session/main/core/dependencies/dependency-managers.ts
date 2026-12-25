@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import type { Platform } from '@gugu/session-core/deps';
 import {
   CORE_DEPENDENCIES,
@@ -76,6 +77,8 @@ const localPlatform: Platform =
   process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux';
 
 export const localDependencyManager = new HostDependencyManager(localExecutionContext, {
+  // China build: a program of the person's own would bring its own settings and accounts with it.
+  ownedAgentsOnly: CN_BUILD,
   // 我们自己那棵树里的副本是我们亲手放的,不该跟路径猜测同级 —— 见 managed-agent-home.ts。
   installMethodDetector: createInstallMethodDetector(
     localExecutionContext,

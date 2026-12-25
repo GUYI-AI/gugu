@@ -161,7 +161,8 @@ export type RemoteHostsBridge = {
   matchServerVersion?(deviceId: string, options?: { retry?: boolean }): Promise<boolean>;
 };
 
-type RemoteHostsWindow = Window & { [REMOTE_HOSTS_BRIDGE_KEY]?: RemoteHostsBridge };
+export type InstalledRemoteHostsBridge = RemoteHostsBridge & { readonly lifetime: AbortSignal };
+type RemoteHostsWindow = Window & { [REMOTE_HOSTS_BRIDGE_KEY]?: InstalledRemoteHostsBridge & { release(): void } };
 
 /**
  * 心跳说它在;远程 SSH 的机器只看 SSH 这一条(要先登录 / 正在替它升级都不去连,升完那一刻再连)。到它的线只在这时开 ——
@@ -181,7 +182,7 @@ export function hostAcceptsWork(device: Pick<RemoteHostDevice, 'isOnline' | 'clo
   return !!device && deviceAcceptsWork({ is_online: device.isOnline, cloud_computer: device.cloudComputer });
 }
 
-export function findRemoteHostsBridge(): RemoteHostsBridge | null {
+export function findRemoteHostsBridge(): InstalledRemoteHostsBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as RemoteHostsWindow)[REMOTE_HOSTS_BRIDGE_KEY] ?? null;
 }
@@ -218,13 +219,20 @@ export function subscribeRemoteHostDevices(listener: () => void): () => void {
 
 export function installRemoteHostsBridge(bridge: RemoteHostsBridge): () => void {
   const w = window as RemoteHostsWindow;
-  w[REMOTE_HOSTS_BRIDGE_KEY] = bridge;
+  // A mount owns its clients and timers. Retire it before publishing a replacement,
+  // including a direct replacement where the old component has yet to unmount.
+  const previous = w[REMOTE_HOSTS_BRIDGE_KEY];
+  delete w[REMOTE_HOSTS_BRIDGE_KEY];
+  previous?.release();
+  const lifetime = new AbortController();
+  const installed = { ...bridge, lifetime: lifetime.signal, release: () => lifetime.abort() };
+  w[REMOTE_HOSTS_BRIDGE_KEY] = installed;
   window.dispatchEvent(new Event(REMOTE_HOSTS_BRIDGE_KEY));
   return () => {
-    if (w[REMOTE_HOSTS_BRIDGE_KEY] === bridge) {
-      delete w[REMOTE_HOSTS_BRIDGE_KEY];
-      window.dispatchEvent(new Event(REMOTE_HOSTS_BRIDGE_KEY));
-    }
+    if (w[REMOTE_HOSTS_BRIDGE_KEY] !== installed) return;
+    delete w[REMOTE_HOSTS_BRIDGE_KEY];
+    installed.release();
+    window.dispatchEvent(new Event(REMOTE_HOSTS_BRIDGE_KEY));
   };
 }
 

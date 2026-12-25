@@ -273,6 +273,8 @@ export type ResumeProject = {
   updatedAt: number;
   /** The person's last words in that session; its title when the bounded read holds none. */
   lastPrompt: string;
+  /** The agent's last words after that, when the bounded read holds them. */
+  lastReply: string | null;
   /** Sessions of this folder not imported yet, the one below included. */
   sessionCount: number;
   session: LocalSessionRow;

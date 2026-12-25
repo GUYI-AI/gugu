@@ -5,6 +5,7 @@ import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
 import type { AppPlatform, SystemPermission } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
+import { readSessionFeedback } from '../lib/diagnostics/sessionFeedback'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
 import { unavailableCapability } from './errors'
@@ -175,7 +176,7 @@ export const electronPlatform: AppPlatform = {
   async collectFeedback(context) {
     const api = electronApi()
     if (!api?.collectFeedback) throw unavailable('Feedback attachments')
-    return (await api.collectFeedback(context)) as FeedbackAttachments
+    return (await api.collectFeedback(context, await readSessionFeedback(context))) as FeedbackAttachments
   },
   async readDeviceFreeCreditsStatus(expectedUserId) {
     const api = electronApi()
@@ -246,16 +247,6 @@ export const electronPlatform: AppPlatform = {
   },
   async shareToApps() {
     throw unavailable('Share to other apps')
-  },
-  async prepareAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.prepareAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.prepareAccountIdentityMigration(ownerId)
-  },
-  async finishAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.finishAccountIdentityMigration(ownerId)
   },
   // Present only when main decides sign-outs (accounts in their own processes): the coordinator picks its way by it.
   commitAccountSignOut: globalThis.window?.electronAPI?.commitAccountSignOut,

@@ -20,12 +20,11 @@ import { appService } from '@main/core/app/service'
 import { appSettingsService } from '@main/core/settings/settings-service'
 import { settleTerminalEnabled } from '@main/core/settings/terminal-visibility'
 import { upgradeProjectPinsToSidebarOnce } from '@main/core/sessions/sidebar-pin-upgrade'
-import { applyKeyboardSettings } from '@main/core/settings/keyboard-settings'
 import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-profile-session'
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from '@main/core/acp/controller'
-import { initializeAgentConfigRuntimeProcess } from '@main/core/agent-config/controller'
+import { initializeAgentConfigRuntimeProcess, readCurrentCodexUsage } from '@main/core/agent-config/controller'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import { setConnectionConfigRootResolver, setSessionStatusFeed } from '@main/core/session-timeline/service'
 import { connectionConfigRoot } from '@main/core/agents/harness-connections'
@@ -67,7 +66,6 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   } catch (e) {
     log.error('sidebar pin upgrade failed; it runs again on the next start', { error: e })
   }
-  applyKeyboardSettings(await appSettingsService.get('keyboard'))
   setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
   await promptLibraryService.initialize()
 }
@@ -113,6 +111,7 @@ export function connectSessionHostServices({
   initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
+  readCurrentCodexUsage()
   acpAgentStatusBridge.initialize({ initialize: initializeAcpRuntimeProcess, onSpawned: onAcpRuntimeSpawned })
   installPlatformCheckpointFeed()
   // #6334 用量页的运行时长底账:同一条 'agent:status' 输出的第二个订阅者,外加每分钟一次与

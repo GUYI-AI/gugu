@@ -24,17 +24,18 @@ import { useParams } from '@renderer/lib/layout/navigation-provider';
 import { agentDetailHost } from './panel/market-detail-agent-devices';
 import { createAppOperations, AppOperationsContext } from '@renderer/features/apps/panel/app-pending';
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager';
-import { appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
+import { installedShown, appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { ReadFailed } from '@/components/ui/ReadFailed';
 
 const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const { params, setParams } = useParams('apps');
   const { agentDetail } = params;
   const location = appsLocation(params);
   const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
-  const installed = location.installed;
+  const installed = installedShown(location);
   // Experts show their Installed in their own tab (AppsSettingsCard), not on the Installed page.
   const listing = location.tab === 'experts' ? undefined
     : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
@@ -205,10 +206,7 @@ const AppMainPanel = observer(function AppMainPanel() {
         // ❌ 「已停用」 before the list says so.
         <div className="min-h-0 flex-1" data-testid="app-page-unknown" aria-busy="true" />
       ) : installed.state === 'error' ? (
-        <div className="flex flex-col items-start gap-2 text-sm text-foreground-muted" style={{ padding: 24 }} data-testid="app-page-unreadable">
-          <p>{translate('apps.loadFailed')}</p>
-          <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
-        </div>
+        <ReadFailed kind="block" className="p-6" data-testid="app-page-unreadable" message={translate('apps.loadFailed')} onRetry={retryOf(installed)} />
       ) : !main?.enabled ? (
         <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('apps.turnOnInSettings')}</p>
       ) : (
