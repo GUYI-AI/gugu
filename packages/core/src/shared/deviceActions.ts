@@ -67,7 +67,7 @@ export interface DeviceActionManifestEntry {
   input_schema: Record<string, unknown>
   available: boolean
   unavailable_reason?: DeviceActionUnavailableReason
-  /** 不可用时给人看的一句话(如「在咕咕的 设置 → 设备 → 这台电脑能做的事 里打开「日历」」)。 */
+  /** 不可用时给人看的一句话(如「在咕咕的 设置 → 本机控制 里打开「日历」」)。 */
   unavailable_detail?: string
 }
 

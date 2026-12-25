@@ -7,7 +7,7 @@
  */
 import { machineLimitMessage, MACHINE_LIMIT_NEXT_STEP, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { REMOTE_TUNNEL_OPEN, SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
-import { matchSupportedLocale } from '../../shared/locale'
+import { matchSupportedLocale, type SupportedLocale } from '../../shared/locale'
 
 const zhUsage = `用法:
   gugu-server                    运行咕咕 server(常驻;一般由系统服务拉起)
@@ -339,7 +339,11 @@ const en: typeof zh = {
 }
 
 /** `LC_ALL`, `LC_MESSAGES`, `LANG`, in the order the C library reads them for messages. */
-export function cliText(env: NodeJS.ProcessEnv = process.env): typeof zh {
+export function terminalLocale(env: NodeJS.ProcessEnv = process.env): SupportedLocale {
   const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG
-  return matchSupportedLocale(locale?.split(/[.@]/)[0]) === 'zh-CN' ? zh : en
+  return matchSupportedLocale(locale?.split(/[.@]/)[0]) === 'zh-CN' ? 'zh-CN' : 'en-US'
+}
+
+export function cliText(env: NodeJS.ProcessEnv = process.env): typeof zh {
+  return terminalLocale(env) === 'zh-CN' ? zh : en
 }

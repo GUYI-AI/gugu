@@ -222,6 +222,14 @@ const HOST_CATALOG = {
       restart: '现在重启',
       later: '稍后',
     },
+    /** 请求没得到回答时的那一句(electron/foundation/egress):任务里、工具结果里都原样显示,智能体也读它。 */
+    egress: {
+      proxyAuth: '代理要求登录，咕咕暂不支持需要认证的代理。请换一个不需要认证的代理，或在代理软件里放行咕咕后再试。',
+      tls: '咕咕连上了服务器，但证书校验没通过（常见于会解密 HTTPS 的代理或安全软件）。请把它的根证书装进系统信任库，或关掉 HTTPS 解密后再试。',
+      proxy: '咕咕连不上配置的代理。请检查代理软件和系统代理设置后再试。',
+      unreachable: '咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。',
+      modelNoAnswer: '模型请求未获得响应，请查看任务日志。',
+    },
     sessionPlatform: {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
@@ -421,6 +429,13 @@ const HOST_CATALOG = {
       unknown: 'Running tasks will be interrupted.',
       restart: 'Restart now',
       later: 'Later',
+    },
+    egress: {
+      proxyAuth: 'Your proxy requires a sign-in, which Gugu does not support. Use a proxy without one, or let Gugu bypass it in your proxy app, then try again.',
+      tls: 'Gugu reached the server, but its certificate could not be verified. A proxy or security app that decrypts HTTPS often causes this. Add its root certificate to the system trust store, or turn off HTTPS decryption, then try again.',
+      proxy: 'Gugu could not connect to your proxy. Check your proxy app and system proxy settings, then try again.',
+      unreachable: 'Gugu could not reach the server, so this request got no answer. Check your network or proxy settings, then try again.',
+      modelNoAnswer: 'The model request got no answer. See the task log for details.',
     },
     sessionPlatform: {
       credentialUnavailable: {
