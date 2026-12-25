@@ -12,6 +12,12 @@ import { createNode, createReactHarness } from '../../../support/testHarness'
 const fakes = vi.hoisted(() => ({
   notify: vi.fn<(entry: { title?: string | (() => string); description?: () => string; action?: unknown }) => void>(),
 }))
+// The edition is what knows the service's words for a limit; the team edition is not part of this repository.
+vi.mock('@gugu/edition/shared', async (original) => {
+  const { edition, ...rest } = await original<typeof import('@gugu/edition/shared')>()
+  const stops = new Map([['team_member_monthly_cap_reached', 'team-monthly-cap-reached'], ['team_credits_exhausted', 'team-credits-exhausted']])
+  return { ...rest, edition: { ...edition, creditStop: (code: string) => stops.get(code) ?? null } }
+})
 vi.mock('@/lib/notices', () => ({ notify: fakes.notify, dismissNotice: vi.fn() }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => ({ voiceInputLanguage: 'auto' }) }))
 vi.mock('@/lib/voice/voice-consent', () => ({ hasVoiceConsent: () => true }))

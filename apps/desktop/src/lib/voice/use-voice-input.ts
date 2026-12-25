@@ -44,8 +44,8 @@ const LEVELS = 600
 const REFUSAL_COPY = new Map<string | undefined, Parameters<typeof translate>[0]>([
   ['signed_out', 'guguCatalog.reason.signed-out'],
   ['membership_required', 'guguCatalog.reason.membership-required'],
-  ['team_member_monthly_cap_reached', 'transcript.allowanceReached'],
-  ['team_credits_exhausted', 'transcript.sharedCreditsExhausted'],
+  ['team-monthly-cap-reached', 'transcript.allowanceReached'],
+  ['team-credits-exhausted', 'transcript.sharedCreditsExhausted'],
 ])
 
 /** What a refused microphone says and where it is changed. */

@@ -1,4 +1,5 @@
 import type { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
+import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract'
 
 export type DataClient = ReturnType<typeof createGuguSupabaseClient>
 
@@ -12,6 +13,8 @@ export interface SharedEdition {
   accountTokenKind(accessToken: string): 'personal' | 'managed' | 'unknown'
   /** A link this edition takes as an authentication input; it must never reach extension navigation or logs. */
   isAccountLink(link: string): boolean
+  /** The reason this client words for the `reason_code` a refused spend carries; null for a word the edition does not know. */
+  creditStop?(reasonCode: string): GuguCatalogReason | null
 }
 
 /**
