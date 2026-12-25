@@ -466,6 +466,33 @@ async function lastAccountBefore(paths: ClaudeAuthSlotPaths): Promise<string> {
   return typeof kept?.lastAccount === 'string' ? kept.lastAccount : '';
 }
 
+type EarlierRecord = { home: ClaudeSignInHome; state: LiveState; rank: number[] };
+
+/** 各存放目录里从前的记录,最像活动根主人的在最前:Claude 账号对得上的先,然后是自己添加的连接,然后是新的。 */
+async function earlierRecords(paths: ClaudeAuthSlotPaths, homes: ClaudeSignInHome[], accountOf: (home: ClaudeSignInHome, id: string) => string, live: Account | null): Promise<EarlierRecord[]> {
+  const records: EarlierRecord[] = [];
+  for (const home of homes) {
+    const file = join(home.root, 'managed-live-account.json');
+    const state = await readLiveState(paths, file);
+    if (!state) continue;
+    records.push({ home, state: { ...state, account: accountOf(home, state.connectionId) },
+      rank: [Number(state.identity === live?.identity), Number(state.connectionId !== NATIVE), (await stat(file)).mtimeMs] });
+  }
+  return records.sort((a, b) => b.rank[0]! - a.rank[0]! || b.rank[1]! - a.rank[1]! || b.rank[2]! - a.rank[2]!);
+}
+
+/** 记下活动根里的登录是谁的;说不出是谁的(null)就另存副本,留成没登录。 */
+async function recordOwner(paths: ClaudeAuthSlotPaths, live: Account | null, owner: Omit<LiveState, 'identity'> & { identity?: string } | null): Promise<void> {
+  const identity = owner?.identity ?? live?.identity;
+  if (identity === undefined) return;
+  if (owner) return recordLiveState(paths, { ...owner, identity });
+  await underSwapLocks(paths, paths.vaultRoot(NATIVE), async () => {
+    const liveText = await paths.store.read(native(paths));
+    await backUpLive(paths, liveText);
+    await putLive(paths, liveText, null, null);
+  });
+}
+
 /**
  * 从前每个存放目录里各有一条记录,不写咕咕账号。只在新记录还没有时认一次:
  * - 和活动根里的 Claude 账号对得上的那条就是主人,几条都对得上取最新的。
@@ -476,22 +503,14 @@ async function lastAccountBefore(paths: ClaudeAuthSlotPaths): Promise<string> {
 async function adoptEarlierRecords(paths: ClaudeAuthSlotPaths, connectionIds: readonly string[]): Promise<void> {
   const { homes } = paths;
   if (!homes || await readLiveState(paths)) return;
-  const list = await homes.list(), mixed = await homes.mixed();
+  const list = await homes.list(), mixed = await homes.mixed(), own = !list.some((entry) => entry.root === homes.shared);
   const accountOf = (home: ClaudeSignInHome, id: string) =>
     home.root !== homes.shared ? home.account : id === NATIVE || connectionIds.includes(id) ? paths.account : '';
   const live = await readAccount(paths.nativeGlobalConfig);
-  const records: { home: ClaudeSignInHome; state: LiveState; rank: number[] }[] = [];
-  for (const home of list.some((entry) => entry.root === homes.shared) ? list : [...list, { account: '', root: homes.shared }]) {
-    const file = join(home.root, 'managed-live-account.json');
-    const state = await readLiveState(paths, file);
-    if (!state) continue;
-    records.push({ home, state: { ...state, account: accountOf(home, state.connectionId) },
-      rank: [Number(state.identity === live?.identity), Number(state.connectionId !== NATIVE), (await stat(file)).mtimeMs] });
-  }
+  const records = await earlierRecords(paths, own ? [...list, { account: '', root: homes.shared }] : list, accountOf, live);
   const last = await lastAccountBefore(paths);
-  const several = list.length > 1 || !!last && last !== paths.account && list[0]?.root !== homes.shared;
-  const newest = records.sort((a, b) => b.rank[0]! - a.rank[0]! || b.rank[1]! - a.rank[1]! || b.rank[2]! - a.rank[2]!)[0];
-  const held = several && live && newest?.state.identity !== live.identity ? undefined : newest;
+  const several = own && new Set([...list.map((entry) => entry.account), last || paths.account]).size > 1;
+  const held = several && live && records[0]?.state.identity !== live.identity ? undefined : records[0];
   // 只有一个账号又没有记录 = 从没换过,活动根里就是它的原生登录。
   if (!held && !several) return;
   const elsewhere = async (home: ClaudeSignInHome | undefined, identity: string) => {
@@ -501,21 +520,13 @@ async function adoptEarlierRecords(paths: ClaudeAuthSlotPaths, connectionIds: re
     }
     return null;
   };
-  const recordedNative = (home: ClaudeSignInHome, identity: string) => records.some(({ home: { root }, state }) =>
+  const unnamed = (home: ClaudeSignInHome, identity: string) => several && !records.some(({ home: { root }, state }) =>
     root === home.root && state.connectionId === NATIVE && state.identity === identity);
   for (const home of list) {
-    await retireNative(paths, home.root, async (identity) => several && !recordedNative(home, identity) || await elsewhere(home, identity) !== null);
+    await retireNative(paths, home.root, async (identity) => unnamed(home, identity) || await elsewhere(home, identity) !== null);
   }
-  const owner = live && (held?.state.connectionId ?? NATIVE) === NATIVE
-    ? await elsewhere(held?.home, live.identity) ?? (!held && last ? { account: last, connectionId: NATIVE } : null) : null;
-  if (owner && live) return recordLiveState(paths, { ...owner, identity: live.identity });
-  if (held) return recordLiveState(paths, held.state);
-  if (!live) return;
-  await underSwapLocks(paths, paths.vaultRoot(NATIVE), async () => {
-    const liveText = await paths.store.read(native(paths));
-    await backUpLive(paths, liveText);
-    await putLive(paths, liveText, null, null);
-  });
+  const other = live && (held?.state.connectionId ?? NATIVE) === NATIVE ? await elsewhere(held?.home, live.identity) : null;
+  await recordOwner(paths, live, other ?? held?.state ?? (last ? { account: last, connectionId: NATIVE } : null));
 }
 
 /** 活动根里的登录存回它主人的保管目录;那里已经有更新的就不动。 */
