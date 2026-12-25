@@ -40,8 +40,10 @@ import {
   type BrowserWindow,
   ipcMain,
   dialog,
+  powerMonitor,
   protocol,
 } from 'electron'
+import { deviceKind } from '../shared/device-kind'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
@@ -70,7 +72,7 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountAuth } from './account-ready'
+import { serveAccountAuth, serveAccountWindowCalls } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -479,6 +481,12 @@ if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
   serveAccountAuth(readAuth)
+  serveAccountWindowCalls({
+    announceVoiceCall: ({ sessionId, active, callId, prompt }) => announceVoiceCallHere(sessionId, active, callId, prompt),
+    deviceSlept: sleep => recordDeviceSleep(sleep),
+    // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
+    hostResumed: () => { powerMonitor.emit('resume') },
+  })
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
@@ -777,9 +785,14 @@ const {
   appActionsFor,
 })
 
-const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
+/** A voice call told to a session this process hosts. */
+async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
+  return await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false
+}
+// An account's process of this desktop answers it too: it is the device a phone calls (no window there, so no window IPC).
+const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(
   () => state.mainWindow?.webContents, accountId,
-  async (...args) => await state.emdashBridge?.announceAgentVoiceCall(...args) ?? false,
+  accountProcessHost?.announceVoiceCall ?? announceVoiceCallHere,
   createVoiceCallGateway(() => state.authProvider),
 )
 const recordingLog = createLogger('recording-stream')
@@ -1144,7 +1157,11 @@ const resumeAccountMessaging = createAccountResumeHandler({
   notifyCommands: () => state.deviceRuntimeHost?.notifyCommandsChanged(),
 })
 
-const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
+// With accounts in their own processes, the sessions and their activity are there: each is told of a sleep and a wake.
+const recordDeviceSleep = accountProcessHost?.deviceSlept ?? createDesktopSleepRecorder(loadEmdashBridge)
+const resumeFromNativeSleep = accountProcessHost
+  ? (source: string): void => { resumeAccountMessaging(source); accountProcessHost.hostResumed() }
+  : resumeAccountMessaging
 
 // @@@fail-loud(owner 拍板 2026-07-24):会话页起不来(桥缺件/资产损坏/boot 失败)= 应用级
 // 顶级错误,App 直接拒绝启动并显式报错——❌ 半残运行(聊天活着、会话页永远转)。
@@ -1251,7 +1268,7 @@ const startDesktop = createDesktopReadyStages({
     ensureIntegrationMcpHost: () => integrationMcp.ensureHost(),
     getAppGatewayHost,
   },
-  recordDeviceSleep, resumeAccountMessaging,
+  recordDeviceSleep, resumeAccountMessaging: resumeFromNativeSleep,
   reconcileSessionpagePlatformOnResume: () => state.reconcileSessionpagePlatformOnResume,
   remoteFileTempRoot, loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger,
   createWindow, focusMainWindow, applyDevicePreferences, keyboardChanged, loadMainWindowContents,

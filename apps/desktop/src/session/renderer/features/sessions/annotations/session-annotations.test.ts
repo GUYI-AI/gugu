@@ -148,6 +148,18 @@ describe('submitted annotation language', () => {
   });
 });
 
+describe('the file a comment is on', () => {
+  it('goes with the send as fileItemId; a computer path has none', () => {
+    const draft = new SessionAnnotations();
+    const item = '0b6f6a3e-5a8f-4d8e-9a43-2a7d0c1e9f10';
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item}` }, places: [{ at: { line: '3' } }], annotation: 'Why?' });
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item.toUpperCase()}#line=9` }, places: [], annotation: 'And here' });
+    draft.add({ kind: 'file', file: { name: 'local.md', target: '/home/me/local.md' }, places: [], annotation: 'Local' });
+    const sent = annotatedSend('', draft.items).annotations!;
+    expect(sent.map(a => a.fileItemId)).toEqual([item, item, undefined]);
+  });
+});
+
 describe('the conversation annotation draft', () => {
   it('shares a chat draft across tab and composer without aliasing any task or other chat', () => {
     const id = crypto.randomUUID();

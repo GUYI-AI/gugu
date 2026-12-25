@@ -379,7 +379,6 @@ export default {
       "mentions": "只通知 @ 的 {{count}} 个",
       "directed": "只通知这 {{count}} 个",
       "everyone": "通知所有人",
-      "passive": "不通知智能体，@ 谁通知谁",
       "listeningTitle": "主动收听，会通知（{{count}}）",
       "mentionsTitle": "只通知你 @ 的 {{count}} 个",
       "directedTitle": "只通知这 {{count}} 个",
