@@ -56,6 +56,8 @@ export const modelEndpointSchema = z.object({
 
 /** The thinking levels a person can declare for a custom model, lowest first. */
 export const CUSTOM_MODEL_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+/** The effort id an engine sends for `persistent`; only one that declares it (`declaredOnlyOptions`) can. */
+const PERSISTENT = 'persistent';
 export const customModelEffortLevelSchema = z.enum(CUSTOM_MODEL_EFFORT_LEVELS);
 export type CustomModelEffortLevel = z.infer<typeof customModelEffortLevelSchema>;
 
@@ -83,6 +85,11 @@ export const customModelEntrySchema = z.object({
   efforts: z.array(customModelEffortLevelSchema).max(CUSTOM_MODEL_EFFORT_LEVELS.length).optional(),
   /** The level a new session starts on; absent = the request carries none. */
   defaultEffort: customModelEffortLevelSchema.optional(),
+  /**
+   * The person checked Persistent: a way of working, not a depth, so it is offered beside `efforts` and is never the
+   * default. Its own key because 0.3.31 cannot save a connection whose `efforts` holds a value it does not know.
+   */
+  persistent: z.boolean().optional(),
   /** An explicitly selected models.dev ID for a relay ID that cannot be resolved directly. */
   modelsDevId: z.string().trim().min(1).max(200).optional(),
   contextWindow: z.number().int().positive().optional(),
@@ -163,19 +170,32 @@ export function customModelThinks(entry: Pick<CustomModelEntry, 'thinking'> | un
   return entry?.thinking ?? CUSTOM_MODEL_THINKING_DEFAULT;
 }
 
+type HarnessEffort = { kind: string; effortOptions?: Record<string, unknown>; declaredOnlyOptions?: Record<string, unknown> };
+
+/** The capability a custom model's levels are read in: the engine's list, plus its declared-only levels this model has. */
+export function customModelEffortCapability<T extends HarnessEffort | undefined>(
+  harnessEffort: T,
+  declared: readonly string[] | null | undefined,
+): T {
+  const added = Object.entries(harnessEffort?.declaredOnlyOptions ?? {}).filter(([id]) => declared?.includes(id));
+  return added.length ? { ...harnessEffort, effortOptions: { ...harnessEffort?.effortOptions, ...Object.fromEntries(added) } } as T : harnessEffort;
+}
+
 /**
  * The levels a session on this model can choose: the ones the person checked, else the matched catalog entry's, kept
  * to those the harness can send. None while thinking is off.
  */
 export function customModelEfforts(
-  entry: Pick<CustomModelEntry, 'effortCatalog' | 'efforts' | 'thinking'> | undefined,
-  harnessEffort: { kind: string; effortOptions?: Record<string, unknown> } | undefined,
+  entry: Pick<CustomModelEntry, 'effortCatalog' | 'efforts' | 'persistent' | 'thinking'> | undefined,
+  harnessEffort: HarnessEffort | undefined,
 ): string[] | null {
   const catalog = entry?.effortCatalog;
-  const options = harnessEffort?.kind === 'selectable' ? harnessEffort.effortOptions : undefined;
+  const listed = entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : []);
+  const declared: string[] = [...listed.filter((id) => id !== PERSISTENT), ...(entry?.persistent ? [PERSISTENT] : [])];
+  const capability = customModelEffortCapability(harnessEffort, declared);
+  const options = capability?.kind === 'selectable' ? capability.effortOptions : undefined;
   if ((!options && harnessEffort?.kind !== 'model-catalog') || !customModelThinks(entry)) return null;
-  const declared = entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : null);
-  const levels = declared?.filter((id) => id.toLowerCase() !== 'default' && (!options || Object.hasOwn(options, id))) ?? [];
+  const levels = declared.filter((id) => id.toLowerCase() !== 'default' && (options ? Object.hasOwn(options, id) : id !== PERSISTENT));
   return levels.length ? levels : null;
 }
 
@@ -359,6 +379,21 @@ function selectCustomEndpoint(
   }
   const chosen = input.harness ? input.connection.harnessProtocols?.[input.harness] : undefined;
   return (chosen && supported.includes(chosen) ? find([chosen]) : undefined) ?? find(supported);
+}
+
+/**
+ * `entry` as this harness reaches it through `connection`. Without Persistent behind the converter, which reads the
+ * word it is sent as (`disabled`) as thinking switched off.
+ */
+export function customModelServedEntry<T extends CustomModelEntry>(
+  entry: T | undefined,
+  connection: Parameters<typeof matchCustomModel>[0]['connection'] | undefined,
+  harness: { id: string; capabilities: { modelProtocols?: readonly HarnessWireProtocol[]; customModel?: { convertFrom?: readonly HarnessWireProtocol[] } } } | undefined,
+): T | undefined {
+  if (!entry?.persistent || !connection || !harness) return entry;
+  const { modelProtocols: protocols = [], customModel } = harness.capabilities;
+  const { converted } = matchCustomModel({ connection, modelId: entry.id, harness: harness.id, nativeProtocol: protocols[0], protocols, convertFrom: customModel?.convertFrom });
+  return converted ? { ...entry, persistent: undefined } : entry;
 }
 
 /** Resolve only within the provider addressing reported by this running custom session. */

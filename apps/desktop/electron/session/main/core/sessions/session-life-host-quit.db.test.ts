@@ -201,3 +201,49 @@ it('#1995 a worker that exits for good (no restart left) leaves its ready sessio
   expect(lifeStore.read('s').hold).toBeNull();
   await old.owner.signOut();
 });
+
+/** The app quits: starts are held, then every open session is torn down with its workspace, as the host does. */
+async function quit(old: ReturnType<typeof host>) {
+  old.owner.beginHostQuit();
+  await old.owner.stopForTeardown('s');
+  await old.owner.quiescent('s');
+}
+
+it('a session whose start failed starts on the next message after the app was quit and opened again, not before', async () => {
+  const old = host(); await old.owner.signIn('A');
+  old.handshake(async () => { throw new Error('engine missing'); });
+  old.send('first'); await old.owner.quiescent('s');
+  expect(old.owner.read('s').kind).toBe('failed');
+  await quit(old);
+
+  const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
+  expect(next.owner.read('s')).toMatchObject({ kind: 'failed' });
+  expect(next.owner.read('s').awaitsPerson).toBeUndefined();
+  expect(next.stages).toEqual([]);
+  next.send('second'); await next.owner.quiescent('s');
+  expect(next.dispatch.mock.calls.map(([, sent]) => sent.message.id)).toEqual(['first', 'second']);
+  await next.owner.signOut();
+});
+
+it('a failed start the person stopped still waits for them after the app was quit and opened again', async () => {
+  const old = host(); await old.owner.signIn('A');
+  old.handshake(async () => { throw new Error('engine missing'); });
+  old.send('first'); await old.owner.quiescent('s');
+  await old.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await quit(old);
+  const next = host(); await next.owner.signIn('A'); next.send('second'); await next.owner.quiescent('s');
+  expect(next.owner.read('s')).toMatchObject({ kind: 'failed', awaitsPerson: true });
+  expect(next.stages).toEqual([]);
+  await next.owner.signOut();
+});
+
+it.each(['stopped by the person', 'idle', 'running'])('a session %s when the app quits is as before when it opens again: at rest, not started', async (was) => {
+  const old = host(); await old.owner.signIn('A');
+  if (was !== 'idle') { old.send('first'); await old.owner.quiescent('s'); expect(old.owner.read('s').kind).toBe('ready'); }
+  if (was === 'stopped by the person') await old.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await quit(old);
+  const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
+  expect(next.owner.read('s')).toMatchObject({ kind: 'dormant', hold: 'user-stop' });
+  expect(next.stages).toEqual([]);
+  await next.owner.signOut();
+});
