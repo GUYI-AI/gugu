@@ -3,15 +3,15 @@ import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { CLISpinner } from '@renderer/lib/components/cliSpinner';
 import { RelativeTime } from '@renderer/lib/ui/relative-time';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { cardKey, type FirstScreenCard, type PhoneCard } from './first-screen-model';
+import { cardKey, type FirstScreenCard } from './first-screen-model';
 import './first-screen-cards.css';
 
 /** Three equal cards under the title: what was last said in a project of this computer, or what an example produces. */
-export function FirstScreenCards<Card extends FirstScreenCard | PhoneCard>({ cards, picking, onPick }: {
-  cards: readonly Card[];
+export function FirstScreenCards({ cards, picking, onPick }: {
+  cards: readonly FirstScreenCard[];
   /** The card being opened: none can be pressed meanwhile. */
   picking: string | null;
-  onPick: (card: Card) => void;
+  onPick: (card: FirstScreenCard) => void;
 }) {
   const { locale, translate } = useSessionMessages();
   return (
