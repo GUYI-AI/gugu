@@ -54,9 +54,9 @@ function Shell() {
 }
 
 const model: AgentDetails = {
-  name: '小菜', bio: '看测试的', avatar: null, paused: false, autoReply: false, groups: 0,
+  name: '小菜', bio: '看测试的', avatar: null, paused: false, groups: 0,
   setPaused: vi.fn(), saveBio: vi.fn(async () => true), changePicture: vi.fn(async () => {}), rename: vi.fn(async () => {}),
-  setAutoReply: vi.fn(), archive: vi.fn(async () => true),
+  archive: vi.fn(async () => true),
 };
 
 let harness: ReturnType<typeof createReactHarness> | undefined;
@@ -88,8 +88,6 @@ it('draws what changes my agent, and hands 指令 to the shell to draw', async (
   await mount('mine');
   await expect.element(page.getByTestId('agent-details-bio')).toHaveTextContent('看测试的');
   await expect.element(page.getByTestId('session-details-groups')).toHaveTextContent('暂无');
-  await page.getByTestId('session-details-auto-reply').click();
-  expect(model.setAutoReply).toHaveBeenCalledExactlyOnceWith(true);
 
   await page.getByTestId('session-details-more').click();
   await expect.element(page.getByTestId('session-details-copy-agent-id')).toBeVisible();
@@ -109,13 +107,13 @@ it('is there for my agent while its session is not loaded', async () => {
   loaded.session = false;
   await mount('mine');
   await expect.element(page.getByTestId('session-details-name')).toHaveTextContent('小菜');
-  await expect.element(page.getByTestId('session-details-auto-reply')).toBeVisible();
+  await expect.element(page.getByTestId('session-details-instructions')).toBeVisible();
   expect(page.getByTestId('session-details-search').query()).toBeNull();
 });
 
 it.each([['someone else\'s agent', 'theirs'], ['the retired personal assistant', 'assistant']])('changes nothing of %s', async (_who, agentUserId) => {
   await mount(agentUserId);
-  for (const testId of ['agent-details-bio', 'session-details-instructions', 'session-details-groups', 'session-details-auto-reply']) {
+  for (const testId of ['agent-details-bio', 'session-details-instructions', 'session-details-groups']) {
     expect(page.getByTestId(testId).query()).toBeNull();
   }
   await page.getByTestId('session-details-more').click();

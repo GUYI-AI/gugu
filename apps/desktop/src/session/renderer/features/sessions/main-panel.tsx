@@ -223,7 +223,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
     const accountGone = connection === 'notSignedIn' || (connection === 'offline' && device?.signInExpiredAt !== undefined);
     const help = device && (connection === 'offline' || connection === 'sign-in' || accountGone)
       ? <DeviceOfflineHelp name={device.label} signIn={accountGone ? 'gugu' : connection === 'sign-in' ? 'ssh' : undefined} /> : null;
-    // My own agent's 详情 needs no machine (pause, name, auto-reply and the rest are the account's): it stays beside.
+    // My own agent's 详情 needs no machine (pause, name and the rest are the account's): it stays beside.
     if (!isOwnedAgentPeer(sessionAgentBindings.bindingFor(sessionId)?.agentUserId)) return <ColdSessionStrip>{help}</ColdSessionStrip>;
     return (
       <ColdSessionStrip>

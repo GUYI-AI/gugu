@@ -5,10 +5,7 @@ import { useMyAgent } from '../../hooks/useContact'
 import { agentDetailsBridge, type AgentDetails } from '../../lib/agentDetailsBridge'
 import { validateAgentAvatarFileCode, type AgentAvatarValidationCode } from '../../lib/agentAvatar'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
-import { contactsService } from '../../lib/contacts'
-import { agentFailureAutoReply } from '../../lib/contactsReplicas'
 import { rendererLogger } from '../../lib/log'
-import { refreshFailure, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
 import { useContactsStore } from '../../store/contactsContext'
 import { useGroupMemberships } from '../contacts/groupMemberships'
@@ -39,11 +36,6 @@ function Publish({ agent }: { agent: ContactWithProfile }) {
     toast(title, 'error', messageForUser(error))
   }
   const pause = useAgentPause(agent, said(t('settings.profile.pauseFailed'), 'pause not changed'))
-  const autoReply = useReplica(agentFailureAutoReply, [agent.id])
-  const autoReplyFailed = !!refreshFailure(autoReply)
-  useEffect(() => {
-    if (autoReplyFailed) toast(t('settings.profile.failureAutoReplyUnread'), 'error')
-  }, [autoReplyFailed, t, toast])
   const memberships = useGroupMemberships(groupChats)
   const groups = memberships.state === 'ready' ? memberships.all(agent.id).length
     : memberships.state === 'error' ? 'failed' as const : undefined
@@ -65,9 +57,6 @@ function Publish({ agent }: { agent: ContactWithProfile }) {
       if (invalid) return toast(t(AVATAR_VALIDATION_KEYS[invalid]), 'error')
       await uploadAgentAvatar(agent.id, file).catch(said(t('settings.profile.saveFailed'), 'picture not saved'))
     },
-    setAutoReply: (on: boolean) => void contactsService.setAgentFailureAutoReply(agent.id, on)
-      .then(() => agentFailureAutoReply.set([agent.id], on))
-      .catch(said(t('settings.profile.failureAutoReplyFailed'), 'failure auto-reply not changed')),
     archive: async () => {
       try {
         const archived = await confirmOwnedAgentArchive(agent.id, agent.display_name, removeOwnedAgent)
@@ -86,14 +75,13 @@ function Publish({ agent }: { agent: ContactWithProfile }) {
     saveBio: (bio: string) => latest.current.saveBio(bio),
     rename: (name: string) => latest.current.rename(name),
     changePicture: (file: File) => latest.current.changePicture(file),
-    setAutoReply: (on: boolean) => latest.current.setAutoReply(on),
     archive: () => latest.current.archive(),
   }), [])
 
   const details = useMemo<AgentDetails>(() => ({
     name: agent.display_name, bio: agent.bio ?? '', avatar: agent.avatar ?? null, paused: pause.paused,
-    autoReply: valueOf(autoReply), groups, ...stable,
-  }), [agent.display_name, agent.bio, agent.avatar, pause.paused, autoReply, groups, stable])
+    groups, ...stable,
+  }), [agent.display_name, agent.bio, agent.avatar, pause.paused, groups, stable])
   useEffect(() => { agentDetailsBridge().publish(agent.id, details) }, [agent.id, details])
   useEffect(() => () => agentDetailsBridge().publish(agent.id, undefined), [agent.id])
   return null

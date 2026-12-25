@@ -13,8 +13,6 @@ export interface AgentDetails {
   bio: string
   avatar: string | null
   paused: boolean
-  /** undefined: not read yet (the switch is off and cannot be pressed). */
-  autoReply: boolean | undefined
   /** How many of my groups it is in; undefined while they are read. */
   groups: number | 'failed' | undefined
   setPaused: () => void
@@ -22,7 +20,6 @@ export interface AgentDetails {
   saveBio: (bio: string) => Promise<boolean>
   changePicture: (file: File) => Promise<void>
   rename: (name: string) => Promise<void>
-  setAutoReply: (on: boolean) => void
   /** true once it is archived. */
   archive: () => Promise<boolean>
 }

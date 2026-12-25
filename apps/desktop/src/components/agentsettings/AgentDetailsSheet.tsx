@@ -18,7 +18,6 @@ import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuSeparator } from '../ui/Menu'
 import { ReadFailed } from '../ui/ReadFailed'
 import { Sheet } from '../ui/Sheet'
-import { Switch } from '../ui/Switch'
 import { Unknown } from '../ui/Unknown'
 import { AgentGroupsPage } from './AgentGroupsPage'
 import { AgentAvatarButton, AgentBio } from './AgentIdentity'
@@ -113,13 +112,6 @@ function DetailsRoot({ agent, details, mobile, onPage, onClose }: {
         <PageRow testId="agent-details-groups" label={t('details.groups.title')} disabled={details.groups === 0} onClick={() => onPage('groups')}
           end={typeof details.groups !== 'number' ? undefined : details.groups ? t('details.groups.count', { count: details.groups }) : t('details.groups.none')} />
         <PageRow testId="agent-details-webhooks" label={messaging('group.webhooks.title')} onClick={() => onPage('webhooks')} end={<WebhookCount agentId={agent.id} />} />
-        <label className="mt-4 flex min-h-12 items-center gap-3 text-[length:var(--font-body)] font-medium leading-[var(--lh-body)]">
-          {t('settings.profile.failureAutoReply')}
-          <span className="ms-auto flex">
-            <Switch checked={details.autoReply === true} disabled={details.autoReply === undefined} onCheckedChange={details.setAutoReply}
-              aria-label={t('settings.profile.failureAutoReply')} data-testid="agent-details-auto-reply" />
-          </span>
-        </label>
       </div>
     </SettingsPageFrame>
   )

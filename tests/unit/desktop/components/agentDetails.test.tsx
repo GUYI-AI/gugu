@@ -34,10 +34,6 @@ vi.mock('../../../../apps/desktop/src/lib/archiveOwnedAgent', async (original) =
 vi.mock('../../../../apps/desktop/src/lib/confirmDanger', () => ({ confirmDanger: async () => true }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', async (original) => ({ ...await original<object>(), readRequiredDisplayIdentities: stubs.read }))
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({ ...await original<object>(), openedImRepository: async () => ({ putIdentities: async () => undefined }) }))
-vi.mock('../../../../apps/desktop/src/lib/contacts', async (original) => {
-  const module = await original<typeof import('../../../../apps/desktop/src/lib/contacts')>()
-  return { ...module, contactsService: { ...module.contactsService, readAgentFailureAutoReply: async () => false } }
-})
 vi.mock('../../../../apps/desktop/src/lib/chat', async (original) => {
   const module = await original<typeof import('../../../../apps/desktop/src/lib/chat')>()
   return { ...module, chatService: { ...module.chatService, setAgentListenMode: stubs.setListenMode, removeGroupMember: stubs.removeMember } }

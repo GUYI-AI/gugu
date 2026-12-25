@@ -2,7 +2,7 @@ import { observer } from 'mobx-react-lite';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/i18n/registerAgentsCatalog';
-import { AppWindow, Archive, Bell, Copy, Ellipsis, Folder, GitFork, LayoutGrid, Pin, PanelLeft, Reply, RotateCcw, Search } from '@/lib/icons';
+import { AppWindow, Archive, Bell, Copy, Ellipsis, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search } from '@/lib/icons';
 import { AgentAvatarButton, AgentBio } from '@/components/agentsettings/AgentIdentity';
 import { AgentPauseItem, ArchiveAgentItem, CopyAgentIdItem } from '@/components/agentsettings/AgentMenuItems';
 import { createInstructionsNav, type InstructionsNav } from '@/components/agentsettings/instructionsNav';
@@ -98,7 +98,7 @@ const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId
           {pages.rows}
           <ChildSessionsRow sessionId={sessionId} />
         </DetailsList>
-        <DetailsPreferences sessionId={sessionId} agentId={agentId} agent={agent} commands={commands} />
+        <DetailsPreferences sessionId={sessionId} agentId={agentId} commands={commands} />
       </DetailsPage>
     </div>
   );
@@ -191,12 +191,11 @@ const ChildSessionsRow = observer(function ChildSessionsRow({ sessionId }: { ses
   );
 });
 
-/** The switches: notifications, the auto-reply of an agent of mine, and the two pins of a loaded session. */
-const DetailsPreferences = observer(function DetailsPreferences({ sessionId, agentId, agent, commands }: {
-  sessionId: string; agentId: string | undefined; agent: AgentDetails | undefined; commands: ReturnType<typeof useSessionTabCommands>;
+/** The switches: notifications and the two pins of a loaded session. */
+const DetailsPreferences = observer(function DetailsPreferences({ sessionId, agentId, commands }: {
+  sessionId: string; agentId: string | undefined; commands: ReturnType<typeof useSessionTabCommands>;
 }) {
   const { translate } = useSessionMessages();
-  const { t } = useTranslation('agents');
   const { projectId } = useSessionViewContext();
   const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
   const chat = agentId ? agentChatOf(agentId) : null;
@@ -212,9 +211,6 @@ const DetailsPreferences = observer(function DetailsPreferences({ sessionId, age
         end={<DetailsSegmented value={chat.summary.notificationLevel} onChange={(level) => void setChatRowNotificationLevel(chat.chatId, level)
           .catch((error: unknown) => log.error('[session-details] notification level failed', { error: error instanceof Error ? error.message : String(error) }))}
           options={(['all', 'important', 'none'] as const).map((level) => ({ value: level, label: translate(`details.notify.${level}`) }))} />} /> : null}
-      {agent ? <DetailsRow icon={<Reply />} label={t('settings.profile.failureAutoReply')} title={t('settings.profile.failureAutoReplyHint')} testId="session-details-auto-reply"
-        end={<DetailsSwitch on={agent.autoReply === true} onChange={agent.setAutoReply} label={t('settings.profile.failureAutoReply')} />}
-        disabled={agent.autoReply === undefined} onClick={() => agent.setAutoReply(!agent.autoReply)} /> : null}
       {pin && command('pin') ? <DetailsRow icon={<Pin />} label={translate('details.pin')} testId="session-details-pin"
         end={<DetailsSwitch on={pin.pinned} onChange={(on) => pin.setPinned(on)} label={translate('details.pin')} />} onClick={() => pin.setPinned(!pin.pinned)} /> : null}
       {sidebarPin && command('sidebar-pin') ? <DetailsRow icon={<PanelLeft />} label={translate('details.pinToSidebar')} testId="session-details-sidebar-pin"
