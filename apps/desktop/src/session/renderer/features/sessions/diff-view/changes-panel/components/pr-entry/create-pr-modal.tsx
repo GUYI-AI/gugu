@@ -114,10 +114,11 @@ export const CreatePrModal = observer(function CreatePrModal({
     setIsCreating(true);
     try {
       if (push) {
-        // A branch the remote has not seen yet is published, not pushed.
-        const pushResult = repo && !isOnRemote
-          ? await repo.publishBranch(branchName, workspaceId)
-          : await workspaceRpc(projectId).gitWorktree.push(projectId, workspaceId, repo?.pushRemote.name ?? 'origin');
+        const pushResult = await workspaceRpc(projectId).gitWorktree.push(
+          projectId,
+          workspaceId,
+          repo?.pushRemote.name ?? 'origin'
+        );
         if (!pushResult.success) {
           log.error('Failed to push branch:', pushResult.error);
           setError(formatPushErrorDetail(pushResult.error, translate));

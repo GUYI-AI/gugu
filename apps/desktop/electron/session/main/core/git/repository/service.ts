@@ -3,7 +3,6 @@ import type {
   FetchPrForReviewError,
   GitSequences,
   IGitRepository,
-  PushError,
 } from '@gugu/session-core/git';
 import type { Unsubscribe } from '@gugu/session-shared';
 import { Result } from '@gugu/session-shared/result';
@@ -79,15 +78,6 @@ export class GitRepositoryService {
 
   async fetch(remote?: string): Promise<Result<{ sequences: GitSequences }, FetchError>> {
     return this.gitRepository.fetch(remote);
-  }
-
-  async publishBranch(
-    branchName: string,
-    remote?: string
-  ): Promise<Result<{ output: string }, PushError>> {
-    return Result.fromAsync(this.gitRepository.publishBranch(branchName, remote)).map((d) => ({
-      output: d.output,
-    }));
   }
 
   async getRemoteState(): Promise<ProjectRemoteState> {

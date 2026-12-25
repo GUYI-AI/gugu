@@ -82,21 +82,6 @@ export const gitRepositoryController = createRPCController({
     return result;
   },
 
-  publishBranch: async (
-    projectId: string,
-    branchName: string,
-    remote: string,
-    // 界面仍按原契约传它;从前只用来给遥测打标签,遥测拆了之后这里不再读。
-    _workspaceId?: string
-  ) => {
-    const project = projectManager.getProject(projectId);
-    if (!project) return err({ type: 'not_found' as const });
-    const repository = (await project.git.open())?.repository;
-    if (!repository) return err({ type: 'not_found' as const });
-    const result = await repository.publishBranch(branchName, remote);
-    return result;
-  },
-
   fetchPrForReview: async (
     projectId: string,
     prNumber: number,

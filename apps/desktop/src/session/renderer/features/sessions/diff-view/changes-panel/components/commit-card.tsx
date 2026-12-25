@@ -158,10 +158,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     setPhase('committed');
     await new Promise((r) => setTimeout(r, 1000));
     setPhase('pushing');
-    // A branch the remote has not seen yet is published, not pushed.
-    const pushResult = repository && branchName && !git.isBranchPublished
-      ? await repository.publishBranch(branchName, workspaceId)
-      : await git.push();
+    const pushResult = await git.push();
     if (!pushResult.success) {
       notify({ title: translate('changes.pushFailed', { detail: formatPushErrorDetail(pushResult.error, translate) }), tier: 'error' });
       setPhase('idle');

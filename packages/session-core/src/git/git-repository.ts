@@ -8,10 +8,8 @@ import { CatFileBatch } from './cat-file-batch';
 import {
   classifyFetchError,
   classifyFetchPrForReviewError,
-  classifyPushError,
   type FetchError,
   type FetchPrForReviewError,
-  type PushError,
 } from './errors';
 import type { GitBranch, GitRefsModel, GitRemote, GitRemotesModel } from './models/refs';
 import type {
@@ -320,27 +318,6 @@ export class GitRepository implements IGitRepository {
       return ok({ sequences: { refs: await this.refreshRefs() } });
     } catch (error) {
       return err(classifyFetchPrForReviewError(error, options.prNumber));
-    }
-  }
-
-  async publishBranch(
-    branchName: string,
-    remote = 'origin'
-  ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>> {
-    try {
-      const { stdout, stderr } = await this.exec.exec([
-        'push',
-        '--set-upstream',
-        remote,
-        '--',
-        branchName,
-      ]);
-      return ok({
-        output: (stdout || stderr).trim(),
-        sequences: { refs: await this.refreshRefs() },
-      });
-    } catch (error) {
-      return err(classifyPushError(error));
     }
   }
 

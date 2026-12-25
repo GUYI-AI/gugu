@@ -530,7 +530,11 @@ export class GitWorktree implements IGitWorktree {
     remote?: string
   ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>> {
     try {
-      const { stdout, stderr } = await this.exec.exec(['push', ...(remote ? [remote] : [])]);
+      // A branch the remote does not have yet is published: a bare `git push` refuses one that tracks nothing.
+      const branch = remote && (await this.exec.exec(['symbolic-ref', '--short', '-q', 'HEAD']).then(({ stdout }) => stdout.trim(), () => ''));
+      const publish = branch && (await this.exec.exec(['rev-parse', '-q', '--verify', `refs/remotes/${remote}/${branch}`]).then(() => false, () => true));
+      const target = publish ? ['--set-upstream', remote!, 'HEAD'] : remote ? [remote] : [];
+      const { stdout, stderr } = await this.exec.exec(['push', ...target]);
       return ok({ output: stdout || stderr, sequences: await this.refreshAfterHistoryChange() });
     } catch (error) {
       return err(classifyPushError(error));

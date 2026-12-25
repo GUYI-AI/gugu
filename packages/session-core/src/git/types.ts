@@ -134,10 +134,6 @@ export interface IGitRepository extends IDisposable {
   fetchPrForReview(
     options: FetchPrForReviewOptions
   ): Promise<Result<{ sequences: GitSequences }, FetchPrForReviewError>>;
-  publishBranch(
-    branchName: string,
-    remote?: string
-  ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>>;
   readBlobAtRef(ref: string, filePath: string): Promise<string | null>;
 }
 
