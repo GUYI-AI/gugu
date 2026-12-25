@@ -157,6 +157,9 @@ type PromptAttempt = {
   logReceipt: (receipt: Record<string, unknown>) => void;
 };
 
+/** What a failed empty reply says where only words go: to its sender, and to the chat it came from. */
+const EMPTY_REPLY_TEXT = 'The model returned nothing. Please try again later.';
+
 const transcriptEventKinds = new Set<NormalizedEvent['kind']>([
   'message', 'thinking', 'tool_call', 'tool_update', 'subagent', 'search', 'mcp_tool', 'web_fetch', 'plan',
 ]);
@@ -1778,7 +1781,8 @@ export class SessionCell {
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.settleTurn(outcome, Date.now(), opts?.foreground);
     this.lastWorkEndedAt = Date.now();
-    this.lastTurnError = outcome.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome.kind === 'error'
+      ? outcome.detail ?? outcome.said ?? (outcome.reason === 'empty_reply' ? EMPTY_REPLY_TEXT : outcome.reason) ?? null : null;
     this.settleRequests();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.emitTranscriptChanged();
@@ -1815,7 +1819,8 @@ export class SessionCell {
 
   private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
     return outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      ? acpErr.promptFailed({ name: 'ForegroundError',
+        message: outcome.detail ?? (outcome.reason === 'empty_reply' ? EMPTY_REPLY_TEXT : outcome.reason) ?? 'Foreground failed' })
       : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
@@ -1891,7 +1896,7 @@ export class SessionCell {
       const reason = event.stopReason;
       this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
         || reason === 'max_tokens' || reason === 'max_turn_requests'
-        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+        ? this.settledOutcome(reason, event.usage) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
     }
   }
 
@@ -2189,7 +2194,7 @@ export class SessionCell {
   }
 
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
-  private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
+  private settledOutcome(stopReason: StopReason, usage: IdleAgentState['usage']): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
     // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
     // A harness that reports a turn it gave up on as cancelled (`turnFailure.cancelledWithoutCancel`): when the host
@@ -2211,6 +2216,12 @@ export class SessionCell {
         detail: stderrFailure,
         ...(this.providerTurnSignIn ? { signInRequired: true } : {}),
       };
+    }
+    // @@@empty-reply - a model gateway that loses its upstream can answer with a well-formed reply that has nothing in
+    // it, and the engine ends the turn `end_turn` (claude asks once more first). Its own count tells this from a turn that
+    // never called a model (a slash command): tokens were spent and none were written.
+    if (stopReason === 'end_turn' && !this.turnHadAgentOutput && usage?.outputTokens === 0 && Number(usage.totalTokens) > 0) {
+      return { kind: 'error', reason: 'empty_reply' };
     }
     return outcomeFromStopReason(stopReason);
   }

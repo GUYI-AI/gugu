@@ -329,6 +329,46 @@ describe('SessionCell prompts', () => {
     expect(history.committed[0].outcome).toEqual({ kind: 'done', reason: 'end_turn' });
   });
 
+  describe('a turn whose model wrote nothing', () => {
+    // What a gateway that lost its upstream leaves behind, as the claude adapter reports it: `end_turn`, tokens spent,
+    // none written.
+    const emptyReply = { stopReason: 'end_turn', usage: { inputTokens: 114000, outputTokens: 0, totalTokens: 114000 } };
+
+    it('fails, and says so to the sender', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue(emptyReply);
+
+      const result = await cell.prompt({ text: 'write the daily summary' });
+
+      expect(result).toMatchObject({ success: false, error: { type: 'prompt_failed',
+        cause: { message: 'The model returned nothing. Please try again later.' } } });
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'empty_reply' });
+      expect(cell.lastTurnError).toBe('The model returned nothing. Please try again later.');
+    });
+
+    it('is finished when the agent showed anything, whatever the count says', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockImplementation(async () => {
+        cell.push({ kind: 'message', role: 'assistant', messageId: 'a1', text: 'done' });
+        return emptyReply;
+      });
+
+      await cell.prompt({ text: 'hello' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+    });
+
+    // A slash command ends this way without asking any model.
+    it('is finished when no model was called', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } });
+
+      await cell.prompt({ text: '/clear' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+    });
+  });
+
   it('stores prompt drafts by monotonic revision and clears them after submit', async () => {
     const { cell, agent } = makeCell();
     agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
