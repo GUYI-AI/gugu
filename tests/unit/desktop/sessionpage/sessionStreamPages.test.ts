@@ -7,6 +7,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { LeanPage, TimelineAfterResult } from '@gugu/session-core/session-record/contract'
 import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream'
 import { sessionStreamKey, sessionStreams } from '@/components/session-watch/timeline-cache'
+import { link } from '@/lib/connection/link'
 
 const turn = (id: string, seq: number, form: 'held' | 'whole'): TranscriptTurn => ({
   id, seq, initiator: 'user',
@@ -118,4 +119,38 @@ it('tells the page that asked when a held turn cannot be read whole', async () =
   reader.fillHeld('t3:call')
   await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1))
   reader.detach()
+})
+
+it('after a break longer than its own tries, the network coming back subscribes again and shows what was missed', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const { client, push } = machine({ first: 2 })
+  let drop: (error: unknown) => void = () => undefined
+  let offline = false
+  const dropped = () => setTimeout(() => drop(Object.assign(new Error('no network'), { code: 'cloud_transport_uncertain' })))
+  const phone = { ...client,
+    subscribeSession: vi.fn(async () => { if (offline) dropped(); return undefined }),
+    subscribeSessionErrors: (_device: string, _id: string, receive: (error: unknown) => void) => { drop = receive; return () => undefined } }
+  const reader = followSessionStream({ client: phone, deviceId: 'dev', sessionId: 's-break', enabled: true })
+  const stream = () => sessionStreams.get()[sessionStreamKey({ deviceId: 'dev', sessionId: 's-break' })]
+  await vi.advanceTimersByTimeAsync(500)
+  expect(stream()?.link).toBe('ok')
+  link.os(false)
+  offline = true
+  dropped()
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(stream()).toMatchObject({ phase: 'ready', link: 'lost', error: expect.any(String) })
+  const asked = phone.subscribeSession.mock.calls.length
+  offline = false
+  link.os(true)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.subscribeSession).toHaveBeenCalledTimes(asked + 1)
+  push({ ok: true, batch: { from: 4, cursor: { epoch: 'e', seq: 5 }, turns: [{ ...turn('t5', 5, 'whole'), itemIds: ['t5:call'] }], removedTurnIds: [], settlements: [] } })
+  expect(stream()).toMatchObject({ link: 'ok', error: null })
+  expect(stream()?.timeline.turns.at(-1)?.id).toBe('t5')
+  // Nothing is owed: a later return of the network subscribes nothing.
+  link.os(false); link.os(true)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.subscribeSession).toHaveBeenCalledTimes(asked + 1)
+  reader.detach()
+  vi.useRealTimers()
 })
