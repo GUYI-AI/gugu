@@ -12,11 +12,12 @@ const mocks = vi.hoisted(() => ({ report: vi.fn(), noSessions: true as boolean |
 vi.mock('@/lib/diagnostics/productEvents', () => ({ reportProductEvent: mocks.report }));
 vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }));
 vi.mock('@/lib/replica', () => ({ useReplica: () => ({ state: 'value', value: { projects: mocks.projects, pending: 0 } }), valueOf: (reading: { value: unknown }) => reading.value }));
+vi.mock('@/lib/ownedAgents', () => ({ useNewAccount: (listEmpty: boolean | null) => listEmpty }));
 vi.mock('@/lib/shellIdentity', () => ({ useShellIdentity: () => null }));
 vi.mock('@gugu/core/shared/retiredAssistant', () => ({ retiredAssistantIdOf: () => null }));
 vi.mock('@/store/thisDevice', () => ({ useThisDeviceId: () => 'this-computer' }));
 vi.mock('@renderer/features/sidebar/sidebar-one-list-empty-rule', () => ({ listHasNoSessions: () => mocks.noSessions }));
-vi.mock('@renderer/lib/remote-sessions/session-directory', () => ({ deviceSessionsOf: () => null, useDirectoryDevices: () => [], useLiveDeviceSessions: () => ({}) }));
+vi.mock('@renderer/lib/remote-sessions/session-directory', () => ({ useDirectoryDevices: () => [], useLiveDeviceSessions: () => ({}) }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ locale: 'en-US', translate: (key: string) => key }) }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
 vi.mock('./open-first-screen-card', () => ({ openFirstScreenCard: mocks.open }));

@@ -263,8 +263,8 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
-    const pigeon = dialog.getByRole('tab', { name: 'Pigeon stickers', exact: true })
-    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    const pigeon = dialog.getByRole('tab', { name: 'Gugu stickers', exact: true })
+    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Gugu stickers'])
     // Read while Emoji is still open, so Favorites opens drawn.
     await until('the first page is on its way', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
 
@@ -470,7 +470,7 @@ it.each([[348, true], [350, false], [320, true]] as const)('fits the dark favori
     expect(page.getByRole('dialog', { name: 'Emoji & stickers', exact: true }).elements()).toHaveLength(0)
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Gugu stickers'])
     expect(buttons.map(button => button.querySelectorAll('svg, img').length)).toEqual([1, 1, 1])
     const { left, right } = picker.element().getBoundingClientRect()
     expect(left).toBeGreaterThanOrEqual(0)
@@ -520,8 +520,8 @@ it.each([[348, true], [350, false], [320, true]] as const)('fits the dark favori
 
 
 
-    await picker.getByRole('tab', { name: 'Pigeon stickers' }).click()
-    const pack = picker.getByRole('toolbar', { name: 'Pigeon stickers' })
+    await picker.getByRole('tab', { name: 'Gugu stickers' }).click()
+    const pack = picker.getByRole('toolbar', { name: 'Gugu stickers' })
     await expect.element(pack).toBeVisible()
     const tile = pack.getByRole('button').first()
     await expect.element(tile).toBeVisible()

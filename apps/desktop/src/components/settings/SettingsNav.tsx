@@ -1,5 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { useIpRegionField } from '../safety/useSafety'
 import { useSettingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
@@ -25,7 +23,6 @@ import {
   SquarePen,
   SquarePenFilled,
   SidebarMinimalistic,
-  Buildings,
   HelpCircle,
   HelpCircleFilled,
   MessageSquare,
@@ -48,7 +45,7 @@ type NavGroupId = SettingsGroupId | 'diagnostics'
 
 // Desktop organization is independent of the existing mobile Settings order.
 const DESKTOP_NAV_GROUPS: readonly { id: NavGroupId; sections: readonly ActiveSection[] }[] = [
-  { id: 'account', sections: ['account', 'organization', 'subscriptions', 'usage'] },
+  { id: 'account', sections: ['account', 'subscriptions', 'usage'] },
   { id: 'preferences', sections: ['general', 'data-import', 'interface', 'model', 'permissions', 'passwords'] },
   { id: 'work', sections: ['sessions', 'devices', 'browser', 'files'] },
   { id: 'diagnostics', sections: ['resource-monitor', 'help', 'about'] },
@@ -154,7 +151,6 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'usage',   labelKey: 'settings.nav.usage', il: <IlUsage />,   ib: <IbUsage />   },
   { key: 'files', labelKey: 'settings.nav.files', il: <Folder size={15} />, ib: <FolderFilled size={15} /> },
   { key: 'subscriptions', labelKey: 'settings.nav.subscriptions', il: <IlSubscriptions />, ib: <IbSubscriptions /> },
-  { key: 'organization', labelKey: edition.settings.organizationLabelKey, il: <Buildings size={15} />, ib: <Buildings size={15} /> },
   { key: 'apps',    labelKey: 'settings.nav.apps', il: <IlApps />,    ib: <IbApps />    },
   { key: 'phone',   labelKey: 'settings.nav.phone', il: <IlPhone />,   ib: <IbPhone />   },
   { key: 'about',   labelKey: 'settings.nav.about', il: <IlAbout />,   ib: <IbAbout />   },
@@ -169,12 +165,6 @@ const NAV_ITEMS: NavItem[] = [
 /** The pointer on a section's entry: read what its first frame needs, once (the model list is the slow one). */
 function warmSettingsSection(key: string): void {
   if (key === 'model' && platformModels.peek().state === 'unknown') void platformModels.prefetch()
-}
-
-/** China edition: my own IP region, under my number. */
-function IpRegionLine({ userId }: { userId: string }) {
-  const field = useIpRegionField(userId)
-  return field ? <div className="gg-settings-identity-id">{field.label} {field.value}</div> : null
 }
 
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
@@ -231,7 +221,6 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 </span>
               ) : t('settings.guguNumberUnassigned')}
             </div>
-            {CN_BUILD ? <IpRegionLine userId={user.id} /> : null}
           </div>
         )}
 

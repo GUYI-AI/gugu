@@ -26,16 +26,20 @@ import { resolveServerHome } from './server/server-installation'
 import { SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server/server-names'
 import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
+import { egressErrorText } from './foundation/egress/error-text'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
 import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
-import { accountAuth, accountServing, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
+import { accountAuth, accountServing, accountWindowCalls, type VoiceCallAnnouncement, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
+import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
 import { takeWindowAppearance } from './foundation/window-appearance'
+import { HostLocaleStore, environmentLanguages, installHostLocaleStore } from './foundation/host-locale-store'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
-installNodeEgress()
+installHostLocaleStore(new HostLocaleStore(environmentLanguages))
+installNodeEgress({ explain: egressErrorText })
 
 const stderr = (line: string): void => void process.stderr.write(`${line}\n`)
 
@@ -283,8 +287,9 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   (foundation/window-appearance.ts).
  * - when this account has no session of its own yet (none stored in its directory), it reports `needs-grant` and the
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
- * - one other command follows: `{ op: 'page-sign-in', id }`, a fresh sign-in for the window's page of this account, answered
- *   on the report channel (desktop-account-control.ts followDesktopControl); any other line is an error.
+ * - the window's questions follow as `{ op, id }`, answered by id on the report channel (desktop-account-control.ts
+ *   followDesktopControl): a fresh sign-in for its page of this account, a voice call
+ *   of one of its sessions, the computer's sleep and wake.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
  *   `{ account, directory, signOut: true, generation }` (no key), which, holding the account's lock, removes the sign-in
  *   (as `gugu-server logout`) if the window's record of that sign-out is still there with that generation, loads
@@ -326,7 +331,12 @@ async function runDesktopAccount(): Promise<void> {
   const grant = await grantIfSignedOut(lines, input.directory, report)
   // No grant came (the window went away): nothing is open yet (main has not loaded).
   if (grant === null) return process.exit(0)
-  void followDesktopControl(lines, stopAccountProcess, () => mintPageSignIn(accountAuth, input.account), report)
+  void followDesktopControl(lines, stopAccountProcess, {
+    'page-sign-in': () => mintPageSignIn(accountAuth, input.account),
+    'voice-call': async (command) => ({ delivered: await accountWindowCalls().announceVoiceCall(command as VoiceCallAnnouncement) }),
+    'device-slept': async (command) => { accountWindowCalls().deviceSlept(command as ConfirmedSleep); return {} },
+    'host-resumed': async () => { accountWindowCalls().hostResumed(); return {} },
+  }, report)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
   onAccountUnread((count) => reportUnreadToWindow(count, report))

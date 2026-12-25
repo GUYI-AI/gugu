@@ -1,9 +1,12 @@
 import { createServer, request as httpRequest, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../../../../apps/desktop/electron/foundation/platform-credential/platform-credential-proxy'
 import { egress, EgressError } from '@gugu/core/shared/egress'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { deferred } from '../../../support/testHarness'
+
+beforeEach(() => installHostLocaleStore(new HostLocaleStore(() => ['en-US'])))
 
 const servers: Server[] = []
 async function serve(handler: (request: IncomingMessage, response: ServerResponse) => void) {
@@ -384,7 +387,8 @@ describe('the host credential relay', () => {
     await expect(issued.promise).resolves.toBe('late-fresh')
   })
 
-  it('returns the same safe proxy message to harnesses without exposing cause or credentials', async () => {
+  it.each([['en-US', 'Your proxy requires a sign-in'], ['zh-CN', '代理要求登录']])('returns the same safe proxy message to harnesses in %s without exposing cause or credentials', async (language, sentence) => {
+    installHostLocaleStore(new HostLocaleStore(() => [language]))
     const cause = new Error('private-cause-password')
     const failure = new EgressError('proxy-auth', 'gateway.test', cause)
     const outbound = vi.spyOn(egress, 'fetch').mockRejectedValue(failure)
@@ -398,7 +402,7 @@ describe('the host credential relay', () => {
       const result = await fetch(relay)
       expect(result.status).toBe(502)
       const text = await result.text()
-      expect(JSON.parse(text).error.message).toContain('代理要求登录')
+      expect(JSON.parse(text).error.message).toContain(sentence)
       expect(text).not.toMatch(/private-cause-password|private-platform-token/)
     } finally { outbound.mockRestore() }
   })

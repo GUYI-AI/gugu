@@ -7,7 +7,7 @@ import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-requ
 import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkills';
 import { SkillMarket } from '@renderer/features/apps/skill-market/SkillMarket';
 import { skillPlace } from '@renderer/features/apps/skill-market/skill-market';
-import { hasMarket, installedShown, closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
+import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
@@ -164,7 +164,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     if (next === tab) return;
     moveAppsLocation((place) => {
       // The Installed place the tabs share.
-      const carried = hasMarket(place.tab) ? installedPlaceOf(place) : undefined;
+      const carried = installedPlaceOf(place);
       return {
         ...place, tab: next, detail: undefined, scroll: undefined,
         installed: carried && { ...carried, scroll: undefined, query: undefined, focusId: undefined },
@@ -194,7 +194,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
 
   const scroller = () => scrollingAncestor(rootRef.current);
   // The connector and skill markets keep their own words, pages and scroll (@@@market-listing).
-  const place = installedShown(location) ? null : tab === 'connectors' ? connectorPlace : tab === 'skills' ? skillPlace : null;
+  const place = location.installed ? null : tab === 'connectors' ? connectorPlace : tab === 'skills' ? skillPlace : null;
   const [query, setQuery] = useState('');
   // 搜索词打到服务端去,所以敲字要缓一拍 —— 每个字符一趟请求是在替用户刷自己的清单接口。
   const debouncedQuery = useDebounce(tab === 'market' ? query.trim() : '', 250);
@@ -836,8 +836,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     page, deviceId: location.deviceId, ready: installed.state === 'value', host, rootRef,
     hasSubject: (appId) => subjectOf(appId) !== undefined,
     onSubject: keepSubject,
-    // Dropped from the location, so the tab shows Installed and reopening the page does not ask again.
-    onNoMarket: () => moveAppsLocation((here) => ({ ...here, detail: undefined })),
     onPage: (settled) => moveAppsLocation((here) => here.detail
       ? { ...here, tab: settled === 'market' ? 'market' : here.tab, detail: { ...here.detail, page: settled } }
       : here),
@@ -992,9 +990,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // Market and Installed are the rail's first rows.
   const scope = (
     <MarketRailList label={translate('apps.tabMarket')}>
-      {hasMarket(tab) && <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
+      <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
         {translate('apps.tabMarket')}
-      </MarketRailRow>}
+      </MarketRailRow>
       <MarketRailRow selected={!!installedPlace} onSelect={() => selectScope('installed')} icon={Download} testId="apps-open-installed">
         {translate('apps.tabInstalled')}
       </MarketRailRow>
@@ -1162,7 +1160,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     );
   }
 
-  const listing = tab !== 'experts' && !!installedShown(location);
+  const listing = tab !== 'experts' && !!location.installed;
   const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>

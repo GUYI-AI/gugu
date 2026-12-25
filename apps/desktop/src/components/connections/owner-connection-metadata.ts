@@ -1,6 +1,5 @@
 import { connectionMetadataCollection, type ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { builtinConnectionCatalog } from './builtin-connection-catalog'
-import { offeredConnections } from '@/session/shared/offshore-connections'
 import { connectionMetadataView } from './connection-metadata-view'
 import { parseConnectionIntegrations } from './connection-integrations'
 import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
@@ -21,5 +20,5 @@ export function ownerConnectionMetadataView(snapshot: ConnectionMetadataSnapshot
     if (!builtin) items.set(item.id,item)
     else if (item.catalog) items.set(item.id,{ ...builtin,catalog: item.catalog })
   }
-  return connectionMetadataView(offeredConnections([...items.values()]),rows,snapshot)
+  return connectionMetadataView([...items.values()],rows,snapshot)
 }

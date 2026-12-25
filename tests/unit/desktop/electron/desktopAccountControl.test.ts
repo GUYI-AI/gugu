@@ -8,6 +8,11 @@ const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
 
+const answers = {
+  'page-sign-in': async () => ({ accessToken: 'a', refreshToken: 'r' }),
+  'voice-call': async () => ({ delivered: true }), 'device-slept': async () => ({}), 'host-resumed': async () => ({}),
+}
+
 // The account process stops itself through its own stop, never a signal to itself: on Windows process.kill(own pid) is
 // TerminateProcess(1), which skipped every handler and left the process with exit code 1 where Mac and Linux exit 143.
 describe('the desktop account process control channel', () => {
@@ -17,7 +22,7 @@ describe('the desktop account process control channel', () => {
   it('stops through the process stop when the window closes the channel', async () => {
     const kill = vi.spyOn(process, 'kill')
     const stop = vi.fn()
-    await followDesktopControl(lines(), stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {})
+    await followDesktopControl(lines(), stop, answers, () => {})
     expect(stop).toHaveBeenCalledOnce()
     expect(kill).not.toHaveBeenCalled()
   })
@@ -93,9 +98,17 @@ describe('the desktop account process control channel', () => {
 
   it('refuses any other command: a sign-out is no command of a running process', async () => {
     const stop = vi.fn()
-    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {}))
+    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop, answers, () => {}))
       .rejects.toThrow('unknown command sign-out')
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('hands a command\'s own fields to its answer', async () => {
+    const written: string[] = []
+    const voice = vi.fn(async (_command: object) => ({ delivered: false }))
+    await followDesktopControl(lines('{"op":"voice-call","id":"one","sessionId":"s","active":true,"callId":"c"}'), vi.fn(), { ...answers, 'voice-call': voice }, line => { written.push(line) })
+    await vi.waitFor(() => expect(written).toEqual(['{"event":"voice-call","id":"one","delivered":false}\n']))
+    expect(voice).toHaveBeenCalledWith({ op: 'voice-call', id: 'one', sessionId: 's', active: true, callId: 'c' })
   })
 
   // Design §2: the window's page of this account no longer renews its kept sign-in; this process grants a fresh one.
@@ -103,7 +116,7 @@ describe('the desktop account process control channel', () => {
     const written: string[] = []
     let calls = 0
     const pageSignIn = async () => { calls += 1; if (calls === 2) throw new Error('grant refused'); return { accessToken: 'fresh-access', refreshToken: 'fresh-refresh' } }
-    await followDesktopControl(lines('{"op":"page-sign-in","id":"one"}', '{"op":"page-sign-in","id":"two"}'), vi.fn(), pageSignIn, line => { written.push(line) })
+    await followDesktopControl(lines('{"op":"page-sign-in","id":"one"}', '{"op":"page-sign-in","id":"two"}'), vi.fn(), { ...answers, 'page-sign-in': pageSignIn }, line => { written.push(line) })
     await vi.waitFor(() => expect(written).toHaveLength(2))
     expect(written.map(line => JSON.parse(line))).toEqual([
       { event: 'page-sign-in', id: 'one', accessToken: 'fresh-access', refreshToken: 'fresh-refresh' },
@@ -134,7 +147,7 @@ describe('the desktop account process control channel', () => {
       JSON.stringify({ op: 'appearance', appearance: light })), appearance => taken.push(appearance))
     await expect(grantIfSignedOut(control, dir, () => undefined)).resolves.toBe('device-code-0123456789')
     expect(taken).toEqual([dark])
-    await followDesktopControl(control, stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {})
+    await followDesktopControl(control, stop, answers, () => {})
     expect(taken).toEqual([dark, light])
     expect(stop).toHaveBeenCalledOnce()
   })
