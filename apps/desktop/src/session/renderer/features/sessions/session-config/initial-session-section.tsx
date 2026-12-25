@@ -1196,9 +1196,10 @@ function useInitialSessionDraftSettings(
   }, [draft]);
   const [mentionContext, setMentionContext] = useState<string | undefined>();
   const [issueContext, setIssueContext] = useState<string | null>(null);
-  const [permissionModeOverride, setPermissionModeOverride] = useState<GuguPermissionMode | null>(
-    () => handed?.permissionMode ?? null
-  );
+  // Kept where the session view is, for the same reason: a new folder, another computer or a visit elsewhere keeps the pick.
+  const [localPermissionMode, setLocalPermissionMode] = useState<GuguPermissionMode | null>(null);
+  const permissionModeOverride = (draft ? draft.permissionMode : localPermissionMode) ?? handed?.permissionMode ?? null;
+  const setPermissionModeOverride = draft ? draft.setPermissionMode : setLocalPermissionMode;
   const [issueContextEditorOpen, setIssueContextEditorOpen] = useState(false);
   const [modelOverrides, setModelOverrides] = useState<Record<string, string>>(
     () => (handed?.model ? { [handed.provider]: handed.model } : {})
@@ -1680,7 +1681,6 @@ export function useInitialSessionState(
       setPickedEffortOverride(undefined);
     }
     setIssueContext(null);
-    setPermissionModeOverride(null);
     setIssueContextEditorOpen(false);
     setIssueMentionContexts({});
   });

@@ -54,8 +54,9 @@ export class ComposerDraft {
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
-  /** 「终端 | 通用」 and the folder picked in this box: they outlive the page like the words, so a failed send keeps them. */
+  /** 「终端 | 通用」, the permission and the folder picked in this box: they outlive the page like the words, so a failed send keeps them. */
   sessionView: SessionView | null = null;
+  permissionMode: GuguPermissionMode | null = null;
   folderSelection: { deviceId: string | null; folder: ComposerFolder | null } | undefined = undefined;
   /**
    * The files a first turn landing as a card put into a chat's folder, by chat id, then by file: kept across a creation
@@ -112,6 +113,7 @@ export class ComposerDraft {
   setHandoff(handoff: ComposerHandoff | null): void { this.handoff = handoff; }
   setContextSelection(selection: DraftContextSelection): void { this.contextSelection = selection; }
   setSessionView(view: SessionView): void { this.sessionView = view; }
+  setPermissionMode(mode: GuguPermissionMode): void { this.permissionMode = mode; }
   setFolderSelection(selection: ComposerDraft['folderSelection']): void { this.folderSelection = selection; }
   clearSubmittedContextSelection(selection: DraftContextSelection): void {
     if (this.contextSelection === selection) this.contextSelection = undefined;
@@ -126,7 +128,7 @@ export class ComposerDraft {
    * The task this draft became exists: the handed-over turn, its picks and its card's files went with it. A new box opens
    * on 通用 and on the default folder, which is checked against what is usable now (a picked one is not re-checked).
    */
-  completeHandoff(): void { this.handoff = null; this.sessionView = null; this.folderSelection = undefined; this.cardFiles.clear(); }
+  completeHandoff(): void { this.handoff = null; this.sessionView = null; this.permissionMode = null; this.folderSelection = undefined; this.cardFiles.clear(); }
 
   private clearEmptyRetry(): void {
     if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;
