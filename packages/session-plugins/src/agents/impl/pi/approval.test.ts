@@ -110,8 +110,8 @@ describe('what Pi runs without asking when it is set to ask, as Claude Code does
   });
 
   it('uses the tools of Gugu\'s servers, and asks for every other tool', async () => {
-    const servers = [{ name: 'gugu', fromGugu: true }, { name: 'browser-use', fromGugu: true }, { name: 'mine', fromGugu: false }];
+    const servers = [{ name: 'gugu', fromGugu: true }, { name: 'browser-use', fromGugu: true }, { name: 'mine', fromGugu: false }, { name: 'gugu__x', fromGugu: false }];
     for (const tool of ['mcp__gugu__message_send', 'mcp__browser_use__open', 'tool_search']) expect(await asks(tool, {}, folder, servers), tool).toBe(false);
-    for (const tool of ['mcp__mine__run', 'mcp__gugu2__run', 'gugu', 'bash', 'write', 'edit', 'lookup', 'codemode']) expect(await asks(tool, { path: 'a.txt' }, folder, servers), tool).toBe(true);
+    for (const tool of ['mcp__mine__run', 'mcp__gugu2__run', 'mcp__gugu__x__run', 'gugu', 'bash', 'write', 'edit', 'lookup', 'codemode']) expect(await asks(tool, { path: 'a.txt' }, folder, servers), tool).toBe(true);
   });
 });

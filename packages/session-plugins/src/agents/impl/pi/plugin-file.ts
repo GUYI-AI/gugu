@@ -53,10 +53,12 @@ function readMcpServers(): PiMcpRuntimeServer[] {
 
 // The calls Claude Code also makes without asking in its asking mode: reading and searching the session's own folder,
 // looking up tools, and the tools of the servers Gugu hands the session. Whatever this cannot tell is asked about.
-async function runsUnasked(tool: string, input: { path?: unknown }, cwd: string): Promise<boolean> {
+async function runsUnasked(tool: string, input: { path?: unknown }, cwd: string, servers: PiMcpRuntimeServer[]): Promise<boolean> {
   if (tool === 'tool_search') return true;
   if (!['read', 'ls', 'grep', 'find'].includes(tool)) {
-    return readMcpServers().some(({ name, fromGugu }) => fromGugu && tool.startsWith('mcp__' + name.replace(/[^A-Za-z0-9_]/g, '_') + '__'));
+    // One name can fit two servers ('a' and 'a__b'): every server it fits has to be Gugu's.
+    const owners = servers.filter(({ name }) => tool.startsWith('mcp__' + name.replace(/[^A-Za-z0-9_]/g, '_') + '__'));
+    return owners.length > 0 && owners.every(({ fromGugu }) => fromGugu);
   }
   const path = String(input.path ?? '.');
   // Pi takes these spellings for another place than the plain path names.
@@ -129,7 +131,8 @@ function waitKindOfPrompt(kind: unknown): 'approval' | 'question' | 'dialog' {
 }
 
 export default function (pi: ExtensionAPI) {
-  for (const { name, fromGugu: _fromGugu, ...config } of readMcpServers()) pi.registerMcpServer(name, config);
+  const mcpServers = readMcpServers();
+  for (const { name, fromGugu: _fromGugu, ...config } of mcpServers) pi.registerMcpServer(name, config);
   const platformBaseUrl = process.env.${GUGU_PI_PLATFORM_BASE_URL_ENV};
   if (platformBaseUrl) {
     const provider = process.env.${GUGU_PI_PLATFORM_PROVIDER_ENV};
@@ -154,7 +157,7 @@ export default function (pi: ExtensionAPI) {
 
   if (autonomy === 'approval-required') {
     pi.on('tool_call', async (event, ctx) => {
-      if (await runsUnasked(event.toolName, event.input as { path?: unknown }, ctx.cwd)) return;
+      if (await runsUnasked(event.toolName, event.input as { path?: unknown }, ctx.cwd, mcpServers)) return;
       // The message is the call itself: Gugu asks about that call, as every other agent's approval does (./approval.ts).
       const allowed = await ctx.ui.confirm(event.toolName, JSON.stringify({ toolCallId: event.toolCallId, input: event.input }));
       if (!allowed) return { block: true, reason: 'Denied by the Gugu permission mode for this session' };
