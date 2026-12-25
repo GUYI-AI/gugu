@@ -57,7 +57,7 @@ vi.mock('@renderer/lib/ipc', () => ({
     return mocks.stopInstallProgress;
   },
 }));
-vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.localSendMessage, holdTurnFile: mocks.holdTurnFile }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.localSendMessage, holdTurnFile: mocks.holdTurnFile, queuedSessionInputs: () => [], sessionInputOutboxAvailable: () => true }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
   useAgents: () => ({ state: 'value', value: [{ id: 'codex', name: 'Codex', reading: 'not-detected' }], stale: false, error: null }),
 }));

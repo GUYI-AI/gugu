@@ -619,7 +619,7 @@ describe('NewSessionPage', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
     draft.setPrompt('carry these words');
     draft.setPending([{ chip: { id: 'image', name: 'image.png', kind: 'image', previewUrl: 'blob:cancel-task' }, file: new File(['image'], 'image.png') }]);
-    draft.unsent.push({ projectId: 'project-1', sessionId: 'old-task', clear: () => {} });
+    draft.unsent.push({ projectId: 'project-1', sessionId: 'old-task' });
     draft.setDeliveryError({ kind: 'raw', detail: 'old failure' });
     setComposerVerb('chat-cancel', 'task');
 

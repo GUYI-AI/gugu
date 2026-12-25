@@ -11,8 +11,12 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { ComposerFolder } from './composer-device-folder-pickers';
 
-/** An agent whose first message never went: its words are back in the box and the next send makes another. `clear` takes them out again. */
-export type UnsentAgent = { projectId: string; sessionId: string; clear: () => void };
+/**
+ * An agent whose first message never went: its words are back in the box and the next send makes another.
+ * The outbox can refuse a message it already stored only when the account changes, and that drops every draft
+ * (`discardAll`) with this list: ❌ a draft kept across accounts, its words would go twice.
+ */
+export type UnsentAgent = { projectId: string; sessionId: string };
 
 /** What was picked in the box for the task being written. */
 type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'folderSelection'>;

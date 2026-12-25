@@ -576,7 +576,11 @@ vi.mock('@renderer/lib/ipc', () => {
 });
 
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: mocks.placeFolderFile }));
-vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.sendMessage, holdTurnFile: mocks.holdTurnFile }));
+/** What this computer still has to send, by session, and whether that can be told. */
+const outbox = vi.hoisted(() => ({ available: true, waiting: [] as string[] }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.sendMessage, holdTurnFile: mocks.holdTurnFile,
+  sessionInputOutboxAvailable: () => outbox.available,
+  queuedSessionInputs: (sessionId: string) => outbox.available ? outbox.waiting.filter((id) => id === sessionId).map((id) => ({ id: 'waiting', sessionId: id })) : [] }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -3420,30 +3424,33 @@ describe('the permission picked in the box is the one the agent starts with', ()
       expect(mocks.archiveSession).not.toHaveBeenCalled();
     });
 
-    it('makes another agent after 5 s when its machine does not answer', async () => {
+    it.each([
+      ['a message to it still waits on this computer', () => { outbox.waiting = [madeAs()[0]!.id]; }],
+      ['what waits on this computer cannot be told', () => { outbox.available = false; }],
+      ['a message to it waits on its machine', () => {
+        mocks.sessionSnapshot.mockResolvedValue({ ok: true, value: { turns: [], hasOlder: false, queuedPrompts: [{ id: 'q', text: 'said to the first' }] } });
+      }],
+    ])('keeps the first agent when %s', async (_why, arrange) => {
       const draft = await failOnce();
-      mocks.sessionSnapshot.mockReturnValue(new Promise(() => {}));
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      try {
-        await send();
-        await act(() => vi.advanceTimersByTimeAsync(4_900));
-        expect(mocks.createSession).toHaveBeenCalledOnce();
-        await act(() => vi.advanceTimersByTimeAsync(5_200));
-        expect(mocks.createSession).toHaveBeenCalledTimes(2);
-        expect([draft.creating, draft.prompt]).toEqual([false, '']);
-        expect(mocks.archiveSession).not.toHaveBeenCalled();
-      } finally { vi.useRealTimers(); }
+      arrange();
+      try { await again(draft); } finally { outbox.waiting = []; outbox.available = true; }
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+      expect(mocks.archiveSession).not.toHaveBeenCalled();
     });
 
-    it('opens the first agent when the message reached it after all, and sends nothing', async () => {
-      const draft = await failOnce({ meanwhile: 'the second' });
-      const { id } = madeAs()[0]!;
-      mocks.sessionSnapshot.mockResolvedValue({ ok: true, value: { turns: [{ id: 't', items: [{ kind: 'message', role: 'user', id: `${id}:creation:0`, text: 'the first' }] }], hasOlder: false } });
-      await again(draft);
-      expect(mocks.createSession).toHaveBeenCalledOnce();
+    it('sends what was in the box when it was sent again: what is written or attached after that stays', async () => {
+      const draft = await failOnce();
+      let answer!: (record: unknown) => void;
+      mocks.sessionSnapshot.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      mocks.sendMessage.mockClear();
+      const late = { chip: { id: 'late', name: 'late.txt', kind: 'file', mimeType: 'text/plain' }, file: new File(['y'], 'late.txt') };
+      await send();
+      await act(async () => { draft.setPrompt('the second'); draft.setPending([late as never]); });
+      await act(async () => answer(empty));
+      await vi.waitFor(() => expect(draft.creating).toBe(false));
       expect(mocks.sendMessage).toHaveBeenCalledOnce();
-      expect(mocks.navigate).toHaveBeenLastCalledWith('session', { projectId: 'project-1', sessionId: id });
-      expect([draft.prompt, draft.pending]).toEqual(['the second', []]);
+      expect(mocks.sendMessage.mock.calls[0]![0].text).toContain('the first');
+      expect([draft.prompt, draft.pending]).toEqual(['the second', [late]]);
     });
 
     it('goes back to the box, which says why and keeps what was written since', async () => {
