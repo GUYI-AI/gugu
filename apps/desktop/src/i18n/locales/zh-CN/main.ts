@@ -209,6 +209,7 @@ export default {
   "cancel": "取消",
   "uncertain": "无法判断修改来源",
   "switchedOff": "本机已停用，咕咕仍在使用；勾选以本机版本覆盖",
+  "notAgreed": "和咕咕里的不一样，勾选后以本机版本为准",
   "states": {
     "unchanged": "无变化",
     "userChanged": "本机已修改",

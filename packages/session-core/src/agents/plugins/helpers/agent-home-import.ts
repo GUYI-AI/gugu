@@ -400,14 +400,14 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
   }
 }
 
-// One at a time per record: reading an older one rewrites it.
-const markerReads = new Map<string, Promise<AgentHomeMarker | null>>();
-export function readAgentHomeMarker(home: ResolvedAgentHome, filename = AGENT_HOME_MARKER): Promise<AgentHomeMarker | null> {
-  const key = join(home.shadowHome, filename);
-  const read = (markerReads.get(key) ?? Promise.resolve(null)).catch(() => null).then(() => readMarker(home, filename));
-  markerReads.set(key, read);
-  return read;
+// One at a time per home: what reads the record may also rewrite it.
+const turns = new Map<string, Promise<unknown>>();
+function inTurn<T>(home: ResolvedAgentHome, run: () => Promise<T>): Promise<T> {
+  const next = (turns.get(home.shadowHome) ?? Promise.resolve()).catch(() => undefined).then(run);
+  turns.set(home.shadowHome, next);
+  return next;
 }
+export const readAgentHomeMarker = (home: ResolvedAgentHome, filename = AGENT_HOME_MARKER) => inTurn(home, () => readMarker(home, filename));
 
 async function readMarker(home: ResolvedAgentHome, filename: string): Promise<AgentHomeMarker | null> {
   try {
@@ -610,7 +610,10 @@ async function managedPluginState(home: ResolvedAgentHome, name: string, parts: 
   const held = await managedPlugin(home, name);
   if (!held.length) return { managedHash: undefined, onlyAdds: false, held };
   // Records an earlier import left naming the terminal's directories are no difference.
-  const onlyAdds = !!parts && pluginContains(parts, await managedPlugin(home, name, await pluginMoves(home)));
+  // Nor is one switched on on both sides that Gugu has no files of: it never loaded there.
+  const declarations = pluginDeclarations(home);
+  const onlyAdds = !!parts && (pluginContains(parts, await managedPlugin(home, name, await pluginMoves(home)))
+    || !held.some((part) => part.kind === 'files') && switchedOn(declarations, held) && switchedOn(declarations, parts));
   return { managedHash: pluginHash(held), onlyAdds, held };
 }
 async function currentItemHash(
@@ -1021,9 +1024,10 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
   for (const path of paths) await visit(localPath(path));
   return issues;
 }
-export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSignal): Promise<{ entries: AgentHomeDiffEntry[]; issues: AgentHomeImportIssue[] }> {
+export const diffAgentHome = (home: ResolvedAgentHome, signal?: AbortSignal) => inTurn(home, () => compare(home, signal));
+async function compare(home: ResolvedAgentHome, signal?: AbortSignal): Promise<{ entries: AgentHomeDiffEntry[]; issues: AgentHomeImportIssue[] }> {
   signal?.throwIfAborted();
-  const marker = await readAgentHomeMarker(home);
+  const marker = await readMarker(home, AGENT_HOME_MARKER);
   if (!marker) throw new AgentHomeNotImported(home.providerId);
   const { items, issues } = await collect(home, { signal }), source = new Map(items.map((item) => [item.id, item]));
   const entries: AgentHomeDiffEntry[] = [];
@@ -1121,11 +1125,13 @@ function diffEntryState(user: string | undefined, base: string | undefined, mana
   if (user === base) return 'guguChanged';
   return managed === base ? 'userChanged' : 'bothChanged';
 }
-export async function reimportAgentHome(home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) {
+export const reimportAgentHome = (home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) =>
+  inTurn(home, () => takeChosen(home, decisions, expected, signal));
+async function takeChosen(home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const diff = await diffAgentHome(home, signal);
+  const diff = await compare(home, signal);
   // Read after the comparison, which records what it asks about.
-  const marker = (await readAgentHomeMarker(home))!;
+  const marker = (await readMarker(home, AGENT_HOME_MARKER))!;
   if (expected && diff.entries.some((entry) => decisions.has(entry.id) && expected.get(entry.id) !== entry.revision)) {
     throw new Error('Configuration changed; review the differences again before importing');
   }

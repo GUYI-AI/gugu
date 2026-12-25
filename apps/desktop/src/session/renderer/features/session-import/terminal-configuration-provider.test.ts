@@ -54,6 +54,12 @@ it('counts a plugin the sides never agreed on neither as new nor as one to settl
   expect(reading!.asks).toHaveLength(1)
 })
 
+it('asks about no plugin while Plugins has not been taken in', async () => {
+  calls.home.mockReturnValue(imported(['settings']))
+  calls.diff.mockResolvedValue({ issues: [], entries: [entry('both@market', 'plugins', 'bothChanged')] })
+  expect(await terminalConfigurationProvider('claude', source).scan(null)).toEqual({ count: 0, pending: false })
+})
+
 it('offers the first import with the ticked groups, for the person to start and automatic sync to leave', async () => {
   const provider = terminalConfigurationProvider('first-cli', source)
   calls.home.mockReturnValue({ sourceReadable: true, needsImport: true,

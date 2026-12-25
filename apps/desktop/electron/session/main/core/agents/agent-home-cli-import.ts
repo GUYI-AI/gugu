@@ -7,7 +7,8 @@ export async function reimportTerminalAgentHome(home: Parameters<typeof readAgen
   const diff = await diffAgentHome(home);
   const selectedGroups = new Set(groups);
   const entries = diff.entries.filter(entry => selectedGroups.has(entry.group));
-  if (entries.some(entry => entry.state === 'bothChanged')) return {
+  // A plugin the sides differ on is never taken by itself, so it does not hold up the rest.
+  if (entries.some(entry => entry.group !== 'plugins' && entry.state === 'bothChanged')) return {
     error: { code: 'agent_home_conflict', message: 'Configuration changed in both the terminal and Gugu. Review the differences in Settings → Import before importing again.' },
   };
   const selected = entries.filter(entry => entry.state === 'userAdded' || entry.state === 'userChanged');

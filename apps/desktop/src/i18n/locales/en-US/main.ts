@@ -220,6 +220,7 @@ export default {
   "cancel": "Cancel",
   "uncertain": "Cannot tell which side changed",
   "switchedOff": "Turned off on this computer, still on in Gugu; check to take this computer's version",
+  "notAgreed": "Differs from Gugu’s; ticking takes this computer’s version",
   "states": {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",

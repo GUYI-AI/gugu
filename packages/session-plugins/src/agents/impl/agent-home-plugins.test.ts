@@ -1,3 +1,4 @@
+import { promises as disk } from 'node:fs';
 import { access, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -171,6 +172,31 @@ describe('plugins are one import item each', () => {
     expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': false });
   });
 
+  it('takes comparing and importing in turn, so neither writes over what the other recorded', async () => {
+    const home = await agentHome('claude'), user = home.userConfigRoot;
+    await claudePlugins(user, { 'tool@market': '1.0.0' });
+    await importAgentHome(home, everything);
+    await claudePlugins(user, { 'tool@market': '2.0.0', 'more@market': '1.0.0' });
+    await claudePlugins(home.configRoot, { 'tool@market': '2.0.0' });
+    const added = (await diffAgentHome(home)).entries.filter(({ path }) => path === 'more@market');
+    // Both sides move again, so the next comparison has something to record.
+    await claudePlugins(user, { 'tool@market': '3.0.0', 'more@market': '1.0.0' });
+    await claudePlugins(home.configRoot, { 'tool@market': '3.0.0' });
+    // Hold the comparison just before it writes, and take something in meanwhile.
+    const write = disk.writeFile;
+    let reached!: () => void, release!: () => void;
+    const writing = new Promise<void>((resolve) => { reached = resolve; }), held = new Promise<void>((resolve) => { release = resolve; });
+    const spy = vi.spyOn(disk, 'writeFile').mockImplementationOnce(async (...args) => { reached(); await held; return write(...args); });
+    const comparing = diffAgentHome(home);
+    await writing;
+    const taking = reimportAgentHome(home, new Set(added.map(({ id }) => id)));
+    await Promise.race([taking, new Promise((resolve) => setTimeout(resolve, 1000))]);
+    release();
+    await Promise.all([comparing, taking]);
+    spy.mockRestore();
+    expect(Object.keys((await readAgentHomeMarker(home))!.files)).toContain('#{"plugin":"more@market"}');
+  });
+
   it('moves what was agreed forward when both sides get to the same version by themselves', async () => {
     const home = await agentHome('claude');
     await claudePlugins(home.userConfigRoot, { 'tool@market': '1.0.0' });
@@ -287,6 +313,42 @@ describe('plugins are one import item each', () => {
     await follow(home);
 
     expect(await text(home.configRoot, 'plugins/installed_plugins.json')).toBe(before);
+  });
+
+  it('takes a marketplace the terminal only refreshed as unchanged', async () => {
+    const home = await agentHome('claude'), user = home.userConfigRoot;
+    const refreshed = async (time: string) => {
+      await claudePlugins(user, { 'tool@market': '1.0.0' });
+      const record = await json(user, 'plugins/installed_plugins.json');
+      record.plugins['tool@market'][0].lastUpdated = time;
+      await put(user, 'plugins/installed_plugins.json', record);
+      await put(user, 'plugins/known_marketplaces.json', { market: {
+        source: { source: 'github', repo: 'example/market' }, installLocation: join(user, 'plugins/marketplaces/market'), lastUpdated: time } });
+      await put(user, 'plugins/marketplaces/market/.claude-plugin/marketplace.json', { name: 'market' });
+    };
+    await refreshed('2026-01-01T00:00:00Z');
+    await importAgentHome(home, everything);
+    await refreshed('2026-02-02T00:00:00Z');
+    expect(await pluginStates(home)).toEqual({ market: 'unchanged', 'tool@market': 'unchanged' });
+  });
+
+  it('changes nothing while Gugu\'s own registry cannot be read, and follows once it can', async () => {
+    const home = await agentHome('claude'), user = home.userConfigRoot, registry = 'plugins/installed_plugins.json';
+    const skill = (version: string) => `plugins/cache/market/tool/${version}/skills/use/SKILL.md`;
+    await claudePlugins(user, { 'tool@market': '1.0.0' });
+    await importAgentHome(home, everything);
+    const held = await text(home.configRoot, registry);
+    await put(home.configRoot, registry, '{ half');
+    await claudePlugins(user, { 'tool@market': '2.0.0' });
+
+    await follow(home);
+
+    expect(await text(home.configRoot, registry)).toBe('{ half');
+    expect(await exists(home.configRoot, skill('1.0.0'))).toBe(true);
+    expect(await exists(home.configRoot, skill('2.0.0'))).toBe(false);
+    await put(home.configRoot, registry, held);
+    await follow(home);
+    expect(await exists(home.configRoot, skill('2.0.0'))).toBe(true);
   });
 
   it.each([
@@ -668,6 +730,15 @@ describe('an import made before plugins were a group', () => {
     expect((await entries(home)).find(({ path }) => path.startsWith('other'))).toMatchObject({ state: 'bothChanged', notAgreed: true });
   });
 
+  it('offers a plugin Gugu holds switched on and without files as added, though the terminal upgraded it', async () => {
+    const home = await earlier('claude');
+    // Those imports kept Claude's plugin records; the files were left in the terminal.
+    await put(home.configRoot, 'plugins/installed_plugins.json', await json(home.userConfigRoot, 'plugins/installed_plugins.json'));
+    await rm(join(home.configRoot, 'plugins/cache'), { recursive: true, force: true });
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '2.0.0' });
+    expect((await pluginStates(home))['tool@market']).toBe('userAdded');
+  });
+
   it('takes a plugin both sides already hold alike as agreed when others are picked', async () => {
     const home = await earlier('codex', ['tool', 'same']);
     await put(home.configRoot, file.codex('same'), 'same');
@@ -694,6 +765,18 @@ describe('an import made before plugins were a group', () => {
     expect((await json(home.configRoot, 'settings.json')).theme).toBe('light');
     expect((await lstat(join(home.configRoot, 'plugins'))).isSymbolicLink()).toBe(true);
     expect(await text(kept, 'installed_plugins.json')).toBe(registry);
+
+    // The directory the links lead to is away for a while, as on an unmounted drive.
+    await rename(kept, `${kept}.away`);
+    await sync(home);
+    expect((await lstat(join(home.configRoot, 'plugins'))).isSymbolicLink()).toBe(true);
+    expect(await exists(dirname(kept), 'kept-plugins')).toBe(false);
+    await rename(`${kept}.away`, kept);
+    await sync(home);
+    expect((await diffAgentHome(home)).issues).toEqual([{ path: 'tool@market', reason: 'linked' }]);
+    expect((await lstat(join(home.configRoot, 'plugins'))).isSymbolicLink()).toBe(true);
+    expect(await text(kept, 'installed_plugins.json')).toBe(registry);
+    expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': true });
   });
 });
 
