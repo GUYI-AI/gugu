@@ -89,8 +89,7 @@ export function createRemindersFamily(): ActionFamily {
       needs: 'macHelper',
       iconApp: '/System/Applications/Reminders.app',
       settingsUrl: MAC_PRIVACY('Privacy_Reminders'),
-      osPermission: '系统设置 → 隐私与安全性 → 提醒事项 → 打开咕咕（完全访问）',
-      probe: (ctx) => requestHelperPermission(ctx, 'reminders', '提醒事项'),
+      probe: (ctx) => requestHelperPermission(ctx, 'reminders'),
     }],
     actions: [
       {

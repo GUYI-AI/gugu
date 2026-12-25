@@ -10,6 +10,9 @@ import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron
 import { NativeCallError, type MacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 type Answer = (method: string, params: Record<string, unknown>) => unknown
 

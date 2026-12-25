@@ -12,10 +12,13 @@ import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron
 import { NativeCallError, type MacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { PrivatePermissionRecords } from '../../../../apps/desktop/electron/permissions/private-records'
 import { defaultPermissionPolicy } from '../../../../apps/desktop/electron/permissions/rules'
 import { ServicePermissionRuntime } from '../../../../apps/desktop/electron/permissions/runtime'
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 let dir: string
 let home: string

@@ -320,6 +320,36 @@ const HOST_CATALOG = {
       restart: '现在重启',
       later: '稍后',
     },
+    /**
+     * 设置 → 设备控制里点「连接」没成时的原因(electron/device-actions):界面原样显示,智能体申请连接时也会读到。
+     * 权限名、文件夹名照 macOS 系统设置里的写法。
+     */
+    deviceActions: {
+      componentsMissing: '这台电脑上的咕咕缺原生组件（安装包不完整），请重新安装咕咕',
+      openedSettings: '{message}(已打开系统设置里对应的那一页)',
+      permissions: { calendar: '日历', reminders: '提醒事项', contacts: '通讯录' },
+      permissionPending: 'macOS 尚未响应：请在这台电脑的系统弹窗中允许咕咕使用「{permission}」，然后再次点击「连接」',
+      permissionDenied: 'macOS 未允许咕咕使用「{permission}」：请在 系统设置 → 隐私与安全性 → {permission} 中开启咕咕，然后再次点击「连接」',
+      locationOff: '这台 Mac 的「定位服务」总开关是关的：去 系统设置 → 隐私与安全性 → 定位服务 把它打开、并允许咕咕，再点一次「连接」',
+      locationPending: 'macOS 没有给出答复（可能根本没弹出定位授权框）。如果这台电脑上弹了窗，点「允许」后再点一次「连接」；没看到弹窗的话，去 系统设置 → 隐私与安全性 → 定位服务，找到咕咕并打开，再点一次「连接」',
+      locationDenied: 'macOS 没允许咕咕使用定位：去 系统设置 → 隐私与安全性 → 定位服务 里打开咕咕，再点一次「连接」',
+      folders: { 'files.desktop': '桌面', 'files.documents': '文稿', 'files.downloads': '下载', 'files.other': '个人文件夹' },
+      folderDenied: 'macOS 没允许咕咕访问「{folder}」文件夹：去 系统设置 → 隐私与安全性 → 文件与文件夹 → 咕咕，打开「{folder}文件夹」，再点一次「连接」',
+      homeFolderDenied: 'macOS 没让咕咕读个人文件夹（{path}）：去 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里打开咕咕，再点一次「连接」',
+      folderMissing: '这台电脑上没有「{folder}」文件夹（{path}）',
+      folderUnreadable: '读不了「{folder}」文件夹：{detail}',
+      shortcutsUnreadable: '读不到快捷指令：{detail}',
+      testNotification: { title: '咕咕', body: '这台电脑可以收到助理发来的通知了' },
+      helper: {
+        notFound: '{message}(找不到 {path})',
+        failed: '{method} 失败',
+        exited: '咕咕的原生助手意外退出了({reason}),这次没做成',
+        notStarted: '咕咕的原生助手起不来:{detail}',
+        timeout: '{method} 超过 {seconds} 秒没回',
+        cancelled: '已取消',
+        quitting: '咕咕正在退出',
+      },
+    },
     /** 请求没得到回答时的那一句(electron/foundation/egress):任务里、工具结果里都原样显示,智能体也读它。 */
     egress: {
       proxyAuth: '代理要求登录，咕咕暂不支持需要认证的代理。请换一个不需要认证的代理，或在代理软件里放行咕咕后再试。',
@@ -623,6 +653,33 @@ const HOST_CATALOG = {
       unknown: 'Running tasks will be interrupted.',
       restart: 'Restart now',
       later: 'Later',
+    },
+    deviceActions: {
+      componentsMissing: 'Gugu on this computer is missing components because the installation is incomplete. Reinstall Gugu.',
+      openedSettings: '{message} System Settings is open at that page.',
+      // macOS lists the app under its own name, 咕咕, in every language.
+      permissions: { calendar: 'Calendars', reminders: 'Reminders', contacts: 'Contacts' },
+      permissionPending: 'macOS is still waiting for an answer. Allow 咕咕 to use {permission} in the dialog on this computer, then click Connect again.',
+      permissionDenied: 'macOS has not allowed Gugu to use {permission}. Turn on 咕咕 in System Settings → Privacy & Security → {permission}, then click Connect again.',
+      locationOff: 'Location Services is off on this Mac. Turn it on in System Settings → Privacy & Security → Location Services, allow 咕咕, then click Connect again.',
+      locationPending: 'macOS gave no answer, and may not have asked at all. If a dialog is open on this computer, click Allow, then click Connect again. Otherwise turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',
+      locationDenied: 'macOS has not allowed Gugu to use your location. Turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',
+      folders: { 'files.desktop': 'Desktop', 'files.documents': 'Documents', 'files.downloads': 'Downloads', 'files.other': 'home' },
+      folderDenied: 'macOS has not allowed Gugu to open the {folder} folder. In System Settings → Privacy & Security → Files & Folders → 咕咕, turn on {folder} Folder, then click Connect again.',
+      homeFolderDenied: 'macOS has not allowed Gugu to read your home folder ({path}). Turn on 咕咕 in System Settings → Privacy & Security → Full Disk Access, then click Connect again.',
+      folderMissing: 'This computer has no {folder} folder ({path}).',
+      folderUnreadable: 'Could not read the {folder} folder: {detail}',
+      shortcutsUnreadable: 'Could not read your shortcuts: {detail}',
+      testNotification: { title: 'Gugu', body: 'This computer can now show notifications from your agents.' },
+      helper: {
+        notFound: '{message} (Not found: {path})',
+        failed: '{method} failed',
+        exited: "Gugu's helper quit unexpectedly ({reason}), so this was not done.",
+        notStarted: "Gugu's helper could not start: {detail}",
+        timeout: '{method} did not answer within {seconds} seconds.',
+        cancelled: 'Cancelled',
+        quitting: 'Gugu is quitting.',
+      },
     },
     egress: {
       proxyAuth: 'Your proxy requires a sign-in, which Gugu does not support. Use a proxy without one, or let Gugu bypass it in your proxy app, then try again.',

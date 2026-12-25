@@ -12,6 +12,9 @@ import { NativeCallError } from '../../../../apps/desktop/electron/device-action
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 let dir: string
 let stores = 0
