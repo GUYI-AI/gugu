@@ -60,10 +60,8 @@ export type AgentHomeMarker = {
   /** The groups there were to tick when the record was written; a group missing here arrived later. */
   offered?: AgentHomeGroupId[];
   files: Record<string, string>;
-  /** Each plugin's switch when Gugu last agreed with the terminal about it; see `switchOffGroup`. */
+  /** Each plugin's switch when Gugu last agreed with the terminal about it; see `switchesOff`. */
   switches?: Record<string, boolean>;
-  /** Made while the switches were part of the settings: what follows from it is what followed then. */
-  beforePlugins?: true;
   migratedFrom?: 'shared';
   skipped?: true;
   terminalNeedsSignIn?: boolean;
@@ -174,9 +172,9 @@ function managedPlugins(home: ResolvedAgentHome): PluginRoot {
     real: async (path) => { await noLinks(home.configRoot, dirname(path)); await disk.lstat(path); return path; } };
 }
 
-/** What Gugu holds of one plugin. */
-async function managedPlugin(home: ResolvedAgentHome, name: string): Promise<PluginPart[]> {
-  const { plugins, failures } = await readPlugins(managedPlugins(home), pluginDeclarations(home), { name });
+/** What Gugu holds of one plugin; with `moves`, its records read as pointing into Gugu where they name the terminal. */
+async function managedPlugin(home: ResolvedAgentHome, name: string, moves: PluginRoot['moves'] = []): Promise<PluginPart[]> {
+  const { plugins, failures } = await readPlugins({ ...managedPlugins(home), moves }, pluginDeclarations(home), { name });
   if (failures.length) throw failures[0]!.error;
   return plugins.get(name) ?? [];
 }
@@ -498,8 +496,7 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
     }
     delete marker.files[id];
   }
-  if (plugins) await baselinePlugins(home, marker, terminal.plugins, { recorded, untouched, edited });
-  await rememberBrought(home, marker, terminal.plugins, recorded, untouched);
+  if (plugins) await convertPlugins(home, marker, terminal.plugins, { recorded, untouched, edited });
   return true;
 }
 
@@ -519,7 +516,6 @@ function insidePlugin(home: ResolvedAgentHome, name: string, records: readonly P
 
 /** The groups that arrived after the record are offered to it now, and counted where its ticks brought their content. */
 function offerGroups(home: ResolvedAgentHome, marker: AgentHomeMarker, arrived: ResolvedAgentHome['importGroups']): void {
-  if (arrived.some(({ id }) => id === 'plugins')) marker.beforePlugins = true;
   for (const { id, broughtBy } of arrived) {
     if (broughtBy?.every((group) => marker.groups.includes(group)) && !marker.groups.includes(id)) marker.groups.push(id);
   }
@@ -527,53 +523,15 @@ function offerGroups(home: ResolvedAgentHome, marker: AgentHomeMarker, arrived: 
 }
 
 /**
- * @@@switch-off - what the terminal switches off or uninstalls is switched off in Gugu too, whether or not the person
- * took Plugins: an import made while they were settings followed that. Such an import followed it only while Gugu's copy
- * was as it last agreed with the terminal (`changedInGugu`); once the person changed anything there, it is asked, as any
- * change on both sides is. Only shrinking is followed this way; what the terminal adds still follows the ticked groups.
+ * @@@switch-off - what the terminal switches off or uninstalls is switched off in Gugu too while the switch Gugu last
+ * agreed with it was on, whatever else was changed there; the files and what was changed in them stay.
  */
-function switchOffGroup(
-  home: ResolvedAgentHome, marker: AgentHomeMarker, name: string, state: AgentHomeDiffState,
-): AgentHomeGroupId | undefined {
-  if (marker.switches?.[name] !== true) return;
-  // A counted plugin whose change already follows is replaced whole, switched off with it.
-  if (marker.groups.includes('plugins')) return state === 'userChanged' ? undefined : 'plugins';
-  return home.importGroups.find(({ id }) => id === 'plugins')?.broughtBy?.find((group) => marker.groups.includes(group));
+function switchesOff(marker: AgentHomeMarker, name: string, state: AgentHomeDiffState): boolean {
+  // A change that already follows replaces the plugin whole, switched off with it.
+  return marker.switches?.[name] === true && state !== 'userChanged';
 }
 
 const enablementDeclarations = (home: ResolvedAgentHome) => pluginDeclarations(home).filter(({ spec }) => spec.enablement);
-const SETTINGS_GROUPS: ReadonlySet<AgentHomeGroupId> = new Set(['settings', 'hooks', 'mcp']);
-
-/** Whether Gugu's file holds more than `base`, or than nothing, beyond what its harness wrote by itself. */
-async function editedInGugu(
-  home: ResolvedAgentHome, path: string, { spec, group }: { spec: PathSpec; group: AgentHomeGroupId }, base: string | undefined,
-): Promise<boolean> {
-  // A file that is not there holds what an empty one would.
-  const nothing = contentHash(Buffer.from(spec.path.endsWith('.toml') ? '' : '{}'), spec, group);
-  return (await currentItemHash(home, localPath(spec.target ?? path), spec, group) ?? nothing) !== (base ?? nothing);
-}
-
-/**
- * Whether Gugu's copy was changed there since it last agreed with the terminal: an imported file edited or removed, a
- * setting, hook or MCP server file added, or a plugin switched, installed or removed. What cannot be read counts.
- */
-async function changedInGugu(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
-  const enablement = enablementDeclarations(home);
-  if (!enablement.length) return false;
-  const files = importDeclarations(home).filter((entry) => !isPlugin(entry));
-  const ids = new Set([...Object.keys(marker.files).filter((id) => !pluginItemName(id)),
-    ...files.filter(({ group }) => SETTINGS_GROUPS.has(group)).map(({ path, spec }) => itemId(path, spec))]);
-  try {
-    for (const id of ids) {
-      const path = itemPath(id);
-      const declaration = files.find((entry) => matchesPath(path, entry.path) && itemId(path, entry.spec) === id);
-      if (declaration && await editedInGugu(home, path, declaration, marker.files[id])) return true;
-    }
-    const { plugins, failures } = await readPlugins(managedPlugins(home), enablement);
-    const held = [...plugins].map(([name, parts]) => [name, switchState(enablement, parts)] as const);
-    return !!failures.length || stable(sorted(Object.fromEntries(held))) !== stable(sorted(marker.switches ?? {}));
-  } catch { return true; }
-}
 
 /** `theirs` as a switch-off of what Gugu holds: its own record switched off, so nothing else in it is replaced. */
 async function onlySwitched(home: ResolvedAgentHome, name: string, theirs: PluginPart[]): Promise<PluginPart[]> {
@@ -592,9 +550,9 @@ async function switchOff(home: ResolvedAgentHome, marker: AgentHomeMarker, name:
   const terminal = await readPlugins(source, declarations, { name });
   if (terminal.failures.length) throw terminal.failures[0]!.error;
   const theirs = terminal.plugins.get(name) ?? [];
-  // Uninstalled and counted: every record of it goes, as its registries would have followed. Otherwise what loads it.
+  // Uninstalled: every record of it goes, as its registries would have followed. Otherwise what loads it.
   // Files the terminal's CLI left behind are not an install.
-  const whole = !theirs.some((part) => part.kind === 'record') && marker.groups.includes('plugins');
+  const whole = !theirs.some((part) => part.kind === 'record');
   await writePluginRecords(home, whole ? declarations : enablementDeclarations(home), name,
     whole ? theirs : await onlySwitched(home, name, theirs));
   rememberSwitches(home, marker, [{ path: name, parts: theirs }]);
@@ -671,69 +629,45 @@ async function unlinkRegistries(home: ResolvedAgentHome, path: string, registrie
 }
 
 /**
- * The switches an earlier import brought, by a registry it recorded: as Gugu holds them where that file is still as
- * imported, else as the terminal has them, so what was switched, added or removed in Gugu since then shows.
+ * @@@converted-plugins - an earlier import brought plugin records and no files. At the upgrade each plugin becomes an
+ * ordinary record, once. Both sides the same: that is the baseline. Every file of Gugu's that records it still as
+ * imported: what Gugu holds is the baseline, so all the terminal changed since follows. Changed in Gugu: no baseline,
+ * so a difference is asked; one Gugu no longer records was removed there and is not installed again, and one the
+ * terminal no longer has is listed as deleted there.
  */
-async function rememberBrought(
-  home: ResolvedAgentHome, marker: AgentHomeMarker, terminal: ReadonlyMap<string, PluginPart[]>,
-  recorded: ReadonlySet<string>, untouched: ReadonlySet<string>,
-) {
-  const declarations = enablementDeclarations(home);
-  const gugu = await readPlugins(managedPlugins(home), declarations);
-  const switches = new Map(Object.entries(marker.switches ?? {}));
-  for (const name of new Set([...gugu.plugins.keys(), ...terminal.keys()])) {
-    const held = gugu.plugins.get(name) ?? [], theirs = terminal.get(name) ?? [];
-    const records = [...held, ...theirs].flatMap((part) => part.kind === 'record'
-      && switchState(declarations, [part]) !== undefined ? [part.path] : []);
-    if (!records.length || !records.every((path) => recorded.has(path))) continue;
-    const asImported = records.every((path) => untouched.has(path));
-    // One only the terminal has, in a file as imported, was added there since and never brought.
-    const on = asImported ? switchState(declarations, held) : switchState(declarations, theirs);
-    if (on !== undefined) switches.set(name, on);
-  }
-  if (switches.size) marker.switches = Object.fromEntries(switches);
-}
-
-/**
- * @@@records-baseline - an earlier import brought a plugin's records and no files: the files beside them in Gugu are
- * copies its own harness made. So one whose records are as imported has those alone as its baseline, and the terminal's
- * follows, files and all. A record was changed in Gugu when it is in a file changed there, does not name the terminal's
- * directories as the import left it, and is not what the terminal records either: that plugin has no baseline, and is
- * asked. So is one Gugu does not hold although every file that import recorded it in has changed: it may have been
- * removed there. A plugin whose files that import did bring, and that were edited or removed in Gugu, has no baseline
- * either: the terminal's would replace the edit.
- */
-const recordsBaseline = (parts: readonly PluginPart[]) => `records:${pluginHash(parts.filter((part) => part.kind === 'record'))}`;
-/** A baseline neither side can equal: the files a harness leaves behind a removed plugin must not stand for it. */
-const REMOVED_IN_GUGU = 'removed-in-gugu';
-async function baselinePlugins(
+async function convertPlugins(
   home: ResolvedAgentHome, marker: AgentHomeMarker, terminal: ReadonlyMap<string, PluginPart[]>,
   { recorded, untouched, edited }: Record<'recorded' | 'untouched' | 'edited', ReadonlySet<string>>,
 ) {
-  const records = pluginDeclarations(home).filter(({ spec }) => spec.entries !== undefined);
+  const declarations = pluginDeclarations(home), records = declarations.filter(({ spec }) => spec.entries !== undefined);
   const enablement = enablementDeclarations(home);
-  const gugu = await readPlugins(managedPlugins(home), records);
+  const gugu = await readPlugins(managedPlugins(home), declarations);
   // What an unreadable registry of Gugu's holds is unknown, not removed: nothing is concluded from it.
-  if (gugu.failures.length) return;
-  // Repointed as a copy of the terminal's would be.
-  const copied = await readPlugins({ ...managedPlugins(home), moves: await pluginMoves(home) }, records);
+  if (gugu.failures.some(({ registry }) => registry)) return;
+  const repointed = await readPlugins({ ...managedPlugins(home), moves: await pluginMoves(home) }, declarations);
+  const switches = new Map(Object.entries(marker.switches ?? {}));
+  const agree = (name: string, parts: readonly PluginPart[]) => {
+    marker.files[pluginItemId(name)] ??= pluginHash(parts);
+    const on = switchState(enablement, parts);
+    if (on !== undefined) switches.set(name, on);
+  };
   for (const [name, held] of gugu.plugins) {
     const theirs = terminal.get(name) ?? [];
-    // Repointing changes nothing in a record that does not name the terminal's directories.
-    // Kimi keeps a plugin's switch in the record that also names its folder: repointing alone would hide one flipped here.
-    const flipped = switchState(enablement, held) !== switchState(enablement, theirs);
-    const changed = insidePlugin(home, name, copied.plugins.get(name)!, edited)
-      || copied.plugins.get(name)!.some((part) => part.kind === 'record' && !untouched.has(part.path)
-        && (pluginContains(held, [part]) && !pluginContains(theirs, [part])
-          || flipped && switchState(enablement, [part]) !== undefined));
-    if (!changed) marker.files[pluginItemId(name)] ??= recordsBaseline(held);
+    if (theirs.length && pluginHash(repointed.plugins.get(name)!) === pluginHash(theirs)) {
+      // The files are Gugu's already, so its records can name them; before that they keep naming the terminal's.
+      await writePluginRecords(home, records, name, theirs);
+      agree(name, theirs);
+    } else if (held.every((part) => part.kind !== 'record' || untouched.has(part.path))
+      && !insidePlugin(home, name, repointed.plugins.get(name)!, edited)) agree(name, held);
+    else if (!theirs.length) marker.files[pluginItemId(name)] ??= pluginHash(held);
   }
+  // One whose files cannot be read is not held here either, and nothing is known of it.
+  const unreadable = new Set(gugu.failures.map(({ path }) => path));
   for (const [name, theirs] of terminal) {
-    const imported = theirs.filter((part) => part.kind === 'record' && recorded.has(part.path));
-    if (!gugu.plugins.has(name) && imported.length && imported.every((part) => part.kind === 'record' && !untouched.has(part.path))) {
-      marker.files[pluginItemId(name)] ??= REMOVED_IN_GUGU;
-    }
+    const removed = theirs.some((part) => part.kind === 'record' && recorded.has(part.path) && !untouched.has(part.path));
+    if (!gugu.plugins.has(name) && !unreadable.has(name) && removed) marker.files[pluginItemId(name)] ??= pluginHash(theirs);
   }
+  if (switches.size) marker.switches = Object.fromEntries(switches);
 }
 
 async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = AGENT_HOME_MARKER): Promise<void> {
@@ -834,8 +768,10 @@ async function writePluginItem(
 /** What Gugu holds of a plugin, and whether the terminal's has all of it: writing that over it only adds. */
 async function managedPluginState(home: ResolvedAgentHome, name: string, parts: PluginPart[] | undefined) {
   const held = await managedPlugin(home, name);
-  if (!held.length) return { managedHash: undefined, onlyAdds: false, records: undefined, held };
-  return { managedHash: pluginHash(held), onlyAdds: !!parts && pluginContains(parts, held), records: recordsBaseline(held), held };
+  if (!held.length) return { managedHash: undefined, onlyAdds: false, held };
+  // Records an earlier import left naming the terminal's directories are no difference.
+  const onlyAdds = !!parts && pluginContains(parts, await managedPlugin(home, name, await pluginMoves(home)));
+  return { managedHash: pluginHash(held), onlyAdds, held };
 }
 async function currentItemHash(
   home: ResolvedAgentHome,
@@ -1252,7 +1188,6 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
   const { items, issues } = await collect(home, { signal }), source = new Map(items.map((item) => [item.id, item]));
   const entries: AgentHomeDiffEntry[] = [];
   const declarations = importDeclarations(home);
-  const changed = !!marker.beforePlugins && await changedInGugu(home, marker);
   for (const id of new Set([...Object.keys(marker.files), ...source.keys(), ...Object.keys(marker.switches ?? {}).map(pluginItemId)])) {
     signal?.throwIfAborted();
     const item = source.get(id), path = item?.path ?? itemPath(id), plugin = pluginItemName(id) !== undefined;
@@ -1267,13 +1202,13 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
       else managed.managedHash = await currentItemHash(home, localPath(item?.target ?? spec.target ?? path), spec, group);
     } catch (error) { issues.push(issue(path, error)); continue; }
     if (!item && unread(home, id, issues)) continue;
-    const entry = diffEntry(home, marker, changed, { id, path, group, plugin, item, managed });
+    const entry = diffEntry(home, marker, { id, path, group, plugin, item, managed });
     if (entry) entries.push(entry);
   }
   return { entries, issues };
 }
 function diffEntry(
-  home: ResolvedAgentHome, marker: AgentHomeMarker, changed: boolean,
+  home: ResolvedAgentHome, marker: AgentHomeMarker,
   { id, path, group, plugin, item, managed }: {
     id: string; path: string; group: AgentHomeGroupId; plugin: boolean; item: Item | undefined; managed: ManagedState;
   },
@@ -1281,12 +1216,11 @@ function diffEntry(
   const base = marker.files[id], uncertain = !base && marker.legacyBaseline === true;
   const declarations = pluginDeclarations(home);
   const turnedOff = plugin && switchedOn(declarations, managed.held) && !switchedOn(declarations, item?.parts ?? []);
-  let state = entryState(item?.hash, base, managed, uncertain);
-  const off = turnedOff && !changed ? switchOffGroup(home, marker, path, state) : undefined;
-  if (turnedOff && changed && state === 'userChanged') state = 'bothChanged';
+  const state = entryState(item?.hash, base, managed, uncertain);
+  const off = turnedOff && switchesOff(marker, path, state);
   // With none of these the plugin is only remembered as switched on: there is nothing to compare.
   if (!item && !base && !off) return;
-  return { id, path, ...(off ? { group: off, state: 'userChanged', switchOff: true } : { group, state }),
+  return { id, path, group, ...(off ? { state: 'userChanged', switchOff: true } : { state }),
     ...(uncertain ? { uncertain: true } : {}),
     ...(turnedOff && !off && state === 'bothChanged' ? { switchedOff: true as const } : {}),
     // A switch-off stops being one once Gugu's copy changes, so a decision on it must not outlive that.
@@ -1298,15 +1232,13 @@ function unread(home: ResolvedAgentHome, id: string, issues: readonly AgentHomeI
     .filter(({ spec }) => spec.entries !== undefined || spec.directories?.listed).map(({ path }) => path);
   return issues.some((issue) => matchesPath(itemPath(id), issue.path) || naming.includes(issue.path));
 }
-/** What Gugu holds of an item; `onlyAdds` and `records` are a plugin's. */
-type ManagedState = { managedHash: string | undefined; onlyAdds: boolean; records?: string; held: PluginPart[] };
+/** What Gugu holds of an item; `onlyAdds` is a plugin's. */
+type ManagedState = { managedHash: string | undefined; onlyAdds: boolean; held: PluginPart[] };
 function entryState(user: string | undefined, base: string | undefined, managed: ManagedState, uncertain: boolean): AgentHomeDiffState {
-  const { managedHash, onlyAdds, records } = managed;
+  const { managedHash, onlyAdds } = managed;
   // A plugin Gugu holds a part of and no record of: completing it replaces nothing.
   if (!base && onlyAdds && managedHash !== user) return 'userAdded';
-  // A records baseline stands for Gugu's copy while its records are those, whatever files are beside them.
-  const asImported = base !== undefined && records === base && managedHash !== user;
-  return diffEntryState(user, base, asImported ? base : managedHash, uncertain);
+  return diffEntryState(user, base, managedHash, uncertain);
 }
 function diffEntryState(user: string | undefined, base: string | undefined, managed: string | undefined, uncertain: boolean): AgentHomeDiffState {
   if (user === undefined) return 'userDeleted';

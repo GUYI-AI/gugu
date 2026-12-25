@@ -50,7 +50,9 @@ export function pluginItemName(id: string): string | undefined {
 }
 
 const partKey = ({ path, spec }: PluginDeclaration) => spec.entries === undefined ? path : `${path}#${spec.entries}`;
-const digest = (part: PluginPart) => hash(stable(part.kind === 'record' ? sorted(part.value) : part.entries));
+/** A checkout's `.git` differs from one clone to the next (index, logs, pack names) over the same files: copied, not compared. */
+const compared = (entries: readonly TreeEntry[]) => entries.filter(({ path }) => !path.split('/').includes('.git'));
+const digest = (part: PluginPart) => hash(stable(part.kind === 'record' ? sorted(part.value) : compared(part.entries)));
 export const pluginHash = (parts: readonly PluginPart[]) =>
   hash(stable(parts.map((part) => [part.key, digest(part)]).sort(([a], [b]) => a!.localeCompare(b!))));
 /** Everything in `held` is in `parts` as it is: writing `parts` over it only adds. */

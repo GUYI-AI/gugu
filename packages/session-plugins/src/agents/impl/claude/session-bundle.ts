@@ -105,7 +105,7 @@ export const claudeSessionBundleDescriptor = {
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
       { id: 'agents', paths: ['agents/', 'commands/'], evidence: 'https://code.claude.com/docs/en/sub-agents' },
       // Before plugins were a group, their enablement came with settings and their registries with agents.
-      { id: 'plugins', broughtBy: ['settings', 'agents'], paths: [
+      { id: 'plugins', broughtBy: ['settings'], paths: [
         ...['settings.json', 'settings.local.json'].flatMap((path) => [{ path, entries: 'enabledPlugins', enablement: true as const }, { path, entries: 'extraKnownMarketplaces' }]),
         { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'] },
         { path: 'plugins/known_marketplaces.json', entries: '' },

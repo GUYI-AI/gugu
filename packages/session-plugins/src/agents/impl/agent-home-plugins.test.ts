@@ -295,9 +295,12 @@ describe('plugins are one import item each', () => {
       await earlierImport(home, linked);
       await claudePlugins(user, { 'tool@market': version });
       await put(user, 'settings.json', { theme: 'light', enabledPlugins: { 'tool@market': true } });
-      await readAgentHomeMarker(home);
       // Claude copies a plugin recorded outside its root into its own cache; that is not a change made in Gugu.
       await put(home.configRoot, `plugins/cache/market/tool/${version}/harness-copy`, 'x');
+      const gugu = await Promise.all(['settings.json', 'plugins/installed_plugins.json'].map((file) => text(home.configRoot, file)));
+      await readAgentHomeMarker(home);
+      // Converting the record writes nothing while the files are not there: Gugu keeps loading from where it did.
+      expect(await Promise.all(['settings.json', 'plugins/installed_plugins.json'].map((file) => text(home.configRoot, file)))).toEqual(gugu);
       const terminal = await text(user, 'plugins/installed_plugins.json');
 
       await follow(home);
@@ -365,7 +368,7 @@ describe('plugins are one import item each', () => {
   });
 
   it.each([['1.0.0', true], ['1.0.0', false], ['2.0.0', true]] as const)(
-    'asks before installing again a plugin removed inside Gugu (terminal now %s, files left: %s)', async (version, filesLeft) => {
+    'does not install again a plugin removed inside Gugu (terminal now %s, files left: %s)', async (version, filesLeft) => {
     const home = await agentHome('claude');
     await earlierImport(home);
     // What `claude plugin uninstall` leaves: no enablement and no record, and perhaps the files it had copied.
@@ -374,13 +377,13 @@ describe('plugins are one import item each', () => {
     if (filesLeft) await put(home.configRoot, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md', 'tool@market 1.0.0');
     await claudePlugins(home.userConfigRoot, { 'tool@market': version });
 
-    expect((await pluginStates(home))['tool@market']).toBe('bothChanged');
+    expect((await pluginStates(home))['tool@market']).toBe('guguChanged');
     await follow(home);
 
     expect((await json(home.configRoot, 'plugins/installed_plugins.json')).plugins).toEqual({});
   });
 
-  it('follows the terminal upgrade beside a plugin installed inside Gugu after an earlier import', async () => {
+  it('asks about a terminal upgrade once a plugin was installed inside Gugu after an earlier import, and keeps that one', async () => {
     const home = await agentHome('claude');
     await earlierImport(home);
     const { plugins } = await json(home.configRoot, 'plugins/installed_plugins.json');
@@ -389,12 +392,41 @@ describe('plugins are one import item each', () => {
     await put(home.configRoot, 'settings.json', { theme: 'dark', enabledPlugins: { 'tool@market': true, 'own@gugu': true } });
     await claudePlugins(home.userConfigRoot, { 'tool@market': '2.0.0' });
 
+    expect((await pluginStates(home))['tool@market']).toBe('bothChanged');
     await follow(home);
+    expect((await json(home.configRoot, 'plugins/installed_plugins.json')).plugins).toEqual({ ...plugins, 'own@gugu': own });
+
+    const asked = (await diffAgentHome(home)).entries.find(({ path }) => path === 'tool@market')!;
+    await reimportAgentHome(home, new Set([asked.id]), new Map([[asked.id, asked.revision]]));
 
     const installed = (await json(home.configRoot, 'plugins/installed_plugins.json')).plugins;
     expect(installed['own@gugu']).toEqual(own);
     expect(installed['tool@market'][0].installPath).toBe(join(home.configRoot, 'plugins/cache/market/tool/2.0.0'));
     expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': true, 'own@gugu': true });
+  });
+
+  it('follows without asking a marketplace update that upgraded no plugin', async () => {
+    const home = await agentHome('claude'), user = home.userConfigRoot;
+    await earlierImport(home);
+    await put(user, 'plugins/known_marketplaces.json', { market: { installLocation: join(user, 'plugins/marketplaces/market'), lastUpdated: '2' } });
+
+    expect(Object.values(await pluginStates(home))).not.toContain('bothChanged');
+    await follow(home);
+
+    expect((await json(home.configRoot, 'plugins/known_marketplaces.json')).market.lastUpdated).toBe('2');
+    expect(await pluginStates(home)).toEqual({ market: 'unchanged', 'tool@market': 'unchanged' });
+  });
+
+  it('lists a plugin the terminal uninstalled as deleted there, where Gugu had changed its record', async () => {
+    const home = await agentHome('claude');
+    await earlierImport(home);
+    await put(home.configRoot, 'settings.json', { theme: 'gugu', enabledPlugins: { 'tool@market': true } });
+    await put(home.userConfigRoot, 'settings.json', { theme: 'dark' });
+    await put(home.userConfigRoot, 'plugins/installed_plugins.json', { version: 2, plugins: {} });
+
+    expect((await pluginStates(home))['tool@market']).toBe('userDeleted');
+    await follow(home);
+    expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': true });
   });
 });
 
@@ -454,6 +486,19 @@ const layouts: Record<'kimi' | 'qwen' | 'antigravity', Layout> = {
   },
 };
 const others = ['kimi', 'qwen', 'antigravity'] as const;
+
+describe('a checkout inside a plugin', () => {
+  it('copies `.git` and does not compare it', async () => {
+    const home = await agentHome('claude');
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '1.0.0' });
+    const index = 'plugins/cache/market/tool/1.0.0/.git/index';
+    await put(home.userConfigRoot, index, 'one clone');
+    await importAgentHome(home, everything);
+    expect(await text(home.configRoot, index)).toBe('one clone');
+    await put(home.userConfigRoot, index, 'another clone');
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'unchanged' });
+  });
+});
 
 describe('plugin layouts that differ from the marketplace one', () => {
   const skill = (layout: Layout, name: string) => `${layout.directory}/${name}/skills/use/SKILL.md`;
@@ -588,8 +633,8 @@ describe('plugin layouts that differ from the marketplace one', () => {
     }
     await put(home.shadowHome, '.gugu-agent-home.json', { importedAt: new Date().toISOString(), sourceRoot: user, groups: ['settings', 'agents'], files });
 
-    expect(await pluginStates(home)).toEqual({ tool: 'userChanged' });
-    await follow(home);
+    // Gugu holds the same files already: the upgrade itself points the record at them.
+    expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
 
     expect((await json(managed, 'plugins/installed.json')).plugins[0].root).toBe(join(managed, 'plugins/managed/tool'));
     expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
@@ -696,7 +741,7 @@ describe('an upgraded record follows plugins where the earlier ticks brought the
   }
 
   const table: [Engine, ResolvedAgentHome['importGroups'][number]['id'][], boolean][] = [
-    ['claude', ['settings'], false],
+    ['claude', ['settings'], true],
     ['claude', ['agents'], false],
     ['claude', ['settings', 'agents'], true],
     ['claude', ['settings', 'mcp', 'rules', 'skills', 'agents'], true],
@@ -797,7 +842,6 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     const record = await json(home.shadowHome, '.gugu-agent-home.json');
     delete record.offered;
     delete record.switches;
-    delete record.beforePlugins;
     await put(home.shadowHome, '.gugu-agent-home.json', record);
     return home;
   }
@@ -809,7 +853,7 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
   }
 
   const rows: [string, Engine, () => Promise<ResolvedAgentHome>, boolean][] = [
-    ['claude, Settings only', 'claude', () => earlier('claude', ['settings']), false],
+    ['claude, Settings only', 'claude', () => earlier('claude', ['settings']), true],
     ['claude, Settings and agents', 'claude', () => earlier('claude', ['settings', 'agents']), true],
     ['claude, Plugins ticked', 'claude', () => current('claude'), true],
     ['codex, Settings', 'codex', () => earlier('codex', ['settings']), true],
@@ -842,7 +886,7 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
       await put(gugu, 'plugins/installed.json', registry);
     }
   }
-  // Only a record from before Plugins was an item waits for Gugu's copy to be as imported: one made since took Plugins.
+  // Gugu's copy changed before an upgraded record is first read leaves it no baseline; changed after, it is as any record.
   describe.each(['claude', 'codex', 'kimi'] as const)('%s: a plugin disabled or uninstalled in the terminal', (engine) => {
     it.each([
       ['an upgraded', 'as imported', 'follows'],
@@ -859,8 +903,9 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
           await install(home, engine, edit === 'disabled' ? { tool: false } : {});
           await sync(home);
           await sync(home);
+          // Kimi records a plugin in installed.json alone: a setting changed beside it is not that record changed.
           expect(await loaded(home, engine), `${edit}, synced first: ${synced}`)
-            .toEqual(result === 'follows' ? [] : ['tool']);
+            .toEqual(result === 'follows' || synced || engine === 'kimi' ? [] : ['tool']);
         }
       }
     });
@@ -884,7 +929,7 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
       await install(home, 'codex', { tool: false });
       await sync(home);
       await sync(home);
-      expect(await loaded(home, 'codex'), `synced first: ${synced}`).toEqual(result === 'follows' ? [] : ['tool']);
+      expect(await loaded(home, 'codex'), `synced first: ${synced}`).toEqual(result === 'follows' || synced ? [] : ['tool']);
     }
   });
 
@@ -979,10 +1024,11 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
   }
   it.each<[string, 'follows' | 'stays', (home: ResolvedAgentHome) => Promise<unknown>]>([
     ['nothing', 'follows', async () => {}],
-    ['an imported file edited', 'stays', (home) => put(home.configRoot, 'CLAUDE.md', 'mine')],
-    ['an imported file removed', 'stays', (home) => rm(join(home.configRoot, 'CLAUDE.md'))],
+    // Only the files that record the plugin count.
+    ['an imported file edited', 'follows', (home) => put(home.configRoot, 'CLAUDE.md', 'mine')],
+    ['an imported file removed', 'follows', (home) => rm(join(home.configRoot, 'CLAUDE.md'))],
     ['a setting changed', 'stays', (home) => changeSetting(home, 'claude')],
-    ['a settings file added', 'stays', (home) => put(home.configRoot, 'settings.local.json', { outputStyle: 'gugu' })],
+    ['a settings file added that does not name the plugin', 'follows', (home) => put(home.configRoot, 'settings.local.json', { outputStyle: 'gugu' })],
     ['another plugin switched', 'stays', (home) => guguSettings(home, (plugins) => { plugins['other@market'] = false; })],
     ['a plugin installed', 'stays', (home) => guguSettings(home, (plugins) => { plugins['own@market'] = true; })],
     ['a plugin removed', 'stays', (home) => guguSettings(home, (plugins) => { delete plugins['other@market']; })],
@@ -997,18 +1043,18 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
       await install(home, 'claude', { tool: false, other: true });
       await sync(home);
       await sync(home);
-      expect((await loaded(home, 'claude')).includes('tool'), `synced first: ${synced}`).toBe(result === 'stays');
+      expect((await loaded(home, 'claude')).includes('tool'), `synced first: ${synced}`).toBe(result === 'stays' && !synced);
     }
   });
 
-  it.each(['claude', 'codex', 'kimi'] as const)('switches a %s plugin the terminal switched off and on again back on only where Plugins counts', async (engine) => {
+  it.each(['claude', 'codex', 'kimi'] as const)('switches a %s plugin the terminal switched off and on again back on', async (engine) => {
     const home = await earlier(engine, engine === 'kimi' ? ['agents'] : ['settings']);
     await sync(home);
     await install(home, engine, { tool: false });
     await sync(home);
     await install(home, engine, { tool: true });
     await sync(home);
-    expect(await loaded(home, engine)).toEqual(engine === 'claude' ? [] : ['tool']);
+    expect(await loaded(home, engine)).toEqual(['tool']);
   });
 
   it.each([false, true])('keeps a Kimi plugin switched %s inside Gugu before the upgrade', async (on) => {
@@ -1046,6 +1092,17 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
       await sync(home);
       expect((await loaded(home, engine)).includes('late')).toBe(takesNew);
     });
+  });
+
+  it('keeps what was changed in Gugu, and a plugin in use there, when a changed record is converted', async () => {
+    const home = await earlier('codex', ['settings']);
+    const mine = (await text(home.configRoot, 'config.toml')).replace('enabled = true', 'enabled = true\nnote = "mine"');
+    await put(home.configRoot, 'config.toml', mine);
+    await install(home, 'codex', { tool: false });
+    await sync(home);
+    expect(await text(home.configRoot, 'config.toml')).toBe(mine);
+    expect((await diffAgentHome(home)).entries.find(({ path }) => path === 'tool@market'))
+      .toMatchObject({ state: 'bothChanged', switchedOff: true });
   });
 
   it('keeps a plugin switched on inside Gugu that the terminal had off', async () => {
