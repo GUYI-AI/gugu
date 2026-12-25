@@ -37,6 +37,7 @@ vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDe
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));
 
 import { createPtyLegAdapter } from './session-life-pty';
+import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
 const pending = (text: string): PendingRow => ({
@@ -120,7 +121,9 @@ describe('a first terminal start whose engine ends', () => {
     await adapter.run('identity', {} as never, ctx);
     await adapter.run('process', {} as never, ctx);
     if (upTo === 'channel') await adapter.run('channel', {} as never, ctx);
+    expect(sessionLaunchSandboxed('s')).toBe(false);
     await adapter.teardown({ process: { projectId: 'p' } } as never, { gen } as never);
+    expect(sessionLaunchSandboxed('s')).toBeNull();
     Object.assign(mocks.row, { providerSessionId: null });
   }
 

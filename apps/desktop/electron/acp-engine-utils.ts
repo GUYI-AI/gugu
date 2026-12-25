@@ -20,6 +20,8 @@ import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuth
 import { makeIdentityClient } from './supabase'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { handFileToSession, sessionSandbox } from './foundation/session-sandbox'
+import { admitSandboxedTool } from './permissions/sandboxed-tools'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf } from './mcp/gugu-im-server.mjs'
@@ -212,6 +214,10 @@ export type GuguMcpContext = GuguMcpContextBase & (
       anonKey: string
       agentId: string
       guguHome: string
+      /** Where this session's engine can read a file Gugu saved for it. */
+      handFile?: (file: string) => Promise<string>
+      /** It runs in the sandbox now: it reads as itself, never the owner's own conversations. */
+      sandboxed?: () => boolean
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       canReadOwnedStickerLibrary?: (signal?: AbortSignal) => Promise<boolean>
       getEditionToolAuth?: (signal: AbortSignal) => Promise<RuntimeAuth | null>
@@ -460,6 +466,7 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
     persistence,
     undefined,
     (context) => sessionContextOf(context),
+    (context, tool, args) => admitSandboxedTool(context.nativeSessionId ? sessionSandbox(context.nativeSessionId) : undefined, tool, args),
   )
 }
 
@@ -484,7 +491,8 @@ export interface BuildSocialBridgeDeps {
   getSupabaseAnonKey?: () => string
   host: DesktopGuguMcpHost
   grantKey: string
-  nativeSessionId?: string
+  /** Required: which session this is decides whether its calls are held to the sandbox. */
+  nativeSessionId: string
   readExecution?: () => Promise<unknown>
   ownerReads?: 'session' | 'terminal'
   runHostAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
@@ -540,6 +548,8 @@ export async function buildSocialBridge(
       guguHome: resolveGuguHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,
+      handFile: (file: string) => handFileToSession(deps.nativeSessionId, file),
+      sandboxed: () => sessionSandbox(deps.nativeSessionId) !== undefined,
       ...(deps.readExecution ? { readExecution: deps.readExecution } : {}),
       ...(deps.ownerReads ? { ownerReads: deps.ownerReads } : {}),
       ...(transcription ? { transcribeAudio: {

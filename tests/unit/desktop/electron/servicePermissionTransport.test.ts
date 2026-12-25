@@ -13,6 +13,7 @@ import { defaultPermissionPolicy, type PermissionPolicy } from '../../../../apps
 import { PrivatePermissionRecords } from '../../../../apps/desktop/electron/permissions/private-records'
 import { ServicePermissionRuntime } from '../../../../apps/desktop/electron/permissions/runtime'
 import type { PermissionCaller } from '../../../../apps/desktop/electron/permissions/operation'
+import type { AdmitCall } from '../../../../apps/desktop/electron/permissions/transport'
 
 const cleanup: (() => Promise<unknown>)[] = []
 afterEach(async () => { for (const run of cleanup.splice(0).reverse()) await run() })
@@ -20,7 +21,7 @@ const person = { kind: 'person' as const, userId: 'owner' }
 const invariant = { ownerId: 'owner', subjectId: 'agent-a', toolScope: 'gugu+session' }
 const content = (text: string) => ({ content: [{ type: 'text' as const, text }] })
 
-async function fixture(options: { enforce?: boolean; scope?: string; custom?: boolean; beforeResult?: () => void | Promise<void>; failure?: boolean; unresolved?: boolean } = {}) {
+async function fixture(options: { enforce?: boolean; scope?: string; custom?: boolean; beforeResult?: () => void | Promise<void>; failure?: boolean; unresolved?: boolean; admit?: AdmitCall } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'gugu-permission-'))
   cleanup.push(() => rm(directory, { recursive: true, force: true }))
   const records = new PrivatePermissionRecords(directory)
@@ -53,7 +54,7 @@ async function fixture(options: { enforce?: boolean; scope?: string; custom?: bo
         inputSchema: { type: 'object' as const }, run: args => perform('arbitrary_read', args) }])
     }
     return server
-  }, () => ({ ...invariant, toolScope: options.scope ?? invariant.toolScope }), undefined, runtime)
+  }, () => ({ ...invariant, toolScope: options.scope ?? invariant.toolScope }), undefined, runtime, undefined, options.admit && ((_context, tool, args) => options.admit!(tool, args)))
   cleanup.push(() => host.dispose())
   await host.start()
   const grant = await host.grant('task-a', null)
@@ -63,6 +64,44 @@ async function fixture(options: { enforce?: boolean; scope?: string; custom?: bo
   const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
   return { directory, records, state, readPolicy, runtime, effects, result, client, host, call }
 }
+
+describe('a call admitted first', () => {
+  it('reaches its tool with the arguments it was admitted with, and lets go of them once it is answered', async () => {
+    const events: string[] = []
+    const f = await fixture({ beforeResult: () => { events.push('ran') },
+      admit: async (_tool, args) => ({ args: { ...args as object, file_path: '/copy' }, release: async () => { events.push('released') } }) })
+    await f.call('message_send', { file_path: '/project/a', text: 'hi' })
+    expect(f.effects).toEqual([{ name: 'message_send', args: { file_path: '/copy', text: 'hi' } }])
+    await vi.waitFor(() => expect(events).toEqual(['ran', 'released']))
+  })
+
+  it('that is refused never runs, and says why', async () => {
+    const f = await fixture({ admit: async () => { throw new Error('not here') } })
+    expect(await f.call('message_send', { text: 'hi' })).toMatchObject({ isError: true, content: [{ text: 'error: not here' }] })
+    expect(f.effects).toEqual([])
+  })
+
+  it.each(['denied', 'cancelled'])('lets go when it is %s', async (how) => {
+    const release = vi.fn(async () => {})
+    let running!: () => void, finish = () => {}
+    const started = new Promise<void>(done => { running = done })
+    const f = await fixture({ enforce: how === 'denied', admit: async (_tool, args) => ({ args, release }), beforeResult: () => new Promise<void>(done => { finish = done; running() }) })
+    if (how === 'denied') {
+      f.state.policy.user.rules = [{ id: 'locked', tool: 'message_send', effect: 'deny', locked: true }]
+      await f.call('message_send', { text: 'hi' })
+      expect(f.effects).toEqual([])
+    } else {
+      const stop = new AbortController()
+      const call = f.client.callTool({ name: 'message_history', arguments: {} }, undefined, { signal: stop.signal }).catch(() => undefined)
+      await started
+      expect(release).not.toHaveBeenCalled()
+      stop.abort()
+      await call
+    }
+    await vi.waitFor(() => expect(release).toHaveBeenCalled())
+    finish()
+  })
+})
 
 describe('actual authenticated MCP permission boundary', () => {
   it('observes a denial without changing execution or the raw result', async () => {

@@ -78,6 +78,7 @@ vi.mock('@main/core/sessions/getSessions', () => ({ getSessions: async () => ['s
 vi.mock('@main/core/acp/acp-start-input', () => ({ acpStartInputFor: (row: { id: string; providerId: string; projectId: string }, _workspace: string, cwd: string) => ({ sessionId: row.id, providerId: row.providerId, projectId: row.projectId, cwd }) }));
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: {} }));
 vi.mock('./runtime-process/resume-history', () => ({ resumeHistoryFacts: vi.fn() }));
+vi.mock('./sandbox-plan', () => ({ sessionSandboxed: async () => false }));
 vi.mock('../sessions/session-pending', () => ({ lifeStore: { pending: () => h.pending, unaccepted: () => [] } }));
 vi.mock('./runtime-process/session-persistence-policy', () => ({ persistAcpStartResult: vi.fn() }));
 
@@ -85,6 +86,7 @@ import { acpWorkerLease } from './runtime-process/host';
 import { pendingView } from '../sessions/session-life-adapter';
 import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
+import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
 const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
@@ -231,7 +233,19 @@ describe('session-life ACP leg', () => {
     const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
     expect(platform).toMatchObject({ injected: true, autoReview: verdict });
     await adapter.run('cli', { platform } as never, ctx());
-    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal));
+    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal), true);
+  });
+
+  it.each([[undefined, false], [{ write: ['/repo'] }, true]] as const)('says how the launch runs, from its plan (%s) until it ends', async (sandbox, answer) => {
+    const command = { input: { sessionId: 's', providerId: 'claude' } };
+    h.platformInjection.mockResolvedValueOnce({ command, injected: true });
+    h.resolvedCli.mockResolvedValueOnce({ ...command, input: { ...command.input, runContext: { sandbox } } });
+    const adapter = await boundAdapter();
+    const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
+    await adapter.run('cli', { platform } as never, ctx());
+    expect(sessionLaunchSandboxed('s')).toBe(answer);
+    await adapter.teardown({}, { gen: null });
+    expect(sessionLaunchSandboxed('s')).toBeNull();
   });
 
   it('carries an early platform refusal into the existing startup failure path', async () => {

@@ -23,4 +23,10 @@ export const agentSessionController = createRPCController({
     if (!host) throw Object.assign(new Error('Task host is not ready'), { code: 'host_not_ready' });
     return host('spawn', caller, action);
   },
+  spawnSandboxed(caller: unknown, raw: unknown) {
+    const action = raw as Record<string, unknown> | null;
+    if (!action || action.action !== 'spawn' || typeof action.sandbox !== 'boolean') throw new Error('sandbox must be true or false');
+    if (!host) throw Object.assign(new Error('Task host is not ready'), { code: 'host_not_ready' });
+    return host('spawn', caller, action);
+  },
 });

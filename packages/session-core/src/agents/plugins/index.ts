@@ -211,6 +211,7 @@ export type {
   AgentHomeImportGroup,
   NativeHome,
   HarnessSkills,
+  HarnessSandbox,
   ShellEnv,
   AgentFirstRunState,
   AgentFirstRunStateContext,

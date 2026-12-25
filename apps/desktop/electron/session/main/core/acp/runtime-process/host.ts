@@ -69,6 +69,7 @@ import { desktopWorkerPath, guguMcpStdioRelayEntryPath } from '@main/worker-mani
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
+import { planSandbox, sessionSandboxed } from '../sandbox-plan';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
 import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
@@ -799,13 +800,16 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
  * 解析失败不在这里抛:它作为 `unresolved` 带着解析器的诊断原文进 worker,由会话边界照常报成
  * 「起不来」—— 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; cwd?: string } }>(
+export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; cwd: string; sessionMeta?: unknown } }>(
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
   signal?: AbortSignal,
+  /** This start runs on a Gugu platform model. */
+  platformModel = false,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
+  const sandboxed = await sessionSandboxed(sessionId, command.input.sourceSessionId);
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
   // 启动进度里没有这一步,所以由这里经宿主的启动步骤事件报出去;命中随包 / 缓存时一条都不发。
   const runContext = await resolveLocalAgentRunContext(command.input.providerId, {
@@ -814,6 +818,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
     sessionId,
     sourceSessionId: command.input.sourceSessionId,
     cwd: command.input.cwd,
+    ...(sandboxed ? { sandboxed } : {}),
     startRuntime: { signal },
     bridgeWait: {
       onWaiting: (bridge) =>
@@ -826,6 +831,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
       onSettled: () => events.emit(sessionStartStageChannel, { sessionId, stage: null }),
     },
   });
+  if (sandboxed) runContext.sandbox = await planSandbox(command.input, runContext, platformModel);
   return { ...command, input: { ...command.input,
     runContext: launchedReview && command.input.providerId === 'claude' ? withLaunchedReview(runContext, launchedReview) : runContext } };
 }

@@ -22,6 +22,7 @@ import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
 import { setSessionHostLocale } from '../host-locale';
 import { appsService } from '../apps/apps-root';
+import { recordSessionSandbox } from '../../../../foundation/session-sandbox';
 
 const mocks = vi.hoisted(() => ({
   /** The task search the panel runs (search-service); its own index is covered by its own tests. */
@@ -1788,6 +1789,40 @@ describe('session orchestration', () => {
       expect(childRows()).toEqual([]);
     });
 
+    describe('and a sandboxed caller\'s child in the caller\'s own folder, nowhere else', () => {
+      const launch = {};
+      beforeEach(() => {
+        project2Root();
+        recordSessionSandbox('caller', { write: ['/repo/ws-1'] } as never, launch);
+      });
+      afterEach(() => recordSessionSandbox('caller', 'open', launch));
+
+      it.each([
+        ['another group, no cwd', ['/other'], { chat_id: 'chat-8', parent_session_id: null }],
+        ['another group, naming its folder', ['/other', '/repo/ws-1'], { chat_id: 'chat-8', parent_session_id: null, cwd: '/other' }],
+        ['a folder inside its own', ['/repo/ws-1'], { chat_id: 'chat-7', cwd: '/repo/ws-1/sub' }],
+        ['no cwd, a group without its folder', ['/other'], {}],
+        ['under a session that lives in another group', ['/other'], { parent_session_id: 'elsewhere' }],
+      ])('refuses %s', async (_what, folders, ask) => {
+        insertSession('elsewhere', { birthChatId: 'chat-8' });
+        mocks.groupFolders.mockResolvedValue(folders);
+        const before = childRows();
+        await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask })).rejects.toThrow('只能在它自己的文件夹里');
+        expect(childRows()).toEqual(before);
+      });
+
+      it.each([
+        ['no cwd', ['/other', '/repo/ws-1'], {}],
+        ['naming its own folder', ['/repo/ws-1'], { cwd: '/repo/ws-1' }],
+        ['another group that has its folder', ['/other', '/repo/ws-1'], { chat_id: 'chat-8', parent_session_id: null }],
+        ['under another session whose group has its folder', ['/repo/ws-1'], { parent_session_id: 'elsewhere' }],
+      ])('starts one with %s', async (_what, folders, ask) => {
+        insertSession('elsewhere', { birthChatId: 'chat-8' });
+        mocks.groupFolders.mockResolvedValue(folders);
+        const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask }) as { session_id: string };
+        expect(workspaceOf(child.session_id)).toBe('workspace-1');
+      });
+    });
   });
 
   // owner 12-04: an Agent born outside a chat has its folder on its private chat — the directory it works in.

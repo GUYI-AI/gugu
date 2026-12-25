@@ -18,6 +18,8 @@ import type { LegAdapter, LegStartStep, PendingRow } from '../sessions/session-l
 import { forkStore, type RuntimeFork } from '../sessions/session-life-forks';
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { acpAgentStatusBridge } from './agent-status-bridge';
+import { sessionSandboxed } from './sandbox-plan';
+import { endSessionSandbox, recordSessionSandbox } from '../../../../foundation/session-sandbox';
 import type { EmdashSessionIdentity } from './emdash-mcp-injector';
 import type { ClaudeReviewRunContext } from '../agents/claude-reviewer';
 import { prepareEmdashPlatformSession, releaseEmdashPlatformSession, releaseEmdashPlatformSessionForClosure } from './emdash-platform-injector';
@@ -265,7 +267,11 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       if (!workspace) throw new Error(`Session ${sessionId} workspace is not mounted`);
       return lease<Workspace>({ workspaceId: mounted.workspaceId, path: workspace.path }) as WorkspaceLease;
     },
-    capabilities: (have, signal) => bindAcpCapabilities(attempt, have, signal),
+    async capabilities(have, signal) {
+      // This stage gives the session its tools: from here until its plan is known (cli), a sandboxed one may call none.
+      if (await sessionSandboxed(sessionId, fork?.parentId)) recordSessionSandbox(sessionId, 'starting', attempt);
+      return bindAcpCapabilities(attempt, have, signal);
+    },
     async platform(have): Promise<PlatformTicket> {
       // The model-access ticket issued since identity is waited for here, in the stage that is the model service: the
       // page says「正在连接咕咕模型服务」for exactly this wait, and a stop is not held by it (session-life).
@@ -281,7 +287,8 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
     },
     async cli(have, signal): Promise<ResolvedCli> {
       const platform = read<Platform>(have.platform);
-      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal);
+      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal, platform.injected);
+      recordSessionSandbox(sessionId, resolved.input.runContext.sandbox ?? 'open', attempt);
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },
@@ -452,6 +459,7 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
     }
   } finally {
     attempt.startup.finish();
+    endSessionSandbox(sessionId, attempt);
   }
 }
 

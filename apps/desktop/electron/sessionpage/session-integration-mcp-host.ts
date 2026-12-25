@@ -47,6 +47,7 @@ export function installSessionIntegrationMcp({ getAuthProvider, persistence, log
     const grant = await host.grant(`${grantKey}:library:${name}`, {
       ownerUserId: userId,
       subjectId,
+      session: grantKey,
       entries: async () => {
         if ((await readAuth()).userId !== userId) throw new Error('This session belongs to a different signed-in account.')
         return [{ integrationId: name, bare: true, upstream: { kind: 'remote', endpoint: () => mcpLibraryService.signedInEndpoint(name) } }]

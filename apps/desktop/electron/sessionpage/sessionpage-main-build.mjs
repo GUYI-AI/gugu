@@ -16,6 +16,7 @@ import { basename, dirname, join } from 'node:path'
 //  - @parcel/watcher — native addon the session backend's fs-watch WORKER loads (fs-watch/impl/native-watch.ts).
 //  - cpu-features — ssh2's OPTIONAL native accelerator (ssh2 try/catches its absence); rollup can't
 //    bundle its prebuilt `.node`, so it must be external (degrades gracefully if unprovisioned).
+//  - @anthropic-ai/sandbox-runtime — finds its seccomp helper beside its own files, and loads only for a sandboxed session.
 // @@@2299 exported: verify-packaged-natives.mjs 的 app 锚点 probe 以本清单为单一来源逐个
 // 真 require——新增 external 自动纳入生产路径探测(asar 已关,主进程从 Contents/Resources/app/
 // 真实路径加载,依赖解析只走真实目录;probe 锚点必须与之同路,见 @@@kill-asar)。
@@ -25,6 +26,7 @@ export const EMDASH_EXTERNAL = [
   'node-pty',
   '@parcel/watcher',
   'cpu-features',
+  '@anthropic-ai/sandbox-runtime',
 ]
 
 // @@@sessionpage node18 shim: the session runtime (packages/runtime .../cell.ts, agent-ports,

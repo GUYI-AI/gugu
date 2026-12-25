@@ -241,6 +241,7 @@ function insertExternalFork(
       model: config?.model,
       ...(provider === 'codex' ? { effort: config?.effort } : {}),
       claimsFirstSpawn: false,
+      sandbox: parent.config?.sandbox,
     }),
     providerSessionId,
     lastInteractedAt,

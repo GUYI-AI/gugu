@@ -83,6 +83,8 @@ export async function createAcpAgentConnection(
   args: {
     providerId: string;
     spawn: AgentHostAcpSpawn;
+    /** The engine is in the sandbox: Gugu, outside it, offers to read files or run terminals for it no more. */
+    sandboxed?: boolean;
     scope: Scope;
     /** Factory called once; the runtime passes its buildAgentClient result here. */
     buildClient: (agent: AcpAgentApi, process: Pick<AcpProcessHandle, 'pid'>) => AcpClient;
@@ -189,7 +191,7 @@ export async function createAcpAgentConnection(
     // 应用退出都会销毁 `scope` ⇒ 上面那条 cleanup 发 SIGTERM ⇒ `processClosed` 落定 ⇒
     // 这里以「退出」这个事实结束。见 spec harness-capability-adapters「启动只等事实」。
     const initialized = await Promise.race([
-      initializeAgent(connection, host),
+      initializeAgent(connection, host, args.sandboxed === true),
       processClosed.then(failClosedBeforeReady),
     ]);
     const capabilities = initializedConnectionCapabilities(initialized);
@@ -433,13 +435,13 @@ type SubagentAwareInitializeRequest = Omit<
   };
 };
 
-function initializeAgent(agent: AcpAgentApi, host: AcpAgentProcessHost) {
+function initializeAgent(agent: AcpAgentApi, host: AcpAgentProcessHost, sandboxed: boolean) {
   const request: SubagentAwareInitializeRequest = {
     protocolVersion: 1,
     clientInfo: { name: 'gugu', version: '1' },
     clientCapabilities: {
-      fs: { readTextFile: true, writeTextFile: true },
-      terminal: typeof host.spawnTerminal === 'function',
+      fs: { readTextFile: !sandboxed, writeTextFile: !sandboxed },
+      terminal: !sandboxed && typeof host.spawnTerminal === 'function',
       /**
        * ⚠️ 与上面那个 `terminal` **不是**一回事,别合并:上面那个是「agent 能不能让我替它跑
        * 工具用的终端」(带内反向请求,所以按 host 有没有 spawnTerminal 如实报);

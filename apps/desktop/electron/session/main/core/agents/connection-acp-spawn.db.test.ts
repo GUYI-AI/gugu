@@ -22,7 +22,7 @@ import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provid
 import { requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
-const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', userHome: '', clis: {} as Record<string, string> }));
+const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', userHome: '', clis: {} as Record<string, string>, envOptions: {} as { agentApiVars?: boolean; includeUserShellEnv?: boolean } }));
 // A source-level DB fixture has no emitted desktop worker. Substitute only the SDK read;
 // production still parses and applies the policy, including a rejected read.
 const readManaged = vi.hoisted(() => vi.fn<(env: NodeJS.ProcessEnv) => Promise<unknown>>());
@@ -47,7 +47,7 @@ vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 // 够到机器的几处换成临时目录里的东西:用户的 shell 环境、这一家的 CLI(会报版本的假程序)、桥入口、设置。
 vi.mock('@main/core/pty/pty-env', () => ({
-  buildAgentEnv: () => ({
+  buildAgentEnv: (options: { agentApiVars?: boolean; includeUserShellEnv?: boolean }) => (state.envOptions = options, {
     HOME: state.userHome,
     PATH: process.env.PATH ?? '',
     CODEX_HOME: join(state.userHome, '.codex'),
@@ -182,6 +182,45 @@ it('passes the selected account to Codex while retaining the history directory',
   const spawn = await acpSpawn('codex');
   expect(spawn.env?.CODEX_HOME).toBe(managedConfigRoot('codex'));
   expect(await requestNativeCodexAccess(spawn.env!)).toMatchObject({ accessToken: 'fixture-account-token' });
+});
+
+it('a signed-in Codex outside the sandbox is launched word for word as before there was one', async () => {
+  const account = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Named' });
+  const idToken = Buffer.from(JSON.stringify({ sub: 'named-user' })).toString('base64url');
+  await writeFile(join(state.home, 'harness-connections', 'codex', account.id, '.codex', 'auth.json'), JSON.stringify({
+    auth_mode: 'chatgpt', tokens: { id_token: `h.${idToken}.s`, access_token: 'fixture-account-token', account_id: 'workspace' },
+  }));
+  await selectHarnessConnection('codex', account.id);
+  const { command, args, env, cwd } = await acpSpawn('codex');
+  // The person's own shell settings and API variables go in; both are what leaving the option out means.
+  expect([state.envOptions.agentApiVars ?? true, state.envOptions.includeUserShellEnv ?? true]).toEqual([true, true]);
+  const plain = (text: string) => text.replaceAll(state.home, '<home>').replaceAll(process.execPath, '<node>').replaceAll(process.env.PATH ?? '', '<path>')
+    .replaceAll(account.id, '<account>').replaceAll(env!.GUGU_CODEX_NATIVE_AUTH_BEARER!, '<bearer>').replace(/127\.0\.0\.1:\d+\/native\/\w+/, '<sign-in>');
+  expect(JSON.parse(plain(JSON.stringify({ command, args, env, cwd })))).toMatchInlineSnapshot({ env: { GUGU_CODEX_NOTIFY_CONFIG: expect.stringContaining('GUGU_HOOK_PORT') } }, `
+    {
+      "args": [
+        "/bridge/codex-acp.mjs",
+        "-c",
+        "projects={ "<home>" = { trust_level = "trusted" } }",
+      ],
+      "command": "<node>",
+      "cwd": "<home>",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "<home>/user/.claude",
+        "CODEX_HOME": "<home>/gugu-home/agent-homes/codex/.codex",
+        "ELECTRON_RUN_AS_NODE": "1",
+        "GUGU_CODEX_BIN": "<home>/codex",
+        "GUGU_CODEX_NATIVE_AUTH_BEARER": "<bearer>",
+        "GUGU_CODEX_NATIVE_AUTH_ENDPOINT": "http://<sign-in>",
+        "GUGU_CODEX_NATIVE_AUTH_ROOT": "<home>/harness-connections/codex/<account>/.codex",
+        "GUGU_CODEX_NOTIFY_CONFIG": StringContaining "GUGU_HOOK_PORT",
+        "HOME": "<home>/user",
+        "NO_PROXY": "localhost,127.0.0.1,::1",
+        "PATH": "<path>",
+        "no_proxy": "localhost,127.0.0.1,::1",
+      },
+    }
+  `);
 });
 
 it('Claude keeps its ACP options and receives the selected upstream model through a protected settings file', async () => {

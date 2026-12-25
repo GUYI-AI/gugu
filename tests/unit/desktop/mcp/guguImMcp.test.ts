@@ -2587,6 +2587,17 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(result.items[2]).toMatchObject({ owner_dm: true, name: 'Bob', friend_display_name: 'Bob', pinned: true })
     expect(result.items[0]).not.toHaveProperty('friends_since')
     expect(result.items[2]).not.toHaveProperty('friends_since')
+
+    // In the sandbox it sees its own chats only, and reads one of the owner's as itself: the server then refuses.
+    const asked: unknown[] = []
+    const boxed = splitTestDeps({ ...h.deps, restGet,
+      restRpc: async (name: string, body: Record<string, unknown>) => { if (name.startsWith('message_history')) asked.push(body.p_as_user_id); return restRpc(name, body) } })
+    const inBox = (name: string, args: Record<string, unknown>) => callToolImpl({ ...boxed.context, sandboxed: () => true }, name, args, boxed.injected)
+    expect(JSON.parse(await inBox('message_conversations', {})).items.map((row: { id: string }) => row.id))
+      .toEqual(['group-tie', 'group-invalid', 'group-empty'])
+    await inBox('message_history', { chat_id: '00000000-0000-4000-8000-00000000000f' }).catch(() => undefined)
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked.every((as) => as === 'agent-1')).toBe(true)
   })
 
   // 按 agent 自己的座位读(chat_facts),❌ 不拿主人的令牌直读 chats:主人不在、agent 在的群照样读得到群规。

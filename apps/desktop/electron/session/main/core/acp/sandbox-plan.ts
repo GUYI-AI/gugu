@@ -1,0 +1,119 @@
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rmdir, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, sep } from 'node:path';
+import { resolveGuguHome } from '@gugu/core';
+import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
+import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
+import { getPlugin } from '@main/core/agents/plugin-registry';
+import { db } from '@main/db/client';
+import { sessions, workspaces } from '@main/db/schema';
+import type { SessionRuntime } from '@shared/core/sessions/sessions';
+import { SANDBOX_CHAT_ONLY, SANDBOX_STAYS_ON, sandboxServices } from '../../../../foundation/session-sandbox';
+
+/** Whether any of these sessions runs in the sandbox: its own config says, as decided when it was created (`sandboxAtBirth`). */
+export async function sessionSandboxed(...sessionIds: readonly (string | null | undefined)[]): Promise<boolean> {
+  const ids = sessionIds.filter((id): id is string => !!id);
+  const rows = await db.select({ config: sessions.config }).from(sessions).where(inArray(sessions.id, ids));
+  return rows.some(({ config }) => config?.sandbox === true);
+}
+
+/** This harness's sandbox declaration on this computer; undefined = not tried there, so it cannot be turned on. */
+export const harnessSandbox = (providerId: string): HarnessSandbox | undefined =>
+  process.platform === 'win32' ? undefined : getPlugin(providerId).capabilities.sessionBundle.sandbox;
+
+export function requireHarnessSandbox(providerId: string): HarnessSandbox {
+  const declared = harnessSandbox(providerId);
+  if (!declared) throw new HarnessStartupError(`${getPlugin(providerId).metadata.name} 还没在沙盒里测过，不能在沙盒里运行。`);
+  // Root reads what file permissions keep from everyone else, all over the system folders the sandbox leaves readable.
+  if (process.getuid?.() === 0) throw new HarnessStartupError('咕咕现在是用 root 运行的，沙盒挡不住只有 root 能读的系统文件，所以不能开。请用普通用户运行咕咕，或者先关掉沙盒。');
+  return declared;
+}
+
+/**
+ * @@@sandbox-at-birth - whether a new session runs in the sandbox, decided here once and kept in its config; nothing
+ * changes it later. Under a sandboxed session (whoever started it, or whoever it is placed under) it always does; else as
+ * asked, else as the harness's switch says for new sessions. Throws, in words for whoever asked, instead of starting it
+ * outside a sandbox it should be in.
+ */
+export async function sandboxAtBirth(input: {
+  providerId: string; runtime: SessionRuntime; asked?: boolean; above?: readonly (string | null | undefined)[];
+}): Promise<true | undefined> {
+  const inherited = await sessionSandboxed(...input.above ?? []);
+  if (inherited && input.asked === false) throw new Error(SANDBOX_STAYS_ON);
+  if (!inherited && !(input.asked ?? (await readProviderSettings(input.providerId))?.sandbox)) return undefined;
+  requireHarnessSandbox(input.providerId);
+  if (input.runtime !== 'acp') {
+    throw new Error(inherited || input.asked ? SANDBOX_CHAT_ONLY
+      : '终端还不支持沙盒，请改用聊天，或在 市场 → 智能体 → 高级 里关掉这个引擎的默认沙盒。');
+  }
+  return true;
+}
+
+/** What the engines take orders from in a project, any of them: a sandboxed Codex must not write what Claude outside obeys. */
+const projectOrders = (): string[] => pluginRegistry.getAll().flatMap(({ capabilities }) => capabilities.sessionBundle.sandbox?.keep.project ?? []);
+
+/**
+ * A Gugu that was killed leaves the empty folders srt put where a kept path was missing (`sandbox-acp-spawn.ts`). One in
+ * the place of a file keeps anyone from making that file. A folder by such a name is only ever that one, and goes only if empty.
+ */
+export async function clearSandboxLeftovers(): Promise<void> {
+  const boxed = await db.selectDistinct({ path: workspaces.path }).from(sessions)
+    .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId)).where(sql`json_extract(${sessions.config}, '$.sandbox') = 1`);
+  const files = projectOrders().filter((name) => name.endsWith('.json'));
+  for (const { path } of boxed) for (const file of path ? files : []) await rmdir(join(path!, file)).catch(() => {});
+}
+
+const HOST_FILE = /\/[^"'\s]*\/gugu-platform-[\w.-]+/g;
+
+/** The temp files Gugu wrote for this start: those its envelope names, and those such a settings file names in turn. */
+async function hostFiles(envelope: unknown): Promise<string[]> {
+  const namedIn = (text: string) => (text.match(HOST_FILE) ?? []).filter((path) => dirname(path) === tmpdir());
+  const named = namedIn(JSON.stringify(envelope ?? null));
+  const nested = await Promise.all(named.filter((path) => path.endsWith('.json')).map(async (path) => namedIn(await readFile(path, 'utf8'))));
+  return [...new Set([...named, ...nested.flat()])];
+}
+
+/**
+ * Everything one sandboxed start may touch. The model has to come through one of Gugu's local services, which keep the
+ * real key outside: a model added in Gugu, or Gugu credits. A harness on its own account signs in from a file every
+ * command could read, so that start is refused until the sign-in can stay outside too.
+ */
+export async function planSandbox(
+  input: { providerId: string; cwd: string; sessionMeta?: unknown },
+  runContext: AgentRunContext,
+  platformModel: boolean,
+): Promise<AgentSandboxPlan> {
+  const declared = requireHarnessSandbox(input.providerId);
+  const model = runContext.customModel?.endpoint;
+  if (!model && !platformModel) {
+    throw new HarnessStartupError('沙盒还不支持账号登录。请给这个会话换成咕咕额度或自己添加的模型。要不带沙盒，在 市场 → 智能体 → 高级 里关掉后新建一个会话。');
+  }
+  const [project, home] = await Promise.all([realpath(input.cwd), realpath(homedir())]);
+  if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
+    throw new HarnessStartupError('这个会话的文件夹包含你的整个主目录，不能在沙盒里运行。请换一个项目文件夹。');
+  }
+  const configRoots = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
+  const signIn = getPlugin(input.providerId).capabilities.sessionBundle.configRoot?.credentialPaths ?? [];
+  const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
+  const under = (roots: readonly string[], paths: readonly string[]) => roots.flatMap((root) => paths.map((path) => join(root, path)));
+  for (const path of under(configRoots, declared.mustExist ?? [])) {
+    if (path.endsWith(sep)) await mkdir(path, { recursive: true });
+    else if (!existsSync(path)) await writeFile(path, path.endsWith('.json') ? '{}' : '');
+  }
+  return {
+    write: [project, ...configRoots, tmp!],
+    // Gugu's tools, prompts and skills for this engine, and this start's own settings files.
+    read: [handed!, join(resolveGuguHome(process.env), 'capability-packages'), ...await hostFiles(input.sessionMeta)],
+    // git runs hooks and config from the project whenever anything outside runs git there.
+    keep: [...under([project], ['.git/hooks', '.git/config', ...projectOrders()]), ...under(configRoots, declared.keep.configRoot)],
+    hide: under(configRoots, signIn.map(({ path }) => path)),
+    loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
+    tmp: tmp!,
+    handed: handed!,
+    tmpEnv: [...(declared.tmpEnv ?? [])],
+  };
+}

@@ -157,6 +157,17 @@ export interface ShellEnv {
   denied?: readonly string[];
 }
 
+/** How this harness runs inside Gugu's sandbox. Only what differs per harness; the shared rules are in `sandbox-plan.ts`. */
+export interface HarnessSandbox {
+  /** Files it runs commands from or takes orders from: written by a sandboxed agent, they would act outside later. */
+  keep: { configRoot: readonly string[]; project: readonly string[] };
+  /** Those of its config root (a folder ends in `/`) it cannot start without: made without content when missing (`{}` for JSON), since a kept path that is missing cannot be read inside. */
+  mustExist?: readonly string[];
+  /** Variables it takes its temp folder from, besides TMPDIR. */
+  tmpEnv?: readonly string[];
+  evidence: string;
+}
+
 interface AgentConfigRootCarryExclusion {
   /** Stream existing session histories during upgrade. */
   upgradeHistory?: boolean;

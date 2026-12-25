@@ -62,6 +62,7 @@ import {
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract'
 import { createLogger } from '../lib/logger'
 import { getSessions } from '../session/main/core/sessions/getSessions'
+import { openToSandbox } from '../foundation/session-sandbox'
 import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, type EndpointLog } from '../foundation/stable-endpoint'
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
@@ -611,6 +612,7 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
     })
   })
   credentialEndpoint = { server, started, secret }
+  void started.then(({ baseUrl }) => openToSandbox(baseUrl), () => {})
   return started
 }
 

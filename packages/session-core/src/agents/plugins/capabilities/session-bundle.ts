@@ -24,6 +24,7 @@ export type {
   HarnessSkills,
   NativeHome,
   NativeOsHome,
+  HarnessSandbox,
   ShellEnv,
 } from './session-bundle-agent-home';
 export type { HarnessSelfUpdateControl, HarnessSessionChannelKind } from './session-bundle-self-update';
@@ -597,6 +598,13 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   shellEnv: z.object({
     passThrough: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).optional(),
     denied: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).optional(),
+  }).strict().optional(),
+  /** Same as above: not in the schema = stripped by zod, and the harness reads as never tried in the sandbox. */
+  sandbox: z.object({
+    keep: z.object({ configRoot: z.array(z.string().min(1)), project: z.array(z.string().min(1)) }).strict(),
+    mustExist: z.array(z.string().min(1)).optional(),
+    tmpEnv: z.array(z.string().min(1)).optional(),
+    evidence: z.string().min(1),
   }).strict().optional(),
   /** ⚠️ 同上:少了这一条,`platform` 会被 zod 静默剥掉(而它是必答字段)。 */
   customModel: z.object({
