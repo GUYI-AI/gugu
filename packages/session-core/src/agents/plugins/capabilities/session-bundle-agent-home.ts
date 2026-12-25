@@ -16,6 +16,12 @@ export type AgentHomeImportPath = string | {
   target?: string;
   /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
   isLegacyGeneratedTarget?: (existing: string) => boolean;
+  /** Paths under a declared directory that are neither read nor descended into. */
+  skip?: RegExp;
+  /** A JSON file the CLI keeps absolute paths in: those into the person's root are rewritten to Gugu's. */
+  repoint?: true;
+  /** Fields that only say when the CLI wrote the file: not compared. */
+  writeTimes?: readonly string[];
 };
 
 export type AgentHomeImportGroup = {
