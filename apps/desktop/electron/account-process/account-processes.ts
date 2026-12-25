@@ -22,8 +22,8 @@ import { dataPath } from '@gugu/core/local/state/localData'
  *
  * What is whose (design §15): the window owns `userData/account-sign-outs/<id>` (the account was signed out: its sign-in
  * is still to be removed), and hands the account process `userData/accounts/<id>` as its directory; it reads and writes
- * nothing in there but the one carry of a key an earlier build sealed (account-process-host.ts @@@sealed-key-carry). The
- * process keeps its own key there, as a server's account does (electron-shim.ts @@@host-secret-key).
+ * nothing in there but what it carries in before the start. The process keeps its own sign-in there, sealed by a key file
+ * as a server's account does (electron-shim.ts @@@host-secret-key); the person's secrets are sealed by the window.
  *
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, appearance }`,
  * then `{ op: 'grant', grant }` when the process asks for one, `{ op: 'appearance', appearance }` whenever what the
@@ -31,7 +31,8 @@ import { dataPath } from '@gugu/core/local/state/localData'
  * sign-in, a voice call, the computer's sleep and wake, what leaving the account needs), answered by id on its report channel; its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
- * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
+ * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known. It asks the window's
+ * keychain with `{ event: 'keys', id, method, value }`, answered `{ op: 'keys', id, result }` or `{ op: 'keys', id, error }`.
  */
 
 type AccountProcessLog = {
@@ -55,6 +56,8 @@ export type AccountProcessesDeps = {
   makeDirectory: (accountId: string, left?: () => boolean) => void | Promise<void>
   /** What the window is drawn in now (`appearanceChanged` says it moved). */
   appearance: () => WindowAppearance
+  /** What a running account's process asks of the window's keychain (window-keys-host.ts). */
+  keys: (method: unknown, value: unknown) => Promise<string>
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
@@ -239,10 +242,23 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       await writeLine(child, { op: 'grant', grant: minted.deviceCode })
       granted = true
     }
+    // Never logged: these lines carry secrets. A process being stopped (its account left) is refused.
+    const answerKeys = async ({ id, method, value }: { id?: unknown; method?: unknown; value?: unknown }): Promise<void> => {
+      let answer: object = {}
+      try {
+        if (!entry.stopping) answer = { result: await deps.keys(method, value) }
+        if (entry.stopping) throw new AccountProcessStoppedError('Its account was left')
+      } catch (error) {
+        const name = error instanceof Error ? error.name : 'unknown'
+        deps.log.error('an account process got no answer from the window\'s keys', { accountId, method: String(method).slice(0, 20), error: name })
+        answer = { error: { name } }
+      }
+      await writeLine(child, { op: 'keys', id, ...answer }).catch(noop)
+    }
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
     // A report is never logged as it came: a page sign-in carries tokens.
     reports.on('line', (line: string) => {
-      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; count?: unknown; id?: unknown }
+      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; count?: unknown; id?: unknown; method?: unknown; value?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
@@ -258,6 +274,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         entry.asked.get(report.id)?.resolve(report)
         return
       }
+      if (report.event === 'keys') return void answerKeys(report)
       if (report.event === 'unread' && typeof report.count === 'number') {
         if (entry.stopping) return
         return deps.unreadReported?.(accountId, report.count)
@@ -572,7 +589,7 @@ export type AccountProcesses = ReturnType<typeof createAccountProcesses>
 /** One line on the process's control channel; rejects when it cannot be written (the channel closed, the process gone). */
 function writeLine(child: ChildProcess, line: object): Promise<void> {
   const stdin = child.stdin!
-  if (!stdin.writable) return Promise.reject(new Error(`The account process's control channel is closed: ${JSON.stringify(line).slice(0, 40)} was not sent`))
+  if (!stdin.writable) return Promise.reject(new Error(`The account process's control channel is closed: ${String((line as { op?: unknown }).op)} was not sent`))
   return new Promise((resolve, reject) => stdin.write(`${JSON.stringify(line)}\n`, (error) => (error ? reject(error) : resolve())))
 }
 

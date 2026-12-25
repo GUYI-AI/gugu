@@ -61,7 +61,10 @@ The existing local vault stays the working copy that Agents use (offline reads a
 the cloud first and are applied locally only after the RPC succeeds; offline devices cannot edit. A pull applies remote
 items through the same revocation path as a local edit, so in-flight uses of a changed credential are invalidated.
 First sync on a device with an existing local vault uploads it (same origin + account merge into one item).
-A local vault that is empty although everything was pulled before (its files were removed) pulls everything again.
+What a device knows of the cloud (item versions, revision) holds for one `vault.json`, named in `synced-vault` beside the
+sync state by the digest of its ciphertext. When another one is opened (an older copy was put back, its files were removed,
+an older Gugu wrote it), everything is pulled and merged again: the cloud wins where both have an item, a deleted one stays
+deleted, one only this device has is uploaded. Until that is done edits are refused (`SYNCING`); reads and uses go on.
 
 ## Recovery code
 
