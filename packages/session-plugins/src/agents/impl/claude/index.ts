@@ -43,7 +43,6 @@ import { claudeMcpAdapter } from './mcp-scopes';
 import { claudeAcpRootBypassEnv } from './root-bypass';
 import { buildClaudeTrustBehavior } from './trust';
 import { CLAUDE_PERMISSION_MODES } from './permission-modes';
-import { regionPermissionModes } from '@gugu/core/shared/regionModels';
 
 /**
  * 咕咕需要的桥接改动(插消息走 `next`、`forkSession` 透传、UltraCode 档、确认过的上下文窗口跨进程保存)现在是
@@ -194,7 +193,7 @@ export const plugin = definePlugin(
       // `dontAsk`(预授权工具,其余一律拒)最贴近只读,作别名归进去,这样 agent 处在
       // 该档时界面显示「只读」而不是错报成「编辑」。
       // Native auto is a separate review authority, exposed only after executable/model admission.
-      modes: regionPermissionModes(CLAUDE_PERMISSION_MODES),
+      modes: CLAUDE_PERMISSION_MODES,
     },
     auth: {
       kind: 'supported',

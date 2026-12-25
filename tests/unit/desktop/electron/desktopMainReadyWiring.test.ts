@@ -54,7 +54,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
     onElectronCloudResponse: noop, notifyRendererCloudAnswered: noop,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
-    remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop,
+    remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop, resumeFromNativeSleep: noop,
     state: {
       emdashBridgeModule: null as typeof importedBridge | null,
       authProvider: null, isQuitting: false, deviceRuntimeHost: null, mainWindow: null, crossMachineRequester: null,
@@ -162,7 +162,7 @@ describe('desktop main ready lifecycle', () => {
     f.boot.resolve()
     await finished
     expectOrder(f.calls, [
-      'installHostEgress', 'startPersistedMcpHosts', 'reapDesktopStartupEngines', 'installHostLocaleStore',
+      'installHostEgress', 'installHostLocaleStore', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
       'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
       'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',

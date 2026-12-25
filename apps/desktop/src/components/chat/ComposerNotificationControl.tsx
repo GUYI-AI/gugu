@@ -57,7 +57,7 @@ export function ComposerNotificationControl({ preview, status, coming, userId, m
   const filteredEveryone = kind === 'everyone' && !preview.everyoneAccepted
   const toldAgents = recipients.filter(member => member.type === 'agent').length
   const label = kind === 'everyone' ? !filteredEveryone ? copy('everyone') : toldAgents ? copy('listening', { count: toldAgents }) : copy('noAgents')
-    : kind === 'passive' ? copy(phone || preview.blockedCount > 0 ? 'noAgents' : 'passive')
+    : kind === 'passive' ? copy('noAgents')
     : kind === 'listening' ? copy('listening', { count: recipients.length }) : recipients.length === 1
       ? copy('one', { name: nameOf(recipients[0]) }) : copy(kind, { count: recipients.length })
   const title = kind === 'passive' ? copy(!agents.length ? 'noAgentsTitle' : preview.rawActiveCount ? 'filteredPassiveTitle' : 'passiveTitle')

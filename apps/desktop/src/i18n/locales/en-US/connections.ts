@@ -1,5 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-
 export default {
   "device": "Device",
   "platform": "Platform",
@@ -55,7 +53,7 @@ export default {
     "authorizationUnavailable": "The cloud service needed for authorization is unavailable.",
     "authorizationTimedOut": "Preparing the authorization environment timed out; authorization has not started.",
     "authorizationCreditsExhausted": "There are not enough credits to start authorization.",
-    "authorizationMembershipExpired": CN_BUILD ? 'Authorization cannot start right now.' : "Your membership has expired; authorization cannot start.",
+    "authorizationMembershipExpired": "Your membership has expired; authorization cannot start.",
     "title": "Connected apps",
     "note": "Account services and device data that {{name}} can use for tasks",
     "pageSub": "Connect services and data for {{name}} to use.",

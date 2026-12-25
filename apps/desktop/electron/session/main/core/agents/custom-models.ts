@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -200,7 +199,6 @@ async function pendingCandidate(id: string): Promise<DiscoveredConnection | unde
 }
 
 export async function listCustomModels(): Promise<CustomModelConnection[]> {
-  if (CN_BUILD) return [];
   migrateCustomModelConnections();
   return serializeCustomModelWrite(async () => {
     const candidates = await scanLocal();
