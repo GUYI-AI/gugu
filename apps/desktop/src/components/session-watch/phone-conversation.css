@@ -7,6 +7,11 @@
 /* The 44px hit boxes reach 4px past the drawn circles: 8px here puts the circles on the messages' and the composer's
    12px edge, where a group's are, in the same ink. An App opened from the chat keeps its back button there. */
 [data-phone-shell] .gg-aw > .gg-pane-header[data-mobile][data-phone-header-row='session'] { padding-inline: 8px; }
+/* A short name stays centred; a long one gives way to what sits beside it (the back button grows with its unread count). */
+[data-phone-shell] .gg-aw > .gg-pane-header[data-mobile][data-centered][data-phone-header-row='session'] {
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  gap: 8px;
+}
 [data-phone-shell] .gg-aw > .gg-pane-header[data-mobile][data-phone-header-row='session'] .gg-icon-btn { color: var(--fg); }
 
 .gg-aw .gg-aw-body[data-fill='true'] {
