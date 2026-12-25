@@ -461,6 +461,22 @@ describe('voice call audio', () => {
     expect(readableSentences(text, cursor, true)).toEqual(['测试通过'])
     expect(readableSentences(text, cursor, true)).toEqual([])
   })
+
+  it.each([
+    ['先装依赖；再跑测试。', ['先装依赖；', '再跑测试。']],
+    ['Install it first; then run the tests.', ['Install it first;', 'then run the tests.']],
+    ['跑 `a; b? c；d` 就行；然后看结果。', ['跑  就行；', '然后看结果。']],
+    ['打开 https://example.com/a;v=1;w=2 看看。', ['打开 https://example.com/a;v=1;w=2 看看。']],
+    ['好的 ;) 没问题 (；´д｀) 马上来。', ['好的 ;) 没问题 (；´д｀) 马上来。']],
+    ['Q&amp; A 在这里。', ['Q&amp; A 在这里。']],
+  ])('ends a sentence at a semicolon in prose only: %s', (text, sentences) => {
+    expect(readableSentences(text, { offset: 0, inCode: false }, true)).toEqual(sentences)
+    // The same when the reply arrives a character at a time.
+    const cursor = { offset: 0, inCode: false }
+    const streamed: string[] = []
+    for (let end = 1; end <= text.length; end++) streamed.push(...readableSentences(text.slice(0, end), cursor, end === text.length))
+    expect(streamed).toEqual(sentences)
+  })
 })
 
 function view(kind: LifeView['kind'], version: number): LifeView {
