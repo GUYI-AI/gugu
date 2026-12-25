@@ -6,6 +6,13 @@ import { SESSIONPAGE_SESSION_RELOAD_CHANNEL, type SessionReloadRequest, type Ses
 /** This file serves hosts that speak protocol 20. Raising the floor fails here: delete it with its two callers. */
 MIN_SERVER_PROTOCOL satisfies 20;
 
+declare module '@/session/shared/core/agents/session-reload' {
+  interface ReplyContinuation {
+    /** The reply the asker saw running. Read only below; a newer host knows by itself whether it cut a reply short. */
+    turnReferenceId?: string;
+  }
+}
+
 const protocols = new Map<string, unknown>();
 
 /** What each machine said when its window opened. */

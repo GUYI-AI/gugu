@@ -1,6 +1,7 @@
 import { sessionStateSchema, sessionSummarySchema, type SessionState, type SessionSummary } from '@gugu/session-core/acp';
 import { ReplicaState } from '@gugu/session-wire';
 import { z } from 'zod';
+import { workEndKind } from './agent-status-transition';
 import { initializeAcpRuntimeProcess } from './controller';
 
 const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
@@ -64,7 +65,7 @@ export async function endRunningReply(sessionId: string, cancelTurn: () => Promi
       throw new Error(`session ${sessionId} could not stop its running reply before restarting`);
     }
     await ended;
-    return replica.current().lastTurnOutcome !== 'none';
+    return workEndKind(sessionId, replica.current()) !== 'stop';
   } finally {
     void replica.dispose();
   }

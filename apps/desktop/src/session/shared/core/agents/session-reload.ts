@@ -74,7 +74,7 @@ export interface SessionReloadRequest {
   permissionMode?: GuguPermissionMode;
   /**
    * What to say when the reload stopped a reply: the host sends it once (`messageId`) under the new settings, and not
-   * when that reply had finished by itself. `turnReferenceId` is the reply the asker saw running.
+   * when that reply had finished by itself.
    */
   continueWith?: ReplyContinuation;
 }
@@ -82,7 +82,6 @@ export interface SessionReloadRequest {
 export interface ReplyContinuation {
   text: string;
   messageId: string;
-  turnReferenceId?: string;
 }
 
 export interface SessionReloadResponse {
