@@ -5,7 +5,6 @@ import { serverHome } from './server-home';
  * and their termination policy leaves tmux sessions intact. Installation reports success only
  * after the target supervisor and account packages are running.
  */
-import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { windowsSystemProgram, execFileSync } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -195,15 +194,15 @@ function windowsTask(action: 'Install' | 'Start' | 'Status' | 'Uninstall'): stri
 /** A renewed login wakes the existing manager; a live server discovers it in its login wait. */
 export function restartServerAfterLogin(out: Out): void {
   if (!process.env.GUGU_SERVER_HOME) return
-  const home = serverHome()
+  const home = serverHome(), text = cliText().login
   clearStopped(home)
   const running = readRunningServer()
   if (process.platform === 'win32') {
     if (!running) windowsTask('Start')
-    out(running ? 'Server is running and will pick up the account.' : 'Server start requested.')
+    out(running ? text.serverRunning : text.startRequested)
     return
   }
-  if (running) { out(`An active process already holds the server lock (pid ${running.pid}). Run ${serverCommand()} status for details.`); return }
+  if (running) { out(text.serverRunningPid(running.pid)); return }
   let result: { ok: boolean; out: string }
   if (process.platform === 'linux' && fs.existsSync(unitPath())) {
     result = startSystemdService()
@@ -213,11 +212,10 @@ export function restartServerAfterLogin(out: Out): void {
     if (!result.ok) result = tryRun('launchctl', ['kickstart', `user/${uid}/${names().launchdLabel}`])
   } else {
     const keeper = liveKeeperPid(home)
-    if (keeper) { out(`The server keeper is already running (pid ${keeper}). Run ${serverCommand()} status for details.`); return }
-    result = { ok: Boolean(startDetached(serviceExecutable())), out: 'The background server could not be started' }
+    if (keeper) { out(text.keeperRunning(keeper)); return }
+    result = { ok: Boolean(startDetached(serviceExecutable())), out: text.backgroundNotStarted }
   }
-  if (!result.ok) out(`Signed in, but the server could not be started: ${result.out}. Run ${serverCommand()} start.`)
-  else out(`Server start requested. Run ${serverCommand()} status to check its PID and version.`)
+  out(result.ok ? text.startRequestedCheck : text.serverNotStarted(result.out))
 }
 
 /** A manager-owned stop must inhibit its restart policy, including TERM escalation. */

@@ -126,7 +126,13 @@ it('start reports a successfully accepted launchd start', () => {
   fs.mkdirSync(path.dirname(plist), { recursive: true })
   fs.writeFileSync(plist, '')
   command.mockImplementation(() => result())
-  const lines: string[] = []
-  restartServerAfterLogin(line => lines.push(line))
-  expect(lines.join('\n')).toContain('start requested')
+  const say = (lang: string) => {
+    vi.stubEnv('LC_ALL', lang)
+    const lines: string[] = []
+    restartServerAfterLogin(line => lines.push(line))
+    vi.unstubAllEnvs()
+    return lines.join('\n')
+  }
+  expect(say('en_US.UTF-8')).toContain('start requested')
+  expect(say('zh_CN.UTF-8')).toContain('已请求启动咕咕 server')
 })

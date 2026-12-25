@@ -183,6 +183,13 @@ const zh = {
     signedInMeanwhile: '登录期间这台机器已经登上了,这次登录没有覆盖它。',
     done: (who: string) => `已登录 ${who}。`,
     next: '上线后会出现在咕咕的设备列表里。',
+    serverRunning: '咕咕 server 正在运行，会自动接上这个账号。',
+    serverRunningPid: (pid: number) => `咕咕 server 正在运行(进程 ${pid})，会自动接上这个账号。执行 ${bin} status 查看。`,
+    keeperRunning: (pid: number) => `守护进程已在运行(进程 ${pid})。执行 ${bin} status 查看。`,
+    startRequested: '已请求启动咕咕 server。',
+    startRequestedCheck: `已请求启动咕咕 server。执行 ${bin} status 查看进程和版本。`,
+    backgroundNotStarted: '后台进程没能启动',
+    serverNotStarted: (reason: string) => `已登录，但没能启动咕咕 server：${reason}。请执行 ${bin} start。`,
   },
 
   account: {
@@ -317,6 +324,13 @@ const en: typeof zh = {
     signedInMeanwhile: 'This machine was signed in meanwhile. That sign-in was kept.',
     done: (who) => `Signed in as ${who}.`,
     next: 'Once online, this machine shows up in your Gugu devices.',
+    serverRunning: 'Server is running and will pick up the account.',
+    serverRunningPid: (pid) => `Server is running (pid ${pid}) and will pick up the account. Run ${bin} status for details.`,
+    keeperRunning: (pid) => `The server keeper is already running (pid ${pid}). Run ${bin} status for details.`,
+    startRequested: 'Server start requested.',
+    startRequestedCheck: `Server start requested. Run ${bin} status to check its PID and version.`,
+    backgroundNotStarted: 'The background server could not be started',
+    serverNotStarted: (reason) => `Signed in, but the server could not be started: ${reason}. Run ${bin} start.`,
   },
 
   account: {
