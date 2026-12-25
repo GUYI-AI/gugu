@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { AppWindow, Copy, Download, ExternalLink, FolderOpen, GitFork, Image, MessageSquare, Pencil, Reply, Share, ShieldAlert, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { AppWindow, Copy, Download, ExternalLink, FolderOpen, GitFork, Image, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { REVEAL_LABEL_KEY } from '@renderer/lib/local-file-actions'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { confirmDanger } from '../../lib/confirmDanger'
@@ -36,8 +36,6 @@ export type MessageActionTarget = {
   /** A chat message a person can star: null while whether it is starred is being read. */
   starred?: boolean | null
   onStar?: (starred: boolean) => void
-  /** China edition: report someone else's message. */
-  onReport?: () => void
   onDelete?: () => void
   onDownload?: () => void
   onSaveSticker?: () => void
@@ -102,7 +100,6 @@ export function messageActionItems(target: MessageActionTarget, t: TFunction<'me
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)
   add('select', SquareCheck, target.onSelect, more)
-  add('report', ShieldAlert, target.onReport, needsMessage, t('safety.report'))
   // All message menus share the same device-local delete confirmation.
   if (target.onDelete) add('delete', Trash, () => {
     void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
@@ -125,5 +122,5 @@ const ABOUT_ROWS: Record<Exclude<MessageMenuAbout, 'message'>, readonly string[]
   // A file's rows are the same in a chat and a task; Reply or Quote is the conversation's own way to answer it.
   file: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'download'],
   image: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker'],
-  'image-only': ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'report', 'delete'],
+  'image-only': ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'delete'],
 }

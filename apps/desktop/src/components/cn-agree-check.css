@@ -1,7 +1,0 @@
-.gugu-cn-agree { display: flex; align-items: flex-start; justify-content: center; gap: 8px; margin-top: 20px; color: var(--text-secondary); font-size: var(--font-caption); line-height: var(--lh-caption); cursor: pointer; }
-.gugu-cn-agree input { flex: none; margin: 2px 0 0; }
-.gugu-cn-agree a { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
-/* In a dialog the line is the body itself: it reads from the left, at the dialog's type size, the 16px box centred on the first line. */
-.gg-askbox-body .gugu-cn-agree { justify-content: flex-start; margin-top: 0; font-size: inherit; line-height: inherit; }
-.gg-askbox-body .gugu-cn-agree input { margin-block-start: calc((var(--lh-body) - 16px) / 2); }
-:root[data-phone-root] .gg-askbox-body .gugu-cn-agree input { margin-block-start: calc((var(--lh-prose-phone) - 16px) / 2); }

@@ -15,8 +15,6 @@ const built = await build({
   banner: { js: "import { createRequire as __guguCreateRequire } from 'node:module'; const require = __guguCreateRequire(import.meta.url);" },
   external: ['@earendil-works/clipboard', 'quickjs-wasi', '@silvia-odwyer/photon-node'],
   alias, metafile: true,
-  // The bundle imports link schemes, which follow the region; vite's define does not reach this esbuild pass.
-  define: { __GUGU_REGION__: JSON.stringify(process.env.GUGU_REGION ?? '') },
 })
 // Keep the license and notice files of every npm package actually included in the embedded bundle.
 const packages = new Map()
