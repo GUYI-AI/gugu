@@ -110,6 +110,7 @@ export function sessionMetadata(row: SessionRow, title: string): Omit<SessionSna
     transport,
     status: sessionStatus(row),
     detail: parseAgentStatusDetail(row.agentStatusDetail, status),
+    ...startFailureOf(row),
     pinned: row.isPinned === 1,
     last_active_at: row.lastInteractedAt ?? null,
     created_at: row.createdAt,
@@ -127,6 +128,12 @@ export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
   // #6720 Archived rows leave the active session list but remain available to session history.
   if (row.archivedAt) return 'archived';
   return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
+}
+
+/** A session whose start failed stays, held for a retry: whoever spawned it reads why instead of spawning another. */
+function startFailureOf(row: SessionRow): Pick<SessionSnapshot, 'start_failure'> {
+  const failure = row.archivedAt || sessionLife().status(row.id).kind !== 'failed' ? null : sessionLife().startFailure(row.id);
+  return failure ? { start_failure: failure } : {};
 }
 
 // Capability-bundle A2: session-page actions apply to both panel and terminal; the bridge has already rejected non-session-page callers.

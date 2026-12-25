@@ -900,6 +900,12 @@ export class SessionLife {
       ...(life.kind === 'failed' && life.hold.reason === 'start-failed' && life.hold.awaitsPerson ? { awaitsPerson: true as const } : {}) };
   }
 
+  /** Why its last start failed, while it is held for that; null otherwise. */
+  startFailure(sessionId: string): string | null {
+    const { life } = this.known(sessionId);
+    return life.kind === 'failed' && life.hold.reason === 'start-failed' ? life.hold.cause.message : null;
+  }
+
   private known(sessionId: string): Omit<Entry, 'events'> {
     const existing = this.entries.get(sessionId);
     if (existing) return existing;

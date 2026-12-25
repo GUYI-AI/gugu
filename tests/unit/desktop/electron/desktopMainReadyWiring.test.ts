@@ -98,6 +98,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     desktopClosureReady: { resolve: noop, reject: noop }, createDeviceSessionpageBridge: noop, startSessionpageAgentRehydration: noop, resumeAccountClosureV2: noop,
     watchPlatformCredentialsBoot: noop, refreshPlatformCredentials: noop, syncResourceMonitorPermission: noop,
     watchSessionLifeBoot: noop, restorePlatformRelaySessions: noop, desktopAuthProvider: noop, liveTmuxSessionIds: noop,
+    createPlatformDraftText: noop,
     startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
     remoteShellHandlers: {}, desktopFiles: {}, createPrimaryDeviceRpcHandlers: noop, ensureServerTunnelEndpoint: noop,
     sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {},

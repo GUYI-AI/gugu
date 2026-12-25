@@ -147,6 +147,9 @@ export class BrowserWebContentsRegistry {
     });
   }
 
+  /** Select this tab where its session is shown, as a click into its page does. */
+  showBrowser(browserId: string): void { events.emit(browserFocusedChannel, { browserId }); }
+
   get registeredPartitions(): ReadonlySet<string> {
     return new Set(Array.from(this.sessionsByBrowserId.values(), ({ partition }) => partition));
   }

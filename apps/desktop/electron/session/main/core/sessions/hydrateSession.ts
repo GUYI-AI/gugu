@@ -9,6 +9,7 @@ import { mapSessionRowToLifecycle } from './utils';
 import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
 import { sessionLife } from './session-life';
+import { recordAbsent } from '../session-timeline/session-rows';
 import { sessionEngine } from './session-process';
 
 /**
@@ -32,6 +33,17 @@ export async function hydrateSession(
     }
     throw error;
   }
+}
+
+/**
+ * A first start whose engine ended before it was up for messages. With no record written, the id claimed below names no
+ * conversation: released, the next start is a first start again; kept, every retry would look for that record. A person may
+ * already have typed in the terminal, and a startup prompt may have begun its turn: then the claim stands.
+ */
+export async function releaseUnusedClaim(sessionId: string): Promise<void> {
+  const row = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  if (row?.config?.type !== 'pty' || row.config.initialPrompt) return;
+  if (await recordAbsent(sessionId)) await clearProviderSessionId(sessionId, sessionId);
 }
 
 /**

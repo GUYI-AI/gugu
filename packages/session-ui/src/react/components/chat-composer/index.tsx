@@ -230,6 +230,8 @@ export interface ChatComposerProps {
   onAttachmentReadOnlyChange?: (id: string) => void;
   /** Hands ordinary files to the host for filesystem path mentions. */
   onFilesDropped?: (files: File[]) => void;
+  /** False: a long paste stays words, for an agent that opens no file. */
+  longPasteAsFile?: boolean;
   /** Receives directory files and matching entries for remote transfer. Otherwise directories go to onFilesDropped. */
   onDirectoriesDropped?: (files: File[], entries: FileSystemDirectoryEntry[]) => void;
 
@@ -314,7 +316,7 @@ function useComposerInteraction(props: ChatComposerProps) {
     mobile = false, phoneActions = mobile, disabled = false, isWorking = false,
     canSubmit: hostCanSubmit, onSubmitWhileWorking, onStop, attachments = [],
     inlineImages: inlineImagesWanted = false, queuedPrompts = [], notice, editorApiRef,
-    onFilesDropped, onDataDropped, dataDropTypes,
+    onFilesDropped, longPasteAsFile = true, onDataDropped, dataDropTypes,
   } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const phoneCapsule = mobile && phoneActions;
@@ -344,7 +346,7 @@ function useComposerInteraction(props: ChatComposerProps) {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
     phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,
   });
-  const handlePastedText = (text: string) => handleComposerTextPaste(text, disabled, onFilesDropped);
+  const handlePastedText = (text: string) => handleComposerTextPaste(text, disabled, longPasteAsFile ? onFilesDropped : undefined);
   const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => pasteComposerFiles(event, props, attachments);
 
 

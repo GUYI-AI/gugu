@@ -5,6 +5,8 @@ import { followLink } from '../../lib/guguLinks'
 import { messageForUser } from '../../lib/userFacingError'
 import { useChatStore } from '../../store/chatContext'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
+import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { formatRelativeTime } from '../../lib/relativeTime'
 import { useShownAgentName } from '../../hooks/useShownAgentName'
 import { Avatar } from '../Avatar'
@@ -12,6 +14,7 @@ import { Button } from '../ui/Button'
 import { AwaitingNetwork } from '../connection/LinkDown'
 import { WidgetBubble } from './WidgetBubble'
 import { useMessageReference } from './useMessageReference'
+import { quoteLineText } from './quoteLineText'
 
 /** Render only the shared AST's reference paragraphs. Referenced text is plain,
  * so a reference inside the original cannot start another expansion. */
@@ -59,7 +62,8 @@ function ReferenceCard({ block, chatId, slotMessageId }: { block: MessageReferen
       {chatName ? <span>{chatName}  </span> : null}
       <time dateTime={message.created_at}>{formatRelativeTime(message.created_at)}</time>
     </p>
-    <p className="line-clamp-3 whitespace-pre-wrap break-words">{widget?.widget.text ?? message.content}</p>
+    <p className="line-clamp-3 whitespace-pre-wrap break-words">{widget?.widget.text ?? (message.content_type !== 'attachment' ? message.content
+      : attachmentWords(message.content, parseAttachmentContent(message.content, message)?.caption) ?? quoteLineText(t, message).text)}</p>
     {widget ? <p>{t('message.reference.widgetElsewhere')}</p> : null}
     <Button variant="ghost" size="sm" onClick={origin}>{t('message.reference.locate')}</Button>
   </div>

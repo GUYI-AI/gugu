@@ -1,4 +1,3 @@
-import { join } from 'node:path'
 import { app } from 'electron'
 import { log } from '@main/lib/logger'
 import { initializeDatabase } from '@main/db/initialize'
@@ -12,6 +11,7 @@ import { backupBeforeSessionNaming, runSessionNamingOnce } from './migrations/se
 import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-sweep'
 import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 import { managedConfigRoot } from '@main/core/agents/harness-connections'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export async function initializeSessionHostDatabase(): Promise<void> {
   // Back up before migrating. Export old turns before dropping their table; a failed export stops boot for retry.
@@ -37,14 +37,14 @@ export async function initializeSessionHostDatabase(): Promise<void> {
   await runPendingAssistantProjectCleanup(true)
   // #609 Reclassify app-managed directories as workspaces so their sessions appear in Tasks. Boot can retry safely.
   try {
-    const demoted = migrateProjectKind(join(app.getPath('userData'), 'project-kind-migration.json'))
+    const demoted = migrateProjectKind(dataPath(app.getPath('userData'), 'project-kind-migration.json'))
     if (demoted.length > 0) log.info('project-kind: app-kept directories are workspaces now', { demoted })
   } catch (error) {
     log.error('project-kind: migration failed; retrying next start', { error: String(error) })
   }
   // @@@canonical-path Rewrite aliases to the canonical spelling, retrying on the next boot if needed.
   try {
-    const { moved, conflicts } = migrateCanonicalPaths(join(app.getPath('userData'), 'canonical-path-migration.json'))
+    const { moved, conflicts } = migrateCanonicalPaths(dataPath(app.getPath('userData'), 'canonical-path-migration.json'))
     if (moved.length > 0 || conflicts.length > 0) {
       const outputs = await migrateSessionOutputPaths(moved)
       await loadHarnessConfigRoots()

@@ -26,6 +26,7 @@ import {
   KILOCODE_GUGU_EVENT_MODULE_PATH,
   kilocodeSessionBundleDescriptor,
   materializeKilocodeSessionBundle,
+  KILO_TEXT_ONLY,
 } from './session-bundle';
 
 const validateProviderSessionId = (id: string) => id.startsWith('ses');
@@ -177,6 +178,7 @@ export const provider = registerPluginBehavior(plugin, {
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: kilocodeCatalogProbeOverlay,
+    textOnly: KILO_TEXT_ONLY,
   },
   prompt: {
     buildCommand: (ctx) =>
