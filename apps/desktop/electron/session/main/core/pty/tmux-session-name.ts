@@ -14,6 +14,8 @@ type TmuxShellOptions = {
   /** Socket label used to isolate local app sessions from the user's default server. */
   socketLabel?: string;
   attachOnly?: boolean;
+  /** Whoever watches is shown how the command ended (@@@terminal-end). Without it the terminal closes and says nothing. */
+  showEnd?: boolean;
 };
 
 /** tmux 自己管的、按终端算的变量:❌ 从客户端拷(`update-environment` 里不列它们)。 */
@@ -39,6 +41,39 @@ function tmuxTakeClientEnvironment(tmux: string): string {
   const own = TMUX_OWN_ENV.join('|');
   const names = `$({ env; ${tmux} show-environment -g 2>/dev/null; } | LC_ALL=C sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | LC_ALL=C grep -Ev '^(${own})$' | sort -u | tr '\\n' ' ')`;
   return `set-option -g update-environment "${names}" \\; `;
+}
+
+/**
+ * @@@terminal-end - The app watches tmux's viewer, which leaves with 0 however the program ended. So the start script stays
+ * until the program ends, then has tmux give every viewer its last lines and the same ending, and closes the terminal in
+ * the same step. tmux's own word for it (`remain-on-exit`) is not enough: before 3.6 it can miss that a program ended.
+ *
+ * The last lines go through the start file, which only this account can read, and never a command line, which every
+ * account can. An app started since has cleared that folder, so it is made again.
+ *
+ * A shell reports a signal as 128 + its number: those that end any program are passed on as the signal; 130 (Ctrl+C) and
+ * the rest stay a code.
+ *
+ * An update may have removed this tmux while the program ran: then nobody can be told, and the terminal closes at once.
+ */
+function tmuxRunAndShowEnd(quotedBinary: string, tmux: string, quotedName: string, startFile: string): string {
+  // The program keeps its own error output; only this script's is off, or its shell would write "Killed" over the last lines.
+  return `trap : INT QUIT
+exec 3>&2 2>/dev/null
+(exec "$SHELL" -c "$(cat "$0"; rm -f "$0")" 2>&3 3>&-)
+code=$?
+command -v ${quotedBinary} >/dev/null || exit $code
+trap '' HUP
+tries=0
+while [ -z "$(${tmux} display-message -p -t "$TMUX_PANE" '#{session_last_attached}')" ] && [ $tries -lt 50 ]; do tries=$((tries + 1)); sleep 0.1; done
+umask 077
+mkdir -p "\${0%/*}"
+printf '%s\\n' "$(${tmux} capture-pane -p -t "$TMUX_PANE")" | tail -n 20 > "$0"
+end="exit $code"
+[ $code -gt 130 ] && [ $code -lt 144 ] && end="exec /bin/sh -c 'ulimit -c 0; kill -$((code - 128)) \\$\\$'"
+${tmux} detach-client -s ${quotedName} -E ${quoteShellArg(`cat ${startFile}; `)}"$end" \\; kill-pane -t "$TMUX_PANE" || ${tmux} kill-pane -t "$TMUX_PANE"
+sleep 5
+rm -f "$0"`;
 }
 
 export function getConfiguredTmuxBinary(): string {
@@ -111,29 +146,32 @@ export function buildTmuxShellLine(
     `if ! command -v ${quotedBinary} >/dev/null 2>&1; then printf '%s\\n' ${unavailableMessage} >&2; ${dropStart}exit 127; fi`;
   const checkExists = `${tmux} has-session -t ${quotedName} 2>/dev/null`;
   const takeClientEnv = options.socketLabel?.trim() ? tmuxTakeClientEnvironment(tmux) : '';
-  const readStart = quoteShellArg('exec "$SHELL" -c "$(cat "$0"; rm -f "$0")"');
-  const newSession = `${tmux} -u ${takeClientEnv}new-session -d -s ${quotedName} /bin/sh -c ${readStart} ${startFile}`;
-  const enableMouse = `${tmux} set-option -t ${quotedName} mouse on 2>/dev/null || true`;
-  const setHistoryLimit = `${tmux} set-option -t ${quotedName} history-limit ${TMUX_HISTORY_LIMIT} 2>/dev/null || true`;
-  // OSC 52(程序把文字写进剪贴板,如 nvim 的 "+y):tmux 默认 `external` 只让 tmux 自己的复制模式往外写,
-  // 里面程序发的 OSC 52 被吞掉。`on` = 让它穿过 tmux 到达咕咕的终端,再由终端写进这台电脑的剪贴板
-  // (VS Code / Zed 终端直连时本来就是这样)。这是 server 级选项;咕咕的 tmux 永远跑在自己那条 `-L`
-  // 套接字上(GUGU_TMUX_SOCKET_LABEL),❌ 碰不到用户自己的 tmux。
-  const enableClipboard = `${tmux} set-option -s set-clipboard on 2>/dev/null || true`;
-  // tmux 在这里只是让终端活过重启的底座,❌ 不该露面:它默认的绿色状态栏会叠在 harness 自己的界面底下
-  // (d22 实测,#6264)。只关咕咕自己这个会话的状态栏,用户自己的 tmux 会话不受影响。
-  const hideStatus = `${tmux} set-option -t ${quotedName} status off 2>/dev/null || true`;
-  const configure = `(${enableMouse}) && (${setHistoryLimit}) && (${enableClipboard}) && (${hideStatus})`;
-  const attach = `${tmux} -u attach-session -t ${quotedName}`;
+  const configure = [
+    `set-option -t ${quotedName} mouse on`,
+    `set-option -t ${quotedName} history-limit ${TMUX_HISTORY_LIMIT}`,
+    // OSC 52(程序把文字写进剪贴板,如 nvim 的 "+y):tmux 默认 `external` 只让 tmux 自己的复制模式往外写,
+    // 里面程序发的 OSC 52 被吞掉。`on` = 让它穿过 tmux 到达咕咕的终端,再由终端写进这台电脑的剪贴板
+    // (VS Code / Zed 终端直连时本来就是这样)。这是 server 级选项;咕咕的 tmux 永远跑在自己那条 `-L`
+    // 套接字上(GUGU_TMUX_SOCKET_LABEL),❌ 碰不到用户自己的 tmux。
+    'set-option -s set-clipboard on',
+    // tmux 在这里只是让终端活过重启的底座,❌ 不该露面:它默认的绿色状态栏会叠在 harness 自己的界面底下
+    // (d22 实测,#6264)。只关咕咕自己这个会话的状态栏,用户自己的 tmux 会话不受影响。
+    `set-option -t ${quotedName} status off`,
+  ].join(' \\; ');
+  const run = startFile && options.showEnd
+    ? tmuxRunAndShowEnd(quotedBinary, tmux, quotedName, startFile)
+    : 'exec "$SHELL" -c "$(cat "$0"; rm -f "$0")"';
+  const newSession = `${tmux} -u ${takeClientEnv}new-session -d -s ${quotedName} /bin/sh -c ${quoteShellArg(run)} ${startFile}`;
   // An attach prepared no new settings. Never start a replacement if the target just vanished.
   const open = startFile
     ? `if ${checkExists}; then ${dropStart}else ${newSession} || { ${dropStart}exit 1; }; fi`
     : checkExists;
-  const script = `${preflight}; ${open} && ${configure} && ${attach}`;
+  const watch = `exec ${tmux} -u ${configure} \\; attach-session -t ${quotedName}`;
+  const script = `${preflight}; ${open} && ${watch}`;
   // This string is parsed by the selected outer shell (zsh/bash) before `/bin/sh` sees it.
   // Single-quote the entire script so its arguments remain data in the selected outer shell. The inner
   // argument quoting above protects the second shell parse.
-  return `/bin/sh -c ${quoteShellArg(script)}`;
+  return `exec /bin/sh -c ${quoteShellArg(script)}`;
 }
 
 export function makeTmuxSessionName(ptySessionId: string): string {

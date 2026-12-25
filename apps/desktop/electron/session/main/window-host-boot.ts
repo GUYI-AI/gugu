@@ -8,6 +8,7 @@ import { setupPreviewProtocol } from './core/files/preview-protocol';
 import { createElectronHostIpc, setHostIpc } from './lib/host-ipc';
 import { registerAppBridge, unbindAppSurfaces } from './core/apps/app-bridge';
 import { installAppBridgeRelay } from './core/apps/app-bridge-relay';
+import { endBanners } from './core/apps/app-notifications';
 import { selectWindowApps } from './core/apps/apps-root';
 import { showWindowBackgrounds, stopAllAppBackgrounds } from './core/apps/app-background';
 import { releaseAppSession } from './core/apps/app-session';
@@ -39,6 +40,7 @@ export function windowRouter(router: object, channels: readonly string[]): Route
 // A new account must activate its own installed bundle and grants before its first page can attach.
 export function setWindowAppAccount(accountId: string | null): void {
   if (!selectWindowApps(accountId)) return;
+  endBanners();
   for (const id of configuredAppIds()) {
     unbindAppSurfaces(id);
     releaseAppSession(id);
