@@ -220,7 +220,7 @@ export default {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",
     "guguChanged": "Changed in Gugu",
-    "bothChanged": "Both changed · select to replace with the terminal copy",
+    "bothChanged": "Both changed, select to replace with the terminal copy",
     "userAdded": "Added in terminal",
     "userDeleted": "Deleted in terminal · kept in Gugu"
   }
