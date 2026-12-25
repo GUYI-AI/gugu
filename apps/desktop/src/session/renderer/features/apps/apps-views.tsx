@@ -24,7 +24,7 @@ import { useParams } from '@renderer/lib/layout/navigation-provider';
 import { agentDetailHost } from './panel/market-detail-agent-devices';
 import { createAppOperations, AppOperationsContext } from '@renderer/features/apps/panel/app-pending';
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager';
-import { installedShown, appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
+import { appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -35,7 +35,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const { agentDetail } = params;
   const location = appsLocation(params);
   const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
-  const installed = installedShown(location);
+  const installed = location.installed;
   // Experts show their Installed in their own tab (AppsSettingsCard), not on the Installed page.
   const listing = location.tab === 'experts' ? undefined
     : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };

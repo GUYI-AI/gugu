@@ -36,7 +36,7 @@ export function SentMessageBody({ message, commands, onSize }: {
   const shown: MessageItem = { ...message, sender_user_id: message.sender_user_id ?? agentId, read_as: agentId,
     ...(message.session_file ? { session_file: { ...message.session_file, session_id: sessionId } } : {}) };
   return <div ref={box} data-sent-message-body-content={message.id} style={{ width: 'fit-content', maxWidth: '100%', minWidth: 0 }}>
-    <SentMessageSurface.Provider value><MessageBody byAgent message={shown} compact={false} isGroup={false} senderName={commands?.conversationAgentName?.() ?? ''}
+    <SentMessageSurface.Provider value><MessageBody message={shown} compact={false} isGroup={false} senderName={commands?.conversationAgentName?.() ?? ''}
       time={null} onOpenFile={meta => { noteDeliveryOpened(shown); openSentFile(meta, message, commands) }} onOpenWorkspaceFile={link => commands?.onOpenFile?.({ path: link.path, itemId: message.id, source: 'prose-link', ...(link.at ? { at: link.at } : {}) })} /></SentMessageSurface.Provider>
   </div>;
 }
