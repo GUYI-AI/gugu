@@ -1,5 +1,10 @@
 import { observable, runInAction } from 'mobx';
-import type { Expert } from '@/lib/experts';
+import { isInstalled, type Expert } from '@/lib/experts';
+import { messageForUser } from '@/lib/userFacingError';
+import { installExpert } from '@renderer/features/apps/market-experts';
+import { toast } from '@renderer/lib/hooks/use-toast';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { log } from '@renderer/utils/logger';
 
 /**
  * The expert or team a new-agent composer will create with, by the composer's draft key. Kept beside the draft (not in
@@ -35,3 +40,17 @@ export const expertChoices = {
     return composer;
   },
 };
+
+/**
+ * A person picks an expert (or none) for that composer, in its menu or in the market. An agent carries an expert of the
+ * account's, so one still only in the market is installed on the way; the composer waits for it before it sends.
+ */
+export function pickExpert(draftKey: string, expert: Expert | null): void {
+  expertChoices.set(draftKey, expert);
+  if (!expert?.marketId || isInstalled(expert)) return;
+  void installExpert(expert.marketId).catch((error: unknown) => {
+    log.error('[expert-choice] a market expert was not installed', { expert: expert.id, error });
+    if (expertChoices.get(draftKey)?.id === expert.id) expertChoices.set(draftKey, null);
+    toast({ title: translateSessionMessage('expert.installFailed'), description: messageForUser(error), tier: 'error' });
+  });
+}

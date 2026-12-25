@@ -2453,10 +2453,19 @@ body.barcode-scanner-active #root {
   background: var(--bubble-quote-bar-other);
   pointer-events: none;
 }
-.gg-topic-anchor[data-side='theirs'] { align-items: flex-start; padding-left: 10px; }
+.gg-topic-anchor[data-side='theirs'] { padding-left: 10px; }
 .gg-topic-anchor[data-side='theirs']::before { left: 0; }
-.gg-topic-anchor[data-side='mine'] { align-items: flex-end; padding-right: 10px; }
+.gg-topic-anchor[data-side='mine'] { padding-right: 10px; }
 .gg-topic-anchor[data-side='mine']::before { right: 0; background: var(--bubble-quote-bar-mine); }
+.gg-topic-anchor-facts { display: contents; }
+/* The chip's own rule lets it shrink, and a utility class does not outrank it. */
+.gg-topic-anchor-facts > [data-slot] { flex: none; }
+.gg-topic-anchor-facts > span:not([data-slot]) { flex: none; white-space: nowrap; font-size: var(--font-caption); color: var(--text-secondary); }
+/* Who opened it gives way first, as a whole and never cut in half: with no room beside the empty item in front it wraps to a
+   second line, which the one-line height hides. The name is shortened only after that. Its gap to the line is its own, so it
+   goes with it; what room is left stands before the chevron, never between two facts. */
+.gg-topic-anchor-facts > span[data-yields]:not([data-slot]) { display: flex; flex: 0 9999 auto; flex-wrap: wrap; column-gap: 8px; min-width: 0; height: 1lh; margin-inline-start: -8px; overflow: hidden; }
+.gg-topic-anchor-facts > [data-yields]::before { content: ''; width: 0; height: 1lh; }
 
 /* @@@5856 会话列表里的话题子行:挂在来源那条线底下,❌ 不是一条平级的会话(owner:「怎么还有把一个
    topic 当做群的形式表达」)。缩进 + 一条竖轨是「从属」唯一读得出来的两样;❌ 不给它头像 ——

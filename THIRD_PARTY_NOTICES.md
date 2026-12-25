@@ -77,7 +77,7 @@ SOFTWARE.
 ## Notionists
 
 - Project: https://heyzoish.gumroad.com/l/notionists, by Zoish
-- Used in: the faces of the market's experts (`apps/desktop/src/assets/expert-faces/`), drawn with DiceBear's notionists style
+- Used in: the default face of a person without a picture (`apps/desktop/src/lib/account/identityFace.ts`), drawn with DiceBear's notionists style
 - License: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
 
 ## Lucide 0.564.0

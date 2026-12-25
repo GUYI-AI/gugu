@@ -25,4 +25,6 @@
    CI 还会运行 `node scripts/checks/frozen-file-statements.mts`，`pnpm lint` 不包含它：`scripts/checks/frozen-file-statements-baseline.json` 里列出的文件不许变大（按语句和 JSX 元素计，不按行）。
 4. 向 `dev` 提交 PR，说明改了什么，以及如何验证。
 
+提交即表示同意 [LICENSE](LICENSE) 里的贡献者条款（第 2 条）。
+
 上架 App 请按[市场投稿指南](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)操作。

@@ -208,6 +208,11 @@ export const provider = registerPluginBehavior(plugin, {
     // Measured on 1.0.124 over ACP: after any of these the agent runs shell commands without one permission request.
     // `/yolo` is an alias of `/allow-all` that the agent does not list.
     withheldCommands: ['allow-all', 'yolo', 'permissions', 'autopilot'],
+    // Measured on 1.0.129: an allowlist naming no real tool leaves the model none, the person's MCP tools included.
+    textOnly: {
+      modeId: COPILOT_PERMISSION_MODES['read-only'].id,
+      args: ['--available-tools=none', '--disable-builtin-mcps'],
+    },
   },
   prompt: {
     buildCommand: (ctx) =>
