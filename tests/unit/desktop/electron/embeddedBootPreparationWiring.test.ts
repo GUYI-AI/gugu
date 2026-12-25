@@ -37,7 +37,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
     setupPreviewProtocol, registerAppBridge, setSessionAcpSessionStopper, installAppBridgeRelay,
     sessionRuntime,
     sessionLife: () => ({ interrupt }),
-    guguNodeTarget: vi.fn(), installGuguNode: vi.fn(mark('bundled-node')),
+    clearTerminalStarts: vi.fn(), guguNodeTarget: vi.fn(), installGuguNode: vi.fn(mark('bundled-node')),
     log: { info: vi.fn(), warn }, process: { env: {}, execPath: '/app/binary' },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-prepare.ts', import.meta.url), 'utf8')
@@ -58,6 +58,7 @@ describe('embedded session host preparation', () => {
     expect(f.run()).toEqual({ ipcMain: f.hostIpc.ipcMain, firstRun: f.firstRun, migrateAgentHomes: true, priorProfile: 'old-profile', browserFeatures: true })
     expect(f.withDatabaseActivity).toHaveBeenCalledExactlyOnceWith(f.originalIpc)
     expect(f.setHostIpc).toHaveBeenCalledExactlyOnceWith(f.hostIpc)
+    expect(f.clearTerminalStarts).toHaveBeenCalledOnce()
     expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
     expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf]])
     expect(f.order).toEqual([
@@ -72,6 +73,7 @@ describe('embedded session host preparation', () => {
     expect(f.run().migrateAgentHomes).toBe(true)
     expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
     expect(f.firstRunAtBoot).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.clearTerminalStarts).toHaveBeenCalledOnce()
     expect(f.warn).toHaveBeenCalledOnce()
     expect(f.order).toEqual(['host-ipc', 'capture-profile', 'first-run-profile', 'app-directory'])
     const web = setup({ browserFeatures: false })
