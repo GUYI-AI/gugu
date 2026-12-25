@@ -61,6 +61,7 @@ import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
 import { InlineNameInput } from '../ui/InlineNameInput'
 import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
+import { metadataSeparator } from '@/i18n/format'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { OnComputer, OnPhone, ReadFailed } from '@/components/ui/ReadFailed'
 
@@ -544,6 +545,13 @@ function DeviceRow({
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
   const bootNotice = useDeviceBootNotice(device)
+  // The row has one status. A failed start, a replacement, an update under way and a broken link come first; then the
+  // machine's own problem is named there. This computer being too old is not that machine's to fix: only "needs attention".
+  // An SSH machine that is still being retried counts as online for routing: only its heartbeat or its link says it is there.
+  const heardNow = isDeviceOnline(device.status) || (ssh ? recovery === 'connected' : device.is_online)
+  const steady = device.is_online && !failedUpdate && !restarting && (!ssh || recovery === 'connected')
+  const problem = steady && !bootNotice && !replacedBy ? model.notices.find(notice => notice.kind === 'disk-low' || notice.kind === 'server-too-old') ?? null : null
+  const outdatedHere = steady && model.notices.some(notice => notice.kind === 'desktop-too-old')
   const closeDetails = () => {
     onExpand(false)
     summaryRef.current?.focus()
@@ -627,15 +635,15 @@ function DeviceRow({
         ? t(model.kind === 'server' ? 'devices.serverVersion' : 'devices.appVersion', { version: model.version })
         : t('devices.versionUnknown')
     return <>
-      {model.kind !== 'this' && <><dt>{t('devices.facts.connection')}</dt><dd>
-        {connection === 'sshElsewhere' ? t('devices.via.sshElsewhereHint') : (connection === 'cloud' && model.kind === 'server' ? t('devices.via.tunnelHint') : method) ?? (connection === 'unknown' ? <Unknown className="w-24" /> : kind)}
-        {sshAddress && <> · {sshAddress} <IconButton size="sm" aria-label={t('devices.menu.copyAddress')} onClick={() => onCopyAddress(sshAddress)}><Copy size={13} /></IconButton></>}
+      {(method || connection === 'unknown') && <><dt>{t('devices.facts.connection')}</dt><dd>
+        {connection === 'sshElsewhere' ? t('devices.via.sshElsewhereHint') : connection === 'cloud' && model.kind === 'server' ? t('devices.via.tunnelHint') : method ?? <Unknown className="w-24" />}
+        {sshAddress && <>{metadataSeparator()}{sshAddress} <IconButton size="sm" className="gg-device-copy" aria-label={t('devices.menu.copyAddress')} onClick={() => onCopyAddress(sshAddress)}><Copy size={13} /></IconButton></>}
       </dd></>}
       {version && <><dt>{t('devices.recovery.version')}</dt><dd>{version}</dd></>}
-      {lastSeen && <><dt>{t('devices.facts.lastOnline')}</dt><dd>{lastSeen}</dd></>}
+      {lastSeen && !heardNow && <><dt>{t('devices.facts.lastOnline')}</dt><dd>{lastSeen}</dd></>}
       {configurationCount > 1 && <><dt>{t('devices.configurations')}</dt><dd data-testid="settings-device-version-count">{t('devices.configurationCount', { count: configurationCount })}</dd></>}
       {device.capabilities.runs_as_root && <><dt>{t('devices.facts.runsAs')}</dt><dd title={t('devices.runsAsRootHint')} data-testid="settings-device-runs-as-root">{t('devices.runsAsRoot')}</dd></>}
-      {model.notices.length > 0 && <><dt>{t('devices.facts.notices')}</dt><dd>{model.notices.map(n => <DeviceNotice key={n.kind} notice={n} />)}</dd></>}
+      {model.notices.length > 0 && <><dt>{t('devices.facts.notices')}</dt><dd>{model.notices.map(n => <DeviceNotice key={n.kind} notice={n} named={n === problem} />)}</dd></>}
     </>
   }
 
@@ -706,11 +714,12 @@ function DeviceRow({
   }
   const renderSummaryStatus = () => {
     const reportedStatus = describeUpdateStatus()
-    const attention = bootNotice !== null || !!replacedBy
-    if (ssh && (!attention || recovery !== 'connected')) return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
+    const attention = bootNotice !== null || !!replacedBy || problem !== null || outdatedHere
+    if (ssh && recovery !== 'connected') return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
     if (signInPending && !attention && !reportedStatus) return <Unknown className="w-24" />
-    const availability = device.is_online ? 'connected' : 'offline'
-    const rowStatus = reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention')
+    // Connected over SSH is online, before its heartbeat says so: the word every other row and the filter above use.
+    const availability = device.is_online || ssh ? 'connected' : 'offline'
+    const rowStatus = (problem ? t(NOTICE_TEXT[problem.kind]) : null) ?? reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention')
       : availability === 'connected' ? t('devices.online') : lastSeen ? t('devices.lastSeen', { time: lastSeen }) : t('devices.offline'))
     return <span role="status" className="gg-recovery-status"
       data-state={attention || signedOutText || failedUpdate ? 'attention' : availability}>
@@ -729,7 +738,7 @@ function DeviceRow({
             onCommit={onRename} onFailed={setRenameFailed} onClose={() => { setRenameFailed(''); onEndRename() }} />
         : device.label}</strong>
         {failed ? <small role="alert" title={failed}>{failed}</small>
-          : <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(' · ')}</small>}</span>
+          : <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(metadataSeparator())}</small>}</span>
       {renderSummaryStatus()}
       <ChevronRight className="gg-device-chevron" size={14} aria-hidden />
     </>
@@ -782,17 +791,22 @@ function DeviceRow({
   )
 }
 
-/** Version and disk problems warn; an automatic rollback is informational. */
-function DeviceNotice({ notice }: { notice: ServerMachineNotice }) {
+const NOTICE_TEXT = {
+  'desktop-too-old': 'devices.notice.desktopTooOld',
+  'server-too-old': 'devices.notice.serverTooOld',
+  'disk-low': 'devices.notice.diskLow',
+  'rolled-back': 'devices.notice.rolledBack',
+} as const
+
+/** What it means, in words: a pointer resting on it is not the only way to read it. `named`: the row already says which. */
+function DeviceNotice({ notice, named }: { notice: ServerMachineNotice; named: boolean }) {
   const { t } = useTranslation('settings')
-  const content = () => {
-    switch (notice.kind) {
-      case 'desktop-too-old': return [t('devices.notice.desktopTooOld'), t('devices.notice.desktopTooOldHint')]
-      case 'server-too-old': return [t('devices.notice.serverTooOld'), t('devices.notice.serverTooOldHint')]
-      case 'disk-low': return [t('devices.notice.diskLow'), t('devices.notice.diskLowHint', { free: formatBytes(notice.freeBytes) })]
-      case 'rolled-back': return [t('devices.notice.rolledBack'), t('devices.notice.rolledBackHint', { version: notice.version, restored: notice.restored })]
-    }
-  }
-  const [label, title] = content()
-  return <span className={notice.kind === 'rolled-back' ? undefined : 'gg-device-notice'} title={title} data-testid="settings-device-notice">{label}</span>
+  const values = notice.kind === 'disk-low' ? { free: formatBytes(notice.freeBytes) }
+    : notice.kind === 'rolled-back' ? { version: notice.version, restored: notice.restored } : {}
+  const hint = t(`${NOTICE_TEXT[notice.kind]}Hint`, values)
+  // A rollback's sentence tells all of it.
+  return <div data-testid="settings-device-notice">
+    {!named && notice.kind !== 'rolled-back' && <div>{t(NOTICE_TEXT[notice.kind])}</div>}
+    <div>{hint}</div>
+  </div>
 }

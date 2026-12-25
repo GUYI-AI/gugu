@@ -269,7 +269,7 @@ export default {
       "notRunning": {
         "status": "服务已停止",
         "title": "启动咕咕服务",
-        "body": "SSH 已连通。启动工作站上的咕咕服务后，即可继续使用智能体。",
+        "body": "SSH 已连通。启动这台设备上的咕咕服务后，即可继续使用智能体。",
         "action": "启动并重连"
       },
       "connected": {
@@ -279,19 +279,19 @@ export default {
       },
       "unreachable": {
         "status": "正在重连",
-        "title": "正在重新连接工作站",
+        "title": "正在重新连接设备",
         "body": "连接恢复后，智能体会在这里继续同步。",
         "action": "立即重试"
       },
       "signInRequired": {
         "status": "需要登录",
         "title": "重新登录 SSH",
-        "body": "工作站要求重新验证身份。验证成功后会回到当前智能体。",
+        "body": "这台设备要重新验证身份。登录后，智能体会继续同步。",
         "action": "登录 SSH"
       },
       "hostKeyChanged": {
         "status": "待核对指纹",
-        "title": "工作站的身份已变化",
+        "title": "设备的身份已变化",
         "body": "已暂停连接。请找管理员独立核对新指纹。",
         "action": "查看指纹"
       },
@@ -355,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "暂时连不上",
-        "title": "还没有连到工作站",
+        "title": "还没有连到设备",
         "body": "请检查设备的网络或电源。原智能体保留在这里。",
         "action": "重新连接"
       },
@@ -983,7 +983,7 @@ export default {
       "rolledBack": "更新失败，已回退",
       "rolledBackHint": "{{version}} 未能运行，已回退到 {{restored}}。",
       "serverTooOld": "需要更新",
-      "serverTooOldHint": "请更新该设备上的咕咕，以使用这些功能。"
+      "serverTooOldHint": "请更新该设备上的咕咕，才能使用全部功能。"
     },
     "offline": "离线",
     "online": "在线",

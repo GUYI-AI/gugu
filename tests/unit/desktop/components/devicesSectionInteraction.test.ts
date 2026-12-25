@@ -177,7 +177,8 @@ describe('DevicesSection interaction', () => {
         primary.click()
         if (focus === 'search') search.focus()
       })
-      expect(summary.textContent).toContain('已连接')
+      expect(summary.textContent).toContain('在线')
+      expect(summary.textContent).not.toContain('上次在线')
       expect(document.activeElement).toBe(focus === 'search' ? search : summary)
       if (focus === 'action') {
         expect(summary.getAttribute('aria-expanded')).toBe('true')
@@ -423,6 +424,38 @@ describe('DevicesSection interaction', () => {
     })
     await flush()
     expect(value.remove).toHaveBeenCalledWith('remote', { cascade: true })
+  })
+
+  it('有事要处理的机器,那件事写在行上;展开后写它意味着什么,同一句不说两遍', async () => {
+    const value = store({
+      devices: [
+        device({ device_id: 'srv', label: 'Linux 1', platform: 'linux',
+          capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server', server_disk: { free_bytes: 420e6, total_bytes: 40e9 } } }),
+        device({ device_id: 'mac', label: 'Mac', platform: 'darwin' }),
+      ],
+    })
+    await act(async () => {
+      root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+    })
+    await flush()
+    const row = container.querySelector<HTMLElement>('[data-device-id="srv"]')!
+    const status = row.querySelector<HTMLElement>('[role="status"]')!
+    expect(status.textContent).toBe('磁盘空间不足')
+    expect(status.dataset.state).toBe('attention')
+    await act(async () => { row.querySelector<HTMLElement>('[data-testid="settings-device-summary"]')!.click() })
+    expect(row.querySelector('[data-testid="settings-device-notice"]')!.textContent).toBe('只剩 401 MB，更新和保存可能失败。')
+    // 行上写的是别的事(更新失败)时,展开后要把这件事的名字也写出来。
+    const failing = store({ devices: [device({ device_id: 'srv', label: 'Linux 1', platform: 'linux', capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server',
+      server_disk: { free_bytes: 420e6, total_bytes: 40e9 }, server_update: { state: 'failed', version: '0.3.1' } } }), device({ device_id: 'mac', label: 'Mac', platform: 'darwin' })] })
+    await act(async () => {
+      root.render(createElement(DevicesContext.Provider, { value: failing }, createElement(DevicesSection)))
+    })
+    expect(container.querySelector('[data-device-id="srv"] [role="status"]')!.textContent).toContain('更新失败')
+    expect(container.querySelector('[data-device-id="srv"] [data-testid="settings-device-notice"]')!.textContent).toBe('磁盘空间不足只剩 401 MB，更新和保存可能失败。')
+    // 在线的机器不写「上次在线」;不是经 SSH、隧道连着的,不写「连接」。
+    const mac = container.querySelector<HTMLElement>('[data-device-id="mac"]')!
+    await act(async () => { mac.querySelector<HTMLElement>('[data-testid="settings-device-summary"]')!.click() })
+    expect([...mac.querySelectorAll('dt')].map(term => term.textContent)).toEqual(['版本'])
   })
 
   it('#6264 每行写清是台什么机器:系统 · 架构、server 版本 + 升级状态、上次在线、经 SSH 的地址', async () => {
