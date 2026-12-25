@@ -90,7 +90,7 @@ const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId
   if (pages.over) return pages.over;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <DetailsMenu sessionId={sessionId} agentId={owned ? agentId : undefined} agent={agent} loaded={Boolean(store)} commands={commands} />
+      <DetailsMenu sessionId={sessionId} agentId={owned ? agentId : undefined} agent={agent} loaded={!away} commands={commands} />
       <DetailsPage testId="session-details">
         <DetailsIdentity sessionId={sessionId} agentId={agentId} owned={owned} agent={agent} name={name} away={away} editing={editing} onEditing={setEditing} />
         {store ? <SessionPlaces sessionId={sessionId} name={name} /> : null}
@@ -251,7 +251,7 @@ function DetailsMenu({ sessionId, agentId, agent, loaded, commands }: {
         {loaded ? item('copy-id', <Copy size={16} />)
           : <MenuItem icon={<Copy size={16} />} data-testid="session-details-session:copy-id" onClick={() => void copySessionId(sessionId)}>{translate('sidebar.copySessionId')}</MenuItem>}
         <MenuSeparator />
-        {/* With no session loaded there is no tab command: the agent is archived as from the contacts list. */}
+        {/* With no session loaded or its machine away the tab command cannot archive: it is done as from the contacts list. */}
         {loaded ? item('archive', <Archive size={16} />, true)
           : agent ? <ArchiveAgentItem agent={agent} testId="session-details-session:archive" onArchived={() => leaveSessionView(sessionId)} /> : null}
       </DropdownMenu.Content>

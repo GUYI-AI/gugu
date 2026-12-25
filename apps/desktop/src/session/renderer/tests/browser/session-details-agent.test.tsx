@@ -178,3 +178,15 @@ it('leaves the page once the agent is archived from it, and offers no page there
   await expect.poll(() => page.getByTestId('session-details-instructions').query()).toBeNull();
   expect(page.getByTestId('session-details-groups').query()).toBeNull();
 });
+
+it('archives my agent from the ⋯ while its machine is away and its session is loaded', async () => {
+  machine.away = '这台电脑连不上';
+  leave.mockClear();
+  vi.mocked(model.archive).mockClear();
+  await mount('mine');
+  await page.getByTestId('session-details-more').click();
+  await page.getByTestId('session-details-session:archive').click();
+  await expect.poll(() => leave.mock.calls.length).toBe(1);
+  expect(model.archive).toHaveBeenCalledOnce();
+  expect(leave).toHaveBeenCalledWith('s1');
+});
