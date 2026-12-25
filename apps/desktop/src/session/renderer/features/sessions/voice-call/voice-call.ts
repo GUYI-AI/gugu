@@ -126,7 +126,7 @@ export class AgentVoiceCall {
         if (this.task && this.realtimeStarted) {
           this.queueRealtimeMicrophone(pcm)
           this.flushMic()
-        } else if (!this.task) this.detector.push(pcm)
+        } else if (!this.task) this.detector.push(pcm, this.playing.size > 0)
         if (performance.now() - this.lastMeterAt >= 80 && !this.playing.size) {
           this.lastMeterAt = performance.now()
           this.showActivity(Math.min(1, level * 2))

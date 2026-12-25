@@ -394,6 +394,27 @@ describe('voice call audio', () => {
     }
   })
 
+  it('keeps 1.5 s before speech, without audio already sent or the reply that was playing', () => {
+    const sent: number[][] = []
+    const detector = new UtteranceDetector(16_000, vi.fn(), frames => sent.push(frames.map(frame => frame[0]!)))
+    // Quiet packets carry a mark in their first byte; speech carries 0.
+    const quiet = (mark: number, count: number, playing = false) => {
+      for (let i = 0; i < count; i++) detector.push(new Uint8Array(640).fill(mark, 0, 1), playing)
+    }
+    const speak = () => { for (let i = 0; i < 6; i++) feed(detector, Float32Array.from({ length: 320 }, (_, j) => 0.1 * Math.sin(j * Math.PI / 40))) }
+    const before = (mark: number) => sent.at(-1)!.filter(value => value === mark).length
+
+    quiet(1, 100); speak(); quiet(2, 60)
+    expect(before(1)).toBe(70) // and the five packets that confirmed the speech
+    quiet(3, 10); speak(); quiet(4, 60)
+    expect([before(1), before(2), before(3)]).toEqual([0, 0, 10])
+
+    quiet(5, 100, true); quiet(6, 40); speak(); quiet(7, 60)
+    expect([before(5), before(6)]).toEqual([0, 30]) // the first 300 ms after a reply stay out
+    quiet(5, 100, true); quiet(6, 10); speak(); quiet(7, 60)
+    expect([before(5), before(6)]).toEqual([20, 10]) // right after a reply the lead is 700 ms, as before
+  })
+
   it('ignores loud non-speech noise and short voiced bursts', () => {
     const start = vi.fn()
     const detector = new UtteranceDetector(16_000, start, vi.fn())

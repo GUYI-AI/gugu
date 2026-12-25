@@ -63,6 +63,9 @@ class VoicePitch {
 
 const interruptionThreshold = 0.016
 const preRollMs = 700
+const longestPreRollMs = 1_500
+// The speakers may still be sounding this long after the last block is counted as played.
+const replyTailMs = 300
 const endOfSpeechPauseMs = 1_200
 
 function frameRms(frame: Float32Array): number {
@@ -160,6 +163,7 @@ export class UtteranceDetector {
   private readonly onset = new SpeechOnset()
   private silent = 0
   private duration = 0
+  private sinceReplyMs = Infinity
 
   constructor(private readonly sampleRate: number, private readonly onSpeech: () => void,
     private readonly onSegment: (frames: Uint8Array[], final: boolean) => void, private readonly segmentMs = 14_950) {}
@@ -171,14 +175,18 @@ export class UtteranceDetector {
     this.silent = this.duration = 0
   }
 
-  push(packet: Uint8Array): void {
+  /** `playing`: a reply is being heard, so the microphone may carry it. */
+  push(packet: Uint8Array, playing = false): void {
     const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength)
     const frame = Float32Array.from({ length: packet.length / 2 }, (_, i) => view.getInt16(i * 2, true) / 32768)
     const ms = frame.length / this.sampleRate * 1000
     const loud = frameRms(frame) >= interruptionThreshold
+    this.sinceReplyMs = playing ? 0 : this.sinceReplyMs + ms
     if (!this.frames) {
       this.lead.push(packet)
-      while (this.lead.length > Math.ceil(preRollMs / ms)) this.lead.shift()
+      // Past 700 ms the lead only reaches back to where the reply had died away.
+      const leadMs = Math.min(longestPreRollMs, Math.max(preRollMs, this.sinceReplyMs - replyTailMs))
+      while (this.lead.length > Math.ceil(leadMs / ms)) this.lead.shift()
       if (!this.onset.push(frame, this.sampleRate, loud)) return
       this.frames = this.lead
       this.lead = []
