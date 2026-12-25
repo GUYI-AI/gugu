@@ -24,7 +24,7 @@ vi.mock('@/platform', async original => {
   return { ...real, platform: { ...real.platform, capabilities: { ...real.platform.capabilities, agentRuntime: true } } }
 })
 
-const COUNTS: Record<string, number> = { all: 200, official: 60, office: 10, writing: 10, design: 10, dev: 120, data: 10, marketing: 10, media: 10, research: 10 }
+const COUNTS: Record<string, number> = { all: 300, official: 60, office: 10, writing: 10, design: 10, dev: 120, data: 10, marketing: 10, media: 10, research: 10 }
 const FOUND = 130
 const row = (of: string, n: number) => ({ id: `o/r/${of}-${n}`, source: 'o/r', skill: `${of}-${n}`, name: `${of}-${n}`, installs: 1000 - n, official: false })
 const builtin = (id: string, state: CatalogApp['state'], categoryId: string) =>
@@ -32,6 +32,8 @@ const builtin = (id: string, state: CatalogApp['state'], categoryId: string) =>
 
 let asked: string[], down: boolean, open: (tab: string) => void, setApps: (apps: CatalogApp[]) => void
 let harness: ReturnType<typeof createReactHarness>
+/** The server a person typed, as the preload exposes it (@@@own-server): changing it relaunches the app. */
+const host = globalThis as { guguOwnServer?: { url: string; anonKey: string } }
 function Markets() {
   const [tab, setTab] = useState('none'), [apps, set] = useState<CatalogApp[]>([])
   open = setTab; setApps = set
@@ -72,7 +74,8 @@ beforeEach(async () => {
     await new Promise(done => setTimeout(done, 100))
     if (down) throw new TypeError('Failed to fetch')
     const total = ask.get('op') === 'search' ? FOUND : COUNTS[of]!
-    const items = Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) => row(of, offset + i))
+    const from = url.host === 'own.test' ? `own-${of}` : of
+    const items = Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) => row(from, offset + i))
     return Response.json({ items, total, ...(ask.get('op') === 'search' ? { stale: false } : { counts: COUNTS }) })
   })
   await page.viewport(1100, 700)
@@ -80,7 +83,7 @@ beforeEach(async () => {
   Object.assign(harness.container.style, { height: '700px', overflowY: 'auto' })
   await renderWithAppProviders(harness, <Markets />)
 })
-afterEach(async () => { await harness.cleanup(); vi.unstubAllGlobals(); localStorage.clear() })
+afterEach(async () => { delete host.guguOwnServer; await harness.cleanup(); vi.unstubAllGlobals(); localStorage.clear() })
 
 describe('the skill market', () => {
   beforeEach(async () => { await doing(() => open('skills')); await listed('all-0', 48) })
@@ -148,6 +151,33 @@ describe('the skill market', () => {
     expect(names()).toHaveLength(48)
   })
 
+  it('comes back to many pages without reading them again within the hour, and reads each once after it', async () => {
+    for (const count of [96, 144, 192, 240, 288, 300]) { await toEnd(); await until(`${count} rows`, () => names().length === count) }
+    await toEnd(); await settle(200)
+    const left = top(), now = Date.now
+    let later = 11 * 60_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + later)
+    asked = []
+    await doing(() => open('none')); await doing(() => open('skills')); await settle(300)
+    expect(asked).toEqual([])
+    later = 61 * 60_000
+    await doing(() => open('none')); await doing(() => open('skills')); await settle(300)
+    expect(asked.toSorted()).toEqual(['all:0', 'all:144', 'all:192', 'all:240', 'all:288', 'all:48', 'all:96'])
+    expect([names().length, top()]).toEqual([300, left])
+  })
+
+  it('reads the pages of a search it no longer holds after its first page, not all at once', async () => {
+    await doing(() => skillPlace.search('pdf')); await listed('pdf-0', 48)
+    for (const count of [96, FOUND]) { await toEnd(); await until(`${count} found`, () => names().length === count) }
+    await doing(() => open('none'))
+    queryClient.removeQueries({ queryKey: ['skillMarketPage'], predicate: query => query.queryKey[4] === 'pdf' })
+    asked = []
+    await doing(() => open('skills')); await settle(40)
+    expect(asked).toEqual(['pdf:0'])
+    await listed('pdf-0', FOUND)
+    expect(asked).toEqual(['pdf:0', 'pdf:48', 'pdf:96'])
+  })
+
   it('draws the last first page after a restart, kept for this account and server only', async () => {
     await toEnd(); await until('two pages', () => names().length === 96)
     await doing(() => skillPlace.search('pdf')); await listed('pdf-0', 48)
@@ -166,6 +196,25 @@ describe('the skill market', () => {
     await doing(() => open('skills'))
     expect(names()).toHaveLength(48)
     expect(names()[0]).toBe('all-0')
+  })
+
+  it('draws nothing of the old server when the same account starts on another one', async () => {
+    const id = replicaAccount().id!, block = `gugu.readModel.v1:${id}`, kept = localStorage.getItem(block)!
+    /** The app starts again with what the last run kept. */
+    const restart = (server?: string) => doing(() => {
+      open('none'); followRendererSession('SIGNED_IN', 'someone-else')
+      if (server) host.guguOwnServer = { url: server, anonKey: 'k' }
+      else delete host.guguOwnServer
+      localStorage.setItem(block, kept)
+      followRendererSession('SIGNED_IN', id)
+    })
+    await restart()
+    expect(await framesOf(() => open('skills'))).toEqual(['-', 'all-0'])
+    asked = []
+    await restart('https://own.test')
+    // Every frame until the new server answers: no row, then its own.
+    expect(await framesOf(() => open('skills'))).toEqual(['-', 'own-all-0'])
+    expect(asked).toEqual(['all:0'])
   })
 })
 

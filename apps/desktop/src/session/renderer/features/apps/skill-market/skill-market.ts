@@ -47,9 +47,10 @@ const SKILL_PAGE = 48
 /**
  * One page of a category or of a search (`words`), one request; the function hands at most 60 a request. Read whatever the
  * link says: offline is said here, and read again when the link is back. The first page of a category outlives a restart.
+ * Fresh for an hour: the ranking changes once a day, and coming back reads every page scrolled to again.
  */
 const skillPage = replica({
-  name: 'skillMarketPage', scope: 'account', networkMode: 'always', fresh: 10 * 60_000,
+  name: 'skillMarketPage', scope: 'account', networkMode: 'always', fresh: 60 * 60_000,
   keep: (_server: string, _category: string, words: string) => words ? 60_000 : Infinity,
   persist: { maxBytes: 24_576, maxEntries: SKILL_CATEGORIES.length, of: (_server, _category, words, page) => !words && page === 0 },
   read: (_owner: string, server: string, category: string, words: string, page: number): Promise<Page> =>
@@ -79,7 +80,8 @@ export function useSkillMarket(translate: SessionTranslate): { listing: MarketLi
   const pageArgs = (page: number): [string, string, string, number] => [server, words ? 'all' : category, words, page]
   const n = skillPlace.pagesOf(key)
   const first = useReplica(skillPage, pageArgs(0))
-  const later = useReplicas(skillPage, Array.from({ length: n - 1 }, (_, index) => pageArgs(index + 1)))
+  // After the first: its answer is the one a search's pages are cut from.
+  const later = useReplicas(skillPage, Array.from({ length: first.state === 'value' ? n - 1 : 0 }, (_, index) => pageArgs(index + 1)))
   // What was listed stays until the next list is here; one that cannot be read is said in its place, ❌ over other rows.
   const shown = useRef<{ words: string; rows: MarketSkill[] } | null>(null)
   const failed = [first, ...later].filter(refreshFailure)
