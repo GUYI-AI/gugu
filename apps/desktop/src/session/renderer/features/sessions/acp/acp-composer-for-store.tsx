@@ -6,7 +6,7 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import { useContextThresholds } from '../session-config/use-context-thresholds';
 import { usePermissionMenu } from '@renderer/features/sessions/session-config/use-permission-menu';
 import { withAutoReviewHint } from './auto-review-permission-hint';
-import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelEffortCapability, customModelEfforts, customModelOptionId, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { AnnotationTray } from '../annotations/annotation-tray';
@@ -443,9 +443,6 @@ export const ComposerForStore = observer(function ComposerForStore({
   const resetEffortId = providerCapabilities?.effort.kind === 'selectable'
     ? providerCapabilities.effort.resetId
     : undefined;
-  const declaredEffortOptions = providerCapabilities?.effort.kind === 'selectable'
-    ? providerCapabilities.effort.effortOptions
-    : null;
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
   // OpenCode's creation catalog includes a managed Full agent that the running session may not have loaded.
@@ -1034,7 +1031,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const sessionEffortOptions = useMemo(() => {
     const customEfforts = runningCustomModel ? customModelEfforts(customFeatures, providerCapabilities?.effort) : null;
     if (runningCustomModel && !customEfforts) return null;
-    const declaredOptions = declaredEffortOptions;
+    const capability = customModelEffortCapability(providerCapabilities?.effort, customEfforts);
+    const declaredOptions = capability?.kind === 'selectable' ? capability.effortOptions : null;
     const declared = declaredOptions
       ? { options: declaredOptions, defaultId: null }
       : null;
@@ -1057,7 +1055,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       ])
     );
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
-  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
+  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
 
   const submitCommandOrPrompt = (value: string, insert: boolean, fromMenu = false) => {
     const command = planOffered && !store.queuedPromptEdit && value.trim() === '/plan' ? 'plan' : clientSlashCommand(value);

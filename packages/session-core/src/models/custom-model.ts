@@ -54,8 +54,10 @@ export const modelEndpointSchema = z.object({
   }),
 });
 
-/** The thinking levels a person can declare for a custom model, lowest first. */
-export const CUSTOM_MODEL_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+/** The thinking levels a person can declare for a custom model, lowest first; `persistent` is a way of working, not a depth. */
+export const CUSTOM_MODEL_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'] as const;
+/** Only an engine that names it can send it (`declaredOnlyOptions`), so one that takes its levels from the model never gets it. */
+const ENGINE_NAMED_LEVELS: readonly string[] = ['persistent'];
 export const customModelEffortLevelSchema = z.enum(CUSTOM_MODEL_EFFORT_LEVELS);
 export type CustomModelEffortLevel = z.infer<typeof customModelEffortLevelSchema>;
 
@@ -163,19 +165,32 @@ export function customModelThinks(entry: Pick<CustomModelEntry, 'thinking'> | un
   return entry?.thinking ?? CUSTOM_MODEL_THINKING_DEFAULT;
 }
 
+type HarnessEffort = { kind: string; effortOptions?: Record<string, unknown>; declaredOnlyOptions?: Record<string, unknown> };
+
+/** The capability a custom model's levels are read in: the engine's list, plus its declared-only levels this model has. */
+export function customModelEffortCapability<T extends HarnessEffort | undefined>(
+  harnessEffort: T,
+  declared: readonly string[] | null | undefined,
+): T {
+  const added = Object.entries(harnessEffort?.declaredOnlyOptions ?? {}).filter(([id]) => declared?.includes(id));
+  return added.length ? { ...harnessEffort, effortOptions: { ...harnessEffort?.effortOptions, ...Object.fromEntries(added) } } as T : harnessEffort;
+}
+
 /**
  * The levels a session on this model can choose: the ones the person checked, else the matched catalog entry's, kept
  * to those the harness can send. None while thinking is off.
  */
 export function customModelEfforts(
   entry: Pick<CustomModelEntry, 'effortCatalog' | 'efforts' | 'thinking'> | undefined,
-  harnessEffort: { kind: string; effortOptions?: Record<string, unknown> } | undefined,
+  harnessEffort: HarnessEffort | undefined,
 ): string[] | null {
   const catalog = entry?.effortCatalog;
-  const options = harnessEffort?.kind === 'selectable' ? harnessEffort.effortOptions : undefined;
-  if ((!options && harnessEffort?.kind !== 'model-catalog') || !customModelThinks(entry)) return null;
   const declared = entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : null);
-  const levels = declared?.filter((id) => id.toLowerCase() !== 'default' && (!options || Object.hasOwn(options, id))) ?? [];
+  const capability = customModelEffortCapability(harnessEffort, declared);
+  const options = capability?.kind === 'selectable' ? capability.effortOptions : undefined;
+  if ((!options && harnessEffort?.kind !== 'model-catalog') || !customModelThinks(entry)) return null;
+  const levels = declared?.filter((id) => id.toLowerCase() !== 'default'
+    && (options ? Object.hasOwn(options, id) : !ENGINE_NAMED_LEVELS.includes(id))) ?? [];
   return levels.length ? levels : null;
 }
 
@@ -199,10 +214,13 @@ export function customModelCatalogLevels(result: CustomModelEffortResult | undef
   return CUSTOM_MODEL_EFFORT_LEVELS.filter((level) => result.efforts.includes(level));
 }
 
-/** The default a set of checked levels proposes: High when checked, else the highest one; none = automatic. */
+/**
+ * The default a set of checked levels proposes: High when checked, else the highest one; none = automatic.
+ * Persistent is never proposed: it keeps the agent working on its own, so the person picks it.
+ */
 export function proposedDefaultEffort(levels: readonly CustomModelEffortLevel[]): CustomModelEffortLevel | undefined {
   if (levels.includes('high')) return 'high';
-  return [...CUSTOM_MODEL_EFFORT_LEVELS].reverse().find((level) => levels.includes(level));
+  return [...CUSTOM_MODEL_EFFORT_LEVELS].reverse().find((level) => !ENGINE_NAMED_LEVELS.includes(level) && levels.includes(level));
 }
 
 const NON_CHAT_MODEL = /embed|rerank|moderation|whisper|tts|speech|transcri|audio|realtime|dall-e|image|seedream|seedance|video|sora|veo|kling|hailuo/i;

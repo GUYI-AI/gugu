@@ -1,4 +1,4 @@
-import { customModelEfforts, customModelRefFromOption, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import { platformEffortFacts, resolveCreateEfforts, type CreateEffortsInput } from '@shared/core/agents/create-efforts';
 import { platformOptionId } from '@shared/platform-model-id';
 import { metadataSeparator } from '@/i18n/format'
@@ -31,6 +31,7 @@ export function resolveComposerTargetEfforts(
   if (custom && !customEfforts) return null;
   return resolveCreateEfforts({
     ...harness,
+    effortCapability: customModelEffortCapability(harness.effortCapability, customEfforts),
     model: harness.effortCapability?.kind === 'model-catalog' && (platformModel || custom)
       ? (platformModel ? platformOptionId(platformModel) : model) : runtimeModelId(model) ?? null,
     platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(platformModel, platformModels),

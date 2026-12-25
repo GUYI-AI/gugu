@@ -173,6 +173,15 @@ describe('custom model thinking levels', () => {
     expect(customModelEfforts({ effortCatalog, thinking: false }, harness)).toBeNull();
     expect(customModelEfforts({ efforts: ['high'], thinking: false }, harness)).toBeNull();
   });
+  it('offers Persistent only where the engine declares it', () => {
+    const codex = { ...harness, declaredOnlyOptions: { persistent: {} } };
+    expect(customModelEfforts({ efforts: ['high', 'persistent'] }, codex)).toEqual(['high', 'persistent']);
+    expect(customModelEfforts({ efforts: ['persistent'] }, codex)).toEqual(['persistent']);
+    expect(customModelEfforts({ efforts: ['high'] }, codex)).toEqual(['high']);
+    expect(customModelEfforts({ efforts: ['high', 'persistent'] }, harness)).toEqual(['high']);
+    expect(customModelEfforts({ efforts: ['high', 'persistent'] }, { kind: 'model-catalog' })).toEqual(['high']);
+    expect(customModelEfforts({ efforts: ['persistent'] }, { kind: 'model-catalog' })).toBeNull();
+  });
   it('starts a session on the chosen default only when the harness offers it', () => {
     expect(customModelDefaultEffort({ defaultEffort: 'high' }, ['low', 'high'])).toBe('high');
     expect(customModelDefaultEffort({ defaultEffort: 'max' }, ['low', 'high'])).toBeUndefined();
@@ -186,6 +195,8 @@ describe('custom model thinking levels', () => {
     expect(proposedDefaultEffort(['low', 'medium', 'high', 'max'])).toBe('high');
     expect(proposedDefaultEffort(['low', 'medium'])).toBe('medium');
     expect(proposedDefaultEffort(['xhigh', 'low'])).toBe('xhigh');
+    expect(proposedDefaultEffort(['low', 'persistent'])).toBe('low');
+    expect(proposedDefaultEffort(['persistent'])).toBeUndefined();
     expect(proposedDefaultEffort([])).toBeUndefined();
   });
   it('stores the declared capabilities and rejects a level the dialog does not offer', () => {
