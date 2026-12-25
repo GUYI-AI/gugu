@@ -30,7 +30,8 @@ const row = (of: string, n: number) => ({ id: `o/r/${of}-${n}`, source: 'o/r', s
 const builtin = (id: string, state: CatalogApp['state'], categoryId: string) =>
   ({ id, name: id, description: `${id} connector`, saved: state === 'connected', state, catalog: { categoryId } }) as unknown as CatalogApp
 
-let asked: string[], down: boolean, open: (tab: string) => void, setApps: (apps: CatalogApp[]) => void
+/** `renewed`: skills.sh has one more hit, at the top. */
+let renewed: boolean, asked: string[], down: boolean, open: (tab: string) => void, setApps: (apps: CatalogApp[]) => void
 let harness: ReturnType<typeof createReactHarness>
 /** The server a person typed, as the preload exposes it (@@@own-server): changing it relaunches the app. */
 const host = globalThis as { guguOwnServer?: { url: string; anonKey: string } }
@@ -63,20 +64,21 @@ async function framesOf(what: () => void, ms = 700) {
 }
 
 beforeEach(async () => {
-  asked = []; down = false
+  asked = []; down = false; renewed = false
   skillPlace.reset(); connectorPlace.reset()
   const real = window.fetch.bind(window)
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), location.href)
     if (!url.pathname.endsWith('/skill-market')) return real(input, init)
-    const ask = url.searchParams, of = ask.get('category') ?? ask.get('q')!, offset = Number(ask.get('offset')), limit = Number(ask.get('limit'))
+    const ask = url.searchParams, of = ask.get('category') ?? ask.get('q')!, offset = Number(ask.get('offset')), limit = Number(ask.get('limit') ?? 60)
     asked.push(`${of}:${offset}`)
     await new Promise(done => setTimeout(done, 100))
     if (down) throw new TypeError('Failed to fetch')
     const total = ask.get('op') === 'search' ? FOUND : COUNTS[of]!
     const from = url.host === 'own.test' ? `own-${of}` : of
     const items = Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) => row(from, offset + i))
-    return Response.json({ items, total, ...(ask.get('op') === 'search' ? { stale: false } : { counts: COUNTS }) })
+    if (renewed && ask.get('op') === 'search') items.unshift(row('new', 0))
+    return Response.json(ask.get('op') === 'search' ? { items, stale: false } : { items, total, counts: COUNTS })
   })
   await page.viewport(1100, 700)
   harness = createReactHarness()
@@ -125,7 +127,7 @@ describe('the skill market', () => {
     expect(q('[data-testid="skill-market-chip-all"]')!.getAttribute('aria-current')).toBe('true')
     for (const count of [96, FOUND]) { await toEnd(); await until(`${count} found`, () => names().length === count) }
     await settle()
-    expect(asked).toEqual(['pdf:0', 'pdf:48', 'pdf:96'])
+    expect(asked).toEqual(['pdf:0'])
     expect(await framesOf(() => skillPlace.search(''))).toEqual(['pdf-0', 'dev-0'])
     expect(top()).toBe(0)
   })
@@ -166,16 +168,16 @@ describe('the skill market', () => {
     expect([names().length, top()]).toEqual([300, left])
   })
 
-  it('reads the pages of a search it no longer holds after its first page, not all at once', async () => {
+  it('lists one answer when a search it still holds is read again and has changed: nothing twice, nothing left out', async () => {
     await doing(() => skillPlace.search('pdf')); await listed('pdf-0', 48)
     for (const count of [96, FOUND]) { await toEnd(); await until(`${count} found`, () => names().length === count) }
-    await doing(() => open('none'))
-    queryClient.removeQueries({ queryKey: ['skillMarketPage'], predicate: query => query.queryKey[4] === 'pdf' })
-    asked = []
-    await doing(() => open('skills')); await settle(40)
+    const now = Date.now
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + 61 * 60_000)
+    asked = []; renewed = true
+    await doing(() => open('none')); await doing(() => open('skills'))
+    await until('the new answer', () => names()[0] === 'new-0'); await settle()
+    expect(names()).toEqual(['new-0', ...Array.from({ length: FOUND }, (_, i) => `pdf-${i}`)])
     expect(asked).toEqual(['pdf:0'])
-    await listed('pdf-0', FOUND)
-    expect(asked).toEqual(['pdf:0', 'pdf:48', 'pdf:96'])
   })
 
   it('draws the last first page after a restart, kept for this account and server only', async () => {

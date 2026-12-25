@@ -45,7 +45,8 @@ export const SKILL_CATEGORIES = ['all', 'official', 'office', 'writing', 'design
 const SKILL_PAGE = 48
 
 /**
- * One page of a category or of a search (`words`), one request; the function hands at most 60 a request. Read whatever the
+ * One page of a category, or a whole search (`words`, at most 200): one request. A search read page by page would mix two
+ * answers when it changes in between, and a skill would be listed twice or not at all. Read whatever the
  * link says: offline is said here, and read again when the link is back. The first page of a category outlives a restart.
  * Fresh for an hour: the ranking changes once a day, and coming back reads every page scrolled to again.
  */
@@ -54,7 +55,8 @@ const skillPage = replica({
   keep: (_server: string, _category: string, words: string) => words ? 60_000 : Infinity,
   persist: { maxBytes: 24_576, maxEntries: SKILL_CATEGORIES.length, of: (_server, _category, words, page) => !words && page === 0 },
   read: (_owner: string, server: string, category: string, words: string, page: number): Promise<Page> =>
-    ask<Page>({ ...(words ? { op: 'search', q: words } : { op: 'list', category }), offset: String(page * SKILL_PAGE), limit: String(SKILL_PAGE) }, server),
+    words ? ask<{ items: MarketSkill[] }>({ op: 'search', q: words, limit: '200' }, server).then(({ items }) => ({ items, total: items.length }))
+      : ask<Page>({ op: 'list', category, offset: String(page * SKILL_PAGE), limit: String(SKILL_PAGE) }, server),
 })
 export const marketSkillDetail = replica({
   name: 'skillMarketDetail', scope: 'device', fresh: 10 * 60_000, keep: 5 * 60_000,
@@ -80,8 +82,7 @@ export function useSkillMarket(translate: SessionTranslate): { listing: MarketLi
   const pageArgs = (page: number): [string, string, string, number] => [server, words ? 'all' : category, words, page]
   const n = skillPlace.pagesOf(key)
   const first = useReplica(skillPage, pageArgs(0))
-  // After the first: its answer is the one a search's pages are cut from.
-  const later = useReplicas(skillPage, Array.from({ length: n - 1 }, (_, index) => pageArgs(index + 1)).filter(() => first.state === 'value'))
+  const later = useReplicas(skillPage, words ? [] : Array.from({ length: n - 1 }, (_, index) => pageArgs(index + 1)))
   // What was listed stays until the next list is here; one that cannot be read is said in its place, ❌ over other rows.
   const shown = useRef<{ words: string; rows: MarketSkill[] } | null>(null)
   const failed = [first, ...later].filter(refreshFailure)
@@ -98,7 +99,7 @@ export function useSkillMarket(translate: SessionTranslate): { listing: MarketLi
     // The ranking may have moved between two pages: a skill on both is shown once.
     for (const skill of last.items) if (!items.has(skill.id)) items.set(skill.id, skill)
   }
-  const rows = [...items.values()]
+  const rows = [...items.values()].slice(0, n * SKILL_PAGE)
   shown.current = { words, rows }
   const rest = !last ? 'loading' : last.items.length && n * SKILL_PAGE < first.value.total ? 'more' : null
   return { listing: { key, words, rows, ready: true, failure, rest }, counts }
