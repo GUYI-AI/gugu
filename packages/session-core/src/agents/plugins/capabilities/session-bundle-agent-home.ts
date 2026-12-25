@@ -13,11 +13,8 @@ export type AgentHomeImportPath = string | {
   path: string;
   keys?: readonly string[];
   omitKeys?: readonly string[];
-  /**
-   * Keys the harness writes into this file on its own, as dotted paths: not a change the person made, on either side.
-   * A key the person also sets is the harness's only while it holds `equals` and the key `with` is there too.
-   */
-  selfWritten?: readonly (string | { key: string; equals: string | number | boolean; with: string })[];
+  /** Keys the harness writes into this file on its own, as dotted paths: not a change the person made, on either side. */
+  selfWritten?: readonly string[];
   target?: string;
   /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
   isLegacyGeneratedTarget?: (existing: string) => boolean;

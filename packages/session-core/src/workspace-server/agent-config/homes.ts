@@ -38,7 +38,7 @@ export const agentHomeDiffSchema = z.object({
   entries: z.array(z.object({
     id: z.string(), path: z.string(), group: agentHomeGroupIdSchema,
     state: z.enum(['unchanged', 'userChanged', 'guguChanged', 'bothChanged', 'userAdded', 'userDeleted']),
-    uncertain: z.boolean().optional(), revision: z.string(),
+    uncertain: z.boolean().optional(), switchedOff: z.boolean().optional(), revision: z.string(),
   })),
   issues: z.array(agentHomeIssueSchema),
 });

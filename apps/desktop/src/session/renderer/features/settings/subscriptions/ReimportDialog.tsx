@@ -57,7 +57,7 @@ export function ReimportDialog({ providerId, machine, diff, titleId, onClose, on
                 <Checkbox className={`mt-0.5 ${SELECTABLE.includes(entry.state) ? '' : OFF_BOX}`} disabled={busy || !SELECTABLE.includes(entry.state)} checked={picked.has(entry.id)}
                   onCheckedChange={(checked) => pickAll([entry.id], checked)} />
                 <span className={entry.state === 'unchanged' ? 'opacity-50' : undefined}><span className="block break-all">{entry.path}</span><span data-slot="field-description" className="block text-xs text-foreground-muted">
-                  {entry.uncertain ? t('agentHome.uncertain') : t(`agentHome.states.${entry.state}`)}
+                  {entry.switchedOff ? t('agentHome.switchedOff') : entry.uncertain ? t('agentHome.uncertain') : t(`agentHome.states.${entry.state}`)}
                 </span></span>
               </label>)}
           </fieldset>

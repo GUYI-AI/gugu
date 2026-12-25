@@ -870,7 +870,7 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
   const firstStart = '\n[tui]\nscreen_reader_detection_done = true\n';
   it.each<[string, 'follows' | 'stays', (config: string) => string]>([
     ['the key Codex writes on first start', 'follows', (config) => config + firstStart],
-    ['animations off beside that key, as Codex writes for a screen reader', 'follows', (config) => `${config}${firstStart}animations = false\n`],
+    ['animations off beside that key, which a person may have set as well', 'stays', (config) => `${config}${firstStart}animations = false\n`],
     ['the start counter Codex keeps', 'follows', (config) => `${config}\n[tui.model_availability_nux]\n"gpt-6" = 2\n`],
     ['animations on beside that key', 'stays', (config) => `${config}${firstStart}animations = true\n`],
     ['that key beside another the person set in the same table', 'stays', (config) => `${config}${firstStart}notifications = false\n`],
@@ -896,6 +896,30 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     await put(home.configRoot, 'config.toml', config.replace('"gpt-6" = 1', '"gpt-6" = 2'));
     await install(home, 'codex', { tool: false });
     await sync(home);
+    expect(await loaded(home, 'codex')).toEqual([]);
+  });
+
+  it('keeps animations turned off in Gugu when the terminal then changes another setting', async () => {
+    const home = await current('codex');
+    await put(home.configRoot, 'config.toml', `${await text(home.configRoot, 'config.toml')}${firstStart}animations = false\n`);
+    await put(home.userConfigRoot, 'config.toml', `personality = "terminal"\n${await text(home.userConfigRoot, 'config.toml')}`);
+    await sync(home);
+    expect(await text(home.configRoot, 'config.toml')).toContain('animations = false');
+  });
+
+  // Only whole-file hashes were recorded, so a counter Codex has raised since cannot be told from a change.
+  it('asks about a plugin disabled in the terminal when an upgraded Codex record is no longer recognised', async () => {
+    const counter = (starts: number) => `\n[tui.model_availability_nux]\n"gpt-6" = ${starts}\n`;
+    const home = await earlier('codex', ['settings'], { tool: true }, async (user) => put(user, 'config.toml',
+      `${await text(user, 'config.toml')}${firstStart}`));
+    await put(home.configRoot, 'config.toml', `${await text(home.configRoot, 'config.toml')}${counter(1)}`);
+    await put(home.userConfigRoot, 'config.toml',
+      (await text(home.userConfigRoot, 'config.toml')).replace('enabled = true', 'enabled = false'));
+    await sync(home);
+    expect(await loaded(home, 'codex')).toEqual(['tool']);
+    const asked = (await diffAgentHome(home)).entries.find(({ path }) => path === 'tool@market')!;
+    expect(asked).toMatchObject({ state: 'bothChanged', switchedOff: true });
+    await reimportAgentHome(home, new Set([asked.id]), new Map([[asked.id, asked.revision]]));
     expect(await loaded(home, 'codex')).toEqual([]);
   });
 

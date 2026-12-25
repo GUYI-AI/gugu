@@ -79,3 +79,18 @@ it('takes a terminal\'s configuration in through its app row: the ticked groups 
   await clickElement([...row().querySelectorAll('button')].find(button => button.textContent === '重新导入')!)
   await expect.poll(() => document.querySelector('[data-testid="agent-home-reimport-dialog"]')).not.toBeNull()
 })
+
+it('lists a plugin both sides changed in the row, saying the terminal switched it off, until the review settles it', async () => {
+  calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...codex, needsImport: false,
+    groups: [{ id: 'plugins', count: 1, imported: true }] }] })
+  calls.diffHome.mockResolvedValue({ success: true, data: { issues: [], entries: [
+    { id: 'plugin:tool@market', path: 'tool@market', group: 'plugins', state: 'bothChanged', switchedOff: true, revision: 'r' },
+  ] } })
+  await renderWithAppProviders(harness, <QueryClientProvider client={queryClient}>
+    <LocalImportSources providers={[sessions, configuration]} ownerId="fixture" jobs={[]} results={[]} />
+  </QueryClientProvider>, { auth: { id: 'asked-plugin-row', nickname: 'Fixture', avatarUrl: '' }, contacts: {} })
+  await expect.poll(() => harness.container.textContent).toContain('1 项没导入')
+  await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!)
+  await expect.poll(() => harness.container.textContent).toContain('tool@market本机已停用，咕咕仍在使用')
+  expect(calls.enqueue).not.toHaveBeenCalled()
+})

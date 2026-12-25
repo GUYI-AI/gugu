@@ -207,6 +207,7 @@ export default {
   "apply": "导入所选修改",
   "cancel": "取消",
   "uncertain": "无法判断修改来源",
+  "switchedOff": "本机已停用，咕咕仍在使用；勾选以本机版本覆盖",
   "states": {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
@@ -826,6 +827,8 @@ export default {
       "alreadyImported": "{{count}} 项已存在，无需重复导入",
       "outcomeImported": "已导入",
       "outcomeExists": "已存在",
+      "outcomeSwitchedOff": "本机已停用，咕咕仍在使用",
+      "outcomeBothChanged": "两处均已修改",
       "outcomeConflict": "目标已有不同内容，已保留",
       "outcomeChanged": "来源已变化，请刷新后重试",
       "outcomeMissing": "找不到原文，已跳过",

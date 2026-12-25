@@ -89,6 +89,8 @@ export type AgentHomeDiffState =
 export type AgentHomeDiffEntry = { id: string; path: string; group: AgentHomeGroupId; state: AgentHomeDiffState; uncertain?: boolean; revision: string;
   /** Taking it only switches the plugin off in Gugu. */
   switchOff?: true;
+  /** A plugin the terminal switched off and Gugu still has on, asked because both sides changed. */
+  switchedOff?: true;
 };
 
 function normalize(spec: AgentHomeImportPath): PathSpec { return typeof spec === 'string' ? { path: spec } : spec; }
@@ -117,10 +119,6 @@ function project(bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId): Buffe
 /** `bytes` without what the harness wrote there by itself; a table that only held that goes too. */
 function withoutSelfWritten(bytes: Buffer, spec: PathSpec): Buffer {
   const parsed = parseDocument(bytes, spec.path);
-  const at = (path: string) => path.split('.').reduce<unknown>((value, key) => object(value) ? value[key] : undefined, parsed);
-  // Conditions are read before anything goes: the key one depends on may be the harness's own too.
-  const own = (spec.selfWritten ?? []).flatMap((entry) => typeof entry === 'string' ? [entry]
-    : at(entry.key) === entry.equals && at(entry.with) !== undefined ? [entry.key] : []);
   const remove = (table: Record<string, unknown>, [key, ...rest]: string[]): boolean => {
     const inner = table[key!];
     if (!rest.length) return key! in table && delete table[key!];
@@ -128,7 +126,7 @@ function withoutSelfWritten(bytes: Buffer, spec: PathSpec): Buffer {
     if (!Object.keys(inner).length) delete table[key!];
     return true;
   };
-  for (const key of own) remove(parsed, key.split('.'));
+  for (const key of spec.selfWritten ?? []) remove(parsed, key.split('.'));
   return Buffer.from(spec.path.endsWith('.toml') ? toml.stringify(parsed) : stable(parsed));
 }
 /** What an item is compared by, on either side: its content without what the harness wrote there by itself. */
@@ -1290,6 +1288,7 @@ function diffEntry(
   if (!item && !base && !off) return;
   return { id, path, ...(off ? { group: off, state: 'userChanged', switchOff: true } : { group, state }),
     ...(uncertain ? { uncertain: true } : {}),
+    ...(turnedOff && !off && state === 'bothChanged' ? { switchedOff: true as const } : {}),
     // A switch-off stops being one once Gugu's copy changes, so a decision on it must not outlive that.
     revision: hash(stable({ base, user: item?.hash, managed: managed.managedHash, ...(off ? { switchOff: true } : {}) })) };
 }

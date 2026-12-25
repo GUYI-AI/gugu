@@ -20,6 +20,9 @@ export type ImportedEntity = { id: string; title: string; category: EnvironmentI
 export type ImportOutcome = ImportedEntity & { status: 'imported' | 'existing' | 'conflict' | 'skipped' | 'failed'; reason?: string }
 export type ImportResult = { details?: ImportOutcome[]; imported: ImportedSession[]; entities?: ImportedEntity[]; attempts?: Record<string, string>; existing: number; failed: number }
 
+/** Something the terminal and Gugu both changed: the row lists it until the person settles it in the review. */
+export type ImportAsk = { id: string; title: string; reason: 'switched-off' | 'both-changed' }
+
 export type ImportProvider = {
   id: string
   label: string
@@ -41,7 +44,7 @@ export type ImportProvider = {
    * `warning`: an import error message (`<code>:<file>`) for something the scan could not read. `manualOnly`: only the
    * person starts this import (a first import whose choices are theirs); automatic sync leaves it.
    */
-  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; verifying?: number; warning?: string; manualOnly?: boolean } | null>
+  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; verifying?: number; warning?: string; manualOnly?: boolean; asks?: readonly ImportAsk[] } | null>
   openImportedSession?(session: ImportedSession, deviceId: string | null): Promise<void>
   listHistory?(deviceId: string | null): Promise<Array<ImportedSession & { importedAt: number }>>
   importAll(

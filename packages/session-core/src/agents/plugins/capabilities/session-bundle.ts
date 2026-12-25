@@ -270,9 +270,7 @@ const agentConfigRootSchema = z
         path: importPathSchema(true),
         keys: z.array(z.string().min(1)).optional(),
         omitKeys: z.array(z.string().min(1)).optional(),
-        selfWritten: z.array(z.union([z.string().min(1), z.object({
-          key: z.string().min(1), equals: z.union([z.string(), z.number(), z.boolean()]), with: z.string().min(1),
-        }).strict()])).optional(),
+        selfWritten: z.array(z.string().min(1)).optional(),
         target: importPathSchema(false).optional(),
         isLegacyGeneratedTarget: z.custom<(existing: string) => boolean>((value) => typeof value === 'function').optional(),
         entries: z.string().optional(),

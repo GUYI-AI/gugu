@@ -218,6 +218,7 @@ export default {
   "apply": "Import selected changes",
   "cancel": "Cancel",
   "uncertain": "Cannot tell which side changed",
+  "switchedOff": "Turned off on this computer, still on in Gugu; check to take this computer's version",
   "states": {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",
@@ -843,6 +844,8 @@ export default {
       "alreadyImported": "{{count}} items already exist",
       "outcomeImported": "Imported",
       "outcomeExists": "Already exists",
+      "outcomeSwitchedOff": "Turned off on this computer, still on in Gugu",
+      "outcomeBothChanged": "Changed in both places",
       "outcomeConflict": "Different target content preserved",
       "outcomeChanged": "Source changed; refresh and retry",
       "outcomeMissing": "Source missing; skipped",
