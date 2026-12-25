@@ -1486,7 +1486,7 @@ function InnerLayout({
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
-  edition.shell.useNavigation({ mobile, openSettings: openSettingsSection, openPhoneTab: useCallback(() => selectTab('team'), [selectTab]) })
+  edition.shell.useNavigation({ mobile, openPhoneTab: useCallback(() => selectTab('team'), [selectTab]) })
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({

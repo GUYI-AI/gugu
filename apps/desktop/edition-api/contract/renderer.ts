@@ -1,5 +1,4 @@
 import type { ComponentType, ReactNode } from 'react'
-import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { PageSpace } from '../../shared/account-process-mode'
 import type { AuthUser } from '@/store/auth'
@@ -67,7 +66,7 @@ export interface RendererEdition {
      * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
      */
     accountFrame: (user: AuthUser) => ComponentType<{ user: AuthUser; aside: ReactNode; children: ReactNode }> | null
-    useNavigation: (input: { mobile: boolean; openSettings: (section: ActiveSection) => void; openPhoneTab: () => void }) => void
+    useNavigation: (input: { mobile: boolean; openPhoneTab: () => void }) => void
     phoneTab?: PhoneTeamTab
   }
   login: {
@@ -88,10 +87,8 @@ export interface RendererEdition {
     SignInMethods: ComponentType
   }
   settings: {
-    /** Translation key of the `organization` settings section, shown to managed accounts on the phone. */
+    /** Translation key of what an organization is called, on its row in the account switcher. */
     organizationLabelKey: string
-    OrganizationPage: ComponentType
-    useOrganizationName: () => string | undefined
   }
   me: {
     /** Null for an account that is not managed. */
