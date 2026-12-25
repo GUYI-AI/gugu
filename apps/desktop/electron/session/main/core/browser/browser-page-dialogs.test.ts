@@ -25,7 +25,7 @@ function open(onScreen = true) {
     again: vi.fn(),
     executeJavaScriptInIsolatedWorld: async (_world: number, [{ code }]: [{ code: string }]) => {
       if (code.includes('globalThis.leaving?.step')) return page.from;
-      if (code.includes('referrerPolicy } = held')) page.again();
+      if (code.includes('referrerPolicy } = held')) page.again(code);
       return undefined;
     },
   });
@@ -75,6 +75,37 @@ describe('a page that asks before it is left', () => {
     await settle();
     expect(page.again).toHaveBeenCalledTimes(1);
     expect(older).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the step the page does again', () => {
+    /** Runs what the page was told, with `held` as what it had kept of its step. */
+    async function redo(held: object) {
+      const { page, asks } = open();
+      page.from = 'page';
+      asks();
+      await settle();
+      boxes[0]!.press(0);
+      await settle();
+      const made: Array<Record<string, unknown>> = [], went: string[] = [];
+      const make = (tag: string) => { const el = { tag, append() {}, remove() {}, click: () => went.push(tag) }; made.push(el); return el; };
+      const location = { replace: () => went.push('replace'), reload: () => went.push('reload') };
+      const form = { prototype: { submit: () => went.push('form') } };
+      new Function('held', 'document', 'location', 'HTMLFormElement', page.again.mock.calls[0]![0] as string)(
+        held, { createElement: make, documentElement: { append() {} } }, location, form);
+      return { made, went };
+    }
+
+    it('stays in this tab when the page opens its links in a new one', async () => {
+      const link = await redo({ url: 'https://a.test/next', type: 'push' });
+      expect(link).toMatchObject({ went: ['a'], made: [{ tag: 'a', target: '_self' }] });
+      boxes.length = 0;
+      const form = await redo({ url: 'https://a.test/next', type: 'push', formData: [] });
+      expect(form).toMatchObject({ went: ['form'], made: [{ tag: 'form', target: '_self' }] });
+    });
+
+    it('reloads a page whose address has a # in it', async () => {
+      expect((await redo({ url: 'https://a.test/page#part', type: 'reload' })).went).toEqual(['reload']);
+    });
   });
 
   it('forgets a step of the app that stayed inside the page', async () => {
