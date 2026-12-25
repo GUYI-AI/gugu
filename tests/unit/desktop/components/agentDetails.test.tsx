@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AgentDetailsHost } from '../../../../apps/desktop/src/components/AgentDetailsHost'
+import { createInstructionsNav, type InstructionsNav } from '../../../../apps/desktop/src/components/agentsettings/instructionsNav'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { bindRosters } from '../../../../apps/desktop/src/lib/rosterChanges'
 import type { Roster } from '../../../../apps/desktop/src/lib/sync/listAnswers'
@@ -22,7 +23,10 @@ const stubs = vi.hoisted(() => ({
   openBeside: vi.fn(),
   setListenMode: vi.fn(async () => {}),
   removeMember: vi.fn(async (_chatId: string, _userId: string) => {}),
+  nav: null as InstructionsNav | null,
+  ask: vi.fn((_name: string, _props: { onSuccess: () => void; onClose: () => void }) => {}),
 }))
+vi.mock('../../../../apps/desktop/src/session/renderer/lib/modal/modal-provider', async (original) => ({ ...await original<object>(), showModal: stubs.ask }))
 vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => stubs.mobile }))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
 vi.mock('../../../../apps/desktop/src/lib/ownedAgentConversation', async (original) => ({ ...await original<object>(), openOwnedAgentDetails: stubs.openBeside }))
@@ -39,7 +43,7 @@ vi.mock('../../../../apps/desktop/src/lib/chat', async (original) => {
   return { ...module, chatService: { ...module.chatService, setAgentListenMode: stubs.setListenMode, removeGroupMember: stubs.removeMember } }
 })
 vi.mock('../../../../apps/desktop/src/components/agentsettings/AgentInstructionsPane', () => ({
-  AgentInstructionsPane: () => <div data-testid="instructions-stub" />,
+  AgentInstructionsPane: ({ nav }: { nav: InstructionsNav }) => { stubs.nav = nav; return <div data-testid="instructions-stub" /> },
 }))
 
 const who = { id: 'agent-1', display_name: 'Helper', type: 'agent', owner_user_id: 'owner-1' } as const
@@ -64,6 +68,8 @@ beforeEach(() => {
   stubs.openBeside.mockReset()
   stubs.setListenMode.mockClear()
   stubs.removeMember.mockClear()
+  stubs.ask.mockClear()
+  stubs.nav = null
   unbind = bindRosters('owner-1', {
     get: (id: string) => rooms.get(id), failed: () => false,
     look: () => () => {}, read: () => new Promise<never>(() => {}), stop: () => {},
@@ -156,6 +162,49 @@ it('指令 opens as a page of its own and returns to the details', async () => {
   expect(find('instructions-stub')).not.toBeNull()
   await clickElement(sheet()!.querySelector<HTMLButtonElement>('button[aria-label="返回"]')!)
   expect(drawn()).toBe(true)
+})
+
+/** An editor whose text the machine refused. */
+const refused = { pending: () => true, settle: async () => false }
+const asked = (times: number) => waitForCondition(() => stubs.ask.mock.calls.length === times, 'the unsaved text should be asked about')
+const answer = (drop: boolean) => act(async () => { const [, props] = stubs.ask.mock.lastCall!; if (drop) props.onSuccess(); else props.onClose() })
+
+it('指令 that could not be saved is asked about before back, Escape or a click outside drops it', async () => {
+  stubs.mobile = false
+  stubs.openBeside.mockImplementationOnce((_id: string, missing: () => void) => missing())
+  await show()
+  await open()
+  await waitForCondition(drawn, 'the details should be drawn')
+  await press('agent-details-instructions')
+  stubs.nav!.editors.own = refused
+
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  await asked(1)
+  await answer(false)
+  expect(find('instructions-stub')).not.toBeNull()
+
+  const backdrop = document.body.querySelector<HTMLElement>('.gg-sheet-backdrop')!
+  await act(async () => { for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) backdrop.dispatchEvent(new MouseEvent(type, { bubbles: true })) })
+  await asked(2)
+  await answer(false)
+  expect(find('instructions-stub')).not.toBeNull()
+
+  await clickElement(sheet()!.querySelector<HTMLButtonElement>('button[aria-label="返回"]')!)
+  await asked(3)
+  await answer(true)
+  await waitForCondition(drawn, 'dropping the text goes back to the details')
+})
+
+it('each 指令 page keeps its own unsaved text: another one that is saved does not clear it', async () => {
+  const first = createInstructionsNav(), second = createInstructionsNav()
+  first.editors.own = refused
+  second.editors.own = { pending: () => false, settle: async () => true }
+  expect(second.mayLeave((key) => key)).toBe(true)
+  expect(stubs.ask).not.toHaveBeenCalled()
+  const may = first.mayLeave((key) => key)
+  await asked(1)
+  await answer(false)
+  expect(await may).toBe(false)
 })
 
 it('has no group to open when it is in none', async () => {

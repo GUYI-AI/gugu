@@ -2,12 +2,12 @@
  * What my agent's 详情 shows and changes that only the shell has (the contacts list, the identity cells, its toasts).
  * The session page is a React root of its own without those contexts, so it asks here: whoever draws an agent's details
  * names the agent (`want`), the shell reads it and publishes what it is now (components/AgentDetailsHost). The pages
- * that need the shell (指令、所在的群) are drawn by the shell into an element the details leave for them (`setPage`).
+ * that need the shell (指令、所在的群) go through lib/session/shellSlots.
  * One object on the window, made by whichever root comes first.
  */
 import { useEffect, useSyncExternalStore } from 'react'
 
-/** Every action says its own failure; none of them rejects. */
+/** Every action says its own failure; only `rename` also rejects, for the box the name is typed in. */
 export interface AgentDetails {
   name: string
   bio: string
@@ -18,7 +18,8 @@ export interface AgentDetails {
   /** How many of my groups it is in; undefined while they are read. */
   groups: number | 'failed' | undefined
   setPaused: () => void
-  saveBio: (bio: string) => Promise<void>
+  /** false: not saved. */
+  saveBio: (bio: string) => Promise<boolean>
   changePicture: (file: File) => Promise<void>
   rename: (name: string) => Promise<void>
   setAutoReply: (on: boolean) => void
@@ -26,21 +27,11 @@ export interface AgentDetails {
   archive: () => Promise<boolean>
 }
 
-export type AgentDetailsPage = 'instructions' | 'groups'
-
-export interface AgentDetailsPageSlot {
-  element: HTMLElement
-  agentId: string
-  page: AgentDetailsPage
-  onBack: () => void
-}
-
 function create() {
   const counts = new Map<string, number>()
   const models = new Map<string, AgentDetails>()
   const listeners = new Set<() => void>()
   let wanted: readonly string[] = []
-  let pages: ReadonlyMap<string, AgentDetailsPageSlot> = new Map()
   const changed = () => { for (const listener of listeners) listener() }
   const count = (agentId: string, by: 1 | -1) => {
     const next = (counts.get(agentId) ?? 0) + by
@@ -58,15 +49,6 @@ function create() {
       changed()
     },
     read: (agentId: string) => models.get(agentId),
-    setPage: (key: string, slot: AgentDetailsPageSlot | null) => {
-      if (!slot && !pages.has(key)) return
-      const next = new Map(pages)
-      if (slot) next.set(key, slot)
-      else next.delete(key)
-      pages = next
-      changed()
-    },
-    pages: () => pages,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
   }
 }

@@ -2,8 +2,10 @@ import { observer } from 'mobx-react-lite';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/i18n/registerAgentsCatalog';
-import { AppWindow, Archive, Bell, Copy, Ellipsis, Folder, GitFork, LayoutGrid, Pause, Pin, PanelLeft, Play, Reply, RotateCcw, Search } from '@/lib/icons';
+import { AppWindow, Archive, Bell, Copy, Ellipsis, Folder, GitFork, LayoutGrid, Pin, PanelLeft, Reply, RotateCcw, Search } from '@/lib/icons';
 import { AgentAvatarButton, AgentBio } from '@/components/agentsettings/AgentIdentity';
+import { AgentPauseItem, ArchiveAgentItem, CopyAgentIdItem } from '@/components/agentsettings/AgentMenuItems';
+import { createInstructionsNav, type InstructionsNav } from '@/components/agentsettings/instructionsNav';
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
@@ -28,11 +30,13 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { TabContentProps } from '../tabs/core/tab-provider';
 import { LiveWindowDetailsCard } from '../live-window/LiveWindowDetailsCard';
-import { copyAgentId, copySessionId } from './copy-session-id';
+import { copySessionId } from './copy-session-id';
+import { leaveSessionView } from './leave-session-view';
 import { openSessionInSessionWhenReady } from './open-session-in-session';
 import type { SessionDetailsResource } from './session-details-tab';
 import { useSessionViewContext } from './session-view-context';
 import { useSessionDetailsPages } from './session-details-pages';
+import { machineUnavailableLabel } from './machine-unavailable-label';
 import { useAgentFolderChat, useSessionConversation } from '@/lib/sessionConversation';
 import { sessionAgentBindings } from './stores/session-agent-bindings';
 import { sessionRegistry } from './stores/session-registry';
@@ -42,14 +46,19 @@ import { useSessionTabCommands } from './view/session-actions';
 export const TabContent = observer(function SessionDetailsTabContent({ host }: TabContentProps) {
   const tab = host.resolvedTabs.find((candidate) => candidate.kind === 'session-details' && candidate.isActive);
   const sessionId = tab ? (tab.resource as SessionDetailsResource).state.sessionId : null;
-  return sessionId ? <SessionDetails key={sessionId} sessionId={sessionId} /> : null;
+  return sessionId ? <SessionDetails key={sessionId} sessionId={sessionId} instructions={(tab!.resource as SessionDetailsResource).instructions} /> : null;
 });
 
 /**
  * 这条会话的智能体的「详情」(设计稿「资料页并入详情页」):头像、名字、简介都在原地改,右上角是暂停、复制、归档那一张菜单,
  * 下面是「指令」「所在的群」等点开换页的行和几个开关。不是我的智能体就没有改它的那几样。
  */
-export const SessionDetails = observer(function SessionDetails({ sessionId }: { sessionId: string }) {
+export const SessionDetails = observer(function SessionDetails({ sessionId, instructions }: {
+  sessionId: string;
+  /** The tab's own, so closing it can ask about unsaved 指令; the column beside a machine that is away has no tab. */
+  instructions?: InstructionsNav;
+}) {
+  const [ownInstructions] = useState(createInstructionsNav);
   const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
   useOwnedAgentEntries();
   const owned = isOwnedAgentPeer(agentId);
@@ -57,11 +66,11 @@ export const SessionDetails = observer(function SessionDetails({ sessionId }: { 
   const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
   // My agent's own things need only the agent: they are here whether or not its session is loaded.
   if (!store && !owned) return null;
-  return <AgentDetailsBody sessionId={sessionId} agentId={agentId} owned={owned} agent={agent} />;
+  return <AgentDetailsBody sessionId={sessionId} agentId={agentId} owned={owned} agent={agent} instructions={instructions ?? ownInstructions} />;
 });
 
-const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId, owned, agent }: {
-  sessionId: string; agentId: string | undefined; owned: boolean; agent: AgentDetails | undefined;
+const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId, owned, agent, instructions }: {
+  sessionId: string; agentId: string | undefined; owned: boolean; agent: AgentDetails | undefined; instructions: InstructionsNav;
 }) {
   const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
   const [editing, setEditing] = useState(false);
@@ -69,17 +78,21 @@ const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId
   // 置顶 of a standalone agent is its chat-list row's (rowPinOf): re-read when the chat list changes.
   useChatSummaries();
   const sessionName = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
-  const name = store ? sessionName : agent?.name ?? '';
+  const { projectId } = useSessionViewContext();
+  // My agent with its machine away, or no session loaded: its name is the account's, read and changed there.
+  const away = !store || (owned && machineUnavailableLabel(projectId) !== null);
+  const name = away ? agent?.name ?? sessionName : sessionName;
   // 「设备与文件夹」: the agent's one folder (出生群,否则私聊); it and 「Webhook」 open as pages of their own over this one.
   const folderChat = useAgentFolderChat(sessionId);
   const privateChat = useSessionConversation(sessionId);
-  const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name, owned, groups: agent?.groups });
+  // 指令 and 所在的群 change the agent: not offered while there is nothing of it to draw (being read, or just archived).
+  const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name, owned: owned && agent !== undefined, groups: agent?.groups, instructions });
   if (pages.over) return pages.over;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <DetailsMenu sessionId={sessionId} agentId={owned ? agentId : undefined} agent={agent} loaded={Boolean(store)} commands={commands} />
       <DetailsPage testId="session-details">
-        <DetailsIdentity sessionId={sessionId} agentId={agentId} owned={owned} agent={agent} name={name} editing={editing} onEditing={setEditing} />
+        <DetailsIdentity sessionId={sessionId} agentId={agentId} owned={owned} agent={agent} name={name} away={away} editing={editing} onEditing={setEditing} />
         {store ? <SessionPlaces sessionId={sessionId} name={name} /> : null}
         <DetailsList>
           {pages.rows}
@@ -92,9 +105,9 @@ const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId
 });
 
 /** The head: picture, name and bio, each changed where it stands for an agent of mine. */
-const DetailsIdentity = observer(function DetailsIdentity({ sessionId, agentId, owned, agent, name, editing, onEditing }: {
+const DetailsIdentity = observer(function DetailsIdentity({ sessionId, agentId, owned, agent, name, away, editing, onEditing }: {
   sessionId: string; agentId: string | undefined; owned: boolean; agent: AgentDetails | undefined;
-  name: string; editing: boolean; onEditing: (editing: boolean) => void;
+  name: string; away: boolean; editing: boolean; onEditing: (editing: boolean) => void;
 }) {
   const { projectId } = useSessionViewContext();
   const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
@@ -103,14 +116,14 @@ const DetailsIdentity = observer(function DetailsIdentity({ sessionId, agentId, 
   const local = store && !machineRegistry.machineOf(projectId);
   // An agent of someone else's is not renamed or re-described here.
   const editable = !agentId || owned;
-  const commitName = async (next: string) => { await (store ? sessionRegistry.get(sessionId)!.renameSession(sessionId, next) : agent?.rename(next)); };
+  const commitName = async (next: string) => { await (away ? agent?.rename(next) : sessionRegistry.get(sessionId)!.renameSession(sessionId, next)); };
   return (
     <DetailsHero
       avatar={owned && agent && agentId
         ? <AgentAvatarButton agentId={agentId} name={name} avatar={avatar} size={64} onPick={agent.changePicture} />
         : <Avatar name={name} seed={agentId || sessionId} avatarUrl={avatar} isAgent size={64} />}
       name={editing
-        ? <InlineNameInput name={store ? store.data.title ?? '' : name} onCommit={commitName} onClose={() => onEditing(false)} testId="session-details-name-input" className="w-full text-center leading-[22px]" />
+        ? <InlineNameInput name={away ? name : store!.data.title ?? ''} onCommit={commitName} onClose={() => onEditing(false)} testId="session-details-name-input" className="w-full text-center leading-[22px]" />
         : <DetailsName name={name} onEdit={editable ? () => onEditing(true) : undefined} testId="session-details-name" />}
       sub={<div className="flex w-full min-w-0 flex-col items-center gap-[6px]">
         {agent ? <AgentBio bio={agent.bio} onSave={agent.saveBio} /> : null}
@@ -218,7 +231,6 @@ function DetailsMenu({ sessionId, agentId, agent, loaded, commands }: {
   agentId: string | undefined; agent: AgentDetails | undefined; loaded: boolean; commands: ReturnType<typeof useSessionTabCommands>;
 }) {
   const { translate } = useSessionMessages();
-  const { t } = useTranslation('agents');
   const item = (id: string, icon: React.ReactNode, danger?: boolean) => {
     const found = commands.find((candidate) => candidate.id === `session:${id}`);
     return found ? <MenuItem key={id} icon={icon} danger={danger} data-testid={`session-details-session:${id}`}
@@ -232,21 +244,16 @@ function DetailsMenu({ sessionId, agentId, agent, loaded, commands }: {
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end">
         {item('reload', <RotateCcw size={16} />)}
-        {agent ? <MenuItem icon={agent.paused ? <Play size={16} /> : <Pause size={16} />} data-testid="session-details-pause"
-          title={agent.paused ? undefined : t('settings.profile.pauseHint')} onClick={agent.setPaused}>
-          {t(agent.paused ? 'details.resume' : 'settings.profile.pause')}
-        </MenuItem> : null}
+        {agent ? <AgentPauseItem agent={agent} testId="session-details-pause" /> : null}
         {item('fork', <GitFork size={16} />)}
         <MenuSeparator />
-        {agentId ? <MenuItem icon={<Copy size={16} />} data-testid="session-details-copy-agent-id" onClick={() => void copyAgentId(agentId)}>
-          {translate('details.copyAgentId')}
-        </MenuItem> : null}
+        {agentId ? <CopyAgentIdItem agentId={agentId} testId="session-details-copy-agent-id" /> : null}
         {loaded ? item('copy-id', <Copy size={16} />)
           : <MenuItem icon={<Copy size={16} />} data-testid="session-details-session:copy-id" onClick={() => void copySessionId(sessionId)}>{translate('sidebar.copySessionId')}</MenuItem>}
         <MenuSeparator />
         {/* With no session loaded there is no tab command: the agent is archived as from the contacts list. */}
         {loaded ? item('archive', <Archive size={16} />, true)
-          : agent ? <MenuItem icon={<Archive size={16} />} danger data-testid="session-details-session:archive" onClick={() => void agent.archive()}>{t('settings.profile.deleteAgent')}</MenuItem> : null}
+          : agent ? <ArchiveAgentItem agent={agent} testId="session-details-session:archive" onArchived={() => leaveSessionView(sessionId)} /> : null}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );

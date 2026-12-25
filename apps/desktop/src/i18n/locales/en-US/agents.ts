@@ -183,6 +183,7 @@ export default {
       "failureAutoReply": "Auto-reply when it cannot reply",
       "failureAutoReplyHint": "When it runs out of quota or fails, it tells whoever asked, and why. Off, only you see the failure.",
       "failureAutoReplyFailed": "Could not change auto-reply. Try again.",
+      "failureAutoReplyUnread": "Could not read the auto-reply setting.",
       "bio": "Bio",
       "bioPlaceholder": "What this agent can do",
       "deleteAgent": "Archive agent",

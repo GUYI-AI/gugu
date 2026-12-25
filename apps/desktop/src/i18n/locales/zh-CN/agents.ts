@@ -178,6 +178,7 @@ export default {
       "failureAutoReply": "无法回复时自动回复",
       "failureAutoReplyHint": "额度用完或出错时，以它的名义回复来找它的人，并说明原因。关掉后只有你能看到失败。",
       "failureAutoReplyFailed": "无法更改自动回复，请重试。",
+      "failureAutoReplyUnread": "无法读取自动回复的设置。",
       "bio": "简介",
       "bioPlaceholder": "描述这个智能体的能力",
       "deleteAgent": "归档智能体",

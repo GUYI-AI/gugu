@@ -42,7 +42,7 @@ function Publish({ agent }: { agent: ContactWithProfile }) {
   const autoReply = useReplica(agentFailureAutoReply, [agent.id])
   const autoReplyFailed = !!refreshFailure(autoReply)
   useEffect(() => {
-    if (autoReplyFailed) toast(t('settings.profile.failureAutoReplyFailed'), 'error')
+    if (autoReplyFailed) toast(t('settings.profile.failureAutoReplyUnread'), 'error')
   }, [autoReplyFailed, t, toast])
   const memberships = useGroupMemberships(groupChats)
   const groups = memberships.state === 'ready' ? memberships.all(agent.id).length
@@ -51,8 +51,15 @@ function Publish({ agent }: { agent: ContactWithProfile }) {
   // The actions close over this render; what is published keeps one set that calls the latest.
   const actions = {
     setPaused: () => void pause.change(),
-    saveBio: (bio: string) => updateAgentProfile(agent.id, { bio }).catch(said(t('settings.profile.saveFailed'), 'bio not saved')),
-    rename: (name: string) => updateAgentProfile(agent.id, { name }).catch(said(t('settings.profile.saveFailed'), 'name not saved')),
+    saveBio: (bio: string) => updateAgentProfile(agent.id, { bio }).then(() => true, (error: unknown) => {
+      said(t('settings.profile.saveFailed'), 'bio not saved')(error)
+      return false
+    }),
+    // Still rejects, so the name stays in its box to be sent again.
+    rename: (name: string) => updateAgentProfile(agent.id, { name }).catch((error: unknown) => {
+      said(t('settings.profile.saveFailed'), 'name not saved')(error)
+      throw error
+    }),
     changePicture: async (file: File) => {
       const invalid = validateAgentAvatarFileCode(file)
       if (invalid) return toast(t(AVATAR_VALIDATION_KEYS[invalid]), 'error')

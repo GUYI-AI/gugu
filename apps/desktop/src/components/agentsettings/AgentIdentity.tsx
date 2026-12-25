@@ -38,11 +38,15 @@ export function AgentAvatarButton({ agentId, name, avatar, size, onPick }: {
   )
 }
 
-/** Press the bio (or 添加简介) to write it in place: Enter or leaving saves, Escape keeps the old one. */
-export function AgentBio({ bio, onSave, className = '' }: { bio: string; onSave: (bio: string) => Promise<void>; className?: string }) {
+/**
+ * Press the bio (or 添加简介) to write it in place: Enter or leaving saves, Escape keeps the old one. One that could not be
+ * saved stays in its box, to be sent again or given up.
+ */
+export function AgentBio({ bio, onSave, className = '' }: { bio: string; onSave: (bio: string) => Promise<boolean>; className?: string }) {
   const { t } = useTranslation('agents')
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
+  const [refused, setRefused] = useState(false)
   const ended = useRef(false)
   const shown = saving ?? bio
   const end = async (keep: boolean) => {
@@ -52,21 +56,23 @@ export function AgentBio({ bio, onSave, className = '' }: { bio: string; onSave:
     setDraft(null)
     if (!keep || next === bio) return
     setSaving(next)
-    try { await onSave(next) }
-    finally { setSaving(null) }
+    try {
+      if (!(await onSave(next))) { ended.current = false; setRefused(true); setDraft(next) }
+    } finally { setSaving(null) }
   }
-  const box = `w-full max-w-[300px] rounded-[var(--radius-control)] text-center text-[length:var(--font-caption)] leading-5 [overflow-wrap:anywhere] ${className}`
+  const box = `w-full max-w-[300px] rounded-[var(--radius-control)] text-center text-[length:var(--font-caption)] leading-[var(--lh-body)] [overflow-wrap:anywhere] ${className}`
   if (draft === null) {
     return (
       <ButtonPrimitive type="button" data-testid="agent-details-bio" disabled={saving !== null}
-        onClick={() => { ended.current = false; setDraft(bio) }}
+        onClick={() => { ended.current = false; setRefused(false); setDraft(bio) }}
         className={`${box} block cursor-text px-2 py-[3px] enabled:hover:bg-row-hover ${shown ? 'text-[var(--muted-fg)]' : 'text-[var(--faint-fg)]'}`}>
         <span className="line-clamp-3 text-pretty">{shown || t('details.addBio')}</span>
       </ButtonPrimitive>
     )
   }
   return (
-    <textarea autoFocus rows={1} value={draft} placeholder={t('settings.profile.bioPlaceholder')} data-testid="agent-details-bio-input"
+    // Coming back after a refused save it does not take the keyboard: the person may be elsewhere by now.
+    <textarea autoFocus={!refused} rows={1} value={draft} placeholder={t('settings.profile.bioPlaceholder')} data-testid="agent-details-bio-input"
       aria-label={t('settings.profile.bio')} className={`${box} block max-h-[126px] resize-none border-0 bg-[var(--muted)] px-2 py-[3px] text-[var(--fg)] outline-none [field-sizing:content]`}
       onChange={(event) => setDraft(event.target.value)} onBlur={() => void end(true)}
       onFocus={(event) => event.currentTarget.setSelectionRange(event.currentTarget.value.length, event.currentTarget.value.length)}

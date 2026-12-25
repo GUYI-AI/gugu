@@ -3,13 +3,18 @@ import { createPortal } from 'react-dom'
 import { hasProfile } from '@gugu/core/shared/types/contacts'
 import { useMyAgent } from '../hooks/useContact'
 import { useMobileShell } from '../hooks/useMobileShell'
-import { agentDetailsBridge, type AgentDetailsPageSlot } from '../lib/agentDetailsBridge'
+import { agentDetailsBridge } from '../lib/agentDetailsBridge'
+import { agentPageSlotOf, installShellSlots, readShellSlots, type AgentPage, type AgentPageSlotElement } from '../lib/shellSlots'
 import { openOwnedAgentDetails } from '../lib/ownedAgentConversation'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { AgentDetailsPublisher } from './agentsettings/AgentDetailsPublisher'
 import { AgentDetailsSheet } from './agentsettings/AgentDetailsSheet'
 import { AgentGroupsPage } from './agentsettings/AgentGroupsPage'
 import { AgentInstructionsPage } from './agentsettings/AgentInstructionsPage'
+
+installShellSlots()
+
+const NO_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 
 /**
  * The shell's side of an agent's 详情. The session page draws the desktop details and has no contacts of its own: this
@@ -20,7 +25,8 @@ import { AgentInstructionsPage } from './agentsettings/AgentInstructionsPage'
 export function AgentDetailsHost() {
   const bridge = agentDetailsBridge()
   const wanted = useSyncExternalStore(bridge.subscribe, bridge.wanted)
-  const pages = useSyncExternalStore(bridge.subscribe, bridge.pages)
+  const slots = readShellSlots()
+  const entries = useSyncExternalStore((listener) => slots?.subscribeSlots(listener) ?? (() => undefined), () => slots?.getSlots() ?? NO_SLOTS)
   const mobile = useMobileShell()
   const [sheetAgentId, setSheetAgentId] = useState<string | null>(null)
   useEffect(() => {
@@ -36,15 +42,19 @@ export function AgentDetailsHost() {
   return (
     <>
       {wanted.map((agentId) => <AgentDetailsPublisher key={agentId} agentId={agentId} />)}
-      {[...pages].map(([key, slot]) => createPortal(<ShellPage slot={slot} />, slot.element, key))}
+      {[...entries].map(([key, element]) => {
+        const at = agentPageSlotOf(key)
+        const held = (element as AgentPageSlotElement).agentPage
+        return at && held ? createPortal(<ShellPage {...at} {...held} />, element, key) : null
+      })}
       {sheetAgentId ? <AgentDetailsSheet key={sheetAgentId} agentId={sheetAgentId} onClose={() => setSheetAgentId(null)} /> : null}
     </>
   )
 }
 
-function ShellPage({ slot }: { slot: AgentDetailsPageSlot }) {
-  const { agent } = useMyAgent(slot.agentId)
+function ShellPage({ page, agentId, nav, onBack }: { page: AgentPage; agentId: string } & NonNullable<AgentPageSlotElement['agentPage']>) {
+  const { agent } = useMyAgent(agentId)
   if (!agent || !hasProfile(agent)) return null
-  return slot.page === 'instructions' ? <AgentInstructionsPage agent={agent} onBack={slot.onBack} />
-    : <AgentGroupsPage agent={agent} onBack={slot.onBack} />
+  return page === 'instructions' ? <AgentInstructionsPage agent={agent} nav={nav} onBack={onBack} />
+    : <AgentGroupsPage agent={agent} onBack={onBack} />
 }
