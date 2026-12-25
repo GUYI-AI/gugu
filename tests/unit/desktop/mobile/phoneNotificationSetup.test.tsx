@@ -208,13 +208,15 @@ describe('the first-run notification page stays out of the way', () => {
         refused(); throw new DOMException('full', 'QuotaExceededError')
       },
     })
-    const swallow = (event: ErrorEvent) => event.preventDefault()
-    window.addEventListener('error', swallow)
+    const escaped = vi.fn(), logged = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    window.addEventListener('error', escaped)
     try {
       await tap('phone-notify-later'); await until('agent-guide')
       expect(byId('phone-notification-setup')).toBeNull()
-      expect(refused).toHaveBeenCalled()
-    } finally { window.removeEventListener('error', swallow); vi.unstubAllGlobals() }
+      expect(refused).toHaveBeenCalledOnce()
+      expect(escaped).not.toHaveBeenCalled()
+      expect(logged.mock.calls).toEqual([['[actions/notificationStep] notification page not marked as seen', { error: 'QuotaExceededError: full' }]])
+    } finally { window.removeEventListener('error', escaped); logged.mockRestore(); vi.unstubAllGlobals() }
   })
 })
 
