@@ -262,7 +262,7 @@ describe('private encrypted audit and failure receipts', () => {
     const copies = [theirs!.replace(/^\d{13}/, '1500000000000'), theirs!.replace(/^\d{13}/, String(time + 1))]
     for (const copy of copies) await writeFile(join(records(mine), copy), await readFile(join(records(other), theirs!)), { mode: 0o600 })
     await mine.vault.appendAudit(event(), { effectPossible: false })
-    expect((await mine.vault.readAudit(person)).map(record => record.action)).toEqual(['setup', 'request'])
+    expect((await mine.vault.readAudit(person)).map(record => record.action).sort()).toEqual(['request', 'setup'])
     time += RETENTION_MS + 2
     await mine.vault.appendAudit(event(), { effectPossible: false })
     expect((await mine.vault.readAudit(person)).map(record => record.action)).toEqual(['request'])

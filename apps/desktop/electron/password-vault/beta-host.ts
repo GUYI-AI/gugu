@@ -67,11 +67,10 @@ const accounts = new PasswordAccountLifetime<Account>({
     value.sync.sealAdmission()
   },
   async dispose(value) {
-    await value.pull.stop()
-    // Closed even when its last record cannot be written (a full disk): ❌ kept, the account would get this closed one again.
-    await value.vault.dispose().catch(error => createLogger('password-vault').error({ code: error instanceof VaultError ? error.code : 'unknown' }, 'password vault closed without its last record'))
-    await value.sync.close()
+    // Each is ended whatever became of the one before it.
+    try { await value.pull.stop() } finally { try { await value.vault.dispose() } finally { await value.sync.close() } }
   },
+  unclean: error => createLogger('password-vault').error({ code: error instanceof VaultError ? error.code : 'unknown' }, 'password vault of an account that was left did not end cleanly'),
   unavailable,
 })
 const person = Object.freeze({})

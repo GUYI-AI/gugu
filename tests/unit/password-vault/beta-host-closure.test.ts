@@ -10,6 +10,7 @@ import { eraseClosedAccountPasswordData } from '../../../apps/desktop/electron/a
 import { privatePasswordVaultDirectory } from '@gugu/core/local/state/protectedPrivateStorage'
 import { SyncError, VaultSync, syncDirectory } from '../../../apps/desktop/electron/password-vault/sync'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { BetaPasswordRuns } from '../../../apps/desktop/electron/password-vault/beta-run'
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
 
 const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, owner: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector, logged: vi.fn() }))
@@ -29,6 +30,7 @@ const owners: string[] = [], releases: Array<() => void> = []
 const mainFrame = {}, webContents = { mainFrame, send: vi.fn() }
 let currentHost: { owner(): string; rpc(): Promise<unknown> }
 beforeEach(async () => {
+  h.logged.mockClear()
   h.root = await mkdtemp(join(await realpath(tmpdir()), 'beta-host-closure-'))
   vi.stubEnv('GUGU_HOME', h.root)
   const key = randomBytes(32)
@@ -98,18 +100,39 @@ describe('real beta-host disposal hook in native owner cleanup', () => {
 })
 
 
-describe('an account that is left while its last usage record cannot be written', () => {
-  it('has its passwords again when it comes back, without a restart', async () => {
+describe('an account whose vault does not end cleanly', () => {
+  /** Its last usage record cannot be written: a file is where their folder was. */
+  const unwritable = async (owner: string) => {
+    const root = join(privatePasswordVaultDirectory(), owner), audit = join(root, (await readdir(root)).find(name => name.length === 64)!, 'audit')
+    await rename(audit, `${audit}-away`); await writeFile(audit, '', { mode: 0o600 })
+    return async () => { await rm(audit); await rename(`${audit}-away`, audit) }
+  }
+  const noted = [{ code: 'AUDIT_FAILED' }, 'password vault of an account that was left did not end cleanly']
+  it('has its passwords again when it comes back after a sign-out, without a restart', async () => {
     const f = host(), A = f.owner(), closed = vi.spyOn(VaultSync.prototype, 'close')
     await passwordVaultOwnerChanged(A)
     expect(await f.save()).toMatchObject({ ok: true })
-    const root = join(privatePasswordVaultDirectory(), A), audit = join(root, (await readdir(root)).find(name => name.length === 64)!, 'audit')
-    await rename(audit, `${audit}-away`); await writeFile(audit, '', { mode: 0o600 })
+    const mend = await unwritable(A)
     await passwordVaultOwnerChanged(null)
-    expect(closed).toHaveBeenCalled(); expect(h.logged).toHaveBeenCalledWith({ code: 'AUDIT_FAILED' }, 'password vault closed without its last record')
-    await rm(audit); await rename(`${audit}-away`, audit); await passwordVaultOwnerChanged(A)
+    expect(closed).toHaveBeenCalled(); expect(h.logged).toHaveBeenCalledWith(...noted)
+    await mend(); await passwordVaultOwnerChanged(A)
     expect(await f.snapshot()).toMatchObject({ ok: true, snapshot: { items: [expect.objectContaining({ origin: 'https://controlled.invalid' })] } })
     expect(await f.save()).toMatchObject({ ok: true })
+  })
+  it('does not fail the first use of the next account', async () => {
+    const f = host(), A = f.owner()
+    expect(await f.save()).toMatchObject({ ok: true })
+    await unwritable(A); f.switchToB()
+    expect(await f.snapshot()).toMatchObject({ ok: true, snapshot: { items: [] } })
+    expect(h.logged).toHaveBeenCalledWith(...noted)
+  })
+  it.each(['its last record', 'the cleanup of its pages'] as const)('is told to the closing of the account for good (%s), and its sync is ended', async what => {
+    const f = host(), A = f.owner(), closed = vi.spyOn(VaultSync.prototype, 'close')
+    expect(await f.save()).toMatchObject({ ok: true })
+    if (what === 'its last record') await unwritable(A)
+    else { const ending = BetaPasswordRuns.prototype.invalidate; let times = 0; vi.spyOn(BetaPasswordRuns.prototype, 'invalidate').mockImplementation(function (this: BetaPasswordRuns, ...args) { if (++times === 2) throw new Error('a page was not cleaned'); return ending.apply(this, args) }) }
+    await expect(closePasswordVaultForAccountClosure(A)).rejects.toMatchObject({ code: 'AUDIT_FAILED' })
+    expect(closed).toHaveBeenCalled(); expect(h.logged).not.toHaveBeenCalled()
   })
 })
 
