@@ -16,8 +16,7 @@ A community installation answers no capabilities, so every entry below is absent
 |---|---|
 | `platform_models` | Official model catalog and credentials, voice input, account tools |
 | `cloud_computer` | Cloud computer and platform-held connection credentials |
-| `billing` | Membership, credits and usage, referral prompts, device free credits, team credits and top-up, team model funding, dashboard links and dashboard-handoff |
-| `team_org` | Team accounts: team context, team panel and settings, team menu credits; team read tools for agents (also need `billing`). Without it a team-marked account is served as a personal one |
+| `billing` | Membership, credits and usage, referral prompts, device free credits, dashboard links and dashboard-handoff |
 | `mobile_push` | iOS and Android remote registration and original-session push cleanup. Local notification cleanup and Auth sign-out remain available without push. |
 | `feedback` | Feedback actions, diagnostic collection, private uploads and report submission |
 | `support` | The customer-support conversation: finding the support account and confirming questions sent to it |
