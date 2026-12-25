@@ -2,6 +2,7 @@ import { ATTACH_EXIT, HOST_RESUME_CALL } from '../foundation/server/attach-proto
 import { callAccountProcess, accountRequestError } from './account-call'
 import { readServerAccount } from './server-layout'
 import { ownerTimeZoneFromEnvironment } from './owner-timezone'
+import { cliText } from './cli-text'
 
 /** Controller -> local account socket. No remote device action, process restart,
  * or model round is needed to announce that this very process has resumed. */
@@ -20,7 +21,7 @@ export async function runResume(
   const suspendedSince = rest.length === 2 && rest[0] === '--suspended-since' ? Number(rest[1]) : undefined
   if (rest.length !== 0 && (rest.length !== 2 || rest[0] !== '--suspended-since'
     || !Number.isSafeInteger(suspendedSince) || suspendedSince! <= 0 || suspendedSince! >= Date.now())) {
-    io.stderr.write('用法: gugu-server resume [--suspended-since <timestamp>]\n')
+    io.stderr.write(`${cliText().usageOf('resume [--suspended-since <timestamp>]')}\n`)
     return 2
   }
   const account = deps.account()
@@ -31,7 +32,7 @@ export async function runResume(
   }
   let timeZoneContext
   try { timeZoneContext = ownerTimeZoneFromEnvironment() } catch {
-    io.stderr.write('账号时区资料无效，未发送恢复通知\n'); return 2
+    io.stderr.write(`${cliText().account.badTimeZone}\n`); return 2
   }
   const outcome = await deps.call(account, { type: HOST_RESUME_CALL,
     payload: { ...(suspendedSince === undefined ? {} : { suspendedSince }),
@@ -44,11 +45,11 @@ export async function runResume(
   try {
     reply = JSON.parse(outcome.reply.toString('utf8')) as typeof reply
   } catch {
-    io.stderr.write('账号进程返回了无法识别的恢复应答\n')
+    io.stderr.write(`${cliText().account.badResumeAnswer}\n`)
     return ATTACH_EXIT.refused
   }
   if (!reply.result?.resumed) {
-    io.stderr.write(`${reply.error?.message ?? '账号进程没有接受恢复通知'}\n`)
+    io.stderr.write(`${reply.error?.message ?? cliText().account.resumeRefused}\n`)
     return ATTACH_EXIT.refused
   }
   io.stdout.write(`${JSON.stringify(reply.result)}\n`)
