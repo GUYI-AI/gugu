@@ -87,6 +87,12 @@ export const effortCapability = definePluginCapability()(
       kind: z.literal('selectable'),
       /** Every level this agent understands, keyed by the id handed to the CLI. */
       effortOptions: z.record(z.string(), effortOptionSchema),
+      /**
+       * Levels this agent can send but lists only for a custom model that declares them
+       * (`customModelEffortCapability`): never part of its own menu or a Gugu platform model's. A host drops the ones
+       * its installed CLI does not name (`installedEffortCapability`).
+       */
+      declaredOnlyOptions: z.record(z.string(), effortOptionSchema).optional(),
       /** Native reset value, separate from the ordered intensity catalog. */
       resetId: z.string().optional(),
       /**

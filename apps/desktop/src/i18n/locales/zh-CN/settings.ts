@@ -831,6 +831,7 @@ export default {
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
         "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
         "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
+        "installerOutdated": "下载站上的安装脚本太旧。请先更新下载站上的 install.sh，然后重试。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",
@@ -1422,6 +1423,8 @@ export default {
       "invalidInput": "请填写 https 网址、账号和密码；字段名不能重复。",
       "stale": "该密码已被修改，请返回后重试。",
       "recoveryInvalid": "恢复码不正确，请核对后重新输入。",
+      "replaced": "这台电脑上的密码文件被换成了另一份，刚才的改动没有保存。请再试一次。",
+      "syncing": "正在同步这台电脑上的密码，刚才的改动没有保存。请保持联网，稍等后再试。",
       "generic": "暂时无法完成，请稍后重试。"
     }
   }
