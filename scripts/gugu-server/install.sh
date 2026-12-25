@@ -182,7 +182,7 @@ else
     say "正在安装咕咕 server $VERSION(用传过来的安装包)…" "Installing Gugu server $VERSION (from the package provided)…"
     cp "$PACKAGE" "$TMP/pkg.tar.gz" || die "复制安装包失败(空间不够?)" "could not copy the package (disk full?)"
   else
-    say "正在下载咕咕 server $VERSION …" "Downloading Gugu server $VERSION…"
+    say "正在下载咕咕 server $VERSION …" "Downloading Gugu server ${VERSION}…"
     fetch "$URL" "$TMP/pkg.tar.gz" &
     FETCH_PID=$!
     wait "$FETCH_PID" || die "下载失败:$URL" "download failed: $URL"
