@@ -444,7 +444,7 @@ function CallNotice({ notice, setNotice, account, canUseRealtime, start }: {
           {notice?.choose && canUseRealtime && <>
             <CallModeOptions label={translate('voice.call.modeLabel')} mode={notice.mode}
               onMode={mode => setNotice({ choose: true, mode })} />
-            <p className="my-2 text-xs text-[var(--text-secondary)]">{translate('voice.call.switchHint')}</p>
+            <p className="text-xs text-[var(--text-secondary)]">{translate('voice.call.switchHint')}</p>
           </>}
           <DialogDescription>{translate('voice.call.noticeBody')}</DialogDescription>
         </DialogContentArea>

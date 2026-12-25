@@ -96,9 +96,16 @@ else
   die "需要 sha256sum 或 shasum 来校验下载的包"
 fi
 
+# The China edition installs beside this one: `-cn` goes before the channel (linkScheme.mjs tierSuffix, server-names.ts).
+# The desktop passes GUGU_SERVER_REGION; an environment variable for the same reason as GUGU_SERVER_BACKEND.
+case "${GUGU_SERVER_REGION:-}" in
+  "") REGION_SUFFIX="" ;;
+  cn) REGION_SUFFIX="-cn" ;;
+  *) die "不认识的地区:${GUGU_SERVER_REGION}" ;;
+esac
 case "$CHANNEL" in
-  stable) SUFFIX="" ;;
-  *) SUFFIX="-$CHANNEL" ;;
+  stable) SUFFIX="$REGION_SUFFIX" ;;
+  *) SUFFIX="$REGION_SUFFIX-$CHANNEL" ;;
 esac
 SERVER_HOME="${GUGU_SERVER_HOME:-$HOME/.gugu-server$SUFFIX}"
 BIN_DIR="$HOME/.local/bin"
@@ -107,7 +114,7 @@ LEGACY_HOME_ALIAS=""
 
 # Older Beta installations used the unsuffixed home. Preserve their accounts on upgrade.
 # An empty directory left by a failed CLI invocation is not a separate installation.
-if [ -z "${GUGU_SERVER_HOME:-}" ] && [ "$CHANNEL" != stable ] &&
+if [ -z "${GUGU_SERVER_HOME:-}" ] && [ -z "$REGION_SUFFIX" ] && [ "$CHANNEL" != stable ] &&
   [ -f "$HOME/.gugu-server/channel" ] && [ "$(cat "$HOME/.gugu-server/channel")" = "$CHANNEL" ]; then
   if [ ! -e "$SERVER_HOME" ] || { [ -d "$SERVER_HOME" ] && [ -z "$(ls -A "$SERVER_HOME")" ]; }; then
     LEGACY_HOME_ALIAS="$SERVER_HOME"

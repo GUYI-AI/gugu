@@ -1,6 +1,8 @@
 import { RuntimeAuthError } from '@gugu/core'
 import type { HostCatalog } from '../../shared/host-localization'
 import { modelAccessFailureReason, type ModelAccessFailureReason } from '../model-access'
+import { platformCatalogStaleChannel } from '../../src/session/shared/core/agents/platform-model'
+import { events } from '../session/main/lib/events'
 import { edition } from '@gugu/edition/main'
 
 /** 按需签发签不出来时,agent 那一侧看到的原因(文案随宿主语言,见 host-localization credentialUnavailable)。 */
@@ -88,6 +90,7 @@ export function recordIssueFailure(
   error: unknown,
 ): IssueBackoff {
   const unavailable = new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error)
+  if (unavailable.reason === 'model-unavailable') events.emit(platformCatalogStaleChannel, undefined)
   // 本机还没登录(请求根本没发出去)不记退避:照样失败、照样说原因,但退避护的是控制面,这一下打不到它 ——
   // 记下了,登录后的第一次要票还要白等一个窗口(开机认回之后,登录前来要票是常态)。
   // 控制面回的 401(登录失效)照旧退避:那一下是真打到了。

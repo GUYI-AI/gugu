@@ -295,8 +295,14 @@ function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
   const controls = bell?.previousElementSibling as HTMLElement | null;
   rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
     x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (foot.clientWidth - 12 - control.offsetWidth),
-    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
+    y: -(FOOT_BOTTOM_PX + railSlotPx(foot) + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
   }));
+}
+
+/** How tall MeSlot stands as the rail's column: what the shell draws into it (my avatar and what sits above it), one gap apart. */
+function railSlotPx(foot: HTMLElement) {
+  const drawn = [...(foot.querySelector('[data-me-slot]')?.children ?? [])].map((child) => (child as HTMLElement).offsetHeight).filter((height) => height > 1);
+  return drawn.length ? drawn.reduce((sum, height) => sum + FOOT_RAIL_GAP_PX + height) : ME_TRIGGER_PX;
 }
 
 /**

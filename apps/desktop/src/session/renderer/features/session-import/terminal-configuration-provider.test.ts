@@ -2,20 +2,24 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { pickGroups, terminalConfigurationProvider } from '@/components/settings/data-import/terminal-configuration-provider'
 
 const calls = vi.hoisted(() => ({ home: vi.fn(), diff: vi.fn(), reimport: vi.fn(), import: vi.fn(), client: vi.fn() }))
-vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
-  agentHome: { refresh: vi.fn().mockResolvedValue(undefined), peek: (machine: string | null) => calls.home(machine) },
-  readAgentHomeDiff: calls.diff,
-}))
+// The home is read through the real store, with no surface showing it (as automatic sync does); only the host is fake.
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async (machine: string | null) => {
   calls.client(machine)
-  return { reimportAgentHome: calls.reimport, importAgentHome: calls.import }
+  return {
+    scanAgentHomes: async () => {
+      const home = calls.home(machine)
+      return home instanceof Error ? { success: false, error: { message: home.message } } : { success: true, data: [home] }
+    },
+    diffAgentHome: async () => ({ success: true, data: await calls.diff() }),
+    reimportAgentHome: calls.reimport, importAgentHome: calls.import,
+  }
 } }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
 vi.mock('@renderer/features/settings/subscriptions/subscription-queries', () => ({ errorText: (error: { message: string }) => error.message }))
 
 const source = { id: 'claude-code', label: 'Claude Code', iconId: 'claude' }
-const imported = (groups: string[]) => ({ state: 'value', value: { sourceReadable: true, needsImport: false,
-  groups: ['settings', 'hooks', 'rules', 'skills'].map(id => ({ id, count: 1, imported: groups.includes(id) })) } })
+const imported = (groups: string[]) => ({ sourceReadable: true, needsImport: false,
+  groups: ['settings', 'hooks', 'rules', 'skills'].map(id => ({ id, count: 1, imported: groups.includes(id) })) })
 const entry = (id: string, group: string, state: string) => ({ id, path: id, group, state, revision: `r-${id}` })
 beforeEach(() => { vi.clearAllMocks() })
 
@@ -42,8 +46,8 @@ it('follows only what changed in the terminal alone, in the groups the person to
 
 it('offers the first import with the ticked groups, for the person to start and automatic sync to leave', async () => {
   const provider = terminalConfigurationProvider('first-cli', source)
-  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true,
-    groups: [{ id: 'settings', count: 1 }, { id: 'hooks', count: 2 }, { id: 'mcp', count: 3 }, { id: 'rules', count: 0 }] } })
+  calls.home.mockReturnValue({ sourceReadable: true, needsImport: true,
+    groups: [{ id: 'settings', count: 1 }, { id: 'hooks', count: 2 }, { id: 'mcp', count: 3 }, { id: 'rules', count: 0 }] })
   // Hooks start unticked; a group with nothing in it is not offered.
   expect(await provider.scan(null)).toEqual({ count: 4, pending: false, manualOnly: true })
   pickGroups(null, 'first-cli', ['hooks', 'mcp'])
@@ -63,8 +67,8 @@ it('offers the first import with the ticked groups, for the person to start and 
 
 it('reads and imports on the machine it is asked about; ticks on one machine stay there', async () => {
   const provider = terminalConfigurationProvider('remote-cli', source)
-  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true,
-    groups: [{ id: 'settings', count: 1 }, { id: 'hooks', count: 2 }] } })
+  calls.home.mockReturnValue({ sourceReadable: true, needsImport: true,
+    groups: [{ id: 'settings', count: 1 }, { id: 'hooks', count: 2 }] })
   pickGroups('machine-a', 'remote-cli', ['settings', 'hooks'])
   expect(await provider.scan('machine-a')).toEqual({ count: 3, pending: false, manualOnly: true })
   expect(await provider.scan(null)).toEqual({ count: 1, pending: false, manualOnly: true })
@@ -77,11 +81,11 @@ it('reads and imports on the machine it is asked about; ticks on one machine sta
 
 it('has no row for an unreadable source or a terminal with nothing to take in', async () => {
   const provider = terminalConfigurationProvider('codex', source)
-  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true, groups: [] } })
+  calls.home.mockReturnValue({ sourceReadable: true, needsImport: true, groups: [] })
   expect(await provider.scan(null)).toBeNull()
-  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: false, needsImport: false, groups: [] } })
+  calls.home.mockReturnValue({ sourceReadable: false, needsImport: false, groups: [] })
   expect(await provider.scan(null)).toBeNull()
   expect(calls.diff).not.toHaveBeenCalled()
-  calls.home.mockReturnValue({ state: 'error', error: new Error('read failed') })
+  calls.home.mockReturnValue(new Error('read failed'))
   await expect(provider.scan(null)).rejects.toThrow('read failed')
 })

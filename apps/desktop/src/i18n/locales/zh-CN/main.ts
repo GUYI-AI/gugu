@@ -4,6 +4,7 @@ export default {
     "reload": "重新加载"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "从这台电脑导入规则、技能和 MCP 服务器",
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
     "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
@@ -209,7 +210,7 @@ export default {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
     "guguChanged": "咕咕已修改",
-    "bothChanged": "两处均已修改 · 勾选以本机版本覆盖",
+    "bothChanged": "两处均已修改，勾选以本机版本覆盖",
     "userAdded": "本机新增",
     "userDeleted": "本机已删除 · 咕咕中保留"
   }
@@ -558,6 +559,22 @@ export default {
       "consentRequired": "请升级到新版咕咕后再注册。",
       "notRegistered": "此邮箱尚未注册。请点击「换邮箱」返回，再点击「新用户注册」。"
     },
+    "phone": {
+      "subtitle": "用手机号登录，没注册过的会自动注册",
+      "label": "手机号",
+      "placeholder": "请输入手机号",
+      "agreeFirst": "请先勾选同意协议",
+      "sendCode": "获取验证码",
+      "sentTo": "验证码已发送至 +86 {{phone}}",
+      "change": "换个手机号",
+      "invalid": "请输入 11 位中国大陆手机号",
+      "codeRejected": "验证码不对或已过期",
+      "tooSoon": "发送太频繁，{{seconds}} 秒后再试",
+      "limitMinutes": "发送次数太多，请 {{minutes}} 分钟后再试",
+      "limitHours": "发送次数太多，请 {{hours}} 小时后再试",
+      "smsUnavailable": "短信暂时发不出，请稍后再试",
+      "banned": "这个账号已被封禁，无法登录"
+    },
     "otpLabel": "验证码",
     "or": "或",
     "invalidEmail": "邮箱地址格式不正确",
@@ -565,6 +582,13 @@ export default {
     "emailNotAuthorized": "这台服务器还不能给这个邮箱发信，请让管理员配置发信服务（SMTP）。",
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
+    "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
+    "cnConsent": {
+      "title": "服务条款与隐私政策",
+      "agree": "同意并继续",
+      "signOut": "退出登录",
+      "failed": "没保存成功，请重试。"
+    },
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
@@ -843,7 +867,7 @@ export default {
       "importAll": "全部导入",
       "syncTitle": "同步设置",
       "autoSync": "自动同步",
-      "syncDescription": "启用后自动导入新增内容，已有内容的更新由你确认。",
+      "syncDescription": "启用后自动导入新增内容；只在本机改过的终端配置直接更新，其他已有内容的更新由你确认。",
       "syncPrerequisite": "导入任意应用的数据后可开启",
       "syncScope": "同步范围",
       "customize": "自定义",

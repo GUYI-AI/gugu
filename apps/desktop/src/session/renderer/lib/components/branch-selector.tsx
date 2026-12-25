@@ -36,6 +36,12 @@ interface BranchSelectorProps {
   value?: GitBranchRef;
   onValueChange: (value: GitBranchRef) => void;
   remoteOnly?: boolean;
+  /** No remote: no 本地/远程 switch. */
+  localOnly?: boolean;
+  side?: 'top' | 'bottom';
+  contentClassName?: string;
+  /** One more row under the list. */
+  footer?: (query: string, close: () => void) => React.ReactNode;
   branchLabelRemote?: BranchLabelRemoteMode;
   trigger?: React.ReactNode;
   onRefresh?: () => void;
@@ -49,6 +55,10 @@ export function BranchSelector({
   value,
   onValueChange,
   remoteOnly = false,
+  localOnly = false,
+  side,
+  contentClassName,
+  footer,
   branchLabelRemote = 'full',
   trigger,
   onRefresh,
@@ -65,7 +75,7 @@ export function BranchSelector({
     { tab: BranchSelectorTab; valueKey: string } | undefined
   >(undefined);
   const overriddenTab = tabOverride?.valueKey === valueKey ? tabOverride.tab : undefined;
-  const tab = remoteOnly ? 'remote' : (overriddenTab ?? value?.type ?? 'local');
+  const tab = remoteOnly ? 'remote' : localOnly ? 'local' : (overriddenTab ?? value?.type ?? 'local');
   const inputRef = React.useRef<HTMLInputElement>(null);
   const keepOpenForRemoteSelectRef = React.useRef(false);
   const [open, setOpen] = useState(false);
@@ -150,9 +160,10 @@ export function BranchSelector({
         </ComboboxTrigger>
       )}
       <ComboboxContent
-        className={cn('min-w-(--anchor-width) border', showRemoteFooter ? 'pb-0' : 'pb-1')}
+        side={side}
+        className={cn('min-w-(--anchor-width) border', showRemoteFooter || footer ? 'pb-0' : 'pb-1', contentClassName)}
       >
-        {!remoteOnly && (
+        {!remoteOnly && !localOnly && (
           <ToggleGroup
             value={[tab]}
             onValueChange={([value]) => {
@@ -219,6 +230,7 @@ export function BranchSelector({
           )}
         </ComboboxList>
         <ComboboxEmpty>{translate(branches.length === 0 ? 'git.noBranches' : 'git.noMatchingBranches')}</ComboboxEmpty>
+        {footer && <div className="border-t border-border p-1">{footer(inputValue, () => { setOpen(false); setInputValue(''); })}</div>}
         {showRemoteFooter && (
           <div className="border-t border-border">
             <Select

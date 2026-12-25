@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { awaitFact } from '../../../support/awaitFact'
 import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
@@ -239,4 +239,14 @@ it('sends the catalog’s literal Persistent value and does not carry it onto an
       { threadId: 'thread-permission', model: 'model-b' },
       { threadId: 'thread-permission', effort: 'high' },
     ])
+})
+
+it('offers no reviewed mode when the launch turns review off', async () => {
+  vi.stubEnv('GUGU_CODEX_AUTO_REVIEW', '0')
+  const { call } = await startBridge()
+  vi.unstubAllEnvs()
+  expect((await call('session/new', { cwd: dir, mcpServers: [] })).error).toBeUndefined()
+  const pick = (value: string) => call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'mode', value })
+  expect((await pick('auto-review')).error?.code).toBe(-32602)
+  expect((await pick(':workspace')).error).toBeUndefined()
 })

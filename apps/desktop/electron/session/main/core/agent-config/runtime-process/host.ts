@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import {
   agentConfigContract,
   agentConfigRuntimeContract,
@@ -265,11 +266,11 @@ export function withHostResolvedCli(
     listConnections: (input) => connectionOperation(() => listHarnessConnections(input.providerId)),
     listCustomModels: () => connectionOperation(listCustomModels),
     lookupCustomModelEfforts: ({ ids }) => connectionOperation(() => lookupCustomModelEfforts(ids)),
-    saveCustomModel: (input) => connectionOperation(() => saveCustomModel(input)),
+    saveCustomModel: (input) => ownAccountOperation(() => saveCustomModel(input)),
     removeCustomModel: ({ connectionId }) => connectionOperation(() => removeCustomModel(connectionId)),
-    testCustomModel: (input) => connectionOperation(() => testCustomModel(input)),
-    detectCustomModelProtocols: (input) => connectionOperation(() => detectCustomModelProtocols(input)),
-    createConnection: (input) => connectionOperation(() =>
+    testCustomModel: (input) => ownAccountOperation(() => testCustomModel(input)),
+    detectCustomModelProtocols: (input) => ownAccountOperation(() => detectCustomModelProtocols(input)),
+    createConnection: (input) => ownAccountOperation(() =>
       input.providerId === 'codex' ? beginCodexAccountLogin(input) : createHarnessConnection(input)),
     renameConnection: (input) => connectionOperation(() => renameHarnessConnection(input)),
     // 读模型清单在宿主里做:key 只发给那个地址本身(#2507)。
@@ -305,7 +306,7 @@ export function withHostResolvedCli(
       if (!refreshed.success) throw new Error('Connection removed, but the sign-in status could not be refreshed');
       if (input.providerId === 'codex') readCurrentCodexUsage(withHostResolvedCli(client));
     }),
-    selectConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
+    selectConnection: ({ stopBusySessions, ...input }) => ownAccountOperation(async () => {
       if (input.providerId === 'codex') {
         const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
         await switchSubscription(input.providerId, canonicalCodexConnectionId(input.connectionId), {}, { stopBusySessions });
@@ -332,6 +333,7 @@ export function withHostResolvedCli(
     startLogin: async (input, options) => {
       const { providerId, connectionId } = input;
       const starting = (async () => {
+        refuseOwnAccount();
         const runContext = await runContextFor({ ...input, connectionId: harnessLoginConnectionId(providerId, connectionId), forLogin: true });
         if (providerId === 'codex') log.info('Codex subscription sign-in started', { connectionId: runContext.connectionId });
         return client.startLogin({ ...input, runContext }, options);
@@ -385,6 +387,15 @@ export function withHostResolvedCli(
     },
   };
 }
+
+/** China build: no account or key of the person's own comes in. */
+function refuseOwnAccount(): void {
+  if (CN_BUILD) throw new Error('This edition runs on Gugu models only');
+}
+const ownAccountOperation = <T>(operation: () => Promise<T>) => connectionOperation(async () => {
+  refuseOwnAccount();
+  return operation();
+});
 
 async function connectionOperation<T>(operation: () => Promise<T>): Promise<Result<T, AgentConfigAuthError>> {
   try { return ok(await operation()); }
