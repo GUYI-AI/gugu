@@ -82,6 +82,20 @@ describe('a restart of a replying session', () => {
     expect(state()).toMatchObject({ lifecycle: 'working', lastTurnOutcome: 'none', queuedPrompts: [] });
   });
 
+  it('does not wait for ever on an engine that never ends its turn: it is restarted as a cut reply', async () => {
+    vi.useFakeTimers();
+    try {
+      apply({ type: 'WorkStarted' });
+      const settled = vi.fn();
+      const reply = endRunningReply('s1', async () => ({ success: true })).then(settled);
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await reply;
+      expect(settled).toHaveBeenCalledWith(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('leaves an idle session alone, whatever its last reply ended with', async () => {
     apply({ type: 'WorkStarted' });
     ended({ kind: 'stopped', stopReason: 'cancelled' });

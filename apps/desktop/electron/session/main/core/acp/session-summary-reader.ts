@@ -43,14 +43,18 @@ export async function readAcpSessionState(sessionId: string): Promise<SessionSta
  * record and answers the prompt. Killed mid-reply, it never writes the reply: its record holds the prompt alone, and
  * what the person was reading leaves the timeline once the runtime lets go of the turn.
  *
+ * An engine that does not end its turn within END_REPLY_MS is stopped as it is: the restart is also the way out of a stuck one.
+ *
  * Answers whether a reply was cut short: false when none ran, or it finished by itself before the stop reached it.
  */
+const END_REPLY_MS = 10_000;
 export async function endRunningReply(sessionId: string, cancelTurn: () => Promise<{ success: boolean }>): Promise<boolean> {
   const replying = (lifecycle: SessionState['lifecycle'] | undefined) => lifecycle === 'working' || lifecycle === 'cancelling';
   const summary = Object.values(await readAcpSessionSummaries()).find((row) => row.sessionId === sessionId);
   if (!replying(summary?.lifecycle)) return false;
   const handle = await initializeAcpRuntimeProcess();
   const replica = new ReplicaState<SessionState>(handle.client.session.state({ sessionId }, 'state'), { schema: sessionStateSchema });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await replica.ready;
     const ended = new Promise<SessionState>((resolve) => {
@@ -65,8 +69,11 @@ export async function endRunningReply(sessionId: string, cancelTurn: () => Promi
     if (replica.current().lifecycle === 'working' && !(await cancelTurn()).success) {
       throw new Error(`session ${sessionId} could not stop its running reply before restarting`);
     }
-    return workEndKind(sessionId, await ended) !== 'stop';
+    const stuck = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), END_REPLY_MS); });
+    const last = await Promise.race([ended, stuck]);
+    return last === null || workEndKind(sessionId, last) !== 'stop';
   } finally {
+    clearTimeout(timer);
     void replica.dispose();
   }
 }
