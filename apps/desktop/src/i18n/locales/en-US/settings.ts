@@ -619,7 +619,6 @@ export default {
     },
     "link": {
       "afterVerify": "After verifying the fingerprint independently, remove the old entry on this computer and reconnect.",
-      "startService": "Run gugu-server start on the device, then reconnect.",
       "deviceGone": "This device is no longer in your devices list.",
       "connectFailed": "Could not reconnect to this device.",
       "disconnectFailed": "Could not disconnect the device.",
@@ -654,14 +653,14 @@ export default {
       "user": "System user",
       "from": "Requested from",
       "code": "Code",
-      "warning": "Allow only if you just ran gugu-server login on the device yourself. Do not approve links sent by others.",
+      "warning": "Allow only if you just ran {{command}} login on the device yourself. Do not approve links sent by others.",
       "allow": "Allow {{host}}",
       "deny": "Not me, deny",
       "close": "Close",
       "final": {
         "approved": { "title": "Allowed", "body": "{{host}} will finish signing in within seconds, then show up in your devices and where agents run." },
         "denied": { "title": "Denied", "body": "This sign-in request was denied. The device will not sign in to your account." },
-        "expired": { "title": "Code expired", "body": "Codes are valid for 15 minutes. Run gugu-server login on the device again." },
+        "expired": { "title": "Code expired", "body": "Codes are valid for 15 minutes. Run {{command}} login on the device again." },
         "refused": { "title": "Machine limit reached" }
       }
     },
@@ -777,7 +776,7 @@ export default {
       },
       "warnings": {
         "lingerMissing": "Ask an admin to run the command below, or Gugu server stops on SSH disconnect and reboot.",
-        "noReboot": "No crontab available. After a reboot, run gugu-server service install.",
+        "noReboot": "No crontab available. After a reboot, run {{command}} service install.",
         "runsAsRoot": "Connected as root: agents can change any file on the machine. Use a regular user instead."
       },
       "failedAt": "Failed at “{{step}}”",
@@ -928,7 +927,6 @@ export default {
       "sshHostKeyChanged": "SSH host key changed",
       "sshOldEntry": "Old entry: {{location}}",
       "expired": "Sign-in expired (since {{time}})",
-      "offlineHint": "Run gugu-server status on the device to see why.",
       "relogin": "Sign in again",
       "reloginHint": "Signs in again over SSH; agents and files are kept",
       "signedOut": "Signed out"

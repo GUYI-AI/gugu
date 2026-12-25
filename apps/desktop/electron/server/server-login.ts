@@ -17,6 +17,7 @@
  */
 import { causeCode, egress, EgressError } from '@gugu/core/shared/egress'
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import os from 'node:os'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -388,7 +389,7 @@ async function finishApprovedLogin(
   if (!controllerOwnsUpdates(serverHome())) {
     const { restartServerAfterLogin } = await import('./server-service')
     try { restartServerAfterLogin(out) }
-    catch (error) { out(`Signed in, but the server could not be started: ${String(error)}. Run gugu-server start.`) }
+    catch (error) { out(`Signed in, but the server could not be started: ${String(error)}. Run ${serverCommand()} start.`) }
   }
   out(cliText().login.next)
   return 0

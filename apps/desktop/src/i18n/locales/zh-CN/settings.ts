@@ -619,7 +619,6 @@ export default {
     },
     "link": {
       "afterVerify": "独立核对指纹后，在本机移除这台设备的旧记录，再重新连接。",
-      "startService": "请在设备上运行 gugu-server start，然后重新连接。",
       "deviceGone": "这台设备已从你的设备列表移除。",
       "connectFailed": "未能重新连接这台设备。",
       "disconnectFailed": "未能断开设备连接。",
@@ -654,14 +653,14 @@ export default {
       "user": "系统用户",
       "from": "从这个地址发起",
       "code": "短码",
-      "warning": "仅当你本人刚在该设备上执行了 gugu-server login 时才点击允许。请勿批准他人发来的链接。",
+      "warning": "仅当你本人刚在该设备上执行了 {{command}} login 时才点击允许。请勿批准他人发来的链接。",
       "allow": "允许 {{host}} 登录",
       "deny": "不是我，拒绝",
       "close": "关闭",
       "final": {
         "approved": { "title": "已允许", "body": "{{host}} 将在几秒内完成登录，随后显示在设备列表和「在哪跑」中。" },
         "denied": { "title": "已拒绝", "body": "此登录请求已被拒绝，该设备不会登录你的账号。" },
-        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 gugu-server login。" },
+        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 {{command}} login。" },
         "refused": { "title": "已达机器上限" }
       }
     },
@@ -777,7 +776,7 @@ export default {
       },
       "warnings": {
         "lingerMissing": "请管理员运行下面这条命令，否则断开 SSH 或重启后咕咕 server 会停。",
-        "noReboot": "没有可用的 crontab，重启后需运行 gugu-server service install。",
+        "noReboot": "没有可用的 crontab，重启后需运行 {{command}} service install。",
         "runsAsRoot": "正以 root 连接，智能体将能改动整台机器的文件。建议改用普通用户。"
       },
       "failedAt": "在「{{step}}」步骤失败",
@@ -928,7 +927,6 @@ export default {
       "sshHostKeyChanged": "SSH 主机指纹已变更",
       "sshOldEntry": "旧记录：{{location}}",
       "expired": "登录已失效（{{time}}起）",
-      "offlineHint": "请在该设备上运行 gugu-server status 查看原因。",
       "relogin": "重新登录",
       "reloginHint": "经 SSH 重新登录，智能体和文件保留",
       "signedOut": "已退出登录"

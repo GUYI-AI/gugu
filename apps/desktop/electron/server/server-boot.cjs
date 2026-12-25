@@ -93,7 +93,7 @@ function assertAccountLayoutReady(home) {
   const candidates = inspectAccountLayout(home)
   assertSingleAccount(home, candidates)
   if (candidates.some(account => account.dir !== path.join(home, 'account'))) {
-    throw new Error(`需要先执行 gugu-server start 迁移账号目录：${candidates.map(account => `${account.email ?? account.id} (${account.dir})`).join(', ')}`)
+    throw new Error(`需要先执行 GUGU_SERVER_HOME="${home}" "${home}/current/bin/gugu-server" start 迁移账号目录：${candidates.map(account => `${account.email ?? account.id} (${account.dir})`).join(', ')}`)
   }
 }
 function migrateAccountLayout(home) {

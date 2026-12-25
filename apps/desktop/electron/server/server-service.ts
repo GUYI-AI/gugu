@@ -5,6 +5,7 @@ import { serverHome } from './server-home';
  * and their termination policy leaves tmux sessions intact. Installation reports success only
  * after the target supervisor and account packages are running.
  */
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { windowsSystemProgram, execFileSync } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -202,7 +203,7 @@ export function restartServerAfterLogin(out: Out): void {
     out(running ? 'Server is running and will pick up the account.' : 'Server start requested.')
     return
   }
-  if (running) { out(`An active process already holds the server lock (pid ${running.pid}). Run gugu-server status for details.`); return }
+  if (running) { out(`An active process already holds the server lock (pid ${running.pid}). Run ${serverCommand()} status for details.`); return }
   let result: { ok: boolean; out: string }
   if (process.platform === 'linux' && fs.existsSync(unitPath())) {
     result = startSystemdService()
@@ -212,11 +213,11 @@ export function restartServerAfterLogin(out: Out): void {
     if (!result.ok) result = tryRun('launchctl', ['kickstart', `user/${uid}/${names().launchdLabel}`])
   } else {
     const keeper = liveKeeperPid(home)
-    if (keeper) { out(`The server keeper is already running (pid ${keeper}). Run gugu-server status for details.`); return }
+    if (keeper) { out(`The server keeper is already running (pid ${keeper}). Run ${serverCommand()} status for details.`); return }
     result = { ok: Boolean(startDetached(serviceExecutable())), out: 'The background server could not be started' }
   }
-  if (!result.ok) out(`Signed in, but the server could not be started: ${result.out}. Run gugu-server start.`)
-  else out('Server start requested. Run gugu-server status to check its PID and version.')
+  if (!result.ok) out(`Signed in, but the server could not be started: ${result.out}. Run ${serverCommand()} start.`)
+  else out(`Server start requested. Run ${serverCommand()} status to check its PID and version.`)
 }
 
 /** A manager-owned stop must inhibit its restart policy, including TERM escalation. */
