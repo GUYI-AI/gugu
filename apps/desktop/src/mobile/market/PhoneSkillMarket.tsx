@@ -81,7 +81,7 @@ export const PhoneSkillMarket = observer(function PhoneSkillMarket({ devices }: 
 })
 
 /** A skill's page on the phone: the desktop page in a sheet; its button checks, then asks which computers. */
-export const PhoneSkillDetail = observer(function PhoneSkillDetail({ id, devices, onClose, onOpen, backLabel }: {
+const PhoneSkillDetail = observer(function PhoneSkillDetail({ id, devices, onClose, onOpen, backLabel }: {
   id: string; devices: readonly Device[]; onClose: () => void; onOpen?: (id: string) => void; backLabel?: string
 }) {
   const { theme } = useTheme()

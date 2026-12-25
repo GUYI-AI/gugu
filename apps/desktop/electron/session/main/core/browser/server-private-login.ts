@@ -23,7 +23,7 @@ export interface PrivateLoginInput {
   website?: (url: string, origin: string) => void;
   timeouts?: { loadMs?: number; confirmMs?: number };
 }
-export type PrivateLoginStatus = 'submitted_unconfirmed' | 'person_interaction_required' | 'not_filled';
+type PrivateLoginStatus = 'submitted_unconfirmed' | 'person_interaction_required' | 'not_filled';
 /** `error`: why nothing was filled in, for the Agent. */
 export interface PrivateLoginOutcome { status: PrivateLoginStatus; cookies: number; error?: string }
 
