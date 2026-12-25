@@ -3,14 +3,13 @@ import { app } from 'electron';
 import { windowControlsPath } from '../../../../foundation/mac-native';
 import { createGitStatusClient } from '@gugu/session-core/git/status-worker';
 import {
-  createBoundExec,
   type BoundExec,
   type ExecBufferResult,
   type ExecOptions,
   type ExecResult,
 } from '@gugu/session-core/exec';
 import { contains, FilesRuntime } from '@gugu/session-core/files';
-import { GitRuntime } from '@gugu/session-core/git';
+import { GitRuntime, createGitExec } from '@gugu/session-core/git';
 import { ResourceMap } from '@gugu/session-core/lib';
 import { spawnFsWatchWorker } from '@gugu/session-core/services/fs-watch/worker';
 import type { Lease } from '@gugu/session-shared';
@@ -73,8 +72,8 @@ class DynamicGitExec implements BoundExec {
   }
 
   private current(): BoundExec {
-    return createBoundExec({
-      file: getGitExecutable(this.connectionId),
+    return createGitExec({
+      executable: getGitExecutable(this.connectionId),
       cwd: this.cwd,
       env: this.env,
     });

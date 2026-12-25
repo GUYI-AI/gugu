@@ -121,7 +121,10 @@ async function programFolders(files: readonly (string | undefined)[], home: stri
  * empty file, or an empty folder when asked for a path below it. A folder it must be: git does not see an empty one, while
  * the file is in the person's `git status` and stops every `git add` inside, where it is a device.
  */
-const mountable = (path: string) => (process.platform === 'linux' && !existsSync(path) ? join(path, '-') : path);
+// A `.git` path (the whole dir on a non-repo, or a redirect file) must block creation as /dev/null, not be made an empty
+// folder git would then read as its own; only the harness config placeholders get the git-invisible empty-folder.
+const inGit = (path: string) => /(?:^|[\\/])\.git(?:[\\/]|$)/.test(path);
+const mountable = (path: string) => (process.platform === 'linux' && !existsSync(path) && !inGit(path) ? join(path, '-') : path);
 
 /**
  * git's own settings inside. The person's are hidden with their home folder, so the name for a commit comes along; and
@@ -149,7 +152,13 @@ export async function sandboxAcpSpawn(
   load: SrtLoader = loadSrt
 ): Promise<AgentHostAcpSpawn> {
   if (!plan) return spawn;
-  scope.add(async () => { for (const folder of [plan.tmp, plan.handed]) await rm(folder, { recursive: true, force: true }); });
+  scope.add(async () => {
+    for (const folder of [plan.tmp, plan.handed]) await rm(folder, { recursive: true, force: true });
+    // The `.git/commondir` seeded with `.` (sandbox-plan) is ours to take back once this launch's mount is gone.
+    for (const kept of plan.keep.filter((path) => /[\\/]\.git[\\/]commondir$/.test(path))) {
+      if (await readFile(kept, 'utf8').then((text) => text.trim() === '.', () => false)) await rm(kept, { force: true });
+    }
+  });
   const srt = await startSrt(load);
   const home = await realpath(homedir());
 

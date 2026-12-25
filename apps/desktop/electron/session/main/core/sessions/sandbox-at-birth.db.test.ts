@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -164,6 +165,31 @@ it('what a killed Gugu left in the place of a file goes at the next start, and n
   }
 });
 
+it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', async () => {
+  const { planSandbox } = await import('../acp/sandbox-plan');
+  const root = await mkdtemp(join(tmpdir(), 'sandbox-git-'));
+  const config = join(root, 'config'); await mkdir(config);
+  const plan = (cwd: string) => planSandbox({ providerId: 'claude', cwd }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CLAUDE_CONFIG_DIR: config } } as never, false);
+  try {
+    const repo = join(root, 'repo'); await mkdir(repo); execFileSync('git', ['init', '-q', repo]);
+    const { keep } = await plan(repo);
+    // A real repo: the redirect files are kept read-only, and commondir is seeded with git's own default.
+    for (const name of ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree']) expect(keep).toContain(join(repo, name));
+    expect(keep).not.toContain(join(repo, '.git'));
+    expect(await readFile(join(repo, '.git', 'commondir'), 'utf8')).toBe('.');
+    // An existing commondir is left untouched.
+    await writeFile(join(repo, '.git', 'commondir'), '../somewhere');
+    await plan(repo);
+    expect(await readFile(join(repo, '.git', 'commondir'), 'utf8')).toBe('../somewhere');
+    // A linked-worktree .git (a file) or no repo: the whole .git is kept.
+    const wtfile = join(root, 'wt'); await mkdir(wtfile); await writeFile(join(wtfile, '.git'), 'gitdir: /elsewhere');
+    expect((await plan(wtfile)).keep).toContain(join(wtfile, '.git'));
+    expect((await lstat(join(wtfile, '.git'))).isFile()).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('a config a harness cannot start without is made when missing, and left alone when there', async () => {
   const { planSandbox } = await import('../acp/sandbox-plan');
   const root = await mkdtemp(join(tmpdir(), 'sandbox-plan-'));
@@ -179,6 +205,8 @@ it('a config a harness cannot start without is made when missing, and left alone
     const { tmp, handed, keep } = await plan();
     // Codex may write nothing a Claude outside would obey either.
     expect(keep).toEqual(expect.arrayContaining(['.codex', '.mcp.json', '.claude'].map((name) => join(cwd, name))));
+    // No repo here: the whole .git is kept, so the agent cannot forge one Gugu would read.
+    expect(keep).toContain(join(cwd, '.git'));
     expect(await readFile(join(config, 'config.toml'), 'utf8')).toBe('model = "mine"');
     await Promise.all([tmp, handed].map((folder) => rm(folder, { recursive: true })));
   } finally {

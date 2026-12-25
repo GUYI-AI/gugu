@@ -1,4 +1,5 @@
 export { GitRuntime, type GitRuntimeOptions } from './git-runtime';
+export { createGitExec } from './git-env';
 export { classifyCloneRepositoryError, gitErrorMessage, isNotRepositoryInspectionError, toGitCommandError } from './errors';
 export { computeBaseRef } from './utils';
 export type {

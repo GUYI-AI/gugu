@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,6 +116,46 @@ describe('sandboxAcpSpawn', () => {
     expect(srt.unregisterCommandNetworkLists).toHaveBeenCalledWith(commandId);
     await expect(stat(plan.tmp)).rejects.toThrow('ENOENT');
     await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
+  });
+
+  it.runIf(process.platform === 'linux')('masks a missing .git path to block creation, and takes back the commondir it seeded', async () => {
+    const plan = await sandboxPlan();
+    const project = join(root, 'project');
+    await mkdir(join(project, '.git'), { recursive: true });
+    const commondir = join(project, '.git/commondir');
+    await writeFile(commondir, '.');                       // as sandbox-plan seeds it
+    const worktreeConfig = join(project, '.git/config.worktree'); // missing
+    plan.keep = ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree'].map((name) => join(project, name));
+    const { srt, load } = fakeSrt();
+    vi.resetModules();
+    const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
+    const scope = createScope();
+    const result = await sandboxAcpSpawn(launch(), plan, scope, load);
+    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { denyWrite: string[] } };
+    // The seeded commondir is bound read-only as itself; the missing .git file is masked (not an empty folder git would read).
+    expect(filesystem.denyWrite).toContain(commondir);
+    expect(filesystem.denyWrite).toContain(worktreeConfig);
+    expect(filesystem.denyWrite).not.toContain(join(worktreeConfig, '-'));
+    // The launch over, a commondir that is still just '.' is ours to remove.
+    result.release?.();
+    await scope.dispose();
+    await expect(stat(commondir)).rejects.toThrow('ENOENT');
+  });
+
+  it.runIf(process.platform === 'linux')('leaves a commondir that is not just our seed', async () => {
+    const plan = await sandboxPlan();
+    const project = join(root, 'project');
+    await mkdir(join(project, '.git'), { recursive: true });
+    const commondir = join(project, '.git/commondir');
+    await writeFile(commondir, '../real');                 // a real linked worktree's, not our seed
+    plan.keep = [join(project, '.git/commondir')];
+    const { load } = fakeSrt();
+    vi.resetModules();
+    const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
+    const scope = createScope();
+    (await sandboxAcpSpawn(launch(), plan, scope, load)).release?.();
+    await scope.dispose();
+    expect(await readFile(commondir, 'utf8')).toBe('../real');
   });
 
   it('git inside knows the person\'s name, and nothing of the folders that stand for missing files', async () => {

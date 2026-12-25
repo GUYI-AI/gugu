@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rmdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
@@ -57,6 +57,28 @@ export async function sandboxAtBirth(input: {
 const projectOrders = (): string[] => pluginRegistry.getAll().flatMap(({ capabilities }) => capabilities.sessionBundle.sandbox?.keep.project ?? []);
 
 /**
+ * @@@git-redirect-guard - what git runs a command from in a project, and the files that say where it reads those from.
+ * A real repo: keep `.git/hooks`, `.git/config` read-only, and the redirect files too — `.git/commondir` (seeded with the
+ * default `.`, git's own meaning of "the common dir is this one"), `.git/config.worktree`. Read-only, the agent cannot
+ * repoint git at a config it wrote. No repo, or a linked-worktree `.git` file (git already fails in the sandbox there):
+ * keep the whole `.git`, so the agent cannot forge one Gugu's own `git status`/`diff` would then read.
+ */
+async function plannedGitGuard(project: string): Promise<string[]> {
+  const gitDir = join(project, '.git');
+  const stat = await lstat(gitDir).catch(() => null);
+  if (!stat?.isDirectory()) return [gitDir];
+  const commondir = join(gitDir, 'commondir');
+  if (!existsSync(commondir)) await writeFile(commondir, '.');
+  return ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree'].map((name) => join(project, name));
+}
+
+/** The `.git/commondir` we seeded with `.` (only ever that content): removed once no sandboxed session needs it. */
+async function clearSeededCommondir(project: string): Promise<void> {
+  const commondir = join(project, '.git', 'commondir');
+  if (await readFile(commondir, 'utf8').then((text) => text.trim() === '.', () => false)) await rm(commondir, { force: true }).catch(() => {});
+}
+
+/**
  * A Gugu that was killed leaves the empty folders srt put where a kept path was missing (`sandbox-acp-spawn.ts`). One in
  * the place of a file keeps anyone from making that file. A folder by such a name is only ever that one, and goes only if empty.
  */
@@ -64,7 +86,11 @@ export async function clearSandboxLeftovers(): Promise<void> {
   const boxed = await db.selectDistinct({ path: workspaces.path }).from(sessions)
     .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId)).where(sql`json_extract(${sessions.config}, '$.sandbox') = 1`);
   const files = projectOrders().filter((name) => name.endsWith('.json'));
-  for (const { path } of boxed) for (const file of path ? files : []) await rmdir(join(path!, file)).catch(() => {});
+  for (const { path } of boxed) {
+    if (!path) continue;
+    for (const file of files) await rmdir(join(path, file)).catch(() => {});
+    await clearSeededCommondir(path);
+  }
 }
 
 const HOST_FILE = /\/[^"'\s]*\/gugu-platform-[\w.-]+/g;
@@ -104,12 +130,13 @@ export async function planSandbox(
     if (path.endsWith(sep)) await mkdir(path, { recursive: true });
     else if (!existsSync(path)) await writeFile(path, path.endsWith('.json') ? '{}' : '');
   }
+  const gitKeep = await plannedGitGuard(project);
   return {
     write: [project, ...configRoots, tmp!],
     // Gugu's tools, prompts and skills for this engine, and this start's own settings files.
     read: [handed!, join(resolveGuguHome(process.env), 'capability-packages'), ...await hostFiles(input.sessionMeta)],
     // git runs hooks and config from the project whenever anything outside runs git there.
-    keep: [...under([project], ['.git/hooks', '.git/config', ...projectOrders()]), ...under(configRoots, declared.keep.configRoot)],
+    keep: [...gitKeep, ...under([project], [...projectOrders()]), ...under(configRoots, declared.keep.configRoot)],
     hide: under(configRoots, signIn.map(({ path }) => path)),
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
