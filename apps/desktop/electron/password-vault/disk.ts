@@ -8,6 +8,9 @@ import type { VaultFeatureOperation } from './feature-guard'
 
 const MAX_BYTES = 32 * 1024 * 1024
 const absent = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
+// What `write` leaves of one of this vault's files when the process stops before its rename. The rename is what writes a
+// file, so this never was one. Any other name is somebody's file, and counts.
+const unfinished = /^[\w-]+\.(?:json|audit)\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/
 // @@@windows-disk - Windows has no POSIX mode bits and cannot open a directory to fsync it: there the per-user
 // profile's ACL guards the root, and a rename is the last step.
 const posix = process.platform !== 'win32'
@@ -64,10 +67,11 @@ export class VaultDisk {
       return bytes
     } catch (error) { if (absent(error)) return null; throw diskError(error) }
   }
+  /** The files written under a directory; an unfinished write is none. */
   async list(relative: string): Promise<string[]> {
     await this.ready(); this.current()
     const path = relative === '.' ? this.root : this.path(relative)
-    try { await this.directory(path, false); this.current(); const files = await readdir(path); this.current(); return files }
+    try { await this.directory(path, false); this.current(); const files = await readdir(path); this.current(); return files.filter(file => !unfinished.test(file)) }
     catch (error) { if (absent(error)) return []; throw diskError(error) }
   }
   async write(relative: string, bytes: Buffer): Promise<void> {

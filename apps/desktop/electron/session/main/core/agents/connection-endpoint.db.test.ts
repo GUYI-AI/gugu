@@ -19,6 +19,8 @@ vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
 vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
 // Recording a live setting broadcasts the changed row to windows; there are none here.
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
+// The bundled converter is a separate binary; what a launch is told about it is what these tests read.
+vi.mock('./conversion-routers', () => ({ convertedBaseUrl: vi.fn(async () => 'http://127.0.0.1:1/v1') }));
 const { saveCustomModel, listCustomModels, storedCustomModel, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, detectCustomModelProtocols, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
 const { recordLiveSessionSetting } = await import('@main/core/sessions/record-live-session-setting');
 const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
@@ -247,6 +249,15 @@ it.each(['claude', 'codex', 'opencode'])('%s launch receives the selected model,
   expect(JSON.stringify(context)).not.toContain('fixture-secret');
   if (provider === 'codex') expect(context.extraArgs).toContain('model="model:1"');
 });
+it.each([['openai-chat-completions', '1'], ['openai-responses', undefined]] as const)(
+  'a Codex launch on a %s connection says whether it goes through the format converter',
+  async (protocol, converted) => {
+    const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null,
+      endpoints: [{ protocol, baseUrl: 'https://provider.test/v1' }], models: [{ id: 'gpt-6-luna' }] });
+    session('converter', 'codex', customModelOptionId({ connectionId: record.id, modelId: 'gpt-6-luna' }));
+    const context = await resolveCustomModelRunContext('codex', 'converter', undefined, true);
+    expect(context.credentialEnv?.GUGU_CODEX_CONVERTED_CONNECTION).toBe(converted);
+  });
 it('Antigravity chat sessions assert the selected model by its gateway id; the gateway environment alone does not choose', async () => {
   // agy lists the gateway's whole catalog and runs its first entry (agy 1.5.24: "Setting default model override: <first>"),
   // so the second model of a relay must be asserted on the chat leg, by the gateway's own id.
