@@ -69,6 +69,7 @@ import { createLogger } from '../lib/logger'
 import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
 import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { marketExpertCopy } from '../../src/session/shared/extensions/market-experts'
 
 const log = createLogger('gugu-mcp-host')
 
@@ -2688,8 +2689,8 @@ const EXPERT_SKILLS = z.array(z.object({
   description: z.string().min(1).max(1024).describe('When to use it: the agent loads the skill when this matches.'),
   body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
 })).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
-// What expert_list shows of each expert; expert_get adds the team's people and the body.
-const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
+// What expert_list shows of each expert; expert_get adds the team's people, the body and the skills.
+const EXPERT_LIST_FIELDS = ['id', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
 
 // The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
 async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
@@ -2717,8 +2718,31 @@ async function carriedExpertBlock(deps, agentId) {
   return expertBlock(expert, carried.team_id ? rows.find((row) => row.id === carried.team_id) ?? null : null)
 }
 
+// `market:<id>`: one of the market's experts, by its id there.
+const marketIdOf = (expertId) => expertId.startsWith('market:') ? expertId.slice('market:'.length) : null
+
+async function marketExpertOf(expertId, deps) {
+  if (!deps.expertMarket) throw new Error(`${expertId}: this computer does not read the expert market`)
+  return (await deps.expertMarket()).expert(marketIdOf(expertId))
+}
+
+function marketExpertRow({ id, name, profession, category, description, tags, quickPrompts }) {
+  return { id: `market:${id}`, name, profession, category, description, tags, quick_prompts: quickPrompts }
+}
+
+async function savedExpertOf(expertId, deps) {
+  const [row] = await expertRows(deps, deps.context.agentId, { ids: [expertId] })
+  if (!row) throw new Error(`expert_get: no expert ${expertId} you can read`)
+  const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
+  return {
+    row: withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'),
+    skills: await deps.restGet(`expert_skills?expert_id=eq.${enc(expertId)}&select=name,description,body&order=sort_order`, 'identity'),
+  }
+}
+
 async function handleExpert(args, deps) {
   if (args.action === 'save') {
+    if (args.expert_id !== undefined && marketIdOf(args.expert_id)) throw new Error(`expert_save: ${args.expert_id} is the market's; save your owner's version as a new expert, without expert_id`)
     // The picture is checked before anything is saved: a file that is no picture fails the whole call.
     const picture = args.avatar_path === undefined ? null : await ownAvatarPicture(args.avatar_path, deps, 'expert_save')
     // No skills given: the eight-argument form, which every backend has and which leaves the skills as they are.
@@ -2735,20 +2759,35 @@ async function handleExpert(args, deps) {
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
-    const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
+    // The account's experts, then the market's it has not installed. A host without a market (a server) has only the first.
+    const [rows, offered] = await Promise.all([
+      expertRows(deps, deps.context.agentId, { kind: 'expert' }),
+      deps.expertMarket ? deps.expertMarket().then((market) => market.experts()).then(({ experts }) => experts) : [],
+    ])
+    const own = rows.filter((row) => row.owner_user_id !== null)
     const timeZone = getLocalTimeZone()
-    return rows.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }, timeZone, 'updated_at'))
+    return [
+      ...own.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: true }, timeZone, 'updated_at')),
+      ...offered.filter((expert) => !own.some((row) => row.market_id === expert.id)).map((expert) => ({ ...marketExpertRow(expert), mine: false })),
+    ]
   }
   if (args.action === 'get') {
-    const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
-    if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
-    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
-    return JSON.stringify(withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'))
+    const { row, skills } = marketIdOf(args.expert_id)
+      ? await marketExpertOf(args.expert_id, deps).then((expert) => ({ row: { ...marketExpertRow(expert), body: expert.body, avatar: expert.avatarUrl, mine: false }, skills: expert.skills }))
+      : await savedExpertOf(args.expert_id, deps)
+    if (args.skill === undefined) return JSON.stringify({ ...row, skills: skills.map(({ name, description }) => ({ name, description })) })
+    const skill = skills.find(({ name }) => name === args.skill)
+    if (!skill) throw new Error(`expert_get: expert ${args.expert_id} has no skill ${args.skill}`)
+    return JSON.stringify(skill)
   }
   if (args.action === 'use') {
-    await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
-    if (args.expert_id === null) return 'Expert taken off: from now on you follow no expert.'
-    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
+    // One of the market's is installed for the account first, as when a person picks it: what an agent carries is the account's copy.
+    const expertId = args.expert_id !== null && marketIdOf(args.expert_id)
+      ? await marketExpertOf(args.expert_id, deps).then((market) => deps.restRpc('install_market_expert', { p_market_id: market.id, p_version: market.version, p_expert: marketExpertCopy(market) }, 'identity'))
+      : args.expert_id
+    await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: expertId, p_team_id: null }, 'identity')
+    if (expertId === null) return 'Expert taken off: from now on you follow no expert.'
+    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [expertId] })
     return `Expert put on. From now on, follow it:\n${expertBlock(expert, null)}`
   }
   throw new Error(`expert: unknown action ${args.action}`)
@@ -4033,7 +4072,7 @@ export const TOOL_DEFS = [
     }),
     handler: (args, deps) => handleProfile({ ...args, action: 'update' }, deps),
   },
-  // ── expert_ ── 专家:平台预置的(市场)和主人名下的(本主人的 Agent 存的);挂哪个专家在 identity.agent_experts
+  // ── expert_ ── 专家:主人名下的(自己写的、从市场装的)在 identity.experts,市场里还没装的以 market:<id> 列出;挂哪个专家在 identity.agent_experts
   {
     name: 'expert_save',
     writer: true,
@@ -4049,21 +4088,21 @@ export const TOOL_DEFS = [
   },
   {
     name: 'expert_list',
-    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
-    schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
+    description: 'Experts you can use: your owner\'s, written or installed (mine:true), and the market\'s not installed yet (mine:false, id market:<id>). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
+    schema: z.object({ ...listWindowShape }),
     list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
     handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
   },
   {
     name: 'expert_get',
-    description: 'One expert in full, with its body; a team with its lead and members.',
-    schema: z.object({ expert_id: z.string() }),
+    description: 'One expert in full, with its body and the names of its skills; with skill, that skill\'s SKILL.md text.',
+    schema: z.object({ expert_id: z.string(), skill: z.string().optional() }),
     handler: (args, deps) => handleExpert({ ...args, action: 'get' }, deps),
   },
   {
     name: 'expert_use',
     writer: true,
-    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. Only when your owner asks.',
+    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. One of the market\'s is installed for your owner first. Only when your owner asks.',
     schema: z.object({ expert_id: z.string().nullable() }),
     handler: (args, deps) => handleExpert({ ...args, action: 'use' }, deps),
   },
