@@ -1,5 +1,5 @@
 // @@@moved-paths Full paths an account's data names in the folders the window used, once the account has its own copy.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -12,12 +12,14 @@ vi.mock('@main/db/client', () => ({ get db() { return mocks.db; } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import { KV } from '@main/db/kv';
-import { migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
+import { canonicalPathMoves, migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
 import { moveSkillSettings, newPlaceOf } from './moved-paths';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let shared: string, account: string, machine: string, home: string;
 const path = (table: string, id: string) => (fixture.sqlite.prepare(`SELECT path FROM ${table} WHERE id = ?`).get(id) as { path: string }).path;
+/** The window put these in the account's App sources. */
+const brought = (...ids: string[]) => writeFileSync(join(account, 'app-sources', '.brought.json'), JSON.stringify(ids));
 const start = () => migrateCanonicalPaths(join(account, 'record.json'));
 const skills = new KV<{ enabled: Record<string, boolean>; folders: string[]; imported: { dir: string; from: string }[]; market: { dir: string; id: string }[] }>('skill-library');
 
@@ -28,6 +30,7 @@ beforeEach(async () => {
   account = mocks.userData = join(shared, 'accounts', 'a');
   machine = join(shared, 'machine-home'); home = join(account, 'home');
   for (const dir of [join(shared, 'app-sources', 'notes', 'src'), join(shared, 'app-sources', 'left'), join(account, 'app-sources', 'notes', 'src')]) mkdirSync(dir, { recursive: true });
+  brought('notes');
   vi.stubEnv('GUGU_HOME', home); vi.stubEnv('GUGU_MACHINE_HOME', machine);
   fixture.sqlite.exec(`
     INSERT INTO projects (id, name, path) VALUES ('notes', 'notes', '${join(shared, 'app-sources', 'notes')}'), ('left', 'left', '${join(shared, 'app-sources', 'left')}'), ('own', 'own', '${shared}');
@@ -50,8 +53,18 @@ it('an old session works in the account\'s copy of the App\'s source, and what i
 it('a source not copied yet stays where it is until it is', () => {
   start();
   expect(path('projects', 'left')).toBe(join(shared, 'app-sources', 'left'));
-  mkdirSync(join(account, 'app-sources', 'left'));
+  mkdirSync(join(account, 'app-sources', 'left')); brought('notes', 'left');
   start();
+  expect(path('projects', 'left')).toBe(join(account, 'app-sources', 'left'));
+});
+
+it('where the account had its own source of the App, an old session stays in the one it worked in', async () => {
+  for (const [root, text] of [[shared, 'the old agent\'s'], [account, 'another App']] as const) writeFileSync(join(root, 'app-sources', 'notes', 'src', 'a.ts'), text);
+  mkdirSync(join(account, 'app-sources', 'left')); brought('left');
+  expect(canonicalPathMoves().map(({ id }) => id)).toEqual(['left']);
+  start();
+  expect(readFileSync(join(path('workspaces', 'ws'), 'a.ts'), 'utf8')).toBe('the old agent\'s');
+  expect(path('projects', 'notes')).toBe(join(shared, 'app-sources', 'notes'));
   expect(path('projects', 'left')).toBe(join(account, 'app-sources', 'left'));
 });
 

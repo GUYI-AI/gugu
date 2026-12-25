@@ -17,7 +17,7 @@ vi.mock('@main/db/client', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-import { claudeProjectKey, copyClaudeHistoryForMovedFolders, migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
+import { canonicalPathMoves, claudeProjectKey, copyClaudeHistoryForMovedFolders, migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';
 
@@ -75,6 +75,8 @@ describe('canonical-path migration', () => {
 
   it('a row whose spelling another row already holds is left as it was, and said', () => {
     fixture.sqlite.exec(`INSERT INTO workspaces (id, kind, location, type, path, key) VALUES ('ws-dupe', 'path', 'local', 'local', '${real}', '${computeWorkspaceKey(real as CanonicalPath)}');`);
+    // Nor does what goes by its folder's path go ahead of it.
+    expect(canonicalPathMoves().map((m) => m.id)).toEqual(['00000000-0000-4000-8000-000000000001']);
     const { moved, conflicts } = migrateCanonicalPaths(join(base, 'record.json'));
     expect(conflicts).toEqual([{ table: 'workspaces', id: 'ws-home', path: alias }]);
     expect(moved.map((m) => m.id)).toEqual(['00000000-0000-4000-8000-000000000001']);

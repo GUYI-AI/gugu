@@ -4,7 +4,7 @@ import { copyFile, link, lstat, mkdir, readdir, rename, rm, statfs } from 'node:
 import path from 'node:path'
 import { agentOwnerUserId, readDeviceRuntimeOwner } from '@gugu/core'
 import { dataPath, homePath, type DataName } from '@gugu/core/local/state/localData'
-import { SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR } from '../../shared/session-layout'
+import { BROUGHT_APP_SOURCES, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR } from '../../shared/session-layout'
 import {
   ANTIGRAVITY_TOKEN, antigravitySignInSaved, APP_INSTALL_DIRECTORIES, APP_INSTALL_DIRECTORY, BACKEND_SESSION_PREFIX, claudeIdentityAt,
   codexAuthIdentity, createClaudeCredentialStore, CURRENT_DB_FILENAME, decodeTmuxSessionName, defaultTmuxBackendDeps, mergeAccount, oauthIsOlder,
@@ -241,12 +241,13 @@ function carrier({ windowData, accountData, machineHome, accountId, warn, stoppe
       const names = wanted(name) ? [name] : before!.filter(one => one.startsWith(`${name}/`))
       try { return names.length ? await list() : [] } catch (error) { leave(names, error); return [] }
     },
-    /** Whole or not at all: copied aside, then renamed over nothing, or an empty folder. */
-    async whole(from: string, to: string, how: Partial<Copy> = {}): Promise<boolean> {
+    /** Whole or not at all: copied aside, then renamed over nothing, or an empty folder; `first` right before that. */
+    async whole(from: string, to: string, how: Partial<Copy> = {}, first?: () => void): Promise<boolean> {
       if (!await present(from)) return false
       if (await present(to) && !((await lstat(to)).isDirectory() && !(await readdir(to)).length)) return false
       await copyAside(from, how)
       await mkdir(path.dirname(to), { recursive: true, mode: 0o700 })
+      first?.()
       await rm(to, { recursive: true, force: true })
       await rename(partial, to)
       flush(path.dirname(to))
@@ -338,8 +339,15 @@ async function bringApps(by: Carrier): Promise<void> {
       return true
     })
   }
+  // An account that had its own source under the same id keeps it, and older agents go on in the window's. Written down as
+  // each comes: afterwards one brought before a carry was cut short looks like the account's own.
+  const list = by.inAccount('app-sources', BROUGHT_APP_SOURCES), brought = new Set(recordAt<string[]>(list))
   for (const id of await by.listed('app-sources', () => namesIn(by.inWindow('app-sources')))) {
-    await by.attempt(`app-sources/${id}`, () => by.whole(by.inWindow('app-sources', id), by.inAccount('app-sources', id), { durable: false }))
+    await by.attempt(`app-sources/${id}`, async () => {
+      const came = await by.whole(by.inWindow('app-sources', id), by.inAccount('app-sources', id), { durable: false }, () => writeWhole(list, JSON.stringify([...brought.add(id)])))
+      if (!came && !brought.has(id)) by.warn('the account has a source of its own for this App; older agents go on in the one from before', { name: id })
+      return came
+    })
   }
   await by.attempt('app-inbox-sources.json', () => by.whole(by.inWindow('app-inbox-sources.json'), by.inAccount('app-inbox-sources.json')))
 }

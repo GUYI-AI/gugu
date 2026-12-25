@@ -329,6 +329,36 @@ describe('bringing what the window kept into an account', () => {
     expect(existsSync(path.join(account(A), '.window-data-carrying'))).toBe(false)
   })
 
+  describe('an App source the account has too', () => {
+    const list = () => json(account(A), 'app-sources', '.brought.json')
+    beforeEach(() => write('other source', root, 'app-sources', 'other', 'index.html'))
+
+    it('stays the account\'s own, and is not among those that came', async () => {
+      write('own', account(A), 'app-sources', 'mine', 'index.html')
+      await start()
+      expect([text(account(A), 'app-sources', 'mine', 'index.html'), text(account(A), 'app-sources', 'other', 'index.html')]).toEqual(['own', 'other source'])
+      expect([list(), warned, left()]).toEqual([['other'], ['mine'], []])
+    })
+
+    it('is one that came, when it is there from a carry cut short', async () => {
+      const there = path.join(account(A), 'app-sources', 'mine')
+      await expect(start(A, { stopped: () => existsSync(there) })).rejects.toThrow(CarryStoppedError)
+      expect([existsSync(there), existsSync(path.join(account(A), 'app-sources', 'other'))]).toEqual([true, false])
+      await start()
+      expect([list(), warned]).toEqual([['mine', 'other'], []])
+    })
+
+    it('is the account\'s own, when it could not come at first and the account made one meanwhile', async () => {
+      disk.onCopy = from => { if (from.includes('app-sources')) throw new Error('EIO') }
+      await start()
+      expect(left().sort()).toEqual(['app-sources/mine', 'app-sources/other'])
+      Object.assign(disk, { onCopy: null }); warned = []
+      write('own', account(A), 'app-sources', 'mine', 'index.html')
+      await start()
+      expect([list(), warned, text(account(A), 'app-sources', 'mine', 'index.html')]).toEqual([['other'], ['mine'], 'own'])
+    })
+  })
+
   it('stops when the account is left, without its marker, and goes on at the next start', async () => {
     let asked = 0
     await expect(start(A, { stopped: () => ++asked > 8 })).rejects.toThrow()

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { and, eq, ne } from 'drizzle-orm';
 import { canonicalPath, type CanonicalPath } from '@gugu/session-core/files';
-import { db } from '@main/db/client';
+import { db, type AppDb, type DrizzleTx } from '@main/db/client';
 import { projects, workspaces } from '@main/db/schema';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';
@@ -48,10 +48,11 @@ type CanonicalPathMigration = {
   conflicts: { table: 'projects' | 'workspaces'; id: string; path: string }[];
 };
 
+type Move = CanonicalPathMigrationRecord['moved'][number] & { to: CanonicalPath };
+
 /** The rows: projects and workspaces of this machine. */
-export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
+function allMoves(): Move[] {
   const at = new Date().toISOString();
-  const conflicts: CanonicalPathMigration['conflicts'] = [];
   const projectMoves = db.select({ id: projects.id, path: projects.path }).from(projects)
     .where(eq(projects.workspaceProvider, 'local')).all()
     .flatMap((row) => {
@@ -64,7 +65,20 @@ export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
       const to = currentPath(row.path);
       return to && to !== row.path ? [{ table: 'workspaces' as const, id: row.id, from: row.path as string, to, at }] : [];
     });
-  const moves = [...projectMoves, ...workspaceMoves];
+  return [...projectMoves, ...workspaceMoves];
+}
+
+/** Another row holds the folder already. */
+const isTaken = (on: AppDb | DrizzleTx, { table, id, to }: Move): boolean => (table === 'projects'
+  ? on.select({ id: projects.id }).from(projects).where(and(eq(projects.path, to), ne(projects.id, id))).get()
+  : on.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.key, computeWorkspaceKey(to)), ne(workspaces.id, id))).get()) !== undefined;
+
+/** What `migrateCanonicalPaths` will move. What goes by a folder's path follows first (the two below): once the rows are
+ * moved, a start that was cut short there would not come back to it. */
+export const canonicalPathMoves = (): Move[] => allMoves().filter(move => !isTaken(db, move));
+
+export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
+  const conflicts: CanonicalPathMigration['conflicts'] = [], moves = allMoves();
   if (moves.length === 0) return { moved: [], conflicts };
   // 先记、后改:记录写不下去就不改,回滚永远知道改过哪些行。
   const record = readRecord(file);
@@ -73,16 +87,9 @@ export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
   const moved: CanonicalPathMigrationRecord['moved'] = [];
   db.transaction((tx) => {
     for (const move of moves) {
-      if (move.table === 'projects') {
-        const taken = tx.select({ id: projects.id }).from(projects).where(and(eq(projects.path, move.to), ne(projects.id, move.id))).get();
-        if (taken) { conflicts.push({ table: 'projects', id: move.id, path: move.from }); continue; }
-        tx.update(projects).set({ path: move.to }).where(eq(projects.id, move.id)).run();
-      } else {
-        const key = computeWorkspaceKey(move.to);
-        const taken = tx.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.key, key), ne(workspaces.id, move.id))).get();
-        if (taken) { conflicts.push({ table: 'workspaces', id: move.id, path: move.from }); continue; }
-        tx.update(workspaces).set({ path: move.to, key }).where(eq(workspaces.id, move.id)).run();
-      }
+      if (isTaken(tx, move)) { conflicts.push({ table: move.table, id: move.id, path: move.from }); continue; }
+      if (move.table === 'projects') tx.update(projects).set({ path: move.to }).where(eq(projects.id, move.id)).run();
+      else tx.update(workspaces).set({ path: move.to, key: computeWorkspaceKey(move.to) }).where(eq(workspaces.id, move.id)).run();
       moved.push(move);
     }
   });

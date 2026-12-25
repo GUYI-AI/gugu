@@ -1,34 +1,36 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
 import { dataPath, homePath } from '@gugu/core/local/state/localData';
 import { canonicalPath } from '@gugu/session-core/files';
 import { KV } from '@main/db/kv';
+import { BROUGHT_APP_SOURCES } from '../../../../../../shared/session-layout';
 
 /**
  * @@@moved-paths - What an account's data still names in the folders the window used, before each account had its own: the
  * App sources its sessions work in, the skills its settings are about. The window has copied those folders into the account
  * (account-process/window-data-carry.ts, account-home-carry.ts); the full paths are rewritten here, in the account's process,
  * at every start: what could not be copied before may be there now, and a path whose copy is not there stays as it is.
+ * `only`: which of a folder are copies; the account may have its own App under the same id, and a path into the old one stays.
  * It goes with those two files.
  */
-function movedFolders(): { from: string[]; to: string }[] {
+function movedFolders(): { from: string[]; to: string; only?: string[] }[] {
   const home = process.env.GUGU_HOME?.trim(), machine = process.env.GUGU_MACHINE_HOME?.trim();
   // Only a desktop's account process has the computer's home beside its own; its data folder is `accounts/<id>`.
   if (!home || !machine) return [];
-  const data = app.getPath('userData');
+  const data = app.getPath('userData'), brought = dataPath(data, 'app-sources', BROUGHT_APP_SOURCES);
   return [
-    { from: dataPath(path.resolve(data, '..', '..'), 'app-sources'), to: dataPath(data, 'app-sources') },
+    { from: dataPath(path.resolve(data, '..', '..'), 'app-sources'), to: dataPath(data, 'app-sources'), only: existsSync(brought) ? JSON.parse(readFileSync(brought, 'utf8')) as string[] : [] },
     { from: homePath(machine, 'skill-library'), to: homePath(home, 'skill-library') },
-  ].map(({ from, to }) => ({ from: [path.resolve(from), canonicalPath(from)], to }));
+  ].map(({ from, ...rest }) => ({ from: [path.resolve(from), canonicalPath(from)], ...rest }));
 }
 
 /** Where a path of before is now; itself when it is none of them, or its copy is not there. A home reached through a link
  * has two spellings, and both are known here; the answer is spelled as the account's folder is given to its process. */
 export function newPlaceOf(value: string): string {
-  for (const { from, to } of movedFolders()) {
+  for (const { from, to, only } of movedFolders()) {
     for (const inside of from.map(folder => path.relative(folder, value))) {
-      if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) continue;
+      if (!inside || inside.startsWith('..') || path.isAbsolute(inside) || only && !only.includes(inside.split(path.sep)[0]!)) continue;
       const now = path.join(to, inside);
       if (existsSync(now)) return now;
     }
