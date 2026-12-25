@@ -88,7 +88,7 @@ export function InstallProgress({
   onNewSession: () => void
   /** 连不上时改用远程隧道;不给就不出。 */
   onSwitchToTunnel?: () => void
-  /** 机器数到上限时句尾的「升级会员」(去「设置 → 会员与额度」)。 */
+  /** 机器数到上限时句尾的「升级会员」(去「设置 → 订阅」)。 */
   onUpgrade?: () => void
   /** 机器数到上限时句尾的「移除一台机器」(收起这块、回到设备列表)。 */
   onRemoveMachine?: () => void

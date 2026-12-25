@@ -139,7 +139,7 @@ const HOST_CATALOG = {
       passwordRequest: {
         filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
         unavailable: '代填没有完成：页面可能已经变了。确认标签页还在那个页面后，需要时重新发起。',
-        approved: '你的代填请求已获本人批准。',
+        approved: '你的代填请求已获本人批准。现在用 password_fill 的 action=start 加 requestId 登录。',
         rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
         expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
         invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
@@ -391,7 +391,7 @@ const HOST_CATALOG = {
       passwordRequest: {
         filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
         unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
-        approved: 'Your fill request was approved.',
+        approved: 'Your fill request was approved. Sign in now: password_fill with action=start and the requestId.',
         rejected: 'Your fill request was declined. It is closed; request again if needed.',
         expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
         invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
