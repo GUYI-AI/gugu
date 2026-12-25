@@ -80,7 +80,10 @@ async function fillForm(inPage: InPage, input: PrivateLoginInput, website: (url:
   try { website(form.action, input.origin); } catch { return { why: 'post' }; }
   if (form.method !== 'POST') return { why: 'post' };
   if ((await inPage<{ passwords: number }>(FILL, 'passwords', [password]))?.passwords !== 1) return { why: 'several' };
-  return await inPage(FILL, 'fill', [account, password], [input.account, input.password], review.documentId) ? form : { why: 'inputs' };
+  // The page may have changed since: an input gone from sight now is not filled in, and nothing is submitted.
+  const filled = await inPage<{ filled?: boolean; unseen?: boolean } | null>(FILL, 'fill', [account, password], [input.account, input.password], review.documentId);
+  if (filled?.filled === true) return form;
+  return { why: filled?.unseen ? 'unseen' : 'inputs' };
 }
 
 export async function runPrivateLogin(send: Send, events: CdpEvents, input: PrivateLoginInput): Promise<PrivateLoginOutcome> {

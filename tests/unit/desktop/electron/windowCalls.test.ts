@@ -3,65 +3,13 @@
  * screen answers (open an App, open a link's target, where the task list has a session) over the window's own link.
  * Real sockets on both ends: the account process's attach server and the window's link manager.
  */
-import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
-import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
-import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
+import { describe, expect, it, vi } from 'vitest'
 import { callAccountApp } from '../../../../apps/desktop/electron/server/account-app-calls'
 import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
-import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
 import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
-import type { DeviceRpcHandlers } from '../../../../packages/core/src/cloud/deviceRpcResponder'
-
-const DEVICE = 'account-device'
-// vitest.config.ts runs with no test timeout: a call that is never answered must fail its own case, not hang the job.
-const TIMEOUT = 5000
-const cleanups: (() => unknown)[] = []
-afterEach(async () => {
-  await Promise.all(cleanups.splice(0).map(cleanup => cleanup()))
-})
-
-async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp?: Parameters<typeof createDeviceLinkHost>[0]['answerApp']) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'window-calls-'))
-  const socketPath = path.join(dir, 'a.sock')
-  const link = createDeviceLinkHost({ ...(answerApp ? { answerApp } : {}), userId: () => 'owner', createHandlers: () => ({ handlers, dispose: () => undefined }) })
-  const sockets = new Set<net.Socket>()
-  const server = net.createServer((socket) => {
-    sockets.add(socket)
-    serveAttachConnection(socket, { warn: () => undefined, link })
-  })
-  await new Promise<void>((resolve) => server.listen(socketPath, resolve))
-  cleanups.push(async () => {
-    server.close()
-    // The account process hears the window's link go on its socket's close.
-    await Promise.all([...sockets].map(socket => socket.closed || new Promise((resolve) => socket.once('close', resolve).destroy())))
-    fs.rmSync(dir, { recursive: true, force: true })
-  })
-  return { socketPath, dropLinks: () => { for (const socket of sockets) socket.destroy() } }
-}
-
-const ACCOUNT = 'account-a'
-
-/** `shown`: the window shows this account process's account; `account`: which account process of this computer the link is. */
-function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>,
-  shown = () => true, account: () => string | null = () => ACCOUNT, accountLinkLost?: (account: string) => void) {
-  const forwarded: unknown[] = []
-  const links = registerSshLinkIpc({
-    ipcMain: { handle: () => undefined } as never,
-    getWindow: () => ({ isDestroyed: () => false, webContents: { send: (_channel: string, payload: unknown) => forwarded.push(payload) } }) as never,
-    store: { list: () => [], onChange: () => () => undefined } as never,
-    currentUserId: async () => 'owner',
-    localAccountSocket: (deviceId) => (deviceId === DEVICE && shown() ? socketPath : null),
-    localAccountOf: (deviceId) => (deviceId === DEVICE ? account() : null),
-    ...(answerWindowCall ? { answerWindowCall } : {}),
-    ...(accountLinkLost ? { accountLinkLost } : {}),
-  })
-  cleanups.push(() => links.closeAll())
-  return { links, forwarded }
-}
+import { ACCOUNT, accountProcess, cleanups, DEVICE, TIMEOUT, windowOf } from './accountWindowRig'
 
 describe('the account process asks the window of this computer', () => {
   it('answers App requests on the local socket without exposing calls or replies to the renderer', async () => {
@@ -189,6 +137,33 @@ describe('the account process asks the window of this computer', () => {
     expect(asked).toEqual([])
     expect(forwarded).toEqual([])
   }, TIMEOUT)
+
+  it('does not hand an answer to an account the window left while it was being found', async () => {
+    const { socketPath } = await accountProcess()
+    let shown = true
+    const answer = Promise.withResolvers<string>()
+    const started = Promise.withResolvers<void>()
+    const { links } = windowOf(socketPath, () => { started.resolve(); return answer.promise }, () => shown)
+    await links.open(DEVICE)
+    const asked = callWindow('computerPage', {})
+    await started.promise
+    shown = false
+    answer.resolve('the other account\'s screen')
+    await expect(asked).rejects.toMatchObject({ code: 'account_not_shown' })
+  }, TIMEOUT)
+
+  it('names its calls so that a later process of the account never takes an answer to an earlier one', async () => {
+    const ids: string[] = []
+    for (let process = 0; process < 2; process += 1) {
+      vi.resetModules()
+      const calls = await import('../../../../apps/desktop/electron/server/window-calls')
+      const link = calls.attachWindowLink((payload) => ids.push((payload as { request_id: string }).request_id))
+      const asked = calls.callWindow('act', {}).catch(() => undefined)
+      link.detach()
+      await asked
+    }
+    expect(new Set(ids).size).toBe(2)
+  })
 
   it('a window call on a link that is no account process of this computer is an ordinary message for the page', async () => {
     const { socketPath } = await accountProcess()
