@@ -2759,17 +2759,20 @@ async function handleExpert(args, deps) {
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
-    // The account's experts, then the market's it has not installed. A host without a market (a server) has only the first.
-    const [rows, offered] = await Promise.all([
+    // The account's experts, then the market's it has not installed. A host without a market (a server) has only the first,
+    // and a market that cannot be read is said beside them.
+    const [rows, market] = await Promise.all([
       expertRows(deps, deps.context.agentId, { kind: 'expert' }),
-      deps.expertMarket ? deps.expertMarket().then((market) => market.experts()).then(({ experts }) => experts) : [],
+      deps.expertMarket
+        ? deps.expertMarket().then((market) => market.experts()).catch((error) => ({ experts: [], error: error instanceof Error ? error.message : String(error) }))
+        : { experts: [] },
     ])
     const own = rows.filter((row) => row.owner_user_id !== null)
     const timeZone = getLocalTimeZone()
-    return [
+    return { ...(market.error === undefined ? {} : { market_error: `The market could not be read: ${market.error}` }), items: [
       ...own.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: true }, timeZone, 'updated_at')),
-      ...offered.filter((expert) => !own.some((row) => row.market_id === expert.id)).map((expert) => ({ ...marketExpertRow(expert), mine: false })),
-    ]
+      ...market.experts.filter((expert) => !own.some((row) => row.market_id === expert.id)).map((expert) => ({ ...marketExpertRow(expert), mine: false })),
+    ] }
   }
   if (args.action === 'get') {
     const { row, skills } = marketIdOf(args.expert_id)
@@ -4090,7 +4093,7 @@ export const TOOL_DEFS = [
     name: 'expert_list',
     description: 'Experts you can use: your owner\'s, written or installed (mine:true), and the market\'s not installed yet (mine:false, id market:<id>). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
     schema: z.object({ ...listWindowShape }),
-    list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
+    list: { key: 'items', namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
     handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
   },
   {

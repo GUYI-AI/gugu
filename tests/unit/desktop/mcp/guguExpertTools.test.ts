@@ -92,6 +92,11 @@ describe('expert tools', () => {
     expect(items[2]).toEqual({ id: 'market:reviewer', name: '代码审查专家', profession: '审查', category: 'engineering', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], mine: false })
     // A host without a market lists the account's own.
     expect(JSON.parse(String(await callTool(CONTEXT, 'expert_list', {}, { restRpc }))).items).toHaveLength(2)
+    // One that cannot be read costs only its own experts, and is said.
+    const away = async () => ({ experts: async () => { throw new Error('download site answered 503') } })
+    const partly = JSON.parse(String(await callTool(CONTEXT, 'expert_list', {}, { restRpc, expertMarket: away })))
+    expect(partly).toMatchObject({ total: 2, market_error: 'The market could not be read: download site answered 503' })
+    expect(partly.items.map((item: { id: string }) => item.id)).toEqual(['qa', 'copy'])
   })
 
   it('expert_get reads a saved expert or the market\'s, naming its skills; with skill, that skill\'s text', async () => {
