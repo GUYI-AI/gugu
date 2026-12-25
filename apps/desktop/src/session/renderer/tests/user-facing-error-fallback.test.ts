@@ -2,6 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n/runtime'
 import { messageForUser } from '@/lib/userFacingError'
 import { besideRetry } from '@/session/renderer/lib/ui/read-failed-line'
+import { failureText, safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
+import { creationFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
+import { rawSessionFailure } from '@/session/renderer/features/sessions/stores/raw-session-failure'
+import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn }) }))
@@ -26,6 +30,28 @@ it.each([
     expect(messageForUser(new TypeError(raw))).toBe(alone)
     expect(besideRetry(messageForUser(new TypeError(raw)))).toBe(beside)
   }
+})
+
+// Every surface that says a failure in its own words goes through one of these: none of them names the service's address.
+it.each([
+  'egress connect: service.example', 'EgressError: egress timeout: service.example', 'attachments/upload: egress tls: service.example',
+  "Error invoking remote method 'x': Error: egress proxy: service.example", 'TypeError: Failed to fetch',
+])('says it could not connect, never the address: %s', async (raw) => {
+  await i18n.changeLanguage('zh-CN')
+  const said = '网络连接失败，请检查网络后重试'
+  expect([safeFailureLine(raw), failureText(raw, translateSessionMessage), messageForUser(new Error(raw))]).toEqual([said, said, said])
+})
+
+it.each([
+  ['zh-CN', '没连上网络，没发出去。联网后再发一次。', '网络连接失败，请检查网络后重试'],
+  ['en-US', 'Not sent: no network connection. Send it again once you are connected.', 'Could not connect. Check your network and try again.'],
+])('a new agent\'s first message says it was not sent only when no connection was made: %s', async (locale, notSent, offline) => {
+  await i18n.changeLanguage(locale)
+  const said = (raw: string) => creationFailureCopy(rawSessionFailure(new Error(raw)), translateSessionMessage)
+  for (const kind of ['connect', 'proxy', 'proxy-auth', 'tls']) expect(said(`egress ${kind}: service.example`)).toBe(notSent)
+  // The service may have received it and only the answer was lost.
+  for (const raw of ['egress timeout: service.example', 'Failed to fetch']) expect(said(raw)).toBe(offline)
+  expect(said('No space left')).toBe('No space left')
 })
 
 it.each([

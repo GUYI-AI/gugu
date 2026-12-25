@@ -34,6 +34,7 @@ export const zhCNMarketAgentDescriptions: Readonly<Partial<Record<string, string
 };
 
 const enUSCoreMessages = {
+  'sessionError.notSentOffline': 'Not sent: no network connection. Send it again once you are connected.',
   'sessionError.connectionLost': 'The connection to the machine was lost. Try again when it reconnects.',
   'sessionError.hostUnavailable': 'Cannot connect to this device right now. Reopen the app and try again.',
   'sessionError.serverRefused': 'The server did not accept this. Nothing was saved.',
@@ -1615,6 +1616,7 @@ const enUSCoreMessages = {
 type CoreSessionMessageKey = keyof typeof enUSCoreMessages;
 
 const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
+  'sessionError.notSentOffline': '没连上网络，没发出去。联网后再发一次。',
   'sessionError.connectionLost': '与机器的连接已断开，请在重新连接后重试。',
   'sessionError.hostUnavailable': '暂时无法连接这台设备，请重新打开应用后再试。',
   'sessionError.serverRefused': '服务器没有接受这次提交，内容没有保存。',

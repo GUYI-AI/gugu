@@ -1,7 +1,7 @@
 import { i18n } from '@/i18n/runtime'
 import { rendererLogger } from '@/lib/log'
 import { isAuthError } from '@supabase/supabase-js'
-import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
+import { egressFailureKind, isConnectionFailure, safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
@@ -43,9 +43,6 @@ export function serverDenial(error: unknown): ServerDenial | null {
     .replace(/^Native personal-message publication failed:\s*/, '')
   return isServerDenial(line) ? line : null
 }
-
-/** The existing UI error boundary preserves the cause and removes sensitive text. */
-const networkFailure = /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.|Network request failed)$/;
 
 const diagnosticNames = new Set([
   'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError',
@@ -94,16 +91,15 @@ export function messageForUser(error: unknown, display?: ErrorDisplay): string {
 function transportOrFallback(error: unknown, display?: ErrorDisplay): string {
   const raw = String((error as Error)?.message ?? error)
   // PostgREST can flatten EgressError into a message. Keep only the known category, never the endpoint.
-  const egress = /^(?:EgressError: )?egress (connect|proxy|proxy-auth|tls|timeout):/.exec(raw)
+  const egress = egressFailureKind(raw)
   if (egress) {
-    if (display?.scope) rendererLogger(display.scope).warn({ name: 'EgressError', kind: egress[1] }, 'operation failed')
+    if (display?.scope) rendererLogger(display.scope).warn({ name: 'EgressError', kind: egress }, 'operation failed')
     return i18n.t('errors.offline', { ns: 'common' })
   }
-  // The browser's own words for a dead connection are no sentence for a person, with or without a caller's fallback.
-  if (!display) return networkFailure.test(raw) ? i18n.t('errors.offline', { ns: 'common' }) : safeFailureLine(raw)
+  if (!display) return safeFailureLine(raw)
 
   // This opt-in keeps opaque errors out of normal UI. Never log arbitrary response text, URLs, or identifiers.
-  const network = networkFailure.test(raw)
+  const network = isConnectionFailure(raw)
   if (display.scope) rendererLogger(display.scope).warn({ ...safeErrorDiagnostic(error), ...(network ? { message: raw } : {}) }, 'operation failed')
   if (network) return i18n.t('errors.offline', { ns: 'common' })
   if (raw === 'Wire transport disconnected' || raw.startsWith('[session] host bridge unavailable:')) return safeFailureLine(raw)

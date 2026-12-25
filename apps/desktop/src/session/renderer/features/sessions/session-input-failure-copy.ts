@@ -1,4 +1,4 @@
-import { safeFailureLine } from './gugu-reason';
+import { egressFailureKind, safeFailureLine } from './gugu-reason';
 import { getAgentInstallErrorPresentation } from '@renderer/features/settings/agents-page/agent-install';
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
@@ -37,7 +37,12 @@ export function sessionStartFailureLine(error: { message: string }, translate: S
 export function creationFailureCopy(failure: SessionFailure, translate: SessionTranslate): string {
   switch (failure.kind) {
     case 'attachment-host-update-required': return translate('composer.attachmentHostUpdateRequired');
-    case 'raw': return isCodexStartupFailure(failure) ? sessionStartupFailureCopy(failure, translate) : safeFailureLine(failure.detail) || translate('sessionError.createFailedRetry');
+    case 'raw': {
+      // No connection was made, so nothing arrived. A timeout may have been received: it only says it could not connect.
+      const egress = egressFailureKind(failure.detail);
+      if (egress && egress !== 'timeout') return translate('sessionError.notSentOffline');
+      return isCodexStartupFailure(failure) ? sessionStartupFailureCopy(failure, translate) : safeFailureLine(failure.detail) || translate('sessionError.createFailedRetry');
+    }
     // One sentence in the UI language: not installed, why, what to do. The installer's stages stay in the log.
     case 'harness-unavailable': return failure.installError ? translate('sessionError.harnessInstallFailed', {
       harnessName: failure.harnessName, explanation: getAgentInstallErrorPresentation(failure.installError, { translate }).message,
