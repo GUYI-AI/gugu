@@ -81,7 +81,7 @@ export function useSkillMarket(translate: SessionTranslate): { listing: MarketLi
   const n = skillPlace.pagesOf(key)
   const first = useReplica(skillPage, pageArgs(0))
   // After the first: its answer is the one a search's pages are cut from.
-  const later = useReplicas(skillPage, Array.from({ length: first.state === 'value' ? n - 1 : 0 }, (_, index) => pageArgs(index + 1)))
+  const later = useReplicas(skillPage, Array.from({ length: n - 1 }, (_, index) => pageArgs(index + 1)).filter(() => first.state === 'value'))
   // What was listed stays until the next list is here; one that cannot be read is said in its place, ❌ over other rows.
   const shown = useRef<{ words: string; rows: MarketSkill[] } | null>(null)
   const failed = [first, ...later].filter(refreshFailure)
