@@ -268,6 +268,7 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('./group-agent-folder', () => ({
   useGroupFolderMemory: () => ({ userId: 'tester', memory: folderMemory.error ? { state: 'error', error: folderMemory.error } : { state: 'value', value: folderMemory.value, error: null } }),
   rememberGroupFolder: folderMemory.remember,
+  noteGroupAgentFolder: vi.fn(),
   retryGroupFolderMemory: vi.fn(),
 }));
 

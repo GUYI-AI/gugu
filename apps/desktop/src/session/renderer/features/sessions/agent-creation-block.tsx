@@ -21,7 +21,7 @@ import { machineComposerProps, useMachineCreateContext } from './use-machine-cre
 import { agentHasFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { MemoryReadFailed, useAgentPlaces } from './agent-place';
 import { openFolderProject } from './open-folder-project';
-import { rememberGroupFolder } from './group-agent-folder';
+import { noteGroupAgentFolder, rememberGroupFolder } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { isInstalled, type Expert } from '@/lib/experts';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
@@ -198,9 +198,11 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
       ...(!choice && !pending && { askFolder }),
     },
     remember: () => {
-      if (required || !userId) return;
       if (!choice) return;
       const saved = { deviceId: choice.deviceId, path: choice.path };
+      // In a group the host saves it (`birthFolder`); elsewhere this page does.
+      if (required) { noteGroupAgentFolder(memoryKey, saved); return; }
+      if (!userId) return;
       void rememberGroupFolder(userId, memoryKey, saved).catch((error: unknown) => {
         log.warn('[agent-creation] could not remember the folder', { error });
         toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
