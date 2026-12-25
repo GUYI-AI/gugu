@@ -1486,8 +1486,12 @@ function InnerLayout({
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
-  edition.shell.useNavigation({ mobile, openPhoneTab: useCallback((linked?: boolean) =>
-    linked ? navigateMobile(() => shellTab.linkPage('team'), 'push') : selectTab('team'), [selectTab, shellTab]) })
+  edition.shell.useNavigation({ mobile, openPhoneTab: useCallback((linked?: boolean) => {
+    // Already on that tab: choosing it again would drop the link that opened the page on screen.
+    if (shellTab.get() === 'team') return
+    if (linked) navigateMobile(() => shellTab.linkPage('team'), 'push')
+    else selectTab('team')
+  }, [selectTab, shellTab]) })
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({

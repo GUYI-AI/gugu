@@ -1079,6 +1079,29 @@ describe('MainLayout', () => {
     expect(harness.container.querySelector('[data-phone-tabbar]')).toBeNull()
     expect(pager.style.overflowX).toBe('hidden')
   })
+  it('keeps the way back to a conversation while a linked page of the organization tab opens another of its pages', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    chatStoreMock.chats = [{ id: 'chat-1' }]
+    chatStoreMock.activeChatId = 'chat-1'
+    let openPhoneTab: (linked?: boolean) => void = () => {}
+    const { useNavigation } = edition.shell
+    edition.shell.useNavigation = (input) => { openPhoneTab = input.openPhoneTab }
+    edition.shell.phoneTab = {
+      useEntry: () => ({ label: '团队', pending: 0 }),
+      Page: ({ leaveLink }) => createNode('button', { 'data-testid': 'mock-team-page', onClick: leaveLink }),
+    }
+    onTestFinished(() => { edition.shell.useNavigation = useNavigation; delete edition.shell.phoneTab })
+    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    await clickElement(harness.container.querySelector('[data-testid="mock-chat-row"]') as HTMLElement)
+    const area = () => harness.container.querySelector('[data-testid="mock-chat-area"]')
+    await act(async () => { openPhoneTab(true) })
+    expect(area()?.getAttribute('data-hidden')).toBe('true')
+    // The page a link opened asks for another page of the same tab, then the person backs out of both.
+    await act(async () => { openPhoneTab(false) })
+    await clickElement(harness.container.querySelector('[data-testid="mock-team-page"]') as HTMLElement)
+    expect(area()?.getAttribute('data-hidden')).toBe('false')
+  })
   it('keeps a single settings page in the pager and locks it only while viewing a detail', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
