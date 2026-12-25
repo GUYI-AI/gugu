@@ -122,8 +122,8 @@ function EntryLine({ item, hosts, passwords, mobile, open, done, onDone, onToggl
   const row = listedSession(entry, hosts)
   const remember = useCallback((next: BellDone) => onDone(entry.key, next), [entry.key, onDone])
   const line = { entry, folded, member: !!member, mobile, waiting: waitingOn(entry, row) }
-  // A session waiting on a password request says which, while it waits.
-  const request = line.waiting ? passwords.find(item => item.sessionId === entry.agent?.sessionId && item.deviceId === entry.agent.deviceId) : undefined
+  // A session waiting on a password request says which, while it waits. The request's device is the vault's, not the session's.
+  const request = line.waiting ? passwords.find(item => item.sessionId === entry.agent?.sessionId) : undefined
   const asking = request ? { ...line, entry: { ...entry, detail: passwordRequestDetail(request, t) } } : line
   // Once asked while this list is open, the line keeps its opened part whatever the session does next.
   if (row && (done !== undefined || waitsForApproval(entry, row))) {

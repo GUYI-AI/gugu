@@ -294,6 +294,7 @@ it.each([
   ['a run', { kind: 'run', name: 'Check the key' }, 'Asks to run "Check the key" with your secrets'],
   ['a save', { kind: 'save' }, 'Asks to save a password for api.example.test'],
   ['a fill', { id: 'c' }, 'Asks to use your password for api.example.test'],
+  ['a fill for an Agent on another machine', { id: 'c', deviceId: 'vault-computer' }, 'Asks to use your password for api.example.test'],
 ])('says on the session\'s own line what %s of a saved password asks, and adds no second one', async (_, asked, words) => {
   state.mobile = false
   await page.viewport(1000, 800)
