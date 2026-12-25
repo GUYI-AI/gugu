@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -395,6 +395,57 @@ describe('bringing what the window kept into an account', () => {
       keepAccountsBefore(root, C)
       await start(C)
       expect([apps(A).length, apps(C).length]).toEqual([5, 0])
+    })
+
+    describe('where the list of the accounts from before is not on the disk', () => {
+      const C = '9967eb6a-0000-4000-8000-000000000000', list = () => path.join(root, 'accounts-before.json')
+      const notWritten = () => { rmSync(list(), { force: true }); mkdirSync(`${list()}.next`); expect(() => keepAccountsBefore(root, A)).toThrow() }
+
+      it('not written, or not to be read: this start knows it all the same', async () => {
+        notWritten()
+        await start(A)
+        rmSync(`${list()}.next`, { recursive: true }); mkdirSync(list())
+        await start(B)
+        store(C, [])
+        await start(C)
+        expect([apps(A).length, apps(B).length, apps(C).length]).toEqual([5, 5, 0])
+      })
+
+      it('nor known to this start: nothing is brought, taken out or marked, and the next start does it', async () => {
+        const tool = ['home', 'integration-tools', 'dws', 'home', 'token']
+        for (const home of [path.join(machine, ...tool.slice(1)), path.join(account(A), ...tool)]) write('t', home)
+        write('{', list())
+        // Another folder: what this file's earlier starts found is of the first.
+        const before = root
+        root = `${root}-moved`; machine = path.join(root, 'machine')
+        renameSync(before, root)
+        expect(await start(A)).toBeNull()
+        expect(warned).toEqual(['accounts-before.json'])
+        expect(apps(A)).toEqual([])
+        expect(existsSync(path.join(account(A), ...tool))).toBe(true)
+        expect(['.window-data-carried', path.join('home', '.machine-home-carried')].filter(name => existsSync(path.join(account(A), name)))).toEqual([])
+        keepAccountsBefore(root, A)
+        await start(A)
+        expect(apps(A)).toHaveLength(5)
+        expect(existsSync(path.join(account(A), ...tool))).toBe(true)
+      })
+
+      it.each([['had its first start', true], ['had only its folder made', false]])('not written, and a new account came since (%s): made again, it is not in it', async (_what, started) => {
+        notWritten()
+        mkdirSync(account(C), { recursive: true })
+        if (started) { store(C, []); await start(C) }
+        rmSync(`${list()}.next`, { recursive: true })
+        expect(keepAccountsBefore(root, C)).toBe(false)
+        await start(C); await start(A); await start(B)
+        expect([apps(C).length, apps(A).length, apps(B).length]).toEqual([0, 5, 5])
+      })
+    })
+
+    it('an account signed in at the first start whose sessions are still the shared ones, and says so', () => {
+      const C = '9967eb6a-0000-4000-8000-000000000000'
+      rmSync(path.join(root, 'accounts-before.json'))
+      expect(keepAccountsBefore(root, C)).toBe(true)
+      expect(usedBefore(root, machine, C)).toBe(true)
     })
 
     it('an account whose folder was made before any had a process, whatever is in it', async () => {

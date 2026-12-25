@@ -53,6 +53,7 @@ it('keeps the accounts this computer has at the first start with account process
   const [A, B, C] = ['a', 'b', 'c'].map(letter => `${letter.repeat(8)}-0000-4000-8000-000000000000`) as [string, string, string]
   const before = path.join(home, 'userData', 'accounts-before.json')
   mkdirSync(path.join(home, 'userData', 'accounts', A), { recursive: true })
+  writeFileSync(path.join(home, 'userData', 'accounts', A, 'gugu4.db'), '')
   signedIn(B)
   await start()
   expect(existsSync(before)).toBe(false)

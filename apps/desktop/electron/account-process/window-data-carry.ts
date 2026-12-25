@@ -45,22 +45,39 @@ const recordAt = <T>(file: string): T | null => { try { return readJson(file) as
 /** When a folder was made; null where the disk does not say. */
 const madeAt = (folder: string): number | null => statSync(folder, { throwIfNoEntry: false })?.birthtimeMs || null
 
+type Before = { accounts: string[], since: number | null }
+/** What this start found, for when the disk took no record of it. */
+let found: { windowData: string, before: Before } | null = null
+function accountsBefore(windowData: string): Before | null {
+  const kept = recordAt<Before>(dataPath(windowData, BEFORE))
+  return Array.isArray(kept?.accounts) ? kept : found?.windowData === windowData ? found.before : null
+}
+
 /**
  * Kept once, when this build first starts and before anyone signs in: the accounts this computer has, and when the first of
  * them had a process (null: they have them from now on). From then on an account's folder does not say it is an older one.
+ * Made again at a later start only where there is none to read. An account that came in between is not in it: either one
+ * has had a process by then, or its folder, made for a process that never ran, has no sessions database.
+ * Says whether the one signed in is in it for that alone: it has no folder yet, its sessions being still the shared ones.
  */
-export function keepAccountsBefore(windowData: string, signedIn: string): void {
+export function keepAccountsBefore(windowData: string, signedIn: string): boolean {
   const file = dataPath(windowData, BEFORE)
-  if (recordAt(file)) return
-  const folder = dataPath(windowData, 'accounts')
-  const accounts = existsSync(folder) ? readdirSync(folder).filter(name => ACCOUNT_ID.test(name)) : []
-  const homes = accounts.map(id => dataPath(windowData, 'accounts', id, 'home')).filter(home => existsSync(path.join(home, MARKER)))
+  if (Array.isArray(recordAt<Before>(file)?.accounts)) return false
+  const folder = dataPath(windowData, 'accounts'), folders = existsSync(folder) ? readdirSync(folder).filter(name => ACCOUNT_ID.test(name)) : []
+  const homes = folders.map(id => path.join(folder, id, 'home')).filter(home => existsSync(path.join(home, MARKER)))
   const since = homes.length ? Math.min(...homes.map(home => Math.min(carriedAt(home), madeAt(home) ?? Infinity))) : null
-  writeWhole(file, JSON.stringify({ accounts: [...new Set([...accounts, ...signedIn ? [signedIn] : []])], since }))
+  const accounts = folders.filter(id => databaseIn(path.join(folder, id)))
+  const bySignIn = signedIn !== '' && !folders.includes(signedIn)
+  if (bySignIn) accounts.push(signedIn)
+  found = { windowData, before: { accounts, since } }
+  writeWhole(file, JSON.stringify(found.before))
+  return bySignIn
 }
 
+const databaseIn = (accountData: string) => [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME].map(name => path.join(accountData, name)).find(name => existsSync(name))
+
 function readDatabase<T>(accountData: string, read: (db: Database.Database, has: (table: string) => boolean) => T): T | null {
-  const file = [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME].map(name => path.join(accountData, name)).find(name => existsSync(name))
+  const file = databaseIn(accountData)
   if (!file) return null
   const db = new Database(file, { readonly: true })
   try {
@@ -69,9 +86,9 @@ function readDatabase<T>(accountData: string, read: (db: Database.Database, has:
 }
 
 /** Whether the account used this computer while its accounts' sessions ran in the window. Any one sign says so; one that
- * cannot be read says nothing. */
-export function usedBefore(windowData: string, machineHome: string, accountId: string): boolean {
-  const { accounts, since } = recordAt<{ accounts: string[], since: number | null }>(dataPath(windowData, BEFORE)) ?? { accounts: [], since: null }
+ * cannot be read says nothing. Null: none does, and which accounts were here before is not known. */
+export function usedBefore(windowData: string, machineHome: string, accountId: string): boolean | null {
+  const before = accountsBefore(windowData), { accounts, since } = before ?? { accounts: [], since: null }
   const signs = [
     // The shared sessions were split only now: whoever they were found to belong to.
     () => recordAt<{ found?: string[] }>(path.join(windowData, 'legacy-session-data', 'summary.json'))?.found?.includes(accountId),
@@ -85,7 +102,7 @@ export function usedBefore(windowData: string, machineHome: string, accountId: s
         && db.prepare("SELECT 1 FROM sessions WHERE datetime(created_at) < datetime(?, 'unixepoch')").get(since / 1000) !== undefined),
     ],
   ]
-  return signs.some(sign => { try { return sign() } catch { return false } })
+  return signs.some(sign => { try { return sign() } catch { return false } }) || (before ? false : null)
 }
 
 type Reading = { bytes: number, stamps: Map<string, string>, largest: { file: string, size: number } }
@@ -145,6 +162,10 @@ export async function carryWindowData(from: From): Promise<{ carried: string[], 
   if (before?.length === 0) return null
   const by = carrier(from, before)
   const older = !before && usedBefore(windowData, machineHome, accountId)
+  if (older === null) {
+    from.warn('nothing brought, nothing taken out and nothing marked: whether this account was here before is not known; the next start tries again', { name: BEFORE })
+    return null
+  }
   if (before || older) {
     await bringConnections(by)
     await bringApps(by)

@@ -84,7 +84,9 @@ export function acquireDesktopInstance(serverMode: boolean): boolean {
     const warn = (message: string, fields?: object) => claudeLog.warn(fields ?? {}, message), last = accountSignedInLast(warn)
     keepLastAccountForClaude(last, warn)
     if (accountProcessModeOn()) {
-      try { keepAccountsBefore(app.getPath('userData'), last) } catch (error) { warn('The accounts this computer has could not be kept', { error: String(error) }) }
+      try {
+        if (keepAccountsBefore(app.getPath('userData'), last)) claudeLog.info({}, 'The account signed in has no folder of its own yet; it counts as one this computer had before')
+      } catch (error) { warn('The accounts this computer has could not be kept', { error: String(error) }) }
     }
   }
   const migrationLog = createLogger('browser/saved-login-migration')
