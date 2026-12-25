@@ -799,6 +799,20 @@ describe('where a resumed runtime numbers its turns from', () => {
     expect(await journalTurnIndexBase('S')).toBe(8);
   });
 
+  // A real session's journal after 「Continue in a new engine session」: the message its lost engine never took was kept
+  // where it was drawn, between two turns (seq 0.5). The runtime takes whole numbers only, so 1.5 refused every start.
+  it('is a whole number past a message kept between two turns', async () => {
+    const at = 1798197757051;
+    await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+    await writeFile(journalFile(), `${[
+      { k: 'head', v: 5, journalId: 'j', sessionId: 'S', createdAt: at + 41681 },
+      { k: 'turn', key: 'S:source:a', at, turn: { id: 'S:source:a', referenceId: 'source:a', seq: 0, initiator: 'user', startedAt: at, items: [] } },
+      { k: 'turn', key: 'pending:m:turn', at: at + 32386, turn: { id: 'pending:m:turn', seq: 0.5, initiator: 'user', startedAt: at + 32386, items: [] } },
+      { k: 'turn', key: 'restart@T', at: at + 41683, turn: { id: 'restart@T', seq: 0, initiator: 'agent', startedAt: at + 41683, items: [] } },
+    ].map(line => JSON.stringify(line)).join('\n')}\n`);
+    expect(await journalTurnIndexBase('S')).toBe(1);
+  });
+
   it('is 0 with no journal', async () => {
     expect(await journalTurnIndexBase('S')).toBe(0);
   });
