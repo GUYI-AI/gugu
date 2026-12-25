@@ -1321,17 +1321,6 @@ input {
   }
 }
 
-@keyframes gg-as-pop {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @keyframes av-status-spin {
   to {
     transform: rotate(360deg);

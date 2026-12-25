@@ -60,7 +60,6 @@ interface Window {
     writeHumanAuthSession: (session: unknown) => Promise<void>
     onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-    notifyScheduledTasksChanged: () => void
   }
   // @@@host-system-languages — 桌面宿主注入的真实系统语言列表(app.getPreferredSystemLanguages());
   // web/移动端为 undefined,那里 navigator.languages 本身就是系统语言。

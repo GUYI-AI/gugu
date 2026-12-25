@@ -241,6 +241,7 @@ export default {
     "modelSwitchFailed": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelOriginal": "原配置",
     "modelListFailed": "读不到 {{names}} 的模型列表",
     "modelSignedOut": "{{names}} 的引擎还没登录",
     "modelNoneShared": "这几个没有都能用的模型",

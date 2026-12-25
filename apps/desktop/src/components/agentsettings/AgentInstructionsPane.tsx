@@ -94,7 +94,8 @@ function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => vo
     items={[{ value: 'edit', label: t('settings.instructions.edit') }, { value: 'preview', label: t('settings.instructions.preview') }]} />
 }
 
-export function AgentInstructionsPane({ agent }: AgentSettingsPaneProps) {
+/** `titled`: false where the page's own head already says 「指令」. */
+export function AgentInstructionsPane({ agent, titled = true }: AgentSettingsPaneProps & { titled?: boolean }) {
   const { t } = useTranslation('agents')
   const expert = useReplica(carriedExpert, [agent.id])
   const files = useInstructionFiles(agent)
@@ -122,7 +123,7 @@ export function AgentInstructionsPane({ agent }: AgentSettingsPaneProps) {
       {file && files.state === 'ready' && <FilePage key={file.id} file={file} docOf={files.doc} peers={file.peers} onBack={back} />}
       <div className="gg-ai-main" hidden={!!title}>
         <div className="gg-ai-head">
-          <div className="gg-ai-title">{!mobile && <h3>{t('settings.instructions.title')}</h3>}<p>{t('settings.instructions.scope')}</p></div>
+          <div className="gg-ai-title">{!mobile && titled && <h3>{t('settings.instructions.title')}</h3>}<p>{t('settings.instructions.scope')}</p></div>
           <ModeTabs mode={mode} onChange={setMode} />
         </div>
         <div className="gg-ai-card"><OwnCard agent={agent} mode={mode} /></div>

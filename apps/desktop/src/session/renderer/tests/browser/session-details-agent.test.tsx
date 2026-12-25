@@ -3,28 +3,28 @@ import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { ScreenBlockContext } from '@renderer/app/screen-block-context';
 import { i18n } from '@/i18n';
-import { UI_EVENTS } from '@/lib/uiEvents';
+import { agentDetailsBridge, type AgentDetails } from '@/lib/agentDetailsBridge';
 import type { ContactUser } from '@gugu/core/shared/types/contacts';
 import type { TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import '@renderer/index.css';
 import '@/styles/tokens.css';
 
-// 「智能体设置」 on the details page of an agent's conversation: shown by the shell's own rule for "an agent of mine"
-// (useOwnedAgentConversationEntry → isOwnedAgent, the contacts page's 「设置」 rule), never for someone else's agent or the
-// retired personal assistant; clicking it asks the shell to open the settings modal for that agent.
+// The details of an agent's conversation: what changes the agent is drawn for an agent of mine only (the shell's own
+// rule, useOwnedAgentConversationEntry → isOwnedAgent), never for someone else's or the retired personal assistant.
+// What it shows and changes comes from the shell over lib/agentDetailsBridge; here the model is published by hand.
 const binding = vi.hoisted(() => ({ agentUserId: 'mine' }));
 vi.mock('@renderer/features/sessions/session-view-context', () => ({
   useSessionViewContext: () => ({ projectId: 'p1' }),
   useWorkspaceViewModel: () => ({ paneLayout: { openBeside: () => undefined } }),
 }));
+const loaded = vi.hoisted(() => ({ session: true }));
 vi.mock('@renderer/features/sessions/stores/session-registry', () => {
   const store = { data: { title: '小菜', providerId: 'codex', createdAt: 0, isPinned: false, isPinnedToSidebar: false } };
-  return { sessionRegistry: { get: () => ({ sessions: new Map([['s1', store]]) }), allSessions: () => new Map([['s1', store]]) } };
+  return { sessionRegistry: { get: () => (loaded.session ? { sessions: new Map([['s1', store]]) } : undefined), allSessions: () => new Map(loaded.session ? [['s1', store]] : []) } };
 });
 vi.mock('@renderer/features/sessions/view/session-actions', () => ({ useSessionTabCommands: () => [] }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => binding } }));
 vi.mock('@renderer/features/live-window/LiveWindowDetailsCard', () => ({ LiveWindowDetailsCard: () => null }));
-vi.mock('@renderer/features/sessions/session-details-pages', () => ({ useSessionDetailsPages: () => ({ over: null, rows: null }) }));
 vi.mock('@/lib/chatSummariesBridge', async (original) => ({ ...(await original<object>()), agentChatOf: () => null, setChatRowNotificationLevel: async () => undefined, useChatSummaries: () => undefined }));
 vi.mock('@/hooks/useShownAgentName', () => ({ useShownAgentName: ({ name }: { name: string }) => name }));
 vi.mock('@/lib/avatarIdentity', async (original) => ({ ...(await original<object>()), useAvatarIdentity: () => null }));
@@ -45,13 +45,23 @@ function Shell() {
   return null;
 }
 
+const model: AgentDetails = {
+  name: '小菜', bio: '看测试的', avatar: null, paused: false, autoReply: false, groups: 0,
+  setPaused: vi.fn(), saveBio: vi.fn(async () => {}), changePicture: vi.fn(async () => {}), rename: vi.fn(async () => {}),
+  setAutoReply: vi.fn(), archive: vi.fn(async () => true),
+};
+
 let harness: ReturnType<typeof createReactHarness> | undefined;
-afterEach(() => { harness?.cleanup(); harness = undefined; });
+afterEach(() => {
+  harness?.cleanup(); harness = undefined; loaded.session = true;
+  agentDetailsBridge().publish('mine', undefined);
+});
 
 const props = { host: { resolvedTabs: [{ kind: 'session-details', isActive: true, resource: { state: { sessionId: 's1' } } }] } } as unknown as TabContentProps;
 
 async function mount(agentUserId: string) {
   binding.agentUserId = agentUserId;
+  agentDetailsBridge().publish('mine', model);
   await i18n.changeLanguage('zh-CN');
   harness = createReactHarness();
   harness.container.classList.add('emlight', 'gugu-skin');
@@ -61,27 +71,44 @@ async function mount(agentUserId: string) {
       <TabContent {...props} />
     </ScreenBlockContext.Provider>
   );
-  await expect.element(page.getByTestId('session-details-search')).toBeVisible();
+  await expect.element(page.getByTestId(loaded.session ? 'session-details-search' : 'session-details')).toBeVisible();
 }
 
-it('shows 智能体设置 for my agent and asks the shell to open its settings', async () => {
+it('draws what changes my agent, and hands 指令 to the shell to draw', async () => {
   await mount('mine');
-  const row = page.getByTestId('session-details-agent-settings');
-  await expect.element(row).toHaveTextContent('智能体设置');
-  const asked: unknown[] = [];
-  const listen = (event: Event) => asked.push((event as CustomEvent).detail);
-  window.addEventListener(UI_EVENTS.openAgentSettings, listen);
-  await row.click();
-  window.removeEventListener(UI_EVENTS.openAgentSettings, listen);
-  expect(asked).toEqual([{ agentUserId: 'mine' }]);
+  await expect.element(page.getByTestId('agent-details-bio')).toHaveTextContent('看测试的');
+  await expect.element(page.getByTestId('session-details-groups')).toHaveTextContent('暂无');
+  await page.getByTestId('session-details-auto-reply').click();
+  expect(model.setAutoReply).toHaveBeenCalledExactlyOnceWith(true);
+
+  await page.getByTestId('session-details-more').click();
+  await expect.element(page.getByTestId('session-details-copy-agent-id')).toBeVisible();
+  await page.getByTestId('session-details-pause').click();
+  expect(model.setPaused).toHaveBeenCalledOnce();
+
+  await page.getByTestId('session-details-instructions').click();
+  await expect.element(page.getByTestId('session-details-page-instructions')).toBeInTheDocument();
+  const slot = agentDetailsBridge().pages().get('mine:instructions')!;
+  expect(slot.element.dataset.testid).toBe('session-details-page-instructions');
+  slot.onBack();
+  await expect.element(page.getByTestId('session-details-instructions')).toBeVisible();
+  expect(agentDetailsBridge().pages().size).toBe(0);
 });
 
-it("has no 智能体设置 for someone else's agent", async () => {
-  await mount('theirs');
-  expect(page.getByTestId('session-details-agent-settings').query()).toBeNull();
+it('is there for my agent while its session is not loaded', async () => {
+  loaded.session = false;
+  await mount('mine');
+  await expect.element(page.getByTestId('session-details-name')).toHaveTextContent('小菜');
+  await expect.element(page.getByTestId('session-details-auto-reply')).toBeVisible();
+  expect(page.getByTestId('session-details-search').query()).toBeNull();
 });
 
-it('has no 智能体设置 for the retired personal assistant', async () => {
-  await mount('assistant');
-  expect(page.getByTestId('session-details-agent-settings').query()).toBeNull();
+it.each([['someone else\'s agent', 'theirs'], ['the retired personal assistant', 'assistant']])('changes nothing of %s', async (_who, agentUserId) => {
+  await mount(agentUserId);
+  for (const testId of ['agent-details-bio', 'session-details-instructions', 'session-details-groups', 'session-details-auto-reply']) {
+    expect(page.getByTestId(testId).query()).toBeNull();
+  }
+  await page.getByTestId('session-details-more').click();
+  expect(page.getByTestId('session-details-pause').query()).toBeNull();
+  expect(page.getByTestId('session-details-copy-agent-id').query()).toBeNull();
 });

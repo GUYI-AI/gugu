@@ -17,7 +17,7 @@ import { CopyValue } from '../CopyValue'
 import { Button } from '../ui/Button'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { MessageCircle, Pencil, Settings, Trash } from '@/lib/icons'
+import { Info, MessageCircle, Pencil, Trash } from '@/lib/icons'
 import { useContactsStore } from '../../store/contactsContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
@@ -60,13 +60,13 @@ export function AgentContactProfileCard(props: Parameters<typeof AgentProfileCar
 function AgentProfileCard({
   contact,
   onSwitchToChat,
-  onSettings,
+  onDetails,
   onDelete,
   onOpenGroup,
 }: {
   contact: ContactUser
   onSwitchToChat?: () => void
-  onSettings?: () => void
+  onDetails?: () => void
   onDelete?: () => void
   onOpenGroup?: () => void
 }) {
@@ -76,7 +76,7 @@ function AgentProfileCard({
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { allowsLiveActions } = agentContactPresentation(status)
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
-  const hasOwnedActions = Boolean(onSwitchToChat || onSettings)
+  const hasOwnedActions = Boolean(onSwitchToChat || onDetails)
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
@@ -98,9 +98,9 @@ function AgentProfileCard({
           {allowsLiveActions && onSwitchToChat ? (
             <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />
           ) : null}
-          {/* @@@1990 handler 缺席即不渲染——Agent 设置是 owner-only,无权就不给入口。 */}
-          {onSettings ? (
-            <ProfileCardAction icon={Settings} label={t('common.settings')} onClick={onSettings} />
+          {/* @@@1990 handler 缺席即不渲染——详情是 owner-only,无权就不给入口。 */}
+          {onDetails ? (
+            <ProfileCardAction icon={Info} label={t('common.details')} onClick={onDetails} />
           ) : null}
         </div> : null
       ) : null}

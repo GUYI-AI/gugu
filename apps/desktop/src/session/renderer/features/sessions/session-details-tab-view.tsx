@@ -1,17 +1,20 @@
 import { observer } from 'mobx-react-lite';
 import { useRef, useState } from 'react';
-import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search, Settings } from '@/lib/icons';
+import { useTranslation } from 'react-i18next';
+import '@/i18n/registerAgentsCatalog';
+import { AppWindow, Archive, Bell, Copy, Ellipsis, Folder, GitFork, LayoutGrid, Pause, Pin, PanelLeft, Play, Reply, RotateCcw, Search } from '@/lib/icons';
+import { AgentAvatarButton, AgentBio } from '@/components/agentsettings/AgentIdentity';
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
-import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
-import { DropdownMenu, MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
+import { DetailsChip, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { Popover } from '@/components/ui/Popover';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
+import { useAgentDetails, type AgentDetails } from '@/lib/agentDetailsBridge';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
 import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
-import { UI_EVENTS } from '@/lib/uiEvents';
 import { log } from '@renderer/utils/logger';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { openInWindow } from '@renderer/app/screen-layout-actions';
@@ -25,13 +28,15 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { TabContentProps } from '../tabs/core/tab-provider';
 import { LiveWindowDetailsCard } from '../live-window/LiveWindowDetailsCard';
+import { copyAgentId, copySessionId } from './copy-session-id';
 import { openSessionInSessionWhenReady } from './open-session-in-session';
 import type { SessionDetailsResource } from './session-details-tab';
-import { useSessionViewContext, useWorkspaceViewModel } from './session-view-context';
+import { useSessionViewContext } from './session-view-context';
 import { useSessionDetailsPages } from './session-details-pages';
 import { useAgentFolderChat, useSessionConversation } from '@/lib/sessionConversation';
 import { sessionAgentBindings } from './stores/session-agent-bindings';
 import { sessionRegistry } from './stores/session-registry';
+import { getSessionPageStore } from './stores/session-selectors';
 import { useSessionTabCommands } from './view/session-actions';
 
 export const TabContent = observer(function SessionDetailsTabContent({ host }: TabContentProps) {
@@ -41,105 +46,211 @@ export const TabContent = observer(function SessionDetailsTabContent({ host }: T
 });
 
 /**
- * 我的 agent 这条会话的「详情」(第 16 版设计稿,私聊详情那一页):头像 + 名字(点了直接改)+ 在哪台机器;
- * 它的电脑(用到才有,#43);搜索 / 文件 / 应用 / 单独成窗(在单独的窗里没有这一格,读 ScreenBlockContext.windowId;回主窗 = 关窗);置顶、固定到左侧栏、子会话 N ›(私聊不再带一级侧边栏,#45);
- * 会话那一组;最后是红色的归档。每一行的动作都是页签右键那张动作表里的同一个(session-menu.ts,经
- * useSessionTabCommands)—— 表里有的这里一个不少(#42),❌ 另抄一份。
+ * 这条会话的智能体的「详情」(设计稿「资料页并入详情页」):头像、名字、简介都在原地改,右上角是暂停、复制、归档那一张菜单,
+ * 下面是「指令」「所在的群」等点开换页的行和几个开关。不是我的智能体就没有改它的那几样。
  */
-const SessionDetails = observer(function SessionDetails({ sessionId }: { sessionId: string }) {
-  const { translate } = useSessionMessages();
-  const { projectId } = useSessionViewContext();
-  const view = useWorkspaceViewModel();
-  const { windowId } = useScreenBlock();
+export const SessionDetails = observer(function SessionDetails({ sessionId }: { sessionId: string }) {
+  const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
+  useOwnedAgentEntries();
+  const owned = isOwnedAgentPeer(agentId);
+  const agent = useAgentDetails(owned ? agentId : undefined);
+  const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
+  // My agent's own things need only the agent: they are here whether or not its session is loaded.
+  if (!store && !owned) return null;
+  return <AgentDetailsBody sessionId={sessionId} agentId={agentId} owned={owned} agent={agent} />;
+});
+
+const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId, owned, agent }: {
+  sessionId: string; agentId: string | undefined; owned: boolean; agent: AgentDetails | undefined;
+}) {
   const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
   const [editing, setEditing] = useState(false);
   const commands = useSessionTabCommands(sessionId, () => setEditing(true));
   // 置顶 of a standalone agent is its chat-list row's (rowPinOf): re-read when the chat list changes.
   useChatSummaries();
-  useOwnedAgentEntries();
-  const name = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
-  const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
-  const identity = useAvatarIdentity(agentId ?? '');
-  const appsAnchor = useRef<HTMLButtonElement>(null);
-  const [appsOpen, setAppsOpen] = useState(false);
+  const sessionName = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
+  const name = store ? sessionName : agent?.name ?? '';
   // 「设备与文件夹」: the agent's one folder (出生群,否则私聊); it and 「Webhook」 open as pages of their own over this one.
   const folderChat = useAgentFolderChat(sessionId);
   const privateChat = useSessionConversation(sessionId);
-  const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name });
-  if (!store) return null;
+  const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name, owned, groups: agent?.groups });
   if (pages.over) return pages.over;
-  const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}`);
-  const pin = rowPinOf(sessionId, {
-    pinned: store.data.isPinned === true,
-    setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
-  });
-  const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: store.data.isPinnedToSidebar });
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <DetailsMenu sessionId={sessionId} agentId={owned ? agentId : undefined} agent={agent} loaded={Boolean(store)} commands={commands} />
+      <DetailsPage testId="session-details">
+        <DetailsIdentity sessionId={sessionId} agentId={agentId} owned={owned} agent={agent} name={name} editing={editing} onEditing={setEditing} />
+        {store ? <SessionPlaces sessionId={sessionId} name={name} /> : null}
+        <DetailsList>
+          {pages.rows}
+          <ChildSessionsRow sessionId={sessionId} />
+        </DetailsList>
+        <DetailsPreferences sessionId={sessionId} agentId={agentId} agent={agent} commands={commands} />
+      </DetailsPage>
+    </div>
+  );
+});
+
+/** The head: picture, name and bio, each changed where it stands for an agent of mine. */
+const DetailsIdentity = observer(function DetailsIdentity({ sessionId, agentId, owned, agent, name, editing, onEditing }: {
+  sessionId: string; agentId: string | undefined; owned: boolean; agent: AgentDetails | undefined;
+  name: string; editing: boolean; onEditing: (editing: boolean) => void;
+}) {
+  const { projectId } = useSessionViewContext();
+  const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
+  const identity = useAvatarIdentity(agentId ?? '');
+  const avatar = agent ? agent.avatar : identity?.avatar ?? null;
+  const local = store && !machineRegistry.machineOf(projectId);
+  // An agent of someone else's is not renamed or re-described here.
+  const editable = !agentId || owned;
+  const commitName = async (next: string) => { await (store ? sessionRegistry.get(sessionId)!.renameSession(sessionId, next) : agent?.rename(next)); };
+  return (
+    <DetailsHero
+      avatar={owned && agent && agentId
+        ? <AgentAvatarButton agentId={agentId} name={name} avatar={avatar} size={64} onPick={agent.changePicture} />
+        : <Avatar name={name} seed={agentId || sessionId} avatarUrl={avatar} isAgent size={64} />}
+      name={editing
+        ? <InlineNameInput name={store ? store.data.title ?? '' : name} onCommit={commitName} onClose={() => onEditing(false)} testId="session-details-name-input" className="w-full text-center leading-[22px]" />
+        : <DetailsName name={name} onEdit={editable ? () => onEditing(true) : undefined} testId="session-details-name" />}
+      sub={<div className="flex w-full min-w-0 flex-col items-center gap-[6px]">
+        {agent ? <AgentBio bio={agent.bio} onSave={agent.saveBio} /> : null}
+        <StateLine local={Boolean(local)} paused={agent?.paused === true} />
+      </div>}
+    />
+  );
+});
+
+/** Under the bio: that it runs on this computer, and that it is paused. */
+function StateLine({ local, paused }: { local: boolean; paused: boolean }) {
+  const { translate } = useSessionMessages();
+  const { t } = useTranslation('agents');
+  if (!local && !paused) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-[6px]">
+      {local ? <DetailsChip><span className={`size-1.5 rounded-full ${paused ? 'bg-[var(--faint-fg)]' : 'bg-[var(--ok)]'}`} />{translate('session.deviceLocal')}</DetailsChip> : null}
+      {paused ? <span data-testid="session-details-paused">{t('details.pausedNote')}</span> : null}
+    </div>
+  );
+}
+
+/** What a loaded session has: the live window it works in and the places opened beside it. */
+function SessionPlaces({ sessionId, name }: { sessionId: string; name: string }) {
+  const { translate } = useSessionMessages();
+  const { projectId } = useSessionViewContext();
+  // None where the session's page cannot be drawn (its machine away): there is nothing to open beside.
+  const view = getSessionPageStore(projectId, sessionId)?.viewModel;
+  const { windowId } = useScreenBlock();
+  const appsAnchor = useRef<HTMLButtonElement>(null);
+  const [appsOpen, setAppsOpen] = useState(false);
+  return <>
+    <LiveWindowDetailsCard projectId={projectId} sessionId={sessionId} />
+    <DetailsTiles>
+      <DetailsTile icon={<Search />} label={translate('details.search')} testId="session-details-search"
+        onClick={() => openGlobalSearch({ chips: [{ kind: 'in-task', taskId: sessionId, title: name }] })} />
+      <DetailsTile icon={<Folder />} label={translate('workspace.files')} testId="session-details-files" onClick={() => view?.paneLayout.openBeside(WORKSPACE_APP_KIND, {})} />
+      <Popover.Root open={appsOpen} modal={false} onOpenChange={setAppsOpen}>
+        <Popover.Trigger ref={appsAnchor} render={<DetailsTile icon={<LayoutGrid />} label={translate('details.apps')} testId="session-details-apps" />} />
+        {appsOpen ? <ChatAppsPicker chatId={null} anchor={appsAnchor} onOpen={(app) => view?.paneLayout.openBeside(app.kind, {})} onClose={() => setAppsOpen(false)} /> : null}
+      </Popover.Root>
+      {windowId ? null : <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />}
+    </DetailsTiles>
+  </>;
+}
+
+const ChildSessionsRow = observer(function ChildSessionsRow({ sessionId }: { sessionId: string }) {
+  const { translate } = useSessionMessages();
   const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
   const openChild = ([id, child]: (typeof children)[number]) => {
     const target = { projectId: child.data.projectId, sessionId: id };
     appState.navigation.navigate('session', target);
     openSessionInSessionWhenReady(target);
   };
-  const local = !machineRegistry.machineOf(projectId);
-  const chat = agentId ? agentChatOf(agentId) : null;
-  const row = (id: string, icon: React.ReactNode, extra?: Partial<React.ComponentProps<typeof DetailsRow>>) => {
-    const found = command(id);
-    return found ? <DetailsRow key={id} icon={icon} label={found.label} testId={`session-details-session:${id}`}
-      disabled={found.isEnabled ? !found.isEnabled() : false} onClick={() => void found.run()} {...extra} /> : null;
-  };
+  if (children.length === 0) return null;
   return (
-    <DetailsPage testId="session-details">
-      <DetailsHero
-        avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} />}
-        name={editing
-          ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" className="w-full text-center leading-[22px]" />
-          : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}
-        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--ok)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
-      />
-      <LiveWindowDetailsCard projectId={projectId} sessionId={sessionId} />
-      <DetailsTiles>
-        <DetailsTile icon={<Search />} label={translate('details.search')} testId="session-details-search"
-          onClick={() => openGlobalSearch({ chips: [{ kind: 'in-task', taskId: sessionId, title: name }] })} />
-        <DetailsTile icon={<Folder />} label={translate('workspace.files')} testId="session-details-files" onClick={() => view.paneLayout.openBeside(WORKSPACE_APP_KIND, {})} />
-        <Popover.Root open={appsOpen} modal={false} onOpenChange={setAppsOpen}>
-          <Popover.Trigger ref={appsAnchor} render={<DetailsTile icon={<LayoutGrid />} label={translate('details.apps')} testId="session-details-apps" />} />
-          {appsOpen ? <ChatAppsPicker chatId={null} anchor={appsAnchor} onOpen={(app) => view.paneLayout.openBeside(app.kind, {})} onClose={() => setAppsOpen(false)} /> : null}
-        </Popover.Root>
-        {windowId ? null : <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />}
-      </DetailsTiles>
-      <DetailsList>
-        {pages.rows}
-        {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"
-          end={<DetailsSegmented value={chat.summary.notificationLevel} onChange={(level) => void setChatRowNotificationLevel(chat.chatId, level)
-            .catch((error: unknown) => log.error('[session-details] notification level failed', { error: error instanceof Error ? error.message : String(error) }))}
-            options={(['all', 'important', 'none'] as const).map((level) => ({ value: level, label: translate(`details.notify.${level}`) }))} />} /> : null}
-        {command('pin') ? <DetailsRow icon={<Pin />} label={translate('details.pin')} testId="session-details-pin"
-          end={<DetailsSwitch on={pin.pinned} onChange={(on) => pin.setPinned(on)} label={translate('details.pin')} />} onClick={() => pin.setPinned(!pin.pinned)} /> : null}
-        {sidebarPin && command('sidebar-pin') ? <DetailsRow icon={<PanelLeft />} label={translate('details.pinToSidebar')} testId="session-details-sidebar-pin"
-          end={<DetailsSwitch on={sidebarPin === 'unpin'} onChange={(on) => setPinnedToSidebar(projectId, sessionId, on)} label={translate('details.pinToSidebar')} />}
-          onClick={() => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin')} /> : null}
-        {children.length > 0 ? <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger nativeButton={false} render={<div />}>
-            <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children" end={children.length} chevron onClick={() => undefined} />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className={searchableMenuClassName}>
-            <ChildRows entries={children.map((entry) => ({ entry, title: entry[1].data.title ?? entry[0] }))} onOpen={openChild} />
-          </DropdownMenu.Content>
-        </DropdownMenu.Root> : null}
-      </DetailsList>
-      <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
-      <DetailsList>
-        {/* 智能体设置:联系人页「设置」那一个弹窗,同一条「我的 agent」规则(isOwnedAgent,经壳的 owns);弹窗要通讯录,由壳打开。 */}
-        {isOwnedAgentPeer(agentId) ? <DetailsRow icon={<Settings />} label={translate('details.agentSettings')} testId="session-details-agent-settings" chevron
-          onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: agentId } }))} /> : null}
-        {row('reload', <RotateCcw />, { chevron: true })}
-        {row('fork', <GitFork />)}
-        {row('copy-id', <Copy />)}
-      </DetailsList>
-      {row('archive', <Archive />, { danger: true })}
-    </DetailsPage>
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger nativeButton={false} render={<div />}>
+        <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children" end={children.length} chevron onClick={() => undefined} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" className={searchableMenuClassName}>
+        <ChildRows entries={children.map((entry) => ({ entry, title: entry[1].data.title ?? entry[0] }))} onOpen={openChild} />
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   );
 });
+
+/** The switches: notifications, the auto-reply of an agent of mine, and the two pins of a loaded session. */
+const DetailsPreferences = observer(function DetailsPreferences({ sessionId, agentId, agent, commands }: {
+  sessionId: string; agentId: string | undefined; agent: AgentDetails | undefined; commands: ReturnType<typeof useSessionTabCommands>;
+}) {
+  const { translate } = useSessionMessages();
+  const { t } = useTranslation('agents');
+  const { projectId } = useSessionViewContext();
+  const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
+  const chat = agentId ? agentChatOf(agentId) : null;
+  const command = (id: string) => commands.some((candidate) => candidate.id === `session:${id}`);
+  const pin = store ? rowPinOf(sessionId, {
+    pinned: store.data.isPinned === true,
+    setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
+  }) : null;
+  const sidebarPin = store ? sidebarPinMenuAction({ isPinnedToSidebar: store.data.isPinnedToSidebar }) : null;
+  return (
+    <DetailsList>
+      {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"
+        end={<DetailsSegmented value={chat.summary.notificationLevel} onChange={(level) => void setChatRowNotificationLevel(chat.chatId, level)
+          .catch((error: unknown) => log.error('[session-details] notification level failed', { error: error instanceof Error ? error.message : String(error) }))}
+          options={(['all', 'important', 'none'] as const).map((level) => ({ value: level, label: translate(`details.notify.${level}`) }))} />} /> : null}
+      {agent ? <DetailsRow icon={<Reply />} label={t('settings.profile.failureAutoReply')} title={t('settings.profile.failureAutoReplyHint')} testId="session-details-auto-reply"
+        end={<DetailsSwitch on={agent.autoReply === true} onChange={agent.setAutoReply} label={t('settings.profile.failureAutoReply')} />}
+        disabled={agent.autoReply === undefined} onClick={() => agent.setAutoReply(!agent.autoReply)} /> : null}
+      {pin && command('pin') ? <DetailsRow icon={<Pin />} label={translate('details.pin')} testId="session-details-pin"
+        end={<DetailsSwitch on={pin.pinned} onChange={(on) => pin.setPinned(on)} label={translate('details.pin')} />} onClick={() => pin.setPinned(!pin.pinned)} /> : null}
+      {sidebarPin && command('sidebar-pin') ? <DetailsRow icon={<PanelLeft />} label={translate('details.pinToSidebar')} testId="session-details-sidebar-pin"
+        end={<DetailsSwitch on={sidebarPin === 'unpin'} onChange={(on) => setPinnedToSidebar(projectId, sessionId, on)} label={translate('details.pinToSidebar')} />}
+        onClick={() => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin')} /> : null}
+    </DetailsList>
+  );
+});
+
+/** The page's ⋯: the session's own commands around what belongs to the agent (pause, its id, archiving). */
+function DetailsMenu({ sessionId, agentId, agent, loaded, commands }: {
+  sessionId: string;
+  /** My agent's id; undefined for anyone else's. */
+  agentId: string | undefined; agent: AgentDetails | undefined; loaded: boolean; commands: ReturnType<typeof useSessionTabCommands>;
+}) {
+  const { translate } = useSessionMessages();
+  const { t } = useTranslation('agents');
+  const item = (id: string, icon: React.ReactNode, danger?: boolean) => {
+    const found = commands.find((candidate) => candidate.id === `session:${id}`);
+    return found ? <MenuItem key={id} icon={icon} danger={danger} data-testid={`session-details-session:${id}`}
+      disabled={found.isEnabled ? !found.isEnabled() : false} onClick={() => void found.run()}>{found.label}</MenuItem> : null;
+  };
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger render={<button type="button" aria-label={translate('details.more')} data-testid="session-details-more"
+        className="absolute end-[18px] top-3 z-10 grid size-8 cursor-pointer place-items-center rounded-lg text-[var(--muted-fg)] hover:bg-row-hover hover:text-[var(--fg)] data-popup-open:bg-row-hover data-popup-open:text-[var(--fg)]" />}>
+        <Ellipsis size={20} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end">
+        {item('reload', <RotateCcw size={16} />)}
+        {agent ? <MenuItem icon={agent.paused ? <Play size={16} /> : <Pause size={16} />} data-testid="session-details-pause"
+          title={agent.paused ? undefined : t('settings.profile.pauseHint')} onClick={agent.setPaused}>
+          {t(agent.paused ? 'details.resume' : 'settings.profile.pause')}
+        </MenuItem> : null}
+        {item('fork', <GitFork size={16} />)}
+        <MenuSeparator />
+        {agentId ? <MenuItem icon={<Copy size={16} />} data-testid="session-details-copy-agent-id" onClick={() => void copyAgentId(agentId)}>
+          {translate('details.copyAgentId')}
+        </MenuItem> : null}
+        {loaded ? item('copy-id', <Copy size={16} />)
+          : <MenuItem icon={<Copy size={16} />} data-testid="session-details-session:copy-id" onClick={() => void copySessionId(sessionId)}>{translate('sidebar.copySessionId')}</MenuItem>}
+        <MenuSeparator />
+        {/* With no session loaded there is no tab command: the agent is archived as from the contacts list. */}
+        {loaded ? item('archive', <Archive size={16} />, true)
+          : agent ? <MenuItem icon={<Archive size={16} />} danger data-testid="session-details-session:archive" onClick={() => void agent.archive()}>{t('settings.profile.deleteAgent')}</MenuItem> : null}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  );
+}
 
 /** A session's subtasks as menu rows, a search over them once they are many. */
 function ChildRows<T extends [string, unknown]>({ entries, onOpen }: { entries: { entry: T; title: string }[]; onOpen: (entry: T) => void }) {
