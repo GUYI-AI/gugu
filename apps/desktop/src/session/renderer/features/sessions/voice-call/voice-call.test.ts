@@ -4,8 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { RealtimeMicrophoneGate, UtteranceDetector, wavBase64 } from './audio'
 import { readableSentences } from './readable-sentences'
 import { AgentVoiceCall } from './voice-call'
+import { desktopVoiceCallTransport } from './voice-call-transport'
 import type { VoiceCallRequest } from '../../../../../../shared/agent-voice-call'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
+
+const captureMicrophone = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone }))
+vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: vi.fn(), subscribeDeviceRpcEvents: vi.fn() }))
 
 function pcm16([frame]: [Float32Array], _rate: 16000) {
   return new Uint8Array(Int16Array.from(frame, value => value * 32768).buffer)
@@ -514,6 +519,97 @@ it('ends a disconnected realtime call visibly without retrying', async () => {
   } finally {
     call.close()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each([['NotAllowedError', 'micDenied'], ['NotFoundError', 'mic']])('ends a call whose microphone failed with %s as %s', async (name, kind) => {
+  vi.stubGlobal('AudioContext', class { resume = async () => {}; close = async () => {} })
+  captureMicrophone.mockRejectedValueOnce(new DOMException('', name))
+  const error = vi.fn()
+  const closed = vi.fn()
+  const request = vi.fn(async () => undefined as never)
+  try {
+    await new AgentVoiceCall({ sessionId: 'session', transport: { request, subscribeAudio: () => () => {} },
+      prepare: async () => null, greeting: () => '', send: vi.fn(), error, closed, activity: vi.fn() }).start()
+    expect(error).toHaveBeenCalledExactlyOnceWith(kind)
+    expect(closed).toHaveBeenCalledOnce()
+    expect(request).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it.each(['the person speaks over it', 'the call is hung up', 'the speech fails'] as const)(
+  'does not keep speaking or thinking when the end of the audio never comes because %s', async how => {
+    const listeners = new Set<(data: unknown) => void>()
+    const reply = Promise.withResolvers<void>()
+    vi.stubGlobal('window', { electronAPI: {
+      invoke: (_channel: string, request: VoiceCallRequest) => request.type === 'synthesize' ? reply.promise : Promise.resolve(true),
+      eventOn: (_channel: string, listener: (data: unknown) => void) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    } })
+    vi.stubGlobal('AudioContext', class {
+      currentTime = 0
+      close = async () => {}
+      createBuffer = (_channels: number, length: number) => ({ duration: length / 24_000, getChannelData: () => new Float32Array(length) })
+      createBufferSource = () => ({ connect() {}, disconnect() {}, start() {}, stop() {} })
+    })
+    const activity = vi.fn(), error = vi.fn()
+    const call = new AgentVoiceCall({ sessionId: 'session', transport: desktopVoiceCallTransport,
+      prepare: async () => null, greeting: () => '', send: vi.fn(async () => {}), error, closed: vi.fn(), activity })
+    const doing = () => { call['showActivity'](0); return activity.mock.lastCall![1] }
+    try {
+      call['synthesize']('你好', call['preferences'])
+      const id = call['synthesis']!
+      for (const listener of [...listeners]) listener({ id, pcm: new Uint8Array(9600), sampleRate: 24_000 })
+      expect(doing()).toBe('speaking')
+      if (how === 'the speech fails') reply.reject(new Error('stream_interrupted'))
+      else {
+        // The reply came, the empty block has not.
+        reply.resolve()
+        await new Promise(resolve => setTimeout(resolve))
+        expect(call['synthesis']).toBe(id)
+        if (how === 'the call is hung up') call.close()
+        else {
+          call['interrupt']()
+          call['recording'] = false
+          call['transcriptParts'].push('等一下')
+          await call['submitTranscript'](call['generation'])
+          call['inputs'].clear()
+        }
+      }
+      await vi.waitFor(() => expect(call['synthesis']).toBeUndefined())
+      expect(call['playing'].size).toBe(0)
+      expect(doing()).toBe('listening')
+      // Only the call's own listener is left, and none once it is over.
+      await vi.waitFor(() => expect(listeners.size).toBe(how === 'the call is hung up' ? 0 : 1))
+      expect(error.mock.calls).toEqual(how === 'the speech fails' ? [['playback']] : [])
+    } finally {
+      call.close()
+      vi.unstubAllGlobals()
+    }
+  })
+
+it('tells what the other side is doing: listening, thinking until the answer sounds, speaking', () => {
+  vi.stubGlobal('AudioContext', class { currentTime = 0; close = async () => {} })
+  const activity = vi.fn()
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { async request<T>() { return undefined as T }, subscribeAudio: () => () => {} },
+    prepare: async () => null, greeting: () => '', send: vi.fn(), error: vi.fn(), closed: vi.fn(), activity,
+  })
+  const doing = () => { call['showActivity'](0); return activity.mock.lastCall![1] }
+  try {
+    expect(doing()).toBe('listening')
+    call['inputs'].add('asked')
+    expect(doing()).toBe('thinking')
+    call['playing'].set({ stop() {}, disconnect() {} } as unknown as AudioBufferSourceNode, {} as never)
+    expect(doing()).toBe('speaking')
+    call['playing'].clear()
+    call['recording'] = true
+    expect(doing()).toBe('listening')
+  } finally {
+    call.close()
     vi.unstubAllGlobals()
   }
 })

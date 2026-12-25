@@ -44,8 +44,7 @@ export function configureDesktopRuntimeEnvironment(
     const legacy = join(app.getPath('userData'), 'gugu-home')
     let home = legacy
     if (!userDataDir) {
-      const suffix = tierSuffix(tier)
-      home = suffix ? join(homedir(), `.gugu${suffix}`) : resolveGuguHome(env)
+      home = tier === 'production' ? resolveGuguHome(env) : join(homedir(), `.gugu${tierSuffix(tier)}`)
     }
     if (legacy !== home && existsSync(legacy) && !existsSync(home)) {
       mkdirSync(dirname(home), { recursive: true })

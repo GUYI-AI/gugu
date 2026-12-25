@@ -62,7 +62,5 @@ describe('generate_image', () => {
     expect(tool.schema.safeParse({ prompt: 'p', options: { quality: 'high' } }).success).toBe(true)
     expect(tool.schema.safeParse({ prompt: 'p', options: { size: '4096x4096' } }).success).toBe(false)
     expect(tool.schema.safeParse({ prompt: 'p', options: { response_format: 'url' } }).success).toBe(false)
-    // The face switch is the China edition's alone.
-    expect(tool.schema.safeParse({ prompt: 'p', for_avatar: true }).success).toBe(false)
   })
 })

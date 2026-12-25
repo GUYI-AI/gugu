@@ -1,12 +1,10 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { diffAgentHome, importAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { claudeSessionBundleDescriptor } from './claude/session-bundle';
 import { codexSessionBundleDescriptor } from './codex/session-bundle';
-
-vi.mock('@gugu/core/shared/region', () => ({ CN_BUILD: false }));
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
