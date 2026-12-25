@@ -9,6 +9,7 @@ import { useReplica, valueOf } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
 import { getGitRepositoryStore } from '@renderer/features/projects/stores/project-selectors';
 import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
+import { useLocalBranches } from '@renderer/features/sessions/diff-view/changes-panel/local-branch';
 import { pullRequestDraftable, type PrComposerStore } from '@renderer/features/sessions/diff-view/stores/pr-composer-store';
 import { composerOwnTierAgentName } from '@renderer/features/sessions/session-config/use-composer-model-options';
 import { useSessionViewContext, useWorkspaceId, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
@@ -40,6 +41,11 @@ function titleFromBranch(branch: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : branch;
 }
 
+/** What the title field shows while nothing was typed: the last commit says more about the change than the branch name. */
+function useSuggestedTitle(branchName: string): string {
+  return useLocalBranches()?.lastCommit?.subject || titleFromBranch(branchName);
+}
+
 /** AI is not available to this session: creating goes on with what the fields hold. */
 const NOTHING_TO_DRAFT_WITH: ReadonlySet<string> = new Set(['unsupported_harness', 'platform_no_model']);
 
@@ -69,6 +75,7 @@ function usePrTarget(composer: PrComposerStore, projectId: string, repositoryUrl
       targetRemote?.remote.name ?? projectRemoteName
     );
   return {
+    isOnRemote,
     needsPush: !isOnRemote || aheadCount > 0,
     pushRemote: repo?.pushRemote,
     targetRemotes,
@@ -150,7 +157,8 @@ export const PrComposer = observer(function PrComposer({
   const { base } = target;
 
   const drafting = composer.requestId !== null;
-  const title = composer.title ?? titleFromBranch(branchName);
+  const suggestedTitle = useSuggestedTitle(branchName);
+  const title = composer.title ?? suggestedTitle;
   const sameBase = base?.branch === branchName;
   const blocked = blockedReason(target, branchName, title, translate);
 
@@ -274,7 +282,7 @@ export const PrComposer = observer(function PrComposer({
 
       <label className="flex cursor-pointer items-center gap-2 px-1 text-xs">
         <Checkbox checked={composer.asDraft} onCheckedChange={(checked) => composer.setAsDraft(checked)} />
-        {translate('pr.composer.asDraft')}
+        {translate('pr.asDraft')}
       </label>
 
       {composer.createError && <Problem>{`${translate('pr.createFailed')}: ${composer.createError}`}</Problem>}
@@ -282,6 +290,7 @@ export const PrComposer = observer(function PrComposer({
       <CreateButton
         composer={composer}
         needsPush={target.needsPush}
+        isOnRemote={target.isOnRemote}
         disabled={drafting || composer.creating || blocked !== null}
         onCreate={(push) => void create(push)}
       />
@@ -365,15 +374,17 @@ const TargetFields = observer(function TargetFields({
   );
 });
 
-/** The one wide primary button; with commits still to push it offers creating without the push too. */
+/** The one wide primary button; a pushed branch with commits still to push can also be created without them. */
 const CreateButton = observer(function CreateButton({
   composer,
   needsPush,
+  isOnRemote,
   disabled,
   onCreate,
 }: {
   composer: PrComposerStore;
   needsPush: boolean;
+  isOnRemote: boolean;
   disabled: boolean;
   onCreate: (push: boolean) => void;
 }) {
@@ -399,7 +410,7 @@ const CreateButton = observer(function CreateButton({
           label: translate(composer.asDraft ? 'pr.pushAndCreateDraft' : 'pr.pushAndCreate'),
           action: () => onCreate(true),
         },
-        { value: 'create-only', label: createLabel, description: translate('pr.createOnlyHint'), action: () => onCreate(false) },
+        ...(isOnRemote ? [{ value: 'create-only', label: createLabel, description: translate('pr.createOnlyHint'), action: () => onCreate(false) }] : []),
       ]}
     />
   );
@@ -407,9 +418,9 @@ const CreateButton = observer(function CreateButton({
 
 function Problem({ children }: { children: ReactNode }) {
   return (
-    <p role="alert" className="flex items-start gap-1 text-xs text-foreground-destructive">
+    <p role="alert" className="flex items-start gap-1 text-xs whitespace-pre-wrap text-foreground-destructive [overflow-wrap:anywhere]">
       <TriangleAlert className="mt-px size-3 shrink-0" />
-      <span className="min-w-0 break-words">{children}</span>
+      <span className="min-w-0">{children}</span>
     </p>
   );
 }

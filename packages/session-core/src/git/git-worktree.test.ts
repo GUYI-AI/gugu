@@ -569,6 +569,26 @@ describe('GitWorktree', () => {
     }
   });
 
+  it('publishes a branch the remote does not have yet on its first push', async () => {
+    const { repo, remote } = await makeRepoWithRemote();
+    const git = async (cwd: string, ...args: string[]) => (await execFileAsync('git', args, { cwd })).stdout.trim();
+    // Tracking a branch of another name is the case a bare `git push` refuses as well as tracking nothing.
+    await git(repo, 'switch', '-c', 'feature', '--track', 'origin/main');
+    const watcher = createNativeWatchService();
+    const runtime = new GitRuntime({ watcher });
+
+    const lease = await runtime.openWorktree(repo);
+    try {
+      await expect(lease.value.push('origin')).resolves.toMatchObject({ success: true });
+      expect(await git(remote, 'rev-parse', 'refs/heads/feature')).toBe(await git(repo, 'rev-parse', 'HEAD'));
+      expect(await git(repo, 'rev-parse', '--abbrev-ref', 'feature@{upstream}')).toBe('origin/feature');
+    } finally {
+      await lease.release();
+      await runtime.dispose();
+      await watcher.dispose();
+    }
+  });
+
   it('keeps leased worktrees usable when runtime disposal is requested', async () => {
     const repo = await makeRepo();
     const runtime = new GitRuntime();

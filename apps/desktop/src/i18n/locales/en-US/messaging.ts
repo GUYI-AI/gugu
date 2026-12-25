@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
@@ -995,8 +996,9 @@ export default {
       "questionInSession": "Answer in the agent"
     },
     "unread": "Unread",
-    "aiSent": "AI sent",
-    "agentSentForYou": "Sent for you by {{agent}}",
+    "aiSent": CN_BUILD ? "AI generated" : "AI sent",
+    "aiNote": "(AI-generated content)",
+    "agentSentForYou": CN_BUILD ? "Sent for you by {{agent}} · AI generated" : "Sent for you by {{agent}}",
     "openSendingAgent": "Open {{agent}}’s chat",
     "sendingAgentRemoved": "The sending Agent has been removed",
     "openSendingAgentFailed": "Could not open the sending Agent’s chat",
@@ -1040,6 +1042,46 @@ export default {
     },
     "searchChats": "Search chats",
     "title": "Send to"
+  },
+  "safety": {
+    "hidden": "You blocked this person. The message is hidden.",
+    "report": "Report",
+    "block": "Block",
+    "unblock": "Unblock",
+    "blockTitle": "Block {{name}}?",
+    "blockDescription": "You will no longer be friends and neither of you can send the other direct messages. Unblocking does not add them back. In groups, their messages are hidden from you only.",
+    "blockFailed": "Couldn't block",
+    "unblockFailed": "Couldn't unblock",
+    "blocklist": "Blocked",
+    "youBlocked": "You blocked this person",
+    "ipRegion": "IP location",
+    "reportMessage": "Report message",
+    "reportUser": "Report user",
+    "reportAgent": "Report agent",
+    "reportGroup": "Report group",
+    "reason": "Reason",
+    "blocklistFailed": "Couldn’t load the blocklist",
+    "reasonsFailed": "The reasons didn't load. Try again.",
+    "note": "Details",
+    "notePlaceholder": "Details (optional)",
+    "submit": "Submit",
+    "submitted": "Report sent",
+    "submitFailed": "The report wasn't sent. Try again.",
+    "rejectedLabel": "Failed review",
+    "albumImagesRejected": "{{count}} failed review",
+    "albumFilesRejected": "{{count}} failed review",
+    "refused": {
+      "content_rejected": "This message breaks the content rules and wasn't sent. Edit it and send again.",
+      "account_restricted": "Your account is restricted, so you can't do this right now.",
+      "friendship_unavailable": "You can't message this person.",
+      "group_unavailable": "This group has been shut down."
+    },
+    "denied": {
+      "content_rejected": "This breaks the content rules. Edit it and try again.",
+      "account_restricted": "Your account is restricted, so you can't do this right now.",
+      "friendship_unavailable": "You can't add this person.",
+      "group_unavailable": "This group has been shut down."
+    }
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>: ",

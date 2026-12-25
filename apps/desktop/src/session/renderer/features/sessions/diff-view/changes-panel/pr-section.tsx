@@ -5,26 +5,30 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { observer } from 'mobx-react-lite';
 import { getPrSyncStore } from '@renderer/features/projects/stores/project-selectors';
 import { useToast } from '@renderer/lib/hooks/use-toast';
+import { useGitHubAccounts } from '@renderer/lib/hooks/useGithubAccounts';
+import { useEffect } from 'react';
+import { valueOf } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
+import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
 import { EmptyState } from '@renderer/lib/ui/empty-state';
-import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
-import { Unknown } from '@/components/ui/Unknown';
-import { retryOf } from '@/lib/replica';
+import { SplitButton, type SplitButtonAction } from '@renderer/lib/ui/split-button';
+import { PrNumberBadge } from '@renderer/lib/components/pr-number-badge';
+import { StatusIcon } from '@renderer/lib/components/pr-status-icon';
+import { getPrNumber } from '@shared/core/pull-requests/pull-requests';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import {
   useSessionViewContext,
   useWorkspace,
-  useWorkspaceId,
   useWorkspaceSurface,
 } from '../../session-view-context';
 import { ChangesViewModeToggle } from './components/changes-view-mode-toggle';
-import { CommitRangeCommitsList } from './components/pr-entry/commits-list';
 import { PrComposer } from './components/pr-entry/pr-composer';
 import { PullRequestEntry } from './components/pr-entry/pr-entry';
-import { type CommitRange, useCommits } from './components/pr-entry/use-commits';
+import { useLocalBranches } from './local-branch';
 import { SectionHeader } from './components/section-header';
 import { useChangesViewMode } from './hooks/use-changes-view-mode';
+import { useNeedsGitHubAccount, useProjectLibraryHost } from './hooks/use-github-account';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 
@@ -37,7 +41,6 @@ export const PullRequestsSection = observer(function PullRequestsSection({
 }) {
   const { translate } = useSessionMessages();
   const { projectId } = useSessionViewContext();
-  const workspaceId = useWorkspaceId();
   const workspace = useWorkspace();
   const sessionView = useWorkspaceSurface();
   const prStore = sessionView.prStore;
@@ -45,18 +48,9 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const sessionBranch = workspace.gitWorktree.branchName;
   const pullRequests = prStore?.pullRequests ?? [];
   const currentPr = prStore?.currentPr;
-  const defaultBranch = workspace.gitRepository?.defaultBranch;
-  const headOid = workspace.gitWorktree.headOid;
-  const branchCommitRange: CommitRange | undefined =
-    !currentPr && defaultBranch?.oid && headOid && defaultBranch.oid !== headOid
-      ? {
-          source: 'branch',
-          baseRefOid: defaultBranch.oid,
-          headRefOid: headOid,
-        }
-      : undefined;
-  const branchCommits = useCommits(projectId, workspaceId, branchCommitRange);
-  const branchHead = branchCommitRange ? branchCommits.first : undefined;
+  const onBase = workspace.gitRepository?.defaultBranch?.branch === sessionBranch;
+  const branches = useLocalBranches();
+  const showConnectGitHub = useShowModal('githubConnectModal');
   const changesView = sessionView.diffView?.changesView;
   const composer = changesView?.prComposer;
   const { toast } = useToast();
@@ -68,12 +62,35 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const syncError = syncState?.status !== 'error' ? null
     : syncState.signedOutLogin ? translate('pr.signInExpired', { login: syncState.signedOutLogin })
     : syncState.accountRemoved ? translate('pr.accountRemoved')
+    : syncState.noAccount ? translate('pr.noAccount')
     : (syncState.error ?? translate('pr.syncFailed'));
 
-  const openComposer = () => {
-    composer?.openComposer(sessionBranch ?? '');
-    changesView?.showPrComposer();
-  };
+  const needsAccount = useNeedsGitHubAccount();
+  const host = useProjectLibraryHost();
+  const accounts = useGitHubAccounts(host);
+  const connected = valueOf(accounts)?.map((account) => account.accountId).join();
+  // An account connected since the last reading that found none: read again.
+  useEffect(() => {
+    if (connected && syncState?.status === 'error' && (syncState.noAccount || syncState.accountRemoved)) {
+      void rpc.pullRequests.syncPullRequests(projectId);
+    }
+    // Only a change of accounts starts it: a reading that fails again must not ask again.
+  }, [connected, projectId]);
+  const noAccount = (syncState?.status === 'error' && syncState.noAccount) || (needsAccount && !syncError);
+
+  const openComposer =
+    changesView && composer && sessionBranch && repositoryUrl
+      ? (asDraft: boolean) => {
+          composer.openComposer(sessionBranch);
+          composer.setAsDraft(asDraft);
+          changesView.showPrComposer();
+        }
+      : undefined;
+
+  const prActions: SplitButtonAction[] = [
+    { value: 'create-pr', label: translate('pr.create'), action: () => openComposer?.(false) },
+    { value: 'create-draft-pr', label: translate('pr.createDraft'), action: () => openComposer?.(true) },
+  ];
 
   const handleRefresh = async () => {
     try {
@@ -95,32 +112,26 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   };
 
   const { mode: viewMode, setMode: setViewMode } = useChangesViewMode('pr');
-  const branchUnread = branchHead !== undefined && branchHead.state !== 'value';
-  const branchCommitCount = branchHead?.state === 'value' ? branchHead.value.aheadCount : null;
-  const showBranchCommits = branchCommitCount !== null && branchCommitCount > 0;
-  const sectionLabel = branchHead?.state === 'unknown'
-    ? null
-    : translate(showBranchCommits || branchHead?.state === 'error' ? 'changes.branchCommits' : 'changes.pullRequests');
-  const sectionCount = branchUnread ? null : showBranchCommits ? branchCommitCount : pullRequests.length;
-  const canCompose = Boolean(composer && sessionBranch && repositoryUrl);
+  // Read before the page can say there is none.
+  const createPrTooltip = translate(onBase ? 'git.createBranchFirst' : hasOpenPr ? 'pr.alreadyOpen' : 'pr.createHint');
+
   // Shown by itself once the branch has commits of its own and no pull request; the header button opens it otherwise.
-  const composing = composer && sessionBranch && repositoryUrl && !hasOpenPr
-    && ((composer.branch === sessionBranch && (composer.open || composer.created)) || showBranchCommits)
+  const asked = composer !== undefined && composer.branch === sessionBranch && (composer.open || composer.created !== null);
+  const composing = composer && sessionBranch && repositoryUrl && !onBase && !needsAccount && !hasOpenPr
+    && (asked || branches?.ahead)
     && (!currentPr || (composer.open && composer.branch === sessionBranch));
-  const createPrTooltip = !repositoryUrl
-    ? translate('pr.unavailable')
-    : translate(hasOpenPr ? 'pr.alreadyOpen' : 'pr.createHint');
 
   return (
     <>
       <SectionHeader
-        label={sectionLabel}
-        count={sectionCount}
+        label={currentPr && collapsed ? currentPr.title : translate('changes.pullRequests')}
+        count={syncError && !currentPr ? undefined : pullRequests.length}
+        lead={currentPr && collapsed ? <><StatusIcon pr={currentPr} /><PrNumberBadge number={getPrNumber(currentPr) ?? 0} /></> : undefined}
         collapsed={collapsed}
         onToggleCollapsed={onToggleCollapsed}
         actions={
           <>
-            {currentPr && (
+            {currentPr && !collapsed && (
               <ChangesViewModeToggle
                 value={viewMode}
                 onChange={setViewMode}
@@ -128,16 +139,14 @@ export const PullRequestsSection = observer(function PullRequestsSection({
               />
             )}
             <Tooltip>
-              <TooltipTrigger render={<span className="inline-flex" />}>
-                <Button
+              <TooltipTrigger>
+                <SplitButton
                   variant="outline"
-                  size="icon-xs"
-                  aria-label={translate('pr.create')}
-                  onClick={openComposer}
-                  disabled={hasOpenPr || !canCompose}
-                >
-                  <Plus className="size-3" />
-                </Button>
+                  size="xs"
+                  actions={prActions}
+                  disabled={hasOpenPr || onBase || needsAccount || !openComposer}
+                  icon={<Plus className="size-3" />}
+                />
               </TooltipTrigger>
               <TooltipContent>{createPrTooltip}</TooltipContent>
             </Tooltip>
@@ -159,51 +168,17 @@ export const PullRequestsSection = observer(function PullRequestsSection({
       />
       <div className={cn('flex min-h-0 flex-1 flex-col', composing ? 'overflow-y-auto' : 'overflow-hidden')}>
         {composing ? (
-          <>
-            <PrComposer composer={composer} repositoryUrl={repositoryUrl} branchName={sessionBranch} />
-            {showBranchCommits && branchCommitRange && (
-              <div className="flex min-h-40 flex-1 flex-col">
-                <BranchCommitsEntry range={branchCommitRange} />
-              </div>
-            )}
-          </>
+          <PrComposer composer={composer} repositoryUrl={repositoryUrl} branchName={sessionBranch} />
         ) : currentPr ? (
           <PullRequestEntry key={currentPr.url} pr={currentPr} />
-        ) : branchHead?.state === 'unknown' ? (
-          <div className="border-t border-border px-4 py-2">
-            <Unknown className="h-[39px] w-full" />
-          </div>
-        ) : branchHead?.state === 'error' ? (
-          <ReadFailedLine
-            className="border-t border-border px-4 py-2"
-            message={translate('pr.commitsFailed')}
-            onRetry={retryOf(branchHead)}
-          />
-        ) : showBranchCommits && branchCommitRange ? (
-          <BranchCommitsEntry range={branchCommitRange} />
-        ) : !repositoryUrl ? (
-          <EmptyState
-            label={translate('pr.unavailable')}
-            description={translate('pr.unavailableHint')}
-          />
         ) : pullRequests.length === 0 ? (
           <EmptyState
-            label={translate(syncError ? 'pr.loadFailed' : 'pr.none')}
-            description={syncError ?? translate('pr.noneHint')}
+            label={translate(noAccount ? 'pr.noAccount' : syncError ? 'pr.loadFailed' : 'pr.none')}
+            description={noAccount ? translate('pr.noAccountHint') : syncError ?? translate(onBase ? 'git.createBranchFirst' : 'pr.noneHint')}
+            action={needsAccount && <Button size="xs" variant="outline" onClick={() => showConnectGitHub(host.remote ? { host } : {})}>{translate('pr.connectGitHub')}</Button>}
           />
         ) : null}
       </div>
     </>
   );
 });
-
-function BranchCommitsEntry({ range }: { range: CommitRange }) {
-  const { translate } = useSessionMessages();
-  return (
-    <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-      <div className="min-h-0 flex-1 px-1">
-        <CommitRangeCommitsList range={range} emptyState={{ label: translate('pr.noCommits'), description: translate('pr.noBranchCommits') }} />
-      </div>
-    </div>
-  );
-}

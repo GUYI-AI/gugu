@@ -9,7 +9,6 @@ import { McpServerModal } from '@renderer/features/mcp/components/mcp-server-mod
 import { RenameSessionModal } from '@renderer/features/sessions/rename-session-modal'
 import { AgentSignInModal } from '@renderer/features/settings/agents-page/AgentSignInModal'
 import { GithubConnectModal } from '@renderer/features/settings/components/github-connect-modal'
-import { AddRemoteModal } from '@renderer/features/sessions/add-remote-modal'
 import { PermanentDeleteDialog } from '@renderer/features/session-history/permanent-delete-dialog'
 import { HarnessLoginRequiredModal } from '@renderer/features/sessions/session-config/harness-login-required-modal'
 import { ConfirmActionDialog } from '@renderer/lib/components/confirm-action-dialog'
@@ -39,7 +38,6 @@ export const modalRegistry = {
   githubConnectModal: createModal(GithubConnectModal, { size: 'md' }),
   directorySignInModal: createModal(DirectorySignInModal, { size: 'sm' }),
   agentSignInModal: createModal(AgentSignInModal, { size: 'md' }),
-  addRemoteModal: createModal(AddRemoteModal),
   harnessLoginRequiredModal: createModal(HarnessLoginRequiredModal, { size: 'xs' }),
   keyboardShortcutsModal: createModal(KeyboardShortcutsCheatSheet, { size: 'lg' }),
 } satisfies Record<string, ModalRegistryEntry<any, any>>

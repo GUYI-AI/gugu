@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react'
+import { useContext, type CSSProperties } from 'react'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { AiWritten } from './aiWritten'
 import { metadataSeparator } from '@/i18n/format'
 import { Download, Lock } from '@/lib/icons'
 import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
@@ -32,7 +34,9 @@ export function FileAttachmentCard({ file, isMine = false, details, readOnly = f
   const { t } = useTranslation('messaging')
   const type = attachmentTypeKey(file)
   const name = fileNameParts(file.fileName)
-  const metadata = [readOnly ? t('attachmentView.readOnly') : null, formatAttachmentSize(file.sizeBytes), type ? t(`attachmentView.types.${type}`) : null].filter(Boolean).join(metadataSeparator())
+  // First after the lock: the line is cut at its end, so the label must not be last.
+  const aiWritten = useContext(AiWritten) && CN_BUILD
+  const metadata = [readOnly ? t('attachmentView.readOnly') : null, aiWritten ? t('message.aiSent') : null, formatAttachmentSize(file.sizeBytes), type ? t(`attachmentView.types.${type}`) : null].filter(Boolean).join(metadataSeparator())
   const card = (
     <div className="gg-file-rows gg-hfile" data-mine={isMine || undefined} style={fileRowStyle() as CSSProperties}>
       <div className="gg-file-row" data-kind="file">

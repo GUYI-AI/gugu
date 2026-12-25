@@ -1,3 +1,5 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
+
 export default {
   "startup": {
     "slogan": "Don't do it yourself. Let AI."
@@ -22,8 +24,8 @@ export default {
   },
   "cloudComputer": {
     "reason": {
-      "plan_required": "Your Gugu requires Plus or above.",
-      "membership_expired": "Your membership has expired, so its cloud resources are paused. Renew, or migrate it to your own computer.",
+      "plan_required": CN_BUILD ? 'This account cannot use a cloud computer.' : "Your Gugu requires Plus or above.",
+      "membership_expired": CN_BUILD ? 'Cloud resources are paused. You can migrate it to your own computer.' : "Your membership has expired, so its cloud resources are paused. Renew, or migrate it to your own computer.",
       "timeout": "Could not connect within two minutes.",
       "network": "Could not reach the Gugu service. Check your network and try again.",
       "signed_out": "You have been signed out. Sign in again, then retry.",
@@ -70,7 +72,7 @@ export default {
     }
   },
   "connection": {
-    "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
+    "checkDevice": "Open Gugu and check the network on “{{device}}”.",
     "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
     "signInSsh": "“{{device}}” needs you to sign in to SSH again. Choose “Sign-in needed” at the top, and the original agents continue.",
     "online": "Online",

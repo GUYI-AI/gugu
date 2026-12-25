@@ -16,6 +16,17 @@ import {
   type PushError,
 } from './errors';
 import type { GitOnError, GitRepository } from './git-repository';
+import {
+  currentBranch,
+  listWorktrees,
+  readBranchState,
+  runBranchAction,
+  succeeds,
+  type BranchAction,
+  type BranchActionError,
+  type BranchActionOutcome,
+  type LocalBranchState,
+} from './local-branches';
 import type { ImageReadResult } from './models/diff';
 import { toRangeString, toRefString, type DiffTarget, type GitObjectRef } from './models/diff-target';
 import type { GitHeadModel } from './models/head';
@@ -565,7 +576,11 @@ export class GitWorktree implements IGitWorktree {
     remote?: string
   ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>> {
     try {
-      const { stdout, stderr } = await this.exec.exec(['push', ...(remote ? [remote] : [])]);
+      // A branch the remote does not have yet is published: a bare `git push` refuses one that tracks nothing.
+      const branch = remote && (await currentBranch(this.exec));
+      const publish = branch && !(await succeeds(this.exec, ['rev-parse', '-q', '--verify', `refs/remotes/${remote}/${branch}`]));
+      const target = publish ? ['--set-upstream', remote!, 'HEAD'] : remote ? [remote] : [];
+      const { stdout, stderr } = await this.exec.exec(['push', ...target]);
       return ok({ output: stdout || stderr, sequences: await this.refreshAfterHistoryChange() });
     } catch (error) {
       return err(classifyPushError(error));
@@ -579,6 +594,22 @@ export class GitWorktree implements IGitWorktree {
     } catch (error) {
       return err(classifyPullError(error));
     }
+  }
+
+  readBranchState(base: string): Promise<LocalBranchState> {
+    return readBranchState(this.exec, base);
+  }
+
+  async listWorktreeRoots(): Promise<string[]> {
+    return (await listWorktrees(this.exec)).map((worktree) => worktree.path);
+  }
+
+  async changeBranch(
+    action: BranchAction
+  ): Promise<Result<BranchActionOutcome & { sequences: GitSequences }, BranchActionError>> {
+    const result = await runBranchAction(this.exec, action);
+    if (!result.ok) return err(result.error);
+    return ok({ ...result.value, sequences: await this.refreshAfterHistoryChange() });
   }
 
   async dispose(): Promise<void> {
