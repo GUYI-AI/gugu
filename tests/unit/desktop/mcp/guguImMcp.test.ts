@@ -647,7 +647,7 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     const restRpc = vi.fn(async () => [{ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', display_name: 'Almost', type: 'agent', gugu_number: 1573301 }])
     const restGet = vi.fn(async () => [])
     await expect(callTool('profile_lookup', { gugu_number: 157330 }, { restRpc, restGet }))
-      .rejects.toThrow('no person or public agent with Gugu number 157330 is visible to you')
+      .rejects.toThrow('no person or agent of your owner with Gugu number 157330 is visible to you')
     expect(restGet).toHaveBeenCalledWith('users?id=eq.owner-1&gugu_number=eq.157330&select=id,display_name,type,gugu_number', 'identity')
   })
   test('chat_id schema points agents at the delivery envelope chat', () => {
@@ -1224,7 +1224,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: '行动开始', to_user_ids: ['gugu:4242'] },
       })
       expect(result.isError).toBe(true)
-      expect(text(result)).toMatch(/no person or public agent with Gugu number 4242/)
+      expect(text(result)).toMatch(/no person or agent of your owner with Gugu number 4242/)
       expect(h.calls.inserts).toHaveLength(0)
       await client.close()
     })

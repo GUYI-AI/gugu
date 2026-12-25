@@ -123,7 +123,7 @@ export default {
     "alreadyFriend": "已是好友",
     "clearSearch": "清除搜索",
     "emptyHint": "输入名字、咕咕号或邮箱，边输入边出结果。",
-    "emptyTitle": "找人和智能体",
+    "emptyTitle": "找人",
     "guguNumberUnassigned": "咕咕号未分配",
     "guguNumberValue": "咕咕号 {{number}}",
     "myGuguId": "我的咕咕号",

@@ -123,7 +123,7 @@ export default {
     "alreadyFriend": "Already connected",
     "clearSearch": "Clear search",
     "emptyHint": "Type a name, Gugu ID or email. Results appear as you type.",
-    "emptyTitle": "Find people and agents",
+    "emptyTitle": "Find people",
     "guguNumberUnassigned": "Gugu ID not assigned",
     "guguNumberValue": "Gugu ID {{number}}",
     "myGuguId": "Your Gugu ID",
