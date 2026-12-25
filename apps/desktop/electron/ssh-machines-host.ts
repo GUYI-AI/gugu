@@ -11,6 +11,7 @@ import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
+import { createPagePictureAnswer, PAGE_PICTURE_WINDOW_CALL, type PagePictures } from './page-picture-window'
 import type { WindowDeviceActionsRuntime } from './device-actions/runtime'
 import { DEVICE_ACTIONS_WINDOW_CALL } from './device-actions/window-actions'
 import { desktopServerChannel } from './foundation/server-channel'
@@ -47,7 +48,7 @@ interface SshMachinesDeps {
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
     /** The loaded session module: it answers this window's account process (window-calls.ts). */
-    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; accountLinkLost(account: string): void } | null
+    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; accountLinkLost(account: string): void; emdashLookPicture(): ReturnType<PagePictures['look']> } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
@@ -128,6 +129,13 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         cloud.closeAll()
       }
     }
+    // The pages an account process has drawn here, in hidden windows of this one (page-picture-window.ts).
+    const pictures = async () => (await import('./html-render-preview')).pagePictures
+    const pagePictureAnswers = createPagePictureAnswer({
+      look: () => state.emdashBridge!.emdashLookPicture(),
+      html: async (...asked) => (await pictures()).html(...asked),
+      card: async (...asked) => (await pictures()).card(...asked),
+    })
     // #7199 第二步:设置 → 本机控制。
     windowDeviceActions().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
     const links = registerSshLinkIpc({
@@ -161,10 +169,12 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         answerWindowCall: (method: string, params: unknown, account: string) => {
           if (method === DEVICE_ACTIONS_WINDOW_CALL) return windowDeviceActions().accounts.answer(params, account)
           if (!state.emdashBridge) throw new Error('The session module is not loaded')
+          if (method === PAGE_PICTURE_WINDOW_CALL) return pagePictureAnswers.answer(params, account)
           return state.emdashBridge.answerWindowCall(method, params, account)
         },
         accountLinkLost: (account: string) => {
           windowDeviceActions().accounts.accountGone(account)
+          pagePictureAnswers.accountGone(account)
           state.emdashBridge?.accountLinkLost(account)
         },
       } : {}),

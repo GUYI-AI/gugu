@@ -2,10 +2,11 @@ import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createChatContext, createChatState, type ChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
-import { addNativeReplies, seeNativeReplies, unreadNativeMessages } from '@gugu/session-core/session-record/native-read';
+import { addNativeReplies, nativeReadAliases, nativeReplyKeys, seeNativeReplies, unreadNativeMessages } from '@gugu/session-core/session-record/native-read';
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view';
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript';
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
+import { dmMessageIdsByItem, visibleDmMessageIds } from '@/components/chat/agent-dm-read';
 import { updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -57,28 +58,63 @@ function fixture(count = 1) {
   return { context, state, harness };
 }
 
-it('acknowledges the original native reply only after identity navigation exposes its narration', async () => {
-  const { context, state, harness } = fixture();
-  let journal = addNativeReplies({}, [id(0)]);
+// The entry page as the phone and the desktop wire it: the journal holds every reply of the turn, narration too.
+const sendId = '11111111-1111-4111-8111-111111111111';
+it('keeps a reply that finished in front of the reader as one closed line, which reads what was said inside it', async () => {
+  const context = createChatContext({ locale: () => 'en-US' });
+  const state = createChatState(context);
+  const harness = createReactHarness();
+  harness.container.style.cssText = 'position:fixed;inset:0;width:390px;height:700px;display:flex';
+  cleanup = () => { harness.cleanup(); state.dispose(); context.dispose(); };
+  const call = (name: string, seq: number) => ({ kind: 'mcp-tool-call', id: name, seq, toolCallId: name, title: 'read', server: 'x', tool: 'read', status: 'done' });
+  const turn = (finished: boolean) => ({ id: 't', seq: 1, initiator: 'user', startedAt: 1_000, ...(finished ? { endedAt: 42_000, outcome: { kind: 'done' } } : {}), items: [
+    { kind: 'message', id: 'input', seq: 0, role: 'user', text: 'Please investigate.' },
+    { kind: 'message', id: id(0), seq: 1, role: 'assistant', text: 'Reading the note first.' },
+    { kind: 'mcp-tool-call', id: 'send', seq: 2, toolCallId: 'send', title: 'message_send', server: 'gugu', tool: 'message_send', status: 'done',
+      rawInput: JSON.stringify({ chat_id: 'elsewhere', text: 'Halfway there.' }), rawOutput: `sent (id=msg:${sendId})` },
+    { kind: 'message', id: id(1), seq: 3, role: 'assistant', text: 'Checking the second source.' },
+    call('second', 4),
+    ...(finished ? [{ kind: 'message', id: id(2), seq: 5, role: 'assistant', text: 'Here is the answer.' }] : []),
+  ] }) as TranscriptTurn;
+  let journal = addNativeReplies({}, []);
   const publish = () => updateDeviceSessions('host', { cached: false, sessions: [{ conversationId: 's', nativeInputVersion: 1,
-    nativeUnreadKeys: unreadNativeMessages(journal), nativeUnreadAliases: { msg_reply_0: id(0) } } as never] });
+    nativeUnreadKeys: unreadNativeMessages(journal), nativeUnreadAliases: nativeReadAliases(journal) } as never] });
   rpc.visible.mockImplementation(async ({ itemIds }: { itemIds: string[] }) => {
     await act(async () => { journal = seeNativeReplies(journal, itemIds); publish(); });
     return { unreadKeys: unreadNativeMessages(journal) };
   });
   publish();
+  const seen = new Set<string>();
   function Reader({ shown }: { shown: boolean }) {
-    const reading = useNativeConversationRead('host', 's', shown, () => state.transcript.state.committedTurns);
-    return <AgentConversationView context={context} state={state} shown={shown} style={{ position: 'absolute', inset: 0 }} onReady={reading.onReady} onVisibleItems={reading.onVisibleItems} />;
+    const reading = useNativeConversationRead('host', 's', shown, () => {
+      const active = state.transcript.state.activeTurnSnapshot;
+      return [...state.transcript.state.committedTurns, ...(active ? [active] : [])];
+    });
+    return <AgentConversationView context={context} state={state} shown={shown} style={{ position: 'absolute', inset: 0 }}
+      onVisibleItems={ids => { ids.forEach(item => seen.add(item)); reading.onVisibleItems(ids); }} />;
   }
+  const lines = () => [...harness.container.querySelectorAll<HTMLButtonElement>('[data-conversation-process]')];
   await loadChatUi();
-  await harness.render(<Reader shown={false} />);
-  await until('the sent bubble exists in the hidden reader', () => !!harness.container.querySelector('[data-agent-conversation-message]'));
-  expect(unreadNativeMessages(journal)).toEqual([id(0)]);
-  expect(rpc.visible).not.toHaveBeenCalled();
+  state.transcript.activeTurn.set(turn(false), 'generating');
   await harness.render(<Reader shown />);
-  await until('the original narration is acknowledged', () => unreadNativeMessages(journal).length === 0);
-  expect(rpc.visible).toHaveBeenCalledWith({ conversationId: 's', itemIds: [id(0)] });
+  await until('the running work is open', () => lines().at(-1)?.getAttribute('aria-expanded') === 'true');
+  await act(async () => {
+    state.transcript.activeTurn.set(turn(true), 'generating');
+    state.transcript.activeTurn.commit();
+    journal = addNativeReplies(journal, nativeReplyKeys(turn(true)));
+    publish();
+  });
+  await until('every reply of the turn is read', () => unreadNativeMessages(journal).length === 0);
+  // The message the agent sent is its own bubble outside the closed lines, so its chat message is read from the bubble.
+  const dmIds = dmMessageIdsByItem([turn(true)]);
+  await until('the sent message is read', () => visibleDmMessageIds([...seen], dmIds, [{ id: sendId } as never]).includes(sendId));
+  expect(lines().map(line => line.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+
+  await userEvent.click(lines()[1]!);
+  await until('the reader opened the line', () => lines()[1]!.getAttribute('aria-expanded') === 'true');
+  await harness.render(<Reader shown={false} />);
+  await harness.render(<Reader shown />);
+  expect(lines().map(line => line.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
 });
 
 it('does not report narration clipped by the process viewport until that row is scrolled into view', async () => {
@@ -121,7 +157,7 @@ it('does not move a retained reader to the replies that arrived while its page w
   function Reader({ shown }: { shown: boolean }) {
     const reading = useNativeConversationRead('host', 's', shown, () => state.transcript.state.committedTurns);
     return <AgentConversationView context={context} state={state} shown={shown} style={{ position: 'absolute', inset: 0 }} onVisibleItems={reading.onVisibleItems}
-      onReady={(ready) => { view = ready; reading.onReady(ready); }} />;
+      onReady={(ready) => { view = ready; }} />;
   }
   await loadChatUi();
   await harness.render(<Reader shown />);

@@ -9,6 +9,10 @@ export const fillEntrySchema = z.strictObject({ field: z.string().trim().min(1).
 export type FillEntry = z.infer<typeof fillEntrySchema>
 export interface FillRequest { browserId?: string; url: string; fill: FillEntry[] }
 export type FillInvalid = { status: 'invalid_request'; retry: false; error: string }
+/** One use at a time waits for the person. Whose it is and for which website is not another Agent's to know. */
+export type FillBusy = { status: 'busy'; retry: true; error: string }
+export const busy = (): FillBusy => ({ status: 'busy', retry: true,
+  error: 'Another password request on this computer is still waiting for the person or being filled in, so this one was not asked. The passwords themselves work: try again when it is done.' })
 /** Where a value comes from: the vault, the Agent (`given`), or the person on the card (`missing`). */
 export type FillSource = 'saved' | 'given' | 'missing'
 const ACCOUNT = ['账号', 'account', 'username', '用户名'], PASSWORD = ['密码', 'password']
