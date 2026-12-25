@@ -139,13 +139,14 @@ function describeCancelledStart(
   );
 }
 
-function describeStartupExit({ exitCode, signal }: PtyExitInfo, providerSessionId: string | undefined): Error {
+function describeStartupExit({ exitCode, signal }: PtyExitInfo, isResuming: boolean, providerSessionId: string | undefined): Error {
   const reason =
     signal !== undefined
       ? `signal ${String(signal)}`
       : exitCode !== undefined
         ? `exit code ${exitCode}`
         : 'an unknown exit status';
+  if (!isResuming) return new HarnessStartupError(`The agent exited (${reason}).`);
   return new HarnessStartupError(
     `Agent session failed to resume${providerSessionId ? ` thread ${providerSessionId}` : ''} (${reason}).`
       + ' Retry restoring this task; if the original thread was deleted, start a new task.',
@@ -517,7 +518,6 @@ export class LocalSessionProvider implements SessionProvider {
     //    那正是「终端腿吃得到设置里的额外参数、聊天腿吃不到」的由来。
     const runContext = await resolveLocalAgentRunContext(session.providerId, {
       sessionId: session.id,
-      sourceSessionId: session.forkedFrom?.sessionId,
       cwd: this.sessionPath,
       role: 'tui',
       startRuntime: { signal: attempt.spawnToken.signal },
@@ -870,7 +870,6 @@ export class LocalSessionProvider implements SessionProvider {
         projectId: session.projectId,
         workspaceId: this.workspaceId,
         initialPrompt: agentSession.isResuming ? undefined : effectiveInitialPrompt,
-        sourceSessionId: session.forkedFrom?.sessionId,
         forkFromProviderSessionId,
         resumeProviderSessionId: agentSession.isResuming
           ? session.providerSessionId
@@ -1146,7 +1145,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   /** Life decides what an ended engine means (rest, start again, or a failed start): nothing restarts here. */
-  private settleExitedEngine({ session, ptySessionId }: LocalStart, info: PtyExitInfo, resumeProviderSessionId: Session['providerSessionId']): void {
+  private settleExitedEngine({ session, ptySessionId, isResuming }: LocalStart, info: PtyExitInfo, resumeProviderSessionId: Session['providerSessionId']): void {
     this.supervisor.stop(ptySessionId);
     // @@@exit-settles-in-process (#6380) —— 进程真的没了,harness 不会再打回任何一条 hook 边沿 ⇒ 这一轮在不在跑
     // 交给唯一的写入者落 idle,与 stopSession 同一条进程内调用。
@@ -1161,7 +1160,7 @@ export class LocalSessionProvider implements SessionProvider {
     }
     // A crash is shown where a failed spawn is, whether Life starts it again or rests it, and the open task page
     // gets the failure with its retry (its start already answered at the channel stage, before this exit).
-    const failure = describeStartupExit(info, resumeProviderSessionId);
+    const failure = describeStartupExit(info, isResuming, resumeProviderSessionId);
     emitSessionSpawnFailure(session, failure);
     events.emit(sessionDeliveryFailedChannel, { sessionId: session.id, projectId: session.projectId, message: failure.message });
     engineExited(session.id, info, failure);

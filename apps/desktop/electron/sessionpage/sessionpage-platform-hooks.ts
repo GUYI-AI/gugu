@@ -419,7 +419,7 @@ async function requireAttachableTerminal(context: PlatformHooksContext, info: Em
   if (info.platformModel === null) return
   if (info.platformModel === undefined) {
     const owner = (await context.authProvider()?.getAuth())?.userId
-    const agent = await localAgentForSession(info.sourceSessionId ?? info.sessionId, context.env, owner)
+    const agent = await localAgentForSession(info.sessionId, context.env, owner)
     if (!agent || cachedAgentModelSelection(agent).source !== 'platform') return
   }
   throw Object.assign(new Error(guguCatalogReasonCode('previous-terminal')), { awaitsPerson: true })
@@ -448,18 +448,15 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
     authProvider: authProvider(),
     env,
     surface: 'tui',
-    // Runtime forks have no conversation row of their own; the shared platform boundary
-    // reads the selected effort from the persisted source conversation.
-    identitySessionId: info.sourceSessionId,
     // @@@2503 composer 是会话的唯一决策点:选平台模型才上 relay,选 harness 自家模型不注入任何东西。
     platformModel: info.platformModel,
     onCredentialObservation: (observation) => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
     ensureAgentUserId: async () => (await readSessionpageAgentBinding(
-      { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
+      { sessionId: info.sessionId, providerId: info.providerId, surface: 'tui' },
       provisionDeps, 'terminal platform token',
     ))?.guguAgentUserId ?? null,
-  }), info.providerId, 'tui', info.sessionId, info.sourceSessionId)
+  }), info.providerId, 'tui', info.sessionId)
   trackPlatformTarget(context, info, 'tui', platform)
   return { platform, reusedHeld: false }
 }

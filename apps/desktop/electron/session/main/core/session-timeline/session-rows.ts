@@ -206,6 +206,15 @@ export async function sessionRecordFile(sessionId: string) {
   return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
 }
 
+/** The place its harness writes the record is known and holds none: nothing was said in it. False when that cannot be told. */
+export async function recordAbsent(sessionId: string): Promise<boolean> {
+  const row = readSessionRow(sessionId);
+  const location = row ? locateRow(row) : null;
+  if (!location?.supported) return false;
+  const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
+  return await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.() === null;
+}
+
 /**
  * The session opens on gugu's journal: an ACP session's turns are the journal's, whatever record its agent keeps, once it
  * holds a turn, a turn runs or a message was sent to it. The first turn is journaled only when it ends, and a message

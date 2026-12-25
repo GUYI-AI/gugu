@@ -186,7 +186,15 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       ensureSessionpageSessionReady,
     })
     subscribeToLocalSessionStatus(() => state.mainWindow, kickInboxForAgent)
-    installSessionLifeSourceHost(emdash, settleSessionLifeSources)
+    installSessionLifeSourceHost(emdash, settleSessionLifeSources, async (from, spawnerId, text, delivery) => {
+      if (delivery) {
+        await emdash.runSessionAction(from, { action: 'message', session_ids: [spawnerId], text, delivery })
+        return
+      }
+      const auth = await readAuth()
+      if (!auth?.accessToken) throw new Error('not signed in')
+      await unifiedSessionMessage(auth, from as Parameters<typeof unifiedSessionMessage>[1], { action: 'message', to: [`session:${spawnerId}`], text }, new AbortController().signal)
+    })
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
     // ordered local debt instead of silently passing through to a gugu-native engine spawn.
