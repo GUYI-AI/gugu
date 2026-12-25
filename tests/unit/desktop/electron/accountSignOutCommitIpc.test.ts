@@ -17,8 +17,8 @@ async function register(leave: Leave | null, clear: (reason: unknown) => Promise
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const forgetAccount = vi.fn(async () => {})
   registerAccountSessionIpcHandlers({
-    state: { mainWindow: window as never, mainRendererDocument: 1, deviceRuntimeHost: null },
-    identityMigrationPause: {} as never, accountId: () => signedIn,
+    state: { mainWindow: window as never, deviceRuntimeHost: null },
+    accountId: () => signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave, pageSignIn: async () => ({ accessToken: 'a', refreshToken: 'r' }) }, pageSignIns: null,
     desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
     serverMode: false, handleShellChannel: () => {},

@@ -1,13 +1,11 @@
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
 import { CnConsentDialog } from './components/CnConsentDialog'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
 import { ReportSheetHost } from './components/safety/ReportSheet'
-import { BlockListFollow } from './components/safety/SafetyActions'
 import { watchReferralLinks } from './lib/referral'
 import { googleLogin } from './lib/googleLogin'
 import { LoginMethodChangeNotice } from './components/LoginMethodChangeNotice'
@@ -54,6 +52,7 @@ import { queryClient } from './lib/replica'
 import { takeLegacyLocalStorage } from './lib/viewStateTable'
 import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { platform } from './platform'
 import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
@@ -69,7 +68,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
   useAndroidNotificationReminder(effectsActive)
   const onShellCommitted = useCallback(() => setEffectsActive(true), [])
   useEffect(() => {
-    if (CN_BUILD || !effectsActive || platform.kind !== 'electron' || !platform.capabilities.sessionHost) return
+    if (!effectsActive || platform.kind !== 'electron' || !platform.capabilities.sessionHost) return
     const lifespan = new AbortController()
     void import('./components/settings/data-import/import-sync').then(({ startImportSync }) => startImportSync(user.id, lifespan.signal))
     return () => lifespan.abort()
@@ -101,7 +100,6 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <AgentStatusFeedBridge />
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
-            {CN_BUILD && <BlockListFollow />}
             <ReleaseNotesOpener />
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}

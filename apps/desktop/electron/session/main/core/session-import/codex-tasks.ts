@@ -5,7 +5,6 @@ import {
   appendAgentHomeHistory, ensureAgentHome, planAgentHomeHistory,
 } from '@gugu/session-core/agents/plugins/helpers';
 import { appShutdownSignal } from '@main/app/app-shutdown';
-import { assertImportOffered } from '@main/core/import-offered';
 import { resolveAgentHomeRoot } from '@main/core/agents/agent-home';
 import { prepareManagedCodexHistory } from '@main/core/agents/managed-codex-history';
 import { log } from '@main/lib/logger';
@@ -145,7 +144,6 @@ function historyConflict(row: CodexTaskSourceRow) {
 
 /** Only source IDs/revisions cross RPC; paths/cwd/native IDs are reread by the host. */
 export async function importCodexTasks(params: readonly ImportCodexTaskParams[], birthGroup?: BirthGroup): Promise<CodexTaskImportResult> {
-  assertImportOffered();
   if (running) throw importError('codex-import-busy');
   if (!Array.isArray(params) || params.some((item: ImportCodexTaskParams | null | undefined) => !item || typeof item.id !== 'string' || typeof item.revision !== 'string' || (item.automatic !== undefined && item.automatic !== true))) throw importError('codex-import-selection-required');
   running = new AbortController();

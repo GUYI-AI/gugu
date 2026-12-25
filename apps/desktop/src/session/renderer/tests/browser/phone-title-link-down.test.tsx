@@ -243,7 +243,7 @@ it('offers rename and archive only for an owned agent whose profile was read', a
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', background: 'var(--bg)' })
   const id = 'owned-a-fixture'
-  const owned: ContactWithProfile = { id, type: 'agent', owner_user_id: 'user-1', display_name: '我的助手', avatar: null, agent_public: true, device_id: null, bio: null, desired_status: null }
+  const owned: ContactWithProfile = { id, type: 'agent', owner_user_id: 'user-1', display_name: '我的助手', avatar: null, device_id: null, bio: null, desired_status: null }
   const release = installOwnedAgentEntry({ owns: (peer) => peer === id, open: () => true })
   const draw = (peer_user_id: string) => {
     const room = chat({ id: 'agent-chat', kind: 'dm', peer_user_id })

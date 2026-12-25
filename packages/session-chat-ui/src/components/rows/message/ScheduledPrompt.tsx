@@ -3,16 +3,17 @@ import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
 import { useChatTranslator } from '@session-chat/localization';
 import { ConversationTextBody, conversationTextBodyHeight, conversationTextKey } from './ConversationNarration';
+import { isBranchSegment } from './BranchNotice';
 import { segmentItem } from './DeliveryCard';
 import * as styles from '../semantic-disclosure.css';
 
 export const isScheduledPrompt = (item: ChatMessage): boolean => item.role === 'user'
   && item.guguDelivery?.segments.length === 1 && item.guguDelivery.segments[0].facts?.route === 'scheduled';
 
-/** Split mixed delivery batches without attributing their other messages to a schedule. */
+/** Split mixed delivery batches without attributing their other messages to a schedule or a branch notice. */
 export function scheduledPromptParts(item: ChatMessage): ChatMessage[] {
   const segments = item.role === 'user' ? item.guguDelivery?.segments : undefined;
-  return segments?.some(segment => segment.facts?.route === 'scheduled')
+  return segments?.some(segment => segment.facts?.route === 'scheduled' || isBranchSegment(segment))
     ? segments.map((segment, index) => segments.length === 1 ? item : segmentItem(item, segment, index)) : [];
 }
 

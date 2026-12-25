@@ -85,6 +85,9 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
   }
 
   return Object.freeze({
+    async run() {
+      return { status: 'not_available', retry: false, error: 'password_run works only for agents on a desktop computer, not on a Gugu server.' }
+    },
     async list(context: GuguMcpContext, search: CredentialSearch = {}) {
       // The desktop answers with this Agent's view of every credential; the search runs here, the same as on a desktop.
       return searchCredentials((await vault<AgentCredential[]>({ op: 'list', caller: await caller(context) })).result, search)

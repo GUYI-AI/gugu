@@ -246,8 +246,6 @@ export interface AppPlatform {
   readChatNotifications?: (accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>
   /** Android's message card at a cold start: the conversations new since the app last ran take over the push service's card. */
   listChatNotifications?: (accountId: string, conversations: CardListed[]) => Promise<void>
-  prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
-  finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
   /**
    * 主进程先定下这个账号登出(只在账号各跑自己的进程时有此口):记下登出、账号进程退场;定下之后窗口的登录镜像还没删掉的,
    * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。

@@ -1067,10 +1067,10 @@ export default {
     "addScreenshot": "添加截图",
     "attachments": {
       "title": "会一起发送（只在点「提交」时上传）",
-      "contents": "报告里可能含你屏幕和对话的内容。",
+      "contents": "可能含屏幕和对话；记录和日志里常见密钥已隐去",
       "journal": "这个会话的记录（报告的那一轮或最近 3 轮）",
       "record": "智能体自己的记录（同一时间段）",
-      "logs": "本机日志（出事前 10 分钟起，已隐去常见格式的密钥）",
+      "logs": "本机日志（出事前 10 分钟起）",
       "environment": "版本 {{version}}",
       "device": "设备与窗口信息、最近的报错",
       "notSent": "不发送",
@@ -1388,6 +1388,7 @@ export default {
     "recover": "恢复",
     "bellSave": "请求保存 {{site}} 的密码",
     "bellUse": "请求使用 {{site}} 的密码",
+    "bellRun": "请求用你的密钥运行「{{name}}」",
     "bellDevice": "请求使用你的密码",
     "errors": {
       "systemStorage": "这台电脑的系统密码存储不可用，请稍后重试。",

@@ -8,7 +8,6 @@ import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs';
 import { useAgentDisplayStatuses } from '@/hooks/useAgentDisplayStatus';
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback';
-import { expertFace } from '@/lib/expertFace';
 import type { Expert, ExpertCatalog } from '@/lib/experts';
 import { ArrowRight, BookOpen, Check, X } from '@/lib/icons';
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
@@ -16,13 +15,12 @@ import { ownedAgents } from '@/lib/ownedAgents';
 import { useReplica, valueOf } from '@/lib/replica';
 import { hasMarket, openAppsLocation } from '@renderer/features/apps/apps-location';
 import { useSkillLibrary } from '@renderer/features/apps/installed/use-skill-library';
-import { skillFace } from '@renderer/features/apps/skill-market/skill-market';
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { forgePrompt, type ForgeSkill } from './expert-forge-prompt';
 import './expert-forge.css';
-import { GlassBeads, MAX_BEADS, type Bead } from './glass-beads';
+import { BEAD_FACE, GlassBeads, MAX_BEADS, type Bead } from './glass-beads';
 import { useFitInScroller } from './use-fit-in-scroller';
 
 type Shelf = 'agents' | 'skills' | 'experts';
@@ -30,17 +28,12 @@ type Shelf = 'agents' | 'skills' | 'experts';
 export type Forging = { shelf: Shelf; picked: readonly string[]; goal: string };
 export const newForging = (start?: Expert): Forging => ({ shelf: 'agents', picked: start ? [`expert:${start.id}`] : [], goal: '' });
 
-/** Something an expert can be made from: `icon` in the list, `face` inside its bead, `colors` the bead's shaded and lit side. */
+/** Something an expert can be made from: `icon` is its face, in the list and filling its bead. */
 type Material = {
-  key: string; name: string; detail: string; off?: boolean; icon: ReactNode; face: ReactNode; colors: readonly [string, string];
+  key: string; name: string; detail: string; off?: boolean; icon: (size: number) => ReactNode;
 } & ({ expert: Expert } | { skill: ForgeSkill } | { agent: string });
 
-const paletteOf = (id: string): [string, string] => {
-  const { light } = AVATAR_PALETTE[avatarColorIndex(id)]!;
-  return [light.background, light.body];
-};
-/** A disc colour's shaded side. */
-const shaded = (hex: string) => `#${[1, 3, 5].map((start) => Math.round(parseInt(hex.slice(start, start + 2), 16) * 0.66).toString(16).padStart(2, '0')).join('')}`;
+const colorOf = (id: string) => AVATAR_PALETTE[avatarColorIndex(id)]!.light.background;
 
 const NONE: readonly string[] = [];
 const NOBODY: IdentityDirectorySnapshot = {};
@@ -84,34 +77,26 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
       materials: agents.map((agent) => {
         const off = statuses[agent.id] === 'offline';
         return {
-          key: `agent:${agent.id}`, agent: agent.id, name: agent.display_name, detail: off ? translate('forge.offline') : '', off, colors: paletteOf(agent.id),
-          icon: <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} isAgent size={36} />,
-          face: <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} isAgent size={52} />,
+          key: `agent:${agent.id}`, agent: agent.id, name: agent.display_name, detail: off ? translate('forge.offline') : '', off,
+          icon: (size) => <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} isAgent size={size} />,
         };
       }),
     },
     {
       shelf: 'skills', title: translate('forge.skills'),
       materials: (skills ?? []).filter((skill) => skill.enabled).map((skill) => ({
-        key: `skill:${skill.id}`, skill: { name: skill.name, at: skill.source.kind === 'market' ? `${skill.dir}, https://skills.sh/${skill.source.id}` : skill.dir }, name: skill.name, detail: skill.description, colors: paletteOf(skill.name),
+        key: `skill:${skill.id}`, skill: { name: skill.name, at: skill.source.kind === 'market' ? `${skill.dir}, https://skills.sh/${skill.source.id}` : skill.dir }, name: skill.name, detail: skill.description,
         // One from the market keeps the face it has there.
-        icon: skill.source.kind === 'market' ? <SkillFace skill={{ name: skill.name, source: skill.source.repo }} />
-          : <span className="mk-forge-skill" style={{ background: paletteOf(skill.name)[0] }}><BookOpen className="size-4" aria-hidden /></span>,
-        face: skill.source.kind === 'market' ? <img src={skillFace(skill.source.repo)} alt="" draggable={false} className="size-full" />
-          : <BookOpen className="mk-forge-skill-mark" aria-hidden />,
+        icon: (size) => skill.source.kind === 'market' ? <SkillFace skill={{ name: skill.name, source: skill.source.repo }} />
+          : <span className="mk-forge-skill" style={{ width: size, height: size, background: colorOf(skill.name) }}><BookOpen aria-hidden /></span>,
       })),
     },
     {
       shelf: 'experts', title: translate('expert.tabExperts'),
-      materials: catalog.experts.filter((expert) => expert.kind === 'expert').sort((a, b) => Number(b.mine) - Number(a.mine)).map((expert) => {
-        const market = expert.avatar ? null : expertFace(expert.slug);
-        return {
-          key: `expert:${expert.id}`, expert, name: expert.name, detail: expert.profession,
-          colors: market ? [shaded(market.color), market.color] : paletteOf(expert.id),
-          icon: <ExpertAvatar expert={expert} size={36} />,
-          face: market ? <img src={market.picture} alt="" draggable={false} className="size-full" /> : <ExpertAvatar expert={expert} size={52} />,
-        };
-      }),
+      materials: catalog.experts.filter((expert) => expert.kind === 'expert').sort((a, b) => Number(b.mine) - Number(a.mine)).map((expert) => ({
+        key: `expert:${expert.id}`, expert, name: expert.name, detail: expert.profession,
+        icon: (size) => <ExpertAvatar expert={expert} size={size} />,
+      })),
     },
   ], [agents, statuses, skills, catalog, translate]);
 
@@ -132,7 +117,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
     .map((section) => ({ ...section, materials: section.materials.filter((material) => `${material.name} ${material.detail}`.toLowerCase().includes(words)) }))
     .filter((section) => section.materials.length);
   const skillsRead = skills !== undefined;
-  const beads: Bead[] = chosen.map((material) => ({ key: material.key, label: material.name, colors: material.colors, face: material.face }));
+  const beads: Bead[] = chosen.map((material) => ({ key: material.key, label: material.name, face: material.icon(BEAD_FACE) }));
 
   const page = useRef<HTMLElement>(null);
   useFitInScroller(() => page.current, () => scrollingAncestor(page.current), true);
@@ -155,7 +140,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
                   <li key={material.key} className="gg-row mk-market-row" data-selected={on || undefined}>
                     <button type="button" className="mk-market-open" aria-pressed={on} disabled={!on && (material.off || full)}
                       data-testid={`expert-forge-material-${material.key}`} onClick={() => toggle(material.key)}>
-                      {material.icon}
+                      {material.icon(36)}
                       <span className="mk-market-copy">
                         <span className="truncate font-semibold" title={material.name}>{material.name}</span>
                         {material.detail && <span className="mk-market-sub truncate" title={material.detail}>{material.detail}</span>}

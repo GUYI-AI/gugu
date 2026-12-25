@@ -481,11 +481,9 @@ function forgetAccount(id: string): void {
 }
 
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
-let identityGeneration: string | null = null
-export function followRendererSession(event: string, userId: string | null, generation?: string): void {
+export function followRendererSession(event: string, userId: string | null): void {
   if (userId) {
-    if (account.id && (account.id !== userId || (generation !== undefined && identityGeneration !== null && identityGeneration !== generation))) forgetAccount(account.id)
-    identityGeneration = generation ?? identityGeneration
+    if (account.id && account.id !== userId) forgetAccount(account.id)
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
@@ -493,7 +491,6 @@ export function followRendererSession(event: string, userId: string | null, gene
     return
   }
   if (event === 'SIGNED_OUT') {
-    identityGeneration = null
     if (account.id) forgetAccount(account.id)
     setAccount({ id: null, live: false })
     return
@@ -501,9 +498,7 @@ export function followRendererSession(event: string, userId: string | null, gene
   setAccount({ id: account.id, live: false })
 }
 
-const readIdentityGeneration = (user: { app_metadata?: Record<string, unknown> }) => String(user.app_metadata?.gugu_identity_generation ?? 0)
-observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
-  session ? readIdentityGeneration(session.user) : undefined))
+observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)

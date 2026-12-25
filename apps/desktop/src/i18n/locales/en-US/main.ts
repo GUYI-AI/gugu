@@ -4,6 +4,7 @@ export default {
     "reload": "Reload"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "Import rules, skills, and MCP servers from this computer",
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
     "description": "Import rules, skills, MCP servers, and model configurations from this computer"
@@ -885,7 +886,7 @@ export default {
       "importAll": "Import all",
       "syncTitle": "Sync settings",
       "autoSync": "Automatic sync",
-      "syncDescription": "Automatically import new content. Review updates to existing content before importing.",
+      "syncDescription": "Automatically import new content. Terminal configuration changed only on this computer updates by itself; review other updates to existing content.",
       "syncPrerequisite": "Import data from an app to enable sync",
       "syncScope": "Sync scope",
       "customize": "Customize",
@@ -1011,7 +1012,6 @@ export default {
       "title": "Cannot connect to the server"
     },
     "settings": "Settings",
-    "shareSubtitle": "Agent, Gugu ID {{number}}",
     "accountDataFailed": "Couldn't read this account's data on this computer.",
     "accountDataRetry": "Retry",
     "accountDataSignOut": "Back to sign-in",
@@ -1047,7 +1047,6 @@ export default {
       "scanCameraPermissionDenied": "Camera permission denied",
       "scanFailed": "Scan failed: {{reason}}",
       "scanUnknownFailure": "The scanner could not start",
-      "shareUnavailable": "This agent does not have an identity that can be shared yet.",
       "taskCreated": "Agent created",
       "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
     },
