@@ -469,6 +469,38 @@ it('opening a card row: a card with an action runs it; a card whose body is the 
   }
 })
 
+it('opening the row of a card whose action must be read first (`onCard`, a restart) puts the card back; it never runs the action', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  const restarted = vi.fn()
+  notify({ key: 'restart-card', title: 'Update ready', ongoing: true, action: { label: 'Restart now', onClick: restarted, onCard: true } })
+  persistentNotices.defer('restart-card')
+  try {
+    await mount(); await open()
+    await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:restart-card@"]')!.click())
+    expect(restarted).not.toHaveBeenCalled()
+    expect(persistentNotices.read().find(notice => notice.key === 'restart-card')).toMatchObject({ deferred: false })
+  } finally {
+    dismissNotice('restart-card')
+  }
+})
+
+it('the row of a remote machine card says which machine and what is wrong with it', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'ssh-link:box', title: 'studio-linux', ongoing: true, bell: { name: 'studio-linux', what: 'Gugu is not running there' } })
+  persistentNotices.defer('ssh-link:box')
+  try {
+    await mount(); await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification^="card:ssh-link:box@"]')!
+    expect(line.textContent).toContain('studio-linux')
+    expect(line.textContent).toContain('Gugu is not running there')
+    expect(line.querySelector('[data-gugu]'), 'it is the machine\'s line, not Gugu\'s').toBeNull()
+  } finally {
+    dismissNotice('ssh-link:box')
+  }
+})
+
 it('a deck card closed with ✕ is in the bell as read and not counted; one put off with Later stays unread and counted', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   state.sessions = []

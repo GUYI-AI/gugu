@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Download, CheckCircle2, AlertTriangle } from '@/lib/icons'
-import { persistentNotices, useNotice } from '../lib/notices'
+import { useNotice, type NoticeSpec } from '../lib/notices'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
@@ -51,7 +51,7 @@ export function UpdateBanner({ placement = 'floating' }: { placement?: UpdatePla
   // Each offered version is its own matter, so the key names it: a closed card does not keep the next release away.
   // ❌ Never `null` here: idle is also「not checked yet」and a failed check, neither of which ends the matter.
   const noticeKey = `app-update:${model.version ?? ''}`
-  useNotice(noticeKey, placement === 'floating' && visible ? renderUpdateNotice(noticeKey, model, labels, t) : undefined)
+  useNotice(noticeKey, placement === 'floating' && visible ? renderUpdateNotice(model, labels, t) : undefined)
 
   return visible && placement === 'rail' ? renderUpdateRail(model, labels, t) : null
 }
@@ -190,11 +190,7 @@ function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t
       : failReason.code === 'raw' ? failReason.message : t(`shell.update.errors.${failReason.code}`))
     : manualInstall
       ? t('shell.update.manualDescription')
-      : ready
-        ? t('shell.update.readyDescription')
-        : downloading
-          ? t('shell.update.downloadingDescription')
-          : t('shell.update.availableDescription')
+      : downloading ? t('shell.update.downloadingDescription') : ''
   return { ready, downloading, manualInstall, failed, title, sub }
 }
 
@@ -203,59 +199,33 @@ function updatePercent(percent: number): number {
 }
 
 function renderUpdateNotice(
-  noticeKey: string,
   { phase, percent, installing, startDownload, install }: UpdateBannerState,
   { failed, ready, manualInstall, downloading, title, sub }: UpdateBannerLabels,
   t: TFunction<'main'>,
 ) {
-  const busy = ready && installing !== false
+  const label = ready ? updateInstallLabel(installing, t) : failed ? t('shell.update.retry') : t('shell.update.download')
   return {
-    title, ongoing: true,
+    title, ongoing: true, testId: AUTOMATION_TEST_IDS.updateBanner, phase,
     icon: failed ? <AlertTriangle size={16} /> : ready || manualInstall ? <CheckCircle2 size={16} /> : <Download size={16} />,
-    description: <div data-testid={AUTOMATION_TEST_IDS.updateBanner} data-phase={phase} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div>{sub}</div>
-
-      {/* @@@1961 downloading：进度条 + 百分比。percent=null(尚无进度事件)→「准备下载…」不确定态。 */}
-      {downloading && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ height: 6, borderRadius: 'var(--radius-capsule)', overflow: 'hidden', background: 'var(--border-strong)' }}>
-            <div
-              data-testid="update-download-progress-bar"
-              style={{
-                height: '100%',
-                width: `${percent === null ? 0 : updatePercent(percent)}%`,
-                background: 'var(--primary)',
-                // @@@4323 这里的 width 就是数据本身(下载进度),不是布局收放。保留动 width,只把时长收编回 token。
-                transition: 'width var(--transition-normal)',
-              }}
-            />
-          </div>
-          <div style={{ fontSize: 'var(--font-caption)', textAlign: 'right' }}>
-            {percent === null ? t('shell.update.preparing') : `${updatePercent(percent)}%`}
-          </div>
-        </div>
-      )}
-
-      {/* #2126 Keep retry visible on failure. Remount actions when a download becomes an install. */}
-      {(phase === 'available' || failed || ready) && (
-        <div key={ready ? 'install' : 'download'} style={{ display: 'flex', gap: 8 }}>
-          <button
-            type="button"
-            data-testid={ready ? AUTOMATION_TEST_IDS.updateInstallButton
-              : failed ? AUTOMATION_TEST_IDS.updateRetryButton : AUTOMATION_TEST_IDS.updateDownloadButton}
-            disabled={busy}
-            onClick={ready ? install : startDownload}
-            style={primaryBtnStyle(busy)}
-          >
-            {ready ? updateInstallLabel(installing, t) : failed ? t('shell.update.retry') : t('shell.update.download')}
-          </button>
-          <button type="button" onClick={() => persistentNotices.defer(noticeKey)} style={laterBtnStyle}>
-            {t('shell.update.later')}
-          </button>
-        </div>
-      )}
-    </div>,
-  }
+    tier: failed ? 'error' : 'info',
+    description: (sub || downloading) && <>
+      {sub}
+      {/* @@@1961 downloading: bar and percentage; percent=null (no progress event yet) reads 「准备下载…」. */}
+      {downloading && <div className="gugu-notice-progress">
+        <div><div data-testid="update-download-progress-bar" style={{
+          height: '100%', background: 'var(--primary)', width: `${percent === null ? 0 : updatePercent(percent)}%`,
+          // @@@4323 这里的 width 就是数据本身(下载进度),不是布局收放。保留动 width,只把时长收编回 token。
+          transition: 'width var(--transition-normal)',
+        }} /></div>
+        <span>{percent === null ? t('shell.update.preparing') : `${updatePercent(percent)}%`}</span>
+      </div>}
+    </>,
+    // Installing restarts the app: pressed on the card, never by its row in the bell.
+    action: phase === 'available' || failed || ready ? {
+      label, onClick: ready ? install : startDownload, busy: ready && installing !== false, onCard: ready,
+      testId: ready ? AUTOMATION_TEST_IDS.updateInstallButton : failed ? AUTOMATION_TEST_IDS.updateRetryButton : AUTOMATION_TEST_IDS.updateDownloadButton,
+    } : undefined,
+  } satisfies NoticeSpec
 }
 
 function renderUpdateRail(model: UpdateBannerState, labels: UpdateBannerLabels, t: TFunction<'main'>) {
@@ -279,19 +249,4 @@ function renderUpdateRail(model: UpdateBannerState, labels: UpdateBannerLabels, 
 function updateInstallLabel(installing: UpdateInstallation, t: TFunction<'main'>) {
   return installing === 'checking' ? t('about.checking', { ns: 'settings' })
     : t(installing === 'restarting' ? 'shell.update.restarting' : 'shell.update.restartNow')
-}
-
-function primaryBtnStyle(busy: boolean): React.CSSProperties {
-  return {
-    flex: 1, height: 32, borderRadius: 'var(--radius-control)', border: 'none',
-    cursor: busy ? 'default' : 'pointer',
-    background: 'var(--primary)', color: 'var(--primary-fg)',
-    fontSize: 'var(--font-body)', fontWeight: 600, opacity: busy ? 0.6 : 1,
-  }
-}
-
-const laterBtnStyle: React.CSSProperties = {
-  height: 32, padding: '0 12px', borderRadius: 'var(--radius-control)',
-  border: '1px solid var(--border-strong)', background: 'transparent',
-  cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 'var(--font-body)',
 }
