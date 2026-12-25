@@ -537,11 +537,12 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     const { maxContext } = limits;
     validateMaxContext(maxContext, limits.contextWindow);
     const context = maxContext ? contextTierChoice(maxContext) : undefined;
+    const { persistent: _was, ...before }: Partial<CustomModelEntry> = editedModel ? stored(editedModel) : {};
     const entry = {
-      ...(editedModel && stored(editedModel)), ...declared, id: model,
+      ...before, ...declared, id: model,
       efforts: advanced.thinking ? efforts : undefined,
       defaultEffort: advanced.thinking ? defaultEffort ?? undefined : undefined,
-      persistent: advanced.thinking && persistent && persistentKept(saved) ? true : undefined,
+      ...(advanced.thinking && persistent && persistentKept(saved) ? { persistent: true } : {}),
       contextWindow: limits.contextWindow ?? maxContext, maxOutput: limits.maxOutput,
       contextLengths: context?.contextLengths, defaultContextLength: context?.defaultContextLength,
     };
@@ -556,7 +557,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       if (!modelEdits.has(id)) return item;
       const max = maxContextOf(item);
       validateMaxContext(max, item.contextWindow);
-      return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved), persistent: item.persistent && persistentKept(saved) ? true : undefined };
+      return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved), ...(item.persistent && !persistentKept(saved) ? { persistent: undefined } : {}) };
     };
     const catalogModels = enabledModels.map(catalogStored);
     const catalogDisabled = [...catalogEntries.keys()].filter(id => !enabledModels.includes(id)).map(catalogStored);
