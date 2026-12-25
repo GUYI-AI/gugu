@@ -25,6 +25,7 @@ All of these must hold; otherwise there is no listener and no request:
 | `onboarding_step` | the first time each step happens to an account in a run | `step` |
 | `engine_install` | every engine install on this computer, started in the app's window, that ended | `engine`, `result` (ok, failed, cancelled), `reason`, `duration_ms` |
 | `agent_create` | every agent a person sent off from a composer: made with its folder ready, or that could not be | `engine`, `result` (ok, failed), `reason`, `duration_ms` |
+| `agent_start_failed` | once, when such an agent could not start and had not been ready before, whether or not it started later | `reason` |
 | `agent_first_turn` | the first turn of **every such agent**, when it ends | `result` (completed, failed, stopped), `reason`, `first_reply_ms`, `duration_ms` |
 
 The steps are those of the home page an account without any agent sees:
@@ -54,6 +55,9 @@ address like any server; turn on "Discard client IP data" in the PostHog project
 - Cancelling the install a new agent waits for tells two events: `engine_install` cancelled and `agent_create` failed with
   `engine-not-installed`.
 - What takes a while belongs to the account it began under. If another account is signed in when it ends, it is not told.
+- An agent that could not start is tried again by itself. `agent_start_failed` and then `agent_first_turn` is one that
+  recovered; `agent_start_failed` alone is, for a chat session, where that person stopped.
+- Signing out while an engine installs can leave one failed `engine_install` and `agent_create` for that person.
 - Someone who quits leaves no event: the last step they reached is where they stopped.
 - `agent_first_turn` covers chat sessions that run on this computer. Terminal sessions, agents on another machine and a
   first turn still running when the window reloads or the app closes report no result.

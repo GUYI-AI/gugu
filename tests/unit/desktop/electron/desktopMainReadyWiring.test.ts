@@ -101,7 +101,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     createPlatformDraftText: noop,
     startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
     remoteShellHandlers: {}, desktopFiles: {}, createPrimaryDeviceRpcHandlers: noop, ensureServerTunnelEndpoint: noop,
-    sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {},
+    sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {}, ownedAgentsChanged: noop,
     updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
     trayHost: { startTray: () => record('start-tray') },
     integrationMcp: { ensureHost: noop },

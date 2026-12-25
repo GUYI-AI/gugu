@@ -1,8 +1,9 @@
-import { type ReactNode, useLayoutEffect, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { viewStateCache } from '../session/renderer/lib/stores/view-state-cache'
 import { useSelect } from '../lib/selectStore'
 import { readAccountViewState, viewStateFailed } from '../lib/session/viewStateReading'
+import { accountProcessHome } from '../lib/devices/accountProcessHome'
 import { useAuth } from '../store/auth'
 import { platform } from '../platform'
 import { FullScreenLoader } from './FullScreenLoader'
@@ -19,13 +20,17 @@ export function ViewStateGate({ account, children }: { account: string; children
   const { logout } = useAuth()
   const held = useSelect(viewStateCache.changes, () => viewStateCache.holds(account))
   const failed = useSelect(viewStateFailed, (failedAccount) => failedAccount === account)
+  const moving = useSyncExternalStore(accountProcessHome.subscribe, () => accountProcessHome.home()?.moving ?? false)
   const [attempt, setAttempt] = useState(0)
   useLayoutEffect(() => readAccountViewState(account), [account, attempt])
   // The session page's code loads while the read waits, not after it.
   useLayoutEffect(() => { if (platform.kind === 'electron' && platform.capabilities.sessionHost) prewarmEmdashAssets() }, [])
 
   if (held) return children
-  if (!failed) return <FullScreenLoader />
+  if (!failed) return <>
+    <FullScreenLoader />
+    {moving && <p role="status" className="gg-view-state-moving">{t('shell.accountDataMoving')}</p>}
+  </>
   return (
     <div className="gg-view-state-failed" role="alert" data-testid="view-state-failed">
       <p>{t('shell.accountDataFailed')}</p>

@@ -115,10 +115,10 @@ export function conversationCanHide(kind: string | null): boolean {
   return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
 export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'mark-unread' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'select' | 'set-alias'
-/** `canArchive`: it is my active Agent. */
+/** `archive`: it is my active Agent; `unread`: my Agent, and whether it is archived already is not read yet. */
 type PersonalConversationMenuState = {
   canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
-  hasUnread: boolean; canRenameAgent?: boolean; canArchive?: boolean
+  hasUnread: boolean; canRenameAgent?: boolean; archive?: 'ready' | 'unread'
   /** The conversation is a block of a split screen: 取消并排 takes it off the screen (session-menu.ts has the same row). */
   inSplit?: boolean
   /** The conversation can open in a window of its own (screen-layout openInWindow; desktop rows only). */
@@ -136,7 +136,7 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   if (state.canHide) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
   // The agent's archive, as its tab, sidebar row and contacts row name it (session-menu.ts).
-  if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive' })
+  if (state.archive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive', disabled: state.archive === 'unread' })
   // Last of the row's own actions: it starts acting on several rows, this one already selected.
   if (state.canSelect) items.push({ id: 'select', label: messaging('chatList.selectMany'), icon: 'select' })
   if (state.pinnedToSidebar) items.push({ id: 'unpin-from-sidebar', label: messaging('chatList.unpinFromSidebar'), icon: 'sidebar-off', fold: true })

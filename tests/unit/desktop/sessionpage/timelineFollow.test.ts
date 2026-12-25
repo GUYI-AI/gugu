@@ -429,10 +429,54 @@ describe('following a timeline, step by step', () => {
     expect(late.reading).toBe(false)
   })
 
-  it('a subscription the host ended for want of a record is the page\'s error; any other end is caught up on', () => {
-    const ended = step(following(), { kind: 'hostEnded', run: 1, failure: { message: 'The agent did not write its record in time.', code: 'record_not_found' } })
-    expect(ended).toMatchObject({ effects: [], state: { stream: { phase: 'error', errorCode: 'record_not_found' } } })
-    expect(step(following(), { kind: 'hostEnded', run: 1, failure: { message: 'read failed', code: null } }).effects).toEqual([{ kind: 'after', run: 1, cursor: cursor(1) }])
+  const lost = { message: 'no network', code: 'cloud_transport_uncertain' }
+  const drop = (state: Follow) => step(state, { kind: 'hostEnded', run: state.run, failure: lost })
+
+  it.each(['record_not_found', 'record_watch_failed', 'SESSION_NOT_FOUND', 'not_granted', 'revoked'])('a subscription the host ended for good (%s) is the page\'s error and is not subscribed again', (code) => {
+    const ended = step(following(), { kind: 'hostEnded', run: 1, failure: { message: 'gone', code } })
+    expect(ended).toMatchObject({ effects: [], state: { attempt: 0, stream: { phase: 'error', errorCode: code } } })
+  })
+
+  it('a subscription the host dropped once is subscribed again from the cursor', () => {
+    const dropped = drop(following())
+    expect(dropped).toMatchObject({ effects: [{ kind: 'timer', run: 1, ms: LOAD_RETRY_DELAYS_MS[0] }], state: { stream: { phase: 'ready', link: 'lost', error: null } } })
+    const again = step(dropped.state, { kind: 'retry', run: 1 })
+    expect(again.effects).toMatchObject([{ kind: 'subscribe', run: 1, cursor: cursor(1) }])
+    const back = run(again.state, { kind: 'subscribed', run: 1, current: false }, { kind: 'pushed', run: 1, result: batch(1, 2) }).state
+    expect(back).toMatchObject({ attempt: 0, stream: { link: 'ok', error: null, timeline: { cursor: cursor(2) } } })
+  })
+
+  it('a quiet conversation whose subscription drops now and then is taken again each time, and never said to fail', () => {
+    let state = following()
+    for (let time = 0; time < LOAD_RETRY_DELAYS_MS.length + 2; time += 1) {
+      const dropped = drop(state)
+      expect(dropped.effects).toEqual([{ kind: 'timer', run: 1, ms: LOAD_RETRY_DELAYS_MS[0] }])
+      const back = run(dropped.state, { kind: 'retry', run: 1 }, { kind: 'subscribed', run: 1, current: false })
+      expect(back.effects).toEqual([{ kind: 'after', run: 1, cursor: cursor(1) }])
+      state = step(back.state, { kind: 'after', run: 1, asked: cursor(1), result: batch(1, 1) }).state
+      expect(state).toMatchObject({ attempt: 0, stream: { phase: 'ready', link: 'ok', error: null } })
+    }
+  })
+
+  it('a subscription dropped each time it is taken is asked for at growing intervals, then said; looking again takes it anew', () => {
+    let at = drop(following())
+    for (const ms of LOAD_RETRY_DELAYS_MS) {
+      expect(at.effects).toEqual([{ kind: 'timer', run: 1, ms }])
+      at = drop(run(at.state, { kind: 'retry', run: 1 }, { kind: 'subscribed', run: 1, current: false }).state)
+    }
+    expect(at).toMatchObject({ effects: [], state: { stream: { phase: 'ready', link: 'lost', error: 'no network' } } })
+    const looked = step(at.state, { kind: 'catchUp' })
+    expect(looked.effects.at(-1)).toMatchObject({ kind: 'subscribe', run: 2, cursor: cursor(1) })
+    expect(looked.state).toMatchObject({ attempt: 0, stream: { error: null } })
+  })
+
+  it('a read that lands after the last try takes the subscription again: the page never stays without one', () => {
+    let at = drop(following())
+    for (const _ of LOAD_RETRY_DELAYS_MS) at = drop(run(at.state, { kind: 'retry', run: 1 }, { kind: 'subscribed', run: 1, current: false }).state)
+    expect(at.state).toMatchObject({ reading: true, stream: { error: 'no network' } })
+    const landed = step(at.state, { kind: 'after', run: 1, asked: cursor(1), result: batch(1, 2) })
+    expect(landed.effects.at(-1)).toMatchObject({ kind: 'subscribe', run: 2, cursor: cursor(2) })
+    expect(landed.state).toMatchObject({ attempt: 0, stream: { error: null } })
   })
 
   it('says it waits for the agent while it holds the stand-in of a record not written yet', () => {
