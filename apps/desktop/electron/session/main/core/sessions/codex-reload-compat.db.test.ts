@@ -4,7 +4,7 @@ import { openFixture, type FixtureDb } from '@tooling/utils/db';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ fixture: null as FixtureDb | null, started: true, live: true, start: vi.fn() }));
+const h = vi.hoisted(() => ({ fixture: null as FixtureDb | null, started: true, live: true, kind: 'dormant', start: vi.fn(), enqueue: vi.fn(), endReply: vi.fn(async () => false) }));
 vi.mock('@main/db/client', () => ({ get db() { return h.fixture!.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -24,8 +24,8 @@ vi.mock('../session-timeline/live-options', () => {
   return { SessionOptionsError, readSessionOptions: async () => { if (!h.live) throw new SessionOptionsError('session_not_live'); return {}; } };
 });
 vi.mock('../acp/controller', () => ({ getAcpRuntimeClient: vi.fn() }));
-vi.mock('../acp/session-summary-reader', () => ({ endRunningReply: vi.fn() }));
-vi.mock('./session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn(), read: () => ({ kind: 'idle' }), start: h.start, startAndAwait: h.start }) }));
+vi.mock('../acp/session-summary-reader', () => ({ endRunningReply: h.endReply }));
+vi.mock('./session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn(), read: () => ({ kind: h.kind }), start: h.start, enqueue: h.enqueue, startAndAwait: h.start }) }));
 
 const { reloadEmdashSession } = await import('./session-reload');
 const { recordSessionPlatformModel, sessionPlatformModel } = await import('./platform-model-selection');
@@ -43,7 +43,9 @@ beforeEach(async () => {
       VALUES ('s', 'p', 'codex', 'acp', '{"version":"1","type":"acp","permissionMode":"edit"}');
   `);
   await recordSessionPlatformModel('s', { modelId: 'platform-model' });
+  h.kind = 'dormant';
   h.start.mockClear();
+  h.enqueue.mockClear();
 });
 
 afterEach(() => { h.fixture?.close(); h.fixture = null; });
@@ -85,4 +87,23 @@ it('resetting a session that is not running to the harness default takes, instea
   h.live = true;
   expect(h.start).toHaveBeenCalledOnce();
   await expect(sessionPlatformModel('s')).resolves.toBeUndefined();
+});
+
+it('a session whose first start failed starts here once its new choice is recorded, without another call from the asker', async () => {
+  h.started = false;
+  h.kind = 'failed';
+  h.start.mockImplementationOnce(() => { expect(stored().model).toBe('luna'); });
+  await expect(reloadEmdashSession({ sessionId: 's', reason: 'model-switch', model: 'luna', modelSource: 'own' }))
+    .resolves.toEqual({ nativeSession: 'not-started' });
+  expect(h.start.mock.calls).toEqual([['s', 'retry']]);
+});
+
+it.each([true, false])('continues the reply it stopped once, under the new settings, and only that (stopped: %s)', async (stopped) => {
+  h.started = true;
+  h.endReply.mockResolvedValueOnce(stopped);
+  await reloadEmdashSession({ sessionId: 's', reason: 'model-switch', model: 'luna', modelSource: 'own', continueWith: { text: 'go on', messageId: 'm1' } });
+  expect(h.start).toHaveBeenCalledOnce();
+  expect(h.enqueue.mock.calls.map(([row]) => row)).toEqual(stopped
+    ? [{ sessionId: 's', messageId: 'm1', text: 'go on', kind: 'ordinary', turn: { kind: 'prompt', origin: 'manual' } }] : []);
+  if (stopped) expect(h.enqueue.mock.invocationCallOrder[0]).toBeGreaterThan(h.start.mock.invocationCallOrder[0]!);
 });

@@ -4,7 +4,7 @@ import type {
   ProviderAccount,
   ProviderAccountRegistry,
 } from '@main/core/provider-accounts/provider-account-registry';
-import { unreadableAsNone } from '@main/core/secrets/secret-unreadable';
+import { unreadableAsNone } from '../../../../foundation/secrets/secret-unreadable';
 
 const LEGACY_SECRET_KEYS = {
   linear: 'emdash-linear-token',

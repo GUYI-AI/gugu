@@ -3,6 +3,7 @@ import type { DeviceRpcError } from '@gugu/core/cloud/deviceRpcProtocol'
 import type { DeviceActionOutcome } from '@gugu/core/cloud/deviceActionHost'
 import type { PhoneDeviceInfo } from '../phone-device/nativePhoneActions'
 import type { PhoneGroupGrants } from '../phone-device/phoneActionCatalog'
+import type { SupportedLocale } from '../../../shared/locale'
 import type { phoneDeviceRow } from '../phone-device/phoneDeviceRow'
 
 export const phoneAgentAvailable = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguAgent')
@@ -45,6 +46,8 @@ interface PhoneAgentHostConfig {
   deviceId: string
   installId: string
   deviceInfo: PhoneDeviceInfo
+  /** The App language, for what the host itself says to the person. */
+  locale: SupportedLocale
   supabaseUrl: string
   supabaseAnonKey: string
   accessToken: string
