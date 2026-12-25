@@ -1,7 +1,7 @@
 import { timelineFailure as fail } from './timeline-failure';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
-import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelServedEntry, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
 import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
@@ -343,11 +343,11 @@ export async function createModels(
         ...(customFacts ? { session: customFacts } : {}),
       })
       : null;
-    const customEntry = customRef && reviewConnection?.models.find(({ id }) => id === customRef.modelId);
+    const customEntry = customRef && customModelServedEntry(reviewConnection?.models.find(({ id }) => id === customRef.modelId), reviewConnection, agent);
     const customEfforts = customRef ? customModelEfforts(customEntry ?? undefined, agent.capabilities?.effort) : null;
     const resolvedEfforts = customRef && !customEfforts ? null : resolveCreateEfforts({
       state,
-      effortCapability: agent.capabilities?.effort,
+      effortCapability: customModelEffortCapability(agent.capabilities?.effort, customEfforts),
       staticModelsCapability: agent.capabilities?.models,
       model: useRoutedCatalog ? requestedModel : (runtimeModelId(requestedModel) ?? catalog.selected),
       platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(

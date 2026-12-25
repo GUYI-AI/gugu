@@ -235,6 +235,92 @@ describe('credential editing and detail', () => {
     await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not reopened')
   })
 
+  it('keeps what was typed when it was not saved, says why, and saves it at the next try', async () => {
+    const answers: PasswordUiReply[] = [{ ok: false, code: 'REPLACED' }]
+    const vault = fakeVault(async (command) => command.type === 'save' && answers.shift() || { ok: true, snapshot: snapshotOf(item('login', 'Login')) })
+    await render()
+    await waitForCondition(() => text().includes('Login'), 'list not drawn')
+    await clickElement([...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '添加')!)
+    await typeInto(findElement<HTMLInputElement>('input[aria-label="网址"]'), 'https://login.example')
+    await typeInto(findElement<HTMLInputElement>('input[aria-label="密码"]'), 'canary-typed')
+    await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+    await waitForCondition(() => text().includes('刚才的改动没有保存'), 'reason not shown')
+    await vault.push()
+    expect(findElement<HTMLInputElement>('input[aria-label="密码"]').value).toBe('canary-typed')
+    await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'not saved at the second try')
+    expect(vault.invoke.mock.calls.map(([command]) => command).filter(command => command.type === 'save').map(command => command.password)).toEqual(['canary-typed', 'canary-typed'])
+  })
+
+  describe('a password typed and not saved is gone', () => {
+    const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(entry => entry.textContent === label)!
+    const password = () => findElement<HTMLInputElement>('input[aria-label="密码"]')
+    const notSaved = async (key?: string) => {
+      let sync: PasswordSnapshot['sync']
+      const vault = fakeVault(async (command) => command.type === 'save' ? { ok: false, code: 'REPLACED' } : { ok: true, snapshot: { ...snapshotOf(item('login', 'Login')), sync } })
+      await render(createNode(PasswordSection, { key }))
+      await waitForCondition(() => text().includes('Login'), 'list not drawn')
+      await clickElement(button('添加'))
+      await typeInto(findElement<HTMLInputElement>('input[aria-label="网址"]'), 'https://login.example')
+      await typeInto(password(), 'canary-typed')
+      await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+      await waitForCondition(() => text().includes('刚才的改动没有保存'), 'reason not shown')
+      expect(password().value).toBe('canary-typed')
+      return { vault, set: async (next: PasswordSnapshot['sync']) => { sync = next; await vault.push() } }
+    }
+    const emptyForm = async () => {
+      await waitForCondition(() => text().includes('Login'), 'list not drawn')
+      expect(document.body.innerHTML).not.toContain('canary-typed')
+      await clickElement(button('添加'))
+      expect(password().value).toBe('')
+    }
+    it('once the form is closed', async () => {
+      await notSaved()
+      await clickElement(button('取消'))
+      await emptyForm()
+    })
+    it('once the page is left', async () => {
+      await notSaved()
+      await render(createNode('div'))
+      await render()
+      await emptyForm()
+    })
+    it('once the passwords are locked', async () => {
+      const { set } = await notSaved()
+      await set({ state: 'joining' })
+      await waitForCondition(() => harness.container.querySelector('[data-testid="password-unlock-settings"]') !== null, 'not locked')
+      expect(harness.container.querySelector('[data-testid="password-form"]')).toBeNull()
+      await set(undefined)
+      await emptyForm()
+    })
+    // App.tsx draws the whole page anew for another account (ViewStateGate, keyed by it).
+    it('once another account is shown', async () => {
+      await notSaved('account-a')
+      await render(createNode(PasswordSection, { key: 'account-b' }))
+      await emptyForm()
+    })
+  })
+
+  it('keeps an edit open when its credential is gone, and adds it as a new one', async () => {
+    const credential = item('example', 'Example credential')
+    let state = snapshotOf(credential)
+    const vault = fakeVault(async () => ({ ok: true, snapshot: state }))
+    await render()
+    await waitForCondition(() => text().includes(credential.name), 'list not drawn')
+    await clickElement(findElement('[data-testid="password-settings"] [role="button"]'))
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not opened')
+    await clickElement([...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '编辑')!)
+    await typeInto(findElement<HTMLInputElement>('input[aria-label="密码"]'), 'canary-edit')
+    state = snapshotOf(item('other', 'Other'))
+    await vault.push()
+    expect(findElement<HTMLInputElement>('input[aria-label="密码"]').value).toBe('canary-edit')
+    // It says what saving will do now.
+    expect(findElement('[data-testid="password-form"] button[type="submit"]').textContent).toBe('添加')
+    await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+    const saved = vault.invoke.mock.calls.map(([command]) => command).findLast(command => command.type === 'save')
+    expect(saved).toMatchObject({ password: 'canary-edit', reference: undefined })
+  })
+
   it('drops a revealed value when the record version changes and returns to the list on removal', async () => {
     const credential = item('example', 'Example credential')
     let state = snapshotOf(credential)

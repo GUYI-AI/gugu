@@ -25,8 +25,8 @@ export class EncryptedVaultAudit {
     if (JSON.stringify(auditInput(previous)) !== JSON.stringify(auditInput(input))) throw new VaultError('INVALID_INPUT')
     return found[0].id
   }
-  async persist(prepared: ReturnType<EncryptedVaultAudit['prepare']>): Promise<void> {
-    try { await this.prune(); await this.disk.write(prepared.path, prepared.bytes) }
+  async persist(prepared: ReturnType<EncryptedVaultAudit['prepare']>, check: () => Promise<void>): Promise<void> {
+    try { await check(); await this.prune(); await this.disk.write(prepared.path, prepared.bytes, check) }
     finally { prepared.bytes.fill(0) }
   }
   private async files(): Promise<string[]> {
