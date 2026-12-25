@@ -87,7 +87,7 @@ it.each([false, true])('fills the wave between cancel and stop, and stop is a bo
 })
 
 it('keeps the phone chat draft tools visible while listening and stops with the same microphone', async () => {
-  const voice = { recording: true, busy: false, denied: false, offline: false, levels: [.5],
+  const voice = { recording: true, phase: 'live' as const, busy: false, denied: false, offline: false, levels: [.5],
     start: vi.fn(), cancel: vi.fn(), stop: vi.fn(), send: vi.fn() }
   render(voice, true, true)
   await until('phone chat mic stays in its toolbar', () => !!host!.querySelector('[data-voice-microphone][data-listening]'))
