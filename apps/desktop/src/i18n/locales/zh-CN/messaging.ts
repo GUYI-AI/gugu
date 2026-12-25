@@ -424,6 +424,7 @@ export default {
     "disabled": "当前对话不可发送",
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
+    "imageOnlyTo": "框里有一张只能发给 {{name}} 的图：移除它，或改回发给 TA",
     "file": "文件",
     "photos": "相册",
     "recentPhotos": "最近照片",

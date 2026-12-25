@@ -209,6 +209,7 @@ function composeFromApp(
         id: crypto.randomUUID(),
         file: new File([image.bytes], image.name, { type: image.type }),
         kind: 'image' as const,
+        ...(detail.whisperTo ? { onlyTo: detail.whisperTo } : {}),
       }))
       setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
     }

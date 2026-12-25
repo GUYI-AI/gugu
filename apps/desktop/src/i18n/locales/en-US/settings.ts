@@ -742,7 +742,6 @@ export default {
         "waiting": "Waiting for the machine…",
         "appeared": "{{name}} added"
       },
-      "installingOn": "Adding {{target}}",
       "steps": {
         "connect": "Connect",
         "detect": "Check the system",

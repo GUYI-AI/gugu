@@ -279,6 +279,8 @@ export default {
     "noSource": "此图片没有来源对话，可复制或保存到本机。",
     "notSignedIn": "请先登录，再将图片发送到对话",
     "originalUnavailable": "原消息已不可用，无法回复。",
+    "boxForOther": "框里有写给 {{name}} 的内容，先发出或清掉再放",
+    "boxForEveryone": "框里有公开的内容，先发出或清掉再放",
     "canvas": "标注画布",
     "touchHint": "单指绘制，双指缩放或平移，长按选择标注。"
   },

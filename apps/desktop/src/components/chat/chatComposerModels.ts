@@ -42,4 +42,6 @@ export interface ChatMessageComposerProps {
 }
 
 /** Whom the composer is whispering to, resolved from its draft, and the way out. */
-export type ComposerAudience = { whisperTarget?: { userId: string; displayName: string } | null; onExitWhisper?: () => void }
+export type ComposerAudience = { whisperTarget?: { userId: string; displayName: string } | null; onExitWhisper?: () => void
+  /** Why what is in the box may not go to whom it is addressed now; it stays in the box. */
+  heldBack?: string }

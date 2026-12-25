@@ -1,4 +1,5 @@
 import { androidNotificationProblem } from '@/lib/diagnostics/notificationDiagnostics'
+import { rendererLogger } from '@/lib/log'
 import { platform } from '@/platform'
 
 /**
@@ -16,7 +17,11 @@ export interface NotificationRows {
 const key = (installId: string) => `gugu.phoneNotificationSetup.v1:${encodeURIComponent(installId)}`
 /** Permission belongs to the phone, not the account: once per installation, whoever signs in. */
 export const notificationSetupDone = (installId: string): boolean => localStorage.getItem(key(installId)) !== null
-export const finishNotificationSetup = (installId: string): void => { localStorage.setItem(key(installId), '1') }
+/** Never throws: its callers have closed the page already, and a write that is refused only brings it back on the next start. */
+export const finishNotificationSetup = (installId: string): void => {
+  try { localStorage.setItem(key(installId), '1') }
+  catch (error) { rendererLogger('actions/notificationStep').warn({ error: String(error) }, 'notification page not marked as seen') }
+}
 
 /**
  * @@@phone-maker - What each maker calls its battery page, and what this phone tells by itself. Names come from `devices.phoneActions.notify.maker`.

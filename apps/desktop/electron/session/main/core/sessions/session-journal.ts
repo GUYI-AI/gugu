@@ -609,7 +609,8 @@ export async function journalTurnIndexBase(sessionId: string): Promise<number> {
       if (item.kind === 'message' && item.ownerNotification?.sourceTurnId) take(item.ownerNotification.sourceTurnId);
     }
   });
-  return max + 1;
+  // A message its engine never took keeps its place between two turns when a restart keeps the history (`placeAmong`).
+  return Math.floor(max) + 1;
 }
 
 /**
