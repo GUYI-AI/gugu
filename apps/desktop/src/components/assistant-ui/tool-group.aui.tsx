@@ -9,12 +9,10 @@ import {
 import { cva, type VariantProps } from "class-variance-authority";
 import {
   Collapsible,
-  CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/Collapsible";
 import { cn } from "@/lib/utils";
 import { useToolGroupLabel } from "./copy";
-import { usePauseFollow } from "./thread-follow";
 
 const ANIMATION_DURATION = 200;
 
@@ -53,17 +51,14 @@ function ToolGroupRoot({
   const isControlled = controlledOpen !== undefined;
   const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
 
-  const pauseFollow = usePauseFollow();
   const handleOpenChange = useCallback(
     (open: boolean) => {
-      // 人点开 / 收起 = 暂停跟随底部(thread-follow.tsx)。
-      pauseFollow();
       if (!isControlled) {
         setUncontrolledOpen(open);
       }
       controlledOnOpenChange?.(open);
     },
-    [isControlled, controlledOnOpenChange, pauseFollow],
+    [isControlled, controlledOnOpenChange],
   );
 
   return (
@@ -157,48 +152,7 @@ function ToolGroupTrigger({
   );
 }
 
-function ToolGroupContent({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof CollapsibleContent>) {
-  return (
-    <CollapsibleContent
-      data-slot="tool-group-content"
-      className={cn(
-        "aui-tool-group-content relative overflow-hidden text-sm outline-none",
-        "group/collapsible-content ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:animate-none",
-        "data-closed:animate-collapsible-up",
-        "data-open:animate-collapsible-down",
-        "data-closed:fill-mode-forwards",
-        "data-closed:pointer-events-none",
-        "[--tw-duration:var(--animation-duration)]",
-        className,
-      )}
-      {...props}
-    >
-      <div
-        className={cn(
-          "mt-2 flex flex-col gap-2",
-          "group-data-[variant=ghost]/tool-group-root:mt-1 group-data-[variant=ghost]/tool-group-root:gap-1",
-          "group-data-[variant=outline]/tool-group-root:mt-3 group-data-[variant=outline]/tool-group-root:border-t group-data-[variant=outline]/tool-group-root:px-4 group-data-[variant=outline]/tool-group-root:pt-3",
-          "group-data-[variant=muted]/tool-group-root:mt-3 group-data-[variant=muted]/tool-group-root:border-t group-data-[variant=muted]/tool-group-root:px-4 group-data-[variant=muted]/tool-group-root:pt-3",
-          "[&>*]:animate-in [&>*]:fade-in-0 [&>*]:blur-in-[2px] [&>*]:slide-in-from-top-1 [&>*]:animation-duration-(--animation-duration) [&>*]:ease-[cubic-bezier(0.32,0.72,0,1)]",
-          "[&>*]:motion-reduce:animate-none",
-          "[&>*:nth-child(2)]:[animation-delay:40ms]",
-          "[&>*:nth-child(3)]:[animation-delay:80ms]",
-          "[&>*:nth-child(4)]:[animation-delay:120ms]",
-          "[&>*:nth-child(n+5)]:[animation-delay:160ms]",
-        )}
-      >
-        {children}
-      </div>
-    </CollapsibleContent>
-  );
-}
-
 export {
   ToolGroupRoot,
   ToolGroupTrigger,
-  ToolGroupContent,
 };

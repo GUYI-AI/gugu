@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { sha256Hex as hash } from '@gugu/core/local/sha256Hex';
+import { randomUUID } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -104,7 +105,6 @@ function stable(value: unknown): string {
     return object(entry) ? Object.fromEntries(Object.keys(entry).sort().map((key) => [key, entry[key]])) : entry;
   });
 }
-function hash(bytes: Buffer | string): string { return createHash('sha256').update(bytes).digest('hex'); }
 function parseDocument(bytes: Buffer, path: string): Record<string, unknown> {
   if (path.endsWith('.toml')) return toml.parse(bytes.toString('utf8'));
   const errors: ParseError[] = [];

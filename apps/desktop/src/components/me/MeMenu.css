@@ -7,7 +7,7 @@
   gap: 10px;
   min-width: 0;
   flex: 1 1 auto;
-  padding: 4px;
+  padding: 2px;
   border: 0;
   border-radius: var(--radius-xl);
   background: transparent;
@@ -35,51 +35,26 @@
 .gg-me-trigger-down::before { content: ''; height: var(--lh-caption); }
 .gg-me-trigger-badge { inset-block-start: -1px; inset-inline-end: -1px; }
 
-.gg-me-pop {
-  width: 334px;
-  padding: 8px;
-  border-radius: 16px;
-  background: var(--muted);
-  box-shadow: var(--shadow-menu);
-  outline: none;
-}
-.gg-me-blk {
-  background: var(--card);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 8px;
-}
-.gg-me-blk:last-child { margin-bottom: 0; }
-.gg-me-who { display: flex; align-items: center; gap: 14px; font-size: var(--font-title); }
-.gg-me-credits-label { color: var(--muted-fg); font-size: var(--font-body); }
-.gg-me-credits { font-size: 20px; font-weight: var(--font-weight-semibold); margin-top: 2px; }
-
-.gg-me-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: calc(100% + 8px);
-  height: 40px;
-  margin: 0 -4px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--font-title);
-  text-align: left;
-  cursor: pointer;
-  position: relative;
-  outline: none;
-}
-/* A row shows keyboard focus as a menu row does, with the highlight: ❌ the global focus ring. */
-.gg-me-row:hover,
-.gg-me-row:focus-visible:not([data-pointer-focus]) { background: var(--hover); }
-.gg-me-row-icon { display: flex; width: 20px; justify-content: center; color: var(--muted-fg); }
-.gg-me-row-icon svg { width: 19px; height: 19px; }
-.gg-me-row-label { flex: 1 1 auto; min-width: 0; }
-.gg-me-row-key { margin-left: auto; display: flex; align-items: center; gap: 4px; color: var(--muted-fg); font-size: var(--font-body); }
+/* My menu is a menu (@@@me-menu-flat): the surface, rows, icon slot and line are the menu's own (components/ui/Menu).
+   Here only what a menu has no piece for: a two-line row (用量, an account), a row's dot, and the pinned Apps on the text column. */
+.gg-me-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--font-weight-semibold); }
+.gg-me-credits { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gg-me-row-badge { position: static; flex: none; }
-.gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px; }
-.gg-me-sep { height: 1px; background: var(--border); margin: 6px 0; }
+/* Rows sized with the bell's (shuxue 12-19): 40px rows, 22px icons, the same text. */
+.gg-me-row { min-height: 40px; }
+.gg-me-row > :first-child { width: 22px; height: 22px; flex-basis: 22px; }
+/* No title line above the App icons (shuxue 12-18), and the first icon's tile starts on the rows' icon column: the rows'
+   12px inset, less the 9px a 40px item (.gg-sidebar-item) leaves on each side of its 22px icon. */
+.gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px 3px; }
+
+/* @@@me-spaces - the accounts signed in on this computer: a 28px mark in the icon column, title and its one line. */
+.gg-me-space > :first-child { width: 28px; height: 28px; flex-basis: 28px; }
+.gg-me-space-label { display: flex; flex-direction: column; min-width: 0; text-align: start; }
+.gg-me-space-personal {
+  display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center;
+  border-radius: 50%; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--muted-fg);
+}
+.gg-me-space[data-signed-out] { opacity: 0.55; }
+/* Signing a personal account in again: the sign-in page over the window, the account shown stays signed in under it. */
+.gg-me-sign-in-again { position: fixed; inset: 0; z-index: var(--z-modal); overflow: auto; background: var(--bg); }
+.gg-me-sign-in-again-close { position: absolute; inset-block-start: var(--spacing-lg); inset-inline-end: var(--spacing-lg); z-index: 1; }

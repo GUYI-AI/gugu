@@ -176,17 +176,52 @@ globalStyle(`.emdark ${pdiffLine} span`, {
   color: 'var(--shiki-dark)',
 });
 
+export const diffLineNumber = style({
+  flexShrink: 0,
+  boxSizing: 'border-box',
+  paddingInlineStart: '4px',
+  textAlign: 'right',
+  color: vars.fgPassive,
+  userSelect: 'none',
+});
+
+/** Nothing was left out before this hunk: its row stays for the row numbers, with nothing to show. */
+export const diffRowLeftOut = style({ display: 'none' });
+
+/** One recorded edit of the file; the next one is a separate change to it. */
+export const recordedSection = style({ selectors: { '& + &': { marginTop: '16px' } } });
+
 export const annotationControl = style({
   display: 'inline-flex',
-  width: '2rem',
+  width: '20px',
   flexShrink: 0,
   alignItems: 'center',
   justifyContent: 'center',
-  marginInlineStart: '2px',
+  // Over the + / − of its row, which the row's colour also says: the code keeps the width a column of its own would take.
+  position: 'relative',
+  zIndex: 1,
+  marginInlineStart: '4px',
+  marginInlineEnd: '-20px',
 });
 
 /** Recorded panes are not virtualized: wrap visually without creating patch rows. */
-export const wrappedDiffBody = style({});
+export const wrappedDiffBody = style({ background: 'none' });
+
+/** The unchanged lines a recorded diff leaves out: the same bar as in the working-tree diff (`.cm-collapsedLines`). */
+globalStyle(`${wrappedDiffBody} ${diffRowClasses.hunk}`, {
+  alignItems: 'center',
+  boxSizing: 'border-box',
+  height: '24px',
+  marginBlock: '2px',
+  background: `color-mix(in srgb, ${vars.fg} 4%, transparent)`,
+  opacity: 1,
+});
+
+globalStyle(`${wrappedDiffBody} ${diffRowClasses.hunk} ${diffLineContent}`, {
+  color: vars.fgMuted,
+  fontFamily: 'var(--em-font-sans)',
+  fontSize: '12px',
+});
 
 globalStyle(`${wrappedDiffBody} ${pdiffBody}`, {
   width: '100%',
@@ -196,9 +231,12 @@ globalStyle(`${wrappedDiffBody} ${pdiffBody}`, {
 globalStyle(`${wrappedDiffBody} ${diffLineContent}`, {
   flex: '1 1 0%',
   minWidth: 0,
+  paddingLeft: '8px',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 });
+
+globalStyle(`${wrappedDiffBody} ${diffMarker}`, { boxSizing: 'border-box', width: '20px', padding: 0, textAlign: 'center' });
 
 globalStyle(`${wrappedDiffBody} ${diffMarker}, ${wrappedDiffBody} ${annotationControl}`, {
   flexShrink: 0,

@@ -1,10 +1,11 @@
 import { computerPaneReadChannel, computerPaneResultChannel } from '@shared/events/appEvents';
 import { computerChatTabs } from '@renderer/features/chats/chat-tabs/chat-layouts';
+import { readAuxLayers } from '@renderer/app/aux-layers';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { followMovedFiles } from '@renderer/features/sessions/file-view/follow-moved-files';
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
-import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
+import { workspaceFolder, workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { useEffect } from 'react';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
 import { computerSessionTabs, readSessionPaneTabs, wakeBrowserPage } from '@renderer/features/sessions/stores/session-pane-tabs';
@@ -17,13 +18,10 @@ import { answerMachinePreviewReads } from '@renderer/features/sessions/workspace
 import { answerAppFileWatches } from '@renderer/features/apps/app-file-watches-elsewhere';
 import { notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { machineOfProject } from '@renderer/features/remote-hosts/workspace/machine-workspace-backend';
-import { onMachineReconnected } from '@renderer/lib/machine-clients';
+import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { retryServerVersionMatch } from '@/lib/serverVersionRetry';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { getSessionPageStore, getWorkspaceForSession } from '@renderer/features/sessions/stores/session-selectors';
-import { workspaceEvents, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { log } from '@renderer/utils/logger';
 import {
   manageSessionTabsWhenReady,
@@ -33,7 +31,9 @@ import {
 import { stageAppTab, unstageAppTab } from '@renderer/features/apps/app-agent-stage';
 import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { events, rpc } from '@renderer/lib/ipc';
+import { events, rpc, rpcOn } from '@renderer/lib/ipc';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { machineLink, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
@@ -61,6 +61,7 @@ import {
   sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
 import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
+import { listenForBrowserNotices } from '@renderer/features/browser/browser-notices';
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
@@ -98,6 +99,8 @@ export function AppMenuEvents() {
       toast({ title });
     });
   }, []);
+
+  useEffect(() => listenForBrowserNotices(), []);
 
   useEffect(() => bindSessionFocusRequests(navigate), [navigate]);
 
@@ -160,13 +163,22 @@ export function AppMenuEvents() {
     []
   );
 
-  // A page hearing one file on another machine: that machine's changes reach this window, not main.
+  // A page hearing a file or folder on another machine: that machine's changes reach this window, not main.
   useEffect(
     () =>
       answerAppFileWatches({
         onRequest: (handler) => events.on(appFileWatchElsewhereChannel, handler),
         reply: (heard) => events.emit(appFileHeardElsewhereChannel, heard),
-        locate: (sessionId) => {
+        locate: async (place) => {
+          // A project folder: its workspace there, as that machine resolves it for its reads — nothing is opened in this window.
+          const folder = workspaceFolder({ workspace: place });
+          if (folder) {
+            const { projectId, workspaceId } = await rpcOn(folder.deviceId).sessionTimeline.resolveFolderWorkspace(folder.path);
+            machineRegistry.propose(folder.deviceId, [projectId, workspaceId]);
+            return { projectId, workspaceId, root: receivedCanonicalPath(folder.path) };
+          }
+          const sessionId = workspaceSession({ workspace: place });
+          if (!sessionId) return null;
           for (const projectId of getProjectManagerStore().projects.keys()) {
             const workspaceId = getSessionPageStore(projectId, sessionId)?.workspaceId;
             const workspace = getWorkspaceForSession(projectId, sessionId);
@@ -174,17 +186,26 @@ export function AppMenuEvents() {
           }
           return null;
         },
-        onFileChanges: (handler) => workspaceEvents.on(fileChangesChannel, handler),
-        watchDirectory: async ({ projectId, workspaceId }, directory) => {
-          const files = workspaceRpc(projectId).files;
-          const watched = await files.watchDirectory(projectId, workspaceId, directory);
-          if (!watched.success) throw new Error(JSON.stringify(watched.error));
-          return () => void files.releaseDirectoryWatch(projectId, workspaceId, watched.data.leaseId);
+        link: (place) => {
+          const folder = workspaceFolder({ workspace: place });
+          const state = folder ? machineLinkState(folder.deviceId) : 'open';
+          return state === 'open' || state === 'tooOld' ? state : 'away';
         },
-        onMachineBack: ({ projectId }, handler) => {
-          const deviceId = machineOfProject(projectId);
-          return deviceId ? onMachineReconnected(deviceId, handler) : () => {};
+        whenBack: (place, again) => {
+          const folder = workspaceFolder({ workspace: place });
+          return folder ? onMachineReconnected(folder.deviceId, again) : () => undefined;
         },
+        whenLost: ({ projectId }, lost) => {
+          const machine = machineRegistry.machineOf(projectId);
+          if (!machine) return () => undefined;
+          let open = machineLinkState(machine) === 'open';
+          return machineLink(machine).onStateChange(() => {
+            const now = machineLinkState(machine) === 'open';
+            if (open && !now) lost();
+            open = now;
+          });
+        },
+        watch: ({ projectId, workspaceId }, path, kind, changed, refused) => watchWorkspacePath(projectId, workspaceId, path, changed, kind, refused),
         warn: (message, data) => log.warn(message, data),
       }),
     []
@@ -261,8 +282,9 @@ export function AppMenuEvents() {
 }
 
 function bindNativeCloseMenu(): () => void {
-  const stop = events.on(menuCloseChannel, tabFirst => {
-    if (!tabFirst || !commandRegistry.dispatch('session.tabClose')) commandRegistry.dispatch('app.closeWindow');
+  const stop = events.on(menuCloseChannel, ({ tabFirst, frameName }) => {
+    const doc = frameName ? readAuxLayers().find(layer => layer.doc.defaultView?.name === frameName)?.doc : document;
+    if (doc) commandRegistry.dispatch(tabFirst ? ['session.tabClose', 'app.closeWindow'] : 'app.closeWindow', undefined, doc);
   });
   events.emit(menuCloseHandlerChannel, true);
   return () => {

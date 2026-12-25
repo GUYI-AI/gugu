@@ -1,4 +1,4 @@
-import { settingsSectionsForAccount } from './settings/sectionsForAccount'
+import { useSettingsSectionsForAccount } from './settings/sectionsForAccount'
 import { PasswordSection } from './settings/PasswordSection'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { useAuth } from '../store/auth'
@@ -12,9 +12,7 @@ import { FileStorageSection } from './settings/FileStorageSection'
 import { GeneralSection } from './settings/GeneralSection'
 import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
-import { useTeamSession } from '@/features/team/context'
-import { TeamMobilePage } from '@/features/team/TeamMobilePage'
+import { edition } from '@gugu/edition/renderer'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
 import { usePanelScroll } from '@/hooks/usePanelScroll'
@@ -34,6 +32,7 @@ import {
   type ActiveSection,
 } from '@gugu/core/shared/enums/settingsSectionModels'
 import { useTranslation } from 'react-i18next'
+import { PullToRefresh } from '@/mobile/PullToRefresh'
 
 /**
  * 设置只有一份清单(core 的 SETTINGS_SECTION_GROUPS);哪台宿主显示哪几格只在这一道过滤里定(product spec),
@@ -56,7 +55,7 @@ const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filt
 })
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)
-const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'prompts']
+const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'help', 'subscriptions']
 /** 内页自己没有一句话说明的几页:由这里补在最上面(其余各页自己有,❌ 重复)。 */
 const DataImportSection = lazy(() => import('./settings/data-import/DesktopDataImportSection').then((module) => ({ default: module.DesktopDataImportSection })))
 const PhoneMarketplace = lazy(() => import('../mobile/market/PhoneMarketplace').then((module) => ({ default: module.PhoneMarketplace })))
@@ -92,17 +91,17 @@ export function SettingsPanel({
   onPaneChange?: (pane: 'nav' | 'detail') => void
 }) {
   const { user, updateUser, logout } = useAuth()
-  const teamAccount = hasTeamAccountMarker(user), teamName = useTeamSession().context?.team_name
+  const managed = edition.account.useManaged(), organizationName = edition.settings.useOrganizationName()
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
-  const sections = settingsSectionsForAccount(platformSections, user, mobile)
+  const sections = useSettingsSectionsForAccount(platformSections, managed, mobile)
 
   // @@@1507 初始 section 可由调用方指定(如侧栏「额度」直接开到 quota);缺省 account。
   const [internalSection, setInternalSection] = useState<ActiveSection>(initialSection)
   const requestedSection = section ?? internalSection
   const marketConnections = mobile && (requestedSection === 'connectors' || requestedSection === 'channels')
-  const destination = teamAccount && requestedSection === 'subscriptions' ? (mobile ? 'team' : 'account') : marketConnections ? 'apps' : requestedSection
-  const unsupportedSection = (destination === 'team' && (!teamAccount || !mobile))
+  const destination = managed && requestedSection === 'subscriptions' ? (mobile ? 'organization' : 'account') : marketConnections ? 'apps' : requestedSection
+  const unsupportedSection = (destination === 'organization' && (!managed || !mobile))
     || ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
     || (destination === 'phone' && !platform.capabilities.phoneDevice && !platform.capabilities.phoneAgentHost)
   const activeSection = unsupportedSection ? 'account' : destination
@@ -127,9 +126,8 @@ export function SettingsPanel({
 
   function renderSection() {
     switch (activeSection) {
-      case 'prompts': return <div><SessionSettingsSection section="prompts" /></div>
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
-      case 'team': return mobile ? <TeamMobilePage /> : null
+      case 'organization': return mobile ? <edition.settings.OrganizationPage /> : null
       case 'general':  return <GeneralSection />
       case 'data-import': return <Suspense fallback={null}><DataImportSection /></Suspense>
       case 'devices':  return <DevicesSection onUpgrade={() => selectSection(membershipSettingsSection(mobile))} />
@@ -160,8 +158,8 @@ export function SettingsPanel({
     if (mobile) setMobilePane('detail')
   }
 
-  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);团队页写团队自己的名字。
-  const sectionTitle = activeSection === 'team' && teamName ? teamName
+  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);组织页写组织自己的名字。
+  const sectionTitle = activeSection === 'organization' ? organizationName || t(edition.settings.organizationLabelKey)
     : t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
 
   const card = (
@@ -180,14 +178,15 @@ export function SettingsPanel({
       >
         {(!mobile || mobilePane === 'nav') && (
           // inline(tab 页)时 nav 是顶层页,无出口箭头;仅弹窗形态(有 onClose)才给返回
-          <SettingsNav scrollRef={navShown ? attachBody : undefined} activeSection={activeSection} sections={sections} mobile={mobile} user={user} onSelect={selectSection} onBack={mobile && onClose ? () => onClose() : undefined} />
+          <SettingsNav scrollRef={navShown ? attachBody : undefined} activeSection={activeSection} sections={platformSections} mobile={mobile} user={user} onSelect={selectSection} onBack={mobile && onClose ? () => onClose() : undefined} />
         )}
         {(!mobile || mobilePane === 'detail') && (
-          <Pane paneRole="detail" mobile={mobile} className="gg-settings-detail">
+          <Pane paneRole="detail" mobile={mobile} className="gg-settings-detail" data-testid={mobile ? `phone-settings-${activeSection}` : undefined}>
             {<PaneHeader
               mobile={mobile}
               title={detailPage?.title ?? sectionTitle}
               titleLevel={mobile ? 'panel' : undefined}
+              data-phone-header-row={mobile ? "" : undefined}
               leading={mobile || detailPage ? (
                 <ModalBack label={t(detailPage || parentSection ? 'settings.back' : 'settings.backToMy')} onBack={back} />
               ) : undefined}
@@ -198,13 +197,14 @@ export function SettingsPanel({
                 <ModalClose label={t('settings.close')} onClose={() => onClose?.()} />
                 </>
               ) : activeSection === 'apps' && !detailPage ? (
-                <Button size="sm" variant="ghost" data-testid="phone-market-show-installed" onClick={() => setMarketInstalled(true)}>
+                <Button size="sm" variant="ghost" data-phone-header-capsule="" data-testid="phone-market-show-installed" onClick={() => setMarketInstalled(true)}>
                   {t('phoneMarket.installed')}
                 </Button>
               ) : undefined}
             />}
             {/* @@@6436 内页排版(桌面与手机的内边距差别也在内)全在 settings/settings.css。 */}
-            <div ref={attachBody} data-team-settings={activeSection === 'team' ? '' : undefined} className="gg-settings-body window-no-drag-region">
+            <div ref={attachBody} data-organization-settings={activeSection === 'organization' ? '' : undefined} className="gg-settings-body window-no-drag-region">
+              {mobile ? <PullToRefresh /> : null}
               <SettingsDetailNavigation.Provider value={setDetailPage}>{renderSection()}</SettingsDetailNavigation.Provider>
             </div>
           </Pane>

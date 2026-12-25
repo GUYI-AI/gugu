@@ -18,7 +18,7 @@ vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const { setSessionPinned, setSessionPinnedToSidebar } = await import('./session-pin-write');
-const { mapSessionRowToSession } = await import('./utils');
+const { mapSessionRowToLifecycle } = await import('./utils');
 const { sessions } = await import('@main/db/schema');
 const { eq } = await import('drizzle-orm');
 
@@ -46,7 +46,7 @@ describe('setSessionPinnedToSidebar', () => {
 
   const reread = async (id: string) => {
     const [row] = await fixture.db.select().from(sessions).where(eq(sessions.id, id));
-    return mapSessionRowToSession(row!);
+    return mapSessionRowToLifecycle(row!);
   };
 
   it('starts unpinned on a session written before it existed', async () => {

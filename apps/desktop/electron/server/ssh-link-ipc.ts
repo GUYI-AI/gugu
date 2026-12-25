@@ -1,6 +1,7 @@
 // Open device links with BatchMode. Explicit sign-in may ask once for credentials or host trust;
 // Windows persists trust and the installed key, and other platforms can reuse the control connection.
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
+import { ACCOUNT_APP_CALL, ACCOUNT_APP_REPLY } from './account-app-calls'
 import { spawn } from '@gugu/core/local/childProcess'
 import type { BrowserWindow } from 'electron'
 import {
@@ -24,6 +25,7 @@ import { sshBatchArgs } from './ssh-batch'
 import { remoteServerStartCommand } from './server-names'
 import { updateVerifiedHostKey } from './ssh-host-key-recovery'
 import { classifyLinkExit, createSshLinkManager, type SshLinkManager } from './ssh-link'
+import { WINDOW_ACCOUNT_NOT_SHOWN, WINDOW_CALL, WINDOW_REPLY } from '../foundation/server/attach-protocol'
 import { findSshMachine, sshTargetOf, terminalControlPath, type SshMachine, type SshMachineStore } from './ssh-machines'
 import { createTerminalAskpass } from './ssh-prompts'
 
@@ -77,13 +79,24 @@ export function registerSshLinkIpc(options: {
    * 不替它升级(它自己经咕咕云升级)、不问登录(只用咕咕钥匙)。
    */
   tunnels?: Pick<TunnelMachines, 'linkMachine' | 'reportBroken' | 'linkRefused' | 'linkOpened'>
+  /**
+   * This computer's own account process when `deviceId` is its device: the link goes to its attach
+   * socket. Never upgraded or signed in to: it is this build, started by this window.
+   */
+  localAccountSocket?: (deviceId: string) => string | null
+  /** Which of this computer's account processes `deviceId` is, shown or not: null for any other machine. */
+  localAccountOf?: (deviceId: string) => string | null
+  /** What this window answers its own account process (window-calls.ts): only over a link to that process, whose account it names. */
+  answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>
+  /** The link to an account's process of this computer that had asked this window something is gone. */
+  accountLinkLost?: (account: string) => void
 }): SshLinkManager & SharedSshLinks & HeldFileSshLinks {
   const send = (channel: string, payload: unknown) => {
     const win = options.getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   }
   const machineFor = async (deviceId: string): Promise<SshMachine | null> => {
-    const userId = (await options.currentUserId().catch(() => null)) ?? null
+    const userId = await options.currentUserId()
     return userId ? findSshMachine(options.store.list(), deviceId, userId) : null
   }
   // A tunnel's link that failed: the SSH path itself (rebuild the route now), or the machine's server said no (the route
@@ -94,8 +107,16 @@ export function registerSshLinkIpc(options: {
   }
   // 同一条连接,窗口之外主进程也在用(agent 的 session_* 跨机器,main.ts):它们按机器挂在这里,❌ 各开一条。
   const taps = new Map<string, Set<Parameters<SharedSshLinks['tap']>[1]>>()
+  // Which account's process asked over which link: what it holds here goes back once that link is gone.
+  const callers = new Map<string, string>()
+  const lostCaller = (deviceId: string) => {
+    const account = callers.get(deviceId)
+    if (account && callers.delete(deviceId)) options.accountLinkLost?.(account)
+  }
   const links = createSshLinkManager({
     machineFor: async (deviceId) => {
+      const socket = options.localAccountSocket?.(deviceId)
+      if (socket) return { via: 'local', socket }
       const machine = await machineFor(deviceId)
       if (machine) return { target: sshTargetOf(machine), accountUserId: machine.ownerUserId, deviceLinkPaused: machine.deviceLinkPaused }
       const tunnel = options.tunnels?.linkMachine(deviceId)
@@ -103,7 +124,14 @@ export function registerSshLinkIpc(options: {
     },
     controlPath: terminalControlPath,
     onMessage: (deviceId, message) => {
-      send(SSH_LINK_CHANNELS.message, { deviceId, message })
+      const asked = (message as { payload?: { type?: unknown; request_id?: unknown; method?: unknown; params?: unknown } } | null)?.payload
+      // Every account process of this computer is answered, the ones in the background too: never handed to the page.
+      const caller = asked?.type === WINDOW_CALL ? options.localAccountOf?.(deviceId) : null
+      if (asked && caller) {
+        callers.set(deviceId, caller)
+        return answerWindow(deviceId, caller, asked)
+      }
+      if (asked?.type !== ACCOUNT_APP_REPLY) send(SSH_LINK_CHANNELS.message, { deviceId, message })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onMessage(message)
     },
     onData: (deviceId, piece) => {
@@ -113,18 +141,40 @@ export function registerSshLinkIpc(options: {
       const viaTunnel = !!options.tunnels?.linkMachine(deviceId)
       send(SSH_LINK_CHANNELS.closed, { deviceId, reason: failure.reason, ...(viaTunnel ? { via: 'tunnel' } : {}) })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onClosed(failure.reason)
+      lostCaller(deviceId)
       // 经中转的那条 SSH 断了(中转、网络):让远程隧道重新连一遍(❌ 留着一个看起来通着的映射)。
       // 那台机器的 server 自己答「不行」(没装、没在跑、没登这个账号…)时路是通的:重建只会再撞一次同一个答案,按退避再试。
       if (viaTunnel) reportTunnelLink(deviceId, failure.reason, failure.detail)
     },
     log: options.log,
   })
+  // The account process asks the window (design §16.3); the answer goes back on the same link.
+  // An account the window does not show is refused at once (shuxue: «该账号不在前台»), never queued until it is shown.
+  const answerWindow = (deviceId: string, account: string, call: { request_id?: unknown; method?: unknown; params?: unknown }) => {
+    const send = (body: { result: unknown } | { error: { code: string; message: string } }) =>
+      links.send(deviceId, { type: 'broadcast', event: 'broadcast', payload: { type: WINDOW_REPLY, request_id: call.request_id, ...body } })
+    // Not sent on an open link: the answer is more than the link takes. The caller is told, and the link stays.
+    const reply = (body: Parameters<typeof send>[0]) => {
+      if (!send(body)) send({ error: { code: 'answer_too_large', message: 'The answer is too large to send back (over 8 MB)' } })
+    }
+    if (!options.answerWindowCall) return void reply({ error: { code: 'unknown_method', message: 'This window answers no calls' } })
+    if (!options.localAccountSocket?.(deviceId)) return void reply({ error: { code: WINDOW_ACCOUNT_NOT_SHOWN, message: 'This window does not show that account now' } })
+    const answer = options.answerWindowCall
+    Promise.resolve().then(() => answer(String(call.method), call.params, account)).then(
+      (result) => reply({ result }),
+      (error: unknown) => reply({ error: {
+        code: typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'window_failed',
+        message: error instanceof Error ? error.message : String(error),
+      } }),
+    )
+  }
   // 主动收掉不报 onClosed(ssh-link.ts):窗口那头关、机器被移除时,挂着的那几位(主进程)由这里告诉,否则它们一直以为线还在。
   const rawClose = links.close
   const close = (deviceId: string) => {
     holds.delete(deviceId); deferred.delete(deviceId)
     rawClose(deviceId)
     for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onClosed('closed')
+    lostCaller(deviceId)
   }
   // A file read in main holds the link (`hold`): the window letting go of its own use (its pipe reset, nobody listening)
   // waits for the read, which would otherwise die mid-file. Removing the machine or quitting still closes at once (`close`).
@@ -223,6 +273,8 @@ export function registerSshLinkIpc(options: {
   })
   options.ipcMain.handle(SSH_LINK_CHANNELS.send, (_event, request: { deviceId?: unknown; message?: unknown }) => {
     if (!request || typeof request.deviceId !== 'string') return false
+    const type = (request.message as { payload?: { type?: unknown } } | null)?.payload?.type
+    if (type === ACCOUNT_APP_CALL || type === WINDOW_REPLY) return false
     return links.send(request.deviceId, request.message)
   })
   options.ipcMain.handle(SSH_LINK_CHANNELS.close, (_event, deviceId: unknown) => {

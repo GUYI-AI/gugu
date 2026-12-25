@@ -107,3 +107,11 @@ it('a file a folder rule refuses when committed fails with what the rule says', 
   expect(row('file')!.lastError).toContain('群里不收可执行文件')
   expect(deliver).toHaveBeenCalledTimes(1)
 })
+
+it('keeps an unconfigured file transfer as a named refusal on the failed row', async () => {
+  const deliver = vi.fn(async () => { throw new AttachmentsError('commit', 503, 'not_configured', 'File transfer is not configured') })
+  const { outbox, row } = harness(deliver)
+  await outbox.enqueue(makeRecord('file'))
+  await vi.waitFor(() => expect(row('file')).toMatchObject({ state: 'failed', lastError: 'file_transfer_not_configured' }))
+  expect(deliver).toHaveBeenCalledTimes(1)
+})

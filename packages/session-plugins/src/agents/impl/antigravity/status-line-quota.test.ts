@@ -37,7 +37,7 @@ const FAKE_AGY = `#!/usr/bin/env node
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const env = process.env;
-fs.writeFileSync(env.FAKE_AGY_LOG, JSON.stringify({ argv: process.argv.slice(2), geminiHome: env.GEMINI_HOME, tty: process.stdin.isTTY === true,
+fs.writeFileSync(env.FAKE_AGY_LOG, JSON.stringify({ argv: process.argv.slice(2), home: env.HOME, geminiHome: env.GEMINI_HOME, tty: process.stdin.isTTY === true,
   mcp: fs.readFileSync(env.GEMINI_HOME + '/config/mcp_config.json', 'utf8') }));
 const command = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--settings') + 1], 'utf8')).statusLine.command;
 const report = state => execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify({ version: '1.5.27', product: 'antigravity', ...state }) });
@@ -82,7 +82,7 @@ const plan = { payer: 'subscription' as const, plan: 'Google AI Pro' };
 describe.skipIf(process.platform === 'win32')('Antigravity quota comes from agyâ€™s own status line', () => {
   it('reads the account agy itself signed in to, with no credential read by Gugu, and every group', async () => {
     // agy's choice (keychain here) is neither of the two file sign-ins in the root.
-    const { ctx, home, log, typed } = await fixture({ email: 'Keychain-Account@example.test' });
+    const { ctx, root, home, log, typed } = await fixture({ email: 'Keychain-Account@example.test' });
     await expect(readAntigravityUsage(ctx, plan, signedIn('keychain-account@example.test'))).resolves.toEqual({
       kind: 'windows', account: 'Keychain-Account@example.test', readAt: expect.any(Number), windows: [
         { group: 'Gemini models', windowMinutes: 300, usedPercent: 25, resetsAt: Date.parse('2026-12-09T18:00:00Z') },
@@ -101,6 +101,9 @@ describe.skipIf(process.platform === 'win32')('Antigravity quota comes from agyâ
     // Interactive, on a probe copy of the account root with no MCP servers; the settings are for that run only.
     expect(run).toMatchObject({ tty: true, mcp: '{"mcpServers":{}}\n' });
     expect(run.geminiHome).not.toBe(home);
+    // Interactive agy finds its root only under the home directory: the probe's home is its own, never the person's.
+    expect(run.home).not.toBe(root);
+    expect(run.geminiHome).toBe(join(run.home, '.gemini'));
     expect(run.argv[0]).toBe('--settings');
     await expect(readFile(typed, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });

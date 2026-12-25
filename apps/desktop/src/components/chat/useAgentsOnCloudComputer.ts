@@ -5,6 +5,7 @@ import type { AgentDisplayStatus, Device } from '@gugu/core/shared/types/chat'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import { readIdentityDirectoryBridge, type ProfileDirectorySnapshot } from '@/lib/identityDirectoryBridge'
 import { directoryDevices, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { useKnownBots } from './useGroupBots'
 
 type ReclaimedAgents = ReadonlyMap<string, Exclude<CloudComputerPresence, 'awake'>>
 
@@ -59,9 +60,11 @@ function useAgentsOnCloudComputer(): ReclaimedAgents {
  */
 export function useShownAgentStatus() {
   const reclaimed = useAgentsOnCloudComputer()
+  const bots = useKnownBots()
   return useMemo(() => {
+    // gugu-dev#2745 A group bot runs elsewhere and polls: its reading is no presence, so none is drawn.
     const quiet = (agentUserId: string | null | undefined, status: AgentDisplayStatus | null | undefined) =>
-      status === 'offline' && !!agentUserId && reclaimed.has(agentUserId)
+      !!agentUserId && ((status === 'offline' && reclaimed.has(agentUserId)) || bots.has(agentUserId))
     return {
       status: (agentUserId: string | null | undefined, status: AgentDisplayStatus | null | undefined): AgentDisplayStatus | undefined =>
         quiet(agentUserId, status) ? undefined : status ?? undefined,
@@ -71,6 +74,6 @@ export function useShownAgentStatus() {
       statuses: (statuses: Readonly<Record<string, AgentDisplayStatus>>): Record<string, AgentDisplayStatus> =>
         Object.fromEntries(Object.entries(statuses).filter(([agentUserId, status]) => !quiet(agentUserId, status))),
     }
-  }, [reclaimed])
+  }, [reclaimed, bots])
 }
 export type ShownAgentStatus = ReturnType<typeof useShownAgentStatus>

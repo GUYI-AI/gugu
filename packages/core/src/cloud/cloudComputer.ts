@@ -11,6 +11,7 @@
  *
  * 不碰 node / electron:渲染层(设置 → 设备、「在哪跑」)和主进程(agent 的 session_* 跨机器)共用这一份。
  */
+import { trimmedLabel as text } from './trimmed-label';
 import { serverNow } from '../shared/serverClock'
 import { egress } from '../shared/egress'
 import type { CloudComputerPresence } from '../shared/types/deviceHost'
@@ -60,17 +61,13 @@ export class CloudComputerError extends Error {
  * 管家地址:开发实例用 `GUGU_CLOUD_COMPUTER_URL` 覆盖,否则是这套库的 `/functions/v1/cloud-computer`。
  * 两个都拿不到 = null,调用方据此不显示这个功能 —— ❌ 写兜底地址。
  */
-export function cloudComputerBaseUrl(input: { enabled?: boolean; override?: string | null; supabaseUrl?: string | null }): string | null {
-  if (input.enabled === false) return null
+export function cloudComputerBaseUrl(input: { enabled: boolean; override?: string | null; supabaseUrl?: string | null }): string | null {
+  if (!input.enabled) return null
   const override = input.override?.trim()
   if (override) return override.replace(/\/+$/, '')
   const supabaseUrl = input.supabaseUrl?.trim()
   if (supabaseUrl) return `${supabaseUrl.replace(/\/+$/, '')}/functions/v1/cloud-computer`
   return null
-}
-
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
 /** GET /state 的应答 → 快照;形状不对就抛(❌ 当成「没有云电脑」)。 */
@@ -329,6 +326,7 @@ const CLOUD_COMPUTER_SERVICE_REASONS = [
   'wake_incomplete',
   'sleep_incomplete',
   'close_incomplete',
+  'computer_lost',
 ] as const
 type CloudComputerServiceReason = (typeof CLOUD_COMPUTER_SERVICE_REASONS)[number]
 

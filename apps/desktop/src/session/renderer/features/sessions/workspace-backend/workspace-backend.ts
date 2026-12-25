@@ -8,11 +8,10 @@
 // `remote:<机器>` = 那台机器的后端(remote-hosts 在启动时登记)。所有组件只问 `workspaceBackend(projectId)`,
 // ❌ 自己判「是不是远端」再分两条路 —— 那正是两套界面的来源。
 //
-// 事件同理:组件听 `workspaceEvents`(文件变了 / 文件树投影 / git 状态),本机的来自主进程,
-// 别的机器的由它的后端在渲染层发出;形状一模一样。
+// Resource owners request changes on the workspace's machine. Only the scoped replies fan out here.
 import type { BrowseDirectoryResult } from '@shared/core/fs/fs';
 import type { EventDefinition } from '@shared/lib/ipc/events';
-import { events, rpc } from '@renderer/lib/ipc';
+import { rpc } from '@renderer/lib/ipc';
 import { localWorkspaceBackend } from './local-workspace-backend';
 import type { WorkspaceBrowserBackend } from './workspace-browser-backend';
 import type { WorkspaceTerminalBackend } from './workspace-terminal-backend';
@@ -26,6 +25,13 @@ export interface WorkspaceBackend {
   readonly rpc: WorkspaceRpc;
   /** 列一个目录(路径条的下拉)。 */
   browseDirectory(workspaceId: string, path: string): Promise<BrowseDirectoryResult>;
+  /** 给工作区里的一份 HTML 登记网页预览。登记总在画页面的这台电脑上,工作区在哪台机器上只决定根目录与字节从哪来。 */
+  createPreview(
+    projectId: string,
+    workspaceId: string,
+    filePath: string,
+    documentHtml?: string
+  ): Promise<{ success: true; data: { url: string; previewId: string } } | { success: false; error: object }>;
   /** 工作区在另一台机器上:这台电脑的程序够不着它的文件。 */
   readonly elsewhere: boolean;
   /** 浏览器页签在这台机器上怎么加载地址(localhost 转到那台机器、`file:` 从那台机器取)。 */
@@ -69,14 +75,11 @@ export function workspaceRpc(projectId: string): WorkspaceRpc {
   return rpc.workspace;
 }
 
-// ── 事件:本机的来自主进程,别的机器的由它的后端在这里发 ───────────────────────────────
-
 const rendererListeners = new Map<string, Set<(data: unknown) => void>>();
 
 export const workspaceEvents = {
   /** 听一种工作区事件(本机主进程的,与打开着的别的机器上由它的后端发出的)。返回退订。 */
   on<T>(event: EventDefinition<T>, cb: (data: T) => void): () => void {
-    const offIpc = events.on(event, cb);
     let set = rendererListeners.get(event.name);
     if (!set) {
       set = new Set();
@@ -85,11 +88,11 @@ export const workspaceEvents = {
     const wrapped = (data: unknown) => cb(data as T);
     set.add(wrapped);
     return () => {
-      offIpc();
-      rendererListeners.get(event.name)?.delete(wrapped);
+      set.delete(wrapped);
+      if (!set.size) rendererListeners.delete(event.name);
     };
   },
-  /** 别的机器的后端发一件事(只在渲染层里,❌ 送到主进程)。 */
+  /** Notify secondary readers in this renderer without opening any more watches. */
   emit<T>(event: EventDefinition<T>, data: T): void {
     for (const cb of [...(rendererListeners.get(event.name) ?? [])]) {
       try {

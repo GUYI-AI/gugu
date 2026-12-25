@@ -1,0 +1,23 @@
+/* #skill-market What the skill market adds to the Apps market styles (app-store.css). */
+/* A description that fits is not faded. */
+.mk-about.is-clamped:not(.is-over) { mask-image: none; -webkit-mask-image: none; }
+.mk-about + .mk-link { margin-top: 4px; }
+.mk-market-count {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; color: inherit;
+  font-size: var(--font-caption); line-height: var(--lh-caption); font-variant-numeric: tabular-nums;
+}
+[data-testid="skill-market-list"] .mk-market-copy > span:first-child > .mk-market-sub { flex: none; }
+/* A long repository name wraps under the skill's name, with GitHub and skills.sh after it. */
+.mk-dh-by { flex-wrap: wrap; }
+.mk-dh-by > span { min-width: 0; overflow-wrap: anywhere; }
+.mk-dh-by .mk-ext { font-weight: 400; font-size: var(--font-body); }
+.mk-sec-h.is-shut { margin-bottom: 0; }
+
+/* The phone: source and installs on one line, icons at the list's size, a full-width action, links a finger can hit. */
+.skill-row-sub { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.skill-row-sub > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-market-icon .mk-icon { --icon-size: 44px; }
+.skill-wide { width: 100%; }
+.phone-app-product .mk-dh-by { gap: 0 16px; }
+.phone-app-product .mk-dh-by > span:first-child { flex-basis: 100%; }
+.phone-app-product .mk-sec-h .mk-link { padding: 12px 0 12px 24px; margin: -12px 0; }

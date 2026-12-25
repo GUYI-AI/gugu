@@ -70,14 +70,6 @@ export function createAgentConfigProcedures(runtime: AgentConfigRuntime) {
     }): Result<void, AgentConfigAuthError> {
       return runtime.sendLoginInput(input.providerId, input.data, input.connectionId);
     },
-    resizeLogin(input: {
-      providerId: string;
-      connectionId?: string;
-      cols: number;
-      rows: number;
-    }): Result<void, AgentConfigAuthError> {
-      return runtime.resizeLogin(input.providerId, input.cols, input.rows, input.connectionId);
-    },
     markUrlHandled(input: {
       providerId: string;
       connectionId?: string;

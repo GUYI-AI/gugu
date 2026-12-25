@@ -51,7 +51,7 @@ const mocks = vi.hoisted(() => ({
   executionSummaries: {} as Record<string, Record<string, unknown>>,
   ptyStartSession: vi.fn(),
   ptyStopSession: vi.fn(),
-  settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string }): Promise<void> => undefined),
+  settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string; byPerson?: true }): Promise<void> => undefined),
   sendMessage: vi.fn(),
   readAcceptedMessage: vi.fn(),
   SessionDirectDeliveryError: class SessionDirectDeliveryError extends Error {
@@ -126,7 +126,7 @@ vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({
   agentStatusWriter: {
     birth: vi.fn(async () => undefined),
-    settleSessionExited: (params: { sessionId: string; projectId: string }) => mocks.settleSessionExited(params),
+    settleSessionExited: (params: { sessionId: string; projectId: string; byPerson?: true }) => mocks.settleSessionExited(params),
   },
 }));
 vi.mock('@main/core/projects/utils', () => ({
@@ -584,6 +584,7 @@ describe('session orchestration', () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       const { noopLogger } = await import('@gugu/session-shared/logger');
       const { AutomationScheduler } = await import('../automations/automation-scheduler');
+      const { runQueuedAutomation } = await import('../automations/runtime');
       const { setAgentScheduleDelivery } = await import('../automations/actions/deliverToAgent');
       const { createAgentSchedule, getAutomation } = await import('../automations/repo');
       setAgentScheduleDelivery(messageSessionDeliveryFrom);
@@ -599,7 +600,7 @@ describe('session orchestration', () => {
               return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as Out[K];
             }, dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
           forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-          markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+          markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
         mocks.lifeEnqueue.mockImplementation(input => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
         mocks.lifeRecover.mockImplementation((...args) => owner.recoverQueuedDelivery(...args));
         return owner;
@@ -612,7 +613,7 @@ describe('session orchestration', () => {
         await new Promise(() => {}); // A lost process never completes this continuation or signs out.
       });
       let after: InstanceType<typeof SessionLife> | undefined;
-      let scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} });
+      let scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} }, runQueuedAutomation);
       mocks.sendMessage.mockImplementation(actual.sendMessage);
       mocks.readAcceptedMessage.mockImplementation(actual.readAcceptedMessage);
       try {
@@ -640,7 +641,7 @@ describe('session orchestration', () => {
 
         const ready = Promise.withResolvers<void>();
         after = runtime(() => ready.promise);
-        scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} });
+        scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} }, runQueuedAutomation);
         scheduler.start();
         await scheduler.reload();
         await vi.waitFor(() => expect(runRow(), JSON.stringify(runRow())).toMatchObject({ status: 'queued' }));
@@ -1530,7 +1531,7 @@ describe('session orchestration', () => {
     it('a person\'s stop from the task page is the same stop: the status writer hears it, a side chat only stops its entry', async () => {
       await stopSessionByPerson('caller');
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason: 'user-stop' });
-      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1' });
+      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1', byPerson: true });
       mocks.lifeInterrupt.mockClear();
       mocks.settleSessionExited.mockClear();
       await stopSessionByPerson('side-chat-without-a-row');
@@ -1543,13 +1544,15 @@ describe('session orchestration', () => {
       await expect(stopExactSessionpageSession(exactTarget)).resolves.toBe(true);
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason: 'user-stop' });
       expect(mocks.stopSession).not.toHaveBeenCalled();
-      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1' });
+      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1', byPerson: true });
     });
 
     it.each(['idle-reap', 'version-switch'] as const)('carries the %s reason to session-life unchanged', async (reason) => {
       await expect(stopExactSessionpageSession({ ...exactTarget, reason })).resolves.toBe(true);
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason });
       expect(mocks.stopSession).not.toHaveBeenCalled();
+      // Only a person's stop settles a failure; the product's own stops leave it as it is.
+      expect(mocks.settleSessionExited).toHaveBeenLastCalledWith({ sessionId: 'caller', projectId: 'project-1' });
     });
 
     it('does not stop a same-id target whose project is stale', async () => {
@@ -1610,7 +1613,7 @@ describe('session orchestration', () => {
 
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).toHaveBeenCalledExactlyOnceWith(expect.anything(), coldTmuxName);
-        expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'pty-cold', projectId: 'project-1' });
+        expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'pty-cold', projectId: 'project-1', byPerson: true });
         // 挂载会广播 session:provisioned,渲染层据此把刚停的进程又拉起来(#4377)。
         expect(mocks.ensureSessionMounted).not.toHaveBeenCalled();
         expect(mocks.ptyStopSession).not.toHaveBeenCalled();
@@ -1622,7 +1625,7 @@ describe('session orchestration', () => {
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).not.toHaveBeenCalled();
         // The stop itself still records the interrupt, once.
-        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1' });
+        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1', byPerson: true });
       });
 
       it('stops the tmux engine even when the task mount exists but has not reattached its process', async () => {
@@ -2150,6 +2153,25 @@ describe('session orchestration', () => {
     const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(result.session_id) as { config: string };
     expect(JSON.parse(row.config)).toMatchObject({ effort: 'native-level' });
     expect(admittedTurns(result.session_id)).toHaveLength(1);
+  });
+
+  it('passes the advertised Persistent value through the child validator and into its config', async () => {
+    const { resolveCreateEffort } = await vi.importActual<typeof import('../session-timeline/create-session')>('../session-timeline/create-session');
+    const discovery = await import('../agents/session-discovery');
+    const probe = vi.spyOn(discovery, 'probeHarnessCatalogState').mockResolvedValue({
+      kind: 'ready', selected: 'future-native-model', models: [], selectedEffort: null,
+      efforts: [{ id: 'persistent', name: 'Persistent' }],
+    });
+    mocks.resolveCreateEffort.mockImplementationOnce(resolveCreateEffort);
+    try {
+      const result = await runSessionAction(context, {
+        action: 'spawn', prompt: 'inspect', model: 'future-native-model', thinking: 'persistent',
+      }) as { session_id: string };
+      const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(result.session_id) as { config: string };
+      expect(JSON.parse(row.config)).toMatchObject({ model: 'future-native-model', effort: 'persistent' });
+    } finally {
+      probe.mockRestore();
+    }
   });
 
   it('rejects unsupported thinking without leaving a child row', async () => {
@@ -2702,7 +2724,7 @@ describe('session orchestration', () => {
       ]) {
         await expect(runSessionAction(context, action)).rejects.toThrow(
           'session:caller is not in any group, so a child cannot be placed under it. Pass parent_session_id of a session that lives in a group '
-          + '(session_peers) to place it under that session, or parent_session_id: null with a group\'s chat_id to start it top-level in that group.',
+          + '(session_peers) to place it under that session, or parent_session_id: null with a group\'s chat_id to start it top-level in that group, listed under no session.',
         );
       }
       expect(childRows()).toEqual([]);
@@ -2723,7 +2745,7 @@ describe('session orchestration', () => {
     it('lets an agent in no group start a top-level agent in a group it names, and only with one', async () => {
       outsideEveryGroup('caller');
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', parent_session_id: null }))
-        .rejects.toThrow('chat_id is required for a top-level agent (parent_session_id: null): pass the group it starts in, from group_list');
+        .rejects.toThrow('chat_id is required for a top-level agent (parent_session_id: null, listed under no session): pass the group it starts in, from group_list. To list it under you instead, leave parent_session_id out; that works only when your session tree lives in a group.');
       expect(childRows()).toEqual([]);
       const top = await runSessionAction(context, { action: 'spawn', prompt: 'x', parent_session_id: null, chat_id: 'chat-9' }) as { session_id: string; chat_id: string | null; parent_session_id: string | null };
       expect(top).toMatchObject({ chat_id: 'chat-9', parent_session_id: null });
@@ -2744,10 +2766,37 @@ describe('session orchestration', () => {
 
     it('refuses another group than the one its tree lives in', async () => {
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', chat_id: 'chat-9' })).rejects.toThrow(
-        'a child under session:caller lives in that session\'s group (chat_id chat-7); omit chat_id, or pass parent_session_id: null to start it top-level in chat_id chat-9.',
+        'a child under session:caller lives in that session\'s group (chat_id chat-7). To keep it under session:caller, omit chat_id: it starts in chat_id chat-7. '
+        + 'Only to start it in chat_id chat-9 instead, pass parent_session_id: null: it is then top-level, listed under no session (session_set_parent can reparent the listing later; its group stays).',
       );
       expect(childRows()).toEqual([]);
       expectNothingStarted();
+    });
+
+    // work msg:1ecb42d9: an agent passed null only to name a group, and its children went top-level unnoticed.
+    it('says over MCP where a spawned agent is listed, and what null costs', async () => {
+      const server = new McpServer({ name: 'spawn-placement', version: '1' });
+      registerGuguSessionTools(server,
+        (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+        work => work);
+      const client = new Client({ name: 'spawn-placement-reader', version: '1' });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const spawn = async (args: Record<string, unknown>) => {
+        const response = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'x', ...args } });
+        const text = (response.content as Array<{ text?: string }>).map(block => block.text).join('\n');
+        return response.isError ? text : JSON.parse(text);
+      };
+      try {
+        await expect(spawn({})).resolves.toMatchObject({ parent_session_id: 'session:caller', placement: 'listed under session:caller' });
+        await expect(spawn({ parent_session_id: null, chat_id: 'chat-9' }))
+          .resolves.toMatchObject({ parent_session_id: null, placement: 'top-level: listed under no session' });
+        await expect(spawn({ chat_id: 'chat-9' })).resolves.toContain('pass parent_session_id: null: it is then top-level, listed under no session');
+      } finally {
+        await client.close();
+        await server.close();
+      }
     });
 
     it('decides a spawn from another machine by the same rule', async () => {
@@ -2810,7 +2859,7 @@ describe('session orchestration', () => {
 
   it('reads the calling session and its preview when local get omits the target', async () => {
     await expect(runSessionAction(context, { action: 'get' })).resolves.toMatchObject({ session_id: 'caller' });
-    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller');
+    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller', undefined, { once: true });
   });
 
   it('returns the same cache-only execution from both tools, and none for another target or legacy profile', async () => {
@@ -2857,6 +2906,45 @@ describe('session orchestration', () => {
       delete mocks.executionSummaries.other;
       delete mocks.summaries.caller;
     }
+  });
+
+  // @@@session-outside-home - a bound session whose roster record is in another Gugu home: this home cannot name it.
+  // 12-20 lifecycle run (gugu#6055 a22ea4ba): a delivery to it was queued and retried for ever at provisioning, get and
+  // stop threw "has no name" (stop after it had stopped). Refused by code before anything is queued; stop still stops.
+  describe('a session this Gugu home cannot name', () => {
+    function insertOrphan(id = 'orphan'): void {
+      fixture.sqlite.prepare(
+        `INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, parent_session_id, spawned_by_session_id, config)
+         VALUES (?, 'project-1', 'workspace-1', 'codex', 'acp', 'caller', 'caller', '{"version":"1","type":"acp"}')`,
+      ).run(id);
+      mount(id);
+    }
+
+    it('a message to it is refused with session_outside_home, and nothing is queued, started or provisioned', async () => {
+      insertOrphan();
+      const asked: Array<string | undefined> = [];
+      setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'dup', chatId: 'dm', admission: Promise.resolve() }; });
+      const sent = await runSessionAction(context, { action: 'message', session_ids: ['orphan'], text: 'hello?' }) as { recipients: Array<{ to: string; status: string; error?: { code?: string; message: string } }> };
+      expect(sent.recipients).toEqual([expect.objectContaining({ to: 'session:orphan', status: 'failed', error: expect.objectContaining({ code: 'session_outside_home' }) })]);
+      expect(sent.recipients[0]!.error!.message).toContain('its agent identity is in another Gugu home');
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expectNothingStarted();
+      expect(asked).toEqual([]);
+    });
+
+    it('get is refused with session_outside_home', async () => {
+      insertOrphan();
+      await expect(runSessionAction(context, { action: 'get', session_id: 'orphan' }))
+        .rejects.toMatchObject({ code: 'session_outside_home', message: expect.stringMatching(/^session_outside_home: .*its agent identity is in another Gugu home/) });
+    });
+
+    it('stop stops it, and its result carries its state and no name', async () => {
+      insertOrphan();
+      const receipt = await runSessionAction(context, { action: 'stop', session_id: 'orphan' });
+      expect(receipt).toMatchObject({ session_id: 'orphan', transport: 'acp' });
+      expect(receipt).not.toHaveProperty('title');
+      expect(Object.keys(receipt as object).sort()).toEqual(['detail', 'runtime', 'session_id', 'status', 'transport']);
+    });
   });
 
   it('reports a target removed while its terminal stop was in flight', async () => {
@@ -3067,7 +3155,7 @@ describe('session orchestration', () => {
       ]);
       expect(batch).toHaveBeenCalledExactlyOnceWith(['selected', 'missing']);
       expect(single).not.toHaveBeenCalled();
-      expect(mocks.readSessionPreview).toHaveBeenCalledExactlyOnceWith('selected');
+      expect(mocks.readSessionPreview).toHaveBeenCalledExactlyOnceWith('selected', undefined, { once: true });
       await expect(runSessionAction(context, { action: 'get_many', session_ids: Array.from({ length: 33 }, (_, i) => `id-${i}`) })).rejects.toThrow('at most 32');
     } finally { single.mockRestore(); batch.mockRestore(); }
   });

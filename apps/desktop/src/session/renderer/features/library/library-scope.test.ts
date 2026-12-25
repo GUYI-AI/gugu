@@ -21,6 +21,7 @@ const local = vi.hoisted(() => {
       checkConfiguredConnections: fn({}),
     },
     github: { listAccounts: fn([]) },
+    extensions: { list: fn([]) },
     agents: { listManagement: fn([]), listAgentInstallationStatus: fn([]), listIcons: fn({}) },
   };
 });
@@ -61,18 +62,14 @@ vi.mock('@renderer/lib/ipc', () => ({
 }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/chat/chat-mention-provider', () => ({ registerIssueMentionIcons: vi.fn() }));
-vi.mock('@renderer/features/settings/components/AppsSettingsCard', () => ({
-  AppsSettingsCard: () => React.createElement('div', { 'data-testid': 'local-extensions' }),
-}));
 
-const { createRemoteLibraryHost, LibraryHostProvider } = await import('./library-host');
+const { createRemoteLibraryHost, LibraryHostProvider, LOCAL_LIBRARY_HOST } = await import('./library-host');
 const { IntegrationsProvider, useIntegrationsContext } = await import(
   '@renderer/features/integrations/integrations-provider'
 );
 const { useGitHubAccounts } = await import('@renderer/lib/hooks/useGithubAccounts');
 const { useManagementAgents } = await import('@renderer/lib/stores/use-agents');
 const { followRendererSession, queryClient: replicaClient } = await import('@/lib/replica');
-const { AppsLibraryPage } = await import('./apps-library-page');
 
 type Seen = {
   integrations: ReturnType<typeof useIntegrationsContext>;
@@ -188,36 +185,23 @@ describe('资源库的机器选择管整个模块:每一格都跟着它(#6264)',
     expect(local.github.listAccounts).toHaveBeenCalled();
   });
 
-  it('扩展:看咕咕 server 时是那台的卡片(161 10-15:server 照样装 App,人在这里看、卸),上头如实说它没有窗口', async () => {
+  it.each(['server', 'desktop'] as const)('reads the Apps list from the selected %s', async (hostKind) => {
     const host = createRemoteLibraryHost({
       deviceId: 'd22',
       deviceLabel: 'Linux 1',
       online: true,
       lastSeenAt: null,
-      hostKind: 'server',
+      hostKind,
     });
-    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(AppsLibraryPage)));
-    const doc = dom.window.document;
-    expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="apps-on-server"]')?.textContent).toContain('Linux 1');
-
-    await render(React.createElement(AppsLibraryPage));
-    expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();
+    expect(host.extensions.local).toBe(false);
+    await host.extensions.api.list();
+    expect(machine.calls).toEqual([['d22', 'extensions.list', []]]);
+    expect(local.extensions.list).not.toHaveBeenCalled();
   });
 
-  it('扩展:看另一台咕咕桌面时是同一张卡片(那台机器的清单),❌ 那句「没有窗口」', async () => {
-    const host = createRemoteLibraryHost({
-      deviceId: 'mac2',
-      deviceLabel: 'MacBook',
-      online: true,
-      lastSeenAt: null,
-      hostKind: 'desktop',
-    });
-    await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(AppsLibraryPage)));
-    const doc = dom.window.document;
-    expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();
-    expect(host.extensions.local).toBe(false);
+  it('reads the local Apps list on this computer', async () => {
+    await LOCAL_LIBRARY_HOST.extensions.api.list();
+    expect(local.extensions.list).toHaveBeenCalled();
+    expect(machine.calls).toEqual([]);
   });
 });

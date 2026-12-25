@@ -155,7 +155,7 @@ describe('running process native scrolling', () => {
     await until('the latest bubble renders', () => !!host.querySelector('[data-agent-conversation-message="say-2"]'));
     const viewport = host.querySelector<HTMLElement>('[data-slot="conversation-process-steps"]');
     expect(viewport).not.toBeNull();
-    expect(viewport!.clientHeight).toBe(32);
+    expect(viewport!.clientHeight).toBe(23);
   });
   it('keeps the reader position when the virtual view remounts and reveals a targeted inner step', async () => {
     const { host, set, remount, scrollTo, state } = mount();
@@ -214,7 +214,7 @@ describe('running process native scrolling', () => {
     set(20);
     const viewport = () => host.querySelector<HTMLElement>('[data-slot="conversation-process-steps"]');
     await until('viewport starts at tail', () => !!viewport() && viewport()!.scrollTop > 0);
-    expect(find('needle-first').total).toBe(1);
+    expect((await find('needle-first'))?.total).toBe(1);
     const highlighted = () => (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('gugu-chat-find')?.values().next().value;
     await until('find paints its matched text', () => !!highlighted());
     await untilStable('find scroll settles', () => [viewport()!.scrollTop, highlighted()?.getBoundingClientRect().top]);
@@ -268,7 +268,7 @@ describe('running process native scrolling', () => {
     bottom();
     await untilStable('history is at its tail', () => host.querySelector<HTMLElement>('[data-chat-scroll]')?.scrollTop);
     expect(host.querySelector('[data-item-id="say-1"]')).toBeNull();
-    expect(find('needle-first').total).toBe(1);
+    expect((await find('needle-first'))?.total).toBe(1);
     const highlighted = () => (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('gugu-chat-find')?.values().next().value;
     await until('completed nested match is highlighted', () => !!highlighted());
     await untilStable('completed find scroll settles', () => highlighted()?.getBoundingClientRect().top);

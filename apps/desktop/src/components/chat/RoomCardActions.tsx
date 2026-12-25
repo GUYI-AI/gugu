@@ -57,11 +57,11 @@ export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
  * A topic's 「+」 where a group draws its add menu (the details members block, the members page's title): the group's button
  * (AddTrigger), opening the topic's picker, as the title card's 「+」 does. Drawn for whoever has a seat in the source line.
  */
-export function TopicAddButton({ chat, canAdd, labeled, size }: { chat: ChatItem; canAdd: boolean; labeled?: boolean; size?: 'sm' | 'md' }) {
+export function TopicAddButton({ chat, canAdd, labeled, size, className }: { chat: ChatItem; canAdd: boolean; labeled?: boolean; className?: string; size?: 'sm' | 'md' }) {
   const [inviting, setInviting] = useState(false)
   if (!canAdd) return null
   return <>
-    <AddTrigger labeled={labeled} size={size}
+    <AddTrigger labeled={labeled} size={size} className={className}
       render={(button) => cloneElement(button as ReactElement<{ onClick?: () => void; 'data-testid'?: string }>, { onClick: () => setInviting(true), 'data-testid': 'topic-add-members' })} />
     {inviting && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}
   </>

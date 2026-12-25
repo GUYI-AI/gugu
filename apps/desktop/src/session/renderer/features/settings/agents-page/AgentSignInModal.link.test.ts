@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   binding: null as null | {
     status: { follow(listener: (state: AuthStatusModelState) => void): () => void };
     sendInput: ReturnType<typeof vi.fn>;
-    resize: ReturnType<typeof vi.fn>;
     markUrlHandled: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
     refreshStatus: ReturnType<typeof vi.fn>;
@@ -34,7 +33,6 @@ vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
       mocks.binding = {
         status: { follow: (listener) => reaction(() => state.get(), listener, { fireImmediately: true }) },
         sendInput: vi.fn(),
-        resize: vi.fn(),
         markUrlHandled: vi.fn(),
         dispose: vi.fn(),
         refreshStatus: vi.fn(),
@@ -142,8 +140,6 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     expect(mocks.binding?.markUrlHandled).toHaveBeenCalledWith('u1');
     await act(async () => q('agent-sign-in-open-page')!.click());
     expect(mocks.opened).toEqual([LINK]);
-    // 登录进程放宽,长链接不被 CLI 按终端宽度折开
-    expect(mocks.binding?.resize).toHaveBeenCalledWith(1000, 40);
   });
 
   it('keeps the link and announces a refused browser launch in the same dialog', async () => {

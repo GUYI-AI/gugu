@@ -2,7 +2,7 @@
 import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { rowTranslator } from '../readable-label';
 import { ConversationMessage, conversationMessageHeight, isConversationMessage } from './ConversationMessage';
-import { StreamContext, createStreamAnimation } from '@session-chat/components/contexts/StreamContext';
+import { StreamContext } from '@session-chat/components/contexts/StreamContext';
 import { BlockStackView } from '@session-chat/components/primitives/BlockStackView';
 import { CopyButton } from '@session-chat/components/primitives/CopyButton';
 import { proseLinesHeight } from '@session-chat/components/rows/markdown/html/layout';
@@ -10,7 +10,7 @@ import type { StackLayout } from '@session-chat/core/compose';
 import type { MeasureCtx, Measured, RenderCtx } from '@session-chat/core/define';
 import { layoutBlockStack } from '@session-chat/core/layout/block-stack';
 import type { Block } from '@session-chat/core/markdown/document';
-import { blockPlainText } from '@session-chat/core/markdown/plain-text';
+import { blocksPlainText } from '@session-chat/core/markdown/plain-text';
 import { defineUnit } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
 import { For, Show, createMemo } from 'solid-js';
@@ -25,7 +25,7 @@ import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
-import { messageReceipt } from '@session-chat/state/message-presentation';
+import { messageBlocks, messageReceipt } from '@session-chat/state/message-presentation';
 import {
   HOOK_NOTICE_VARS,
   HookNoticeCard,
@@ -59,9 +59,6 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
   if (isConversationMessage(item, ctx)) return conversationMessageHeight(item, ctx, baseVars);
   if (messageReceipt(item)) return RECEIPT_H;
   const vars = effectiveMessageVars(baseVars, ctx.theme.layout);
-  const blocks = item.streaming
-    ? ctx.caches.parseBlocksStreaming(item.id, item.text)
-    : ctx.caches.parseBlocks(item.id, item.text);
 
   // Delivered inputs share the user-message body, plus a compact source line.
   if (item.role === 'user' && item.guguDelivery) {
@@ -78,6 +75,7 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
   if (usesUserMessageMeasurement(item)) return measureUserMessage(item, ctx, baseVars);
 
   // assistant / thought
+  const blocks = messageBlocks(item, ctx.caches);
   const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
   if (blocks.length === 0) {
     return ctx.theme.fonts.body.lineHeight + footer;
@@ -101,18 +99,13 @@ function isFinalReply(item: ChatMessage, ctx: Pick<MeasureCtx, 'finalReplyId'>):
 function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const mCtx = () => props.ctx.measureCtx?.();
 
-  // One frontier Map per mounted instance — persists across streaming chunks
-  // because the <For> in UnitRow keeps this component alive. Shared by ref with
-  // StreamContext so an html block can update it after each paint without reactivity.
   const parsed = createMemo(() => {
     const ctx = mCtx();
     if (!ctx) return [] as Block[];
-    return props.data.streaming
-      ? ctx.caches.parseBlocksStreaming(props.data.id, props.data.text)
-      : ctx.caches.parseBlocks(props.data.id, props.data.text);
+    return messageBlocks(props.data, ctx.caches);
   });
 
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
+  const streaming = () => props.data.streaming === true;
 
   const stack = createMemo<Measured<StackLayout> | null>(() => {
     const ctx = mCtx();
@@ -133,14 +126,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
     return ctx ? isFinalReply(props.data, ctx) : false;
   });
 
-  const plainText = () => {
-    const ctx = mCtx();
-    if (!ctx) return props.data.text;
-    // Use the same parse path as the renderer so we don't trigger a full reparse
-    // during streaming just for the screen-reader text.
-    const parse = props.data.streaming ? ctx.caches.parseBlocksStreaming : ctx.caches.parseBlocks;
-    return parse(props.data.id, props.data.text).map(blockPlainText).join('\n\n');
-  };
+  const plainText = () => mCtx() ? blocksPlainText(parsed()) : props.data.text;
 
   const role = () =>
     (props.data.role === 'thought' ? 'thought' : 'assistant') as 'thought' | 'assistant';
@@ -151,13 +137,13 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
       style={{ height: `${totalH()}px` }}
     >
       <div class={srOnly} role="note" aria-label={plainText()} />
-      <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
+      <StreamContext.Provider value={props.data.streaming ? streaming : null}>
         <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
       </StreamContext.Provider>
       <Show when={props.data.publicationFailed}><InputSendStatus item={props.data} right={0} top={0} /></Show>
       <Show when={showFooter()}>
         <div class={footerRow} style={{ height: `${props.vars.footerH}px` }}>
-          <CopyButton text={props.data.text} variant="inline" />
+          <CopyButton text={props.data.text} />
         </div>
       </Show>
     </div>
@@ -256,6 +242,12 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     userCardPadY: 16,
     attachGap: 8,
     footerH: 24,
+  },
+
+  prepare(item, caches) {
+    if (!item.streaming || item.hookNotice || item.guguDelivery || item.conversationNarration
+      || item.conversationPart === 'head' || item.sentMessages?.length) return item;
+    return { ...item, liveBlocks: messageBlocks(item, caches) };
   },
 
   estimate(raw, ctx, baseVars): number {

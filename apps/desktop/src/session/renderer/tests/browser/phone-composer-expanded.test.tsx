@@ -26,21 +26,21 @@ async function mount(width = 390, isGroupChat = false) {
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
 
-it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all four keys', async (width) => {
+it.each([320, 390, 600])('%ipx: the text fills three lines above the microphone and Send', async (width) => {
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
   expect(host!.querySelector('[data-phone-send]')).toBeNull()
   const height = input.getBoundingClientRect().height
   expect(host!.querySelector('[data-phone-editor-toggle]')).toBeNull()
-  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行')
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
-  const four = input.getBoundingClientRect().height
-  expect(four).toBeGreaterThan(height)
-  expect(four).toBe(156)
+  const three = input.getBoundingClientRect().height
+  expect(three).toBeGreaterThan(height)
+  expect(three).toBe(118)
   await page.getByTestId('chat-composer').fill(Array.from({ length: 16 }, (_, i) => `第 ${i} 行中文`).join('\n'))
   await until('long input scrolls', () => input.scrollHeight > input.clientHeight)
-  expect(input.getBoundingClientRect().height).toBe(four)
+  expect(input.getBoundingClientRect().height).toBe(three)
   const bounds = input.getBoundingClientRect()
   const send = host!.querySelector<HTMLElement>('[data-phone-send]')!
   await until('Send has slid into its place', () => send.getAnimations().length === 0)
@@ -51,20 +51,37 @@ it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all f
   expect(sendStyle.backgroundClip).toBe('padding-box')
   expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(32)
   expect(attachment).not.toBeNull()
-  // The group's composer: the keys are a row under the input, inside the card.
   const card = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!.getBoundingClientRect()
-  for (const control of [mic, emoji, attachment, send]) {
-    const box = control.getBoundingClientRect()
+  for (const key of [emoji, attachment]) {
+    const box = key.getBoundingClientRect()
+    expect([box.width, box.height, box.top]).toEqual([44, 32, card.bottom])
+    expect(key.contains(document.elementFromPoint(box.left + 22, box.top + 20))).toBe(true)
+  }
+  const controls = [mic, send]
+  const keyBounds = controls.map(control => control.getBoundingClientRect())
+  const text = editor.getBoundingClientRect()
+  const bandTop = bounds.bottom - Number.parseFloat(getComputedStyle(input).borderBottomWidth)
+  for (const [index, control] of controls.entries()) {
+    const box = keyBounds[index]!
     expect(box.left).toBeGreaterThanOrEqual(card.left)
     expect(box.right).toBeLessThanOrEqual(card.right)
-    expect(box.top).toBeGreaterThanOrEqual(bounds.bottom)
-    expect(box.bottom).toBeLessThanOrEqual(card.bottom)
-    expect(box.height).toBe(44)
+    expect(box.top - 2).toBeGreaterThanOrEqual(bandTop)
+    // The caret's line may run a few px into the key band, where the mask hides it; the keys stay clear of the shown text.
+    expect(box.top - 2).toBeGreaterThanOrEqual(Math.min(text.bottom, bandTop))
+    if (text.bottom > bandTop) expect(getComputedStyle(input).maskImage).toContain('calc(100% - 38px)')
+    expect(box.bottom + 2).toBeLessThanOrEqual(card.bottom)
+    expect([box.width, box.height]).toEqual([36, 32])
+    if (index) expect(keyBounds[index - 1]!.right).toBeLessThanOrEqual(box.left)
+    for (const y of [box.top - 1.5, box.top + box.height / 2, box.bottom + 1.5]) {
+      expect(control.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
+    }
+    for (const x of [box.left + 1, box.right - 1]) {
+      expect(control.contains(document.elementFromPoint(x, box.top + box.height / 2)), 'horizontal hit stays in its own column').toBe(true)
+    }
   }
-  const text = editor.getBoundingClientRect()
   expect(text.left - bounds.left).toBe(16)
   expect(bounds.right - text.right).toBe(16)
-  expect(getComputedStyle(input).borderBottomWidth).toBe('48px')
+  expect(getComputedStyle(input).borderBottomWidth).toBe('38px')
 })
 
 it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identity, selection and an ongoing composition without blur', async (theme) => {
@@ -188,6 +205,7 @@ it('sending a long group draft without compositionend restores the empty capsule
   await until('the long draft has an expand button', () => !!composer.querySelector('[data-phone-editor-toggle]'))
   expect(input.getBoundingClientRect().height).toBeGreaterThan(emptyHeight)
   expect(document.activeElement).toBe(editor)
+  await waitForEntranceSettled(composer, { subtree: true })
   const ended = vi.fn()
   editor.addEventListener('compositionend', ended, { once: true })
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))

@@ -43,11 +43,11 @@ export function useNamedItems(searching = false): { conversations: FoundItem[]; 
   }
   const person = (id?: string) => ({ agent: identities?.[id ?? '']?.type === 'agent', badge: id && <OtherDevice agentId={id} /> });
   return {
-    conversations: conversationItems([...summaries].filter(([, chat]) => !!(chat.alias || chat.name)), (id, chat, name) => () =>
-      <ChatFace chatId={id} name={name} topic={chat.kind === 'topic'} peerId={chat.kind === 'dm' ? chat.peerUserId : null} />)
+    conversations: conversationItems([...summaries].filter(([, chat]) => !!(chat.alias || chat.name)), (id, chat, name) => (size) =>
+      <ChatFace chatId={id} name={name} topic={chat.kind === 'topic'} peerId={chat.kind === 'dm' ? chat.peerUserId : null} size={size} />)
       // My agent's conversation is its task.
       .map((item) => ({ ...item, ...person(item.sameAs), open: (beside) => item.sameAs && agentConversationOf('dm', item.sameAs) ? openIdentity(item.sameAs, beside) : openConversation(item.id, beside) })),
-    people: [...named.values()].map(({ id, name }) => ({ id, name, recentAt: recent.get(id), sameAs: id, face: () => <PersonFace userId={id} name={name} />, ...person(id), open: (beside) => openIdentity(id, beside) })),
+    people: [...named.values()].map(({ id, name }) => ({ id, name, recentAt: recent.get(id), sameAs: id, face: (size) => <PersonFace userId={id} name={name} size={size} />, ...person(id), open: (beside) => openIdentity(id, beside) })),
   };
 }
 
@@ -61,7 +61,7 @@ export function useSidebarConversations(): ReadonlySet<string> {
 }
 
 /** A conversation found by name; `beside` (a Ctrl/Cmd pick): beside what the screen view shows, as its row's Ctrl/Cmd-click. */
-export function openConversation(id: string, beside = false): void {
+function openConversation(id: string, beside = false): void {
   followLink(beside ? besideLink(conversationLink(id)) : conversationLink(id));
 }
 /**
@@ -69,7 +69,7 @@ export function openConversation(id: string, beside = false): void {
  * on a Ctrl/Cmd pick (@@@one-to-one). Me, someone else's agent, and an identity the directory has not loaded yet: the card
  * (the last one is asked for, so the next pick knows it).
  */
-export function openIdentity(id: string, beside = false): void {
+function openIdentity(id: string, beside = false): void {
   const directory = readIdentityDirectoryBridge();
   const row = directory?.getSnapshot()?.[id];
   if (!row) directory?.ensure([id]);

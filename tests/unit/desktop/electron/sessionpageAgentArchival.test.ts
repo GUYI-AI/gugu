@@ -6,7 +6,7 @@ import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
 import type { AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
 
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
-  OWNER_CACHE_KEY: 'owner', SESSION_CACHE_KEY: 'session', PARKED_SESSION_CACHE_KEY: 'parked',
+  OWNER_CACHE_KEY: 'owner', SESSION_CACHE_KEY: 'session',
   cacheString: (cache: Record<string, unknown> | null | undefined, key: string) => typeof cache?.[key] === 'string' ? cache[key] as string : '',
 }))
 import { projectArchivalOntoRoster, SessionpageAgentArchivalSync, type SessionpageArchivalSyncDeps } from '../../../../apps/desktop/electron/sessionpage/sessionpage-agent-archival'

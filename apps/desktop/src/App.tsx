@@ -1,3 +1,4 @@
+import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
@@ -22,7 +23,9 @@ import { FullScreenLoader } from './components/FullScreenLoader'
 import { AgentInstallHost } from './components/firstRun/AgentInstallHost'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
+import { ViewStateGate } from './components/ViewStateGate'
 import { ReleaseNotesOpener } from './components/ReleaseNotesOpener'
+import { WindowCallCapsule } from '@renderer/features/sessions/voice-call/window-call-capsule'
 import { AppModalHost } from './components/appModal/AppModalHost'
 import { ContentContextMenuHost } from './components/ContentContextMenuHost'
 import { ThemeProvider } from './store/theme'
@@ -33,15 +36,12 @@ import { publishSelfIdentity } from './lib/selfIdentityBridge'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
 import { useAndroidNotificationReminder } from './lib/useAndroidNotificationReminder'
-import { TeamAccessGate, TeamProvider } from './features/team/context'
-import { hasTeamAccountMarker } from './features/team/accountKind'
-import './features/team/team.css'
-import { teamInvitation } from './features/team/invitation'
-import { TeamInvitationHandoff } from './features/team/TeamInvitationHandoff'
+import { edition } from '@gugu/edition/renderer'
 import { iosOwnerAvailable } from './mobile/ios-runtime/iosOwnerClient'
 import { startAndroidPush } from './mobile/android-push/startAndroidPush'
 import { startPhoneFreeCredits } from './mobile/phone-free-credits/startPhoneFreeCredits'
 import { startIOSPush } from './mobile/ios-push/startIOSPush'
+import { useCapability } from './lib/installationCapabilities'
 import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
@@ -82,24 +82,27 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 
   return (
     <ChatProvider active={effectsActive}>
-      <ComposerLinkNames account={user.id}>
-        <ImagePreviewProvider>
-          {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
-          <ShellErrorBoundary feedbackUserId={user.id}>
-            <MainLayout
-              user={user}
-              effectsActive={effectsActive}
-              onShellCommitted={onShellCommitted}
-            />
-          </ShellErrorBoundary>
-          <KeyboardDispatcher />
-          <AgentStatusFeedBridge />
-          <ShareIntakeHost active={effectsActive} />
-          <AndroidChatBackgroundWatch active={effectsActive} />
-          <ReleaseNotesOpener />
-          <AppModalHost />
-        </ImagePreviewProvider>
-      </ComposerLinkNames>
+      <SupportProvider active={effectsActive}>
+        <ComposerLinkNames account={user.id}>
+          <ImagePreviewProvider>
+            {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
+            <ShellErrorBoundary feedbackUserId={user.id}>
+              <MainLayout
+                user={user}
+                effectsActive={effectsActive}
+                onShellCommitted={onShellCommitted}
+              />
+            </ShellErrorBoundary>
+            <KeyboardDispatcher />
+            <AgentStatusFeedBridge />
+            <ShareIntakeHost active={effectsActive} />
+            <AndroidChatBackgroundWatch active={effectsActive} />
+            <ReleaseNotesOpener />
+            <AppModalHost />
+            {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
+          </ImagePreviewProvider>
+        </ComposerLinkNames>
+      </SupportProvider>
     </ChatProvider>
   )
 }
@@ -128,7 +131,7 @@ export default function App() {
   // #5048 会话页投递卡对「自己发的」消息用本地 profile 显示发信人(spec delivery-envelope)。
   useEffect(() => {
     publishSelfIdentity(user
-      ? { userId: user.id, displayName: user.nickname?.trim() || null, guguNumber: user.gugu_number ?? null, accountKind: user.accountKind }
+      ? { userId: user.id, displayName: user.nickname?.trim() || null, guguNumber: user.gugu_number ?? null, managed: edition.account.isManaged(user) }
       : null)
   }, [user])
 
@@ -138,16 +141,18 @@ export default function App() {
   useEffect(() => {
     if (iosOwnerAvailable()) return startIOSOwnerPublication()
   }, [])
-  useEffect(startIOSPush, [])
-  useEffect(startAndroidPush, [])
-  useEffect(startPhoneFreeCredits, [])
+  const mobilePush = useCapability('mobile_push')
+  const billing = useCapability('billing')
+  useEffect(() => (mobilePush ? startIOSPush() : undefined), [mobilePush])
+  useEffect(() => (mobilePush ? startAndroidPush() : undefined), [mobilePush])
+  useEffect(() => (billing ? startPhoneFreeCredits() : undefined), [billing])
   useEffect(() => observeAccountClosureV2Recovery(error => {
     const code = (error as { code?: unknown } | null)?.code
     rendererLogger('account-closure/recovery').warn({ code: isAccountClosureV2ErrorCode(code) ? code : 'closure_unavailable' }, 'Original account closure remains pending')
   }), [])
   useEffect(startAuthCallbackRouting, [])
   useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
-  useEffect(() => teamInvitation.start(), [])
+  useEffect(() => edition.shell.start(), [])
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
 
@@ -187,24 +192,31 @@ export default function App() {
     )
   }
 
+  // An account the edition serves itself is framed by the edition; every other one goes through first run.
+  const AccountFrame = edition.shell.accountFrame(user)
+
   return (
     <ThemeProvider>
       <Tooltip.Provider>
         <ToastProvider>
           <ContentContextMenuHost />
           <AuthContext.Provider value={authContextValue}>
-            <TeamInvitationHandoff />
-            <IOSHostRoot />
-            <ReferralLinkPrompt />
-            {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
-            {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
-            {session.status === 'authenticated' && !hasTeamAccountMarker(user) && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
-            {hasTeamAccountMarker(user) ? <TeamProvider key={user.id} user={user}>
-              <TeamAccessGate><AuthenticatedProduct user={user} /></TeamAccessGate>
-              {platform.kind === 'electron' && <QueryClientProvider client={queryClient}><AgentInstallHost /></QueryClientProvider>}
-            </TeamProvider> : <FirstRunGate key={user.id} user={user}>
-              <AuthenticatedProduct user={user} />
-            </FirstRunGate>}
+            {/* One query client above every signed-in branch: managed accounts skip the first-run gate, and the shell's own pages (Settings → Models) use query hooks. */}
+            <QueryClientProvider client={queryClient}>
+              <edition.shell.Overlays />
+              <IOSHostRoot />
+              <ReferralLinkPrompt />
+              {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
+              {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
+              {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
+              <ViewStateGate key={user.id} account={user.id}>
+                {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
+                  <AuthenticatedProduct user={user} />
+                </AccountFrame> : <FirstRunGate user={user}>
+                  <AuthenticatedProduct user={user} />
+                </FirstRunGate>}
+              </ViewStateGate>
+            </QueryClientProvider>
           </AuthContext.Provider>
         </ToastProvider>
       </Tooltip.Provider>

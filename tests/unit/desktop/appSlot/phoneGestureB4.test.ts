@@ -114,6 +114,11 @@ async function call(method: string, args: Record<string, unknown>): Promise<Reco
 }
 
 /** Each verb that needs a gesture, with the arguments a page gives it. */
+/** Whether the phone has this verb at all (`VerbFacts.hosts`): one it has not is refused before its gesture is asked. */
+const onPhone = (verb: string) => {
+  const hosts = (BRIDGE_VERBS as Record<string, { hosts?: readonly string[] }>)[verb]?.hosts
+  return hosts === undefined || hosts.includes('phone')
+}
 const gestureCalls: Record<string, Record<string, unknown>> = {
   filesOpenWith: { ref: { name: 'a.md' } },
   filesUpload: { pick: true },
@@ -174,10 +179,11 @@ describe('the phone refuses a verb outside the gesture it needs, in the same sen
     }
   })
 
-  it('every verb the table marks is refused with gestureRefusal, before it does anything', async () => {
+  it('every verb the table marks is refused with gestureRefusal, before it does anything; one the phone has not, at the door', async () => {
     expect(Object.keys(gestureCalls).sort()).toEqual(Object.entries(BRIDGE_VERBS).filter(([, facts]) => 'gesture' in facts).map(([verb]) => verb).sort())
     activation.isActive = false
     for (const [verb, args] of Object.entries(gestureCalls)) {
+      if (!onPhone(verb)) { expect(await call(verb, args), verb).toMatchObject({ ok: false, code: 'invalid' }); continue }
       const { code, message } = gestureRefusal(verb)
       expect(await call(verb, args), verb).toMatchObject({ ok: false, code, message })
     }
@@ -187,7 +193,7 @@ describe('the phone refuses a verb outside the gesture it needs, in the same sen
     pageActivation.isActive = true
     activation.isActive = false
     try {
-      for (const [verb, args] of Object.entries(gestureCalls)) expect(await call(verb, args), verb).toMatchObject({ ok: false, code: 'denied', message: gestureRefusal(verb).message })
+      for (const [verb, args] of Object.entries(gestureCalls)) if (onPhone(verb)) expect(await call(verb, args), verb).toMatchObject({ ok: false, code: 'denied', message: gestureRefusal(verb).message })
     } finally {
       pageActivation.isActive = false
     }

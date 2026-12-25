@@ -6,6 +6,7 @@ import {
   type ProcessRuntimePort,
 } from '@gugu/session-wire/util/process-runtime';
 import { fsWatchContract } from '../api';
+import { observeFseventsd } from '../impl/fsevents-daemon';
 import { createFsWatchController } from '../impl/controller';
 
 export type RunFsWatchWorkerProcessOptions = {
@@ -24,6 +25,7 @@ export function runFsWatchWorkerProcess(options: RunFsWatchWorkerProcessOptions 
         fsWatchContract,
         createFsWatchController({
           scope: scope.child('fs-watch-runtime'),
+          observeExit: process.platform === 'darwin' ? observeFseventsd(env.GUGU_FS_WATCH_NATIVE) : undefined,
           onError: (context, error) => logger.warn(context, { error }),
         }),
         workerValidatePolicy(env)

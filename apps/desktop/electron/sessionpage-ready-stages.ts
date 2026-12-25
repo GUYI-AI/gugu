@@ -7,12 +7,12 @@ import { invokeRendererAuth } from './ipc-bridge'
 import { createBootOwnerReader } from './sessionpage/boot-owner'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
-import { installCrossMachineSessionHost } from './cross-machine-host'
+import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
 import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
-import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
+import { installDesktopSessionIdentity, startNativeInbox, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
 import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
@@ -63,6 +63,7 @@ interface SessionReadyState {
   desktopClosureBootReady: boolean
   watchOwnerConnections: (() => void) | null
   notifyNativePublicationIdentityChanged: (() => void) | null
+  notifyNativePublicationAuthRefreshed: (() => void) | null
   adoptCloudSessionNames: (() => Promise<void>) | null
   reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null
   sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
@@ -131,6 +132,32 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
+  /**
+   * The password vault of the person at this computer: with a session host here, as part of it; with accounts in their
+   * own processes, the window keeps it for the account it shows and each account's process asks it over its link.
+   */
+  function installPasswordVault(emdash: EmdashBridgeModule) {
+    installDesktopPasswordVaultHost({
+      emdash,
+      getSessionpageAuth,
+      localDeviceId,
+      crossMachine,
+      crossMachineRequester: () => state.crossMachineRequester,
+      mainWindow: () => state.mainWindow,
+      SERVER_MODE,
+      desktopClosureBootReady: () => state.desktopClosureBootReady,
+      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
+      deviceActionsRuntime,
+      appPresence,
+      notify: notifyPasswordVault,
+    })
+  }
+
+  function installWindowServices(emdash: EmdashBridgeModule) {
+    installOtherMachines({ emdash, readAuth, crossMachine })
+    installPasswordVault(emdash)
+  }
+
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
     const localDelivery = getSessionpageLocalDelivery()
     installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
@@ -163,25 +190,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
     // ordered local debt instead of silently passing through to a gugu-native engine spawn.
-    installDesktopPasswordVaultHost({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      crossMachine,
-      crossMachineRequester: () => state.crossMachineRequester,
-      mainWindow: () => state.mainWindow,
-      SERVER_MODE,
-      desktopClosureBootReady: () => state.desktopClosureBootReady,
-      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
-      deviceActionsRuntime,
-      appPresence,
-      notify: notifyPasswordVault,
-    })
-    const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      liveState: id => emdash.emdashSessionArchivalState(id),
-      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
-    state.sessionpageArchival = sessionpageArchival
-    app.once('will-quit', sessionpageArchival.stop)
+    installPasswordVault(emdash)
     const sessionpageIdentityHost = installDesktopSessionIdentity({
       emdash,
       getSessionpageAuth,
@@ -200,14 +209,13 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
-    const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
-    state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
+    const { adoptSessionNames } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,
     })
     state.watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
-    app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
+    app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission({
       serverMode: SERVER_MODE,
       accountId,
@@ -226,7 +234,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       sessionpagePlatformRecoveryHooks: () => state.sessionpagePlatformRecoveryHooks,
       setHooks: (hooks) => { state.sessionpagePlatformRecoveryHooks = hooks },
       setRecovery: (recovery) => { state.sessionpagePlatformRecovery = recovery },
-      mainWindow: () => state.mainWindow,
       loadEmdashBridge,
       getSessionpageLocalDelivery,
     })
@@ -334,12 +341,29 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {
       installSessionTestHooks({ emdash, createDeviceSessionpageBridge })
     }
-    return { bootOwnerWithin, adoptSessionNames }
+    return { bootOwnerWithin, adoptSessionNames, sessionpageIdentityHost }
+  }
+
+  // Started once the boot migrated the session database (bootSessionHost); stopped at quit before the owner connections.
+  let sessionDatabaseReaders: { stop(): void } | null = null
+
+  function startSessionDatabaseReaders(emdash: EmdashBridgeModule, sessionpageIdentityHost: ReturnType<typeof installDesktopSessionIdentity>) {
+    const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
+      liveState: id => emdash.emdashSessionArchivalState(id),
+      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
+    state.sessionpageArchival = sessionpageArchival
+    const nativeInbox = startNativeInbox(emdash, sessionpageIdentityHost)
+    state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
+    state.notifyNativePublicationAuthRefreshed = nativeInbox.authRefreshed
+    sessionDatabaseReaders = { stop: () => { sessionpageArchival.stop(); nativeInbox.dispose() } }
   }
 
   function bootSessionHost(emdash: EmdashBridgeModule, actions: ReturnType<typeof installSessionActions>) {
-    const { bootOwnerWithin, adoptSessionNames } = actions
+    const { bootOwnerWithin, adoptSessionNames, sessionpageIdentityHost } = actions
     const emdashBoot = emdash.bootEmdashModule(ipcMain)
+    // The boot migrates the session database; what reads it starts after, as on the web host (session-host-boot.ts).
+    // A failed boot starts neither: `ready` below reports the failure.
+    void emdashBoot.then(() => startSessionDatabaseReaders(emdash, sessionpageIdentityHost), () => undefined)
     void emdashBoot.then(() => { state.desktopClosureBootReady = true; desktopClosureReady.resolve(); state.deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     watchPlatformCredentialsBoot(emdashBoot)
     // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
@@ -387,5 +411,5 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     return { boot: emdashBoot, ready }
   }
 
-  return { installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
+  return { installWindowServices, installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
 }

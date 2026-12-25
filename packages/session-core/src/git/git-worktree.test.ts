@@ -148,6 +148,30 @@ function createReplayWatchService() {
 }
 
 describe('GitWorktree', () => {
+  it('watches only the config name for a PR reader and sees the first added remote', async () => {
+    const repo = await makeRepo();
+    const { watcher, change } = createReplayWatchService();
+    const watch = vi.spyOn(watcher, 'watch');
+    const runtime = new GitRuntime({ watcher });
+    const lease = await runtime.openRepository(repo);
+    try {
+      const changed = Promise.withResolvers<void>();
+      const stop = await lease.value.subscribeRemotes(changed.resolve);
+      expect(watch).toHaveBeenCalledExactlyOnceWith(path.join(repo, '.git'), expect.any(Function),
+        expect.objectContaining({ recursive: false }));
+      expect((await lease.value.getRemotes()).remotes).toEqual([]);
+      await change(repo, () => execFileAsync('git', ['remote', 'add', 'origin', 'https://github.com/acme/demo'], { cwd: repo }));
+      await awaitPending('config update after first remote', changed.promise);
+      expect((await lease.value.getRemotes()).remotes).toEqual([{ name: 'origin', url: 'https://github.com/acme/demo' }]);
+      stop();
+    } finally {
+      await lease.release();
+      await runtime.dispose();
+      await watcher.dispose();
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+
   it('distinguishes a missing git file from an invalid ref or failed index read', async () => {
     const repo = await makeRepo();
     const runtime = new GitRuntime();
@@ -186,15 +210,19 @@ describe('GitWorktree', () => {
         return false;
       },
       watch(root: string, _onEvents, options: WatchOptions = {}) {
-        subscribed.push({ root, ignore: options.ignore ?? [] });
-        return { ready: async () => {}, release: async () => {} };
+        const watch = { root, ignore: options.ignore ?? [] };
+        subscribed.push(watch);
+        return { ready: async () => {}, release: async () => { subscribed.splice(subscribed.indexOf(watch), 1); } };
       },
       dispose: async () => {},
     };
     const runtime = new GitRuntime({ watcher });
 
+    const lease = await runtime.openWorktree(repo);
     try {
-      const lease = await runtime.openWorktree(repo);
+      await lease.value.getSnapshot();
+      expect(subscribed).toHaveLength(0);
+      const { unsubscribe } = await lease.value.subscribeWithSnapshot(() => {});
       const worktreeSubscription = subscribed.find((entry) => entry.root === repo);
       expect(worktreeSubscription).toBeDefined();
       expect(worktreeSubscription?.ignore).toEqual(
@@ -212,9 +240,11 @@ describe('GitWorktree', () => {
         });
       expect(ignored('tracked.txt'), '跟踪中的文件不能被 ignore 剪掉').toBe(false);
       expect(ignored('src/tracked.txt'), '子目录里跟踪中的文件同样不能被剪掉').toBe(false);
+      unsubscribe();
+      await vi.waitFor(() => expect(subscribed).toHaveLength(0));
       expect(ignored('node_modules/pkg/index.js'), '被 git 忽略的目录必须真的剪掉').toBe(true);
-      await lease.release();
     } finally {
+      await lease.release();
       await runtime.dispose();
       await rm(repo, { recursive: true, force: true });
     }

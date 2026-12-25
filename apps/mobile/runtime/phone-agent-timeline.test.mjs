@@ -128,18 +128,22 @@ test('invalid snapshot and page requests fail before the authorization adapter i
   } finally { await f.close() }
 })
 
-test('recorded credit refusal survives the phone host failure boundary without exposing raw errors', async () => {
+for (const [status, body] of [
+  [400, { message: '咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。', code: 'credits_exhausted' }],
+  [429, { message: 'No available OAuth accounts in pool', code: 'rate_limit' }],
+]) test(`recorded Pi HTTP ${status} previews the gateway message and keeps the full failure detail`, async () => {
   const f = await fixture()
   const at = 1_700_000_000_000
-  const error = '400: {"message":"咕咕积分不足。private-provider-body","code":"credits_exhausted"}'
+  const error = `${status}: ${JSON.stringify(body)}`
   const job = { id: randomUUID(), agentUserId: f.agent.agentUserId, contextEpoch: f.agent.contextEpoch, prompt: '继续', status: 'failed', error, createdAt: stamp(at), startedAt: stamp(at), finishedAt: stamp(at + 2) }
   f.store.state.jobs[job.id] = job
   try {
     await f.write([row('u1', null, at, { role: 'user', content: job.prompt }), row('a1', 'u1', at + 1, { role: 'assistant', content: [], stopReason: 'error', errorMessage: error })])
     const snapshot = await f.api.snapshot(f.agent, { trim: true })
     assert.equal(snapshot.turns.length, 1)
-    assert.deepEqual(snapshot.turns[0].outcome, { kind: 'error', reason: 'prompt_failed', detail: '{"error":{"code":"credits_exhausted","message":"Gugu credits"}}' })
-    assert.doesNotMatch(JSON.stringify(snapshot), /private-provider-body/)
+    assert.equal(snapshot.turns[0].outcome.kind, 'error')
+    assert.equal(snapshot.turns[0].outcome.said, `${body.message} (HTTP ${status})`)
+    assert.equal(snapshot.turns[0].outcome.detail, error)
     await f.reopen()
     assert.deepEqual((await f.api.snapshot(f.agent, { trim: true })).turns[0].outcome, snapshot.turns[0].outcome)
   } finally { await f.close() }

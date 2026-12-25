@@ -5,6 +5,7 @@ import {
   getPageSessions,
   getSessionPageStore,
   getWorkspaceForSession,
+  getWorkspaceViewModel as getWorkspaceSurface,
 } from '@renderer/features/sessions/stores/session-selectors';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
 import type { WorkspaceSurface, WorkspaceSurfaceWorkspace } from './workspace-backend/workspace-surface';
@@ -43,11 +44,6 @@ export const SessionViewWrapper = observer(function SessionViewWrapper({
     </SessionViewContext.Provider>
   );
 });
-
-/** 这条会话的工作区状态(本机与别的机器上的会话是同一种)。 */
-function getWorkspaceSurface(projectId: string, sessionId: string): WorkspaceSurface | undefined {
-  return getSessionPageStore(projectId, sessionId)?.viewModel ?? undefined;
-}
 
 /**
  * 会话右侧工作区的共用组件用这个(文件、树、审阅、diff、浏览器、终端)—— 不管会话在哪台机器上。
@@ -104,4 +100,3 @@ export function useSessions(): PageSessionsStore {
   }
   return mgr;
 }
-

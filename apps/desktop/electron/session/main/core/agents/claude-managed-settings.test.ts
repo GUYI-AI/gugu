@@ -76,6 +76,14 @@ describe('the reading process', () => {
     // What the policy is depends on the machine (a CI host may carry one); that it answers in this shape does not.
     expect(Object.keys(reply as object).every((key) => ['availableModels', 'deniedModels', 'availableModelsMatch'].includes(key))).toBe(true);
   });
+  it('keeps the delivered model policy when the child fails during shutdown', async () => {
+    const late = join(dir, 'late.mjs');
+    await writeFile(late, `process.once('message', () => {
+      process.send({ deniedModels: ['haiku'] }, () => setTimeout(() => { process.exitCode = 2; }, 100));
+    });`);
+    await expect(readManagedClaudeSettings({ HOME: dir }, { worker: late, sdkEntry: async () => sdk }))
+      .resolves.toEqual({ deniedModels: ['haiku'] });
+  });
   it('gives up on a process that does not answer in time', async () => {
     const silent = join(dir, 'silent.mjs');
     await writeFile(silent, 'process.on("message", () => {}); setInterval(() => {}, 1000);\n');

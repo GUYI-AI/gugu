@@ -24,7 +24,7 @@ const { createSessionTitleNamer } = await import('../../../../apps/desktop/elect
 const LONG = '帮我看看为什么登录之后又跳回首页了，应该是 auth.ts 里 verifyLoginOtp 那块的问题'
 
 function ticket(overrides: Record<string, unknown> = {}) {
-  return { accessSessionId: 'access-1', relayUrl: 'https://relay.test', token: 'tok', model: 'glm-5.3-flash', membershipLocked: [], ...overrides }
+  return { accessSessionId: 'access-1', relayUrl: 'https://relay.test', token: 'tok', model: 'glm-5.3-flash', reasoningEfforts: ['low', 'high', 'max'], membershipLocked: [], ...overrides }
 }
 
 function reply(status: number, body: unknown) {
@@ -103,7 +103,9 @@ describe('起名', () => {
     }))
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://relay.test/v1/chat/completions')
-    expect(JSON.parse(String(init.body)).thinking).toEqual({ type: 'disabled' })
+    // The issued spec of glm-5.3-flash on production; its upstream rejects `thinking: {type: disabled}` with 400 since 2026-12-16.
+    expect(JSON.parse(String(init.body))).toMatchObject({ reasoning_effort: 'low' })
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('thinking')
     expect(applyTitle).toHaveBeenCalledWith('s1', 'verifyLoginOtp 登录后跳回首页')
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(expect.anything(), 'access-1')
   })

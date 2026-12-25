@@ -162,7 +162,6 @@ export function wideInvalidation(selector) {
 // 重算范围到不了整页,先留着。**只许减少**:改掉一处就把数减掉(数对不上闸会红);❌ 往里加新的 —— 新写法照上面的改法写。
 export const HAS_OFF_SUBJECT_KNOWN = {
   'apps/desktop/preinstalled-apps/workspace/style.css': 4,
-  'apps/desktop/src/components/chat/messageBubbleChrome.css': 1,
   'apps/desktop/src/session/app-runtime/ui/ui.css': 1,
   'apps/desktop/src/session/renderer/index.css': 3,
   'apps/desktop/src/session/renderer/lib/ui/assistant-ui/thread-scroll-to-bottom.css.ts': 1,

@@ -3,7 +3,7 @@ import { registerPlugin } from '@capacitor/core';
 import { platform } from '@/platform';
 import { events, rpc } from '@/session/renderer/lib/ipc';
 import { previewHolderOfflineChannel } from '@/session/shared/events/appEvents';
-import { resolvePreviewRequest, type PreviewRoot } from '@/session/shared/preview/preview-url';
+import { PHONE_PREVIEW_DOMAIN, resolvePreviewRequest, type PreviewRoot } from '@/session/shared/preview/preview-url';
 import {
   answerBesideDocument,
   chatFolderDocument,
@@ -14,6 +14,7 @@ import {
   type PreviewAnswer,
 } from '@/session/shared/preview/chat-folder-preview';
 import type { BesideDocument, PreviewFolders } from '@/session/shared/extensions/app-files-core';
+import type { ServedPage } from '@gugu/session-chat-ui/markdown-figures';
 import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
 
@@ -48,8 +49,6 @@ export function chatFolderPreview(itemId: string, copy: ChatFolderPreviewCopy, o
 
 // ── the phone: https://<previewId>.preview.gugu.invalid/<path>, answered here for the WebView client ──
 
-const PHONE_DOMAIN = '.preview.gugu.invalid';
-
 interface PreviewOriginsPlugin {
   answer(options: { requestId: string; status: number; headers: Record<string, string>; body: string | null }): Promise<void>;
 }
@@ -67,19 +66,38 @@ interface PhonePreview {
   folders: PreviewFolders;
 }
 const phonePreviews = new Map<string, PhonePreview>();
+/** html-render pages in messages (figures.ts `servePage`): the page alone, at `/`, sent as it is. */
+const phonePages = new Map<string, string>();
 let listening = false;
+
+function listen(): void {
+  if (listening) return;
+  listening = true;
+  window.addEventListener('guguPreviewRequest', (event) => void answerPhone(event as unknown as PhoneRequest));
+}
+
+/** An html-render page's own phone origin: each version of the page is registered under the same id, read at `/?r=<n>`. */
+export function phonePage(): ServedPage {
+  const previewId = crypto.randomUUID().replace(/-/g, '');
+  let revision = 0;
+  return {
+    async address(page) {
+      listen();
+      phonePages.set(previewId, page);
+      return `https://${previewId}${PHONE_PREVIEW_DOMAIN}/?r=${revision++}`;
+    },
+    release: () => { phonePages.delete(previewId); },
+  };
+}
 
 async function phonePreview(itemId: string, html: string, copy: ChatFolderPreviewCopy, onOffline: (holder: BesideOffline) => void): Promise<HtmlPreviewRegistration> {
   const { chatDocumentPlace } = await import('../appSlot/phoneAppHost');
   const place = await chatDocumentPlace(itemId);
   if (!place) return { ok: false, message: copy.unavailable };
-  if (!listening) {
-    listening = true;
-    window.addEventListener('guguPreviewRequest', (event) => void answerPhone(event as unknown as PhoneRequest));
-  }
+  listen();
   const segments = place.path.split('/').filter(Boolean);
   const previewId = crypto.randomUUID().replace(/-/g, '');
-  const origin = `https://${previewId}${PHONE_DOMAIN}`;
+  const origin = `https://${previewId}${PHONE_PREVIEW_DOMAIN}`;
   const documentPath = '/' + segments.join('/');
   phonePreviews.set(previewId, {
     chatId: place.chatId,
@@ -120,6 +138,12 @@ async function answerPhone(request: PhoneRequest): Promise<void> {
 }
 
 async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
+  const page = phonePages.get(request.previewId);
+  if (page !== undefined) {
+    return request.resource === '/'
+      ? { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: new TextEncoder().encode(page) }
+      : { status: 404, headers: { 'Content-Type': 'text/plain' }, body: new TextEncoder().encode('page only') };
+  }
   const preview = phonePreviews.get(request.previewId);
   if (!preview) return { status: 404, headers: { 'Content-Type': 'text/plain' }, body: new TextEncoder().encode('unknown preview') };
   const resolved = resolvePreviewRequest(preview.root, request.resource);
@@ -137,7 +161,7 @@ async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
     if (found?.kind !== 'file') preview.beside.delete(path);
     // The whole file, never a piece: the WebView applies a range to an intercepted response itself (GuguPreviewOrigins.java).
     const answer = await answerBesideDocument(found, { path, range: null, copy: preview.copy, csp: preview.csp });
-    // A teammate's machine is not in our device list. The page watches the adjacent item, never the HTML file.
+    // Someone else's machine is not in our device list. The page watches the adjacent item, never the HTML file.
     if (found?.kind === 'offline') preview.onOffline({ machine: found.machine, deviceId: found.deviceId, itemId: found.itemId });
     return answer;
   } catch {

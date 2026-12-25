@@ -39,7 +39,6 @@ function setup(browserFeatures: boolean) {
     },
     settleTerminalEnabled: wait('terminal-settings'),
     upgradeProjectPinsToSidebarOnce: action('sidebar-pins'),
-    applyKeyboardSettings: action('apply-keyboard'),
     setBrowserCorsRelaxationSettings: action('apply-browser'),
     promptLibraryService: { initialize: wait('prompt-library') },
     setAgentNotificationOpener: action('notification-opener'), openLink: vi.fn(),
@@ -48,6 +47,7 @@ function setup(browserFeatures: boolean) {
     agentHookService: { initialize: wait('agent-hooks') },
     initializeAcpRuntimeProcess: wait('acp-worker'),
     initializeAgentConfigRuntimeProcess: wait('agent-config-worker'),
+    readCurrentCodexUsage: action('codex-usage'),
     acpAgentStatusBridge: { initialize: action('acp-status') },
     installPlatformCheckpointFeed: action('platform-checkpoint'),
     installRunIntervalRecorder: action('run-intervals'), sessionEvents: {},
@@ -57,7 +57,7 @@ function setup(browserFeatures: boolean) {
     setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(() => () => {}),
     setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
     setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
-    setSessionCancel: action('session-cancel'), cancelEmdashTurn: vi.fn(),
+    setSessionCancel: action('session-cancel'), cancelSessionTurn: vi.fn(),
     setGuguToolsOffReader: action('mcp-tools'), mcpLibraryService: {},
     encryptedAppSecretsStore: { deleteSecret: wait('retired-secret') },
   }
@@ -80,7 +80,7 @@ function setup(browserFeatures: boolean) {
     exports.connectSessionHostServices({
       ...globals,
       ensureEmdashSession: vi.fn(),
-      cancelEmdashTurn: vi.fn(),
+      cancelSessionTurn: vi.fn(),
     })
   }
   return { globals, run, order, presence, stopActivity }
@@ -95,9 +95,9 @@ describe('embedded startup services', () => {
     expect(f.order).toEqual([
       'search', 'file-index', 'browser-partitions', 'preinstalled-apps', 'extension-backgrounds', 'first-run', 'app-updates',
       'project-settings', 'pr-sync', 'activity', 'automations', 'app-service', 'app-settings', 'terminal-settings',
-      'sidebar-pins', 'keyboard', 'apply-keyboard', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
+      'sidebar-pins', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
       'status-writer', 'sessions-gone-feed', 'status-listener', 'agent-hooks', 'acp-worker', 'agent-config-worker',
-      'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
+      'codex-usage', 'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
       'connection-config', 'session-wake', 'session-cancel', 'mcp-tools', 'retired-secret',
     ])
     expect(f.globals.stopActivityCollector).toBe(f.stopActivity)

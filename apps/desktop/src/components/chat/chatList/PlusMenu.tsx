@@ -1,3 +1,5 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useTranslation } from 'react-i18next'
 import { UserRound, Users, X, Zap } from '@/lib/icons'
 import { MenuItem } from '../../ui/Menu'
@@ -17,15 +19,16 @@ const ADD_FRIEND_TITLE_STYLE: React.CSSProperties = { flex: 1, fontSize: 'var(--
 // NewFriendsPanel 的搜索态重复；unify 后统一走 AddFriendSearch，并因此获得附言 dialog（原弹窗是即发）。
 export function AddFriendContent({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
   return (
       <div style={ADD_FRIEND_BODY_STYLE}>
         {/* Header */}
-        <div style={ADD_FRIEND_HEADER_STYLE}>
+        {mobile ? <PhoneBottomSheetHeader title={t('chatList.addContact')} onClose={onClose} /> : <div style={ADD_FRIEND_HEADER_STYLE}>
           <span style={ADD_FRIEND_TITLE_STYLE}>{t('chatList.addContact')}</span>
           <IconButton aria-label={t('common.close')} size="sm" onClick={onClose}>
             <X />
           </IconButton>
-        </div>
+        </div>}
 
         <AddFriendSearch autoFocus onBack={onClose} />
       </div>

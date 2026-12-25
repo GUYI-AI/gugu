@@ -7,6 +7,8 @@ import { SessionConversation } from '@/components/session-watch/SessionConversat
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
+import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
+import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
 import { followRendererSession } from '@/lib/replica'
 import '@/components/session-watch/agent-watch.css'
 import '@/components/session-watch/phone-conversation.css'
@@ -28,7 +30,6 @@ import type { SessionpageAdvertisedCommand, SessionpageSessionSummary } from '@g
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
-import { revealPhoneControl } from '../../../../../../../tests/support/phoneControlTargets'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
@@ -79,16 +80,19 @@ const sessions=[
 const Controls = observer((props: { sessionId: string; entry: string | null }) => <PhoneSessionSidebarControls sidebar={usePhoneSessionSidebar(props)} />)
 const Conversation = observer((props: {sessionId: string; entry: string | null}) => {
  const sidebar = usePhoneSessionSidebar(props)
- return <AgentWatchScreen title="验收任务" testId="existing-review" bodyFill><SessionConversation
+ return <AgentWatchScreen title="验收任务" testId="existing-review" bodyFill
+  subtitle={actions.offline && <ConnectionStatus state="device_offline" lastSeenAt={new Date(Date.now() - 2 * 60 * 60 * 1_000).toISOString()} testId="agent-watch-connection-status" />}>
+  {actions.offline && <DeviceOfflineHelp name="测试设备" />}
+  <SessionConversation onVoiceSend={showCall ? actions.send : undefined}
   timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp" hostReachable={!actions.offline} draft={actions.sourceDraft}
   respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
   composerControls={(modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} />}
  /></AgentWatchScreen>
 })
-async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false){
+async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false, height = 844){
  const account = isolatedSlashRun ? `q477:${crypto.randomUUID()}` : 'owner'
  followRendererSession('SIGNED_IN', account)
- await page.viewport(width,844);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference('zh-CN')
+ await page.viewport(width,height);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference('zh-CN')
  const chats=[chat({id:'room',kind:'group',name:'手机验收群'}),chat({id:'solo-chat',kind:'dm',peer_user_id:'solo-agent',name:'独立智能体'}), ...topicMemberships]
  publishChatSummaries(chats);dispose=installOwnedAgentEntry({open:()=>false,owns:()=>true})
  publishDirectoryDevices([device('qa-device',[],{is_online:!actions.offline})]);updateDeviceSessions('qa-device',{projects:[{id:'workspace',name:'Tasks',path:'',kind:'workspace'}],sessions,cached:false,loading:false,error:null})
@@ -97,31 +101,33 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
  await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
 }
 afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.efforts=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
-// Topics and agents open the same card above the control that opened it (the room's shape): no drag handle, 300 wide,
-// its bottom 6 px above that control.
-async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-agents') {
+// Topics and agents open the room's bottom drawer (PhoneRoomMenu), the shared menu: as wide as the page and flush
+// with its bottom, whichever control opened it.
+async function expectRoomDrawer(trigger: 'phone-room-topics' | 'phone-room-agents') {
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  const button=document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!
  // Before the starting style is removed, Chromium can report no animations but still scale the card to .96.
  await waitForEntranceSettled(panel)
  expect(panel.getAttribute('role')).toBe('menu')
- expect(panel.getBoundingClientRect().width).toBe(300)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
+ expect(button.getAttribute('aria-expanded')).toBe('true')
+ const box=panel.getBoundingClientRect()
+ expect([box.left,box.right]).toEqual([0,window.innerWidth])
+ expect(box.bottom).toBeCloseTo(window.innerHeight,0)
 }
 it('a group-entered task lists the same resident sessions and preserves the group entry when switching',async()=>{
  await mount('room-task','chat:room');await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toHaveTextContent('群里的验收任务')
- await expectAnchoredCard('phone-room-agents')
+ await expectRoomDrawer('phone-room-agents')
  expect(document.querySelectorAll('[data-testid="phone-sidebar-agent"]')).toHaveLength(1)
  const opened: unknown[]=[];const capture=(event:Event)=>opened.push((event as CustomEvent).detail);window.addEventListener(APP_SHOW_SESSION_EVENT,capture)
  try { await page.getByTestId('phone-sidebar-agent').click();expect(opened).toEqual([expect.objectContaining({innerSidebarEntry:'chat:room',session:expect.objectContaining({conversationId:'room-task'})})]) } finally {window.removeEventListener(APP_SHOW_SESSION_EVENT,capture)}
 })
-it('a standalone Agent offers only its children and no Topics button',async()=>{
+it('a standalone Agent has a Topics entry and lists only its children',async()=>{
  await mount('solo',null);await until('standalone anchor',()=>!!document.querySelector('[data-anchor-kind="agent"]'))
- expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();await page.getByTestId('phone-room-agents').click()
+ expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull();await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toHaveTextContent('排版子智能体');expect(document.querySelectorAll('[data-testid="phone-sidebar-agent"]')).toHaveLength(1)
 })
-it('an existing room task opens the Topics card above its control and dispatches the actual topic id',async()=>{
+it('an existing room task opens the Topics drawer and dispatches the actual topic id',async()=>{
  const topic:TopicSummary={chat_id:'long-room-topic',name:'这是一个必须在菜单里完整显示而不是铺到输入框菜单栏里的话题名称',source_message_id:'topic-anchor',creator_user_id:'owner',last_message_at:null,message_count:3,participant_count:2,is_participant:true}
  actions.topics=[topic]
  await mount('room-task','chat:room',true,390,'dark',[chat({id:topic.chat_id,kind:'topic',source_chat_id:'room',name:topic.name,is_pinned:true})])
@@ -132,7 +138,7 @@ it('an existing room task opens the Topics card above its control and dispatches
   expect(button!.getBoundingClientRect().height).toBeGreaterThan(0)
  },{timeout:10000})
  const trigger=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
- expect(trigger.textContent).toBe('话题')
+ expect(trigger.getAttribute('aria-label')).toContain('话题')
  expect(trigger.getAttribute('aria-expanded')).toBe('false')
  expect(trigger.querySelectorAll('svg')).toHaveLength(1)
  const box=trigger.getBoundingClientRect(),icon=trigger.querySelector('svg')!.getBoundingClientRect()
@@ -141,13 +147,15 @@ it('an existing room task opens the Topics card above its control and dispatches
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(document.querySelector(`[data-testid="phone-room-controls-sheet"] [data-topic-id="${topic.chat_id}"]`)?.textContent).toContain(topic.name)
  },{timeout:10000})
- await expectAnchoredCard('phone-room-topics')
+ await expectRoomDrawer('phone-room-topics')
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
- // One topic: the desktop menu's row, one line, cut inside the menu; no search over a short list, no pin button.
+ // One topic: the desktop menu's row, one line, cut inside the menu; no search over a short list, no pin button: the only
+ // buttons are the shared sheet header's grip and Close.
  const row=panel.querySelector<HTMLElement>(`[data-topic-id="${topic.chat_id}"]`)!
  expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right)
  expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(48)
- expect(panel.querySelector('input, button')).toBeNull()
+ expect(panel.querySelector('input')).toBeNull()
+ expect([...panel.querySelectorAll('button')].map(button=>button.getAttribute('aria-label'))).toEqual(['关闭面板', '关闭'])
  const opened: LinkNavigation['target'][]=[]
  const capture=(event:Event)=>{
   event.preventDefault()
@@ -175,12 +183,13 @@ it('an existing room task opens the Topics card above its control and dispatches
  } finally { window.removeEventListener(OPEN_LINK_TARGET,capture) }
 })
 
-it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real three-control row fits with one glyph per label and a clickable final agent control',async({width,theme})=>{
+it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the five-control row fits with one visible glyph per label and a clickable agent control between Topics and Work',async({width,theme})=>{
  await mount('room-task','chat:room',true,width,theme)
  await vi.waitFor(()=>{
   const controls=harness!.container.querySelectorAll<HTMLElement>('[data-phone-composer-controls] .gg-phone-composer-control')
-  expect(controls).toHaveLength(3)
+  expect(controls).toHaveLength(5)
   for(const button of controls){
+   expect(button.matches(':disabled, [data-disabled]')).toBe(false)
    expect(button.getBoundingClientRect().width,button.outerHTML).toBeGreaterThan(0)
    expect(button.getBoundingClientRect().height,button.outerHTML).toBeGreaterThan(0)
   }
@@ -188,34 +197,32 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  await document.fonts.ready
  const row=harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const buttons=[...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control')]
- expect(buttons.map(button=>button.textContent)).toEqual(['工作','话题','智能体'])
+ expect(buttons.map(button=>button.getAttribute('aria-label'))).toEqual([expect.stringContaining('话题'),'智能体','工作','表情与表情包','添加'])
  const items=row.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
  expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width)
  for(const [index,button] of buttons.entries()){
-  expect(button.querySelectorAll('svg')).toHaveLength(1)
-  await revealPhoneControl(items,button)
+  const icons = [...button.querySelectorAll('svg')].filter(icon => icon.checkVisibility({ opacityProperty: true }))
+  expect(icons).toHaveLength(1)
+  const bounds = button.getBoundingClientRect()
+  expect(button.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2))).toBe(true)
   const box=button.getBoundingClientRect(),style=getComputedStyle(button)
   expect(box.y).toBe(buttons[0]!.getBoundingClientRect().y)
   expect(box.right).toBeLessThanOrEqual(width-16)
-  expect([style.paddingLeft,style.paddingRight]).toEqual(['12px','12px'])
-  if(index)expect(box.left-buttons[index-1]!.getBoundingClientRect().right).toBe(8)
-  const label=button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
-  expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+  expect([style.paddingLeft,style.paddingRight]).toEqual(['0px','0px'])
+  const gap = (items.getBoundingClientRect().width - buttons.length * 44) / (buttons.length + 1)
+  expect(box.left - items.getBoundingClientRect().left).toBeCloseTo(gap * (index + 1) + index * 44, 1)
+  expect([box.width,box.height]).toEqual([44,32])
+  const icon=icons[0]!.getBoundingClientRect()
+  expect(icon.left + icon.width / 2).toBeCloseTo(box.left + box.width / 2, 1)
  }
- await revealPhoneControl(items,buttons[1]!)
- const topic=buttons[1]!,label=topic.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,icon=topic.querySelector('svg')!
- expect(topic.querySelectorAll('svg')).toHaveLength(1)
- expect(icon.getBoundingClientRect().left-label.getBoundingClientRect().right).toBe(4)
- expect(topic.getBoundingClientRect().right-icon.getBoundingClientRect().right).toBe(12)
- await revealPhoneControl(items,buttons[2]!)
- await page.elementLocator(buttons[2]!).click()
+ await page.elementLocator(buttons[1]!).click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toBeVisible()
- expect(buttons[2]!.getAttribute('aria-expanded')).toBe('true')
+ expect(buttons[1]!.getAttribute('aria-expanded')).toBe('true')
 })
 it('an unrelated task does not inherit room navigation',async()=>{
- await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
+ await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
 })
 
 
@@ -232,16 +239,41 @@ it.each(['room-task', 'solo'])('%s: Work fixes the device and Agent while model 
  expect(actions.pickModel).toHaveBeenCalledWith('luna')
 })
 
-it.each(['room-task', 'solo'])('%s: the shared row fades and returns with no composer movement', async sessionId => {
+it.each([
+ { frame: 'F51', offline: true }, { frame: 'F53', offline: false },
+])('C $frame: production components in the measured phone viewport', async ({ frame, offline }) => {
+ actions.offline = offline
+ await mount('solo', null, true, 348, 'light', [], false, 694)
+ expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+ await expect.element(page.getByTestId('phone-session-sidebar-controls')).toBeVisible()
+ const capture = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
+ if (offline) {
+  await expect.element(page.getByTestId('agent-watch-connection-status')).toHaveAttribute('data-state', 'device_offline')
+  await expect.element(page.getByTestId('device-offline-help')).toBeVisible()
+  expect(harness!.container.querySelector('[data-slot="composer-bar"]')).not.toBeNull()
+ } else {
+  await page.getByTestId('agent-watch-create-model-device').click()
+  const sheet = page.getByTestId('agent-watch-create-controls-sheet')
+  await expect.element(sheet).toBeVisible()
+  await waitForEntranceSettled(sheet.element())
+  const bodyRow = sheet.element().querySelector<HTMLElement>('[data-testid="agent-watch-create-readonly"]')!
+  expect(bodyRow, 'Work has a real summary row in the phone shell').not.toBeNull()
+  const { fontSize, lineHeight } = getComputedStyle(bodyRow)
+  expect([fontSize, lineHeight]).toEqual(['15px', '20px'])
+ }
+ if (capture) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${capture}/C-${frame}-348x694.png` })
+})
+
+it.each(['room-task', 'solo'])('%s: the shared row stays visible below the draft during editing', async sessionId => {
  await mount(sessionId,sessionId === 'room-task' ? 'chat:room' : null,true)
  const row = harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const input = harness!.container.querySelector<HTMLElement>('[data-slot="composer-input"]')!
  const editor = input.querySelector<HTMLElement>('[contenteditable]')!
  const top = input.getBoundingClientRect().top
- expect(input.getBoundingClientRect().top - row.getBoundingClientRect().bottom).toBe(4)
+ expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
  editor.focus()
- await until('existing controls hide', () => row.hasAttribute('hidden'))
-  expect(row.getBoundingClientRect().height).toBe(0)
+ expect(row.hidden).toBe(false)
+ expect(row.getBoundingClientRect().height).toBe(32)
  expect(input.getBoundingClientRect().top).toBe(top)
  editor.blur()
  await until('existing controls return',()=>!row.hasAttribute('hidden'))
@@ -362,10 +394,38 @@ it.each([null, '话题读取失败'])('an unread topic list stays explicit and r
  if(error){await page.getByRole('button',{name:'重试',exact:true}).click();expect(actions.reloadTopics).toHaveBeenCalledOnce()}
 })
 
-it('a childless Agent keeps Work without the remote Skills button, Topics or Agents', async()=>{
+it('a childless Agent keeps Work and Topics without separate Skills or Agents', async()=>{
  await mount('other',null,true)
  await expect.element(page.getByTestId('agent-watch-create-model-device')).toBeVisible()
  expect(document.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
- expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
+ expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull()
  expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
+})
+
+let showCall = false
+vi.mock('@renderer/features/sessions/voice-call/voice-call-control', async importOriginal => {
+ const { PhoneVoiceCallButton } = await importOriginal<typeof import('@renderer/features/sessions/voice-call/voice-call-control')>()
+ return { VoiceCallEntry: () => <PhoneVoiceCallButton label="语音通话" active={false} onClick={vi.fn()} /> }
+})
+
+it.each([360, 412])('fits the available call entry in a group session at %i px', async width => {
+ showCall = true
+ try {
+  await mount('room-task','chat:room',true,width,'light')
+  await expect.element(page.getByTestId('phone-voice-call')).toBeVisible()
+  const row = harness!.container.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
+  const keys = [...row.querySelectorAll('button')]
+  expect(keys.map(key => key.ariaLabel)).toEqual([expect.stringContaining('话题'),'智能体','工作','语音通话','表情与表情包','添加'])
+  let edge = row.getBoundingClientRect().left
+  for (const key of keys) {
+   const box = key.getBoundingClientRect()
+   expect(box.left).toBeGreaterThanOrEqual(edge)
+   expect([box.width, box.height]).toEqual([44, 32])
+   expect(key.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))).toBe(true)
+   edge = box.right
+  }
+  expect(edge).toBeLessThanOrEqual(row.getBoundingClientRect().right)
+  expect(window.innerWidth).toBe(width)
+  await page.screenshot({ element: harness!.container, scale: 'css', path: `__screenshots__/phone-chat-actions/call-${width}.png`, animations: 'disabled' })
+ } finally { showCall = false }
 })

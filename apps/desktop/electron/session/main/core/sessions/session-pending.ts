@@ -4,6 +4,7 @@ import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-lif
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
+import { sessionLeg } from './session-life-forks';
 import { pendingView, revisedDelivery, stoppedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
 import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
@@ -144,12 +145,6 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   return pending;
 }
 
-export function sessionRuntimeOf(sessionId: string): string | null {
-  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
-  if (!row) throw new Error(`Session ${sessionId} not found`);
-  return row.runtime;
-}
-
 /** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
@@ -175,7 +170,7 @@ export const lifeStore: LifeStore = {
   pending(sessionId) {
     return pendingView(db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
       .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
-      .orderBy(asc(sessionPending.seq)).all().map(pendingRow));
+      .orderBy(asc(sessionPending.seq)).all().map(pendingRow), sessionLeg(sessionId));
   },
   row: readPending,
   enqueue: enqueuePending,

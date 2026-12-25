@@ -1,3 +1,5 @@
+import { useThisDeviceId } from '@/store/thisDevice';
+import { VoiceCallControl } from '../voice-call/voice-call-control';
 import { appState } from '@renderer/lib/stores/app-state-ref';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
@@ -22,8 +24,6 @@ import { composerCanSubmit } from './composer-can-submit';
 import { sendComposerInput } from './send-composer-input';
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue';
 import { sessionLifeView } from '../stores/session-life-views';
-import { AgentFailureSlot } from '@/components/AgentFailureSlot';
-import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { useSessionPromptEditor } from './use-session-prompt-editor';
 import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './session-quote-draft';
 import { composerTurnText } from './inline-image-turn';
@@ -127,6 +127,7 @@ import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-prepar
 import { useHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { startupPlaceholderKey } from './startup-placeholder';
 import { declaredMessageKey } from '@renderer/localization/declared-message-key';
+import { platformMembershipChangedEvent } from '@shared/core/agents/platform-model';
 
 
 // ── Composer for a single store ────────────────────────────────────────────────
@@ -166,6 +167,8 @@ export const ComposerForStore = observer(function ComposerForStore({
 }) {
   const { locale, translate } = useSessionMessages();
   const life = sessionLifeView(store.runtimeSessionId);
+  const thisDeviceId = useThisDeviceId();
+  const callMachine = machineRegistry.machineOf(store.runtimeSessionId);
   // 这个任务给自己排的定时:有就在输入框上沿挂一条托盘放那颗芯片,输入框往上压住它的下沿(与芯片读同一份缓存)。
   const scheduleMachine = machineRegistry.machineOf(store.projectId);
   const schedules = useSessionSchedules(scheduleMachine, store.sessionId);
@@ -564,7 +567,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   useEffect(() => {
     const api = findSessionHostBridge();
     if (!api) return;
-    return api.eventOn('session:platform-membership-changed', (value) => {
+    return api.eventOn(platformMembershipChangedEvent.name, (value) => {
       if ((value as { sessionId?: unknown } | null)?.sessionId === store.sessionId) refreshPlatformCatalogRef.current();
     });
   }, [store.sessionId]);
@@ -1096,7 +1099,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   // 换了模型、新模型还没报读数:记录里那份已用量,分母换成此刻模型的窗口(recordedContextUsage)。
   const usage = store.usageIn(selectedModelOption ? sessionModelOptions?.[selectedModelOption]?.modelFeatures?.contextWindowSize : undefined);
   const a = store.affordances;
-  const agentUserId = sessionAgentBindings.bindingFor(store.sessionId)?.agentUserId ?? null;
+  const attachmentFailed = attachments.some(att => att.state === 'error');
 
   return createPortal(
     <>
@@ -1152,26 +1155,22 @@ export const ComposerForStore = observer(function ComposerForStore({
         </div>
       ) : null}
       {/* This task's agent's failed deliveries (the shell draws the same bar a chat's composer shows). */}
-      {agentUserId ? <AgentFailureSlot agentUserId={agentUserId} /> : null}
       {providerId === 'codex' ? <CodexPreparationStatus sessionId={store.runtimeSessionId} /> : null}
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
-        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...store.failedRowIds, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
+        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
-      {promptEditor.preview}
       <ChatComposer
+        above={promptEditor.preview}
+        beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient && (callMachine === null || callMachine === thisDeviceId))} anchor={composerSlot} />}
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}
-        notice={
-          attachments.some(att => att.state === 'error')
-            ? { variant: 'error', message: translate('composer.attachmentBlocked') }
-            : undefined
-        }
         // Store owns both live sending and pre-session queue admission.
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
-        canSubmit={composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
+        // A failed file holds the message back (send-composer-input.ts): the button says so instead of doing nothing.
+        canSubmit={!attachmentFailed && composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
           membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}

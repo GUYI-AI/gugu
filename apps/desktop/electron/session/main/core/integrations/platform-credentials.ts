@@ -1,7 +1,6 @@
 import { CloudComputerError } from '@gugu/core/cloud/cloudComputer';
 import { serverNow } from '@gugu/core/shared/serverClock';
 import {
-  isPlatformServiceMissing,
   pollPlatformOAuthStatus,
   PlatformCredentialRejectedError,
   type PlatformIntegrationProvider,
@@ -31,8 +30,9 @@ import { DEFAULT_INTEGRATION_ACCOUNT_ID } from './integration-credential-store';
  *  · #649 留在本机加密库里的 key:作为「搬迁」上传一次,传成功了才删本机那份;传不上就留着,过一阵再试。
  *    ❌ 推翻这个人的断开:平台说断开过 / 已存着一份,本机这份就作废删掉,不传。#649 没记过 key 是什么时候存的
  *    (账号行的 updatedAt 每核一次就刷新,createdAt 会被搬家改写),所以存的时刻一律报「不知道」。
- * 唯一的退路:这个安装压根没有这项平台服务(没配平台地址、入口未配置可选管家,或网关回「没有这个函数」的 404)—— 只有这时凭据才留在
- * 这台电脑上(#649 的老路,`custody() === 'local'`)。平台在、但服务配置故障或请求失败,❌ 改存本机。
+ * 唯一的退路:这个安装压根没有这项平台服务 —— 由安装的 capabilities() 答复说了算(没有 cloud_computer,客户端为 null),只有这时凭据才
+ * 留在这台电脑上(#649 的老路,`custody() === 'local'`)。答复说有平台时,网关的 404、入口的 not_open、服务配置故障或请求失败都只是
+ * 这一次不成:照实报 service_unavailable,本机的行不动,❌ 改存本机。
  * 凭据 ❌ 进日志、❌ 进任何报错。
  */
 
@@ -70,8 +70,13 @@ type Log = {
 };
 
 type PlatformCredentialDeps = {
-  /** null = this installation has no platform to keep credentials. */
-  client: () => PlatformIntegrationsClient | null;
+  /**
+   * The platform client once this installation has said whether it keeps credentials; null = it said it does not.
+   * Throws while that cannot be told (the installation has not answered): nothing is decided from that.
+   */
+  client: () => Promise<PlatformIntegrationsClient | null>;
+  /** Sync: the installation has answered, and runs no platform for credentials. False while it has not answered. */
+  installationRunsNoPlatform: () => boolean;
   accounts: Accounts;
   providers: () => readonly PlatformCustodyProvider[];
   log: Log;
@@ -222,13 +227,9 @@ export class PlatformCredentialService {
     return this.deps.providers().find((provider) => provider.id === integrationId) ?? null;
   }
 
-  /** 平台的客户端;这个安装没配平台(或连库地址都没有)= null。 */
-  private client(): PlatformIntegrationsClient | null {
-    try {
-      return this.deps.client();
-    } catch {
-      return null;
-    }
+  /** 平台的客户端;这个安装确知没有平台 = null。还说不清(安装还没答复)= 抛错,❌ 当成没有。 */
+  private client(): Promise<PlatformIntegrationsClient | null> {
+    return this.deps.client();
   }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -242,13 +243,13 @@ export class PlatformCredentialService {
   }
 
   /**
-   * 这一家的凭据此刻在哪保管:平台;只有这个安装确知没有这项服务时(没配平台、入口未配置管家,或网关说没有这个函数)才是这台电脑
-   * (`local`)。还没问到过 = 平台 —— ❌ 因为一时问不到就改存本机。
+   * 这一家的凭据此刻在哪保管:平台;只有这个安装的 capabilities() 答复没有 cloud_computer 时才是这台电脑(`local`)。
+   * 还没答复 = 平台 —— ❌ 因为一时问不到(或网关回 404)就改存本机。
    */
   custody(integrationId: string): 'platform' | 'local' | null {
     if (!this.isPlatformProvider(integrationId)) return null;
     if (this.provider(integrationId)?.oauth) return 'platform';
-    return this.availability === 'absent' || !this.client() ? 'local' : 'platform';
+    return this.availability === 'absent' || this.deps.installationRunsNoPlatform() ? 'local' : 'platform';
   }
 
   /** 还不知道这个安装有没有这项服务就先问一次(资源库要按它说「平台保管」还是「这台电脑上保管」)。 */
@@ -310,7 +311,8 @@ export class PlatformCredentialService {
   private async refreshNow(generation: number): Promise<boolean> {
     const providers = this.deps.providers();
     if (providers.length === 0) return true;
-    const client = this.client();
+    // Waits for the installation's answer; an unanswered one throws into refresh's failure path (rows untouched).
+    const client = await this.client();
     if (!client) {
       await this.serviceMissing(providers);
       return true;
@@ -325,10 +327,6 @@ export class PlatformCredentialService {
       ]));
     } catch (error) {
       if (generation !== this.generation) return false;
-      if (isPlatformServiceMissing(error)) {
-        await this.serviceMissing(providers);
-        return true;
-      }
       const failure = failureOf(error);
       if (this.lastFailure?.code !== failure.code) {
         this.deps.log.warn('Could not ask the Gugu platform which credentials it keeps; using its last answer', {
@@ -630,7 +628,14 @@ export class PlatformCredentialService {
       const provider = this.provider(integrationId);
       if (!provider) return { success: false, error: `Unknown integration: ${integrationId}` };
       // 这个安装没有这项服务:整件事交回本机保管的老路(编辑时留空 = 沿用本机存着的那份,由老路判断)。
-      const client = this.availability === 'absent' ? null : this.client();
+      let client: PlatformIntegrationsClient | null;
+      try {
+        client = this.availability === 'absent' ? null : await this.client();
+      } catch (error) {
+        // The installation has not said whether it keeps credentials: decide nothing, keep nothing here.
+        this.deps.log.warn('Could not tell whether this installation keeps credentials on the platform', { provider: integrationId, code: failureOf(error).code });
+        return { success: false, ...serviceUnavailable(provider.name) };
+      }
       if (!client) {
         await this.serviceMissing(this.deps.providers());
         return { keepHere: true };
@@ -659,11 +664,7 @@ export class PlatformCredentialService {
         } catch (error) {
           const failure = failureOf(error);
           if (failure.code === 'request_timeout' && attempt === 1) continue;
-          // 这个安装没有这项服务:唯一留在本机的情况。别的「不成」(含服务配置故障、超时、限流)照实说,❌ 改存本机。
-          if (isPlatformServiceMissing(error)) {
-            await this.serviceMissing(this.deps.providers());
-            return { keepHere: true };
-          }
+          // 有平台时的「不成」(含网关 404、not_open、服务配置故障、超时、限流)照实说,❌ 改存本机。
           // 这台先放手了(或网断了):平台可能已经存下,先重读一次列表再说。
           if (failure.code === 'network' && (await this.keptAfterAll(client, integrationId, sentAt))) {
             this.availability = 'present';
@@ -705,7 +706,7 @@ export class PlatformCredentialService {
   }
 
   async authorizeOAuth(integrationId: string, signal: AbortSignal, openExternal: (url: string) => Promise<void>): Promise<void> {
-    const client = this.client();
+    const client = await this.client();
     if (!client?.beginOAuth || !client.oauthStatus || !client.cancelOAuth) {
       throw new Error('This Gugu installation does not provide browser authorization for this app.');
     }
@@ -726,13 +727,13 @@ export class PlatformCredentialService {
   }
 
   async beginOAuth(integrationId: string) {
-    const client = this.client();
+    const client = await this.client();
     if (!this.provider(integrationId)?.oauth || !client?.beginOAuth) throw new Error('Browser authorization is not available for this app.');
     return client.beginOAuth(integrationId);
   }
 
   async oauthStatus(integrationId: string, attemptId: string) {
-    const client = this.client();
+    const client = await this.client();
     if (!this.provider(integrationId)?.oauth || !client?.oauthStatus) throw new Error('Browser authorization is not available for this app.');
     const result = await client.oauthStatus(integrationId, attemptId);
     if (result.state === 'connected') {
@@ -743,7 +744,7 @@ export class PlatformCredentialService {
   }
 
   async cancelOAuth(integrationId: string, attemptId: string) {
-    const client = this.client();
+    const client = await this.client();
     if (!this.provider(integrationId)?.oauth || !client?.cancelOAuth) return;
     await client.cancelOAuth(integrationId, attemptId);
   }
@@ -755,14 +756,12 @@ export class PlatformCredentialService {
       if (!provider) return { success: false, error: `Unknown integration: ${integrationId}` };
       try {
         // 这个安装根本没有平台:平台上也就没有,只剩本机那一行要删。
-        await this.client()?.deleteCredential(integrationId);
+        await (await this.client())?.deleteCredential(integrationId);
       } catch (error) {
+        // 有平台时没删成(含网关 404、not_open):本机记录留着,照实报失败。
         const failure = failureOf(error);
-        // 只有安装中缺少这项服务时才能直接删除本机记录;服务故障必须保留记录并报失败。
-        if (!isPlatformServiceMissing(error)) {
-          this.deps.log.warn('The Gugu platform did not remove the credential', { provider: integrationId, code: failure.code, status: failure.status, message: failure.message });
-          return { success: false, ...serviceUnavailable(provider.name) };
-        }
+        this.deps.log.warn('The Gugu platform did not remove the credential', { provider: integrationId, code: failure.code, status: failure.status, message: failure.message });
+        return { success: false, ...serviceUnavailable(provider.name) };
       }
       await this.deps.accounts.removeAllAccounts(integrationId);
       this.snapshot?.set(integrationId, new Map());
@@ -778,7 +777,7 @@ export class PlatformCredentialService {
    */
   async mcpEndpoint(integrationId: string, signal?: AbortSignal): Promise<PlatformMcpEndpoint> {
     signal?.throwIfAborted();
-    const client = this.client();
+    const client = await this.client();
     if (!client) throw new Error(`${integrationId} is kept on this computer here; there is no platform forwarder.`);
     const versions = new Map(this.versions.get(integrationId));
     const endpoint = await client.mcpEndpoint(integrationId, {

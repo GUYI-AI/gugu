@@ -51,7 +51,7 @@ const hits = () => Array.from(results()?.querySelectorAll<HTMLElement>('[data-se
 const titles = () => hits().map((hit) => (hit.querySelector('.gg-list-row-title') ?? hit.querySelector('[data-agent-name]'))?.textContent)
 const sections = () => Array.from(results()?.querySelectorAll('[data-slot="section-label"]') ?? []).map((label) => label.textContent)
 const subtitle = (index: number) => hits()[index]?.querySelector('.gg-list-row-subtitle')?.textContent
-const drawerTitle = () => $('[data-testid="contacts-detail-drawer"] [data-slot="pane-header"]')?.textContent ?? ''
+const drawerText = () => $('[data-testid="contacts-detail-drawer"]')?.textContent ?? ''
 // 手机首页:结果表在原地顶替菜单(ContactSearch),详情是整页。
 const rows = () => Array.from(results()?.querySelectorAll<HTMLElement>('[data-search-row]') ?? [])
 const rowTitles = () => rows().map((row) => row.querySelector('.gg-list-row-title')?.textContent)
@@ -69,7 +69,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await typeInto(input(), 'codex5')
     expect(titles()).toEqual(['Codex 5'])
     await press('Enter')
-    expect(drawerTitle()).toBe('正在生成名称…')
+    expect(drawerText()).toContain('正在生成名称…')
   })
 
   it('replaces the right area with results grouped like the left column, and gives the group page back on clear', async () => {
@@ -78,7 +78,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     expect($('[data-testid="contacts-section-pane"]')).toBeTruthy()
 
     await typeInto(input(), 'zs')
-    expect(sections()).toEqual(['个人 · 1'])
+    expect(sections()).toEqual(['个人（1）'])
     expect(titles()).toEqual(['张三'])
     expect($('[data-testid="contacts-section-pane"]')).toBeNull()
     // 左栏的分组照旧在,搜索时哪一组都不亮
@@ -114,7 +114,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await typeInto(input(), '109592')
     expect(subtitle(0)).toBe('咕咕号 109592')
     await typeInto(input(), '208864')
-    expect(sections()).toEqual(['群聊 · 1'])
+    expect(sections()).toEqual(['群聊（1）'])
     expect(subtitle(0)).toBe('群号 208864')
   })
 
@@ -122,10 +122,10 @@ describe('contacts search (desktop: box in the left column, results in the right
     await render()
     await typeInto(input(), 'al')
     // 分组次序同左栏:设备分组(没有设备表时是通用「Agent」)在前,然后个人、群聊
-    expect(sections()).toEqual(['智能体 · 1', '个人 · 2', '群聊 · 1'])
+    expect(sections()).toEqual(['智能体（1）', '个人（2）', '群聊（1）'])
     expect(titles()).toEqual(['Albot', 'Alan', 'Alba', 'Alpha Team'])
     expect(hits()[0].hasAttribute('data-selected')).toBe(true)
-    expect(drawerTitle()).toBe('')
+    expect(drawerText()).toBe('')
 
     await press('ArrowDown')
     await press('ArrowDown')
@@ -134,7 +134,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     expect(results()).toBeNull()
     expect(input().value).toBe('')
     expect($('[data-testid="contacts-section-nav"][data-selected]')?.dataset.sectionKey).toBe('people')
-    expect(drawerTitle()).toBe('Alba')
+    expect(drawerText()).toContain('Alba')
   })
 
   it('offers a 咕咕号 lookup when a number finds nobody, and seeds the add-contact search with it', async () => {
@@ -153,7 +153,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await clickElement(hits()[0])
     expect(hits()[0].getAttribute('aria-pressed')).toBe('true')
     expect(input().value).toBe('张')
-    expect(harness.container.textContent).toContain('已选 1 人')
+    expect(harness.container.textContent).toContain('已选 1 个')
   })
 
   it('⌘F on the contacts page focuses this box, and finds people in other groups than the one open', async () => {
@@ -169,7 +169,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     expect(titles()).toEqual(['张三'])
     await press('Enter')
     expect($('[data-testid="contacts-section-nav"][data-selected]')?.dataset.sectionKey).toBe('people')
-    expect(drawerTitle()).toBe('张三')
+    expect(drawerText()).toContain('张三')
   })
 })
 

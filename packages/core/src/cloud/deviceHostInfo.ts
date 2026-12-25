@@ -103,17 +103,16 @@ function readBusyAgents(text: string, nowMs: number): number | undefined {
     && Number.isSafeInteger(busyAgents) && busyAgents >= 0) return busyAgents
 }
 
-/** Read a watchdog rollback that still describes the current supervisor version. */
-// The account process is pinned to the desktop version and cannot tell whether the supervisor actually rolled back.
-export function parseServerRollback(text: string, nowMs: number, supervisorVersion: string | undefined): DeviceServerRollback | null {
+/** Read a watchdog rollback that still describes this device: recent, and the version this process runs is the restored one. */
+export function parseServerRollback(text: string, nowMs: number, runningVersion: string | undefined): DeviceServerRollback | null {
   const record = readRecord<{ version?: unknown; restored?: unknown; at?: unknown; lastOutcome?: { kind?: unknown; bad?: unknown; back?: unknown; at?: unknown } }>(text)
   if (!record) return null
   const last = record.lastOutcome
   const data = last?.kind === 'rolledBack' ? { version: last.bad, restored: last.back, at: last.at } : record
   if (typeof data.version !== 'string' || !data.version || typeof data.restored !== 'string' || !data.restored) return null
   if (typeof data.at !== 'number' || !Number.isFinite(data.at) || nowMs - data.at > SERVER_ROLLBACK_REPORT_MS) return null
-  // The currently running supervisor has moved on; the old rollback no longer describes this device.
-  if (supervisorVersion && supervisorVersion !== data.restored) return null
+  // The version this process runs is no longer the restored one; the old rollback no longer describes this device.
+  if (runningVersion && runningVersion !== data.restored) return null
   return { version: data.version, restored: data.restored }
 }
 
@@ -166,17 +165,26 @@ function osNameOnce(platform: string, release: string, readText: (path: string) 
   return value
 }
 
+/**
+ * @@@device-kind - What device a process is: a Gugu server's (`server`: an installation id, supervisor state) or a desktop's
+ * (`desktop`: the hardware machine id). The process's entry declares it and passes it in; nothing here infers it from the
+ * environment. The desktop's account process runs on the server entry and is still `desktop`.
+ */
+export type DeviceKind = 'server' | 'desktop'
+
 /** Build the device heartbeat, with supervisor state only on server hosts. */
-export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps: DeviceHostInfoDeps = {}): DeviceHostInfo {
+export function resolveDeviceHostInfo(kind: DeviceKind, env: NodeJS.ProcessEnv = process.env, deps: DeviceHostInfoDeps = {}): DeviceHostInfo {
   const readText = deps.readText ?? defaultReadText
   const platform = (deps.platform ?? osPlatform)()
-  const isServer = env.GUGU_SERVER_MODE === '1'
+  const isServer = kind === 'server'
   const info: DeviceHostInfo = {
     host_kind: isServer ? 'server' : 'desktop',
     arch: (deps.arch ?? osArch)(),
     remote_protocol: REMOTE_PROTOCOL_VERSION,
     min_client_protocol: MIN_CLIENT_PROTOCOL,
     task_annotations: 1,
+    attention_events: 1,
+    folder_watch: 1,
   }
   const osName = osNameOnce(platform, (deps.release ?? osRelease)(), readText)
   if (osName) info.os_name = osName
@@ -210,7 +218,7 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
     // #6264 Report data-volume space on the 30 s heartbeat. A full disk broke updates, saves and auth renewal while the device still appeared online.
     const disk = readDiskSpace(home, deps.statfs ?? statfsSync)
     if (disk) info.server_disk = disk
-    const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION ?? env.GUGU_TASK_HOST_VERSION) : null
+    const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION) : null
     if (rollback) info.server_rollback = rollback
     addConnectionState()
 

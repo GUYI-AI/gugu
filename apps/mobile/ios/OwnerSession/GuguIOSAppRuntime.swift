@@ -36,6 +36,12 @@ final class GuguIOSAppRuntime {
         return created
     }
 
+    /// The next open() reads the backend again. Only for the signed-out sign-in screen switching servers.
+    static func forget() {
+        singletonLock.lock(); defer { singletonLock.unlock() }
+        singleton = nil
+    }
+
     private init() throws {
         guard let identifier = Bundle.main.bundleIdentifier else {
             throw GuguHostFailure(code: "installation_unavailable", message: "Native application identity is missing")
@@ -85,6 +91,8 @@ final class GuguIOSAppRuntime {
         self.retirementQueue.async {
             do {
                 try self.lifecycle.stopAll()
+                self.hostServiceLock.lock(); let service = self.hostServiceStorage; self.hostServiceLock.unlock()
+                service?.abandonForLocalExit()
                 Task { @MainActor in
                     self.pushPlatform.unregister(); self.pushPlatform.clearDelivered(); self.pushCleanupClient.invalidate()
                     completion(.success(()))
@@ -93,10 +101,14 @@ final class GuguIOSAppRuntime {
         }
     }, localSignOutCommitted: { [weak self] original, id in
         Task { @MainActor in
-            guard let self, let proof = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration),
+            guard let self, let result = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration),
                   let session = try? original.originalSessionId() else { return }
-            do { try self.pushCleanupClient.confirmLocalSignOut(proof) }
-            catch { return }
+            do {
+                switch result {
+                case .confirmed(let proof): try self.pushCleanupClient.confirmLocalSignOut(proof)
+                case .notOffered(let binding): try self.pushCleanupClient.requireNoRegistration(for: binding)
+                }
+            } catch { return }
             try? self.retirementStore.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
                 sessionId: session, accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
         }

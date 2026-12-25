@@ -34,6 +34,9 @@ function worker(load: (id: string) => unknown) {
   const target = (opened: unknown) => {
     const { handle, ...facts } = opened as { handle: string; kind: string; title: string }
     const act = (action: object) => ask({ kind: 'act', handle, action })
+    // Where to type: a number, [x, y], or null for the cursor; the text alone also goes to the cursor. The host checks it all before anything is sent.
+    const atCursor = (at: Place | null | string | undefined, said: string | undefined, send: (index: unknown, said: unknown) => Promise<unknown>) =>
+      typeof at === 'string' && said === undefined ? send(null, at) : send(at ?? null, said)
     return Object.freeze({
       ...facts,
       getAXState: (options: { disableDiffing?: boolean } = {}) => act({ kind: 'ax', full: options.disableDiffing === true }),
@@ -47,9 +50,9 @@ function worker(load: (id: string) => unknown) {
       setValue: (index: number, text: string) => act({ kind: 'value', index, text }),
       selectText: (index: number, text: string, options: { prefix?: string; suffix?: string; selectionType?: string } = {}) =>
         act({ kind: 'select', index, text, prefix: options.prefix, suffix: options.suffix, selection: options.selectionType }),
-      typeText: (index: number | null, text: string) => act({ kind: 'type', index, text }),
-      paste: (index: number | null, text: string) => act({ kind: 'type', index, text }),
-      pressKey: (index: number | null, key: string) => act({ kind: 'key', index, key }),
+      typeText: (at: Place | null | string, text?: string) => atCursor(at, text, (index, text) => act({ kind: 'type', index, text })),
+      paste: (at: Place | null | string, text?: string) => atCursor(at, text, (index, text) => act({ kind: 'type', index, text })),
+      pressKey: (at: Place | null | string, key?: string) => atCursor(at, key, (index, key) => act({ kind: 'key', index, key })),
       goto: (url: string) => act({ kind: 'navigate', url }),
       back: () => act({ kind: 'history', go: 'back' }),
       forward: () => act({ kind: 'history', go: 'forward' }),
@@ -86,8 +89,9 @@ function worker(load: (id: string) => unknown) {
     const { result, exceptionDetails: thrown } = await post('Runtime.evaluate', { expression: code, replMode: true, awaitPromise: true })
     if (thrown) {
       const said = thrown.exception?.description ?? `${thrown.text} ${String(thrown.exception?.value ?? '')}`
-      // The lines below the script are this file's own.
-      return said.split('\n').filter((line, at) => at === 0 || line.includes('<anonymous>:')).join('\n')
+      // The whole message, then of the stack only the script's own lines: the others are this file's.
+      const lines = said.split('\n'), stack = lines.findIndex(line => /^\s+at /.test(line))
+      return stack < 0 ? said : [...lines.slice(0, stack), ...lines.slice(stack).filter(line => line.includes('<anonymous>:'))].join('\n')
     }
     if (result.objectId) await post('Runtime.callFunctionOn', { objectId: result.objectId, functionDeclaration: 'function () { __write(this) }' })
     else if (result.type !== 'undefined') write(result.value)
@@ -111,7 +115,7 @@ function worker(load: (id: string) => unknown) {
   })
 }
 
-export type ComputerOutput = ({ text: string } | { image: string })[]
+type ComputerOutput = ({ text: string } | { image: string })[]
 /** What a js call gives: what it wrote, and the script's own error when it threw. */
 export interface ComputerRun { output: ComputerOutput; error?: string }
 type Dispatch = (command: unknown, signal: AbortSignal) => Promise<unknown>

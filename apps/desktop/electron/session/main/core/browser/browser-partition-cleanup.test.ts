@@ -109,7 +109,6 @@ describe('explicit browsing-data cleanup', () => {
     const imports: Record<string, Record<string, unknown>> = {
       '@shared/lib/ipc/rpc': { createRPCController: (controller: unknown) => controller },
       '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' },
-      '@main/core/settings/settings-service': { appSettingsService: { get: async () => ({ profiles: [{ id: 'work' }] }) } },
       '@main/core/browser/browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'], clearBrowsingData: clear } },
       './browser-partition-cleanup': { listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
     };
@@ -118,7 +117,7 @@ describe('explicit browsing-data cleanup', () => {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     });
     const requireBuiltin = createRequire(import.meta.url);
-    const module = { exports: {} as { browserController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
+    const module = { exports: {} as { browserController: { clearBrowsingData: (kind: string, profileIds: string[]) => Promise<void> } } };
     // Vite supplies import.meta.env in the app; the CommonJS VM receives the same environment explicitly.
     runInNewContext(compiled.outputText.replaceAll('import.meta.env', 'testImportMetaEnv'), {
       testImportMetaEnv: { DEV: false },
@@ -127,10 +126,10 @@ describe('explicit browsing-data cleanup', () => {
       module, exports: module.exports,
     });
     expect(clear).not.toHaveBeenCalled();
-    expect(await module.exports.browserController.clearBrowsingData('all')).toEqual({ success: true });
+    await module.exports.browserController.clearBrowsingData('all', ['work']);
     expect(clear).toHaveBeenCalledOnce();
     expect(clear).toHaveBeenCalledWith('all', expect.arrayContaining([
-      ...persisted, 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
+      ...persisted, 'persist:gugu-browser-profile', 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
     ]));
     const targets = clear.mock.calls[0] as unknown as [string, string[]];
     expect(new Set(targets[1]).size).toBe(targets[1].length);

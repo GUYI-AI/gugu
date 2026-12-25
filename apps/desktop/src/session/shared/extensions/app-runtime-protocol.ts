@@ -26,7 +26,7 @@ export const APP_RUNTIME_PREFIX = '/_gugu/';
  * Kept in a JSON file because the build (vite.config.mts) reads it too.
  */
 export const APP_RUNTIME_VERSION: string = runtimeVersion.version;
-export const APP_RUNTIME_BASE = `${APP_RUNTIME_PREFIX}${APP_RUNTIME_VERSION}/`;
+const APP_RUNTIME_BASE = `${APP_RUNTIME_PREFIX}${APP_RUNTIME_VERSION}/`;
 /** The classic script that builds `window.gugu`. */
 export const APP_RUNTIME_ENTRY = `${APP_RUNTIME_BASE}gugu.js`;
 /** Lazily imported by the entry: open files (Yjs + provider) and the editor. */
@@ -806,9 +806,10 @@ export type AppForwardFilesDetail =
   /** A working copy's files, read from the machine that holds them: each chat picked gets them as attachments. */
   | { copies: Array<{ name: string; bytes: Uint8Array<ArrayBuffer> }> };
 
-/** `gugu.showSession` on the phone: the task tab opens the session's row — the machine it is on, and the row as listed. */
+/** `gugu.showSession` on the phone: the task tab opens the session's row — the machine it is on, and the row as listed.
+ *  `folder`: a group's folder row (设备与文件夹) opens the 「文件夹」 page at that machine's folder. */
 export const APP_SHOW_SESSION_EVENT = 'gugu:app-show-session';
-export type AppShowSessionDetail = { deviceId: string; session: SessionpageSessionSummary; tabKind?: string; draft?: { text: string }; innerSidebarEntry?: string } | { projectId: string };
+export type AppShowSessionDetail = { deviceId: string; session: SessionpageSessionSummary; tabKind?: string; draft?: { text: string }; innerSidebarEntry?: string } | { deviceId: string; folder: string };
 
 /** An App's bounded range reply, carried by the existing structured-clone bridge. */
 export type AppFileChunk = { size: number; offset: number; data: Uint8Array<ArrayBuffer> };
@@ -847,6 +848,8 @@ export interface AppFileOpened {
   docName: string;
   access: 'rw' | 'ro';
   self: { userId: string; name: string };
+  /** Authorized read-only Markdown on a host without live documents. Empty text is a valid snapshot. */
+  documentText?: string;
   /**
    * A stored file — an image, a clip, a sound, anything that is not a document: its bytes, read-only. Nothing is synced
    * for it (`docName` is empty); the page hands them over as `f.blob()`.
@@ -1102,8 +1105,3 @@ export function personId(id: string): string {
   return id.startsWith('user:') ? id : `user:${id}`;
 }
 
-/**
- * The name the phone gives the frame of an App drawn in a session's tab (`<iframe name>`; the page reads it as `window.name`
- * before its own code runs). Only that frame offers `callProgram` / `onProgramNotification`: a chat's panel has no computer.
- */
-export const APP_SESSION_FRAME_NAME = 'gugu:session';

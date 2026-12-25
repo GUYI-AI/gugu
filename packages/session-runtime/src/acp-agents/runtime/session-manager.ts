@@ -1149,11 +1149,11 @@ export class SessionManager implements InboundRouter {
     return record.queuePersistenceFailure() ?? result;
   }
 
-  async cancel(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(sessionId: string, turnId?: string, personStop?: true, forMessage?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     const record = this.cells.get(sessionId);
     // No session, no turn: a cancel bound to one stopped nothing.
     if (!record) return ok(turnId === undefined ? null : { alreadyEnded: true as const });
-    return record.cell.cancel(turnId, personStop);
+    return record.cell.cancel(turnId, personStop, forMessage);
   }
 
   finishHistoryRevert(sessionId: string): void { this.cells.get(sessionId)?.cell.finishHistoryRevert(); }
@@ -1291,11 +1291,12 @@ export class SessionManager implements InboundRouter {
   resolvePermission(
     sessionId: string,
     requestId: string,
-    optionId: string
+    optionId: string,
+    note?: string
   ): Result<void, AcpResolvePermissionError> {
     const record = this.cells.get(sessionId);
     if (!record) return acpErr.sessionNotFound(sessionId);
-    return record.cell.resolvePermission(requestId, optionId);
+    return record.cell.resolvePermission(requestId, optionId, note);
   }
 
   /** What the startup-settings steps read from this manager: the host deps, and which record a session id holds now. */
@@ -1714,7 +1715,7 @@ export class SessionManager implements InboundRouter {
   /**
    * 宿主告诉这条会话一件事:
    *   - `notice` —— 在转录里画一行(存进历史、❌ 不进 agent 的上下文),例如有技能没挂上(`skill-unmounted`);
-   *   - `turnContext` —— #6387 扩展的「附带」:随下一轮进去、**进转录**、同键替换,见 `SessionCell.setTurnContext`。
+   *   - `turnContext` —— 「附带」:随下一轮进去、同键替换,只在线上、❌ 进转录(`TURN_CONTEXT_SENT` 记在那一轮人的那句上),见 `SessionCell.setTurnContext`。
    * 会话还在起 ⇒ 附带照挂(随首轮进去),行等 ready 再画。记录在 `start` 被调用的那一拍就建出来了,
    * 所以宿主只要等到 startSession 发出去就能递到。会话不在本 worker 里、或已经丢了 ⇒ `delivered: false`,
    * 由宿主决定怎么办(终端会话本来就不在这里)。
@@ -1723,10 +1724,14 @@ export class SessionManager implements InboundRouter {
     sessionId: string;
     notice?: StartupNotice;
     turnContext?: { key: string; text: string };
+    voiceCallId?: string;
+    voiceCallActive?: boolean;
+    voiceCallPrompt?: string;
     credentialRefusal?: string | null;
   }): { delivered: boolean } {
     const record = this.cells.get(input.sessionId);
     if (!record || record.phase === 'lost') return { delivered: false };
+    if (input.voiceCallActive !== undefined) record.cell.setVoiceCallActive(input.voiceCallActive, input.voiceCallId, input.voiceCallPrompt);
     if (input.turnContext) record.cell.setTurnContext(input.turnContext.key, input.turnContext.text);
     if (input.credentialRefusal !== undefined) record.cell.noteCredentialRefusal(input.credentialRefusal);
     if (input.notice) {
@@ -1860,7 +1865,6 @@ export class SessionManager implements InboundRouter {
     return turnFailure
       ? {
           turnFailure: {
-            ...(turnFailure.fromAgentMessage ? { fromAgentMessage: turnFailure.fromAgentMessage } : {}),
             watchesStderr: Boolean(turnFailure.fromStderrLine),
             ...(turnFailure.cancelledWithoutCancel ? { cancelledWithoutCancel: true } : {}),
           },
@@ -2024,6 +2028,9 @@ export class SessionManager implements InboundRouter {
       emit({
         sessionId: record.input.sessionId,
         providerId: record.input.providerId,
+        // The record the turn's references are into (the journal's `source` line), as the agent reported it.
+        ...(record.cell.acpSessionId ? { providerSessionId: record.cell.acpSessionId } : {}),
+        ...(record.cell.transcriptPath ? { transcriptPath: record.cell.transcriptPath } : {}),
         hostCredentials: usesHostCredentials(record.input),
         source,
         turn: structuredClone(turn),

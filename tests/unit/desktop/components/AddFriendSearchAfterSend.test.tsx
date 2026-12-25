@@ -40,9 +40,11 @@ it('uses the same Add contact label in an English direct chat', async () => {
       contacts: { contacts: [], sentRequests: [], sendRequest },
     })
     const button = harness.container.querySelector('button')!
-    expect(button.textContent).toBe('Add contact')
+    // The hidden copy only holds the label's width; the visible one is the last.
+    expect(button.querySelector('span > span:last-child')!.textContent).toBe('Add contact')
     await clickElement(button)
-    expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob')
+    await clickElement(document.querySelector<HTMLElement>('[data-testid="friend-request-send"]')!)
+    expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob', '')
   } finally { await act(async () => { await i18n.changeLanguage(previous) }) }
 })
 
@@ -137,5 +139,32 @@ describe('AddFriendSearch after a request is sent', () => {
     await waitForCondition(() => harness.container.querySelector('[data-testid="friend-request-failed"]') !== null, 'failure not said in the row')
     expect(harness.container.querySelector('[data-testid="friend-request-failed"]')?.textContent).toContain('network down')
     expect((harness.container.querySelector('[data-testid="friend-request-note"] textarea') as HTMLTextAreaElement).value).toBe('hello')
+  })
+})
+
+describe('AddFriendSearch given a group invite link', () => {
+  it('opens the group\'s join confirm, as a scan does, instead of searching for it', async () => {
+    const { createGroupInviteQrPayload, createGuguQrUrl } = await import('@gugu/core/shared/qrPayload')
+    const searchUsers = vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([])
+    const asked: unknown[] = []
+    const take = (event: Event) => {
+      const detail = (event as CustomEvent<{ target: unknown; resolve: () => void }>).detail
+      event.preventDefault()
+      asked.push(detail.target)
+      detail.resolve()
+    }
+    window.addEventListener('gugu:open-link-target', take)
+    try {
+      const onBack = vi.fn()
+      await renderWithAppProviders(harness, createNode(AddFriendSearch, { onBack }), { contacts: { contacts: [], sentRequests: [] } })
+      const input = harness.container.querySelector('input')!
+      const token = '0123456789abcdef0123456789abcdef'
+      await typeInto(input, createGuguQrUrl(createGroupInviteQrPayload(200123, token)))
+      await submit(input)
+      expect(asked).toEqual([{ kind: 'share', route: { nav: 'group_join', publicId: 200123, joinToken: token } }])
+      expect(onBack).toHaveBeenCalledTimes(1)
+      expect(input.value).toBe('')
+      expect(searchUsers).not.toHaveBeenCalled()
+    } finally { window.removeEventListener('gugu:open-link-target', take) }
   })
 })

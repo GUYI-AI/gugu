@@ -11,12 +11,11 @@ import { codexFastConfigOptions, codexFastTier, codexTierForTurn } from './codex
 import { execFile } from '../../../../packages/core/src/local/childProcess.ts'
 import { randomUUID } from 'node:crypto'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '../../../../packages/core/src/local/codex-spawn-diagnostic.mjs'
-import { appendFileSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
-import { fileURLToPath } from 'node:url'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
 import { mcpConfigKey } from '../../../../packages/session-plugins/src/agents/impl/codex/mcp-config-key.ts'
 import { codexSessionContextHooks, sessionContextEnv } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
@@ -29,9 +28,9 @@ import { memoizeSuccess, writeCodexModelCatalog } from './codex-model-catalog.mj
 import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owned-child.ts'
 import { planDirectSpawn } from '../../../../packages/session-core/src/exec/windows-launcher.ts'
 import { codexReasoningText, codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
-import { isRenderableImage, mimeTypeFromName } from '../../../../packages/core/src/shared/imageMime.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
 import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
+import { codexViewedImage } from '../../../../packages/session-core/src/acp/transport/codex-viewed-image.ts'
 import { codexMcpCall } from '../../../../packages/session-core/src/acp/transport/codex-mcp-call.ts'
 import { isCodexKeyRefusal, withCodexHttpStatus } from '../../../../packages/session-core/src/acp/transport/codex-http-status.ts'
 import { createCodexSubagents } from './codex-subagents.mjs'
@@ -1243,33 +1242,9 @@ function commandsFromSkills(response) {
   return availableCommands
 }
 
-/**
- * Bigger files still get their row, just without the picture inline. The picture rides in the ACP stream as base64 and
- * again on every history replay, so the cap is what a thumbnail and the viewer need, not what a file can be.
- */
-const VIEWED_IMAGE_MAX_BYTES = 2 * 1024 * 1024
-
-// Codex 0.167 gives only a file URL in imageView. Read bytes here for the ACP image block.
-/**
- * Read the native image path for ACP. Missing, oversized or unsupported files retain their tool row.
- * @param {string} path
- */
-function viewedImage(path) {
-  const mimeType = mimeTypeFromName(path)
-  if (!mimeType || !isRenderableImage(path, mimeType)) return null
-  try {
-    if (statSync(path).size > VIEWED_IMAGE_MAX_BYTES) return null
-    return { type: 'image', mimeType, data: readFileSync(path).toString('base64') }
-  } catch {
-    return null
-  }
-}
-
 /** Native `view_image` emits a separate read row. @param {{path?: unknown}} item */
 function imageViewTool(item) {
-  const raw = String(item.path ?? '')
-  const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
-  const image = viewedImage(path)
+  const { path, image } = codexViewedImage(String(item.path ?? ''))
   return {
     title: 'View image', kind: 'read', rawInput: { path }, locations: [{ path }],
     ...(image ? { content: [{ type: 'content', content: image }] } : {}),

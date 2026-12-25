@@ -1,3 +1,4 @@
+import { timelineFailure as fail } from './timeline-failure';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
@@ -55,6 +56,7 @@ import { classifyCreateFailure } from './create-failure';
 import { launchCreatedSession } from './launch-created-session';
 import { sessionRecordHarnessForProvider } from './locate';
 import { clearStartFailure, recordStartFailure } from './start-failures';
+import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * 手机在**这台机器上**开一条新会话。
@@ -77,11 +79,7 @@ import { clearStartFailure, recordStartFailure } from './start-failures';
  */
 
 type CreateSessionFailure = { code: string; message: string };
-export type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
-
-function fail(code: string, message: string): CreateSessionResult<never> {
-  return { ok: false, error: { code, message } };
-}
+type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
 
 /**
  * 起这家 agent 的路上失败。原文是「模块解析不到」时(这台机器上的咕咕缺适配器,#6264),
@@ -606,8 +604,8 @@ async function createSessionSteps(
 
     async function commit(): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
       // Keep creation dependencies lazy for the session page's option and model queries.
-      const [{ generateRandom }, createSessionOps, { sessionService }] = await Promise.all([
-        import('@main/core/sessions/name-generation/generateSessionName'),
+      const [{ randomSessionName }, createSessionOps, { sessionService }] = await Promise.all([
+        import('@shared/core/sessions/random-session-name'),
         import('@main/core/sessions/operations/createSession'),
         import('@main/core/sessions/session-service'),
       ]);
@@ -638,7 +636,7 @@ async function createSessionSteps(
       };
       const params: CreateSessionParams = {
         projectId,
-        sessionConfig: { version: '1', name: generateRandom(), initialSession },
+        sessionConfig: { version: '1', name: randomSessionName(), initialSession },
         workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId } },
         // 派的任务进群坐任务座位(不发入群提示),与桌面派任务同一口径。
         ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
@@ -699,7 +697,7 @@ export async function startSession(sessionId: string): Promise<CreateSessionResu
     import('@main/core/sessions/utils'),
     import('@main/core/sessions/session-service'),
   ]);
-  const session = mapSessionRowToSession(row);
+  const session = mapSessionRowToSession(row, false, sessionName(row));
   // ACP: the creation turns are already pending rows; retrying is session-life's explicit start (its LifeView
   // carries the outcome and any failure).
   if (session.runtime === 'acp') {

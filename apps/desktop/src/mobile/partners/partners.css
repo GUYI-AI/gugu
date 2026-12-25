@@ -1,89 +1,306 @@
-/* 手机「伙伴」:首页(项目 / 朋友)、项目通讯录、新项目(OpenDCAI/gugu#446,v7.12 稿)。
- *
- * ⚠️ 选择器都挂在 .gg-partners 之下:tokens.css 有一条未分层的全局重置把单类选择器的 margin/padding 平掉
- * (同 agent-watch.css 开头那条说明)。
- * 刻度只用 4 / 8 / 16 / 24:页边 16 = 列表容器 8 + 行 8,头像到字 16。
- */
-
 .gg-partners {
   display: flex;
-  flex-direction: column;
   flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--bg);
 }
 
 .gg-partners .gg-partners-scroll {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
-  padding-bottom: max(var(--spacing-2xl), env(safe-area-inset-bottom));
+  padding-inline: 16px;
 }
 
-.gg-partners .gg-partners-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--spacing-sm);
-}
-
-.gg-partners .gg-partners-list > * {
-  flex-shrink: 0;
-}
-
-.gg-partners .gg-partners-list .gg-list-row[data-mobile] {
-  padding: var(--spacing-sm);
-  gap: var(--spacing-lg);
-}
-
-.gg-partners .gg-partners-list .gg-section-label {
-  padding: var(--spacing-lg) var(--spacing-sm) var(--spacing-xs);
-}
-
-/* 入口行:ContactsPanel NavButton 的几何(44 高、20 图标、16 字、计数、尾部 ›)。 */
-.gg-partners .gg-partners-navrows {
-  padding: 0 var(--spacing-sm) var(--spacing-sm);
-}
-
+.gg-partners .gg-partners-navrows { padding-bottom: 8px; }
+.gg-partners .gg-partners-status > div { padding: 12px 0; }
 .gg-partners .gg-partners-navrow {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--spacing-lg);
+  gap: 12px;
   width: 100%;
-  min-height: var(--control-h-touch);
-  padding: 0 var(--spacing-sm);
+  min-height: 44px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
-  font-size: var(--font-title);
-  font-weight: normal;
-  line-height: var(--lh-title);
   color: var(--fg);
   text-align: left;
   white-space: nowrap;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
 }
-
-.gg-partners .gg-partners-navrow-icon {
-  display: flex;
-  flex: none;
-  color: var(--muted-fg);
-}
-
 .gg-partners .gg-partners-navrow-label {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.gg-partners .gg-partners-navrow-icon,
+.gg-partners .gg-partners-navrow-chevron { display: flex; flex: none; color: var(--muted-fg); }
+/* Icons take an avatar's cell, so every name on the page starts on one line. */
+.gg-partners .gg-partners-navrow-icon { justify-content: center; width: 32px; }
+.gg-partners [data-section-key] .gg-list-row-leading svg { width: 20px; height: 20px; }
+.gg-partners .gg-partners-list .gg-section-label {
+  padding: 12px 0 4px;
+  min-height: 0;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 600;
+  color: var(--muted-fg);
+}
+.gg-partners .gg-partners-list .gg-list-row[data-mobile] {
+  position: relative;
+  padding: 8px 0;
+  min-height: 48px;
+  gap: 12px;
+}
+.gg-partners .gg-partners-list .gg-list-row-leading { width: 32px; height: 32px; flex: none; }
+.gg-partners :is(.gg-partners-navrow:not(:last-child), .gg-list-row:has(+ .gg-list-row))::after {
+  content: '';
+  position: absolute;
+  left: 44px;
+  right: -16px;
+  height: 1px;
+  bottom: 0;
+  background: var(--border);
+  transform: scaleY(.5);
+  pointer-events: none;
 }
 
-.gg-partners .gg-partners-navrow-chevron {
-  flex: none;
-  color: var(--faint-fg);
+[data-phone-shell] .gg-partner-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+[data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] {
+  min-height: var(--phone-header-height);
+  height: auto;
+  padding: var(--phone-header-inset) 12px;
+  gap: 12px;
+}
+[data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] .gg-pane-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+/* 手机:三种请求行同一副骨架(设计 12-17):行至少 64(大字号时撑开),两行字的位置与有没有按钮无关;第二行的说明、
+   按钮字、状态字同一条基线。 */
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow {
+  padding-inline-start: 12px;
+  gap: 12px;
+  min-height: 64px;
+  overflow-y: clip; /* 按钮的点击范围到行的下边为止,不伸进下一行 */
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow .gg-list-row-line + .gg-list-row-line {
+  height: var(--lh-body); /* 说明那一行的行高:按钮字、状态字字号不同也不把这一行撑高 */
+  align-items: baseline;
+}
+/* 状态字与说明、按钮字同字号同行高:行高不同,基线就不同,对齐基线时会把说明往下推,有按钮和没按钮的行第二行位置就不一样 */
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow .gg-list-row-trailing > span {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+/* 手机:按钮是字,宽度跟着字走,字与字之间 16,右边的字与上面的时间右对齐。按钮不占比字更多的地方(不把行撑高、
+   不把 16 撑大);点击范围另由 ::after 给:宽至少 44,往外侧伸:左边的往左;右边的往右,但右边只有到列表边上的
+   16(行的右内边距),不够 44 的部分往回补,且补不到左边那个的范围里(两个之间还隔着 16)。高:从时间行框的下沿
+   到行的下边(行裁掉多出的部分),随字号缩放,1 倍时 35;不盖住时间,点时间还是打开这一行,不会误点同意(设计 12-17)。 */
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions {
+  display: flex;
+  gap: 16px;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button::after {
+  content: '';
+  position: absolute;
+  top: calc(-1 * (var(--spacing-xs) + (var(--lh-body) - var(--lh-caption)) / 2)); /* 时间那一行行框的下沿:两行间距 + 名字行比时间行高出的一半 */
+  bottom: -44px;
+  width: max(100%, 44px);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button:first-child::after { right: 0; }
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button:last-child::after { right: calc(-1 * clamp(0px, 44px - 100%, 16px)); }
+[data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field-input']) {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] .gg-partner-page [data-slot='search-field'] {
+  min-height: 44px;
+  border-radius: 100px;
+  box-shadow: none;
+  background: var(--muted);
+  padding-inline: 12px;
+}
+/* A device page's agent names are phone row names too (白石 12-17). */
+[data-phone-shell] .gg-partner-page :is(.gg-list-row .gg-list-row-title, .gg-partners-families [data-agent-name]) {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+}
+[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-subtitle {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  color: var(--muted-fg);
 }
 
-.gg-partners .gg-partners-navrow:disabled {
-  cursor: default;
+/* A contact's profile is laid out as a group's page is (chat/phone-details.css): the face and name in the middle, then
+   rows of 48, a 15 px name and a 12 px value at the end. */
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-actions { margin-block-start: 0 !important; }
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-actions > button {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 100px;
 }
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell] {
+  min-height: 48px;
+  padding-block: 8px;
+  border-bottom: 0;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > :nth-child(odd of [data-field-cell]),
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias label {
+  color: var(--fg);
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > :nth-child(even of [data-field-cell]) {
+  justify-content: flex-end;
+  color: var(--muted-fg);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  text-align: end;
+}
+/* The alias is a row like the others: its value at the end, then the pencil. */
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  margin: 0;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > div { flex: 1; margin: 0; }
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias input {
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  padding-inline: 8px 24px;
+  color: var(--muted-fg);
+  font-size: var(--phone-label);
+  text-align: end;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias svg { inset-inline: auto 0; margin: 0; opacity: 1; }
+
+[data-phone-shell] [data-phone-directory-profile] .gg-common-groups-label {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 600;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row {
+  min-height: 56px;
+  padding-inline: 0;
+  gap: 12px;
+  border-radius: 0;
+  padding-inline-end: 24px;
+}
+/* › in the middle of the row, its stroke on the line where the values end. */
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row .gg-list-row-trailing { position: absolute; inset-block: 0; inset-inline-end: -5px; }
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row .gg-list-row-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+
+[data-phone-shell] [data-partner-page] > div > .window-drag-region:has(> span > [data-slot='icon-button']) {
+  min-height: 52px;
+  padding: 10px 12px 4px;
+  gap: 12px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  letter-spacing: -0.025em;
+}
+[data-phone-shell] [data-partner-page] > div > .window-drag-region > span:has(> [data-slot='icon-button']) {
+  margin: 0;
+}
+[data-phone-shell] [data-partner-page] > div > .window-drag-region > span > [data-slot='icon-button'] {
+  min-inline-size: var(--control-h-touch);
+  min-block-size: var(--control-h-touch);
+}
+[data-phone-shell] .gg-phone-add-contact-empty { margin-top: 66px; }
+[data-phone-shell] .gg-phone-add-contact-empty > div > :nth-child(2) {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] .gg-phone-add-contact-empty > div > :last-child {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+/* A line of words in the partners list starts where its section names do. */
+.gg-partners-list { --contacts-note-inset: 0px; }
+[data-phone-shell] .gg-phone-add-contact-account {
+  display: grid;
+  margin-top: 32px;
+}
+[data-phone-shell] .gg-phone-add-contact-account > .gg-phone-add-contact-account-action {
+  min-height: 48px;
+  width: 100%;
+  justify-content: start;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+  color: var(--fg);
+  padding-inline: 5px 0;
+  gap: 18px;
+}
+[data-phone-shell] .gg-phone-add-contact-account > .gg-phone-add-contact-account-action > svg { width: 20px; height: 20px; }
+[data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id {
+  position: relative;
+  justify-content: space-between;
+  padding-inline: 44px 0;
+}
+[data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id > span:nth-child(2) {
+  color: var(--muted-fg);
+  font-weight: 400;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-phone-add-contact-id button {
+  position: absolute;
+  inset-inline-start: 5px;
+  border: 0 !important;
+  background: transparent !important;
+}
+[data-phone-shell] .gg-phone-add-contact-id button svg { width: 20px; height: 20px; }
+/* Rows under the search box start where it does, a row's own inset outside it. */
+[data-phone-shell] .gg-phone-add-contact-rows { margin-inline: calc(-1 * var(--row-pad)); }
+[data-phone-shell] .gg-phone-add-contact-rows .gg-list-row { gap: 12px; }
+
+/* F12/F13 use the shared U6 back control, where every partner page has it; the page title keeps the signed 68px inset. */
+[data-phone-shell] :is([data-partner-page='requests'], [data-partner-page='add']) [data-phone-header-row] {
+  padding-inline: 12px;
+  gap: 12px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  letter-spacing: -0.025em;
+}
+
+/* A device page's agents (the desktop's AgentFamilies, @@@outline-rails) are phone rows (白石 12-17): no inset of their
+   own, so avatars start on the list's 16 px line with its groups; 12 px avatar to name and 48 px lines, as the group
+   rows below them. */
+.gg-partners .gg-partners-families { --node-pad: 0px; --node-gap: 12px; --line-h: 48px; }

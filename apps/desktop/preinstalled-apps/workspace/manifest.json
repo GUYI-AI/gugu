@@ -9,8 +9,8 @@
     }
   },
   "author": "咕咕",
-  "version": "0.2.100",
-  "apiVersion": 74,
+  "version": "0.2.103",
+  "apiVersion": 83,
   "platforms": ["desktop", "phone"],
   "entry": "index.html",
   "permissions": {

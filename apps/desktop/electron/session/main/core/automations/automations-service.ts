@@ -37,6 +37,7 @@ import {
   updateAutomationSettings as updateSettingsInRepo,
 } from './repo';
 import { markRunSkipped } from './run-transitions';
+import type { AutomationRunExecutor } from './runtime';
 import { mapAutomationRunRowToAutomationRun } from './utils';
 
 const headRun = alias(automationRuns, 'head_run');
@@ -57,6 +58,8 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
   private readonly deletingAutomationIds = new Set<string>();
   private readonly startingAutomationCounts = new Map<string, number>();
   private readonly lifecycleOffs: Array<() => void> = [];
+  /** What runs an automation's run; boot hands it in with `start` (boot-services.ts). */
+  private executor: AutomationRunExecutor | null = null;
 
   private readonly scheduler = new AutomationScheduler({
     onRunStep: (run) => {
@@ -66,17 +69,22 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     onScheduledRunChanged: (automationId) => {
       events.emit(automationChangedChannel, { automationId });
     },
+  }, (automation, run, onStep) => {
+    if (!this.executor) throw new Error('AutomationsService ran an automation before start');
+    return this.executor(automation, run, onStep);
   });
 
   on<K extends keyof AutomationsServiceHooks>(name: K, handler: AutomationsServiceHooks[K]) {
     return this._hooks.on(name, handler);
   }
 
-  start(): void {
+  start(executor: AutomationRunExecutor): void {
+    this.executor = executor;
     if (this.lifecycleOffs.length === 0) {
       this.lifecycleOffs.push(
         sessionEvents.on('session:archived', (id) => this.notifyAgentSchedules(id)),
-        sessionEvents.on('session:created', (session) => this.notifyAgentSchedules(session.id))
+        sessionEvents.on('session:created', (session) => this.notifyAgentSchedules(session.id)),
+        sessionEvents.on('session:message-accepted', (id) => this.scheduler.sessionAccepted(id))
       );
     }
     this.scheduler.start();

@@ -1,7 +1,7 @@
 import { devicesModel } from '@/store/devicesCache'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import { Monitor } from '@/lib/icons'
@@ -16,15 +16,15 @@ import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { FolderInstallations } from './FolderInstallations'
 import { AddSkillButton, InstalledSkills } from './InstalledSkills'
-import { InstalledItems, type InstalledItemsState, type InventoryView } from './InstalledItems'
+import { InstalledItems, type InstalledItemsState } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
-import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list'
 import './installed-manager.css'
 
 type InstalledPlace = NonNullable<AppsLocation['installed']>
 
-/** The Installed page, at `place` (the Apps location's `installed`), listing `section` (the tab): every change of device or layout moves it. */
+/** The Installed page, at `place` (the Apps location's `installed`), listing `section` (the tab): every change of device moves it. */
 export const InstalledManager = observer(function InstalledManager({
   place, section, onPlace, onOpenAgent, onOpenApp,
 }: {
@@ -37,9 +37,8 @@ export const InstalledManager = observer(function InstalledManager({
   const { translate } = useSessionMessages()
   const { t, i18n } = useTranslation('main')
   const itemsRef = useRef<HTMLDivElement>(null)
-  const layout = place.layout ?? (section === 'apps' || section === 'skills' ? 'list' : 'grid')
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const selected = place.deviceId ?? LOCAL_IMPORT_DEVICE
-  const setLayout = (next: InventoryView) => onPlace({ ...place, layout: next })
   const setSelected = (id: string) => onPlace({ ...place, deviceId: id === LOCAL_IMPORT_DEVICE ? undefined : id, scroll: undefined, focusId: undefined, query: undefined })
   const choices = orderMachines(useInstalledMachines(), i18n.language)
 
@@ -68,9 +67,10 @@ export const InstalledManager = observer(function InstalledManager({
           const reading = devicesModel.peek()
           return reading.state === 'value' && !reading.error && reading.value.some(row => row.device_id === deviceId && row.is_online)
         } : undefined}
-        section={section} layout={layout} setLayout={setLayout}
+        section={section}
         remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}
         query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })}
+        unfolded={unfolded} setUnfolded={setUnfolded}
         searchLabel={section === 'skills' ? t('installedManager.searchSkills') : undefined} />
     </>
   )
@@ -98,7 +98,10 @@ export const InstalledManager = observer(function InstalledManager({
             ))}
           </MarketRailList>
         </MarketShellSlot>
-        {host.remote?.online === false ? renderItems([]) : section === 'skills' || section === 'connectors' ? (
+        {host.remote?.online === false ? (
+          // The person's own texts are the account's: they stay while the device they are looked at from is away.
+          section === 'skills' ? <InstalledSkills render={renderItems} onOpenApp={openApp} /> : renderItems([])
+        ) : section === 'skills' || section === 'connectors' ? (
           <FolderInstallations key={section} section={section} render={renderItems}>
             {withFolders => section === 'skills'
               ? <InstalledSkills render={withFolders} onOpenApp={openApp} />

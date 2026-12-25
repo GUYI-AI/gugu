@@ -3,8 +3,10 @@ import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { ChevronRight, MessageSquare } from '@/lib/icons'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
+import { MESSAGE_BUBBLE_LAYOUT as layout } from '@gugu/core/shared/ui/messageBubbleLayout'
 import { Chip } from '../ui/Chip'
 import { topicAnchorLine } from './topicAnchorModels'
+import './phone-topic-anchor.css'
 
 /**
  * @@@5856 话题锚点 —— 挂在**来源消息**底下的那一条(product spec)。
@@ -21,7 +23,8 @@ import { topicAnchorLine } from './topicAnchorModels'
  * 内容 =「话题名或『话题』· M 人参与 · N 条 · 谁开的 · 什么时候有动静 ›」。
  * 无边框、hover 才给底色 —— 它是消息的附属物,❌ 不许盖过消息本身(owner 也不要「卡里套卡」)。
  *
- * 可见 / 参与 / 通知是三件事(spec 明令严格分开):`is_participant` 为 false 时挂一枚「只看得见」,
+ * 手机 U9 用定稿的无轨单行摘要，仍在无障碍名称里报告只可查看。
+ * 桌面继续用竖轨和可见提示：可见 / 参与 / 通知是三件事(spec 明令严格分开):`is_participant` 为 false 时挂一枚「只看得见」,
  * 意思是你点得进去看,但它的消息不会来叫你。❌ 不许省 —— 省掉了「消息隔离」这个话题存在的
  * 主要价值在界面上就不可感。
  */
@@ -38,6 +41,15 @@ const TOPIC_ANCHOR_WRAP_STYLE: Record<'mine' | 'theirs', React.CSSProperties> = 
     display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2,
     padding: `0 14px 4px ${TOPIC_ANCHOR_BUBBLE_INDENT}px`,
   },
+}
+// Phone: the same column as the bubble above it (MessageBubble's phone row). Its own side clears the row padding and the
+// 44px avatar slot; the far side keeps what the bubble column leaves free (phoneRest, of which the avatar slot is part).
+// The chip fits its text inside that column, at the bubble's edge, never across the whole row.
+const PHONE_ANCHOR_NEAR = `calc(${layout.rowPadX.phone + layout.avatarGap.phone}px + var(--msg-avatar-gutter-touch))`
+const PHONE_ANCHOR_FAR = `calc(${layout.rowPadX.phone + layout.column.phoneRest - layout.avatarGap.phone}px - var(--msg-avatar-gutter-touch))`
+const PHONE_TOPIC_ANCHOR_WRAP_STYLE: Record<'mine' | 'theirs', React.CSSProperties> = {
+  mine: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', paddingInline: `${PHONE_ANCHOR_FAR} ${PHONE_ANCHOR_NEAR}` },
+  theirs: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingInline: `${PHONE_ANCHOR_NEAR} ${PHONE_ANCHOR_FAR}` },
 }
 // 封顶 —— 横铺一整行就是「另一条消息」的形状了。
 const TOPIC_ANCHOR_MAX_WIDTH = 320
@@ -60,6 +72,7 @@ const TOPIC_ANCHOR_DETAIL_STYLE: React.CSSProperties = {
 
 type TopicAnchorCardProps = {
   topics: TopicSummary[]
+  mobile?: boolean
   /** 来源消息是不是自己发的 —— 决定锚点贴左还是贴右(它是那条气泡的附件)。 */
   isMine: boolean
   /** 来源消息的正文 —— 只用来判「话题名是不是还没被改过」,改过才值得再写一遍。 */
@@ -69,18 +82,20 @@ type TopicAnchorCardProps = {
   memberProfiles?: Record<string, { displayName?: string | null }>
 }
 
-export function TopicAnchorCard({ topics, isMine, sourceContent, onOpen, memberProfiles }: TopicAnchorCardProps) {
+export function TopicAnchorCard({ topics, mobile = false, isMine, sourceContent, onOpen, memberProfiles }: TopicAnchorCardProps) {
   if (topics.length === 0) return null
   return (
     <div
       data-testid="topic-anchor-card"
       data-topic-anchor-side={isMine ? 'mine' : 'theirs'}
-      style={TOPIC_ANCHOR_WRAP_STYLE[isMine ? 'mine' : 'theirs']}
+      data-phone-topic-anchor={mobile || undefined}
+      style={(mobile ? PHONE_TOPIC_ANCHOR_WRAP_STYLE : TOPIC_ANCHOR_WRAP_STYLE)[isMine ? 'mine' : 'theirs']}
     >
       {topics.map((topic) => (
         <TopicAnchorRow
           key={topic.chat_id}
           topic={topic}
+          mobile={mobile}
           side={isMine ? 'mine' : 'theirs'}
           sourceContent={sourceContent}
           disambiguate={topics.length > 1}
@@ -95,21 +110,25 @@ export function TopicAnchorCard({ topics, isMine, sourceContent, onOpen, memberP
 // gap 走常量不走 class:6px 是半档,check-ui-visual-spec 在数源码里的半档间距工具类。
 const TOPIC_ANCHOR_BUTTON_STYLE: React.CSSProperties = { maxWidth: `min(${TOPIC_ANCHOR_MAX_WIDTH}px, 100%)`, gap: 6 }
 
-function TopicAnchorRow({ topic, side, sourceContent, disambiguate, onOpen, memberProfiles }: {
+function TopicAnchorRow({ topic, mobile, side, sourceContent, disambiguate, onOpen, memberProfiles }: {
   topic: TopicSummary
+  mobile: boolean
   side: 'mine' | 'theirs'
   sourceContent: string | null | undefined
   disambiguate: boolean
   onOpen: (topicChatId: string) => void
-  memberProfiles?: Record<string, { displayName?: string | null }>
+  memberProfiles?: Record<string, { displayName?: string | null; alias?: string | null }>
 }) {
   const { t } = useTranslation('messaging')
+  const creator = topic.creator_user_id ? memberProfiles?.[topic.creator_user_id] : undefined
+  const openedBy = (creator?.alias || creator?.displayName) ?? null
+  const activeAt = topic.last_message_at ? formatCalendarDay(topic.last_message_at, { withTime: true }) : null
   const line = topicAnchorLine(topic, {
     sourceContent,
     genericLead: t('topic.anchor.lead'),
     disambiguate,
-    openedBy: (topic.creator_user_id ? memberProfiles?.[topic.creator_user_id]?.displayName : null) ?? null,
-    activeAt: topic.last_message_at ? formatCalendarDay(topic.last_message_at, { withTime: true }) : null,
+    openedBy,
+    activeAt,
     labels: {
       messageCount: (count) => t('topic.anchor.messageCount', { count }),
       openedBy: (name) => t('topic.anchor.openedBy', { name }),
@@ -117,6 +136,20 @@ function TopicAnchorRow({ topic, side, sourceContent, disambiguate, onOpen, memb
     },
   })
   const participantCount = t('topic.anchor.participantCount', { count: topic.participant_count })
+  if (mobile) {
+    // The draft's trailing field is the last message's time, not a new preview read.
+    const text = [line.lead, participantCount, t('topic.anchor.messageCount', { count: topic.message_count }),
+      openedBy ? t('topic.anchor.openedBy', { name: openedBy }) : null, activeAt].filter(Boolean).join('　')
+    return <Button variant="ghost" size="sm" className="gg-phone-topic-anchor-summary"
+      data-testid="topic-anchor-row" data-pane-opener="" data-topic-id={topic.chat_id}
+      data-topic-participant={topic.is_participant ? 'true' : 'false'}
+      aria-label={topic.is_participant ? text : text + t('topic.anchor.separator') + t('topic.anchor.observer')}
+      onClick={() => onOpen(topic.chat_id)}>
+      <MessageSquare aria-hidden />
+      <span data-testid="phone-topic-anchor-summary">{text}</span>
+      <ChevronRight aria-hidden />
+    </Button>
+  }
   const summary = [line.lead, participantCount, ...line.segments,
     ...(!topic.is_participant ? [t('topic.anchor.observer')] : [])].join(t('topic.anchor.separator'))
   return (

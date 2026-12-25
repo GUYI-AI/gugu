@@ -44,6 +44,7 @@ import { createFileCache, createNodeFileResolver, fileOriginPath, localCopy, rec
 import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
 import { createProjectFileReader, localProjectFileProvider, openProjectFileSource } from '../../../../apps/desktop/electron/projectFileHost'
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
+import { savedCopy } from '../../../../apps/desktop/electron/openedFile'
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
 import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
@@ -642,10 +643,21 @@ describe('what the window reads over the network is kept in this machine\'s file
     await second.dispose()
     const cloudRef = { item_id: 'remote' }, target = join(home, 'Downloads', 'saved.bin')
     await mkdir(dirname(target))
+    const reader = { actor, ref: cloudRef }
     expect(await access.download(cloudRef, actor, async () => null, null)).toEqual({ saved: false })
+    expect(await savedCopy(home, reader, sha)).toBeNull()
     await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await access.download(cloudRef, actor, async () => target, null)).toMatchObject({ saved: true, revision: { sha256: sha } })
     expect(digest(await readFile(target))).toBe(sha)
+    expect(await savedCopy(home, reader, sha)).toBe(target)
+    const [receipt] = await readdir(join(home, 'file-saved'))
+    await writeFile(join(home, 'file-saved', receipt!), '{broken')
+    expect(await savedCopy(home, reader, sha)).toBeNull()
+    await access.download(cloudRef, actor, async () => target, null)
+    expect(await savedCopy(home, reader, sha)).toBe(target)
+    expect(await savedCopy(home, reader, '0'.repeat(64))).toBeNull()
+    expect(await savedCopy(home, { actor, ref: { item_id: 'other' } }, sha)).toBeNull()
+    expect(await savedCopy(home, { ...reader, actor: { ...actor, accountId: 'other' } }, sha)).toBeNull()
     // The person's own file, not the cache's read-only one.
     expect((await stat(target)).mode & 0o200).toBe(0o200)
     expect(await readdir(dirname(target))).toEqual(['saved.bin'])
@@ -658,6 +670,11 @@ describe('what the window reads over the network is kept in this machine\'s file
     const asks = network.mock.calls.length, again = join(home, 'Downloads', 'again.bin')
     expect(await access.download(cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })).toEqual({ saved: true })
     expect(digest(await readFile(again))).toBe(sha)
+    expect(await savedCopy(home, reader, sha)).toBe(again)
+    await rm(again)
+    expect(await savedCopy(home, reader, sha)).toBeNull()
+    await writeFile(again, 'unrelated')
+    expect(await savedCopy(home, reader, sha)).toBeNull()
     expect(network.mock.calls.length).toBe(asks)
   })
   it('opens a file in its system app as the person\'s own copy in Downloads: reopened as it is, a new revision beside an edited one', async () => {
@@ -1330,6 +1347,28 @@ describe('what the window reads over the network is kept in this machine\'s file
 })
 
 describe('local read fence and verified snapshot', () => {
+  it('uses the active account process for reads and upload choices, never the window’s device cache', async () => {
+    const { client } = settingsRow(() => ({ device_file_upload: { 'host-device': false, 'other-device': true } }))
+    const network = vi.fn(async () => { throw new Error('Unexpected network request') })
+    const accountProcessDevice = vi.fn(async (owner: string) => owner === 'owner' ? 'host-device' : null)
+    const files = createDesktopFileAccess({
+      auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), accountProcessDevice,
+      links: () => null, tempRoot, fetch: network, rpc: network, env, home,
+      deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads'), settings: client,
+    })
+    const opened = await files.resolveAccount({ id: 'item' }, null, { localOnly: true })
+    expect(opened?.status).toBe('ready')
+    if (opened?.status === 'ready') await opened.dispose()
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'other-device')
+    await expect(files.publish.local()).resolves.toBe(true)
+    accountId = 'other'
+    await writeDeviceIdCache(deviceFile(env, 'other'), 'host-device')
+    await expect(files.resolveAccount({ id: 'item' }, null, { localOnly: true })).rejects.toThrow('Account device unavailable')
+    await expect(files.publish.local()).rejects.toThrow('Account device unavailable')
+    expect(accountProcessDevice).toHaveBeenLastCalledWith('other')
+    expect(network).not.toHaveBeenCalled()
+  })
+
   it('the production composition root opens a local probe by item or folder path from this device\'s records alone: no network, auth refresh or SSH dial', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     await rememberProjectFile({ ...revision, workspace: { path: 'file.bin', parent_id: null, created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [] } }, 'owner', env)

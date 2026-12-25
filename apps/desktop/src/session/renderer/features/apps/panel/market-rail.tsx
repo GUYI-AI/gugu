@@ -3,15 +3,17 @@ import { isImeComposing } from '@/lib/ime';
 import { createPortal } from 'react-dom';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
 import { isDom } from '@shared/dom-realm';
-import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
+import { useFitInScroller } from './use-fit-in-scroller';
 
 /**
  * @@@market-shell - the one skeleton of the Marketplace's five sections (Agents, Apps, Connectors, Skills, Experts).
  * The tabs row, then a rail beside the content that stays put while the content scrolls (@@@fit-in-scroller). The rail
  * is one list of rows: first Market and Installed (Skills has no market, so its rail starts with what comes next), then
- * what narrows the list: a section's categories in the market, the devices on Installed. Above the content one bar with
- * fixed places: search, the list's own tools (Manage, grid/list), the section's Add button. A section without one of
- * them leaves its place empty, so nothing in the bar moves between sections or between Market and Installed.
+ * what narrows the list: a section's categories in the market, the devices on Installed. The rail is one width whatever
+ * it lists, so every section's content column, and the list's columns in it, are the same on Market and Installed.
+ * Above the content one bar: search at the start; the list's own tools (Manage) and the section's Add button at the
+ * list's end edge. A place a section does not fill takes no width.
  *
  * What fills each place belongs to the part that owns its state (a market's
  * category bar, the Installed page's devices and its search, Experts' kinds and categories): it renders into the
@@ -21,7 +23,7 @@ import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
  * folds into a button at the bar's start, naming the scope and the row the rail has chosen, which opens the rail
  * itself as a panel. An App's page with the market list beside it folds the rail at any width.
  */
-type Slot = 'rail' | 'search' | 'tools' | 'add';
+type Slot = 'featured' | 'rail' | 'search' | 'tools' | 'add';
 type Shell = {
   places: Record<Slot, HTMLElement | null>;
   setRailLabel: (label: string | null) => void;
@@ -41,6 +43,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   children: ReactNode;
 }) {
   const [rail, setRail] = useState<HTMLElement | null>(null);
+  const [featured, setFeatured] = useState<HTMLElement | null>(null);
   const [searchPlace, setSearchPlace] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [addPlace, setAddPlace] = useState<HTMLElement | null>(null);
@@ -63,7 +66,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   }, [open]);
   return (
     <MarketShellContext.Provider value={{
-      places: { rail, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
+      places: { featured, rail, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
     }}>
       <div className="mk-shell" data-testid="market-shell" onKeyDownCapture={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
@@ -88,6 +91,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
               </aside>
             </div>
             <main className="mk-shell-main">
+              <div className="contents" ref={setFeatured} />
               <div className="mk-shell-bar">
                 {/* Only drawn where the rail is folded away (app-store.css); it opens the rail over the content. */}
                 <button type="button" className="mk-rail-button" ref={button} aria-expanded={open}

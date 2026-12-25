@@ -10,6 +10,7 @@
 //   ⑥ 退出群聊走抽屉内确认,❌ window.confirm。
 import { act } from 'react'
 import { installRemoteHostsBridge } from '@shared/remote-hosts'
+import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
@@ -17,6 +18,7 @@ vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ..
 // The panel runs here without the task page's app state (no sessions on this machine): an agent's own group is not known.
 vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
 import type { GroupChatSettings, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
+import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../support/testHarness'
 
 vi.mock('../../../apps/desktop/src/lib/chat', () => ({
@@ -58,6 +60,11 @@ vi.mock('@/lib/groups/groupMounts', async original => {
 })
 
 const shell = vi.hoisted(() => ({ mobile: false }))
+const here = vi.hoisted(() => ({ deviceId: null as string | null }))
+vi.mock('@/store/thisDevice', async original => {
+  const real = await original<typeof import('@/store/thisDevice')>()
+  return { ...real, useThisDeviceId: () => here.deviceId ?? real.useThisDeviceId() }
+})
 vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
 vi.mock('../../../apps/desktop/src/lib/topics', () => ({
   topicService: { listTopicsOfChat: vi.fn(async () => []) },
@@ -96,10 +103,12 @@ const SNAPSHOT: GroupCollabSnapshot = {
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
+  // The page stack is kept in the chat's workspace node: each test opens the panel afresh.
+  viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   getSettings.mockResolvedValue(settingsRow())
   vi.mocked(chatService.getAnnouncements).mockResolvedValue([])
 })
-afterEach(() => { harness.cleanup(); vi.clearAllMocks(); shell.mobile = false; folders.path = null })
+afterEach(() => { harness.cleanup(); vi.clearAllMocks(); shell.mobile = false; folders.path = null; here.deviceId = null })
 
 async function renderDrawer(viewerId: string, callbacks: Record<string, unknown> = {}, waitForSettings = true, memberSettings: Partial<GroupChatSettings> = {}) {
   if (viewerId !== 'owner-1') getSettings.mockResolvedValue(settingsRow({ my_role: 'member', can_manage: false, can_dissolve: false, ...memberSettings }))
@@ -250,16 +259,22 @@ describe('settings held above the panel (the chat area): opening the panel reads
     onReload: vi.fn(async () => {}), onClose: vi.fn(), onSetNotificationLevel: vi.fn(async () => {}),
     onTogglePinned: vi.fn(async () => {}), onLeaveGroup: vi.fn(async () => {}),
   }
-  const renderHost = (open: boolean) => renderWithAppProviders(harness, createNode(Host, { ...baseProps, open } as never), {
-    auth: { id: 'owner-1' },
-    chat: { identitiesById: {}, getImRepository: async () => ({ putIdentities: vi.fn(async () => {}) }) as never },
-    contacts: { contacts: [] },
-  })
+  // Each open of the tab is a new one (its `at`, as ChatAreaPanel passes it): it starts at the first page.
+  let openings = 0, shown = false
+  const renderHost = (open: boolean) => {
+    const opening = open && !shown ? ++openings : openings
+    shown = open
+    return renderWithAppProviders(harness, createNode(Host, { ...baseProps, open, opening } as never), {
+      auth: { id: 'owner-1' },
+      chat: { identitiesById: {}, getImRepository: async () => ({ putIdentities: vi.fn(async () => {}) }) as never },
+      contacts: { contacts: [] },
+    })
+  }
   const rules = () => q('[data-testid="group-settings-rules"]')?.textContent ?? ''
 
   it.each([
-    ['EgressError: egress connect: fixture.invalid', '网络连接失败，请检查网络后重试'],
-    ['Unexpected response from fixture.invalid', '操作未完成，请重试'],
+    ['EgressError: egress connect: fixture.invalid', '网络连接失败，请检查网络'],
+    ['Unexpected response from fixture.invalid', '操作未完成'],
   ])('keeps internal diagnostics out of a failed read and reloads on retry (%s)', async (message, reason) => {
     getSettings.mockRejectedValue(new Error(message))
     await renderHost(true)
@@ -633,6 +648,34 @@ describe('Devices and folders in group settings', () => {
     expect(q('[data-testid="group-folder-row"]')?.textContent).toContain('repo')
     expect(q('[data-testid="group-folder-add"]')).toBeNull()
     expect(q('[data-testid="group-folder-more"]')).toBeNull()
+  })
+
+  // Final design 12-13 (03k #23 → #47): on the phone a folder row opens the 「文件夹」 page at that folder; an offline row is still.
+  async function tapPhoneFolderRow(): Promise<unknown[]> {
+    shell.mobile = true
+    folders.path = '/srv/work/repo'
+    const opened: unknown[] = []
+    const listen = (event: Event) => { opened.push((event as CustomEvent).detail) }
+    window.addEventListener(APP_SHOW_SESSION_EVENT, listen)
+    try {
+      await renderDrawer('owner-1')
+      await click(q('[data-testid="group-settings-devices-folders"]'))
+      const open = q('[data-testid="group-folder-open"]')
+      if (open) await click(open)
+      return opened
+    } finally {
+      window.removeEventListener(APP_SHOW_SESSION_EVENT, listen)
+    }
+  }
+
+  it('opens the phone folders page from an online folder row', async () => {
+    here.deviceId = 'box'
+    expect(await tapPhoneFolderRow()).toEqual([{ deviceId: 'box', folder: '/srv/work/repo' }])
+  })
+
+  it('leaves a greyed folder row of a machine not online still on the phone', async () => {
+    expect(await tapPhoneFolderRow()).toEqual([])
+    expect(q('[data-testid="group-folder-row"]')?.textContent).toContain('repo')
   })
 })
 

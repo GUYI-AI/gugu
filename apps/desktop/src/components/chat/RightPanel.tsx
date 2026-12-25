@@ -20,6 +20,7 @@ export function RightPanel({ children, scroll = false, testId, onClose }: { chil
   return (
     <motion.div
       data-testid={testId}
+      data-phone-side-page=""
       initial={{ x: '100%' }}
       animate={{ x: 0 }}
       exit={{ x: '100%' }}
@@ -35,7 +36,7 @@ export function RightPanel({ children, scroll = false, testId, onClose }: { chil
 export function RightPanelBackButton({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation('messaging')
   return (
-    <IconButton size="lg" aria-label={t('common.back')} title={t('common.back')} onClick={onBack}>
+    <IconButton size="lg" data-phone-page-back="" aria-label={t('common.back')} title={t('common.back')} onClick={onBack}>
       <ChevronLeft />
     </IconButton>
   )

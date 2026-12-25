@@ -4,7 +4,7 @@
 import { act, useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, unread } from '../../../support/testHarness'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/account/accountLog'
 import { readEntries, setNotificationAccount } from '../../../../apps/desktop/src/lib/notification-center'
 
@@ -60,7 +60,8 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
 // The contacts replicas publish identities through the account's IM library.
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({ ...(await original<object>()), openedImRepository: () => getImRepositoryMock() }))
 vi.mock('../../../../apps/desktop/src/lib/contacts', () => ({ contactsService: contactsServiceMock }))
-vi.mock('../../../../apps/desktop/src/lib/groupInvitations', async (original) => ({ ...(await original<object>()), listGroupInvitations: async () => [] }))
+const { invitationsMock } = vi.hoisted(() => ({ invitationsMock: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/groupInvitations', async (original) => ({ ...(await original<object>()), listGroupInvitations: () => invitationsMock() }))
 vi.mock('../../../../apps/desktop/src/lib/groupJoinRequests', async (original) => ({
   ...await original<object>(), listManagedGroupJoinRequests: managedRequests,
 }))
@@ -129,6 +130,7 @@ beforeEach(() => {
   chatState.chats.length = 0
   revisionHooks.clear()
   managedRequests.mockReset().mockResolvedValue([])
+  invitationsMock.mockReset().mockResolvedValue([])
   setNotificationAccount(null)
   localStorage.clear()
   contactsServiceMock.getFriendIds.mockResolvedValue([])
@@ -218,7 +220,6 @@ describe('agent rename has one path #6021', () => {
     } finally { harness.cleanup() }
   })
 })
-vi.mock('../../../../apps/desktop/src/lib/groupInvitations', () => ({ listGroupInvitations: vi.fn(async () => []) }))
 
 // 3d93c66cf / 11bc42194: the task host owns archiving (incl. the local footprint); the renderer publishes the
 // archived identity, invalidates caches and re-reads authority. It never calls the local footprint release.
@@ -380,5 +381,58 @@ it('a request change read again publishes only the join requests I may see, with
     await flushReact()
     expect(joinEntries()).toHaveLength(0)
     expect(unreadJoins()).toBe(0)
+  } finally { harness.cleanup() }
+})
+
+// owner work msg:5c7899c0: a friend request and a group invitation reach the bell as the join requests do, from the same
+// reading the requests badge counts, without the contacts page.
+const requestEntries = () => readEntries().filter(entry => entry.kind === 'group-join-request')
+const friendRequest = (overrides: Partial<FriendRequest> = {}): FriendRequest => ({
+  id: 'fr-1', sender_id: 'sender-human', receiver_id: authUser.id, message: null, status: 'pending', created_at: new Date().toISOString(), ...overrides,
+})
+const invitation = () => ({
+  id: 'inv-1', chat_id: 'group-9', group_name: 'Invited group', inviter_user_id: 'inviter-1', inviter_type: 'human' as const, inviter_name: 'Inviter',
+  inviter_owner_name: '', invitee_user_id: authUser.id, invitee_name: 'User One', invitee_type: 'human' as const, decision_user_id: authUser.id,
+  owner_will_join: false, message: 'Come along', status: 'pending' as const, created_at: new Date().toISOString(),
+})
+
+it('puts received friend requests and group invitations in the bell, unread, saying what each asks; my own requests stay out', async () => {
+  readPeopleMock.mockImplementation(async (ids: string[]) => ids.map((id) => ({ id, display_name: id, avatar: null, type: 'human' })))
+  contactsServiceMock.getPendingRequests.mockResolvedValue([
+    friendRequest({ message: '  Hello, it is me  ' }),
+    friendRequest({ id: 'fr-sent', sender_id: authUser.id, receiver_id: 'someone-else' }),
+  ])
+  invitationsMock.mockResolvedValue([invitation()])
+  const harness = await renderShell()
+  try {
+    await flushReact()
+    expect(requestEntries()).toMatchObject([
+      { key: 'friend-request:fr-1', title: 'sender-human', from: { id: 'sender-human', isAgent: false }, read: false },
+      { key: 'group-invitation:inv-1', title: 'Inviter', from: { id: 'inviter-1', isAgent: false }, read: false },
+    ])
+    // The line says what is asked of me; the sender's note is read on 「新的请求」.
+    expect(requestEntries().map(entry => entry.detail)).not.toContainEqual(expect.stringContaining('Hello'))
+    expect(requestEntries()[1]!.detail).toContain('Invited group')
+    expect(requestEntries()[1]!.detail).not.toContain('Come along')
+    // The answered ones are read with them, once, at the start: ❌ a read of their own where 「新的请求」 opens.
+    expect(contactsServiceMock.getDecidedRequests).toHaveBeenCalledOnce()
+  } finally { harness.cleanup() }
+})
+
+it('a decided friend request is read from the request event itself, nobody opening 「新的请求」, and keeps the words it was born with', async () => {
+  const created_at = new Date().toISOString()
+  contactsServiceMock.getPendingRequests.mockResolvedValue([friendRequest({ created_at })])
+  const harness = await renderShell()
+  try {
+    await flushReact()
+    const born = requestEntries()[0]!
+    expect(born).toMatchObject({ key: 'friend-request:fr-1', read: false })
+    contactsServiceMock.getPendingRequests.mockResolvedValue([])
+    contactsServiceMock.getDecidedRequests.mockResolvedValue([friendRequest({ status: 'accepted', created_at })])
+    const relay = revisionHooks.get('friend_requests_changed')!
+    await act(async () => { await relay([{ revision: '51', event: 'friend_requests_changed', payload: {} }]) })
+    await flushReact()
+    // A notice is born once and never rewritten: the decision only reads it (shuxue's append-only rule).
+    expect(requestEntries()).toEqual([{ ...born, read: true, outcome: '已添加' }])
   } finally { harness.cleanup() }
 })

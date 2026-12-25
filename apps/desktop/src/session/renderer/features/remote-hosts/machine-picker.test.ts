@@ -16,6 +16,7 @@ import { menuRowCheckClassName } from '@/components/ui/Menu';
 import type { MachineChoice } from './machine-choice';
 
 const mocks = vi.hoisted(() => ({
+  read: true,
   hosts: new Map<string, { device: RemoteHostDevice }>(),
   states: new Map<string, string>(),
   signIn: vi.fn(),
@@ -23,6 +24,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
   remoteHostsStore: {
+    get hasReadDevices() {
+      return mocks.read;
+    },
     start: () => () => {},
     get hosts() {
       return mocks.hosts;
@@ -88,6 +92,7 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
 
   beforeEach(() => {
     mocks.hosts.clear();
+    mocks.read = true;
     dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost' });
     vi.stubGlobal('window', dom.window);
     vi.stubGlobal('document', dom.window.document);
@@ -373,9 +378,10 @@ describe('每个按机器的页面都挂在模块层、没有第二个选择器(
   const renderer = resolve(here, '../..');
   const read = (path: string) => readFileSync(resolve(renderer, path), 'utf8');
 
-  it('keeps the automation machine picker inside the creation sheet', () => {
+  it('shows one machine on the automations page, picked with the shared scope picker, and keeps the creation sheet picker', () => {
     const source = read('features/automations/components/AutomationsView.tsx');
-    expect(source).not.toMatch(/DeviceScope(Picker|Provider)/);
+    expect(source).toContain('<DeviceScopePicker store={automationsDeviceStore} />');
+    expect(source).not.toContain('machines.map(');
     expect(source).toMatch(/<CreateAutomationView[\s\S]*devicePicker=\{[\s\S]*<MachinePicker/);
   });
 
@@ -398,5 +404,21 @@ describe('每个按机器的页面都挂在模块层、没有第二个选择器(
     expect(read('features/sessions/new-session-page.tsx')).toContain('<AgentCreationBlock');
     expect(read('features/sessions/group-agent-creation.tsx')).toContain('<AgentCreationBlock');
     expect(read('features/sessions/agent-creation-block.tsx')).not.toContain('ComposerDevicePicker');
+  });
+});
+
+describe('a chosen machine kept across a restart', () => {
+  const roster = (read: boolean, ...ids: string[]) => ({ read, has: (id: string) => ids.includes(id) });
+
+  it('is not known yet before the machine list arrives: nothing falls back to this computer', () => {
+    const store = new DeviceScopeStore('test.restart-before-list');
+    store.select('d22');
+    expect(store.effective(roster(false))).toBeNull();
+    expect(store.effective(roster(false, 'd22')), 'a machine already listed is known').toBe('d22');
+    expect(store.effective(roster(true, 'd22'))).toBe('d22');
+    expect(store.effective(roster(true)), 'listed and gone: this computer').toBe(LOCAL_DEVICE_SCOPE);
+    expect(store.selected, 'the choice itself is kept').toBe('d22');
+    store.select(LOCAL_DEVICE_SCOPE);
+    expect(store.effective(roster(false)), 'this computer needs no list').toBe(LOCAL_DEVICE_SCOPE);
   });
 });

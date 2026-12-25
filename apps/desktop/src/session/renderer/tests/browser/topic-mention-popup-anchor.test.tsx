@@ -95,9 +95,7 @@ function measure(doc: Document) {
   }
 }
 
-it.each([
-  ['pop-out', 'light'], ['pop-out', 'dark'], ['main', 'light'], ['main', 'dark'], ['phone', 'light'], ['phone', 'dark'],
-] as const)('positions the %s group mention picker at its caret in %s theme', async (mode, theme) => {
+async function openMenus(mode: 'pop-out' | 'main' | 'phone', theme: 'light' | 'dark') {
   await page.viewport(mode === 'phone' ? 390 : 1120, 900)
   const doc = renderComposer(mode, theme)
   await until('real TipTap composer', () => !!doc.querySelector('[data-testid="chat-composer"][contenteditable]'))
@@ -105,26 +103,54 @@ it.each([
   editor.focus()
   const measurements = []
   for (const multiline of [false, true]) {
-    if (multiline) await userEvent.keyboard('{Escape}{Backspace}First line{Shift>}{Enter}{/Shift}Second line{Shift>}{Enter}{/Shift}')
+    if (multiline) {
+      await userEvent.keyboard('{Escape}{Backspace}First line{Shift>}{Enter}{/Shift}Second line{Shift>}{Enter}{/Shift}')
+      // A phone composer grows in a motion; the docked list is placed against the box it has once settled.
+      await untilStable('the composer settles at its new height', () => doc.querySelector<HTMLElement>('[data-slot="composer"]')!.getBoundingClientRect().top)
+    }
     await userEvent.keyboard('@')
     await until('the owned document renders the first row', () => Boolean(doc.querySelector('[data-popup-item-index="0"]')))
     if (frame) expect(document.querySelector('[data-slot="composer-menu"]')).toBeNull()
     await untilStable('the menu entrance settles', () => measure(doc).menu.bottom)
-    const geometry = measure(doc)
-    measurements.push(geometry)
+    measurements.push({ ...measure(doc), box: doc.querySelector<HTMLElement>('[data-slot="composer"]')!.getBoundingClientRect() })
   }
   const [single, multi] = measurements
   expect(multi!.composer.top).toBeLessThan(single!.composer.top)
-  for (const { caret, menu, first, list, viewportHeight } of measurements) {
-    const spaceBelow = viewportHeight - caret.bottom
-    const above = spaceBelow < 200 && caret.top > spaceBelow
-    expect(Math.abs(menu.left - caret.left)).toBeLessThanOrEqual(1)
-    expect(Math.abs(above ? menu.bottom - caret.top + 4 : menu.top - caret.bottom - 4)).toBeLessThanOrEqual(1)
+  for (const { menu, first, list, viewportHeight } of measurements) {
     expect(menu.top).toBeGreaterThanOrEqual(0)
     expect(menu.bottom).toBeLessThanOrEqual(viewportHeight)
     expect(first.top).toBeGreaterThanOrEqual(list.top - 1)
     expect(first.bottom).toBeLessThanOrEqual(list.bottom + 1)
   }
+  return { editor, measurements }
+}
+
+async function insertFirstCandidate(editor: HTMLElement) {
   await userEvent.keyboard('{ArrowDown}{Enter}')
   await until('selecting a candidate still inserts an actual mention', () => !!editor.querySelector('[data-mention-id]'))
+}
+
+it.each([
+  ['pop-out', 'light'], ['pop-out', 'dark'], ['main', 'light'], ['main', 'dark'],
+] as const)('positions the %s group mention picker at its caret in %s theme', async (mode, theme) => {
+  const { editor, measurements } = await openMenus(mode, theme)
+  for (const { caret, menu, viewportHeight } of measurements) {
+    const spaceBelow = viewportHeight - caret.bottom
+    const above = spaceBelow < 200 && caret.top > spaceBelow
+    expect(Math.abs(menu.left - caret.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(above ? menu.bottom - caret.top + 4 : menu.top - caret.bottom - 4)).toBeLessThanOrEqual(1)
+  }
+  await insertFirstCandidate(editor)
+})
+
+// On a phone the list is docked to the composer box: as wide as it and right above it, so it never reaches down into
+// the keyboard under the composer, whatever line the caret is on.
+it.each(['light', 'dark'] as const)('docks the phone group mention picker above its composer, as wide as it, in %s theme', async (theme) => {
+  const { editor, measurements } = await openMenus('phone', theme)
+  for (const { menu, box } of measurements) {
+    expect(Math.abs(menu.left - box.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(menu.width - box.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(menu.bottom - (box.top - 4))).toBeLessThanOrEqual(1)
+  }
+  await insertFirstCandidate(editor)
 })

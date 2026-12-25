@@ -8,7 +8,7 @@ import type { AnnotationConversation } from '@/session/shared/browser-annotation
 import { selectionMenu, type FileReference } from '@/session/shared/extensions/file-selection'
 import { useLocale } from '@/i18n'
 import { bindPreviewMathCopy } from '../../../preinstalled-apps/workspace/selection-lines.js'
-import { fileTextRange, sourceLineRange, type FileTextRange } from './file-text-range'
+import { fileTextRange, sourceLineRange, unseen, type FileTextRange } from './file-text-range'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FileSelectionMenu, type AgentSelection } from './FileSelectionMenu'
 import { linesPlace, selectionCite, type SelectionCite } from './quote-preview-file'
@@ -30,7 +30,7 @@ export interface FileTextSelection {
 
 function readFileSelection(element: HTMLDivElement, content: string, kind: FileTextKind, lines: Selection | null): Selection | null {
   const native = element.ownerDocument.getSelection()
-  if (!native?.rangeCount) return null
+  if (!native?.rangeCount || unseen(element)) return null
   const range = native.getRangeAt(0)
   const sameLines = lines && range.startContainer === lines.range.startContainer && range.startOffset === lines.range.startOffset
     && range.endContainer === lines.range.endContainer && range.endOffset === lines.range.endOffset
@@ -66,7 +66,11 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
     doc.addEventListener('click', clicked, true)
     const listeners = Object.entries({ selectionchange: capture, pointerup: end, pointercancel: end })
     for (const [event, handler] of listeners) doc.addEventListener(event, handler)
+    // Its tab hidden, the preview keeps its selection but loses its menu (it would stay over whatever is shown instead).
+    const hidden = new ResizeObserver(() => { if (unseen(element)) { gesture.lines = null; setSelection(null) } })
+    hidden.observe(element)
     return () => {
+      hidden.disconnect()
       cancelAnimationFrame(frame)
       doc.removeEventListener('click', clicked, true)
       for (const [event, handler] of listeners) doc.removeEventListener(event, handler)
@@ -143,7 +147,7 @@ export function FileTextContent({ content, kind, style, selectable, titleSelecti
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: callers hand a new object each render
     [JSON.stringify(selectable?.conversation ?? null), Boolean(selectable?.file), selectable?.sends, resolvedLocale])
   return <>
-    <div ref={gesture.root} style={style} data-file-cite={selectable ? '' : undefined} onPointerDown={gesture.begin}>
+    <div ref={gesture.root} className="gg-file-read" data-kind={kind} style={style} data-file-cite={selectable ? '' : undefined} onPointerDown={gesture.begin}>
       {kind === 'markdown'
         ? <Markdown trust="chat" density="comfortable" content={content} hardBreaks frontmatter sourceLines={!!selectable} onOpenLink={openWebLink} />
         : selectable ? <div className="gg-file-source">
@@ -152,7 +156,7 @@ export function FileTextContent({ content, kind, style, selectable, titleSelecti
               aria-label={t('fileCite.selectLine', { line: index + 1 })} {...gesture.lineEvents(index + 1)}>{null}</Button>
             <span data-file-line={index + 1} data-file-source-start={index + 1} data-file-source-end={index + 1}>{line}{index < lines.length - 1 ? '\n' : ''}</span>
           </div>)}
-        </div> : <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--font-body)', lineHeight: 1.65 }}>{content}</pre>}
+        </div> : <pre className="gg-file-source">{content}</pre>}
     </div>
     {selectable && !titleSelection && renderFileSelectionMenu(gesture, selectable, items, container, kind, agent)}
   </>

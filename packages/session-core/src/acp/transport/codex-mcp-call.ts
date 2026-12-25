@@ -1,3 +1,5 @@
+// Read by both the live Codex bridge (`codex-app-server-acp.mjs`) and the rollout parser (`session-record/sources/
+// codex-jsonl.ts`): a change here changes Codex history too and bumps its `resumeVersion` (@@@version-knobs).
 // One Codex MCP call (the app-server `mcpToolCall` item; `McpToolCall` in a rollout) as an ACP tool call: the live bridge
 // and the record read it the same way.
 

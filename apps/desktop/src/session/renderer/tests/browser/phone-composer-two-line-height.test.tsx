@@ -21,7 +21,7 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-shell') })
 
 for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) {
-  it(`${width}px ${theme}: one to three text lines fit the input and the keys stay a row under it`, async () => {
+  it(`${width}px ${theme}: one to three text lines fit the input and the keys keep their own hit targets`, async () => {
     await page.viewport(width, 844)
     writeThemePreference(theme)
     document.documentElement.setAttribute('data-phone-shell', '')
@@ -53,34 +53,42 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
       expect(Math.abs(input.getBoundingClientRect().height - (count * line + inset()))).toBeLessThanOrEqual(1)
       expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1)
     })
-    // The group's composer: the input holds only text (and Expand in its band once there is more than a line); the
-    // microphone, expressions, paperclip and Send are a row of 44px keys under it, whatever the draft.
+    // F38 has an inline first line and a 36px action band below the text for multiline input (5/9 compact draft).
     const mic = () => composer.querySelector<HTMLElement>('[data-voice-microphone]')!
-    const keysUnder = () => {
-      const keys = [mic(), composer.querySelector<HTMLElement>('[data-phone-expressions]')!, composer.querySelector<HTMLElement>('[data-phone-attachment]')!,
-        composer.querySelector<HTMLElement>('[data-phone-send]')!].map(node => node.getBoundingClientRect())
-      const bottom = input.getBoundingClientRect().bottom
+    const checkKeys = async (multiline: boolean) => {
+      await until('Send has finished entering', () => !composer.querySelector('[data-phone-send-motion]'))
+      const controls = [mic(), composer.querySelector<HTMLElement>('[data-phone-send]')!]
+      const keys = controls.map(node => node.getBoundingClientRect())
+      const inputBox = input.getBoundingClientRect()
+      const bandTop = inputBox.bottom - Number.parseFloat(getComputedStyle(input).borderBottomWidth)
       for (const [index, key] of keys.entries()) {
-        expect(key.height).toBe(44)
-        expect(key.top).toBeGreaterThanOrEqual(bottom)
+        expect([key.width, key.height]).toEqual([36, 32])
+        if (multiline) expect(key.top - 2).toBeGreaterThanOrEqual(bandTop)
+        else expect(key.left).toBeGreaterThanOrEqual(inputBox.right)
         expect(key.bottom).toBe(keys[0]!.bottom)
         if (index) expect(keys[index - 1]!.right).toBeLessThanOrEqual(key.left)
+        for (const y of [key.top - 1.5, key.top + key.height / 2, key.bottom + 1.5]) {
+          expect(controls[index]!.contains(document.elementFromPoint(key.left + key.width / 2, y))).toBe(true)
+        }
+        for (const x of [key.left + 1, key.right - 1]) {
+          expect(controls[index]!.contains(document.elementFromPoint(x, key.top + key.height / 2)), 'horizontal hit stays in its own column').toBe(true)
+        }
       }
     }
     await setLines(1)
     await fits(1)
     const oneHeight = input.getBoundingClientRect().height
     expect(composer.querySelector('[data-phone-editor-toggle]')).toBeNull()
-    keysUnder()
+    await checkKeys(false)
     await setLines(2)
     await fits(2)
     const expand = composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
     expect(expand.getBoundingClientRect().bottom).toBeLessThanOrEqual(input.getBoundingClientRect().bottom)
-    keysUnder()
+    await checkKeys(true)
     await page.screenshot({ element: harness.container, path: '__screenshots__/owner-phone-regression/H-shared-composer-' + width + '-' + theme + '-two-lines.png' })
     await setLines(3)
     await fits(3)
-    keysUnder()
+    await checkKeys(true)
     await setLines(2)
     await fits(2)
     await setLines(1)

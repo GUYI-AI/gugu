@@ -3,17 +3,19 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContactsStore } from '../../store/contactsContext'
 import { isGroupInvitationNote } from '@gugu/core/cloud/groupChat'
-import { decideGroupInvitation, type GroupInvitation } from '../../lib/groupInvitations'
+import { decideGroupInvitation, invitationAsICallThem, invitationFailure, type GroupInvitation } from '../../lib/groupInvitations'
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { useChatStore } from '../../store/chatContext'
 import { rendererLogger } from '../../lib/log'
-import { messageForUser } from '../../lib/userFacingError'
-import { Avatar } from '../Avatar'
 import { DetailFooter, RequestRow } from '../requests/RequestRow'
 import { RequestDetailSheet } from '../requests/RequestDetailSheet'
 
 const invitationLog = rendererLogger('contacts/group-invitations')
 
-export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation }) {
+export function GroupInvitationRow({ invitation: sent, phone }: { invitation: GroupInvitation; phone: boolean }) {
   const { t } = useTranslation('contacts')
+  const { identitiesById } = useChatStore('identitiesById')
+  const invitation = invitationAsICallThem(sent, useContactAliases(), identitiesById[sent.inviter_user_id]?.owner_user_id)
   const { refreshRequests } = useContactsStore()
   const groupName = useGroupDisplayName({ id: invitation.chat_id, name: invitation.group_name })
   const busyRef = useRef(false)
@@ -31,9 +33,7 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
       await refreshRequests()
     } catch (cause) {
       invitationLog.error({ invitationId: invitation.id, error: String(cause) }, 'group invitation decision failed')
-      setError(cause instanceof Error && ['Group member limit reached', 'member_limit_reached'].includes(cause.message)
-        ? t('groupInvitations.full')
-        : messageForUser(cause))
+      setError(invitationFailure(cause, t))
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -51,14 +51,16 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
   const inviter = { id: invitation.inviter_user_id, display_name: invitation.inviter_name, avatar: null, gugu_number: null, type: isAgent ? 'agent' as const : 'human' as const }
   const act = (accept: boolean) => () => { setOpen(false); void decide(accept) }
   const actions = { status, loading: busy, onAccept: act(true), onReject: act(false),
-    acceptLabel: t('groupInvitations.accept'), rejectLabel: t('groupInvitations.reject') }
+    acceptLabel: t('friendRequests.accept'), rejectLabel: t('groupJoinRequests.reject') }
   return (
     <div data-testid="group-invitation" data-invitation-id={invitation.id}>
       <RequestRow
-        avatar={<Avatar name={invitation.inviter_name} seed={invitation.inviter_user_id} isAgent={isAgent} size="sm" />}
+        person={{ name: invitation.inviter_name, seed: invitation.inviter_user_id, isAgent }}
+        phone={phone}
         name={invitation.inviter_name}
         // 同意按钮就在行上:谁会进群(你和 Agent 一同 / 只有 Agent / 你)这句同意前必须看得到,不能只放进详情。
-        sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, membership, note].filter(Boolean).join(' · ')}
+        sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, membership, note].filter(Boolean).join(t('common.listSeparator'))}
+        createdAt={invitation.created_at}
         onOpen={() => setOpen(true)}
         selected={open}
         {...actions}
@@ -78,9 +80,4 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
       ) : null}
     </div>
   )
-}
-
-export function GroupInvitationsPanel() {
-  const { groupInvitations } = useContactsStore()
-  return <>{groupInvitations.map((invitation) => <GroupInvitationRow key={invitation.id} invitation={invitation} />)}</>
 }

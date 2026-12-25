@@ -39,7 +39,44 @@ function textBounds(host: HTMLElement) {
   return { hidden };
 }
 
+/** A file card's name: the stem is cut, the suffix stays inside the card, the tooltip is `title`. */
+function shortenedName(suffix: string, title: string) {
+  return (host: HTMLElement) => {
+    const card = host.querySelector<HTMLElement>('.gg-file-row')!;
+    const name = card.querySelector('.gg-file-row-name')!;
+    const stem = name.firstElementChild as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(name.lastChild!);
+    const box = range.getBoundingClientRect();
+    expect([name.lastChild!.textContent, card.title]).toEqual([suffix, title]);
+    return {
+      suffixShown: Number(box.width > 0 && box.right <= card.getBoundingClientRect().right),
+      stemShortened: Number(stem.scrollWidth > stem.clientWidth),
+    };
+  };
+}
+
 describe('readable process rows at real split-column widths (#1036)', () => {
+  it.each([false, true])('measures the same sending stage that is visible and accessible (conversation %s)', async agentConversation => {
+    const agent = 'Ada Lovelace';
+    const text = `Sending to ${agent} · starting engine`;
+    for (const width of [198, 430]) {
+      const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation } } });
+      const result = await renderAndMeasureUnit(turnProcessUnitDef, {
+        kind: 'turn-process', id: 'delivery', turnId: 't', live: true, empty: true, placeholder: true, sending: true, starting: 'starting:engine',
+      }, ctx, host => {
+        const label = host.querySelector(agentConversation ? '[data-conversation-process]' : '[role="status"]');
+        expect(label?.textContent).toBe(text);
+        expect(label?.getAttribute('aria-label')).toBe(text);
+        expect(host.textContent).toBe(text);
+        return textBounds(host);
+      }, { conversationAgentName: () => agent });
+      expect(result.inspected.hidden).toBeLessThanOrEqual(1);
+      expect(result.dom).toBe(result.computed);
+      expect(result.spill).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('keeps the translated process summary within its offscreen measurement without a middle-dot join', async () => {
     for (const width of [198, 430]) for (const chinese of [false, true]) for (const live of [false, true]) {
       const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation: true } } });
@@ -65,7 +102,7 @@ describe('readable process rows at real split-column widths (#1036)', () => {
     it(`shows the complete process summary at ${width}px`, async () => {
       const result = await renderAndMeasureUnit(toolRunUnitDef, {
         kind: 'tool-run', id: 'summary', turnId: 't', stepCount: 8,
-        label: 'Thought 1 time, read 3 files, ran 3 shell commands, called 1 MCP tool',
+        label: '1 thought · 3 files read · 3 commands · 1 MCP tool',
       }, makeContractCtx({ width }), textBounds);
       expect(result.inspected.hidden).toBeLessThanOrEqual(1);
       expect(result.dom).toBe(result.computed);
@@ -117,23 +154,24 @@ describe('readable process rows at real split-column widths (#1036)', () => {
     expect(open.spill).toBeLessThanOrEqual(1);
   });
 
-  it('wraps a static output title and unavailable explanation', async () => {
+  // File cards are one fixed row: a long name shortens before its suffix, the tooltip has what does not fit.
+  it('keeps the suffix of a shortened output name and says why it cannot be opened', async () => {
+    const reason = 'This file can only be opened on its original computer.';
     const result = await renderAndMeasureUnit(turnOutputsUnitDef, {
       kind: 'turn-outputs', active: false, id: 'out', turnId: 't',
-      outputs: [{ kind: 'opened', id: 'report', output: { kind: 'file', path: '/workspace/report.html' } }],
-    }, makeContractCtx({ width: 198 }), textBounds, {
-      outputUnavailable: () => 'This file can only be opened on its original computer.',
-    });
-    expect(result.inspected.hidden).toBeLessThanOrEqual(1);
+      outputs: [{ kind: 'opened', id: 'report', output: { kind: 'file', path: '/workspace/a-report-with-a-name-too-long-for-one-line.html' } }],
+    }, makeContractCtx({ width: 198 }), shortenedName('.html', reason), { outputUnavailable: () => reason });
+    expect(result.inspected).toEqual({ suffixShown: 1, stemShortened: 1 });
     expect(result.dom).toBe(result.computed);
   });
 
-  it('wraps the result title and path even without a file-opening callback', async () => {
+  it('keeps the suffix of a shortened changed file and its whole path in the tooltip, without a file-opening callback', async () => {
+    const path = '/workspace/complete-file-path-that-must-remain-readable.ts';
     const result = await renderAndMeasureUnit(fileChangeSummaryUnitDef, {
       kind: 'file-change-summary', id: 'files', turnId: 't', adds: 2, dels: 1,
-      files: [{ path: '/workspace/complete-file-path-that-must-remain-readable.ts', adds: 2, dels: 1, diffs: [] }],
-    }, makeContractCtx({ width: 198 }), textBounds);
-    expect(result.inspected.hidden).toBeLessThanOrEqual(1);
+      files: [{ path, adds: 2, dels: 1, diffs: [] }],
+    }, makeContractCtx({ width: 198 }), shortenedName('.ts', path));
+    expect(result.inspected).toEqual({ suffixShown: 1, stemShortened: 1 });
     expect(result.dom).toBe(result.computed);
   });
 

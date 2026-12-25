@@ -52,7 +52,7 @@ describe('a file sent with a session turn', () => {
     io.invoke.mockResolvedValue(null)
     const placed = await placeFolderFile(binary, to)
     expect(io.upload.mock.calls[0]![0].upload).toBe(xhrAttachmentUpload) // byte progress, not a fixed header timeout
-    expect(io.place).toHaveBeenCalledExactlyOnceWith(endpoint, { staging_key: 'staged', chat_id: 'agent-dm', file_name: 'shot.png', as_user_id: 'owner', content_type: 'image/png' })
+    expect(io.place).toHaveBeenCalledExactlyOnceWith(endpoint, { staging_key: 'staged', chat_id: 'agent-dm', file_name: 'shot.png', folder: '附件', as_user_id: 'owner', content_type: 'image/png' })
     expect(placed).toEqual({ itemId: 'uploaded-item', name: 'shot.png' })
   })
 

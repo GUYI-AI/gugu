@@ -1,5 +1,8 @@
+import { SegmentCutter } from './segment-cutter'
+import { BYTES_PER_SECOND, type SegmentTranscriber } from './segment-transcription'
 import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
-import type { TranscriptionLanguage } from './voice-language'
+import { unexpectedScript, type TranscriptionLanguage } from './voice-language'
+
 /** OpenAI transcription protocol; audio and credentials never enter application logs. */
 export interface VoiceSocket {
   readyState: number
@@ -10,40 +13,53 @@ export interface VoiceSocket {
   close(): void
 }
 export interface VoiceConnection { socket: VoiceSocket; /** The model the ticket was issued for; the session must name the same. */ model: string; release(): void }
-export interface VoiceJournal {
-  save(id: string, audio: Uint8Array): Promise<void>
-  remove(id: string): Promise<void>
-  clear(): Promise<void>
-}
-export type VoiceFailure = 'transcription' | 'storage' | 'offline-timeout' | 'device-free-credits-full'
+export type VoiceFailure = 'transcription' | 'incomplete' | 'offline-timeout' | 'device-free-credits-full'
 export interface VoiceState { recording: boolean; pending: boolean; offline: boolean }
 interface Dependencies {
   connect(): Promise<VoiceConnection>
   /** Read once per recording from Settings → General → Voice input language. */
   language: TranscriptionLanguage
-  journal: VoiceJournal
-  append(text: string): void
-  partial(text: string): void
+  files: SegmentTranscriber
+  /** The finished recording, one entry per segment; the same segments, in the same order, as `partial`. */
+  append(segments: readonly string[]): void
+  partial(segments: readonly string[]): void
   changed(state: VoiceState): void
   failure(kind: VoiceFailure, reason?: string): void
-  stopCapture?(): Promise<void>
+  autoStop?(): void
   completed?(): void
 }
-interface Turn { id: string; audio: Uint8Array; sealed: boolean; quiet: number; voiced: number }
-// Each turn is transcribed on its own, so it must end where the speaker paused: a fixed-length cut splits words, and a
-// scrap of a second or so comes back in another language. 300 ms of quiet ends a turn of 3 s or more; a shorter one
-// waits for the next phrase unless the speaker stops for a second. Quiet alone is never sent.
-const BYTES_PER_SECOND = 24000 * 2
-const PAUSE_BYTES = BYTES_PER_SECOND * 3 / 10
-const PHRASE_BYTES = BYTES_PER_SECOND * 3
-const LONG_PAUSE_BYTES = BYTES_PER_SECOND
-/** A turn with less speech than this between its pauses is a click or a breath, not a word; the model invents one for it. */
+type ServerEvent = Record<string, unknown>
+/**
+ * A few seconds of speech. While it is spoken the live model previews it. Once it ends, the live item is committed and
+ * the same audio goes to the file endpoint, whose text replaces the preview. Without a live model, or while it cannot
+ * be reached, the recording goes on with the file endpoint alone and has no preview.
+ *
+ * One live item per recording is not enough: the live model sometimes stops writing in the middle of an item, and drops
+ * everything said until the next commit. Five of six runs of two public recordings did.
+ */
+interface Segment {
+  chunks: Uint8Array[]
+  bytes: number
+  speech: number
+  sealed: boolean
+  /** Frames sent to the live model. */
+  sent: number
+  committed: boolean
+  item?: string
+  live: string
+  /** Speech sent since the live model last wrote a word. */
+  unheard: number
+  /** The live text may lack words, so only the file result can finish this segment. */
+  missed: boolean
+  /** No more live text will come. */
+  finished: boolean
+  file?: string
+  uploading: boolean
+  attempts: number
+}
+const FRAME_BYTES = BYTES_PER_SECOND / 10
 const MIN_SPEECH_BYTES = BYTES_PER_SECOND / 5
-const TURN_BYTES = BYTES_PER_SECOND * 15
-const MIN_TURN_BYTES = BYTES_PER_SECOND / 10
-/** Pauses are measured in 10 ms steps, not in the worklet's 100 ms chunks. */
 const STEP_BYTES = BYTES_PER_SECOND / 100
-const CUT_WINDOW_BYTES = STEP_BYTES * 5
 /** Mean square of PCM16 audio; it is speech above RMS 0.01 (the worklet's level 0.05). */
 const SPEECH_ENERGY = 0.01 ** 2
 function energyOf(chunk: Uint8Array) {
@@ -52,266 +68,469 @@ function energyOf(chunk: Uint8Array) {
   for (let i = 0; i + 1 < chunk.length; i += 2) { const value = view.getInt16(i, true) / 32768; sum += value * value }
   return sum / Math.max(1, chunk.length >> 1)
 }
-/** Quiet bytes at each end of a chunk; a chunk without a speech step is all quiet. */
-function quietEdges(chunk: Uint8Array) {
-  const quiet: boolean[] = []
-  for (let at = 0; at < chunk.length; at += STEP_BYTES) quiet.push(energyOf(chunk.subarray(at, at + STEP_BYTES)) <= SPEECH_ENERGY)
-  const first = quiet.indexOf(false)
-  if (first < 0) return { speech: false, lead: chunk.length, trail: chunk.length, voiced: 0 }
-  return { speech: true, lead: first * STEP_BYTES, trail: Math.max(0, chunk.length - (quiet.lastIndexOf(false) + 1) * STEP_BYTES),
-    voiced: quiet.filter(step => !step).length * STEP_BYTES }
-}
-function ends(turn: Turn, quiet: number) {
-  return quiet >= LONG_PAUSE_BYTES || (quiet >= PAUSE_BYTES && turn.audio.length - turn.quiet >= PHRASE_BYTES)
-}
-function joined(head: Uint8Array, tail: Uint8Array) {
-  const next = new Uint8Array(head.length + tail.length); next.set(head); next.set(tail, head.length); return next
+function speechBytes(chunk: Uint8Array) {
+  let total = 0
+  for (let at = 0; at < chunk.length; at += STEP_BYTES) {
+    const step = chunk.subarray(at, at + STEP_BYTES)
+    if (energyOf(step) > SPEECH_ENERGY) total += step.length
+  }
+  return total
 }
 const OFFLINE_LIMIT_MS = 120000
-const isTranscriptText = (event: Record<string, unknown>) => event.content_index === 0 && typeof event.item_id === 'string'
-  && (event.type === 'conversation.item.input_audio_transcription.delta' || event.type === 'conversation.item.input_audio_transcription.completed')
+const RECORDING_LIMIT_MS = 30 * 60 * 1000
+const SEND_WAIT_MS = 15000
+const STOP_WAIT_MS = 30000
+// Words came at most 1.4 s of speech apart in ten healthy public recordings, and over 2.1 s apart in every stall.
+const STALL_BYTES = 2 * BYTES_PER_SECOND
+// A second of silence is a pause to end a segment at, if it holds this much speech.
+const PAUSED_SPEECH_BYTES = 2 * BYTES_PER_SECOND
+const CONTEXT_CHARS = 96
+const ATTEMPTS = 2
+
+/** The voice service itself has no upstream credit (OpenAI error `type`/`code`): no retry can help. */
+const SERVICE_UNAVAILABLE = new Set(['insufficient_quota', 'credit_balance_exhausted'])
+function serviceUnavailable(event: ServerEvent): string | undefined {
+  const error = event.error as { code?: unknown; type?: unknown } | undefined
+  return [error?.code, error?.type].find((value): value is string => typeof value === 'string' && SERVICE_UNAVAILABLE.has(value))
+}
+
+/** Words of spaced scripts and single Chinese or Japanese characters, which take about as long to say. */
+function wordCount(text: string) {
+  return text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{N}])+/gu)?.length ?? 0
+}
 
 export class RealtimeTranscription {
-  private turns: Turn[] = []
-  private leadIn = new Uint8Array()
+  private segments: Segment[] = []
+  private readonly cutter = new SegmentCutter()
+  private leadIn: Uint8Array[] = []
+  private voiced = 0
+  private quiet = 0
+  private capturedBytes = 0
   private connection?: VoiceConnection
   private ready = false
   private connecting = false
   private active = true
   private recording = false
   private generation = 0
-  private serial = 0
-  private inFlight?: { turn: Turn; item?: string }
-  private earlyTranscription: Record<string, unknown>[] = []
+  /** The live model is gone, unlike one still connecting, which gets everything said so far. */
+  private interrupted = false
+  private limitTimer?: ReturnType<typeof setTimeout>
+  private stopping = false
+  private uploads = new AbortController()
+  private retryable = false
+  private deadline?: ReturnType<typeof setTimeout>
   private offline = false
+  /** The service offers no live model: record with the file endpoint alone. */
+  private filesOnly = false
+  private filesRefusal?: VoiceAccessError
+  /** Whether the file endpoint answered last time. Unknown at first. */
+  private answered?: boolean
   private reconnect?: ReturnType<typeof setTimeout>
   private offlineTimer?: ReturnType<typeof setTimeout>
   private responseTimer?: ReturnType<typeof setTimeout>
   private retryDelay = 1000
-  private writes = Promise.resolve()
   private drained?: () => void
   private finishPromise?: Promise<void>
   constructor(private readonly deps: Dependencies) {}
 
   async start() {
+    if (!this.active || this.recording || this.finishPromise) return
     this.recording = true
     this.publish()
+    void this.openFiles()
     await this.open()
   }
+  private async openFiles() {
+    const { signal } = this.uploads
+    try {
+      await this.deps.files.open(signal)
+      if (!signal.aborted) this.filesAnswered()
+    } catch (error) { if (!signal.aborted) this.filesFailed(error) }
+  }
+  private filesAnswered() {
+    this.answered = true
+    this.checkOffline()
+    if (this.recording) this.uploadMissed()
+  }
+  private filesFailed(error: unknown) {
+    if (error instanceof VoiceAccessError && !error.retryable) {
+      this.filesRefusal = error
+      if (this.filesOnly) this.refuse(error)
+      return
+    }
+    this.answered = false
+    this.checkOffline()
+  }
+  private refuse(error: VoiceAccessError) {
+    this.fail(error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription', error.reason)
+  }
+  private fail(kind: VoiceFailure, reason: string) {
+    this.deps.failure(kind, reason)
+    this.dispose(); this.publish()
+  }
+  /** Offline means that neither endpoint can be reached. Losing only the preview is not. */
+  private checkOffline() {
+    const offline = this.recording && !this.ready && this.answered === false
+    if (offline === this.offline) return
+    this.offline = offline
+    clearTimeout(this.offlineTimer)
+    if (offline) {
+      this.offlineTimer = setTimeout(() => {
+        this.deps.failure('offline-timeout')
+        this.autoStop()
+      }, OFFLINE_LIMIT_MS)
+    }
+    this.publish()
+  }
   audio(chunk: Uint8Array) {
-    if (!this.active || !this.recording || !chunk.length) return
-    const { speech, lead, trail, voiced } = quietEdges(chunk)
-    let turn = this.turns.at(-1)
-    // A pause that ends inside this chunk closes the phrase before it.
-    if (turn && !turn.sealed && speech && ends(turn, turn.quiet + lead)) this.close(turn)
-    if (!turn || turn.sealed) {
-      // Up to one pause of quiet before speech is kept as its lead-in.
-      if (!speech) { const quiet = joined(this.leadIn, chunk); this.leadIn = quiet.slice(Math.max(0, quiet.length - PAUSE_BYTES)); return }
-      turn = { id: String(++this.serial), audio: this.leadIn, sealed: false, quiet: 0, voiced: 0 }
-      this.leadIn = new Uint8Array(); this.turns.push(turn)
+    if (!this.active || !this.recording || this.stopping || !chunk.length) return
+    this.limitTimer ??= setTimeout(() => this.autoStop(), RECORDING_LIMIT_MS)
+    const remaining = RECORDING_LIMIT_MS * BYTES_PER_SECOND / 1000 - this.capturedBytes
+    const end = Math.min(chunk.length, remaining)
+    this.capturedBytes += end
+    for (let at = 0; at < end; at += FRAME_BYTES) {
+      this.capture(chunk.subarray(at, Math.min(end, at + FRAME_BYTES)))
     }
-    turn.audio = joined(turn.audio, chunk)
-    turn.voiced += voiced
-    turn.quiet = speech ? trail : turn.quiet + chunk.length
-    if (ends(turn, turn.quiet)) this.close(turn)
-    else if (turn.audio.length >= TURN_BYTES) this.cut(turn)
-    else this.save(turn)
+    if (end === remaining) this.autoStop()
+  }
+  private autoStop() {
+    if (!this.active || !this.recording || this.stopping) return
+    this.stopping = true
+    if (this.deps.autoStop) this.deps.autoStop()
+    else void this.finish()
+  }
+  private capture(chunk: Uint8Array) {
+    const speech = speechBytes(chunk)
+    this.quiet = speech ? 0 : this.quiet + chunk.length
+    // Keep a short lead-in. A click alone does not open a stream. After a second
+    // of silence stop paying for quiet, without losing the context of the phrase.
+    if (this.voiced < MIN_SPEECH_BYTES || this.quiet > BYTES_PER_SECOND) {
+      this.leadIn.push(chunk)
+      this.voiced += speech
+      if (!speech && this.quiet >= BYTES_PER_SECOND && this.voiced < MIN_SPEECH_BYTES) this.voiced = 0
+      if (!this.voiced || this.quiet > BYTES_PER_SECOND) this.leadIn = this.leadIn.slice(-3)
+      if (this.quiet > BYTES_PER_SECOND && (this.spoken?.speech ?? 0) >= PAUSED_SPEECH_BYTES) this.seal(this.spoken!)
+      if (this.voiced < MIN_SPEECH_BYTES || this.quiet > BYTES_PER_SECOND) return
+    } else this.leadIn.push(chunk)
+    for (const frame of this.leadIn) this.enqueue(frame)
+    this.leadIn = []
+  }
+  /** The segment being spoken. */
+  private get spoken() {
+    const last = this.segments.at(-1)
+    return last?.sealed ? undefined : last
+  }
+  private enqueue(chunk: Uint8Array) {
+    let segment = this.spoken
+    if (!segment) {
+      // Nobody hears the live model while it reconnects: this segment waits for its file result.
+      const lost = this.interrupted && !this.ready
+      segment = { chunks: [], bytes: 0, speech: 0, sealed: false, sent: 0, committed: false,
+        live: '', unheard: 0, missed: lost, finished: lost, uploading: false, attempts: 0 }
+      this.segments.push(segment)
+      this.publish()
+    }
+    const speech = speechBytes(chunk)
+    segment.chunks.push(chunk)
+    segment.bytes += chunk.length
+    segment.speech += speech
+    if (this.ready) segment.unheard += speech
+    if (segment.unheard >= STALL_BYTES) segment.missed = true
     this.pump()
+    if (this.cutter.add(energyOf(chunk), segment.missed && !segment.finished)) this.seal(segment)
   }
-  /** Ends a phrase in the middle of its pause: the soft onset of the next word below the speech level stays with that word. */
-  private close(turn: Turn) {
-    const at = turn.audio.length - (turn.quiet >> 2 << 1)
-    this.leadIn = turn.audio.slice(at)
-    turn.audio = turn.audio.slice(0, at); turn.sealed = true
-    if (turn.voiced < MIN_SPEECH_BYTES) this.drop(turn)
-    else this.save(turn)
+  private seal(segment: Segment) {
+    segment.sealed = true
+    this.cutter.restart()
+    this.pump()
+    this.upload(segment)
   }
-  private drop(turn: Turn) {
-    this.turns.splice(this.turns.indexOf(turn), 1)
-    this.write(() => this.deps.journal.remove(turn.id))
+  private upload(segment: Segment) {
+    // A click needs no file. A sound just as short that the live model did not hear may have been a word.
+    if (segment.uploading || segment.file !== undefined || segment.speech < (segment.missed ? 1 : MIN_SPEECH_BYTES)) return
+    segment.uploading = true
+    segment.attempts++
+    const { signal } = this.uploads
+    const before = this.texts(this.segments.indexOf(segment)).join('').slice(-CONTEXT_CHARS)
+    this.deps.files.transcribe(segment.chunks, before, signal).then(text => {
+      if (signal.aborted) return
+      segment.uploading = false
+      segment.file = text.trim()
+      this.filesAnswered()
+      this.preview()
+      this.settle()
+    }, error => {
+      if (signal.aborted) return
+      segment.uploading = false
+      this.filesFailed(error)
+      // While recording, the preview stands. Stop tries again, as does the next answer if there is no preview.
+      if (!this.active || !this.finishPromise || this.settled(segment)) return
+      if (segment.attempts < ATTEMPTS) this.upload(segment)
+      else this.settle()
+    })
   }
-  /** A phrase without a pause is cut in the quietest 50 ms of its last second, between syllables rather than through one. */
-  private cut(turn: Turn) {
-    let at = 0; let least = Infinity
-    for (let start = turn.audio.length - BYTES_PER_SECOND; start + CUT_WINDOW_BYTES <= turn.audio.length; start += STEP_BYTES) {
-      const energy = energyOf(turn.audio.subarray(start, start + CUT_WINDOW_BYTES))
-      if (energy < least) { least = energy; at = start + CUT_WINDOW_BYTES / 2 }
-    }
-    const rest: Turn = { id: String(++this.serial), audio: turn.audio.slice(at), sealed: false, quiet: 0, voiced: 0 }
-    rest.voiced = quietEdges(rest.audio).voiced
-    turn.audio = turn.audio.slice(0, at); turn.sealed = true
-    this.save(turn); this.turns.push(rest); this.save(rest)
+  /** Segments without a preview to stand in for a failed upload. */
+  private uploadMissed() {
+    for (const segment of this.segments) if (segment.sealed && segment.missed) this.upload(segment)
   }
-  private save(turn: Turn) {
-    const audio = turn.audio
-    this.write(() => this.deps.journal.save(turn.id, audio))
+  private text({ file, live }: Segment) {
+    // Losing over a quarter of the words is a stronger signal of truncation than of normal corrections. Not letters:
+    // a preview that took Chinese for English has more of them than the right text.
+    return file === undefined || wordCount(file) < wordCount(live) * 0.75 ? live : file
   }
-  finish(): Promise<void> {
+  private texts(end = this.segments.length) {
+    let before = ''
+    return this.segments.slice(0, end).map(segment => {
+      const text = this.text(segment)
+      const spaced = /[\p{Script=Latin}\d.,!?;:]$/u.test(before) && /^[\p{Script=Latin}\d]/u.test(text)
+      before = text || before
+      return spaced ? ' ' + text : text
+    })
+  }
+  private settled(segment: Segment) {
+    const { file, live, finished, missed, speech } = segment
+    // A quiet tail after the last cut holds no words to wait for.
+    if (!speech || file !== undefined && this.text(segment) === file) return true
+    if (!finished) return false
+    return file !== undefined || !missed && (speech < MIN_SPEECH_BYTES || !unexpectedScript(live, this.deps.language))
+  }
+  /** After Stop, each segment takes whichever complete text arrives first, so waiting for the file never adds time. */
+  private settle() {
+    if (!this.active || this.recording || !this.finishPromise || this.retryable) return
+    const waiting = this.segments.filter(segment => !this.settled(segment))
+    if (!waiting.length) this.commitText()
+    else if (waiting.some(segment => segment.finished && !segment.uploading)) this.incompleteResult()
+    else this.publish()
+  }
+  finish(mode: 'stop' | 'send' = 'stop'): Promise<void> {
     if (!this.active) return Promise.resolve()
     if (this.finishPromise) return this.finishPromise
     this.recording = false
-    const tail = this.turns.at(-1)
-    if (tail && !tail.sealed && tail.voiced < MIN_SPEECH_BYTES) this.drop(tail)
-    else if (tail && !tail.sealed) {
-      // The API rejects commits shorter than 100 ms. Pad only the final short tail with silence.
-      if (tail.audio.length < MIN_TURN_BYTES) {
-        const padded = new Uint8Array(MIN_TURN_BYTES); padded.set(tail.audio); tail.audio = padded
+    clearTimeout(this.limitTimer)
+    this.leadIn = []
+    this.waitForFinal(mode === 'send' ? SEND_WAIT_MS : STOP_WAIT_MS)
+    const tail = this.spoken
+    if (tail) {
+      if (tail.bytes < FRAME_BYTES) {
+        tail.chunks.push(new Uint8Array(FRAME_BYTES - tail.bytes))
+        tail.bytes = FRAME_BYTES
       }
-      tail.sealed = true
-      this.save(tail)
+      this.seal(tail)
     }
-    this.leadIn = new Uint8Array()
-    this.finishPromise = new Promise<void>(resolve => { this.drained = resolve })
-    this.publish(); this.pump(); this.completeIfDrained()
-    return this.finishPromise
+    this.uploadUnsettled()
+    this.publish()
+    this.settle()
+    return this.finishPromise!
+  }
+  private uploadUnsettled() {
+    for (const segment of this.segments) {
+      if (segment.uploading || this.settled(segment)) continue
+      segment.attempts = 0
+      this.upload(segment)
+    }
   }
   reconnectNow() {
-    if (!this.active || this.connection || this.connecting) return
+    if (!this.active || !this.recording) return
+    this.uploadMissed()
+    if (this.connection || this.connecting) return
     clearTimeout(this.reconnect)
     void this.open()
   }
+  get incomplete() { return this.retryable }
+  retry() {
+    if (!this.active || !this.retryable) return Promise.resolve()
+    this.retryable = false
+    this.waitForFinal(STOP_WAIT_MS)
+    this.uploadUnsettled()
+    this.publish()
+    this.settle()
+    return this.finishPromise!
+  }
+  acceptPreview() {
+    if (this.retryable) this.commitText()
+  }
   dispose() {
-    this.active = false; this.recording = false; this.generation++
-    clearTimeout(this.reconnect); clearTimeout(this.offlineTimer); clearTimeout(this.responseTimer)
-    this.closeConnection(); this.deps.partial('')
-    this.write(() => this.deps.journal.clear())
+    this.active = false; this.recording = false
+    this.disconnect()
+    clearTimeout(this.limitTimer)
+    clearTimeout(this.deadline)
+    this.uploads.abort()
+    this.segments = []; this.leadIn = []
+    this.deps.partial([])
     this.drained?.(); this.drained = undefined
   }
-  private publish() {
-    this.deps.changed({ recording: this.recording, pending: this.turns.length > 0, offline: this.offline })
+  private disconnect() {
+    this.generation++
+    clearTimeout(this.reconnect); clearTimeout(this.offlineTimer); clearTimeout(this.responseTimer)
+    this.closeConnection()
+    this.ready = false
   }
-  private write(operation: () => Promise<void>) {
-    this.writes = this.writes.then(operation).catch(() => this.fail('storage'))
+  private publish() {
+    this.deps.changed({ recording: this.recording, offline: this.offline,
+      pending: !this.retryable && this.segments.some(segment => !this.settled(segment)) })
   }
   private async open() {
-    if (!this.active || this.connecting) return
+    if (!this.active || this.connecting || this.retryable || this.filesOnly) return
     this.connecting = true
     const generation = ++this.generation
     try {
       const connection = await this.deps.connect()
       if (!this.active || generation !== this.generation) { connection.socket.close(); connection.release(); return }
       this.connection = connection
-      const socket = connection.socket
+      const { socket, model } = connection
+      // The preview is provisional, so ask for it early. Only this model takes a delay.
+      const transcription = { model, ...this.deps.language, ...(model === 'gpt-live-transcribe' && { delay: 'low' }) }
       socket.onopen = () => {
         if (generation !== this.generation) return
         try { socket.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: {
-          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: connection.model, ...this.deps.language }, turn_detection: null,
+          format: { type: 'audio/pcm', rate: 24000 }, transcription, turn_detection: null,
         } } } })) } catch { this.disconnected() }
       }
       socket.onmessage = event => {
         if (!this.active || generation !== this.generation) return
-        try { this.receive(JSON.parse(event.data) as Record<string, unknown>) } catch { this.fail('transcription') }
+        try { this.receive(JSON.parse(event.data) as ServerEvent) } catch { this.disconnected() }
       }
-      socket.onclose = event => {
-        if (!this.active || generation !== this.generation) return
-        if (event.code === 1008) this.fail('transcription')
-        else this.disconnected()
-      }
+      socket.onclose = () => { if (this.active && generation === this.generation) this.disconnected() }
       this.responseTimer = setTimeout(() => this.disconnected(), 15000)
       // Native WebSocket may already have opened while the credential factory was resolving.
       if (socket.readyState === 1) socket.onopen(new Event('open'))
     } catch (error) {
       if (!this.active || generation !== this.generation) return
-      if (error instanceof VoiceAccessError && !error.retryable) {
-        const kind = error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription'
-        this.deps.failure(kind, error.reason); this.dispose(); this.publish()
-      } else this.disconnected()
+      if (!(error instanceof VoiceAccessError) || error.retryable) this.disconnected()
+      else if (error.reason !== 'model_unavailable') this.refuse(error)
+      else if (this.filesRefusal) this.refuse(this.filesRefusal)
+      else {
+        this.filesOnly = this.interrupted = true
+        this.loseLive(...this.segments)
+        this.settle()
+      }
     } finally { this.connecting = false }
   }
-  private receive(event: Record<string, unknown>) {
-    const flight = this.inFlight
-    if (flight && !flight.item && isTranscriptText(event)) {
-      this.earlyTranscription.push(event)
-      return
-    }
+  private receive(event: ServerEvent) {
     switch (event.type) {
-      case 'session.updated':
-        clearTimeout(this.responseTimer); clearTimeout(this.offlineTimer)
-        this.ready = true; this.offline = false; this.retryDelay = 1000; this.publish(); this.pump(); break
-      case 'input_audio_buffer.committed':
-        if (flight && typeof event.item_id === 'string') {
-          flight.item = event.item_id
-          const early = this.earlyTranscription; this.earlyTranscription = []
-          early.forEach(item => { if (this.inFlight === flight && item.item_id === flight.item) this.receive(item) })
-        }
-        break
-      case 'conversation.item.input_audio_transcription.delta':
-        if (flight?.item === event.item_id && event.content_index === 0 && typeof event.delta === 'string') {
-          this.partial += event.delta; this.deps.partial(this.partial)
-        }
-        break
-      case 'conversation.item.input_audio_transcription.completed':
-        if (!flight || flight.item !== event.item_id || event.content_index !== 0 || typeof event.transcript !== 'string') break
-        clearTimeout(this.responseTimer)
-        // Final text replaces the editor's provisional marker; clear it only after insertion.
-        this.deps.append(event.transcript)
-        this.deps.partial(''); this.partial = ''
-        this.turns.shift(); this.inFlight = undefined; this.earlyTranscription = []
-        this.write(() => this.deps.journal.remove(flight.turn.id))
-        this.publish(); this.pump(); this.completeIfDrained(); break
-      case 'conversation.item.input_audio_transcription.failed':
-      case 'error': this.fail('transcription'); break
+      case 'session.updated': this.listen(); break
+      case 'input_audio_buffer.committed': this.segmentOf(event); break
+      case 'conversation.item.input_audio_transcription.delta': this.receiveDelta(event); break
+      case 'conversation.item.input_audio_transcription.completed': this.receiveFinal(event); break
+      case 'conversation.item.input_audio_transcription.failed': this.loseLive(this.segmentOf(event)); this.settle(); break
+      case 'error': this.receiveError(event); break
     }
   }
-  private partial = ''
+  private receiveError(event: ServerEvent) {
+    const reason = serviceUnavailable(event)
+    if (reason) this.fail('transcription', reason)
+    else this.disconnected()
+  }
+  private listen() {
+    clearTimeout(this.responseTimer)
+    this.ready = true
+    this.checkOffline()
+    const cut = this.spoken
+    if (cut?.finished) {
+      // Bursting an old recording into a fresh connection can return a successful
+      // but truncated transcript. Preview from a new segment, with fresh samples only.
+      if (cut.speech >= MIN_SPEECH_BYTES) this.seal(cut)
+      // Hardly begun, so the new connection hears it whole. Otherwise the rest of it would have no preview.
+      else Object.assign(cut, { sent: 0, item: undefined, live: '', unheard: 0, missed: false, finished: false })
+    }
+    this.publish(); this.pump()
+  }
+  /** Items start and are committed in order, so an unknown one belongs to the first segment without one. */
+  private segmentOf(event: ServerEvent) {
+    const { item_id: id } = event
+    if (typeof id !== 'string' || (event.content_index ?? 0) !== 0) return
+    const segment = this.segments.find(({ item }) => item === id)
+      ?? this.segments.find(({ item, sent, finished }) => !item && sent && !finished)
+    if (!segment || segment.finished) return
+    segment.item = id
+    return segment
+  }
+  private receiveDelta(event: ServerEvent) {
+    const segment = this.segmentOf(event)
+    if (!segment || typeof event.delta !== 'string') return
+    segment.live += event.delta
+    this.retryDelay = 1000
+    if (/[\p{L}\p{N}]/u.test(event.delta)) segment.unheard = 0
+    this.preview()
+  }
+  private receiveFinal(event: ServerEvent) {
+    const segment = this.segmentOf(event)
+    if (!segment?.committed || typeof event.transcript !== 'string') return
+    const { seconds } = (event.usage ?? {}) as { seconds?: number }
+    if (seconds !== undefined && (seconds + 1) * BYTES_PER_SECOND < segment.bytes) segment.missed = true
+    segment.live = event.transcript
+    segment.finished = true
+    if (!this.segments.some(({ committed, finished }) => committed && !finished)) clearTimeout(this.responseTimer)
+    this.preview(); this.publish(); this.settle()
+  }
+  private preview() { this.deps.partial(this.texts()) }
   private pump() {
-    if (!this.active || !this.ready || this.inFlight) return
-    const turn = this.turns[0]
-    if (!turn?.sealed) return
-    const flight = { turn }
-    const generation = this.generation
-    this.inFlight = flight
-    // Persist before transmission: a lost socket replays the whole unfinished turn.
-    void this.writes.then(() => {
-      if (!this.active || this.inFlight !== flight || generation !== this.generation || !this.ready) return
-      const socket = this.connection!.socket
-      try {
-        // Keep each base64 frame small, including when replaying an offline turn.
-        for (let offset = 0; offset < turn.audio.length; offset += 4800) {
-          const bytes = turn.audio.subarray(offset, offset + 4800)
-          let raw = ''; for (const byte of bytes) raw += String.fromCharCode(byte)
-          socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: btoa(raw) }))
+    if (!this.active || !this.ready) return
+    const { socket } = this.connection!
+    try {
+      for (const segment of this.segments) {
+        if (segment.committed || segment.finished) continue
+        while (segment.sent < segment.chunks.length) {
+          const frame = segment.chunks[segment.sent++]
+          socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: btoa(String.fromCharCode(...frame)) }))
+        }
+        if (!segment.sealed) return
+        segment.committed = true
+        if (this.recording) {
+          clearTimeout(this.responseTimer)
+          this.responseTimer = setTimeout(() => this.disconnected(), 30000)
         }
         socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }))
-        this.responseTimer = setTimeout(() => this.disconnected(), 30000)
-      } catch { this.disconnected() }
-    })
+      }
+    } catch { this.disconnected() }
+  }
+  /** Segments the live model will not finish keep their preview and wait for the file result. */
+  private loseLive(...segments: (Segment | undefined)[]) {
+    for (const segment of segments) if (segment && !segment.finished) segment.finished = segment.missed = true
   }
   private disconnected() {
     if (!this.active) return
+    // A working session that drops may mean the network is gone. One that never worked says nothing about it,
+    // unless nothing else can finish the recording.
+    if (this.ready || this.filesRefusal) this.answered = false
+    this.interrupted = true
     this.generation++; clearTimeout(this.responseTimer)
-    this.ready = false; this.inFlight = undefined; this.earlyTranscription = []; this.partial = ''; this.deps.partial('')
+    this.ready = false
+    this.loseLive(...this.segments)
     this.closeConnection()
-    if (!this.offline) {
-      this.offline = true
-      this.offlineTimer = setTimeout(() => {
-        this.deps.failure('offline-timeout')
-        void (this.deps.stopCapture?.() ?? Promise.resolve()).then(() => this.finish())
-      }, OFFLINE_LIMIT_MS)
-    }
+    if (!this.recording) { this.settle(); return }
+    this.checkOffline()
     this.publish()
     clearTimeout(this.reconnect)
     this.reconnect = setTimeout(() => { void this.open() }, this.retryDelay)
     this.retryDelay = Math.min(this.retryDelay * 2, 8000)
   }
-  private fail(kind: VoiceFailure) {
-    if (!this.active) return
-    this.deps.failure(kind)
-    this.dispose(); this.publish()
-  }
   private closeConnection() {
     const connection = this.connection; this.connection = undefined
     if (connection) { connection.socket.close(); connection.release() }
   }
-  private completeIfDrained() {
-    if (this.recording || this.turns.length || !this.active) return
-    this.active = false; this.generation++
-    clearTimeout(this.reconnect); clearTimeout(this.offlineTimer); clearTimeout(this.responseTimer)
-    this.closeConnection()
-    this.write(() => this.deps.journal.clear())
-    void this.writes.then(() => {
-      this.drained?.(); this.drained = undefined
-      this.deps.completed?.()
-    })
+  private commitText() {
+    const texts = this.texts()
+    if (texts.some(Boolean)) this.deps.append(texts)
+    this.dispose()
+    this.deps.completed?.()
+  }
+  private waitForFinal(limit: number) {
+    this.finishPromise = new Promise<void>(resolve => { this.drained = resolve })
+    this.deadline = setTimeout(() => this.incompleteResult(), limit)
+  }
+  /** Keep the preview and let the user ask again. */
+  private incompleteResult() {
+    if (!this.active || this.retryable) return
+    this.disconnect()
+    clearTimeout(this.deadline)
+    this.loseLive(...this.segments)
+    this.uploads.abort(); this.uploads = new AbortController()
+    for (const segment of this.segments) segment.uploading = false
+    this.offline = false
+    this.retryable = true
+    this.publish()
+    this.deps.failure('incomplete')
+    this.drained?.(); this.drained = undefined
   }
 }

@@ -21,7 +21,7 @@ final class GuguIOSHostAdapter {
         "sessionTimeline.sessionsList", "sessionTimeline.sessionOfAgent", "sessionTimeline.sessionCreateOptions",
         "sessionTimeline.sessionCreateModels", "sessionTimeline.sessionSnapshot", "sessionTimeline.sessionAfter",
         "sessionTimeline.sessionOlder", "sessionTimeline.sessionOptions",
-        "appSettings.get", "appSettings.getWithMeta",
+        "appSettings.get", "appSettings.getWithMeta", "sessions.attentionEvents",
     ]
     private static let mutations: Set<String> = [
         "sessionTimeline.sessionCreate", "sessionTimeline.sessionSend", "sessionTimeline.sessionRetry", "sessionTimeline.sessionRespond",
@@ -199,6 +199,16 @@ final class GuguIOSHostAdapter {
             if configured?.ownerId == ownerId { configured = nil; store = nil }
             if configuringBinding?.ownerId == ownerId { configuringBinding = nil }
             if retiringBinding?.ownerId == ownerId { retiringBinding = nil }
+        }
+    }
+
+    /// The sign-in has left this phone: drop whatever was configured for it without asking the backend to stop it, which
+    /// takes that sign-in. The caller stops the backend locally.
+    func sealForLocalExit() {
+        queue.sync {
+            generationLock.lock(); generation += 1; generationLock.unlock()
+            configurationSequence += 1
+            configured = nil; configuringBinding = nil; retiringBinding = nil; store = nil
         }
     }
 

@@ -1,6 +1,6 @@
 # Renderer Patterns
 
-All paths are relative to `apps/desktop/`.
+Paths starting with `apps/` are relative to the repository root.
 
 ## Modal System
 
@@ -34,9 +34,8 @@ Views use a registry + parameterized navigation pattern.
 
 - `apps/desktop/src/session/renderer/app/view-registry.ts` — view definitions (required `MainPanel`, optional
   `WrapView` and `TitlebarSlot`) plus navigation guards (`setupNavigationGuards`)
-- `apps/desktop/src/session/renderer/lib/layout/` — `provider.tsx`, `navigation-provider.tsx` (navigation and
-  param persistence), `layout-provider.tsx` (panel collapse/expand/drag state),
-  `panel-drag-store.ts`
+- Under `apps/desktop/src/session/renderer/lib/layout/`, see `provider.tsx` for the workspace view,
+  `navigation-provider.tsx` for navigation and parameters, and `layout-provider.tsx` for panel layout.
 
 **Key behaviors:**
 - `navigate(viewId, params?)` (from `useNavigate`) is type-safe; params are optional when all fields are optional
@@ -62,37 +61,25 @@ Views use a registry + parameterized navigation pattern.
 - Historical output comes from the main-process screen snapshot; do not add renderer-side buffering
 - `sessionId` format: `makePtySessionId(projectId, scopeId, leafId)` from
   `apps/desktop/src/session/shared/core/pty/ptySessionId.ts` — deterministic
-- Panel drag pauses resizing to avoid jank (`apps/desktop/src/session/renderer/lib/layout/panel-drag-store.ts`)
+- Trace panel sizing in `lib/layout/panel-resize-handle.tsx` and terminal sizing in `lib/pty/use-pty-pane-resize.ts` under the renderer.
 
-## React Query Context Pattern
+## Reading and updating state
 
-Context providers use React Query for data fetching with optimistic updates:
+Start with the [client state model](../../../../docs/design/client-state-model.md).
+Identify the owner of a value before adding a subscription. For server key/value
+state, define the read on a replica and subscribe to the relevant key with
+`useReplica(model, [id])`. [replica.ts](../../src/lib/replica.ts) owns the
+underlying query. Use `useAppSettingsKey(key)` for an individual setting.
 
-```tsx
-// Pattern used in AppSettingsProvider, ProjectProvider, etc.
-const { data } = useQuery({ queryKey: ['resource'], queryFn: () => rpc.ns.get() });
-const mutation = useMutation({
-  mutationFn: (args) => rpc.ns.update(args),
-  onMutate: async (args) => {
-    // optimistic update via queryClient.setQueryData
-  },
-  onError: () => {
-    // rollback via queryClient.setQueryData with previous snapshot
-  },
-});
-```
-
-**Rules:**
-- Contexts combine React Query + local state, not standalone useState
-- Use `useAppSettingsKey(key)` for fine-grained per-setting hooks
-- Optimistic updates must include rollback on error
+Keep write failures distinct. Remove a reversible optimistic layer on failure.
+Leave a retryable outbox operation in the outbox. See the model's write rules
+before choosing either path.
 
 ## State Outside React
 
 For state that must survive React unmounts or be shared across unrelated components:
 
-- **`useSyncExternalStore`-compatible stores** — e.g., `panelDragStore` in `apps/desktop/src/session/renderer/lib/layout/`
-- **Cross-feature stores** — `apps/desktop/src/session/renderer/lib/stores/` (navigation, dependencies, resource monitor, ...)
-- **MobX task and project stores** — `apps/desktop/src/session/renderer/features/sessions/stores/` and
-  `apps/desktop/src/session/renderer/features/projects/stores/`; access them through selectors
-  (`session-selectors.ts`, `project-selectors.ts`) and task view hooks, never directly
+- Use the [view state table](../../src/lib/session/viewStateTable.ts) for panel state that must survive remounting.
+- Cross-feature stores live in `apps/desktop/src/session/renderer/lib/stores/`.
+- Existing session and project stores use selectors under `features/sessions/stores/`
+  and `features/projects/stores/`. Access them through the selectors and view hooks.

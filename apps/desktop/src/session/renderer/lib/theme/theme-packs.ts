@@ -76,8 +76,6 @@ export type ResolvedPalette = {
   ground: string[];
   /** 直接写在窗口底上的次级字(侧栏的预览、计数、分组头)。 */
   groundMutedFg: string;
-  capsule: string;
-  capsuleHover: string;
   topicMark: string;
   topicMarkFg: string;
   ansi: Partial<Record<AnsiName, string>>;
@@ -163,10 +161,9 @@ function tameChroma(value: string, mode: ThemeMode): string {
 /**
  * @@@theme-ground — 界面减法(#3685)起,浅色窗口是一层底上浮着几张卡(--bg):咕咕默认是一条暖色渐变,最深的色标比 bg 低
  * 0.071 OKLab 亮度,30% 处走到 bg 的 23%,最右走到 48%。主题照这个形状,底取它自己的「低一档」(侧栏色,没有就 bg),
- * 色相是主题的;只把亮度压到至少这么深,❌ 卡片和底分不开(GitHub 亮的侧栏只比内容低 0.02)。胶囊是最深那个色标,悬停再深一档;
- * 话题图标的圆底在底和 bg 之间。深色窗口的底就是 page(tokens.css),这些由种子在那边自己推,主题不写。
+ * 色相是主题的;只把亮度压到至少这么深,❌ 卡片和底分不开(GitHub 亮的侧栏只比内容低 0.02)。话题图标的圆底在底和 bg 之间。深色窗口的底就是 page(tokens.css),这些由种子在那边自己推,主题不写。
  */
-const GROUND = { depth: 0.071, stops: [0, 0.23, 0.48], positions: ['0%', '30%', '100%'], capsuleHover: -0.024, topicMark: 0.26 } as const;
+const GROUND = { depth: 0.071, stops: [0, 0.23, 0.48], positions: ['0%', '30%', '100%'], topicMark: 0.26 } as const;
 
 function raiseContrast(color: string, surfaces: string[], min: number, mode: ThemeMode): string {
   let next = color;
@@ -235,8 +232,6 @@ export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalett
     okFg: guard('okFg', raw.ansi?.green ?? FALLBACK.ok),
     ground,
     groundMutedFg,
-    capsule: g0,
-    capsuleHover: shiftLightness(g0, GROUND.capsuleHover),
     topicMark,
     topicMarkFg: groundMutedFg,
     ansi: raw.ansi ?? {},
@@ -294,7 +289,7 @@ function paletteDeclarations(p: ResolvedPalette, mode: ThemeMode): string[] {
   if (mode === 'light') {
     lines.push(
       d('ground', groundCss(p.ground)), d('shell-muted-fg', p.groundMutedFg),
-      d('capsule-bg', p.capsule), d('capsule-hover', p.capsuleHover), d('topic-mark-bg', p.topicMark), d('topic-mark-fg', p.topicMarkFg),
+      d('topic-mark-bg', p.topicMark), d('topic-mark-fg', p.topicMarkFg),
     );
   }
   for (const name of ANSI_NAMES) {

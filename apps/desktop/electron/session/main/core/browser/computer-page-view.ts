@@ -2,10 +2,14 @@ import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
 import { leasePageProtocol } from './leased-page-protocol'
+import { cssPixelScreenshot } from './css-pixel-screenshot'
 
 const index = z.number().int().positive()
 const place = z.union([index, z.tuple([z.number().min(0).max(16_384), z.number().min(0).max(16_384)])])
 const text = z.string().max(100_000)
+/** Base64 characters. A larger picture is sent as a JPEG. */
+const LARGEST_PNG = 5 * 1024 * 1024
+
 /** Everything a script may ask of a page, whole: what is not named here cannot be asked. */
 export const computerPageAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('picture') }).strict(),
@@ -18,8 +22,8 @@ export const computerPageAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('value'), index, text }).strict(),
   z.object({ kind: z.literal('select'), index, text, prefix: text.optional(), suffix: text.optional(),
     selection: z.enum(['text', 'cursor_before', 'cursor_after']).default('text') }).strict(),
-  z.object({ kind: z.literal('type'), index: index.nullable(), text }).strict(),
-  z.object({ kind: z.literal('key'), index: index.nullable(), key: z.string().min(1).max(60) }).strict(),
+  z.object({ kind: z.literal('type'), index: place.nullable(), text }).strict(),
+  z.object({ kind: z.literal('key'), index: place.nullable(), key: z.string().min(1).max(60) }).strict(),
   z.object({ kind: z.literal('navigate'), url: z.string().min(1).max(16_384) }).strict(),
   z.object({ kind: z.literal('history'), go: z.enum(['back', 'forward', 'reload']) }).strict(),
   z.object({ kind: z.literal('wait'), text: z.string().min(1).max(1_000), gone: z.boolean().default(false), timeoutMs: z.number().int().min(0).max(60_000).default(10_000) }).strict(),
@@ -269,11 +273,11 @@ export function computerPageView(page: WebContents, options: {
         if (!found) throw new Error(`Element ${action.index} does not contain that text`)
       },
       type: async action => {
-        if (action.index !== null) await focus(action.index)
+        if (action.index !== null) await into(action.index)
         await cdp('Input.insertText', { text: action.text })
       },
       key: async action => {
-        if (action.index !== null) await focus(action.index)
+        if (action.index !== null) await into(action.index)
         await key(action.key)
       },
       navigate: async action => {
@@ -288,6 +292,8 @@ export function computerPageView(page: WebContents, options: {
         await cdp('Page.navigateToHistoryEntry', { entryId: entry.id })
       },
     }
+    /** Where typed text goes: the element of that number, or what a click at that point leaves focused. */
+    const into = (at: Place) => typeof at === 'number' ? focus(at) : acting.click({ kind: 'click', at, button: 'left', count: 1 })
     if (action.kind in reading) return (reading[action.kind as keyof typeof reading] as Do)(action)
     await (acting[action.kind as keyof typeof acting] as Do)(action)
     await settle(signal)
@@ -326,14 +332,11 @@ export function computerPageView(page: WebContents, options: {
     return [`${page.getTitle()} — ${page.getURL()}`, ...(lines.length ? lines : ['No changes.'])].join('\n')
   }
 
-  /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale. */
+  /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale (@@@css-pixel-picture). */
   async function picture(cdp: (method: string, params?: Record<string, unknown>) => Promise<unknown>): Promise<string> {
-    type View = { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
-    const { cssLayoutViewport: { pageX: x, pageY: y, clientWidth: width, clientHeight: height }, layoutViewport } =
-      await cdp('Page.getLayoutMetrics') as { cssLayoutViewport: View; layoutViewport: View }
-    const scale = width / layoutViewport.clientWidth
-    const { data } = await cdp('Page.captureScreenshot', { format: 'png', ...(scale === 1 ? {} : { clip: { x, y, width, height, scale } }) }) as { data: string }
-    return data
+    const png = (await cssPixelScreenshot(cdp, { format: 'png' })).data
+    // A large view full of photos makes a PNG no link to an account's process takes; the JPEG has the same pixels.
+    return png.length <= LARGEST_PNG ? png : (await cssPixelScreenshot(cdp, { format: 'jpeg', quality: 80 })).data
   }
 
   return {

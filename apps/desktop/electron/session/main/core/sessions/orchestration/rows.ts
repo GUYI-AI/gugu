@@ -14,15 +14,17 @@ import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
 import { sessionReportedModels } from '../session-reported-model';
 import { sessionParentId, sessionSpawnerId } from '../utils';
-import { sessionName } from '../session-name';
 import { transportOf } from '../session-row-readers';
 import type { SessionCallerContext, SessionPreview, SessionRow, SessionSnapshot } from './types';
 
 export { allSessionRows, projectSessionRows, transportOf } from '../session-row-readers';
 
-/** Share the UI preview, dropping its row keys and returning failures per session. */
+/**
+ * Share the UI preview, dropping its row keys and returning failures per session. Read once: a timeline it opens goes
+ * when read, as a batch of rows opens one per child (`TimelineEntry.once`).
+ */
 export async function sessionPreview(sessionId: string): Promise<SessionPreview> {
-  const read = await readSessionPreview(sessionId);
+  const read = await readSessionPreview(sessionId, undefined, { once: true });
   if (!read.ok) return { error: read.error };
   const { entries, ...rest } = read.value;
   return { ...rest, entries: entries.map(({ id: _id, ...entry }) => entry) };
@@ -75,15 +77,24 @@ export function snapshot(
   row: SessionRow,
   summaries: Record<string, SessionSummary>,
   model: SessionModel,
+  title: string,
 ): SessionSnapshot {
-  const metadata = sessionMetadata(row);
-  const summary = metadata.transport === 'acp' ? summaries[row.id] : undefined;
-  if (!summary) return { ...metadata, model, runtime: null };
-  const { rateLimitReadAt: _internal, ...runtime } = summary;
-  return { ...metadata, model, runtime };
+  return { ...sessionMetadata(row, title), model, runtime: sessionState(row, summaries).runtime };
 }
 
-export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' | 'runtime'> {
+/** A session's state, without its name: what a stop reports, a session this home cannot name included (@@@session-outside-home). */
+export function sessionState(
+  row: SessionRow,
+  summaries: Record<string, SessionSummary>,
+): Pick<SessionSnapshot, 'session_id' | 'transport' | 'status' | 'detail' | 'runtime'> {
+  const transport = transportOf(row);
+  const summary = transport === 'acp' ? summaries[row.id] : undefined;
+  const runtime = summary ? (({ rateLimitReadAt: _internal, ...rest }) => rest)(summary) : null;
+  return { session_id: row.id, transport, status: sessionStatus(row), detail: parseAgentStatusDetail(row.agentStatusDetail, parseAgentStatus(row.agentStatus)), runtime };
+}
+
+/** The title is the caller's: a list passes the name its listing source gave (session-row-readers.ts); a read of one session by id passes `sessionName(row)`. */
+export function sessionMetadata(row: SessionRow, title: string): Omit<SessionSnapshot, 'model' | 'runtime'> {
   const transport = transportOf(row);
   const status = parseAgentStatus(row.agentStatus);
   const remoteSpawner = row.config?.spawnedByRemote;
@@ -94,7 +105,7 @@ export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' 
     ...(!row.spawnedBySessionId && remoteSpawner ? { spawned_by_device_id: remoteSpawner.deviceId } : {}),
     parent_session_id: sessionParentId(row),
     chat_id: sessionBornInChatId(row.config),
-    title: sessionName(row),
+    title,
     provider_id: row.provider ?? 'unknown',
     transport,
     status: sessionStatus(row),

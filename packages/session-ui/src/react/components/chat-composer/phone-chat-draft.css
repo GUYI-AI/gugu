@@ -1,6 +1,17 @@
-/* Only the phone chat host with an in-flow attachment picker uses this draft layout. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 116px; -webkit-font-smoothing: auto; }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 152px; }
+/* Reserve one 36px microphone key, another for Send when present, and 8px of clearance. The keys are 32px high: the
+   compact composer keeps the input area plus the keyboard within 5/9 of the screen. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 44px; --phone-key-height: 32px; --phone-send-inset: 0 2px; -webkit-font-smoothing: auto; }
+/* The key row under the text: the 32px keys 4px off the card's edge, 2px clear of the text, and room for the notification capsule's line at a larger system text size. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-key-band: max(38px, calc(var(--lh-caption) + 14px)); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 80px; }
+/* The phone queue is a row on the opaque dock, not a second rounded input card. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-queued-prompts'] {
+  border: 0;
+  background: var(--bg);
+  border-radius: 0;
+}
+/* Its words stand on the line of the input's own, 16px in (4 + 12). */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-queued-prompt-id] { padding-inline-start: 12px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'] {
   border-radius: 24px;
   background: var(--muted);
@@ -21,12 +32,13 @@
   border-radius: 24px;
   background: transparent;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'] {
-  min-height: calc(60px + var(--lh-prose));
-  max-height: calc(60px + 4 * var(--lh-prose));
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'],
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice][data-phone-chat-actions] [data-slot='composer-input'] {
+  min-height: calc(8px + var(--gg-phone-key-band) + var(--lh-prose));
+  max-height: calc(8px + var(--gg-phone-key-band) + 3 * var(--lh-prose));
   margin-inline-end: 0;
   padding-inline: 16px;
-  border-bottom-width: 48px;
+  border-bottom-width: var(--gg-phone-key-band);
   border-radius: 20px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded][data-phone-chat-actions] [data-slot='composer-input'] {
@@ -34,33 +46,46 @@
   max-height: none;
   margin-inline-end: 0;
   padding-inline: 16px;
-  border-bottom-width: 48px;
+  border-bottom-width: var(--gg-phone-key-band);
   border-radius: 0;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] { padding: 8px 8px 0; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] { display: flex; flex-direction: column; flex-wrap: nowrap; padding: 8px 0 0; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] > :not([data-slot='composer-attachment-files']) { margin-inline: 8px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] > :is([data-slot='composer-attachment-error'], [data-slot='composer-attachment-status']) { align-self: flex-start; padding-inline: 8px; }
+/* The line under the files says why and offers Retry, and stays in view when the failed file scrolls away. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-retry'] { display: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] {
   position: absolute;
   right: 4px;
-  bottom: 4px;
+  bottom: 8px; /* the middle of the one-line 48px capsule */
   z-index: 2;
   display: flex;
   align-items: center;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-phone-send], [data-voice-microphone]) {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-send], [data-voice-microphone]) {
   width: var(--phone-key-width, 36px);
   min-width: var(--phone-key-width, 36px);
   height: var(--phone-key-height, 40px);
   min-height: var(--phone-key-height, 40px);
   margin: 0;
+  position: relative;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) {
+/* The 36x32 boxes keep their painted layout and pitch. A transparent 6px extension at each
+   block edge gives the same native button a 44px hit span without competing for its neighbor's column. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-send], [data-voice-microphone])::after,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle]::after {
+  content: ''; position: absolute; inset: -6px 0;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button[data-voice-microphone] {
   color: var(--muted-fg);
   padding: 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: var(--phone-send-inset, 4px 2px); }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > :is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) > svg,
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] [data-phone-glyphs] svg {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:is([data-phone-multiline], [data-phone-notice]) [data-slot='composer-phone-chat-tools'] { bottom: 4px; }
+/* A one-line draft with the notification capsule is as high as a one-line draft with the editor key: typing on does not move the card until a line is added. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice]:not([data-phone-multiline], [data-phone-expanded]) [data-slot='composer-input'] { border-top-width: 8px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > [data-voice-microphone] > svg {
   width: 24px;
   height: 24px;
   stroke-width: 1.75;
@@ -78,8 +103,8 @@
   margin: 0 0 4px 4px;
   width: 36px;
   min-width: 36px;
-  height: 40px;
-  min-height: 40px;
+  height: 32px;
+  min-height: 32px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] button[data-voice-microphone][data-listening] { color: var(--live); }
 /* Provisional widgets are contenteditable=false; don't inherit the phone input's final-text color. */
@@ -110,38 +135,45 @@
 /* Let overflowing text continue under the signed top fade; the button band remains outside the scrollport. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'] {
   border-top-width: 0;
-  padding-top: 12px;
+  padding-top: 8px;
+}
+/* Keep the overflowing compact text above the keys’ transparent hit extension.
+   Moving the scrollport (not its end padding) keeps its text and clip together.
+   The first 2px are blank top inset; the card and the key band stay in flow. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'][data-phone-draft-overflow] {
+  position: relative;
+  inset-block-start: -2px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-input'] {
-  mask-image: linear-gradient(to bottom, transparent, black var(--gg-phone-draft-fade, 0px), black calc(100% - 48px), transparent calc(100% - 48px));
+  mask-image: linear-gradient(to bottom, transparent, black var(--gg-phone-draft-fade, 0px), black calc(100% - var(--gg-phone-key-band)), transparent calc(100% - var(--gg-phone-key-band)));
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'][data-phone-editor-scrolled] { --gg-phone-draft-fade: 16px; }
 
-/* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area. */
+/* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area.
+   An open keyboard covers the bottom safe area, so the part it covers is no longer padded (@@@phone-keyboard-inset). */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] {
+  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
+}
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
-  padding: 0 12px calc(8px + env(safe-area-inset-bottom));
+  padding: 0 12px var(--gg-phone-editor-under);
   border-radius: 0;
   animation: none; /* growPhoneEditor moves it from the compact card */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
   right: 16px;
-  bottom: calc(12px + env(safe-area-inset-bottom));
+  bottom: calc(4px + var(--gg-phone-editor-under));
 }
 
-/* Paint a true circle independently of the action target. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] {
-  --phone-send-face: var(--live-light);
-  background-color: transparent;
-}
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send][data-composer-action='stop'] { --phone-send-face: var(--danger-solid); }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send]::before {
+/* Animate the Send face independently of the touch target. Stop uses the shared session button. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-composer-action='send'] { background-color: transparent; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-composer-action='send']::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: var(--phone-send-face);
+  background: var(--live-light);
   pointer-events: none;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] > svg { position: relative; }
@@ -153,28 +185,35 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] svg path { stroke-width: 2.5; }
 
-/* Only completed photo-only drafts use the signed fixed-size horizontal filmstrip. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'][data-ready-photos] {
+/* The signed fixed-size horizontal filmstrip, one row whatever is in it: a picture is a 56px square, a file a 148px tile
+   with its name, and neither changes size with its state. What went wrong stands under it and does not scroll with it. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-files'] {
   display: flex;
+  gap: 8px;
+  padding-inline: 8px;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'] {
   width: 56px;
   height: 56px;
+  aspect-ratio: auto;
   background: var(--bg);
-  animation: gg-phone-photo-pop 180ms cubic-bezier(.2, 0, 0, 1);
 }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='image'] { animation: gg-phone-photo-pop 180ms cubic-bezier(.2, 0, 0, 1); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='file'] { gap: 8px; width: 148px; padding: 0 28px 0 8px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='file'] > [data-slot='composer-attachment-label'] { display: flex; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='file'] > span:first-child { width: 20px; height: 20px; background: transparent; }
 @keyframes gg-phone-photo-pop { from { transform: scale(.6); opacity: 0; } }
 /* The tile alone rounds and clips the photo: a second clipped cell inside it would draw the corner twice. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] > span:has(> img) {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'] > span:has(> img) {
   overflow: visible;
   border-radius: 0;
   background: transparent;
 }
 
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment-trailing'] {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-trailing'] {
   top: 4px;
   right: 4px;
   background: transparent;
@@ -198,7 +237,7 @@
   display: grid;
   place-items: center;
   width: 36px;
-  height: 40px;
+  height: 32px;
   color: var(--text-secondary);
   opacity: 0;
   pointer-events: none;
@@ -240,5 +279,5 @@
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving])::before,
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving]) > svg { animation: none; }
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send-leaving], [data-phone-editor-key-leaving]) { display: none; }
-  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] { animation: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='image'] { animation: none; }
 }

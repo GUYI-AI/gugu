@@ -24,8 +24,6 @@ export const backend = {
   /** People's own rows, as they are read by id; `refuses`: those reads, and the `chats` ones, fail. */
   people: new Map<string, string>(), refuses: false,
   avatars: new Map<string, string>(), peopleGate: null as Promise<void> | null,
-  /** People a read by id does not answer for. */
-  unread: new Set<string>(),
   /** Which of them are agents of mine. */
   myAgents: new Set<string>(),
   /** Whom my_list answers without. */
@@ -85,7 +83,9 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
     case 'list_rosters': return { data: { complete: true, people: [...new Set((args.p_chat_ids as string[]).flatMap(id => backend.rosters.get(id)?.seats.map(seat => (seat as string[])[0]!) ?? []))]
       .map(id => ({ id, type: 'human', display_name: backend.people.get(id) ?? id })), rooms: (args.p_chat_ids as string[]).flatMap((id) => {
       const room = backend.rosters.get(id)
-      return room ? [{ chat_id: id, complete: true, roster_v: room.v, seats: room.seats }] : []
+      // Every seat has its join point and read; a fixture that gives fewer has the backfill's (0: there before any message).
+      const whole = (seat: unknown[]) => seat.length >= 7 ? seat : [...seat, ...Array(Math.max(0, 5 - seat.length)).fill(null), 0, 0].slice(0, 7)
+      return room ? [{ chat_id: id, complete: true, roster_v: room.v, seats: room.seats.map(seat => whole(seat as unknown[])) }] : []
     }) }, error: null }
     case 'is_member': return { data: server.isMember(args.p_chat_id as string), error: null }
     case 'list_topics_of_chat': return { data: server.topics(args.p_source_chat_id as string).map(id => ({ chat_id: id, source_message_id: 'm' })), error: null }
@@ -118,11 +118,9 @@ export async function supabaseMock() {
   } }) }) })
   const users = (table: string) => ({ select: () => ({ in: (_column: string, ids: string[]) => ({ abortSignal: async () => {
     asked.push({ name: table, ids })
-    // As the server had them when asked; a gate holds back only the answer.
-    const answer = backend.refuses ? refused : { data: ids.filter(id => !backend.unread.has(id)).map(id => ({ id, avatar: backend.avatars.get(id), display_name: backend.people.get(id) ?? id, ...(backend.myAgents.has(id) ? { type: 'agent', owner_user_id: ME } : { type: 'human' }),
-      bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
     if (backend.peopleGate) await backend.peopleGate
-    return answer
+    return backend.refuses ? refused : { data: ids.map(id => ({ id, avatar: backend.avatars.get(id), display_name: backend.people.get(id) ?? id, ...(backend.myAgents.has(id) ? { type: 'agent', owner_user_id: ME } : { type: 'human' }),
+      bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
   } }) }) })
   return {
     identityDb: { from: users }, chatDb: { rpc, from },
@@ -169,7 +167,7 @@ export function goOnline(): void { backend.offline = false; socketServer.reachab
 export function resetBackend(): void {
   resetServer()
   asked.length = 0
-  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), avatars: new Map(), peopleGate: null, unread: new Set(), said: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldFail: false, heldReads: null, offline: false, refusing: new Set() })
+  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), avatars: new Map(), peopleGate: null, said: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldFail: false, heldReads: null, offline: false, refusing: new Set() })
 }
 
 /** Starts the account on this disk, as the app does when it is signed in or started again. */

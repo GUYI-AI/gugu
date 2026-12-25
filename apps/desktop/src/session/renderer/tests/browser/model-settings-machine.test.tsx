@@ -32,7 +32,6 @@ vi.mock('@/components/settings/FileStorageSection', () => ({ FileStorageSection:
 vi.mock('@/components/settings/GeneralSection', () => ({ GeneralSection: () => null }));
 vi.mock('@/components/usage/UsageSection', () => ({ UsageSection: () => null }));
 vi.mock('@/components/settings/PermissionsSection', () => ({ PermissionsSection: () => null }));
-vi.mock('@/features/team/TeamPage', () => ({ TeamPage: () => null }));
 vi.mock('@/mobile/phone-device/PhoneDeviceActionsPage', () => ({ PhoneDeviceActionsPage: () => null }));
 
 const state = vi.hoisted(() => ({ calls: [] as { machine: string | null; action: string; input?: unknown }[],
@@ -45,7 +44,7 @@ vi.mock('@/platform', async original => {
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
   const { observable } = await import('mobx');
   const hosts = observable.map<string, { device: RemoteHostDevice }>();
-  return { remoteHostsStore: { hosts, start: vi.fn(), canAddMachine: false,
+  return { remoteHostsStore: { hasReadDevices: true, hosts, start: vi.fn(), canAddMachine: false,
     device: (id: string) => hosts.get(id)?.device,
     connectionState: (id: string) => hosts.get(id)?.device.isOnline ? 'connected' : 'offline',
     cloudScope: () => null, wakeCloudComputer: vi.fn(),

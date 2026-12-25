@@ -148,7 +148,7 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
     delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
   })
-  const entry = (key: string) => readEntries().find(item => item.key === `card:${key}`)
+  const entries = (key: string) => readEntries().filter(item => item.key.startsWith(`card:${key}@`))
   const keys = () => persistentNotices.read().map((banner) => banner.key)
 
   it('ongoing 进那一叠、❌ 进提示条;同 key 原地更新,不叠', () => {
@@ -204,8 +204,8 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', description: '60%', deferred: true }])
     notify({ key: 'install', title: 'Codex install failed', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: false }])
-    // The bell keeps it as history: settled when the card went back to the deck as a new state.
-    expect(entry('install')).toMatchObject({ read: true, handled: { outcome: '' } })
+    // The bell keeps the one entry it wrote when the card was put off, as it was then.
+    expect(entries('install')).toMatchObject([{ kind: 'card', title: 'Installing Codex', read: false }])
   })
 
   it('✕ = 看过了:收进铃铛、已读;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
@@ -218,9 +218,10 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: false, read: false }])
     persistentNotices.defer('update')
     expect(persistentNotices.read()).toMatchObject([{ key: 'update', deferred: true, read: false }])
-    expect(entry('update')).toMatchObject({ read: false })
+    // Two leavings, two entries: the ✕ (read) and the Later (unread). Taking the card back changes neither.
+    expect(entries('update').map(item => [item.title, item.read])).toEqual([['Update failed', true], ['Update ready', false]])
     dismissNotice('update')
-    expect(entry('update')).toMatchObject({ read: true, handled: { outcome: '' } })
+    expect(entries('update').map(item => [item.title, item.read])).toEqual([['Update failed', true], ['Update ready', false]])
   })
 
   it('一次 ✕ 关掉以后跨重启还在：通知中心按账号存在本机，只认 key；这个窗口里换了说法（新状态）回到卡片叠、未读', () => {
@@ -256,10 +257,10 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     dismissNotice('later')
   })
 
-  it('事件 toast(error / warning)进铃铛、已读、不计数;回执不进', () => {
+  it('事件 toast(error / warning)当场已经说了,不进铃铛', () => {
     notify({ title: 'Upload failed', tier: 'error' })
-    notify({ title: 'Copied', tier: 'success' })
-    expect(readEntries().map(item => [item.kind, item.title, item.read])).toEqual([['event', 'Upload failed', true]])
+    notify({ title: 'Disk almost full', tier: 'warning' })
+    expect(readEntries()).toEqual([])
     expect(unreadCount()).toBe(0)
   })
 

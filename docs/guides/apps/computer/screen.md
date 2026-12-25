@@ -80,7 +80,7 @@ An input is `pointer` (`move`, `down`, `up`, with `x`, `y`, `button`), `wheel`, 
 
 <!-- table: handle GuguProjectionSource source -->
 - `source.id: string`: What `projection.mount` takes.
-- `source.publish(frame: Omit<ProjectionFrame, 'sequence'>): number`: A picture: base64 PNG, JPEG or WebP, at most 512 KB; `width` and `height` are the input's coordinates. Answers its sequence.
+- `source.publish(frame: Omit<ProjectionFrame, 'sequence'>): number`: A picture: base64 PNG, JPEG or WebP; `width` and `height` are the input's coordinates. Answers its sequence.
 - `source.present(presentation: ProjectionPresentation | null)` (API 58): The pointer, the target's name and what is being done, over the picture that shows; `null`: nothing.
 - `source.close()`: Ends it.
 <!-- /table -->

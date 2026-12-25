@@ -90,10 +90,27 @@ If a future implementation needs a new automatic read writer, it must either reu
 the pending-delivered queue plus `mark_read_on_deliver` or update this document
 with the equivalent proof.
 
-## Implementation anchors
+## Current implementation
 
-- Pending delivered queue: `packages/core/src/local/agent/deliveredReadMarkers.ts`
-- Agent delivery path (ACP): `packages/core/src/local/agent/deviceCommandRuntime.ts`
-- `UserPromptSubmit` flush: `packages/core/src/local/agent/freeformCapture.ts`
-- Gap-safe RPC: `supabase/migrations/20260604010000_mark_read_on_deliver_identity_schema.sql`
-- Send path (ACP injected MCP, 取代已删的 `apps/terminal` CLI send): `apps/desktop/electron/mcp/gugu-im-server.mjs`
+The accepted flow above describes the terminal delivery target. The current
+inbox also handles sources that enter a host queue. A read receipt alone
+does not prove that the model saw the message or started a turn.
+
+- [The inbox reader](../../packages/core/src/local/agent/agentInboxReader.ts)
+  settles a directly accepted delivery at admission. For queued input,
+  enqueueing transfers responsibility to the host. The [session lifecycle](../../packages/core/src/local/session-life/step.ts)
+  emits `mark-source-read` on acceptance.
+- [The host](../../apps/desktop/electron/sessionpage/life-source-host.ts)
+  calls `markInboxRowsRead` for accepted inbox sources. When a person lets a
+  failed row go, it settles that row's sources on the cursor
+  (`settleInboxRowsOnCursor`) so no later pull hands them over again. A failed
+  row or one with an unknown outcome stays unread; its source membership, not
+  the cursor, keeps it from being resent. These paths do not all wait for
+  `UserPromptSubmit`.
+- [The receipt writer](../../packages/core/src/local/agent/deliveredReadMarkers.ts)
+  calls `identity.mark_read_on_deliver` for a specific message. An earlier gap
+  can hold back the group watermark even when an individual receipt exists.
+  The RPC implementation lives in the separate gugu-backend repository.
+
+For ACP delivery see [deviceCommandRuntime.ts](../../packages/core/src/local/agent/deviceCommandRuntime.ts).
+For sending see [the messaging tools](../../apps/desktop/electron/mcp/gugu-im-server.mjs).

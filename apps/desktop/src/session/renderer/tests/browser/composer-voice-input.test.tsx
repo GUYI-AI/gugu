@@ -17,7 +17,7 @@ function render(voice?: ComposerVoice, mobile = false, inFlowChat = false) {
   host ??= document.body.appendChild(document.createElement('div'))
   host.style.width = mobile ? '400px' : '768px'
   root ??= createRoot(host)
-  root.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} voice={voice} phoneChatActions={inFlowChat ? { expressions: '表情', attachment: '附件' } : undefined} editorApiRef={ref} onSubmit={vi.fn()} /></SessionLocalizationProvider>)
+  root.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} voice={voice} phoneChatActions={inFlowChat ? () => <div data-phone-composer-controls="">表情附件</div> : undefined} editorApiRef={ref} onSubmit={vi.fn()} /></SessionLocalizationProvider>)
 }
 afterEach(() => { root?.unmount(); host?.remove(); root = undefined; host = undefined })
 it('keeps provisional text out of serialization, appends after user edits and restores the original rich draft on cancel', async () => {
@@ -26,21 +26,31 @@ it('keeps provisional text out of serialization, appends after user edits and re
   ref.current!.insertMention({ id: 'member', label: 'member', name: '成员', kind: 'custom' })
   const before = ref.current!.getText()
   const dictation = ref.current!.beginDictation()!
-  dictation.partial('正在识别')
+  dictation.partial(['正在识别'])
   expect(ref.current!.getText()).toBe(before)
   const partial = host!.querySelector<HTMLElement>('.gugu-dictation-partial')!
   expect(partial.contentEditable).toBe('false')
-  dictation.append('第一句。')
+  dictation.append(['第一句。'])
   const input = host!.querySelector<HTMLElement>('[contenteditable="true"]')!
   await userEvent.click(input)
   await userEvent.keyboard('{Home}改过')
   const edited = ref.current!.getText()
-  dictation.partial('暂定'); dictation.append('第二句。')
+  dictation.partial(['暂定']); dictation.append(['第二句。'])
   expect(ref.current!.getText()).toBe(edited + '第二句。')
   dictation.restore()
   expect(ref.current!.getText()).toBe(before)
   expect(host!.querySelector('[data-mention-id="member"]')).not.toBeNull()
   expect(host!.querySelector('.gugu-dictation-partial')).toBeNull()
+})
+it('hides the placeholder while an empty composer shows provisional words', async () => {
+  render(); await until('editor ready', () => !!ref.current)
+  const placeholder = () => host!.querySelector('[data-slot="prompt-editor-placeholder"]')
+  await until('placeholder shown', () => !!placeholder())
+  const dictation = ref.current!.beginDictation()!
+  dictation.partial(['正在识别'])
+  await until('placeholder hidden', () => !placeholder())
+  dictation.partial([])
+  await until('placeholder back', () => !!placeholder())
 })
 it.each([false, true])('uses one recording row with cancel/stop/send and no banner (phone=%s)', async mobile => {
   const voice = { recording: true, busy: false, denied: false, offline: true, levels: [0, .5, 1], start: vi.fn(), cancel: vi.fn(), stop: vi.fn(), send: vi.fn() }
@@ -83,7 +93,9 @@ it('keeps the phone chat draft tools visible while listening and stops with the 
   await until('phone chat mic stays in its toolbar', () => !!host!.querySelector('[data-voice-microphone][data-listening]'))
   const button = host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
   expect(host!.querySelector('[data-slot="composer-voice-row"]')).toBeNull()
-  expect(host!.querySelector('[data-slot="composer-phone-chat-tools"]')?.textContent).toContain('表情附件')
+  const controls = host!.querySelector('[data-phone-composer-controls]')!
+  expect(controls.textContent).toBe('表情附件')
+  expect(controls.closest('[data-slot="composer-bar"]')).toBeNull()
   button.click()
   expect(voice.stop).toHaveBeenCalledOnce()
   expect(voice.start).not.toHaveBeenCalled()

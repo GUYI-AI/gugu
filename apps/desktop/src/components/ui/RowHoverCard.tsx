@@ -70,7 +70,7 @@ export function RowHoverCard({
         anchor={anchor} side={side} align={align}
         data-row-hover-card={card.list} data-row-hover-key={rowKey} data-occludes-browser-page=""
         role="dialog" aria-label={label}
-        onPointerLeave={(event) => card.leave(rowKey, event.relatedTarget)}
+        onPointerLeave={(event) => card.leave(rowKey, event.pointerType, event.relatedTarget)}
         className="data-[side=right]:pl-2 data-[side=left]:pr-2 data-[side=top]:pb-2 data-[side=bottom]:pt-2"
         surfaceClassName={className}
       >

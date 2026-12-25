@@ -118,7 +118,9 @@ function tools(owner: string, self: string) {
           keys.map((key) => body[key]))
         return result.rows[0]?.value ?? null
       } catch (error) {
-        throw new RpcHttpError(400, { detail: String((error as Error).message) })
+        // PostgREST 回 message / details / hint,客户端拼成 detail(rpcErrorDetail);hint 也带上,GCR01 才认得出。
+        const { message, detail, hint } = error as { message: string, detail?: string, hint?: string }
+        throw new RpcHttpError(400, { detail: [message, detail, hint].filter(Boolean).join(' — ') })
       }
     },
     restGet: async (path: string) => { throw new Error(`activity_chat_list must not read tables directly: ${path}`) },

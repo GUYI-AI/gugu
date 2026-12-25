@@ -16,15 +16,10 @@ import { localWorkspaceBackend } from '@renderer/features/sessions/workspace-bac
 import type { WorkspaceBrowserAttachment, WorkspaceBrowserBackend } from '@renderer/features/sessions/workspace-backend/workspace-browser-backend';
 import {
   registerWorkspaceBackend,
-  workspaceEvents,
   type WorkspaceBackend,
-  type WorkspaceRpc,
 } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import { setWorkspaceReachResolver } from '@renderer/features/sessions/workspace-backend/workspace-surface';
-import { events, onMachineEvent, rpc, rpcOn } from '@renderer/lib/ipc';
-import type { EventDefinition } from '@shared/lib/ipc/events';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
-import { gitRepoUpdateChannel, gitWorktreeUpdateChannel } from '@shared/core/git/events';
+import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { machineCodec, machineRegistry } from '@renderer/lib/machine-routing';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
@@ -52,55 +47,45 @@ function hasTool(deviceId: string, tool: 'terminal' | 'browser' | 'ports'): bool
 }
 
 /** 这个项目在哪台别的机器上(本机 = null)。 */
-export function machineOfProject(projectId: string): string | null {
+function machineOfProject(projectId: string): string | null {
   return machineRegistry.machineOf(projectId);
 }
 
-// ── 动词:与本机同一套,只有预览登记留在这台电脑 ──────────────────────────────────
+// ── 预览:登记在这台电脑的 `gugu-preview://`,字节按块从那台机器取(相对资源照常加载;路径由那台机器核)─────
 
-function machineRpc(deviceId: string): WorkspaceRpc {
-  const files = new Proxy(rpc.workspace.files, {
-    get(target, verb, receiver) {
-      if (verb !== 'createPreview') return Reflect.get(target, verb, receiver);
-      // HTML 预览:登记在这台电脑的 `gugu-preview://`,字节按块从那台机器取(相对资源照常加载;路径由那台机器核)。
-      const createPreview: WorkspaceRpc['files']['createPreview'] = async (projectId, workspaceId, filePath, documentHtml) => {
-        const [root, doc] = await Promise.all([
-          rpc.workspace.files.getAbsolutePath(projectId, workspaceId, '.'),
-          rpc.workspace.files.getAbsolutePath(projectId, workspaceId, filePath),
-        ]);
-        const unavailable = err({
-          type: 'fs_error' as const,
-          message: translateSessionMessage('remoteWorkspace.pageUnavailable', { device: deviceLabel(deviceId) }),
-        });
-        if (!root.success || !doc.success) {
-          // 人看到的只是一句「没能打开」—— 那台机器拒绝的原文进日志,❌ 吞掉(否则只能靠复现去猜是哪一步)。
-          log.warn('[machine-preview] workspace path unavailable', {
-            deviceId,
-            filePath,
-            root: root.success ? 'ok' : root.error,
-            document: doc.success ? 'ok' : doc.error,
-          });
-          return unavailable;
-        }
-        const result = await rpc.workspace.files.createRemotePreview({
-          projectId,
-          workspaceId,
-          machine: { deviceId, ...machineCodec(deviceId).outbound({ projectId, workspaceId }) },
-          root: root.data.path,
-          surface: 'pane',
-          documentPath: doc.data.path,
-          documentHtml,
-          failureCopy: remotePageFailureCopy(deviceLabel(deviceId)),
-        });
-        return result.success && result.data.url ? ok({ previewId: result.data.previewId, url: result.data.url }) : unavailable;
-      };
-      return createPreview;
-    },
+async function createMachinePreview(
+  deviceId: string,
+  ...[projectId, workspaceId, filePath, documentHtml]: Parameters<WorkspaceBackend['createPreview']>
+): ReturnType<WorkspaceBackend['createPreview']> {
+  const [root, doc] = await Promise.all([
+    rpc.workspace.files.getAbsolutePath(projectId, workspaceId, '.'),
+    rpc.workspace.files.getAbsolutePath(projectId, workspaceId, filePath),
+  ]);
+  const unavailable = err({
+    type: 'fs_error' as const,
+    message: translateSessionMessage('remoteWorkspace.pageUnavailable', { device: deviceLabel(deviceId) }),
   });
-  // rpc 客户端是代理(命名空间现取),❌ 展开复制;同样用代理只换 files 那一格。
-  return new Proxy(rpc.workspace, {
-    get: (target, ns, receiver) => (ns === 'files' ? files : Reflect.get(target, ns, receiver)),
-  }) as WorkspaceRpc;
+  if (!root.success || !doc.success) {
+    // 人看到的只是一句「没能打开」—— 那台机器拒绝的原文进日志,❌ 吞掉(否则只能靠复现去猜是哪一步)。
+    log.warn('[machine-preview] workspace path unavailable', {
+      deviceId,
+      filePath,
+      root: root.success ? 'ok' : root.error,
+      document: doc.success ? 'ok' : doc.error,
+    });
+    return unavailable;
+  }
+  const result = await rpc.workspace.files.createRemotePreview({
+    projectId,
+    workspaceId,
+    machine: { deviceId, ...machineCodec(deviceId).outbound({ projectId, workspaceId }) },
+    root: root.data.path,
+    surface: 'pane',
+    documentPath: doc.data.path,
+    documentHtml,
+    failureCopy: remotePageFailureCopy(deviceLabel(deviceId)),
+  });
+  return result.success && result.data.url ? ok({ previewId: result.data.previewId, url: result.data.url }) : unavailable;
 }
 
 // ── 浏览器:localhost 转到那台机器,`file:` 从那台机器取 ─────────────────────────────
@@ -261,7 +246,9 @@ function backendFor(deviceId: string): WorkspaceBackend {
   if (!found) {
     found = {
       machine: { kind: 'remote', deviceId, label: () => deviceLabel(deviceId) },
-      rpc: machineRpc(deviceId),
+      // 动词与本机同一套,rpc 按 id 把调用送到那台机器。
+      rpc: rpc.workspace,
+      createPreview: (...args) => createMachinePreview(deviceId, ...args),
       browseDirectory: (_workspaceId, path) => rpcOn(deviceId).files.browseDirectory({ type: 'local', path }),
       elsewhere: true,
       browser: machineBrowser(deviceId),
@@ -281,19 +268,11 @@ function backendFor(deviceId: string): WorkspaceBackend {
         } catch (error) {
           const code = remoteErrorCode(error);
           log.error('[session/vcs] set remote git identity failed', { deviceId, code });
-          if (code === 'unknown_method') {
-            return { ok: false, message: translateSessionMessage('remoteWorkspace.identity.tooOld', { device: deviceLabel(deviceId) }) };
-          }
         }
         return { ok: false, message: translateSessionMessage('remoteWorkspace.identity.failed', { device: deviceLabel(deviceId) }) };
       },
     };
     backends.set(deviceId, found);
-    // 工作区的事件(文件变了 / git 状态)在那台机器上订,由这里在渲染层发出(workspace-backend.ts 抬头):
-    // 用到那台机器上的工作区时才有这份后端,所以只有打开着的远程项目才收它的文件与 git 推送。
-    for (const event of [fileChangesChannel, gitWorktreeUpdateChannel, gitRepoUpdateChannel] as EventDefinition<unknown>[]) {
-      onMachineEvent(deviceId, event, (data) => workspaceEvents.emit(event, data));
-    }
   }
   return found;
 }

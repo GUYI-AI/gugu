@@ -18,17 +18,16 @@ import { Unknown } from '../ui/Unknown'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import '../../i18n/registerMainCatalog'
 import { rendererLogger } from '../../lib/log'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '../../lib/installationCapabilities'
 import { GuguSubscriptionRow } from '../../session/renderer/features/settings/subscriptions/GuguSubscriptionRow'
 import { AccountLoginMethods } from './AccountLoginMethods'
 import { PasswordRecoveryGroup } from '../password/PasswordRecovery'
 import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettings'
 
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
-import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
-import { AccountIdentityMigration } from '@/features/team/AccountIdentityMigration'
+import { edition } from '@gugu/edition/renderer'
 import { isImeComposing } from '@/lib/ime'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const log = rendererLogger('settings/account')
 
@@ -42,11 +41,24 @@ interface AccountSectionProps {
 type AccountEdit = { nickname?: string; bio?: string; occupation?: { draft: Occupation | null } }
 const ACCOUNT_EDIT = { conversation: '', panel: 'settings/account', persist: false }
 
+function AccountBioField({ mobile, value, placeholder, onChange, onKeyDown }: {
+  mobile: boolean
+  value: string
+  placeholder: string
+  onChange: (value: string) => void
+  onKeyDown: React.KeyboardEventHandler<HTMLInputElement>
+}) {
+  const field = { id: 'settings-account-bio', className: 'gg-settings-input window-no-drag-region', value, placeholder }
+  return mobile
+    ? <textarea {...field} rows={2} onChange={event => onChange(event.target.value)} />
+    : <input {...field} data-field="wide" onKeyDown={onKeyDown} onChange={event => onChange(event.target.value)} />
+}
+
 export function AccountSection({ user, updateUser, logout, mobile = false }: AccountSectionProps) {
+  const billing = useCapability('billing')
   const { t } = useTranslation('settings')
   const { t: tMain } = useTranslation('main')
-  const { t: tTeam } = useTranslation('team')
-  const teamAccount = hasTeamAccountMarker(user)
+  const managed = edition.account.useManaged()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;
@@ -67,7 +79,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const [logoutError, setLogoutError] = useState('')
 
   // Occupation uses the same private settings row as onboarding. A failed read cannot open the editor.
-  const settingsRow = useReplica(ownSettings, user?.id && !teamAccount ? ['user'] : null)
+  const settingsRow = useReplica(ownSettings, user?.id && !managed ? ['user'] : null)
   const occupationReading = settingsRow.state === 'value' ? { ...settingsRow, value: parseOccupation(settingsRow.value) } : settingsRow
   const updateDraft = (patch: AccountEdit) => { setEdit(patch); setSaved(false) }
   const savedOccupation = occupationReading.state === 'value' ? JSON.stringify(occupationReading.value) : null
@@ -85,7 +97,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     if (occupationReading.state === 'error') return { kind: 'error' as const, message: t('account.occupationReadFailed') }
     return { kind: 'unknown' as const }
   })()
-  const occupationDirty = !teamAccount && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
+  const occupationDirty = !managed && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
   const occupationInvalid = occupationDirty && !occupationComplete(occupation.draft)
 
   const dirty = nickname.trim() !== savedName || bio !== savedBio || occupationDirty
@@ -152,14 +164,14 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   }
   const requestLogout = () => { void handleLogout() }
   const occupationField = () => <SettingsRow
-    stack
-    layout="field"
+    className="gg-phone-account-occupation"
+    stack={!mobile}
+    layout={mobile ? 'row' : 'field'}
     title={<label htmlFor="settings-account-occupation">{t('account.occupation')}</label>}
     description={occupation.kind === 'ready' && refreshFailure(settingsRow) ? <RefreshFailed reading={settingsRow} /> : undefined}
     control={occupation.kind !== 'ready' ? (
       occupation.kind === 'unknown' ? <Unknown className="h-8 w-full max-w-xs" /> : (
-        <span className="gg-settings-row-value flex items-center gap-2" role="alert">{occupation.message}
-          <Button variant="secondary" size="sm" onClick={retryOf(settingsRow)}>{t('staleRead.retry', { ns: 'common' })}</Button></span>
+        <ReadFailed kind="item" className="min-h-9 items-center" message={t('account.occupationUnread')} onRetry={retryOf(settingsRow)} />
       )
     ) : (
       <span className="flex w-full flex-col gap-2">
@@ -196,7 +208,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       </span>
     )}
   />
-  const avatarField = () => <SettingsGroup presentation="summary">
+  const avatarField = () => <SettingsGroup className="gg-account-profile-photo" presentation="summary">
     <SettingsRow
       title={user?.nickname ?? t('account.avatar')}
       description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : t('account.avatar')}
@@ -212,7 +224,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           title={t('account.uploadAvatar')}
         >
           <span className="gg-avatar-upload-frame">
-            <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size="md" />
+            <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size={mobile ? 44 : 'md'} />
             {avatarUploading && (
               <span className="gg-avatar-upload-busy">
                 <span className="gg-avatar-upload-spinner" />
@@ -225,7 +237,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
   </SettingsGroup>
   const page = () => <SettingsPage data-testid="settings-account">
-    {teamAccount && <TeamAccountMembership />}
+    <edition.account.Membership />
     <SettingsNote>{t('account.intro')}</SettingsNote>
 
     {/* Identity summary and labelled editors retain the original save/upload paths. */}
@@ -246,23 +258,14 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           />
         )}
       />
-      {!teamAccount && occupationField()}
+      {!managed && occupationField()}
       <SettingsRow
         stack
         layout="field"
         data-settings-span="full"
         title={<label htmlFor="settings-account-bio">{t('account.bio')}</label>}
-        control={(
-          <input
-            id="settings-account-bio"
-            className="gg-settings-input window-no-drag-region"
-            data-field="wide"
-            value={bio}
-            onChange={e => updateDraft({ bio: e.target.value })}
-            onKeyDown={saveOnEnter}
-            placeholder={t('account.bioPlaceholder')}
-          />
-        )}
+        control={<AccountBioField mobile={mobile} value={bio} placeholder={t('account.bioPlaceholder')}
+          onChange={value => updateDraft({ bio: value })} onKeyDown={saveOnEnter} />}
       />
       {/* 保存:表单的最后一行,靠右;状态(失败 / 已保存)在按钮左边。 */}
       <div className="gg-settings-actions">
@@ -274,15 +277,15 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       </div>
     </SettingsGroup>
 
-    {teamAccount ? <TeamAccountMethods /> : <>
-      {user && <AccountLoginMethods key={user.id} userId={user.id} onEmailChanged={email => updateUser(user.id, { email })} />}
+    {managed ? <edition.account.SignInMethods /> : <>
+      {user && <AccountLoginMethods key={user.id} userId={user.id} mobile={mobile} onEmailChanged={email => updateUser(user.id, { email })} />}
       {user && <PasswordRecoveryGroup />}
       <ReferralAccountPreview />
     </>}
 
-    {mobile && !teamAccount && officialServicesEnabled() && <GuguSubscriptionRow />}
+    {mobile && !managed && billing && <GuguSubscriptionRow />}
 
-    {user && officialServicesEnabled() && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
+    {user && <edition.account.Migration user={user} />}
 
     {/* Account-wide action stays below the editor and its save feedback. */}
     <SettingsGroup
@@ -299,8 +302,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           </Button>
         )}
       />
-      <SettingsRow title={tTeam('accountSwitch')} description={tTeam('accountSwitchNote')}
-        control={<Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut}>{tTeam('accountSwitch')}</Button>} />
+      <SettingsRow title={t('account.switch')} description={t('account.switchNote')}
+        control={<Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut}>{t('account.switch')}</Button>} />
       {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
     </SettingsGroup>
   </SettingsPage>

@@ -13,8 +13,6 @@ export class PasswordPermissionError extends Error {
   constructor(readonly code: Code) { super(code); this.name = 'PasswordPermissionError' }
 }
 export const passwordUnavailable = () => new PasswordPermissionError('password_permission_unavailable')
-const thenable = (value: unknown): value is PromiseLike<unknown> => Boolean(value &&
-  (typeof value === 'object' || typeof value === 'function') && 'then' in value)
 
 /** Per-check facts only; no approval, capability or submission state. */
 export class PasswordFactWindow {
@@ -38,17 +36,15 @@ export class PasswordFactWindow {
   bind(check: () => void): void { this.checks.push(check); this.assertCurrent() }
 
   capture<T>(fact: LivePasswordFact<T>): T {
-    if (!fact || typeof fact.generation !== 'string' || !fact.generation.trim()
-      || !(fact.signal instanceof AbortSignal) || typeof fact.assertCurrent !== 'function') throw passwordUnavailable()
+    if (!fact.generation.trim()) throw passwordUnavailable()
     const generation = fact.generation, revoked = fact.signal, verify = fact.assertCurrent.bind(fact)
     const value = canonicalJson(fact.value)
     this.currentSignal = anySignal([this.currentSignal, revoked])
     const matches = () => fact.generation === generation && fact.signal === revoked && !revoked.aborted && canonicalJson(fact.value) === value
     this.bind(() => {
       if (!matches()) throw passwordUnavailable()
-      const result: unknown = verify()
-      if (thenable(result)) { void Promise.resolve(result).catch(() => {}); throw passwordUnavailable() }
-      if (result !== undefined || !matches()) throw passwordUnavailable()
+      verify()
+      if (!matches()) throw passwordUnavailable()
     })
     return fact.value
   }

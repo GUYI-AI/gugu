@@ -22,10 +22,10 @@ export const terminalContextMenuActionChannel = defineEvent<{
   action: TerminalContextMenuAction;
 }>('terminal-context-menu:action');
 
-// Menu events (main → renderer, no payload)
+// Menu events (main → renderer)
 export const menuOpenSettingsChannel = defineEvent<void>('menu:open-settings');
 /** 应用菜单的「关闭」(⌘W):交给渲染层按同一份登记处理 —— 有页签先关页签,没有才关窗。 */
-export const menuCloseChannel = defineEvent<boolean>('menu:close');
+export const menuCloseChannel = defineEvent<{ tabFirst: boolean; frameName?: string }>('menu:close');
 /** 渲染层向主进程认领(true)或放下(false)「关闭」:没人认领时主进程自己关窗。 */
 export const menuCloseHandlerChannel = defineEvent<boolean>('menu:close-handler');
 export const menuQuitRequestedChannel = defineEvent<void>('menu:quit-requested');
@@ -139,7 +139,7 @@ export const sessionManageTabsResultChannel = defineEvent<SessionPaneTabsResult 
  * A page hears one file or folder of a session on another machine: that machine's file changes reach the window only, so main asks
  * the window to listen and to tell it (`app-file-watches-elsewhere`).
  */
-export const appFileWatchElsewhereChannel = defineEvent<{ key: string; sessionId: string; on: boolean } & ({ file: string } | { folder: string })>('session:app-file-watch-elsewhere');
+export const appFileWatchElsewhereChannel = defineEvent<{ key: string; workspace: string; on: boolean } & ({ file: string } | { folder: string })>('session:app-file-watch-elsewhere');
 /** A file call its machine is too old for: the window says so, with the way to update that machine. */
 export const appFileMachineOutdatedChannel = defineEvent<{ deviceId: string; label: string }>('session:app-file-machine-outdated');
 export const appFileHeardElsewhereChannel = defineEvent<{ key: string; change: ExtensionFileChangeBatch }>('session:app-file-heard-elsewhere');

@@ -68,10 +68,10 @@ function AccountCount({ integrationId }: { integrationId: string }) {
   const { accounts, reachable } = useIntegrationAccounts(integrationId, true, { check: false });
   // Being read: a slot the count's size (❌ nothing, then the count pushed in).
   if (accounts.state === 'unknown') return reachable ? <Unknown className="w-14 text-xs" /> : null;
-  if (accounts.state === 'error' || !accounts.value.supported || accounts.value.accounts.length === 0) return null;
+  if (accounts.state === 'error' || accounts.value.length === 0) return null;
   return (
     <span className="shrink-0 text-xs text-foreground-muted">
-      {translate('integrations.accountCount', { count: accounts.value.accounts.length })}
+      {translate('integrations.accountCount', { count: accounts.value.length })}
     </span>
   );
 }

@@ -154,6 +154,14 @@
 [data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-header > :is(.gg-pane-title, .gg-pane-heading) {
   margin-top: calc((var(--control-h-lg) - var(--lh-heading)) / 2);
 }
+/* What the title counts goes on after it, on its line: every page's header is one height. A long title is what gives way. */
+[data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-heading-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+}
+[data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-heading .gg-pane-heading-title { flex: 0 1 auto; min-width: 0; }
+[data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-heading-subtitle { flex: none; }
 [data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-header > .gg-pane-actions {
   min-height: var(--control-h-lg);
 }
@@ -189,6 +197,10 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
+/* 「设备」 stands on the line of the title and the row icons. */
+[data-contacts-modal] .gg-pane[data-role='nav'] .gg-section-label {
+  padding-inline-start: calc(var(--spacing-2xl) - var(--spacing-sm));
+}
 [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row .gg-list-row-leading svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
@@ -210,7 +222,12 @@
 [data-contacts-modal] [data-contacts-content] {
   max-width: var(--settings-col-w);
   margin-inline: auto;
-  padding: var(--spacing-xs) var(--spacing-lg);
+  padding-block: var(--spacing-xs);
+}
+/* One left line: avatars and section names stand under the page's title; a row's own inset, where its hover and
+   selected fill shows, hangs outside that line. An error line has no such inset. */
+[data-contacts-modal] [data-contacts-content] > :not([role='alert']) {
+  margin-inline: calc(-1 * var(--row-pad));
 }
 /* 行字照设置导航:未选中 --muted-fg 常规字重,选中 --fg 中等字重,悬停转 --fg(settings.css .gg-settings-nav-item)。 */
 [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row .gg-list-row-title {
@@ -228,7 +245,7 @@
   [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row:hover .gg-list-row-title { color: var(--fg); }
 }
 
-/* @@@page-modal App 市场和 App 页用灰底(--sidebar)、白色卡片。
+/* @@@page-modal App 市场和 App 页用灰底(--sidebar)。
    App 页的内容是 App 自己的网页:它所在的那一格(data-extension-slot)当作一张白卡片,四周留出灰底;
    网页按这一格的圆角裁(extension-view-layer pageCorners)。 */
 /* 页的底读 --screen-ground(workspace-layout.tsx WorkspaceContentLayout),在弹窗这一层给它灰底。 */
@@ -238,12 +255,12 @@
 [data-page-modal] .mk-market-header {
   background: var(--sidebar);
 }
-[data-page-modal] .mk-market-card {
-  background: var(--card);
-}
 [data-page-modal='app'] [data-extension-slot] {
   margin: 0 var(--spacing-2xl) var(--spacing-2xl);
   border-radius: var(--radius-surface);
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
+
+/* 「新的请求」的三种行同一副骨架(设计 12-17):第二行一律 28 高,有没有按钮行高都一样。 */
+[data-contacts-modal] .nfp-reqrow .gg-list-row-line + .gg-list-row-line { height: 28px; }

@@ -3,9 +3,9 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Session } from '@supabase/supabase-js'
 import { authBoundedFetch } from './authBoundedFetch'
 import { withoutLibraryRetry } from './account/withoutLibraryRetry'
-import { withTeamPublish } from '../../shared/team-realtime'
+import { wrapDataClient } from '@gugu/edition/shared'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
-import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey } from '../../shared/auth-storage-keys'
+import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey, phoneSignInStorageKey } from '../../shared/auth-storage-keys'
 export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
 
 const mainAuthStorage = window.localStorage
@@ -105,6 +105,13 @@ export const mainAuthTemporaryStorage = {
   },
 }
 
+/** The phone's kept sign-ins of other accounts (@@@phone-sign-ins), in the native store the main one is in. */
+export const phoneSignInSecrets = {
+  get: (accountId: string): Promise<string | null> => ordered(async () => (await nativeAuthStorage.get({ key: phoneSignInStorageKey(accountId) })).value),
+  write: (accountId: string, value: string): Promise<void> => ordered(() => nativeAuthStorage.write({ key: phoneSignInStorageKey(accountId), value })),
+  remove: (accountId: string): Promise<void> => ordered(() => nativeAuthStorage.remove({ key: phoneSignInStorageKey(accountId) })),
+}
+
 export const mainAuthSessionStorage = {
   storage: {
     getItem: (key) => isAuthTemporaryStorageKey(key) ? mainAuthTemporaryStorage.getItem(key) : key !== MAIN_AUTH_STORAGE_KEY ? null : Capacitor.isNativePlatform() ? ordered(readNativeStorage) : mainAuthStorage.getItem(MAIN_AUTH_STORAGE_KEY),
@@ -164,46 +171,29 @@ const authClient = createGuguSupabaseClient({
 })
 export const supabase: Pick<typeof authClient, 'auth'> = authClient
 
-const teamPublishFetch: typeof fetch = (input, init) => fetch(input, init)
+const editionFetch: typeof fetch = (input, init) => fetch(input, init)
 
 /** The socket and every realtime channel are this client's, and only `lib/connection` uses them. */
-export const dataClient = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
+export const dataClient = wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
   accessToken: mainAccessToken,
   // The library's own reconnect is off (it has no switch: the longest timer there is). `lib/connection` reconnects.
   realtime: { reconnectAfterMs: () => 2 ** 31 - 1 },
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, teamPublishFetch)
+})), mainAccessToken, editionFetch)
 
-export const chatDb = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
+export const chatDb = wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'chat',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, teamPublishFetch)
-export const identityDb = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
+})), mainAccessToken, editionFetch)
+export const identityDb = wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'identity',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, teamPublishFetch)
+})), mainAccessToken, editionFetch)
 
 export async function getCurrentAuthUserId(): Promise<string> {
   const userId = getRendererSession()?.user.id
   if (!userId) throw new Error('Not authenticated')
   return userId
-}
-
-// #2115 — 失败条「重试」：把终态 error 的 agent.deliver 命令 CAS 回 pending（清 error/认领/完成痕迹），
-// 设备重新认领、全链路（listen-mode 门/投递 claim/bootstrap）原样重走 = 真重投递，非假按钮。
-// ⚠️ 这是一次 UPDATE:`command_created` 广播只挂在 INSERT 上,设备宿主也不再轮询(#5906)⇒ **调用方**必须在成功后
-//    `platform.notifyDeviceCommandsChanged?.()`,否则这条行要等下一个对账节拍才被取走。
-// CAS 语义：status 条件不满足（命令已被别处改走）→ 返回 false，调用方
-// 放弃本次重试，不盲改。owner RLS 允许更新这些列（migration 030，与 #2145 同一权限面）。
-export async function requeueErroredDeviceCommand(commandId: string): Promise<boolean> {
-  const { data, error } = await identityDb
-    .from('gugu_device_commands')
-    .update({ status: 'pending', error: null, claimed_at: null, claimed_by: null, claim_token: null, completed_at: null })
-    .eq('id', commandId)
-    .eq('status', 'error')
-    .select('id')
-  if (error) throw new Error(error.message)
-  return (data ?? []).length > 0
 }

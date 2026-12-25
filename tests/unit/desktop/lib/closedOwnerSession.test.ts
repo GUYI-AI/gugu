@@ -30,13 +30,17 @@ function harness(overrides: Partial<SessionCoordinatorDeps> = {}) {
 
 describe('trusted closure finalization preserves the active owner', () => {
   it('finalizes the closed owner locally without another live-auth logout or mirror clear', async () => {
-    const h = harness(); stops.push(h.coordinator.start()); await h.login(session())
+    const forget = vi.fn(async () => {})
+    const h = harness({ pageSignIns: { open: async () => null, renew: async () => { throw new Error('none') }, forget } })
+    stops.push(h.coordinator.start()); await h.login(session())
     vi.mocked(h.deps.clearMirror).mockClear(); vi.mocked(h.deps.clearPersistedSession).mockClear()
     await h.coordinator.finalizeClosedOwner('user-a')
     expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null })
     expect(h.deps.clearPersistedSession).toHaveBeenCalledWith(session(), expect.any(AbortSignal))
     expect(h.deps.signOut).not.toHaveBeenCalled(); expect(h.deps.clearMirror).not.toHaveBeenCalled()
     expect(h.deps.publishSession).toHaveBeenLastCalledWith('ACCOUNT_CLOSED', null)
+    // Its kept sign-in goes too: a closed account is never offered to switch to.
+    expect(forget).toHaveBeenCalledExactlyOnceWith('user-a')
   })
   it('refuses A closure finalization while B is current', async () => {
     const h = harness(); stops.push(h.coordinator.start()); await h.login(session('user-b'))

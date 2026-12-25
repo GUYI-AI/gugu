@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { app } from 'electron';
-import { fork } from '@gugu/core/local/childProcess';
+import { runWorkerRequest } from '../../../../foundation/worker-request';
 import type { ClaudeModelPolicy } from '@gugu/session-core/models/claude-model-policy';
 import { log } from '@main/lib/logger';
 import { desktopWorkerPath } from '../../worker-manifest';
@@ -54,27 +54,21 @@ export async function readManagedClaudeSettings(env: NodeJS.ProcessEnv, options:
   const timeoutMs = options.timeoutMs ?? READ_TIMEOUT_MS;
   if (!existsSync(worker)) throw new Error(`the reading process is not built: ${worker}`);
   const entry = await (options.sdkEntry ?? appSdkEntry)();
-  const childEnv: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOME: env.HOME ?? process.env.HOME };
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, HOME: env.HOME ?? process.env.HOME };
   if (env.CLAUDE_CONFIG_DIR?.trim()) childEnv.CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
   else delete childEnv.CLAUDE_CONFIG_DIR;
-  return new Promise((resolve, reject) => {
-    const child = fork(worker, [], { env: childEnv, execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
-    let reply: unknown;
-    let stderr = '';
-    const timer = setTimeout(() => {
-      reject(new Error(`no answer within ${timeoutMs} ms`));
-      child.kill('SIGKILL');
-    }, timeoutMs);
-    child.stderr?.setEncoding('utf8');
-    child.stderr?.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-500); });
-    child.on('error', (error) => { clearTimeout(timer); reject(error); });
-    child.on('message', (message) => { reply = message; });
-    child.once('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0 && reply !== undefined) resolve(reply);
-      else reject(new Error(`exited with ${code}${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
-    });
-    child.send({ sdkEntry: entry }, (error) => { if (error) child.kill('SIGKILL'); });
+  let stderr = '';
+  return runWorkerRequest(worker, { sdkEntry: entry }, {
+    env: childEnv, timeoutMs, serialization: 'json',
+    stderr: chunk => { stderr = (stderr + chunk).slice(-500); },
+    closed: code => new Error(`exited with ${code}${stderr.trim() ? `: ${stderr.trim()}` : ''}`),
+    decode(reply) {
+      if (!reply || typeof reply !== 'object' || Array.isArray(reply)
+        || Object.keys(reply).some(key => !['availableModels', 'deniedModels', 'availableModelsMatch'].includes(key))) {
+        throw new Error('Invalid managed Claude settings response');
+      }
+      return reply;
+    },
   });
 }
 

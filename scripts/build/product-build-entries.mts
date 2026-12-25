@@ -11,7 +11,7 @@ export const workerFiles = Object.values(desktopWorkers).map(({ file }) => file)
 const workers = Object.fromEntries(Object.values(desktopWorkers).map(({ entry, file }) =>
   [file.replace(/\.js$/, ''), fileURLToPath(new URL(`../../apps/desktop/electron/session/${entry}`, import.meta.url))]))
 export const desktopMainEntries: Record<string, string> = {
-  main: 'electron/main.ts',
+  main: 'electron/window-entry.ts',
   // 咕咕 server(product spec):同一份主进程、同一次构建,只是没有窗口 —— 共用 chunk,❌ 另起一套。
   server: 'electron/server-entry.ts',
   'emdash-main-bridge': 'electron/sessionpage/emdash-main-bridge.ts',

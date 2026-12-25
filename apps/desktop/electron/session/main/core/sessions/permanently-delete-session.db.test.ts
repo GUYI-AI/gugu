@@ -23,6 +23,7 @@ mocks.managedRoot = join(mocks.userData, 'gugu-home', 'agent-homes', 'claude', '
 mocks.userRoot = join(mocks.userData, 'user-home', '.claude');
 
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: {}, nativeImage: {} }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.userData }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');

@@ -7,17 +7,15 @@ import { onSessionpageAgentProvisioned } from './emdash-agent-provisioning'
 import { onSessionpageBirthGroupJoin } from './sessionpage-birth-group-join'
 
 export function installSessionIdentityEvents({
-  sendToWindow, emdashBridge, onSessionpageSessionLive,
+  emdashBridge, onSessionpageSessionLive,
 }: {
-  sendToWindow: (channel: string, payload: object) => void
-  emdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'broadcastDeviceSessionHostEvent'> | null
+  emdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'emitSessionHostEvent'> | null
   onSessionpageSessionLive: (agentUserId: string, sessionId: string) => void
 }) {
   // Notify the local and remote session views once the roster identity is ready.
   // A task can render before provision and roster persistence, so its first share lookup can return null. Notify once when the identity lands instead of polling.
   function sendSessionpageIdentityEvent<T extends object>(event: EventDefinition<T>, payload: T): void {
-    sendToWindow(event.name, payload)
-    emdashBridge()?.broadcastDeviceSessionHostEvent(event.name, payload)
+    emdashBridge()?.emitSessionHostEvent(event, payload)
   }
 
   onSessionpageAgentProvisioned(({ sessionId, agentUserId, displayName }) => {

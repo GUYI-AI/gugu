@@ -1,4 +1,7 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { groupPanelError } from './groupPanelError'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import './phone-details.css'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
@@ -11,6 +14,8 @@ import { MEMBER_PICKER_SHEET, MemberPicker } from '../member-picker/MemberPicker
 import { Sheet } from '../ui/Sheet'
 import { GroupInviteActions, GroupInviteCode } from './GroupInviteShare'
 import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
+import { groupBotPollLine } from '../../lib/groups/groupBots'
+import { useGroupBots } from './useGroupBots'
 
 const reasonOf = (error: unknown) => String((error as Error)?.message ?? error)
 
@@ -29,6 +34,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   onReload: () => Promise<void>
 }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
   const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
   const requests = useReplica(myAgentJoinRequests, [chatId])
   const [busy, setBusy] = useState(false)
@@ -36,6 +42,10 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   const [notice, setNotice] = useState<string | null>(null)
   const inviteLink = useMemo(() => groupInviteLinkFor(settings), [settings])
   const reloadRequests = () => myAgentJoinRequests.refresh(chatId)
+  // gugu-dev#2745 A bot removed from this group can only come back here (外部接入); one waiting for approval is not removed.
+  const { bots } = useGroupBots(chatId)
+  const removedBots = useMemo(() => new Map((bots ?? []).filter((bot) => !bot.seated && !bot.pending).map((bot) => [bot.id, bot])), [bots])
+  const returningBots = useMemo(() => new Map([...removedBots].map(([id, bot]) => [id, bot.origin])), [removedBots])
 
   const add = async (ids: string[]): Promise<string[] | void> => {
     setBusy(true)
@@ -70,16 +80,22 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   }
 
   // Not read yet: an agent's line is a placeholder, ❌ its usual line that then turns into「审批中」.
-  const agentNote = (id: string) => requests.state === 'unknown' ? <Unknown className="w-16" />
+  const botNote = (id: string) => {
+    const bot = removedBots.get(id)
+    return bot ? groupBotPollLine(t, bot, Date.now()) : undefined
+  }
+  const agentNote = (id: string) => botNote(id) ?? (requests.state === 'unknown' ? <Unknown className="w-16" />
     : requests.state !== 'value' ? undefined
     : requests.value.get(id) === 'pending' ? t('group.picker.agentRequestPending')
-    : requests.value.get(id) === 'rejected' ? t('group.picker.agentRequestRejected') : undefined
+    : requests.value.get(id) === 'rejected' ? t('group.picker.agentRequestRejected') : undefined)
   const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
 
   return (
-    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} ariaLabel={t('group.picker.title')}>
+    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} focusFrame={mobile} fullScreenMobile={false} mobileHeight="87dvh" testId="group-add-members-sheet" ariaLabel={t('group.picker.title')}>
       <MemberPicker
         title={t('group.picker.title')}
+        heading={mobile ? <PhoneBottomSheetHeader title={t('group.picker.title')} closeLabel={t('common.close')} onClose={onClose} /> : undefined}
+        underlineMobileSources={mobile}
         confirmLabel={(count) => (count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add'))}
         busy={busy}
         busyLabel={t('group.picker.adding')}
@@ -87,7 +103,8 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
         initialSelectedIds={initialSelectedIds}
         peopleDenied={canInviteHumans ? undefined : humanDeniedHint ?? t('group.picker.humanPermissionHint')}
         agentNote={agentNote}
-        actions={inviteLink ? <GroupInviteActions inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
+        returningBots={returningBots}
+        actions={inviteLink ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         footer={error || notice || requestsError ? (
           <p role={error || !notice ? 'alert' : 'status'} className={error || !notice ? '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]' : '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'}>{error ?? notice ?? requestsError}</p>

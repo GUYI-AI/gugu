@@ -20,6 +20,7 @@ import { useRecentSessions, type SessionParams } from './recent-session-pages';
 import { ScreenBlockContext } from './screen-block-context';
 import { ScreenFrame, screenDropHandlers } from './screen-frame';
 import { screenPark, sessionPageHost, sessionPageHosts } from './screen-block-boxes';
+import { holdAnimations } from '@gugu/session-shared/animation-visibility';
 import { FILLS_BOX, placeIn } from '@renderer/lib/layout/place-in';
 import { createPortal } from 'react-dom';
 import { DropHighlightLayer, hideDropHighlight } from '@renderer/lib/drop-highlight';
@@ -180,6 +181,12 @@ const RetainedSessionPage = memo(function RetainedSessionPage({
   // screen's.
   const host = sessionPageHost(sessionId);
   useLayoutEffect(() => { if (!host.isConnected) placeIn(host, screenPark.current); });
+  // A peek shows the page in the park, outside a SurfaceBox.
+  useLayoutEffect(() => {
+    if (!peekBox) return;
+    holdAnimations(host, false);
+    return () => holdAnimations(host, true);
+  }, [host, peekBox]);
   useLayoutEffect(() => () => { host.remove(); sessionPageHosts.delete(sessionId); }, [host, sessionId]);
   const place = useMemo(() => ({ blockId, focused, multi }), [blockId, focused, multi]);
   return createPortal(

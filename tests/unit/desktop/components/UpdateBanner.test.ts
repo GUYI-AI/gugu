@@ -104,39 +104,137 @@ describe('#7496 left rail update entry', () => {
     expect(button()?.getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('keeps the ready action when a later check reports another state', async () => {
+  it('restores the download action when the host ends a silent download', async () => {
+    await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
+    await fire(UI_EVENTS.updateStatus, { status: 'downloading' })
+    await fire(UI_EVENTS.updateStatus, { status: 'available' })
+    expect(button()?.getAttribute('aria-disabled')).not.toBe('true')
+    expect(button()?.getAttribute('aria-label')).toBe('更新')
+  })
+
+  it('removes the ready action when the channel withdraws the update', async () => {
     await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
     await fire(UI_EVENTS.updateStatus, { status: 'downloaded' })
     await fire(UI_EVENTS.updateStatus, { status: 'available' })
-    await fire(UI_EVENTS.updateStatus, { status: 'not-available' })
-    await fire(UI_EVENTS.updateStatus, { status: 'error' })
     expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
-    await act(async () => { button()!.click() })
-    expect(installUpdate).toHaveBeenCalledOnce()
+    await fire(UI_EVENTS.updateStatus, { status: 'not-available' })
+    expect(button()).toBeNull()
+    await fire(UI_EVENTS.updateStatus, { status: 'error' })
+    expect(button()).toBeNull()
+    expect(installUpdate).not.toHaveBeenCalled()
   })
 })
+describe('a closed phone update card', () => {
+  const offer = (version: string) => fire(UI_EVENTS.updateStatus, { status: 'available', updateInfo: { version } })
+  const close = () => act(async () => { (banner()!.querySelector('[data-notice-close]') as HTMLButtonElement).click() })
+
+  it('stays closed for that release and does not keep the next one away, after the app was opened again', async () => {
+    await harness.render(floating())
+    await offer('1.2.0')
+    await close()
+    expect(banner()).toBeNull()
+    for (const [version, shown] of [['1.2.0', false], ['1.3.0', true]] as const) {
+      harness.cleanup()
+      harness = createReactHarness()
+      hostRevision = 0
+      await harness.render(floating())
+      await offer(version)
+      expect(banner() !== null).toBe(shown)
+    }
+  })
+})
+
 describe('#1342 replacement download and installation state', () => {
   const button = () => harness.container.querySelector<HTMLButtonElement>('button.gg-update-rail')
+
+  async function clickAction(label: string) {
+    const action = button()
+    if (!action) throw new Error('Missing update action ' + label)
+    expect(action.getAttribute('aria-label')).toBe(label)
+    expect(action.getAttribute('aria-disabled')).not.toBe('true')
+    await act(async () => { action.click() })
+  }
+
+  it.each(['periodic', 'install', 'replacement'] as const)('reconciles a %s check and keeps failed user retries actionable', async trigger => {
+    const host = createUpdateState<UpdateStatusPayload>({ success: true, status: 'idle', updateInfo: null })
+    const good = { version: '9.0.0', files: [{ url: 'app.zip', sha512: 'current-digest' }] }
+    const invalid = { version: good.version, files: [{ url: 'app.zip', sha2: 'sha256-only' }] }
+    let offer: UpdateInfoLike = good
+    let available: (info: UpdateInfoLike) => void
+    let completed: (info: UpdateInfoLike & { downloadedFile: string }) => void
+    const query = vi.fn(async () => {
+      available(offer)
+      return { isUpdateAvailable: true, updateInfo: offer }
+    })
+    const download = vi.fn(async () => { completed({ ...offer, downloadedFile: '/pending/app.zip' }) })
+    const handoff = vi.fn()
+    const flow = createUpdateFlow({
+      updater: {
+        onUpdateAvailable: listen => { available = listen }, onUpdateDownloaded: listen => { completed = listen },
+        onUpdateNotAvailable: () => {}, onDownloadProgress: () => {}, onError: () => {},
+        checkForUpdates: query, downloadUpdate: download,
+      },
+      enabled: true, getState: () => host.current,
+      emit: (payload, withdrawStaged) => {
+        const published = host.publish(payload, withdrawStaged)
+        if (published) window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: published }))
+      },
+      onReady: () => {}, rejectTarget: () => false,
+      dmg: { applies: () => false, start: () => {} },
+      updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
+      busyAgents: () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
+    })
+    await query()
+    updateState.mockImplementation(async () => host.current)
+    await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
+    expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
+    const replacement = { version: '9.0.1', files: [{ url: 'app.zip', sha512: 'new-digest' }] }
+    offer = trigger === 'replacement' ? replacement : invalid
+    if (trigger === 'periodic') {
+      await act(async () => { await query() })
+      expect(host.current.status).toBe('error')
+      expect(button()).toBeNull()
+    } else {
+      if (trigger === 'replacement') download.mockRejectedValueOnce(new Error('transfer failed'))
+      installUpdate.mockImplementationOnce(flow.install)
+      await clickAction('立即重启更新')
+      const initialDownloads = trigger === 'replacement' ? 2 : 1
+      expect(download).toHaveBeenCalledTimes(initialDownloads)
+      offer = replacement
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        expect(host.current.status).toBe('error')
+        if (attempt < 3) download.mockRejectedValueOnce(new Error('transfer failed'))
+        downloadUpdate.mockImplementationOnce(flow.download)
+        await clickAction('重试')
+        expect(query).toHaveBeenCalledTimes(2 + attempt)
+        expect(download).toHaveBeenCalledTimes(initialDownloads + attempt)
+      }
+      expect(host.current.status).toBe('downloaded')
+      expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
+    }
+    expect(handoff).not.toHaveBeenCalled()
+  })
 
   it.each([false, true])('restores the actual host state after restart confirmation cancellation (new download during confirmation: %s)', async (replacement) => {
     const host = createUpdateState<UpdateStatusPayload>({ success: true, status: 'idle', updateInfo: null })
     let available!: (info: UpdateInfoLike) => void
-    let downloaded!: () => void
+    let downloaded!: (info: UpdateInfoLike & { downloadedFile: string }) => void
+    let completeDownload!: () => void
     let cancel!: (accepted: boolean) => void
     let progress!: (value: { percent: number }) => void
     const confirmInterrupt = vi.fn(() => replacement ? new Promise<boolean>(resolve => { cancel = resolve }) : Promise.resolve(false))
     const handoff = vi.fn()
-    const checkForUpdates = vi.fn(async () => undefined)
+    const checkForUpdates = vi.fn(async () => null)
     const flow = createUpdateFlow({
       updater: {
         onUpdateAvailable: listener => { available = listener },
         onUpdateDownloaded: listener => { downloaded = listener },
         onUpdateNotAvailable: () => {}, onDownloadProgress: listener => { progress = listener }, onError: () => {},
-        checkForUpdates, downloadUpdate: async () => undefined,
+        checkForUpdates, downloadUpdate: () => new Promise<void>(resolve => { completeDownload = resolve }),
       },
       enabled: true, getState: () => host.current,
-      emit: payload => {
-        const published = host.publish(payload)
+      emit: (payload, withdrawStaged) => {
+        const published = host.publish(payload, withdrawStaged)
         if (published) window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: published }))
       },
       onReady: () => {}, rejectTarget: () => false,
@@ -145,8 +243,11 @@ describe('#1342 replacement download and installation state', () => {
       busyAgents: () => 2, confirmInterrupt,
       logInfo: () => {}, logWarn: () => {},
     })
-    available({ version: '9.0.0' })
-    downloaded()
+    const metadata = { version: '9.0.0', files: [{ url: 'ready.zip', sha512: 'ready-digest' }] }
+    available(metadata)
+    downloaded({ ...metadata, downloadedFile: '/pending/ready.zip' })
+    completeDownload()
+    await Promise.resolve()
     const ready = host.current
     updateState.mockImplementation(async () => host.current)
     installUpdate.mockImplementationOnce(flow.install).mockImplementationOnce(flow.install)
@@ -156,7 +257,7 @@ describe('#1342 replacement download and installation state', () => {
     expect(confirmInterrupt).toHaveBeenCalledWith(2)
     if (replacement) {
       await act(async () => {
-        available({ version: '9.0.1' })
+        available({ version: '9.0.1', files: [{ url: 'next.zip', sha512: 'next-digest' }] })
         progress({ percent: 27 })
         cancel(false)
       })

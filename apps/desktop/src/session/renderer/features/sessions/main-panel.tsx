@@ -118,9 +118,11 @@ function CloudWakeErrorScreen({ deviceId, label, failure }: {
     const { text, action } = creditExhaustionPrompt(translate);
     return <SessionErrorScreen title={text} titleColor="text-foreground" detail={undefined} action={action && { label: action.label, run: action.onClick }} />;
   }
+  // A reclaimed cloud computer cannot be woken again, so it gets no retry.
+  const lost = cloudComputerFailureKindOf(failure) === 'computer_lost';
   return <SessionErrorScreen title={translate('remoteHost.status.wakeFailed', { device: label })}
     detail={cloudWakeFailureText(failure, label, translate)}
-    action={{ label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(deviceId) }} />;
+    action={lost ? undefined : { label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(deviceId) }} />;
 }
 
 export const SessionMainPanel = observer(function SessionMainPanel() {
@@ -213,8 +215,10 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   // Its project never mounted (that machine was already away): no session here to draw, only the strip saying so.
   if (unreachable && needsWorkspace) {
     const connection = deviceId ? remoteHostsStore.connectionState(deviceId) : null;
-    return <ColdSessionStrip>{device && (connection === 'offline' || connection === 'sign-in')
-      ? <DeviceOfflineHelp name={device.label} signedOut={connection === 'sign-in'} /> : null}</ColdSessionStrip>;
+    // `sign-in` is SSH asking again; the account on that machine is only gone when it says so itself.
+    const accountGone = connection === 'notSignedIn' || (connection === 'offline' && device?.signInExpiredAt !== undefined);
+    return <ColdSessionStrip>{device && (connection === 'offline' || connection === 'sign-in' || accountGone)
+      ? <DeviceOfflineHelp name={device.label} signIn={accountGone ? 'gugu' : connection === 'sign-in' ? 'ssh' : undefined} /> : null}</ColdSessionStrip>;
   }
 
   if (kind === 'project-mounting' || kind === 'provisioning') {

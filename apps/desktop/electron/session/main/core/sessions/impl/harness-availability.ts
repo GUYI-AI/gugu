@@ -1,5 +1,5 @@
 /** Why a harness cannot be spawned right now. The two reasons point the user in opposite directions. */
-export type HarnessUnavailable = {
+type HarnessUnavailable = {
   /** `updating`: present but mid-replacement, clears itself. `missing`: really not installed. */
   reason: 'updating' | 'missing';
   providerId: string;

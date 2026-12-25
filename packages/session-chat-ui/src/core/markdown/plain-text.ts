@@ -17,3 +17,7 @@ export function blockPlainText(block: Block): string {
       return block.tex;
   }
 }
+
+export function blocksPlainText(blocks: readonly Block[]): string {
+  return blocks.map(blockPlainText).join('\n\n');
+}

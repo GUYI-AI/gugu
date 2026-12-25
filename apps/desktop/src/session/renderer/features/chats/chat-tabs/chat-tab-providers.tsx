@@ -9,6 +9,7 @@ import { RailAppIcon } from '@/components/RailAppIcon';
 import { FileHostMark } from '@/components/appSlot/FileHostMark';
 import { openFileStorageSettings, useFileHost } from '@/lib/fileHost';
 import { appSurfaceStore, appTabTitle } from '@renderer/features/apps/app-surface-store';
+import { confirmCloseOfUnsaved } from '@renderer/features/apps/app-page-unsaved';
 import { appViewStore } from '@renderer/features/apps/app-view-store';
 import { LOCAL_HOST, peekInstalledAppsTracked, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
@@ -22,7 +23,7 @@ import { ChatSummaryAvatar } from './chat-summary-avatar';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { groupPageSlot, isFolderItem, panelItemKey, WORKSPACE_APP_KIND, type PanelItem } from './chat-panel-item';
 import { TabKindMark } from '@renderer/features/apps/app-mark';
-import { restoreClosedTab, stageTabRestore } from './chat-tab-restores';
+import { releaseRestore, restoreClosedTab, stageTabRestore } from './chat-tab-restores';
 import { RetainedTabContent, useRetainedTabs } from '@renderer/features/tabs/retained-tab-content';
 
 /** The chat itself: its messages and composer, first in its strip, never closed. */
@@ -40,7 +41,7 @@ const CHAT_MIN_WIDTH_PX = 360;
 
 type ChatTabState = { chatId: string };
 // #3934 `webhook:<id>`: a webhook's message card opens its settings page (useSettingsPages OpenablePage).
-export type ChatInfoState = { group: boolean; page?: 'main' | 'members' | 'announcement' | `webhook:${string}`; at?: number };
+export type ChatInfoState = { group: boolean; page?: 'main' | 'members' | 'announcement' | `webhook:${string}` | `bot:${string}`; at?: number };
 
 /** The chat a strip belongs to (its place, `chat-layouts`). */
 const chatIdOfView = (ctx: TabViewContext): string => (ctx.place?.kind === 'chat' ? ctx.place.chatId : '');
@@ -87,7 +88,7 @@ export const chatTabProvider = createTabProvider<typeof CHAT_TAB_KIND, ChatTabSt
   keepMounted: true,
   initialize: stateResource,
   // The chat is the strip's first tab, as a task's conversation is its own: ⌘W, 「关闭全部」 leave it.
-  onBeforeClose: () => false,
+  fixed: true,
   dispose: () => {},
   TabBarItem: ChatTabItem,
   TabBarItemDragPreview: () => null,
@@ -95,7 +96,7 @@ export const chatTabProvider = createTabProvider<typeof CHAT_TAB_KIND, ChatTabSt
 });
 
 /** A chat file the person opened (not an App's own chat file): its tab is named and marked by the file, whichever App shows it. */
-const showsFile = (item: PanelItem, apps: InstalledApps | null) => !!item.itemId && !apps?.isChatFile(item.kind, item.fileName);
+const showsFile = (item: PanelItem, apps: InstalledApps | null) => (!!item.itemId || !!item.preview) && !apps?.isChatFile(item.kind, item.fileName);
 
 /** A panel tab's name as its strip says it: what its page called itself, else the file's name, else the App's tab title. */
 function usePanelPresentation(chatId: string, tabId: string, item: PanelItem) {
@@ -198,10 +199,21 @@ export const chatPanelTabProvider = createTabProvider<typeof CHAT_PANEL_TAB_KIND
   initialize: stateResource,
   // Closing hands back what it was opened from (a link's message), once the tab is gone.
   onBeforeClose: (entry, _resource, ctx, request) => {
-    if (!request.navigation) stageTabRestore(chatIdOfView(ctx), entry.tabId, entry.state);
-    return true;
+    const chatId = chatIdOfView(ctx);
+    const allowed = confirmCloseOfUnsaved(null, groupPageSlot(chatId, entry.tabId), entry.state.fileName ?? entry.state.title);
+    if (request.navigation) return allowed;
+    const stage = (closing: boolean) => {
+      if (closing) stageTabRestore(chatId, entry.tabId, entry.state);
+      return closing;
+    };
+    return allowed === true ? stage(true) : allowed.then(stage);
   },
-  dispose: (entry, _resource, ctx) => appSurfaceStore.forget(null, groupPageSlot(chatIdOfView(ctx), entry.tabId)),
+  dispose: (entry, _resource, ctx) => {
+    const chatId = chatIdOfView(ctx);
+    // A tab gone without handing its restore back (navigated away, its window or account closed) lets go of it here.
+    releaseRestore(chatId, entry.state);
+    appSurfaceStore.forget(null, groupPageSlot(chatId, entry.tabId));
+  },
   closed: (tabId, ctx) => {
     const slot = groupPageSlot(chatIdOfView(ctx), tabId);
     appViewStore.closeSlot(null, slot);

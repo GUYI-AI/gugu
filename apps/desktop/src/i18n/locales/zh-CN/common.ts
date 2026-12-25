@@ -4,7 +4,10 @@ export default {
   },
   "staleRead": {
     "failed": "无法获取最新内容，当前显示上次读取的结果。",
-    "retry": "重试"
+    "retry": "重试",
+    "refreshing": "正在刷新",
+    "notLatest": "不是最新内容",
+    "pullFailed": "刷新失败"
   },
   "menu": {
     "search": "搜索",
@@ -39,7 +42,8 @@ export default {
       "provision_incomplete": "开通未完成，请重试。",
       "wake_incomplete": "准备未完成，请稍后重试。",
       "sleep_incomplete": "操作未完成，请稍后重试。",
-      "close_incomplete": "关闭未完成，请重试。"
+      "close_incomplete": "关闭未完成，请重试。",
+      "computer_lost": "云服务商已回收你的咕咕，原有数据无法恢复。"
     }
   },
   "machineNotice": {
@@ -68,6 +72,7 @@ export default {
   "connection": {
     "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
     "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
+    "signInSsh": "「{{device}}」需要重新验证 SSH 身份。在顶部「需要登录」里登录后，原智能体可继续。",
     "online": "在线",
     "connecting": "连接中",
     "unreachable": "暂时连不上",
@@ -115,6 +120,8 @@ export default {
   },
   "errors": {
     "offline": "网络连接失败，请检查网络后重试",
+    "renameFailed": "重命名失败，请稍后重试。",
+    "transferNotConfigured": "服务器尚未配置文件传输，请联系管理员完成配置。",
     "transferFull": {
       "download": {
         "account": "本账号本月的文件下载额度已用完。",

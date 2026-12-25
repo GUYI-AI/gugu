@@ -101,6 +101,8 @@ describe('a routing or usage sentence has one owner (#6634 问题 15)', () => {
     ['a remembered name is not an address', '<gugu_collaboration>'],
     // Who a topic notifies: topic_open's.
     ['Only participants are notified', 'topic_open description'],
+    // Which message a topic grows from: topic_open's source_message_id.
+    ['never just the latest line', 'topic_open description'],
   ])('%s — only in the %s', (phrase) => {
     expect(count(phrase)).toBe(1)
   })

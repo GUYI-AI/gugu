@@ -1,4 +1,5 @@
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
+import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import { dataClient, getCurrentAuthUserId } from '../supabase'
 
 export interface ReferralSummary {
@@ -44,14 +45,14 @@ async function referralRequest(expectedUserId: string, request: () => PromiseLik
 }
 
 export async function getMyReferral(expectedUserId: string): Promise<ReferralSummary> {
-  const row = await referralRequest(expectedUserId, () => dataClient.schema('billing').rpc('referral_me')) as ReferralSummaryCandidate | null
+  const row = await referralRequest(expectedUserId, async () => (await billingSchema(dataClient)).rpc('referral_me')) as ReferralSummaryCandidate | null
   // Reject a missing field so a failed read cannot look like zero invitations.
   if (!isReferralSummary(row)) throw new Error('Referral service returned an invalid response')
   return row
 }
 
 export async function claimMyReferral(expectedUserId: string, code: string): Promise<string> {
-  const data = await referralRequest(expectedUserId, () => dataClient.schema('billing').rpc('referral_claim', { p_code: code }))
+  const data = await referralRequest(expectedUserId, async () => (await billingSchema(dataClient)).rpc('referral_claim', { p_code: code }))
   const status = (data as { status?: unknown } | null)?.status
   if (typeof status === 'string' && ['attributed','already_attributed','source_locked','claim_expired','invalid_code','self_invite','not_eligible'].includes(status)) return status
   throw new Error('Referral claim returned an invalid response')
@@ -78,7 +79,7 @@ function isReferralActivity(page: ReferralActivityCandidate | null): page is Ref
 }
 
 export async function getMyReferralActivity(expectedUserId: string, cursor: string | null): Promise<ReferralActivityPage> {
-  const page = await referralRequest(expectedUserId, () => dataClient.schema('billing').rpc('referral_activity', { p_cursor: cursor, p_limit: 30 })) as ReferralActivityCandidate | null
+  const page = await referralRequest(expectedUserId, async () => (await billingSchema(dataClient)).rpc('referral_activity', { p_cursor: cursor, p_limit: 30 })) as ReferralActivityCandidate | null
   if (!isReferralActivity(page)) throw new Error('Referral activity returned an invalid response')
   return page
 }

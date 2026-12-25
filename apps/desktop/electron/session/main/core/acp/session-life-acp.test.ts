@@ -82,13 +82,14 @@ vi.mock('../sessions/session-pending', () => ({ lifeStore: { pending: () => h.pe
 vi.mock('./runtime-process/session-persistence-policy', () => ({ persistAcpStartResult: vi.fn() }));
 
 import { acpWorkerLease } from './runtime-process/host';
+import { pendingView } from '../sessions/session-life-adapter';
 import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
 const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
-const processLease = async () => (await acpWorkerLease()) as unknown as ProcessLease;
+const processLease = async () => (await acpWorkerLease('s')) as unknown as ProcessLease;
 const goalCatalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
 const agentCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
 function agentCardCapabilities() {
@@ -398,6 +399,17 @@ describe('session-life ACP leg', () => {
     await adapter.dispatch({ capabilities: { injection: { firstTurn: { kind: 'plain' } } } } as never, first, ctx());
     expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual', noQueue: true });
     await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).rejects.toThrow(/did not land/);
+  });
+
+  it.each([
+    ['dm', 'human', 'manual', []], ['dm', 'agent', 'communication', [1]], ['group', 'human', 'communication', [1]],
+  ] as const)('uses the %s source from a %s for admission and dispatch', async (chatKind, senderType, origin, eager) => {
+    const adapter = await boundAdapter();
+    const pending = { ...(row as object), kind: 'inbox-batch', state: 'queued', sources: [{ row: { chatKind, senderType, senderUserId: 'u' } }] } as never;
+    expect(pendingView([pending], 'acp').eager).toEqual(eager);
+    h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
+    await adapter.dispatch({} as StageOut, pending, ctx());
+    expect(h.inject).toHaveBeenCalledWith('s', 'hi', expect.objectContaining({ origin }));
   });
 
   it('rejects an unknown stored turn kind before sending it to the provider', async () => {

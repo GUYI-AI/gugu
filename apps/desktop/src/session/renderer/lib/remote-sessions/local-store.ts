@@ -28,7 +28,7 @@ const DB_NAME = 'gugu.agentWatch.v1'
 const SCHEMA_VERSION = 1
 
 const AGENT_WATCH_STORES = ['timeline', 'sessions', 'meta'] as const
-export type AgentWatchStoreName = (typeof AGENT_WATCH_STORES)[number]
+type AgentWatchStoreName = (typeof AGENT_WATCH_STORES)[number]
 
 export type LocalRow = { key: string; savedAt: number; [field: string]: unknown }
 
@@ -56,7 +56,7 @@ function timelineIndexAfter(index: LocalRow | null, update: TimelineWrite) {
   return { keep, remove, put: update.row && retained.has(update.key) ? update.row : null }
 }
 
-export interface AgentWatchLocalStore {
+interface AgentWatchLocalStore {
   readAll(store: AgentWatchStoreName): Promise<LocalRow[]>
   read(store: AgentWatchStoreName, key: string): Promise<LocalRow | null>
   put(store: AgentWatchStoreName, row: LocalRow): Promise<void>

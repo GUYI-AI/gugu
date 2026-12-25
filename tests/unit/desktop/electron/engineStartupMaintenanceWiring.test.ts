@@ -18,7 +18,9 @@ function setup() {
   const createLogger = vi.fn(() => ({ error }))
   const env = { GUGU_HOME: '/test/home' }
   const process = { env }
+  const app = { getPath: vi.fn(() => '/test/profile') }
   const globals = {
+    app,
     createReapDeps, reapResidualEngineGroupsOnce, describeReapSummary, startTmuxBackendStartupSweep,
     removeRetiredCodexCapabilityRuns, sweepStalePlatformSettingsFiles, sweepStoppedTerminalFiles: vi.fn(async () => {}), console, createLogger, process,
   }
@@ -86,7 +88,7 @@ describe('engine startup maintenance', () => {
     await retirement
     expect(f.console.log).toHaveBeenCalledExactlyOnceWith('[codex-app-server] retired capability runs removed=1/2')
     await f.runStale()
-    expect(f.sweepStalePlatformSettingsFiles).toHaveBeenCalledTimes(1)
+    expect(f.sweepStalePlatformSettingsFiles).toHaveBeenCalledExactlyOnceWith(undefined, '/test/profile')
     expect(f.sweepStoppedTerminalFiles).toHaveBeenCalledTimes(1)
     const failure = new Error('storage unavailable')
     f.stale.reject(failure)

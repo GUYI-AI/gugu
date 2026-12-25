@@ -4,15 +4,16 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
-import { cardKey, dropEntry, entryOf, settleEntry, subscribeEntries, upsertEntry } from './notification-center'
+import { addEntry, entryOf, subscribeEntries } from './notification-center'
+import { replicaAccount } from './replica'
 
 const noticeLog = rendererLogger('notice')
 
 /**
  * 唯一提示出口(#137)。NoticeHost 画提示并统一给关闭钮，调用方用同一个 key 更新原条或切换位置。
  * 转瞬提示默认在输入区上方，也可放右下角。`duration: Infinity` 留在原位，等用户处理。
- * 常驻提示在窗控下方、弹窗之下（--z-notice）翻阅。「以后再说」和 ✕ 都收进铃铛（通知中心，lib/notification-center），
- * 铃铛里没有「清除」:常驻提示不回调 onDismiss,关过的会不会再出来由通知中心决定。
+ * 常驻提示在窗控下方、弹窗之下（--z-notice）翻阅。「以后再说」和 ✕ 都让它离开卡片叠，并在铃铛（lib/notification-center）里记一条；
+ * 铃铛里没有「清除」:常驻提示不回调 onDismiss,关过的会不会再出来由这张卡自己记下的状态决定。
  * NoticeHost 独自负责位置与层级，见 noticeOutlets.test.ts。
  */
 /**
@@ -37,11 +38,15 @@ interface NoticeBase {
   tier?: ToastTier
   /** @deprecated 用 `tier`。留着是为了不把 80 多处调用堵在一个 PR 里,迁完即删。 */
   variant?: 'default' | 'destructive'
+  /** A standing notice's line in the bell, when it is not Gugu's own: whose it is and what happened (its title otherwise). */
+  bell?: { name: string; what: string }
   /** This decision is already visible at its point of use. Keep it available from the notification list. */
   shownInline?: boolean
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
   action?: { label: NoticeText; onClick: () => void }
+  /** The web page the action leads to: the card's bell row still opens it once the card is gone (after a restart). */
+  link?: string
   icon?: ReactNode
   /** 转瞬的:带一次性动作(撤销)的要留够点它的时间;不给就是档位的停留。 */
   duration?: number
@@ -76,11 +81,8 @@ export type NoticeSpec = Notice extends infer N ? N extends unknown ? Omit<N, 'k
 export type TransientNoticeSpec = Extract<NoticeSpec, { ongoing?: false }>
 
 /**
- * key → 它此刻在 sonner 里的 id。一条提示结束了(被收、被关、到点消失)这个 id 就作废,同 key 再发是新的一条:
- *  · sonner 的收(dismiss)排到下一帧才执行,同 id 紧接着再发,新的那条会被这次收顺手杀掉,还会触发它的 onDismiss
- *    (实测:新建页切到项目页,离线提示没了、而且被当成用户关的,不再回来);
- *  · 同 id 的更新是 `{...旧的, ...新的}`,沿用结束了的 id 就会继承上一条的字段。
- * 还活着的同 key 提示照旧原地更新(同一个 id)。
+ * key → 它此刻在 sonner 里的 id。一条提示结束了(被收、被关、到点消失)这个 id 就作废,同 key 再发是新的一条,
+ * 用新的 id;还活着的同 key 提示照旧原地更新(同一个 id)。
  */
 const liveIds = new Map<string, string>()
 /** `dismissNotice` 收掉的 id:sonner 收完照样回调 onDismiss,那不是用户关的。 */
@@ -154,7 +156,6 @@ function showToast(notice: Notice): string | number {
   }
 
   logIfRead({ key, title, description, tier, variant })
-  recordEvent({ key, title, description, tier, variant })
 
   // 没显式给档位的调用行为一字不变。
   if (tier) return SONNER_BY_TIER[tier](title ?? '', { ...options, duration: duration ?? TOAST_DWELL_MS[tier] })
@@ -226,25 +227,23 @@ export function closeNotice(key: string): Promise<void> {
 }
 
 /** 用户读到的失败 / 告警原样落盘(只是本机日志):日志里的错误行说不清用户当时看见了哪一句。 */
-/** An event the person should be able to find again: error, warning and the older destructive variant. It is logged and,
- * shown as a toast, kept in the notification centre as read (lib/notification-center.ts). Receipts are neither. */
+/** A failure or a warning, the older destructive variant included: logged, and a card of one is drawn as such in the bell.
+ * A toast is said where it happens and is not kept in the bell. Receipts are neither. */
 function isEvent({ tier, variant }: Pick<Notice, 'tier' | 'variant'>): boolean {
   return tier === 'error' || tier === 'warning' || (!tier && variant === 'destructive')
 }
 
 function logIfRead({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
   if (isEvent({ tier, variant })) {
+    persistent().troubleAt = Date.now()
     const words = noticeText(description)
     noticeLog.warn({ tier: tier ?? 'error', key, title: noticeText(title), description: typeof words === 'string' ? words : undefined }, 'notice shown')
   }
 }
 
-let eventSeq = 0
-function recordEvent({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
-  if (!isEvent({ tier, variant })) return
-  const words = noticeText(description)
-  upsertEntry({ key: `event:${key ?? `#${Date.now()}-${++eventSeq}`}`, kind: 'event', title: noticeText(title) ?? '',
-    detail: typeof words === 'string' ? words : undefined, tone: 'error', tier: tier ?? 'error', read: true })
+/** When a failure or a warning was last said here, in any window of this run (0: none) — for what should not follow one. */
+export function lastTroubleNoticeAt(): number {
+  return persistent().troubleAt ?? 0
 }
 
 function dismissToast(key: string): void {
@@ -259,46 +258,60 @@ function dismissToast(key: string): void {
 // ── 常驻:右上角那一叠卡,「以后再说」/ ✕ 收进铃铛 ───────────────────────────────────────────────────────────
 
 /**
- * 一条常驻通知:就是那条 Notice,外加进来的先后(翻页按先后)。它在卡片叠上还是收进了铃铛、读没读,只由通知中心记
- * (lib/notification-center.ts):中心里有这个 key 一条没结束的记录 = 在铃铛里(`deferred`),记录的已读就是 `read`。
- * 这里读出来给卡片叠用,不另存一份。
+ * 一条常驻通知:就是那条 Notice,外加进来的先后(翻页按先后)。它离开了卡片叠(「以后再说」、✕、在用处就地决定)是它自己的状态
+ * (`offDeck`,本机记住,重开窗口也还在):离开时往铃铛里记一条(lib/notification-center.ts),那一条只记下这一次,之后不再改;
+ * `read` 是那一条读没读(铃铛里「全部标为已读」这里也算读了)。
  */
 export type PersistentNotice = Notice & { key: string; seq: number; deferred: boolean; read: boolean }
 type LiveNotice = Notice & { key: string; seq: number }
 
 /**
  * 主 app 与会话页各是各的 bundle,模块变量不跨入口,所以挂在 globalThis 上(同 sonner 共用一份的道理):谁发的常驻都落到
- * 同一叠卡、同一个铃铛。`view` 是由通知中心算出来的那份,任一边变了就重算。
+ * 同一叠卡、同一个铃铛。`view` 是算出来的那份,卡片或铃铛变了就重算。`offDeck`:离开卡片叠的卡 → 它在铃铛里的那一条,
+ * 和让它离开的账号(`by`)。
  */
 interface PersistentStore {
   live: readonly LiveNotice[]
   view: readonly PersistentNotice[]
+  offDeck: Map<string, OffDeck>
   listeners: Set<() => void>
   unwatch?: () => void
+  troubleAt?: number
 }
+type OffDeck = { entry: string; by: string | null }
 const PERSISTENT = Symbol.for('gugu.notice.persistent')
+const OFF_DECK_KEY = 'gugu.notices.offDeck.v1'
 function persistent(): PersistentStore {
   const holder = globalThis as { [PERSISTENT]?: PersistentStore }
-  holder[PERSISTENT] ??= { live: [], view: [], listeners: new Set() }
+  holder[PERSISTENT] ??= { live: [], view: [], offDeck: readOffDeck(), listeners: new Set() }
   return holder[PERSISTENT]
 }
-/** The card's bell entry while it is in the bell (the centre's, not over yet). */
-const inBell = (key: string) => {
-  const entry = entryOf(cardKey(key))
-  return entry && entry.kind === 'card' && !entry.handled ? entry : undefined
+function readOffDeck(): Map<string, OffDeck> {
+  try {
+    const rows = JSON.parse(localStorage.getItem(OFF_DECK_KEY) ?? '[]') as [string, string, string | null][]
+    return new Map(rows.map(([key, entry, by]) => [key, { entry, by }]))
+  } catch { return new Map() }
+}
+/** Off the deck or back on it: the card's own state, kept on this device so a closed card stays closed. */
+function setOffDeck(key: string, entryKey: string | null): void {
+  const { offDeck } = persistent()
+  if (entryKey === null ? !offDeck.delete(key) : offDeck.get(key)?.entry === entryKey) return
+  if (entryKey !== null) offDeck.set(key, { entry: entryKey, by: replicaAccount().id })
+  try { localStorage.setItem(OFF_DECK_KEY, JSON.stringify([...offDeck].map(([k, v]) => [k, v.entry, v.by]))) } catch { /* The window keeps it. */ }
 }
 function refresh(): void {
   const store = persistent()
   store.view = store.live.map((notice) => {
-    const entry = inBell(notice.key)
-    return { ...notice, deferred: !!entry, read: entry?.read ?? false }
+    const entryKey = store.offDeck.get(notice.key)?.entry
+    // An entry the bell no longer keeps (older than its 7 days) was seen long ago.
+    return { ...notice, deferred: entryKey !== undefined, read: entryKey !== undefined && (entryOf(entryKey)?.read ?? true) }
   })
   for (const listener of store.listeners) listener()
 }
 function publish(live: readonly LiveNotice[]): void {
   const store = persistent()
   store.live = live
-  // Read and in-the-bell are the centre's: the deck follows it, so 「全部标为已读」 there is read here too.
+  // Read is the bell entry's: 「全部标为已读」 there is read here too.
   store.unwatch ??= subscribeEntries(refresh)
   refresh()
 }
@@ -306,42 +319,45 @@ let persistentSeq = 0
 
 function showPersistent(notice: Notice): string {
   const key = notice.key ?? `notice#${++persistentSeq}`
-  const { live } = persistent()
+  const { live, offDeck } = persistent()
   const current = live.find((entry) => entry.key === key)
   const title = noticeText(notice.title) ?? ''
   const changed = current === undefined || (noticeText(current.title) ?? '') !== title
   if (changed || current.tier !== notice.tier) logIfRead({ ...notice, key })
-  // 收进铃铛的,同一件事还在原样往前走(进度在动、说明在变)就还在铃铛里,原地更新;这个窗口里换了说法 = 进到了新的状态
-  // (可用 → 已就绪、安装中 → 失败),是新的事:铃铛里那条成了历史,它回到卡片叠上、未读。认不认得一条只看 key。
-  // Shown where it is decided (`shownInline`): never on the deck, listed in the bell. Once it is not, it is a deck card.
-  if (current?.shownInline && !notice.shownInline) dropEntry(cardKey(key))
-  else if (current && changed && inBell(key)) settleEntry(cardKey(key), '')
+  // 离开卡片叠的,同一件事还在原样往前走(进度在动、说明在变)就还不在卡片叠上;这个窗口里换了说法 = 进到了新的状态
+  // (可用 → 已就绪、安装中 → 失败),是新的事:它回到卡片叠上。铃铛里那一条照旧。认不认得一条只看 key。
+  // Shown where it is decided (`shownInline`): never on the deck, one entry in the bell. Once it is not, it is a deck card.
+  if ((current?.shownInline && !notice.shownInline) || (current && changed)) setOffDeck(key, null)
   const next: LiveNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq }
   publish(current ? live.map((entry) => (entry === current ? next : entry)) : [...live, next])
-  const entry = inBell(key)
-  if (entry || notice.shownInline) writeCard(next, entry?.read ?? false)
+  if (notice.shownInline && !offDeck.has(key)) putInBell(key, false)
   return key
 }
 
-function writeCard(notice: LiveNotice, read: boolean): void {
-  const words = noticeText(notice.description)
-  upsertEntry({ key: cardKey(notice.key), kind: 'card', title: noticeText(notice.title) ?? '', detail: typeof words === 'string' ? words : undefined,
-    tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined), read })
-}
-
+let cardSeq = 0
+/** The card leaves the deck: one bell entry for this time, with the words it has now. */
 function putInBell(key: string, read: boolean): void {
-  const current = persistent().live.find(entry => entry.key === key)
-  if (current) writeCard(current, read)
+  const notice = persistent().live.find(entry => entry.key === key)
+  if (!notice) return
+  const at = Date.now()
+  const entryKey = `card:${key}@${at}.${++cardSeq}`
+  const { bell } = notice
+  addEntry({ key: entryKey, kind: 'card', at, read, title: bell?.name ?? noticeText(notice.title) ?? '',
+    detail: bell?.what, link: notice.link, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
+  setOffDeck(key, entryKey)
+  refresh()
 }
 
-/** The standing card of this key goes (its producer took it back). */
+/** The standing card of this key goes (its producer took it back); its bell entries stay as they were. */
 function takeBack(key: string): void {
+  if (!persistent().live.some((notice) => notice.key === key)) return
+  setOffDeck(key, null)
+  removeCard(key)
+}
+
+function removeCard(key: string): void {
   const { live } = persistent()
-  if (!live.some((notice) => notice.key === key)) return
-  // What was in the bell stays as history. Taken back says only that it no longer holds, not how it ended (a failure nobody
-  // repaired is not "done"), so it carries no outcome of its own.
-  if (inBell(key)) settleEntry(cardKey(key), '')
-  publish(live.filter((notice) => notice.key !== key))
+  if (live.some((notice) => notice.key === key)) publish(live.filter((notice) => notice.key !== key))
 }
 
 /** 常驻通知的读口:卡片叠(NoticeHost)读还在卡片上的;铃铛读通知中心,点一行时用这里的动作。 */
@@ -352,32 +368,52 @@ export const persistentNotices = {
     return () => { listeners.delete(listener) }
   },
   read: (): readonly PersistentNotice[] => persistent().view,
-  /** 用户在卡片上点了「以后再说」:这条离开卡片叠,收进铃铛,未读、计数,还能处理。 */
+  /** 用户在卡片上点了「以后再说」:这条离开卡片叠,铃铛里记一条未读、计数,还能处理。 */
   defer(key: string): void { putInBell(key, false) },
-  /** 用户在卡片上点了 ✕:看过了。收进铃铛时已读、不计数;同一件事再来不再回到卡片叠。 */
+  /** 用户在卡片上点了 ✕:看过了。铃铛里记一条已读、不计数;同一件事再来不再回到卡片叠。 */
   close(key: string): void { putInBell(key, true) },
-  /** 在铃铛里点开了一张卡,卡身本身就是要做的事(一个提问、一张表):离开铃铛,回到卡片叠的最前面,摆到人面前。 */
+  /** 在铃铛里点开了一张卡,卡身本身就是要做的事(一个提问、一张表):回到卡片叠的最前面,摆到人面前。 */
   reopen(key: string): void {
-    const { live } = persistent()
+    const { live, offDeck } = persistent()
     const current = live.find(entry => entry.key === key)
-    if (!current || !inBell(key)) return
-    dropEntry(cardKey(key))
+    if (!current || !offDeck.has(key)) return
+    setOffDeck(key, null)
     // Last in the list = the card the deck shows.
     publish([...live.filter(entry => entry !== current), current])
   },
 }
 
-/** 收掉一条(按它的 key),不管它在哪个位置。没有这条 = 什么都不发生。不算用户关的(不回调 onDismiss)。 */
+/**
+ * 收掉一条(按它的 key),不管它在哪个位置。不算用户关的(不回调 onDismiss)。
+ * For a matter that is over: a card's closed state is forgotten, so the next time it happens it shows again. That holds
+ * when the card is not up too (the matter ended while another account was on screen, or the app was closed), for what
+ * the account now signed in closed: most keys are the same across accounts, and one account reading 「nothing」 says
+ * nothing about another's matter. Call it only on something actually read: 「not read yet」 is not 「over」.
+ */
 export function dismissNotice(key: string): void {
   takeBack(key)
+  if (persistent().offDeck.get(key)?.by === replicaAccount().id) setOffDeck(key, null)
   dismissToast(key)
 }
 
-/** 声明式提示随渲染更新，给 null 或卸载时收掉。动态内容的状态由调用方持有。 */
-export function useNotice(key: string, notice: NoticeSpec | null): void {
+/**
+ * The notice's raiser is going away (a component unmounts, an account's watch stops), not the matter: the notice leaves
+ * the screen and whether the person closed the card stays, so raising it again does not bring a closed card back.
+ */
+export function withdrawNotice(key: string): void {
+  removeCard(key)
+  dismissToast(key)
+}
+
+/**
+ * 声明式提示随渲染更新,卸载时撤下(关过的仍算关过)。没有要说的时候分两种:`null` = 这件事结束了(dismissNotice);
+ * `undefined` = 还不知道结束没结束(还没读到、这一处此刻不管它):撤下,关过的仍算关过。动态内容的状态由调用方持有。
+ */
+export function useNotice(key: string, notice: NoticeSpec | null | undefined): void {
   useEffect(() => {
     if (notice) notify({ ...notice, key })
-    else dismissNotice(key)
+    else if (notice === null) dismissNotice(key)
+    else withdrawNotice(key)
   })
-  useEffect(() => () => dismissNotice(key), [key])
+  useEffect(() => () => withdrawNotice(key), [key])
 }

@@ -343,9 +343,17 @@ describe('session text admission fencing', () => {
 it('retires insert cancellation attempts before forwarding a remote person Stop', async () => {
   const cancel = vi.fn(async (id: string, personStop?: true) => {
     state.calls.push(`cancel:${id}:${personStop}`);
-    return true;
+    return { cancelled: true };
   });
   bridge.setSessionCancel(cancel);
   await expect(bridge.deliverSessionCancel(target)).resolves.toEqual({ cancelled: true });
   expect(state.calls).toEqual(['stop:conv-1', 'cancel:conv-1:true']);
+});
+
+it('forwards a stale turn id without stopping the next turn or its insert', async () => {
+  const cancel = vi.fn(async () => ({ cancelled: false, alreadyEnded: true as const }));
+  bridge.setSessionCancel(cancel);
+  await expect(bridge.deliverSessionCancel(target, 'ended')).resolves.toEqual({ cancelled: false, alreadyEnded: true });
+  expect(cancel).toHaveBeenCalledWith(target.id, true, 'ended');
+  expect(state.calls).toEqual([]);
 });

@@ -1,4 +1,5 @@
-import { existsSync, watch as fsWatch, type FSWatcher } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, statSync, watch as fsWatch, type FSWatcher, type Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IDisposable } from '@gugu/session-shared';
@@ -34,9 +35,7 @@ export class DirectoryWatch implements IDisposable {
     root: string,
     deliver: (events: WatchEvent[]) => void,
     resync: () => void,
-    onError: (context: string, error: unknown) => void,
-    /** Record streams fail at a real watch failure; they must never fall back to a retry clock. */
-    private readonly recover = true
+    onError: (context: string, error: unknown) => void
   ) {
     this.root = root;
     this.deliver = deliver;
@@ -60,43 +59,63 @@ export class DirectoryWatch implements IDisposable {
   }
 
   private closeWatcher(): void {
-    this.watcher?.close();
+    const watcher = this.watcher;
     this.watcher = null;
+    watcher?.close();
   }
 
   private async start(): Promise<void> {
     // 目录不在就 fail loud —— 静默变成一个永不触发的监听,比报错难查得多。
-    await fs.stat(this.root);
+    const identity = await fs.stat(this.root);
     if (this.disposed) return;
-    this.attach();
+    this.attach(identity);
+    if (process.platform === 'darwin') {
+      // @@@fsevents-start-barrier - libuv returns from fs.watch before its CF thread
+      // restarts the loop's one FSEventStream (SinceNow), so a write right after
+      // could be lost. Closing a handle blocks until that restart, including this
+      // handle, has started (uv__fsevents_close waits on fsevent_sem), so ready
+      // means delivering.
+      try {
+        const barrier = fsWatch(this.root, { recursive: false, persistent: false });
+        const closed = once(barrier, 'close');
+        barrier.close();
+        await closed;
+      } catch (error) {
+        this.closeWatcher();
+        throw error;
+      }
+    }
   }
 
-  private attach(): void {
+  private attach(identity: Stats): void {
     const watcher = fsWatch(this.root, { recursive: false, persistent: false });
+    this.watcher = watcher;
+    this.retryAttempts = 0;
+    const lost = (error: unknown) => {
+      if (this.disposed || this.watcher !== watcher) return;
+      this.closeWatcher();
+      this.onError('watch ' + this.root, error);
+      this.scheduleReattach();
+    };
+    watcher.on('error', lost);
+    watcher.on('close', () => lost(new Error('Directory watch closed: ' + this.root)));
     watcher.on('change', (eventType, filename) => {
-      if (this.disposed) return;
-      if (filename === null || filename === undefined) { if (!this.recover) this.resync(); return; }
-      const name = typeof filename === 'string' ? filename : filename.toString();
-      if (!name) return;
+      if (this.disposed || this.watcher !== watcher) return;
+      const name = filename?.toString();
+      // fs.watch follows the old inode after a move. Reopen by name before accepting more of its events.
+      if (!name || (eventType === 'rename' && name === path.basename(this.root))) {
+        try {
+          const current = statSync(this.root);
+          if (current.ino !== identity.ino || current.dev !== identity.dev) return lost(new Error('Watched directory replaced'));
+        } catch (error) { return lost(error); }
+      }
+      if (!name) return this.resync();
       const absPath = path.join(this.root, name);
       // fs.watch 只给 rename/change,不区分建/删；rename 到底是哪一种要看当下还在不在。
       const kind: WatchEvent['kind'] =
         eventType === 'change' ? 'update' : existsSync(absPath) ? 'create' : 'delete';
       this.deliver([{ kind, path: absPath }]);
     });
-    watcher.on('error', (error) => {
-      if (this.disposed) return;
-      this.onError(`watch ${this.root}`, error);
-      this.closeWatcher();
-      if (this.recover) this.scheduleReattach();
-    });
-    watcher.on('close', () => {
-      if (this.recover || this.disposed || this.watcher !== watcher) return;
-      this.watcher = null;
-      this.onError(`watch ${this.root}`, new Error(`Directory watch closed: ${this.root}`));
-    });
-    this.watcher = watcher;
-    this.retryAttempts = 0;
   }
 
   private scheduleReattach(): void {
@@ -115,18 +134,10 @@ export class DirectoryWatch implements IDisposable {
   private async reattach(): Promise<void> {
     if (this.disposed) return;
     try {
-      await fs.stat(this.root);
+      await this.start();
+      if (this.disposed) return;
     } catch (error) {
-      // 目录还没回来(或已经真没了)——继续退避重试;scope 释放时 dispose 会停掉它。
-      this.onError(`reattach ${this.root}`, error);
-      this.scheduleReattach();
-      return;
-    }
-    if (this.disposed) return;
-    try {
-      this.attach();
-    } catch (error) {
-      this.onError(`reattach ${this.root}`, error);
+      this.onError('reattach ' + this.root, error);
       this.scheduleReattach();
       return;
     }

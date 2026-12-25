@@ -10,6 +10,7 @@ import { i18n } from '@/i18n';
 import '@/i18n/registerContactsCatalog';
 import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
+import { besideRetry } from '@renderer/lib/ui/read-failed-line';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/lib/agentShare', async (original) => ({ ...(await original<object>()), shareAgentWithFriends: vi.fn() }));
@@ -33,7 +34,7 @@ const tier = (element: Element) => {
   return [Number.parseFloat(style.fontSize), Number.parseFloat(style.lineHeight)];
 };
 const textElement = (root: ParentNode, text: string) => {
-  const element = [...root.querySelectorAll<HTMLElement>('div, span, button, h3, p')].findLast((item) => item.textContent === text);
+  const element = [...root.querySelectorAll<HTMLElement>('h2, div, span, button, h3, p')].findLast((item) => item.textContent === text);
   if (!element) throw new Error(`Missing rendered text: ${text}`);
   return element;
 };
@@ -204,7 +205,7 @@ describe('share and invite surfaces use the approved roles without changing acti
     expect(tier(textElement(dialog, t('groupInvite.joinTitle')))).toEqual([16, 24]);
     expect(tier(textElement(dialog, t('groupInvite.lookingUp')))).toEqual([14, 20]);
     // A failed lookup is a rejection (contactsService.lookupPublicGroupInvite throws); the dialog says so, with a retry.
-    const failedLine = () => [...dialog.querySelectorAll<HTMLElement>('div')].findLast((element) => element.textContent?.startsWith(t('groupInvite.lookupFailed')));
+    const failedLine = () => [...dialog.querySelectorAll<HTMLElement>('div')].findLast((element) => element.textContent?.startsWith(besideRetry(t('groupInvite.lookupFailed'))));
     lookUp = lookUpFails;
     await act(async () => lookup.resolve(lookUpFails()));
     await until('the failed lookup is said', () => !!failedLine());

@@ -1,3 +1,4 @@
+import { ownServer } from '@gugu/core/cloud/ownServer'
 import { egress } from '@gugu/core/shared/egress'
 import { claimWindowsProfileSummary } from '@gugu/session-core/agents/plugins/helpers'
 import { createHash } from 'node:crypto'
@@ -38,7 +39,7 @@ export function registerErrorSummaryReporting(deps: {
   owner: () => string | null | undefined
 }) {
   const eligible = !deps.serverMode && (deps.tier === 'beta' || deps.tier === 'production') && deps.distribution === 'published'
-  const destination = errorSummaryDestination(typeof __GUGU_ERROR_REPORTING_ENDPOINT__ === 'string' ? __GUGU_ERROR_REPORTING_ENDPOINT__ : '')
+  const destination = errorSummaryDestination(!ownServer() && typeof __GUGU_ERROR_REPORTING_ENDPOINT__ === 'string' ? __GUGU_ERROR_REPORTING_ENDPOINT__ : '')
   // No endpoint means no queue reads/writes, hooks, timers or reporting requests.
   if (!eligible || !destination) return
   const file = join(app.getPath('userData'), 'pending-error-summaries.json')

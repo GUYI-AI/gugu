@@ -79,8 +79,9 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
 
   return (
     <ChangesListOrTree
+      foldKey="pr"
       viewMode={viewMode}
-      className="py-3"
+      className="py-2"
       changes={prFiles}
       rootPath={workspace.path}
       activePath={activePath}

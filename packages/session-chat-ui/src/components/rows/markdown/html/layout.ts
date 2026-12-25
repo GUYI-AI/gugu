@@ -26,15 +26,7 @@ const proseLineCache = new Map<string, number>();
 let measureHost: HTMLElement | null = null;
 
 export function htmlBlockClass(block: HtmlBlock): string {
-  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}${block.tailRoom ? ' gg-md-tail-room' : ''}`;
-}
-
-/** The room `tailRoom` keeps (the shared @@@tail-room rule), on the element that is measured and the one painted alike. */
-export function applyTailRoom(el: HTMLElement, block: HtmlBlock): void {
-  for (const name of ['--gg-md-tail-room', '--gg-md-tail-line']) {
-    if (block.tailRoom) el.style.setProperty(name, `${block.tailRoom}px`);
-    else el.style.removeProperty(name);
-  }
+  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}`;
 }
 
 /**
@@ -64,16 +56,22 @@ function getMeasureHost(): HTMLElement {
   return host;
 }
 
+/** A paragraph of pictures at the height it was last drawn at; before that, the one its stylesheet holds for it. */
+export function holdPictures(root: HTMLElement, height: number | undefined): void {
+  const row = root.querySelector<HTMLElement>('.gg-md-pictures');
+  if (row && height !== undefined) row.style.height = `${height}px`;
+}
+
 function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight: number | undefined): HtmlMetrics {
   const el = document.createElement('div');
   el.className = htmlBlockClass(block);
   applyBodyType(el, theme);
-  applyTailRoom(el, block);
   el.innerHTML = block.html;
   const host = getMeasureHost();
   host.appendChild(el);
   // A figure's box is sized as it is painted (a diagram's by `.gg-md--transcript` alone).
   if (block.figure) layFigures(el, () => pageHeight);
+  if (block.figure?.kind === 'pictures') holdPictures(el, pageHeight);
   el.style.width = 'max-content';
   el.style.maxWidth = `${width}px`;
   const natural = el.getBoundingClientRect().width;
@@ -87,8 +85,20 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeig
 
 /** `pageHeight`: what a page block's page last reported (the caller's read of the caches, so it measures again on a report). */
 export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight?: number): HtmlMetrics {
+  // Hard breaks make line widths independent. Reuse their measurements without splitting the paragraph in the DOM.
+  if (block.paragraph) {
+    const { start, groups } = block.paragraph;
+    const metrics = { ...measureHtml({ ...start, flat: block.flat }, width, theme) };
+    groups.forEach(group => {
+      const html = '<p>' + group + '</p>';
+      const part = measureHtml({ ...start, html, flat: block.flat }, width, theme);
+      metrics.height += part.height;
+      metrics.width = Math.max(metrics.width, part.width);
+    });
+    return metrics;
+  }
   const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}`;
-  const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
+  const key = `${block.flat ? 'f' : 'b'}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
   const hit = metricsCache.get(key);
   if (hit !== undefined) {
     metricsCache.delete(key);

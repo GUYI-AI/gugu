@@ -91,6 +91,8 @@ export type RenderUnit<D = unknown> = {
   conversationProcessOwner?: string;
   /** The paragraph (段落) this row draws part of, for render-verify (state/rv-marker.ts `ParagraphMarker`). */
   rvParagraph?: { id: string; open: boolean };
+  /** The tally this row is revealed by; absent on the tally's own level. */
+  toolRun?: string;
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */
@@ -135,8 +137,8 @@ export type SegmentItem = ChatItem | SyntheticItem;
  * state changes the number of units emitted (e.g. expanded plan emits
  * per-entry units; collapsed emits just a preview unit).
  *
- * `caches.parseBlocks` is WeakMap-memoized; re-segmenting committed items is
- * cheap even if called on every tick.
+ * `caches.parseBlocks` keeps the blocks of the rows last on screen; segmenting parses only the streaming rows, so
+ * re-segmenting committed items is cheap even if called on every tick.
  */
 export type SegmentCtx = {
   /** Live row presentation. A settled group receives separate, materialized structural inputs. */
@@ -212,6 +214,8 @@ export type UnitDef<D, V extends Record<string, number> = {}> = {
   kind: string;
   vars?: V;
   margin?: Margin;
+  /** Project visible row data once for both the logical measure and the mounted view. */
+  prepare?(data: D, caches: ChatCaches): D;
   estimate?(data: D, ctx: MeasureCtx, vars: V): number;
   measure(data: D, ctx: MeasureCtx, vars: V): number;
   Render: Component<{ data: D; ctx: RenderCtx; vars: V }>;

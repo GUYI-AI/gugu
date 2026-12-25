@@ -80,6 +80,30 @@ it.each(['dws', 'wecom-cli'] as const)('installs the verified Windows %s executa
   await expect(readFile(path.join(dir, `${recipe.bin}.ps1`))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('writes launchers Windows reads right when the account lives under a non-ASCII path', async () => {
+  windows();
+  const home = path.join(root, '咕咕 Beta', '100%', 'home');
+  const recipe = cliToolRecipe('dws', 'win32');
+  const installed = { ...installedCliTool('dws'), binPath: path.join(home, 'dws.exe'), homeDir: path.join(home, 'dws-home') };
+  await publishCliLauncher(recipe, installed, home);
+  const read = (suffix: string) => readFile(path.join(home, 'integration-tools/bin', recipe.bin + suffix), 'utf8');
+  const lines = (await read('.cmd')).split('\r\n');
+  const at = (part: string) => lines.findIndex(line => line.includes(part));
+  // cmd reads line by line in the console's code page: UTF-8 before the first path, back to what it was after the tool.
+  const firstPath = lines.findIndex(line => line.includes('咕咕'));
+  expect(at('chcp.com" 65001')).toBeGreaterThan(-1);
+  expect(at('chcp.com" 65001')).toBeLessThan(firstPath);
+  expect(at('dws.exe" %*')).toBeGreaterThanOrEqual(firstPath);
+  expect(lines.slice(at('dws.exe" %*') + 1)).toEqual([
+    'set gugu_rc=%ERRORLEVEL%', '"%SystemRoot%\\System32\\chcp.com" %gugu_cp% >nul', 'exit /b %gugu_rc%', '']);
+  expect(lines[at('dws.exe" %*')]).toContain('100%%');
+  expect((await read('.ps1')).startsWith('\uFEFF$guguCliPrevious')).toBe(true);
+
+  const ascii = path.join(root, 'plain');
+  await publishCliLauncher(recipe, { ...installed, binPath: path.join(ascii, 'dws.exe'), homeDir: path.join(ascii, 'h') }, ascii);
+  expect(await readFile(path.join(ascii, 'integration-tools/bin/dws.cmd'), 'utf8')).not.toContain('chcp');
+});
+
 it('rejects unsupported Windows tools before download, including an existing cached install', async () => {
   windows(); const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
   for (const tool of ['lark-cli', 'tmeet'] as const) {

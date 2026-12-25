@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { contact, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { contact, contactWithProfile, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { AgentSettingsModal } from '@/components/agentsettings/AgentSettingsModal';
 import { AgentModelPicker } from '@/components/agentsettings/AgentModelPicker';
 import { Sheet } from '@/components/ui/Sheet';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
+import '@/i18n/registerAgentsCatalog';
+import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerSettingsCatalog';
 import '@/styles/tokens.css';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -23,6 +25,10 @@ vi.mock('@/lib/retiredAssistant', async (original) => ({
   useRetiredAssistantContact: () => ({ contact: fixture.assistant, reading: { state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null } }),
   useRetiredAssistant: () => ({ state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null }),
 }));
+vi.mock('@/lib/agentScheduledTasks', async (original) => {
+  const actual = await original<typeof import('@/lib/agentScheduledTasks')>();
+  return { ...actual, agentScheduledTaskService: { ...actual.agentScheduledTaskService, list: async () => [] } };
+});
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
 vi.mock('@/session/renderer/lib/ipc', async (original) => ({ ...await original<object>(), invokeOnMachine: async () => ({ ok: true }) }));
 
@@ -86,4 +92,58 @@ it.each([2000, 5100])('the real model menu can be hit and selected above Sheet %
   expect(popup.closest('.emlight, .emdark'), 'its colors only exist under the session theme').not.toBeNull();
   await userEvent.click(page.getByRole('option', { name: 'Second model', exact: true }));
   expect(select).toHaveBeenCalledWith('second');
+});
+
+
+it('shows the F48 owner menu and F49 empty schedule with its add and back actions', async () => {
+  await page.viewport(348, 694);
+  await i18n.changeLanguage('zh-CN');
+  const agent = contactWithProfile({ ...fixture.assistant, display_name: '交互设计验收' });
+  await renderWithAppProviders(harness, <AgentSettingsModal agent={agent} onClose={vi.fn()} />, {
+    auth: { id: 'owner-layer' }, contacts: { contacts: [agent] },
+  });
+  const nav = page.getByTestId('phone-agent-settings-menu');
+  await expect.element(nav).toBeVisible();
+  const frame = page.getByTestId('agent-settings-modal');
+  await until('the mobile modal opens on its frame rather than the Back control', () => document.activeElement === frame.element());
+  // The rows are measured where the person meets them: while the Sheet slides in, each box is mapped through a
+  // fractional translate and a 48px row reads as 47.99997.
+  await until('the Sheet has finished opening', () => frame.element().getAnimations().length === 0);
+  const rows = Array.from(nav.element().querySelectorAll('button'));
+  expect(rows.map(row => row.textContent?.trim())).toEqual([
+    i18n.t('settings.nav.profile', { ns: 'agents' }),
+    i18n.t('settings.nav.instructions', { ns: 'agents' }),
+    i18n.t('settings.nav.share', { ns: 'agents' }),
+    i18n.t('settings.nav.tasks', { ns: 'agents' }),
+    i18n.t('settings.nav.aiModel', { ns: 'agents' }),
+    i18n.t('group.webhooks.title', { ns: 'messaging' }),
+  ]);
+  for (const row of rows) {
+    expect(row.querySelector('svg')).not.toBeNull();
+    expect([getComputedStyle(row).fontSize, getComputedStyle(row).lineHeight]).toEqual(['15px', '20px']);
+    expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(48);
+  }
+  expect(getComputedStyle(nav.element()).paddingInlineStart).toBe('20px');
+  const capture = async (id: string) => {
+    if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return;
+    await document.fonts.ready;
+    expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+    await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
+  };
+  await capture('F48');
+  await userEvent.keyboard('{Tab}');
+  expect(frame.element().querySelector('button')).toBe(document.activeElement);
+  await page.getByRole('button', { name: i18n.t('settings.nav.tasks', { ns: 'agents' }) }).click();
+  const empty = page.getByText(i18n.t('settings.tasks.empty', { ns: 'agents' }));
+  await expect.element(empty).toBeVisible();
+  const add = page.getByTestId('agent-task-add').element();
+  expect(getComputedStyle(add).fontSize).toBe('15px');
+  expect(getComputedStyle(add).paddingInlineStart).toBe('0px');
+  expect(add.getBoundingClientRect().left).toBeCloseTo(20, 0);
+  expect(getComputedStyle(empty.element()).lineHeight).toBe('16px');
+  await capture('F49');
+  await page.getByTestId('agent-task-add').click();
+  await expect.element(page.getByTestId('agent-task-prompt')).toBeVisible();
+  await page.getByRole('button', { name: i18n.t('settings.back', { ns: 'agents' }) }).click();
+  await expect.element(nav).toBeVisible();
 });

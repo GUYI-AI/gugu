@@ -53,7 +53,7 @@ export interface AgentRuntimeStateWrite {
    * 收口前渲染层就是因为「入口把它们当必填」才另起炉灶手写了 RPC。
    *
    * ⚠️ 放宽 ≠ 可以省。SQL 的 ON CONFLICT 对这两列**不做 COALESCE**（`runtime_kind = EXCLUDED.runtime_kind`，
-   * 见 gugu-supabase 的 supabase/migrations/20260926014000_agent_status_reading_on_presence_6448.sql，不同于 runtime_status /
+   * 见 gugu-backend 的 supabase/migrations/20260926014000_agent_status_reading_on_presence_6448.sql，不同于 runtime_status /
    * recent_actions），所以传 null = 把 runtime 进程写好的值抹成 NULL，不是「保持不变」。
    * 不知道现值的调用方必须先读再传。
    */
@@ -93,30 +93,34 @@ export function createAgentRuntimeStateReporter(
   hooks?: AgentRuntimeStateReporterHooks,
   operationTimeouts?: DeviceOperationTimeoutOverrides,
 ) {
+  const timeouts = resolveDeviceOperationTimeouts(operationTimeouts)
+  return createAgentRuntimeStateWriter({
+    rpc: (name, args) => runDeviceRequest('agent runtime state write', timeouts.runtimeStateWriteMs, () => client.rpc(name, args)),
+  }, hooks)
+}
+
+// The iOS JavaScriptCore host has no browser timers. Its native broker owns the
+// request deadline. Both transports use this same RPC, field map and error policy.
+export function createAgentRuntimeStateWriter(client: AgentRuntimeStateRpcClient, hooks?: AgentRuntimeStateReporterHooks) {
   return async (state: AgentRuntimeStateWrite): Promise<void> => {
-    const timeouts = resolveDeviceOperationTimeouts(operationTimeouts)
-    const { error } = await runDeviceRequest(
-      'agent runtime state write',
-      timeouts.runtimeStateWriteMs,
-      () => client.rpc('set_agent_runtime_state', {
-        p_agent_user_id: state.agentUserId,
-        p_activity_status: state.activityStatus,
-        // @@@runtime-kind-preserve — 见上：这两列 SQL 不 COALESCE，null 是「抹成 NULL」不是「不变」。
-        p_runtime_kind: state.runtimeKind ?? null,
-        p_runtime_label: state.runtimeLabel ?? null,
-        p_last_seen_at: new Date().toISOString(),
-        // @@@recent-actions (#518) - null when this report is a per-event flip / offline; the SQL
-        p_recent_actions: state.recentActions ?? null,
-        // @@@last-action-at (#437) - the agent's real newest tool-action time.
-        // 「这一轮为哪个会话跑」这一维(p_active_chat_id)已删:它让同一个 agent 在不同会话面给出两个答案。
-        p_last_action_at: state.lastActionAt ?? null,
-        p_agent_status: state.agentStatus ?? null,
-        p_agent_status_detail: state.agentStatusDetail ?? null,
-        p_last_interacted_at: state.lastInteractedAt ?? null,
-        // #3938 Needs gugu-supabase 20261126213000_presence_model_name: an older schema rejects the unknown parameter.
-        p_model_name: state.modelName ?? null,
-      }),
-    )
+    const { error } = await client.rpc('set_agent_runtime_state', {
+      p_agent_user_id: state.agentUserId,
+      p_activity_status: state.activityStatus,
+      // @@@runtime-kind-preserve — 见上：这两列 SQL 不 COALESCE，null 是「抹成 NULL」不是「不变」。
+      p_runtime_kind: state.runtimeKind ?? null,
+      p_runtime_label: state.runtimeLabel ?? null,
+      p_last_seen_at: new Date().toISOString(),
+      // @@@recent-actions (#518) - null when this report is a per-event flip / offline; the SQL
+      p_recent_actions: state.recentActions ?? null,
+      // @@@last-action-at (#437) - the agent's real newest tool-action time.
+      // 「这一轮为哪个会话跑」这一维(p_active_chat_id)已删:它让同一个 agent 在不同会话面给出两个答案。
+      p_last_action_at: state.lastActionAt ?? null,
+      p_agent_status: state.agentStatus ?? null,
+      p_agent_status_detail: state.agentStatusDetail ?? null,
+      p_last_interacted_at: state.lastInteractedAt ?? null,
+      // #3938 Needs gugu-supabase 20261126213000_presence_model_name: an older schema rejects the unknown parameter.
+      p_model_name: state.modelName ?? null,
+    })
     if (!error) return
     // @@@2151 gone-agent 单一 choke point:agent 在别处删/非本 owner → RAISE。良性(该 agent 本就不该有
     // 本机 online 态):本地静默 drop、❌ 不 throw。throw 会让**每一个写点**(sweep / 周期 tick-report /

@@ -9,14 +9,10 @@ export const SESSIONPAGE_GROUP_CHAT_CACHE_KEY = 'sessionpage_group_chat_id'
 /** The person's private chat with the session's agent (provisioning's `DIRECT_CHAT_CACHE_KEY`). */
 export const SESSIONPAGE_DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 /**
- * #4277 会话不带账号:这两格让同一条会话在不同账号名下各有各的 agent。
- * - owner:这条记录的 agent 归哪个咕咕账号(缓存云端 identity.users.owner_user_id 这个既有事实;
- *   老记录没有这格,首次被打开时补上)。
- * - parked:别的账号驱动这条会话时,这条记录的绑定从 emdash_session_id 挪到这里「停放」——所有按
- *   emdash_session_id 找 agent 的读者于是只看得见当前活动的那一行;原账号回来时再挪回去。
+ * owner:这条记录的 agent 归哪个咕咕账号(缓存云端 identity.users.owner_user_id 这个既有事实;老记录没有这格,
+ * 首次被打开时补上)。会话库按账号分目录(session-data-dir.ts),所以一条会话只会绑一个账号的 agent。
  */
 export const SESSIONPAGE_OWNER_CACHE_KEY: typeof AGENT_OWNER_CACHE_KEY = AGENT_OWNER_CACHE_KEY
-export const SESSIONPAGE_PARKED_SESSION_CACHE_KEY = 'sessionpage_parked_session_id'
 
 function cached(record: LocalAgentRecord | null, key: string): string {
   const value = record?.cache?.[key]
@@ -27,7 +23,7 @@ function cached(record: LocalAgentRecord | null, key: string): string {
 export const SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY = 'sessionpage_birth_group_join_failed'
 
 /** The chat a session was created in, and whether its agent holds a seat there. */
-export type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
+type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
 
 /**
  * Whether this session's agent sits in the chat it was created in — the one rule its opening context and session_get
@@ -51,11 +47,9 @@ export async function localAgentForSession(
   sessionId: string,
   env: NodeJS.ProcessEnv,
   ownerUserId?: string | null,
-  includeParked = false,
 ): Promise<LocalAgentRecord | null> {
   const owned = agentsForOwner(await listAgents(env, { includeGuests: true }), ownerUserId, { includeArchived: true })
-    .filter((agent) => agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY] === sessionId
-      || (includeParked && agent.cache?.[SESSIONPAGE_PARKED_SESSION_CACHE_KEY] === sessionId))
+    .filter((agent) => agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY] === sessionId)
   if (owned.length > 1) {
     throw new Error(
       `session-page identity lookup: session ${sessionId} maps to ${owned.length} canonical identities`,

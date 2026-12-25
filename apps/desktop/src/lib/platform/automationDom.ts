@@ -45,6 +45,7 @@ export const AUTOMATION_TEST_IDS = {
   contactsSelectModeButton: 'contacts-select-mode-button',
   contactsSelectModeDoneButton: 'contacts-select-mode-done-button',
   contactsCreateGroupFromSelection: 'contacts-create-group-from-selection',
+  contactsArchiveSelection: 'contacts-archive-selection',
   contactsAgentNav: 'contacts-agent-nav',
   contactsNewFriendsNav: 'contacts-new-friends-nav',
   contactsPendingRequestAcceptButton: 'contacts-pending-request-accept-button',
@@ -116,8 +117,6 @@ export const AUTOMATION_TEST_IDS = {
   contactCtxPin: 'contact-ctx-pin',
   contactCtxNotif: 'contact-ctx-notif',
   contactCtxRemove: 'contact-ctx-remove',
-  // #3253 联系人行 hover 浮出的删除钮
-  contactRowRemove: 'contact-row-remove',
   // #992 额度 pane
   settingsQuotaInviteCopyButton: 'settings-quota-invite-copy-button',
   // #1749 设备 pane

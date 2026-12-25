@@ -62,6 +62,10 @@ export function agentStatusSnapshot(): Promise<AgentStatusChange[]> {
 const lifeViewSubscribers = new Set<(view: LifeView) => void>()
 
 export function publishSessionLifeView(view: LifeView): void {
+  if (view.hold === 'start-failed' && view.failure) {
+    void agentStatusWriter.settleFailedStart(view.sessionId, view.failure.message).catch(error =>
+      log.error('Could not settle a failed session start', { sessionId: view.sessionId, error: String(error) }))
+  }
   for (const cb of lifeViewSubscribers) cb(view)
 }
 

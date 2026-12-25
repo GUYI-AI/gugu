@@ -37,6 +37,8 @@ import {
   diffUnitDef,
 } from '@session-chat/components/rows/tools/diff/diff.def';
 import { executeFromItem, executeUnitDef } from '@session-chat/components/rows/tools/execute/execute.def';
+import { plainRawOutput } from '@session-chat/components/rows/tools/execute/execute.presenter';
+import { approvalReceiptFromItem, approvalReceiptUnitDef } from '@session-chat/components/rows/tools/approval-receipt/approval-receipt.def';
 import { planReviewFromItem, planReviewUnitDef } from '@session-chat/components/rows/tools/plan-review/plan-review.def';
 import {
   fileOpUnitDef,
@@ -52,7 +54,8 @@ import { turnProcessUnitDef } from '@session-chat/components/rows/turn-process/t
 import { turnCompletionUnitDef } from '@session-chat/components/rows/turn-process/turn-completion.def';
 import { toolRunUnitDef } from '@session-chat/components/rows/tool-run/tool-run.def';
 import { createProcessStepsUnitDef } from '@session-chat/components/rows/conversation-process/process-steps.def';
-import { conversationStepData, conversationStepUnitDef } from '@session-chat/components/rows/conversation-step/conversation-step.def';
+import { conversationStepData, conversationStepUnitDef, shownDetail } from '@session-chat/components/rows/conversation-step/conversation-step.def';
+import type { ToolPayloadItem } from '@session-chat/components/rows/tools/tool/tool.layout';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isPlanApprovalToolName, isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import type { GroupChrome, ItemSegmenter, SegmentCtx, SegmentItem, UnitDef } from '@session-chat/core/units';
@@ -64,6 +67,7 @@ import type {
   ChatDiff,
   ChatExecute,
   ChatFileOpToolCall,
+  ChatApprovalReceipt,
   ChatItem,
   ChatMessage,
   ChatPlan,
@@ -185,10 +189,44 @@ function stepData(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentC
   return conversationStepData(tool, ctx.translate);
 }
 
-function failedStep(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentCtx) {
-  const detail = toolStepDetail(tool);
-  return { ...toolFromItem(tool, ctx), name: stepData(tool, ctx).actionLabel,
-    ...(detail ? { inputSummary: detail, request: detail } : {}) };
+type ToolStep = Exclude<ToolNode, { kind: 'tool-group' }>;
+
+/** While a reply runs, what a command printed is in its terminal capture, not on the step: read it as the command row does. */
+const commandOutput = (tool: ToolStep, ctx: SegmentCtx) => {
+  if (tool.kind !== 'execute-tool-call') return undefined;
+  // A settled turn is segmented without row state, and its record carries the output itself.
+  if (ctx.settled) return tool.outputText ?? plainRawOutput(tool);
+  const { outputText, result } = executeFromItem(tool, ctx);
+  return outputText ?? result;
+};
+
+/** A finished command that printed something opens onto its output, in the row a failed one already uses. */
+const ranWithOutput = (tool: ToolStep, ctx: SegmentCtx) => tool.kind === 'execute-tool-call' && tool.status === 'done'
+  && !tool.backgroundTaskId && !!(commandOutput(tool, ctx) ?? '').trim();
+
+/** A call that opens onto what came back: the shared tool row, saying what the step did. A command reads as a shell. */
+function disclosedStep(tool: ToolStep, ctx: SegmentCtx): ToolPresentationData & Pick<ToolPayloadItem, 'shell'> {
+  const detail = toolStepDetail(tool), output = commandOutput(tool, ctx);
+  return { ...toolFromItem(tool, ctx), ...(output ? { result: output } : {}), name: stepData(tool, ctx).actionLabel,
+    ...(detail ? { inputSummary: shownDetail(tool), request: detail.trim() } : {}), ...(tool.kind === 'execute-tool-call' ? { shell: 'command' } : {}) };
+}
+
+/** The conversation layout's step for one call; undefined leaves it to the shared rows below. */
+function conversationToolUnits(tool: ToolStep, ctx: SegmentCtx) {
+  if (tool.kind === 'mcp-tool-call') return undefined;
+  if (ranWithOutput(tool, ctx)) return [projectedToolUnit('tool', tool, disclosedStep, ctx)];
+  if (isQuestionOrPlanToolName(toolCallName(tool))) return undefined;
+  // A failed call that says why is the shared tool row MCP uses (owner 2026-12-03 three layers): its chevron, the
+  // error mark at the end and the reason under it are one component, ❌ a second drawing in the step row. The row
+  // keeps the step's words: what it did, and the command or argument it did it with.
+  if (tool.status === 'error') {
+    const result = 'toolCallId' in tool ? commandOutput(tool, ctx) || (tool.outputText ?? tool.rawOutput) : undefined;
+    if (toolFailureText({ id: tool.id, status: tool.status, result })) return [projectedToolUnit('tool', tool, disclosedStep, ctx)];
+  }
+  // MCP keeps the shared tool row: its server/tool and expandable request/result are part of the call.
+  const row = projectedToolUnit('conversation-step', tool, stepData, ctx);
+  row.chrome = MESSAGE_CHROME;
+  return [row];
 }
 
 function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
@@ -197,20 +235,8 @@ function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
     chrome: COMPOSITE_CHROME,
     segment(item, ctx) {
       const tool = item as ToolNode;
-      // A failed call that says why is the shared tool row MCP uses (owner 2026-12-03 three layers): its chevron, the
-      // error mark at the end and the `!` reason under it are one component, ❌ a second drawing in the step row. The
-      // row keeps the step's words: what it did, and the command or argument it did it with.
-      if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && tool.status === 'error'
-        && !isQuestionOrPlanToolName(toolCallName(tool))) {
-        const result = 'toolCallId' in tool ? tool.outputText ?? tool.rawOutput : undefined;
-        if (toolFailureText({ id: tool.id, status: tool.status, result })) return [projectedToolUnit('tool', tool, failedStep, ctx)];
-      }
-      // MCP keeps the shared tool row: its server/tool and expandable request/result are part of the call.
-      if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && !isQuestionOrPlanToolName(toolCallName(tool))) {
-        const row = projectedToolUnit('conversation-step', tool, stepData, ctx);
-        row.chrome = MESSAGE_CHROME;
-        return [row];
-      }
+      const step = ctx.agentConversation && tool.kind !== 'tool-group' ? conversationToolUnits(tool, ctx) : undefined;
+      if (step) return step;
       // 派发子智能体那一行**永远是一行**:它下面挂着的是那个子智能体自己跑的调用,
       // 而那些 ❌ 不进主消息列表(owner 2026-09-05),所以这里不许走成可展开的组。
       // 那批调用没有丢 —— 花名册按 `parentToolCallId` 收走了,显示在面板上它那张卡上。
@@ -250,6 +276,16 @@ export const SEGMENTERS: Record<string, ItemSegmenter> = {
       const compaction = item as TranscriptCompaction;
       if (!ctx.agentConversation || compaction.status === 'failed') return [unit('compaction', item, item, { key: 'self' })];
       const row = unit('compaction-step', item, item, { key: 'self' });
+      row.chrome = MESSAGE_CHROME;
+      return [row];
+    },
+  },
+  'approval-receipt': {
+    kind: 'approval-receipt',
+    chrome: MESSAGE_CHROME,
+    segment(item, ctx) {
+      // Its words are read when the row draws: a settled turn is laid out without them.
+      const row = projectedToolUnit('approval-receipt', item as ChatApprovalReceipt, approvalReceiptFromItem, ctx);
       row.chrome = MESSAGE_CHROME;
       return [row];
     },
@@ -349,6 +385,7 @@ export const UNIT_REGISTRY: Record<string, RegistryUnitDef> = {
   'tool-run': toolRunUnitDef as unknown as RegistryUnitDef,
   'conversation-step': conversationStepUnitDef as unknown as RegistryUnitDef,
   'plan-review': planReviewUnitDef as unknown as RegistryUnitDef,
+  'approval-receipt': approvalReceiptUnitDef as unknown as RegistryUnitDef,
   'file-change-summary': fileChangeSummaryUnitDef as unknown as RegistryUnitDef,
   'turn-outputs': turnOutputsUnitDef as unknown as RegistryUnitDef,
   'agent-send-to': agentSendToUnitDef as unknown as RegistryUnitDef,

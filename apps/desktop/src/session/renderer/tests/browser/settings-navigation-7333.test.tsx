@@ -9,22 +9,53 @@ import { TourBubble } from '@/components/productTour/TourBubble';
 import { ProductTour } from '@/components/productTour/ProductTour';
 import { TOUR_STEPS, type ProductTourState } from '@/lib/productTour';
 import type { AuthUser } from '@/store/auth';
+import type { FileStorageOverview } from '@/lib/fileStorage';
 import { SETTINGS_SECTIONS, type ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels';
-import { i18n } from '@/i18n';
+import { i18n, LocalizationProvider } from '@/i18n';
 import '@/i18n/registerMainCatalog';
 import '@/i18n/registerSettingsCatalog';
+import '@/i18n/registerContactsCatalog';
+import '@/i18n/registerMessagingCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
+import '@/mobile/phone-shell.css';
+import '@/mobile/phone-look.css';
 
-const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null }));
+const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null, phone: false }));
 vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
-  return { ...actual, platform: { ...actual.platform, kind: 'electron' } };
+  return { ...actual, platform: {
+    ...actual.platform,
+    get kind() { return tourFixture.phone ? 'capacitor' : 'electron'; },
+    get capabilities() { return tourFixture.phone ? { ...actual.platform.capabilities, notifications: true } : actual.platform.capabilities; },
+    get systemPermissions() { return tourFixture.phone ? ['notifications', 'batteryOptimization'] as const : actual.platform.systemPermissions; },
+    checkSystemPermission: (permission: Parameters<typeof actual.platform.checkSystemPermission>[0]) => tourFixture.phone
+      ? Promise.resolve('prompt' as const) : actual.platform.checkSystemPermission(permission),
+  } };
 });
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/store/devicesRead', () => ({ readDevices: async () => [] }));
+vi.mock('@/mobile/phone-device/nativePhoneActions', async original => {
+  const actual = await original<typeof import('@/mobile/phone-device/nativePhoneActions')>();
+  return { ...actual, nativePhoneActions: { ...actual.nativePhoneActions,
+    deviceInfo: async () => ({ brand: 'Google', manufacturer: 'Google', install_key: 'fixture', registration_id: 'fixture' }),
+  } };
+});
+vi.mock('@/lib/accountLinkingAdapter', async original => ({
+  ...await original<object>(),
+  accountGoogleAvailable: () => true,
+  cancelAccountGoogle: async () => {},
+  createAccountLinking: () => ({
+    read: async () => ({
+      email: 'y@example.test', app_metadata: { provider: 'email' }, user_metadata: {},
+      identities: ['email', 'google'].map(provider => ({ provider, identity_data: { email: 'y@example.test' } })),
+    }),
+    hasPendingUnlink: () => false, dispose: () => {},
+  }),
+}));
+
 // File storage is a key of the account's own settings row (lib/ownSettings): an empty row = the defaults.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }));
 vi.mock('@/lib/fileStorage', async (original) => {
@@ -32,7 +63,7 @@ vi.mock('@/lib/fileStorage', async (original) => {
   return {
     ...await original<object>(),
     readFileStorage: async () => ({ ...DEFAULT_FILE_STORAGE }),
-    readFileStorageOverview: async () => ({
+    readFileStorageOverview: async () => tourFixture.storage ?? ({
       total_bytes: 0, count: 0, expiring_7d_bytes: 0,
       classes: { temporary: { bytes: 0, count: 0 }, image: { bytes: 0, count: 0 }, kept: { bytes: 0, count: 0 } },
       groups: [], expiring: [], machines: [],
@@ -40,6 +71,7 @@ vi.mock('@/lib/fileStorage', async (original) => {
   };
 });
 const { SettingsPanel } = await import('@/components/SettingsPanel');
+const { ChatListPanel } = await import('@/components/ChatListPanel');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
 await import('@renderer/lib/stores/app-state');
 
@@ -48,14 +80,15 @@ const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps'
 const personalDesktopRows = [
   'settings-nav-account', 'settings-nav-subscriptions', 'settings-nav-usage',
   'settings-nav-general', 'settings-nav-data-import', 'settings-nav-interface', 'settings-nav-model', 'settings-nav-permissions', 'settings-nav-passwords',
-  'settings-nav-sessions', 'settings-nav-prompts', 'settings-nav-devices', 'settings-nav-browser', 'settings-nav-files',
+  'settings-nav-sessions', 'settings-nav-devices', 'settings-nav-browser', 'settings-nav-files',
   'settings-nav-resource-monitor', 'settings-nav-help', 'settings-nav-about',
 ];
 const nickname = '一个名称很长但仍能完整访问的验收账号';
 const user: AuthUser = { id: 'settings-7333', nickname, gugu_number: 7333, email: 'settings@example.com' };
-const teamUser: AuthUser = { ...user, accountKind: 'team_member' };
 let harness: ReturnType<typeof createReactHarness>;
 let previousTheme: string | undefined;
+const batteryGuidanceMarker = 'gugu.android.chat-notifications.battery-guidance-v1';
+let previousBatteryGuidance: string | null;
 function NavHost() {
   const [section, setSection] = useState<ActiveSection>('general');
   return <SettingsNav user={user} sections={desktopSections} activeSection={section} onSelect={setSection} />;
@@ -66,6 +99,9 @@ const tier = (element: Element) => {
 };
 beforeEach(async () => {
   tourFixture.value = null;
+  tourFixture.storage = null;
+  tourFixture.phone = false;
+  previousBatteryGuidance = localStorage.getItem(batteryGuidanceMarker);
   await page.viewport(1200, 900);
   await i18n.changeLanguage('zh-CN');
   // Production Vite supplies this build constant; keep the real About section in this test.
@@ -77,12 +113,54 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness.cleanup();
+  if (previousBatteryGuidance === null) localStorage.removeItem(batteryGuidanceMarker);
+  else localStorage.setItem(batteryGuidanceMarker, previousBatteryGuidance);
   vi.unstubAllGlobals();
   if (previousTheme) document.documentElement.dataset.theme = previousTheme;
   else delete document.documentElement.dataset.theme;
 });
 
 describe('settings navigation hierarchy and interaction (#7333)', () => {
+  it.each([
+    ['消息', <ChatListPanel mobile />, '[data-phone-root-list="chats"]'],
+    ['我的', <SettingsPanel mobile inline />, '[data-testid="phone-settings-me"]'],
+  ] as const)('U10: renders the real %s root title at 15/20/600', async (label, route, rootSelector) => {
+    await page.viewport(347, 754);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    harness.container.setAttribute('data-phone-shell', '');
+    await renderWithAppProviders(harness, <LocalizationProvider>{route}</LocalizationProvider>, { auth: user, contacts: {}, chat: { chats: [], activeChatId: null } });
+    const root = harness.container.querySelector(rootSelector)!;
+    const title = root.querySelector('.gg-pane-header h2')!;
+    await expect.element(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+    expect(tier(title)).toEqual([15, 20, '600']);
+  });
+
+  it('the phone Me page stands on two left edges, those of the message list', async () => {
+    await page.viewport(390, 844);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const at = (selector: string) => [...harness.container.querySelectorAll<HTMLElement>(selector)].map(e => Math.round(e.getBoundingClientRect().left));
+    const edges = (selector: string) => [...new Set(at(selector))];
+    expect(edges('.gg-settings-identity-avatar, .gg-settings-nav-caption')).toEqual([16]);
+    expect(edges('.gg-settings-identity-name, .gg-settings-nav-item .gg-list-row-title')).toEqual([68]);
+    const row = harness.container.querySelector<HTMLElement>('.gg-settings-nav-item')!.getBoundingClientRect();
+    expect([row.left, row.right]).toEqual([0, 390]);
+  });
+
+  it('the last Me row scrolls fully above the floating tab bar at 348×694', async () => {
+    await page.viewport(348, 694);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    harness.container.setAttribute('data-phone-shell', '');
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const list = harness.container.querySelector<HTMLElement>('.gg-settings-nav-scroll')!;
+    const about = harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-about"]')!;
+    list.scrollTop = list.scrollHeight;
+    // The tab bar sits 8px above the bottom edge (phone-look.css [data-phone-tabbar]); no safe-area inset in the browser.
+    const style = getComputedStyle(harness.container);
+    const tabBarTop = window.innerHeight - Number.parseFloat(style.getPropertyValue('--phone-nav-height')) - 8;
+    expect(about.getBoundingClientRect().bottom).toBeLessThanOrEqual(tabBarTop);
+  });
+
   it('returning from a phone settings detail keeps the list at its last visible section', async () => {
     await page.viewport(360, 568);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
@@ -97,6 +175,66 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await userEvent.click(detail.querySelector<HTMLButtonElement>('button')!);
     await until('navigation shows the settings list again', () => !!help() && help().checkVisibility({ contentVisibilityAuto: true }));
     expect(list().scrollTop).toBe(before);
+  });
+
+  it('shows both expiry deadlines beside a long group at 150% phone text size', async () => {
+    tourFixture.phone = true;
+    harness.container.setAttribute('data-phone-shell', '');
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    await page.viewport(348, 694);
+    const scaleStyle = document.documentElement.style;
+    const previousScale = scaleStyle.getPropertyValue('--text-scale');
+    const previousPriority = scaleStyle.getPropertyPriority('--text-scale');
+    const groupId = 'long-group-fixture';
+    const groupName = '一个非常长的群聊名称用来复现文件存储到期日期被省略的问题';
+    const now = Date.now();
+    tourFixture.storage = {
+      total_bytes: 118_000_000, count: 2, expiring_7d_bytes: 118_000_000,
+      classes: { temporary: { bytes: 118_000_000, count: 2 }, kept: { bytes: 0, count: 0 } },
+      groups: [{ chat_id: groupId, name: groupName, project: false, bytes: 118_000_000, count: 2 }],
+      expiring: [
+        { item_id: 'today', chat_id: groupId, expires_at: new Date(now - 60_000).toISOString(),
+          bytes: 1_000_000, class: 'temporary', file_name: '今天到期.png' },
+        { item_id: 'five-days', chat_id: groupId, expires_at: new Date(now + 4.5 * 86_400_000).toISOString(),
+          bytes: 117_000_000, class: 'temporary', file_name: '五天后到期.png' },
+      ],
+      machines: [], expiry: null,
+    };
+    try {
+      scaleStyle.setProperty('--text-scale', '1.5');
+      await renderWithAppProviders(harness, <SettingsPanel mobile inline />, {
+        auth: { ...user, id: 'settings-7333-deadlines' }, contacts: {},
+      });
+      await page.getByTestId('settings-nav-files').click();
+      const files = page.getByTestId('file-storage-files');
+      await expect.element(files).toBeVisible();
+      await document.fonts.ready;
+      const rows = Array.from(files.element().querySelectorAll('[data-testid="file-storage-file"]'));
+      expect(rows).toHaveLength(2);
+      for (const [fileName, copy] of [
+        ['今天到期.png', i18n.t('fileStorage.dashboard.today', { ns: 'settings' })],
+        ['五天后到期.png', i18n.t('fileStorage.dashboard.daysLeft', { ns: 'settings', count: 5 })],
+      ]) {
+        const row = rows.find((file) => file.textContent?.includes(fileName))!;
+        expect(row.querySelector('[data-field="group"]')?.textContent).toBe(groupName);
+        const deadline = row.querySelector<HTMLElement>('[data-field="expires"]')!;
+        expect(deadline.textContent).toBe(copy);
+        const box = deadline.getBoundingClientRect();
+        const rowBox = row.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(deadline);
+        const lineBoxes = Array.from(range.getClientRects());
+        expect(lineBoxes.length).toBeGreaterThan(0);
+        expect(deadline.scrollWidth, copy).toBeLessThanOrEqual(deadline.clientWidth + 1);
+        for (const line of lineBoxes) {
+          expect(line.left, copy).toBeGreaterThanOrEqual(Math.max(box.left, rowBox.left, 0) - 1);
+          expect(line.right, copy).toBeLessThanOrEqual(Math.min(box.right, rowBox.right, window.innerWidth) + 1);
+        }
+      }
+    } finally {
+      if (previousScale) scaleStyle.setProperty('--text-scale', previousScale, previousPriority);
+      else scaleStyle.removeProperty('--text-scale');
+    }
   });
 
   it.each([
@@ -234,38 +372,6 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(name.clientWidth).toBeGreaterThan(80);
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     expect(tier(identity.querySelector('.gg-settings-identity-id')!)).toEqual([12, 18, '400']);
-  });
-
-  it('keeps all desktop settings except Subscriptions for team accounts', async () => {
-    await renderWithAppProviders(harness, <SettingsNav user={teamUser} sections={desktopSections}
-      activeSection="usage" onSelect={vi.fn()} />);
-    const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
-    expect([...rows].map((row) => row.dataset.testid)).toEqual(
-      personalDesktopRows.filter((id) => id !== 'settings-nav-subscriptions'),
-    );
-    const usage = harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-usage"]')!;
-    expect(usage.getAttribute('aria-current')).toBe('page');
-    harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-account"]')!.focus();
-    await userEvent.tab();
-    expect(document.activeElement).toBe(usage);
-  });
-
-  it('puts Team after Account and hides Subscriptions on phones even when both are allowed', async () => {
-    await page.viewport(412, 820);
-    const onSelect = vi.fn();
-    await renderWithAppProviders(harness, <SettingsNav mobile user={teamUser} sections={SETTINGS_SECTIONS}
-      activeSection="team" onSelect={onSelect} />);
-    const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
-    expect([...rows].map((row) => row.dataset.testid)).toEqual(
-      SETTINGS_SECTIONS.filter((section) => section !== 'subscriptions').map((section) => `settings-nav-${section}`),
-    );
-    const team = page.getByTestId('settings-nav-team').element();
-    expect(team.hasAttribute('aria-current')).toBe(false);
-    harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-account"]')!.focus();
-    await userEvent.tab();
-    expect(document.activeElement).toBe(team);
-    await userEvent.keyboard('{Enter}');
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith('team');
   });
 
   it('the real navigation responds to keyboard and copy keeps the original number', async () => {

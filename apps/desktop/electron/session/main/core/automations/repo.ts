@@ -4,7 +4,7 @@ import { Cron } from 'croner';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
-import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
+import { randomSessionName } from '@shared/core/sessions/random-session-name';
 import { db } from '@main/db/client';
 import { inChunks } from '@main/db/in-chunks';
 import {
@@ -43,7 +43,7 @@ import {
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
 import { parseRunError } from './utils';
-import { sessionName } from '@main/core/sessions/session-name';
+import { listedSessionRows } from '../sessions/session-row-readers';
 
 /**
  * The one way this module inserts or updates automation_runs rows. `write` performs the write and returns the rows it
@@ -140,10 +140,12 @@ export async function withAgentSessions(list: Automation[]): Promise<Automation[
     .from(sessions)
     .where(inArray(sessions.id, ids));
   const byId = new Map(rows.map((row) => [row.id, row]));
+  // Through the one listing source: a session this home cannot name has no name here (@@@session-outside-home).
+  const names = new Map(listedSessionRows(rows).map(({ row, name }) => [row.id, name]));
   return list.map((automation) => {
     if (!automation.agentSessionId) return automation;
     const row = byId.get(automation.agentSessionId);
-    const name = row ? sessionName(row) : null;
+    const name = names.get(automation.agentSessionId) ?? null;
     return { ...automation, agentSession: { name, gone: !row, ...(row?.archivedAt != null ? { archived: true } : {}) } };
   });
 }
@@ -740,7 +742,7 @@ export async function scheduleAutomationRun(input: {
   triggerKind: AutomationRunTriggerKind;
 }): Promise<AutomationRun | null> {
   const runId = randomUUID();
-  const generatedSessionName = generateRandom();
+  const generatedSessionName = randomSessionName();
   const triggerSnap = JSON.stringify(input.triggerConfigSnapshot);
   const convSnap = JSON.stringify(input.agentConfigSnapshot);
   const sessionSnap = input.sessionConfigSnapshot ? JSON.stringify(input.sessionConfigSnapshot) : null;
@@ -808,6 +810,22 @@ export async function listQueuedRuns(limit = 100, attemptedRuns: readonly string
       ? [{ run: mapAutomationRunRow(run), automation: mappedAutomation }]
       : [];
   });
+}
+
+/** Whether a run of this schedule was already handed to its session and is still waiting to be taken in. */
+export async function hasRunAwaitingAdmission(automationId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: automationRuns.id })
+    .from(automationRuns)
+    .where(
+      and(
+        eq(automationRuns.automationId, automationId),
+        eq(automationRuns.status, 'queued'),
+        isNotNull(automationRuns.startedAt)
+      )
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 export async function startCreatingSession(
@@ -892,7 +910,7 @@ export async function insertRun(input: {
       launchedAt: input.launchedAt ?? null,
       finishedAt: input.finishedAt ?? null,
       status: input.status,
-      generatedSessionName: input.generatedSessionName ?? generateRandom(),
+      generatedSessionName: input.generatedSessionName ?? randomSessionName(),
       error: input.error ? JSON.stringify(input.error) : null,
       triggerKind: input.triggerKind,
       triggerConfigSnapshot: JSON.stringify(input.triggerConfigSnapshot),

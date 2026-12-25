@@ -11,6 +11,7 @@ import { MessageFilePreview } from '../chat/MessageFilePreview'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
 import { ClaimedPage } from './ClaimedPage'
+import { appViewStore } from '../../session/renderer/features/apps/app-view-store'
 import { PhoneAppFrame } from './PhoneAppFrame'
 import { OpenWithPick } from './OpenWithPick'
 import type { AppPeekProps } from '../preview-view-ports'
@@ -35,6 +36,7 @@ export function AppPeek({ target, slotKey, chatId, beside, onClose }: AppPeekPro
         title={title}
         divider
         {...(mobile ? { mobile: true } : {})}
+        data-phone-header-row={mobile ? '' : undefined}
         leading={beside ? undefined : (
           <IconButton size={mobile ? 'lg' : 'sm'} data-testid="app-peek-back" onClick={onClose} aria-label={t('chatArea.openWith.back')}>
             <ChevronLeft />
@@ -82,6 +84,8 @@ function openFull(target: PeekTarget): (() => void) | null {
 /** A chat file an App here opens: that App's page made for the file (as 「用 X 打开」 makes it); several, the person picks. */
 function ChatFileOpener({ detail, slotId }: { detail: AppOpenWithDetail; slotId: string }) {
   const [picked, setPicked] = useState<FileOpenerCandidate | null>(detail.choice.kind === 'one' ? detail.choice.candidate : null)
+  // A peek's slot is gone with the peek: nothing can claim it again (a tab's is forgotten as the tab closes).
+  useEffect(() => () => appViewStore.forgetSlot(null, slotId), [slotId])
   if (!picked) {
     return detail.choice.kind === 'choose' ? (
       <div className="!p-4"><OpenWithPick detail={{ ...detail, choice: detail.choice }} onPick={setPicked} testId="app-peek-open-with" /></div>

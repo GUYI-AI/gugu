@@ -1,6 +1,6 @@
 # UI Styling Conventions
 
-This guide covers the rules and patterns for authoring styles in `packages/ui`.
+This guide covers styles in [session-ui](../../../../packages/session-ui/).
 The system uses [vanilla-extract](https://vanilla-extract.style/) (VE) with CSS `@layer`
 ordering, shared recipes, and composition over inheritance.
 
@@ -148,9 +148,9 @@ For tooltips, popovers and dialogs. A menu's surface is `menu.menuSurface`.
 
 ## CSS @layer Discipline
 
-The layer order is: `reset < tokens < base < recipes < utilities`.
+[layers.css.ts](../../../../packages/session-ui/src/styles/layers.css.ts) declares the layer order.
 
-- `reset` / `base` — `globalStyle` rules in `reset.css.ts` and `base.css.ts`
+- For `reset` and `base`, see `packages/session-ui/src/styles/reset.css.ts` and `packages/session-ui/src/styles/base.css`.
 - `recipes` — component `style()` and `recipe()` output (target destination)
 - `utilities` — `sx()` sprinkles; always overrides component styles
 

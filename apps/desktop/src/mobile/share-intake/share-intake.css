@@ -81,3 +81,63 @@
   color: var(--danger-fg);
 }
 
+
+:root[data-phone-root] .gg-phone-share-picker h3 {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-align: start;
+}
+:root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header {
+  gap: 12px;
+}
+:root[data-phone-root] .gg-phone-share-picker .gg-si-preview {
+  /* Signed page body inset (8px) + quote margin (12px). */
+  margin: 20px 8px 12px;
+  /* One 16px line between 12px above and below: the signed 40px pill, its text centred. */
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 0;
+  background: var(--muted);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+:root[data-phone-root] .gg-phone-share-picker .gg-si-preview :is(.gg-si-text, .gg-si-file) {
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--fg);
+}
+:root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] {
+  width: auto;
+  margin-block: 16px 0;
+  margin-inline: 8px;
+  min-height: 44px;
+  padding-inline: 16px;
+  border-color: transparent;
+  border-radius: 100px;
+  background: var(--hover);
+}
+:root[data-phone-root] .gg-phone-share-picker [data-slot='search-field']:focus-within {
+  border-color: var(--border-strong);
+}
+:root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] > svg {
+  display: none;
+}
+:root[data-phone-root] .gg-phone-share-picker [role='listbox'] {
+  border-block-start: 0;
+}
+:root[data-phone-root] .gg-phone-share-picker [role='option'] {
+  min-height: 61px;
+  padding: 8px 0;
+  margin-inline: 12px;
+  gap: 12px;
+  border-radius: 0;
+  --phone-picker-fine: color-mix(in oklab, var(--fg) 6%, transparent);
+  border-block-end: 1px solid var(--phone-picker-fine);
+}
+
+:root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] {
+  color: var(--fg);
+}
+:root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] svg path { stroke-width: 1.75; }

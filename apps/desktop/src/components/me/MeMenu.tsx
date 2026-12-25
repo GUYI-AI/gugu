@@ -1,9 +1,10 @@
-import { openTeamPage } from '@/features/team/navigation'
+import { useCapability } from '@/lib/installationCapabilities'
+import { edition } from '@gugu/edition/renderer'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite'
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Fragment, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
@@ -14,11 +15,10 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound, Users } from '@/lib/icons'
+import { ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, MessageSquare, Plus, Settings, UserRound, Users } from '@/lib/icons'
 import { cn } from '@/lib/cn'
-import { Menu, MenuItem as DropdownMenuItem, MenuSeparator } from '../ui/Menu'
+import { Menu, MenuItem as DropdownMenuItem, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
-import { Button } from '../ui/Button'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
 import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/LinkDown'
@@ -34,7 +34,11 @@ import { menuCredits } from './menuCredits'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { readShellSlots } from '../../lib/shellSlots'
 import { ME_SLOT_PREFIX } from './MeSlot'
-import { useTeamMenuCredits } from '@/features/team/menuCredits'
+import type { JoinKind, JoinOptions, ManagedMenu } from '@gugu/edition-api/contract/renderer'
+import { spaces, useSpaces, type Space } from '@/features/accounts/spaces'
+import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
+import { MeSpaceDialogs, type SpaceDialog } from './MeSpaceDialogs'
+import { useDescribeShownSpace, useOtherSpaces, useSpaceSwitch } from './spaceRowHooks'
 import '../Sidebar.css'
 import './MeMenu.css'
 
@@ -159,11 +163,10 @@ interface MeMenuProps {
   pendingContactsCount: number
 }
 
-/** The dock's Apps as a row of icons, under a line that folds them away. */
+/** The dock's Apps as a row of icons, no title line above them (shuxue 12-18), starting on the rows' icon column. */
 const MeApps = observer(function MeApps({ showSessions, close }: { showSessions: () => void; close: () => void }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
-  const [folded, setFolded] = useState(false)
   const place = sessionPagePlace()
   const installed = useInstalledApps(LOCAL_HOST)
   const apps = installed.state === 'value' ? installed.value : null
@@ -173,103 +176,241 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
   const dockFailed = (error: unknown) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); toast(t('shell.appDockFailed'), 'error', messageForUser(error)) }
   return (
     <div data-testid={AUTOMATION_TEST_IDS.sidebarDock}>
-      <ButtonPrimitive type="button" className="gg-me-row" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-        <span className="gg-me-row-label">{t('shell.pinnedApps')}</span>
-        <span className="gg-me-row-key">{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
-      </ButtonPrimitive>
-      {!folded && (
-        <div className="gg-me-apps gg-focus-ring-ink">
-          {docked.map((app) => (
-            <DockItem key={app.extensionId} apps={apps} app={app}
-              active={typeof place === 'object' && place.app === app.extensionId}
-              onOpen={() => open(app.extensionId)}
-              onOpenInWindow={() => openAppInWindow(app.extensionId)}
-              onUnpin={() => void unpinFromDock(app.extensionId).catch(dockFailed)}
-              onQuit={() => void quitApp(app.extensionId).catch((error) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); return toast(t('shell.appQuitFailed'), 'error', messageForUser(error)) })}
-            />
-          ))}
-        </div>
-      )}
+      <div className="gg-me-apps gg-focus-ring-ink">
+        {docked.map((app) => (
+          <DockItem key={app.extensionId} apps={apps} app={app}
+            active={typeof place === 'object' && place.app === app.extensionId}
+            onOpen={() => open(app.extensionId)}
+            onOpenInWindow={() => openAppInWindow(app.extensionId)}
+            onUnpin={() => void unpinFromDock(app.extensionId).catch(dockFailed)}
+            onQuit={() => void quitApp(app.extensionId).catch((error) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); return toast(t('shell.appQuitFailed'), 'error', messageForUser(error)) })}
+          />
+        ))}
+      </div>
     </div>
   )
 })
 
-function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNode; label: string; keyHint?: ReactNode; badge?: number | null; onClick: () => void; testId?: AutomationTestId }) {
+function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNode; label: string; keyHint?: ReactNode; badge?: number | null; onClick: () => void; testId?: AutomationTestId | 'me-space-create-or-join' }) {
   return (
-    <ButtonPrimitive type="button" className="gg-me-row" onClick={onClick} data-testid={testId}>
-      <span className="gg-me-row-icon">{icon}</span>
-      <span className="gg-me-row-label">{label}</span>
+    <ButtonPrimitive type="button" className={cn('gg-me-row', menuButtonRowClassName)} onClick={onClick} data-testid={testId}>
+      <span className={menuRowIconClassName}>{icon}</span>
+      <span className={menuRowLabelClassName}>{label}</span>
       {badge != null && badge > 0 && <span className="gg-sidebar-badge gg-me-row-badge" aria-hidden="true" />}
-      {keyHint && <span className="gg-me-row-key">{keyHint}</span>}
+      {keyHint && <span className={menuRowTrailingClassName}>{keyHint}</span>}
+    </ButtonPrimitive>
+  )
+}
+
+/** A space's mark in its row: an organization's face (its name's colour, as a group's), a neutral house for a personal account. */
+export function SpaceMark({ space }: { space: Space }) {
+  if (space.kind === 'organization') return <Avatar name={space.name ?? space.email ?? ''} seed={space.accountId} variant="group" size={28} />
+  return <span className="gg-me-space-personal" aria-hidden="true"><HomeAngle2 size={16} /></span>
+}
+
+/**
+ * @@@me-spaces - the other accounts signed in on this computer, in my menu (accounts in their own processes; shuxue
+ * msg:7735419f, the plain switcher): the ones a click switches to, as the menu's last group, next to my avatar
+ * (msg:1dd21c22); one row each, personal first. ❌ A row for the account shown (msg:a8284c0e): 「个人」 is there only
+ * while an organization is shown, to go back. One whose own process counts unread messages has the dot; one this computer can no
+ * longer sign in is faded and says so — a click signs it in again. Then the create-or-join row.
+ */
+export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
+  const joinOptions = edition.me.useJoinOptions()
+  const { t } = useTranslation('main')
+  const rows = useOtherSpaces(shownId)
+  return <div role="group" aria-label={t('shell.spaceList')} data-testid="me-spaces">
+    {rows.map(({ space, title, subtitle }) => {
+      return <ButtonPrimitive key={space.accountId} type="button" className={cn('gg-me-row gg-me-space', menuButtonRowClassName)} data-testid="me-space"
+        data-account={space.accountId} data-signed-out={space.signedOut || undefined}
+        onClick={() => { if (space.signedOut) onSignInAgain(space); else onSwitch(space) }}>
+        <span className={menuRowIconClassName}><SpaceMark space={space} /></span>
+        <span className={cn(menuRowLabelClassName, 'gg-me-space-label')}>
+          <span className="truncate">{title}</span>
+          {subtitle && <span className="gg-me-credits truncate">{subtitle}</span>}
+        </span>
+        {space.unread && !space.signedOut && <span className="gg-sidebar-badge gg-me-row-badge" aria-hidden="true" />}
+      </ButtonPrimitive>
+    })}
+    {joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} keyHint={<ChevronRight size={14} />} testId="me-space-create-or-join" onClick={onCreateOrJoin} />}
+  </div>
+}
+
+/** The create-or-join row's second level, in place in my menu: back, then what the edition offers. */
+export function MeCreateOrJoin({ options, onBack, onPick }: { options: JoinOptions; onBack: () => void; onPick: (kind: JoinKind) => void }) {
+  const row = (icon: ReactNode, title: string, subtitle: string, onClick: () => void, testId: string) =>
+    <ButtonPrimitive type="button" className={cn('gg-me-row gg-me-space', menuButtonRowClassName)} onClick={onClick} data-testid={testId}>
+      <span className={menuRowIconClassName}>{icon}</span>
+      <span className={cn(menuRowLabelClassName, 'gg-me-space-label')}><span>{title}</span><span className="gg-me-credits">{subtitle}</span></span>
+      <span className={menuRowTrailingClassName}><ChevronRight size={14} /></span>
+    </ButtonPrimitive>
+  return <div data-testid="me-create-or-join">
+    <ButtonPrimitive type="button" className={cn('gg-me-row', menuButtonRowClassName)} onClick={onBack} data-testid="me-create-or-join-back">
+      <span className={menuRowIconClassName}><ChevronLeft size={22} /></span>
+      <span className={cn(menuRowLabelClassName, 'gg-me-name')}>{options.label}</span>
+    </ButtonPrimitive>
+    <div className={menuSeparatorClassName} role="separator" />
+    {options.rows.map(({ kind, title, subtitle }) => <Fragment key={kind}>
+      {row(kind === 'create' ? <Plus size={22} /> : <Link size={22} />, title, subtitle, () => onPick(kind), `me-space-${kind}`)}
+    </Fragment>)}
+  </div>
+}
+
+/** ⌘⇧O opens my menu; ⌘⌥1…9 show the account in that place of its list (personal first). Bound once, by the first menu. */
+function useSpaceCommands(open: () => void, switchTo: (space: Space) => void) {
+  useCommandProvider({
+    scopeId: 'app',
+    surface: 'shell',
+    getCommands: () => [
+      { id: 'account.openMenu', execute: open },
+      ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map(n => ({ id: `account.switch${n}` as const, execute: () => {
+        const space = spaces.getSnapshot()[n - 1]
+        if (space) switchTo(space)
+      } })),
+    ],
+  })
+}
+
+/**
+ * 用量 at the top of my menu, with the credits of the space shown under it (its organization's when it has one). shuxue
+ * msg:a8284c0e: my avatar shows once, at the foot of the sidebar; ❌ my avatar and name again at the top of the menu.
+ */
+function MeUsage({ signedIn, balance, managed, onClick }: {
+  signedIn: boolean; balance: string | null | undefined; managed: ManagedMenu | null; onClick: () => void
+}) {
+  const { t } = useTranslation('main')
+  return (
+    <ButtonPrimitive type="button" className={cn('gg-me-row gg-me-space', menuButtonRowClassName)} onClick={onClick} data-testid="sidebar-usage">
+      <span className={menuRowIconClassName}><Gauge size={22} /></span>
+      <span className={cn(menuRowLabelClassName, 'gg-me-space-label')}>
+        <span>{t('shell.usageMenu')}</span>
+        <span className="gg-me-credits">
+          {!signedIn ? t('usagePopover.signedOut')
+            : balance === undefined ? <Unknown className="h-4 w-24" />
+              : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span>
+                : `${managed?.label ?? t('usagePopover.credits')} ${balance}`}
+        </span>
+        {managed?.note && <span className="gg-me-credits">{managed.note}</span>}
+      </span>
+      <span className={menuRowTrailingClassName}><ChevronRight size={14} /></span>
     </ButtonPrimitive>
   )
 }
 
 /**
- * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — who I am, my
+ * My spaces, and what my menu shows of them. shuxue msg:1dd21c22: with no other account the menu is today's, plus
+ * the create-or-join row as one more place to go; with one, the others are a group at the menu's foot, next to my avatar.
+ */
+function useSpaceRows(shownId: string | null) {
+  const others = useSpaces(shownId).filter(space => space.accountId !== shownId)
+  return { unread: others.some(space => space.unread && !space.signedOut), others: others.length > 0 }
+}
+
+/** My avatar at the foot of the sidebar (my name beside it unless on the rail), with a dot when something waits. */
+function MeTrigger({ rail, open, face, name, dot }: { rail: boolean; open: boolean; face: ReactNode; name: string; dot: boolean }) {
+  const { t } = useTranslation('main')
+  return (
+    <Hint label={t('shell.accountMenu')} side={rail ? 'right' : 'top'}>
+      <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
+        <span className="relative flex">
+          {face}
+          {dot && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
+          <NotConnectedDot alone={rail} />
+        </span>
+        {!rail && <NameOrNotConnected name={name} />}
+      </Popover.Trigger>
+    </Hint>
+  )
+}
+
+/** The rows of my menu: my credits / where to go / feedback and settings, then my other spaces. */
+function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, managed, balance, joinOptions, switcher, others, close, onCreateOrJoin, onSwitch, onSignInAgain }: MeMenuProps & {
+  billing: boolean; feedback: boolean; managed: ManagedMenu | null; balance: string | null | undefined; joinOptions: JoinOptions | null
+  switcher: boolean; others: boolean; close: () => void; onCreateOrJoin: () => void; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void
+}) {
+  const { t } = useTranslation('main')
+  const { user } = useAuth()
+  // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
+  const hotkeyText = useHotkeyText()
+  const showSessions = () => onTabChange('tasks')
+  return (<>
+    {billing && <><MeUsage signedIn={!!user} balance={balance} managed={managed}
+      onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />
+    <div className={menuSeparatorClassName} role="separator" /></>}
+    {managed && <MeRow icon={<Users size={22} />} label={managed.entry.label} onClick={() => { close(); managed.entry.open() }} />}
+    <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
+      testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
+    <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
+      testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
+    <MeApps showSessions={showSessions} close={close} />
+    {switcher && !others && joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} keyHint={<ChevronRight size={14} />} testId="me-space-create-or-join" onClick={onCreateOrJoin} />}
+    <div className={menuSeparatorClassName} role="separator" />
+    {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedback')}
+      onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
+    <MeRow icon={<Settings size={22} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
+      testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
+    {switcher && others && <>
+      <div className={menuSeparatorClassName} role="separator" />
+      <MeSpaces shownId={user?.id ?? null} onSwitch={onSwitch} onSignInAgain={onSignInAgain} onCreateOrJoin={onCreateOrJoin} />
+    </>}
+  </>)
+}
+
+/**
+ * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — my
  * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
  * the far-left rail had; a dot on my avatar says a contact request waits.
  */
-const MeButton = observer(function MeButton({ rail, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean }) {
-  const { t } = useTranslation('main')
+const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean; primary: boolean }) {
+  const feedback = useCapability('feedback')
+  // Credits exist only where the installation offers billing.
+  const billing = useCapability('billing')
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
-  const team = useTeamMenuCredits(open)
-  const spending = useSpendingPower(team ? null : user)
-  const balance = team ? team.balance : menuCredits(spending)
-  // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
-  const hotkeyText = useHotkeyText()
+  const managed = edition.me.useMenu(open)
+  const spending = useSpendingPower(managed ? null : user)
+  const balance = managed ? managed.balance : menuCredits(spending)
+  const joinOptions = edition.me.useJoinOptions()
   const name = user?.nickname ?? ''
-  const close = () => setOpen(false)
-  const showSessions = () => onTabChange('tasks')
+  const close = () => setMenuOpen(false)
   const face = (size: number) => <Avatar name={name} avatarUrl={user?.avatarUrl} seed={user?.id} size={size} />
+  // The plain switcher (accounts in their own processes only): my spaces, and the create-or-join row's second level in place.
+  const switcher = spaces.available()
+  const [level, setLevel] = useState<'menu' | 'create-or-join'>('menu')
+  const [dialog, setDialog] = useState<SpaceDialog | null>(null)
+  const shownId = switcher ? user?.id ?? null : null
+  const { unread, others } = useSpaceRows(shownId)
+  const createOrJoin = () => setLevel('create-or-join')
+  useDescribeShownSpace(shownId)
+  const setMenuOpen = (next: boolean) => { setOpen(next); if (!next) setLevel('menu') }
+  const switchSpace = useSpaceSwitch(space => setDialog({ kind: 'sign-in', space }))
+  const switchTo = (space: Space) => { setMenuOpen(false); switchSpace(space) }
   return (<>
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Hint label={t('shell.accountMenu')} side={rail ? 'right' : 'top'}>
-        <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
-          <span className="relative flex">
-            {face(36)}
-            {pendingContactsCount > 0 && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
-            <NotConnectedDot alone={rail} />
-          </span>
-          {!rail && <NameOrNotConnected name={name} />}
-        </Popover.Trigger>
-      </Hint>
+    {switcher && primary && <MeSpaceCommandsBinding open={() => setOpen(true)} switchTo={switchTo} />}
+    <Popover.Root open={open} onOpenChange={setMenuOpen}>
+      <MeTrigger rail={rail} open={open} face={face(40)} name={name} dot={pendingContactsCount > 0 || unread} />
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
-        <Popover.Popup className="gg-me-pop" data-testid="me-menu">
-          <div className="gg-me-blk gg-me-who">{face(52)}<b>{name}</b></div>
-          <div className="gg-me-blk">
-            <div className="gg-me-credits-label">{team?.label ?? t('usagePopover.credits')}</div>
-            <div className="gg-me-credits">
-              {!user ? t('usagePopover.signedOut')
-                : balance === undefined ? <Unknown className="h-6 w-24" />
-                  : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span> : balance}
-            </div>
-            {team?.note && <div className="gg-me-credits-label">{team.note}</div>}
-            <Button variant="secondary" className="mt-2 w-full" data-testid="sidebar-usage"
-              onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }}>
-              {team ? t('team:viewUsage') : t('usagePopover.fullUsage')}
-            </Button>
-          </div>
-          <div className="gg-me-blk">
-            {team && <MeRow icon={<Users size={19} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
-            <MeRow icon={<UserRound size={19} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
-              testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
-            <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
-              testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
-            <MeApps showSessions={showSessions} close={close} />
-            <div className="gg-me-sep" />
-            <MeRow icon={<MessageSquare size={19} />} label={t('shell.feedback')}
-              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />
-            <MeRow icon={<Settings size={19} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
-              testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
-          </div>
+        {/* @@@me-menu-flat - my menu is a menu (shuxue 12-18, plan A): the menu surface and rows, three groups split by
+            the menu's line — my credits / where to go / feedback and settings. ❌ cards on a grey frame. */}
+        <Popover.Popup className={cn(menuSurfaceClassName, 'w-[280px] max-w-[calc(100vw-16px)]')} data-testid="me-menu">
+          {level === 'create-or-join' && joinOptions ? <MeCreateOrJoin options={joinOptions} onBack={() => setLevel('menu')}
+            onPick={kind => { close(); setDialog({ kind }) }} />
+            : <MeMenuRows onTabChange={onTabChange} pendingContactsCount={pendingContactsCount} billing={billing} feedback={feedback}
+              managed={managed} balance={balance} joinOptions={joinOptions} switcher={switcher} others={others} close={close}
+              onCreateOrJoin={createOrJoin} onSwitch={switchTo} onSignInAgain={space => { close(); setDialog({ kind: 'sign-in', space }) }} />}
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
     <UpdateBanner placement="rail" />
+    {dialog && <MeSpaceDialogs dialog={dialog} onClose={() => setDialog(null)} />}
   </>)
 })
+
+/** The space commands, bound by the first of my menus only (a second slot would bind them twice). */
+function MeSpaceCommandsBinding({ open, switchTo }: { open: () => void; switchTo: (space: Space) => void }) {
+  useSpaceCommands(open, switchTo)
+  return null
+}
 
 const NO_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 
@@ -277,7 +418,7 @@ const NO_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 export function MeHost(props: MeMenuProps) {
   const slots = readShellSlots()
   const entries = useSyncExternalStore(listener => slots?.subscribeSlots(listener) ?? (() => undefined), () => slots?.getSlots() ?? NO_SLOTS)
-  return <>{[...entries].map(([key, element]) => key.startsWith(ME_SLOT_PREFIX)
-    ? createPortal(<MeButton {...props} rail={slots?.getSlotLabel?.(key) === 'rail'} />, element, key)
-    : null)}</>
+  const mine = [...entries].filter(([key]) => key.startsWith(ME_SLOT_PREFIX))
+  return <>{mine.map(([key, element], index) =>
+    createPortal(<MeButton {...props} rail={slots?.getSlotLabel?.(key) === 'rail'} primary={index === 0} />, element, key))}</>
 }

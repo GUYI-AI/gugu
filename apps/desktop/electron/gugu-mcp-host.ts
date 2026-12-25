@@ -216,7 +216,7 @@ export class GuguMcpHost<TContext> {
   /**
    * 发一格授权。同一个 key 反复来:卡面(owner / subject / toolScope)全同 ⇒ 换上下文、沿用旧卡;
    *
-   * **换主人 ⇒ 撤旧发新**(#4277 owner 拍板:会话不带账号,起 agent 那一刻读当下登录的是谁就以它跑)。
+   * **换主人 ⇒ 撤旧发新**(起 agent 那一刻读当下登录的是谁就以它跑)。
    * 旧卡上在飞的调用被中止——它们本来也过不了 acp-engine-utils 里逐调用的身份核对(auth.userId !==
    * expectedOwnerUserId ⇒ 抛),这里只是让它们死得早一点、不再挂着一张已经没主人的卡。
    *
@@ -453,7 +453,12 @@ export class GuguMcpHost<TContext> {
           }
         } finally {
           stopKeepalive?.()
-          if (request.method === 'DELETE') {
+          // A client that leaves ends its MCP session. DELETE says so; the MCP SDK client's close() and Codex only drop
+          // the standalone GET stream they hold for the session's whole life. Kept, each such session's McpServer
+          // stayed until the grant was revoked, and a grant that sees a fresh session every few seconds (the staging
+          // probe) grew the main heap to its limit. A refused GET (409 for a second stream, 405, 406) never opened one.
+          const streamEnded = request.method === 'GET' && response.headersSent && response.statusCode === 200
+          if (request.method === 'DELETE' || streamEnded) {
             record.clientsByMcpSession.delete(mcpSessionId)
             await this.closeClient(runtime)
           }

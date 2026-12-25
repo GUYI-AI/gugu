@@ -1,4 +1,3 @@
-import type { InventoryView } from '@renderer/features/apps/installed/InstalledItems';
 import { appState } from '@renderer/lib/stores/app-state';
 
 export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills' | 'experts';
@@ -19,18 +18,14 @@ export type AppsLocation = {
    * onto connector management (the shell's "manage connectors"), which shows its management controls at once.
    */
   installed?: {
-    deviceId?: string; layout?: InventoryView; scroll?: number; focusId?: string; query?: string; direct?: boolean;
+    deviceId?: string; scroll?: number; focusId?: string; query?: string; direct?: boolean;
   };
   /**
-   * The Skills tab's own place (device, layout, scroll): Skills have no market, so this is not the Installed page
-   * above and the tab never reads or writes it — leaving Skills leaves every other tab where it was (owner msg:db0830c3).
+   * An App's page: its settings (`manage`) or its market page; `skill`: a skill's page in the skill market (`extensionId`
+   * is its skills.sh id). Without `page` (a link) the page decides by whether it is installed. `fromApp`: opened from that
+   * App's own tab, so its back button is named after the App.
    */
-  skills?: Omit<NonNullable<AppsLocation['installed']>, 'direct'>;
-  /**
-   * An App's page: its settings (`manage`) or its market page. Without `page` (a link) the page decides by whether it
-   * is installed. `fromApp`: opened from that App's own tab, so its back button is named after the App.
-   */
-  detail?: { page?: 'manage' | 'market'; extensionId: string; variant?: string; fromApp?: boolean };
+  detail?: { page?: 'manage' | 'market' | 'skill'; extensionId: string; variant?: string; fromApp?: boolean };
 };
 
 const APPS_HOME: AppsLocation = { tab: 'agents' };

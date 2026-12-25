@@ -24,8 +24,9 @@ import {
 import { onSessionpageAgentProvisioned } from './emdash-agent-provisioning'
 import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage-birth-group-join'
 import { createSessionpageIdentityHost, type SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host'
-import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapabilities, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
+import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { makeIdentityClient } from '../supabase'
+import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import {
@@ -54,6 +55,7 @@ import { adoptLegacySessionNames, emdashPrivateFolder, emdashStartToBind, emdash
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
+import { installedOfferedAgents, offeredAgentsInventoried } from '../session/main/core/dependencies/dependency-managers'
 
 /** 浏览器推送的登录态,最近一份即真相。 */
 function createSessionpageIdentityAuthStore() {
@@ -95,14 +97,19 @@ function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<Sessionpag
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
   void sweepStalePlatformSettingsFiles('terminal').catch(error => log.error('Terminal settings sweep failed', error))
   const auth = createSessionpageIdentityAuthStore()
-  let capabilities: Promise<DeviceCapabilities> | null = null
   const identity = createSessionpageIdentityHost({
     getAuth: auth.get,
     // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
     resolveDeviceId: createLocalDeviceIdResolver({
       getAuth: auth.get,
+      deviceKind: deviceKind(),
       heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => (capabilities ??= detectDeviceCapabilities()),
+      capabilities: () => {
+        const runtimes = installedOfferedAgents()
+        return runtimes ? { runtimes } : {}
+      },
+      // This host registers once and sends no heartbeats: the agents found after that are written as soon as they are.
+      runtimesKnown: offeredAgentsInventoried,
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),

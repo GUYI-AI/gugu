@@ -1,5 +1,4 @@
 import { app, session as electronSession } from 'electron'
-import { eq } from 'drizzle-orm'
 import { withDatabaseActivity } from '@main/db/maintenance-activity'
 import { setHostIpc, type HostIpc } from '@main/lib/host-ipc'
 import { setWorkspaceRestorer } from '@main/core/projects/utils'
@@ -15,7 +14,7 @@ import { setAgentScheduleDelivery } from './core/automations/actions/deliverToAg
 import { messageSessionDeliveryFrom } from '@main/core/sessions/session-orchestration'
 import { setProgramSurfaceBridge } from './core/apps/app-program-surface'
 import { answerCall, registerAppBridge, stopPageWatches } from '@main/core/apps/app-bridge'
-import { releaseSubscriptionsOf } from '@main/core/session-timeline/controller'
+import { releaseSubscriptionsOf } from '@main/core/sender-subscriptions'
 import { captureAgentHomeUpgradeProfile } from './core/apps/first-run-record'
 import { migrateAppInstallDirectory } from './migrations/app-install-directory'
 import { firstRunAtBoot } from './core/apps/first-run-apps'
@@ -23,8 +22,7 @@ import { installClearDataPolyfill } from '@main/app/session-clear-data-polyfill'
 import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
 import { setSessionAcpSessionStopper } from '@main/core/sessions/session-workspace-manager'
-import { db } from '@main/db/client'
-import { sessions } from '@main/db/schema'
+import { sessionRuntime } from '@main/core/sessions/session-row-readers'
 import { sessionLife } from '@main/core/sessions/session-life'
 import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
 import { log } from '@main/lib/logger'
@@ -73,7 +71,7 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
   setAgentScheduleDelivery(messageSessionDeliveryFrom)
   setProgramSurfaceBridge({ answerCall, stopPageWatches })
-  // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
+  // 本机文档和远端连接都按发送者释放它们持有的订阅。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
   const { ipcMain } = options.hostIpc
   const { browserFeatures } = options
@@ -112,13 +110,8 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   // 由组合根接线(与 setEmdashPlatform* 那批同形):session-main 的中心件不该静态引 ACP host 的模块级 scope。
   // ⚠️ worker 没起就什么都不做:那意味着一条 ACP 会话都不存在,把它叫醒等于收尾自己制造出要收的东西。
   setSessionAcpSessionStopper(async ({ sessionId }, mode) => {
-    const [row] = await db
-      .select({ runtime: sessions.runtime })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId))
-      .limit(1)
     // Archive already went through session-life (archiveOneLocked) before the workspace is torn down.
-    if (row?.runtime !== 'acp' || mode === 'archive') return
+    if (sessionRuntime(sessionId) !== 'acp' || mode === 'archive') return
     await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' })
   })
 

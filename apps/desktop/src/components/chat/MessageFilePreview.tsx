@@ -3,8 +3,7 @@ import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageActionItems } from './messageActionItems'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
-import { readOnce, refreshFailure, useReadsMayGo, useReplica, useReplicaFetching, valueOf } from '../../lib/replica'
+import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
 import { quoteChatFile, selectedTextQuote } from '../preview/quote-preview-file'
@@ -12,7 +11,7 @@ import { isDownloadConnectionError, isTransientFileReadError } from '@gugu/core/
 import { formatAttachmentSize, isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { downloadBlob } from '../../lib/download'
+import { saveWithFeedback } from '../../lib/files/saveFeedback'
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
 import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
@@ -43,16 +42,6 @@ const fileOpenLog = rendererLogger('chat/file-open')
  * bytes already on this machine (@@@local-first) are shown without it.
  */
 const READING_SAID_AFTER_MS = 500
-/**
- * How long a cold open's first read waits for the file's own type before it reads the opener's file (`@@@cold-open`).
- * The wait stands in for the resolve the read makes anyway: on dev, file-resolve answers in 150-400 ms, and the slowest
- * seen was about 1 s (desktop) and 1.7 s before it started (Android). 5 s is about three times the slowest seen. It is
- * also well under the 30 s egress limit, which bounds only a response's headers: a metadata answer whose body never ends
- * would otherwise hold "Preparing" for good. A late answer still applies once the first read is shown, as any update does.
- */
-export const COLD_OPEN_TYPE_WAIT_MS = 5_000
-/** No type, or the generic one, as `resolveAttachmentMimeType` counts them: it says nothing about how a file is shown. */
-const isGenericMime = (type: string) => ['', 'application/octet-stream'].includes(normalizeMimeType(type))
 
 /** 预览、下载、交给系统应用打开的那个文件:名字、类型、大小,和字节从哪来(消息附件或历史「文件」页)。 */
 export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source' | 'fileMetadata'> & { document?: boolean }
@@ -90,12 +79,11 @@ export type HostedPreviewFile = Omit<PreviewFile, 'source' | 'document'> & { sou
  * 预览要读的那份字节:经 lib/attachmentBytes(签名链接 + Cache Storage);条目删了就说出来。
  * shown:先显示、后核验,`acknowledged` 失败时由显示它的预览撤下;下载不走这条。progress:读到哪了(预览的进度条)。
  */
-/** `sha256`: the bytes read, as the read resolved them (a miss resolves the file afresh), where that is known. */
-async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string; sha256?: string | null }> {
+async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string }> {
   if (file.source.kind === 'hosted') return { blob: await file.source.read(options.progress) }
   // A file this device sent this run is read from here: while it uploads, and after, without downloading it back.
   const sent = file.document ? null : sentFileCopy(file.source, revisionSha(file.fileMetadata))
-  if (sent) return { blob: sent, sha256: revisionSha(file.fileMetadata) }
+  if (sent) return { blob: sent }
   if (file.document && file.source.kind === 'item') {
     const { readChatFolderText } = await import('../../lib/chatFolder')
     const document = await readChatFolderText({ id: file.source.itemId })
@@ -104,7 +92,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
   }
   const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', undefined, file.document ? undefined : file.fileMetadata, options.progress)
   if (bytes.status !== 'ready') throw new Error(bytes.status)
-  return { ...bytes, sha256: bytes.link.sha256 }
+  return bytes
 }
 
 /**
@@ -112,7 +100,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
  * ranges); anything else, its bytes — as text for what is read as text. A file gone throws `gone`. The chat's preview and
  * a peek beside an App (AppPeek) read it this one way.
  */
-type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; kind?: DocumentPreviewKind; sha256?: string | null; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; transient?: true; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
+type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; transient?: true; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
 class OfflinePreviewRead extends Error {
   constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof unreadableHolder>>>, cause: unknown) { super(holderText(holder), { cause }) }
 }
@@ -150,7 +138,11 @@ function unavailableReason(error: unknown, status: number | undefined, t: TFunct
 /** A used-up transfer allowance (`@@@transfer-full`): said as that, with nothing to read again (it asks into the same refusal). */
 function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   const full = transferBudgetText(error)
-  return full ? { content: null, errorStatus: 'failed', retryable: false, error: full } : refusalOf(error, t)
+  return full ? { content: null, errorStatus: 'failed', retryable: false, error: full } : refusalOf(deniedAsAccess(error), t)
+}
+/** A read the server answered `denied` (the file stands, its message did not reach this reader) is an access refusal. */
+function deniedAsAccess(error: unknown): unknown {
+  return error instanceof Error && error.message === 'denied' ? new FileReadRevokedError('access') : error
 }
 
 function refusalOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
@@ -175,7 +167,8 @@ function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead 
   return { ...read, error: read.transient ? read.error : said }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
-function previewRefusal(error: unknown): Error | null {
+function previewRefusal(read: unknown): Error | null {
+  const error = deniedAsAccess(read)
   if (isFileReadRefusal(error)) return error as Error
   const status = (error as { status?: number } | null)?.status
   if (status === 401 || status === 403) return new FileReadRevokedError('access')
@@ -183,6 +176,7 @@ function previewRefusal(error: unknown): Error | null {
 }
 function metadataRefusal(metadata: FileMetadata | undefined, error: Error | null): Error | null {
   if (metadata?.status === 'gone' || metadata?.status === 'expired') return new FileReadRevokedError(metadata.status)
+  if (metadata?.status === 'denied') return new FileReadRevokedError('access')
   if (metadata?.status === 'missing') return new MissingFileObjectError()
   return previewRefusal(error)
 }
@@ -217,19 +211,19 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     const address = await videoAddress(file.source)
     if (address) return { content: null, ...address }
   }
-  const { blob, acknowledged, updatedAt, sha256 } = await previewBytes(file, { shown: true, progress })
-  if (kind === 'image' || kind === 'video') {
+  const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
+  if (kind === 'image' || kind === 'audio' || kind === 'video') {
     const url = URL.createObjectURL(blob), release = async () => URL.revokeObjectURL(url)
-    return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release, sha256 } : { content: url, acknowledged, release, sha256 }
+    return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release } : { content: url, acknowledged, release }
   }
   // A `.ts` / `.mts` is TypeScript or a recording whatever type it was stored with; only its bytes tell. A recording is shown
   // like any video this preview cannot play.
-  if (kind === 'text' && await isMpegTsVideo(file.fileName, blob)) return { content: null, binary: true, acknowledged, sha256 }
+  if (kind === 'text' && await isMpegTsVideo(file.fileName, blob)) return { content: null, binary: true, acknowledged }
   if (kind === 'unsupported') {
     const text = unknownFileText(await blob.arrayBuffer())
-    return text === null ? { content: null, binary: true, acknowledged, sha256 } : { content: text, text: true, acknowledged, sha256 }
+    return text === null ? { content: null, binary: true, acknowledged } : { content: text, text: true, acknowledged }
   }
-  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await blob.text() : await blob.arrayBuffer(), acknowledged, updatedAt, sha256 }
+  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await blob.text() : await blob.arrayBuffer(), acknowledged, updatedAt }
 }
 
 /** The host's preview wherever a file opens: messages, the chat's folder and an App's peek. */
@@ -246,39 +240,16 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const latest = useReplica(chatFileMetadata, currentId ? [currentId] : null)
   const fetchingMetadata = useReplicaFetching(chatFileMetadata, currentId ? [currentId] : null)
   const metadata = valueOf(latest)
-  // @@@cold-open - the first read starts with the opener's file (local-first), even if a newer metadata read is already
-  // available. An opener that knew only the message's envelope may have the wrong type: an envelope carries its bytes'
-  // type, which another name with the same bytes may have set (a shared `clip.MP4` whose bytes were first `earlier.txt`
-  // says text/plain). When that type and the file's name disagree on how it is shown, the first read waits for the file's
-  // own answer while one can come (online, react-query's line; offline the opener's file is read), at most
-  // COLD_OPEN_TYPE_WAIT_MS. Only a specific type in that answer is taken: a generic one says no more than the envelope,
-  // and the opener's file is read (a generic `clip.MP4` read as a video would be refused before any byte).
-  const byName = classifyDocumentPreview({ fileName: openedFile.fileName, mimeType: '' })
-  const coldOpen = currentId !== null && openedFile.fileMetadata?.status !== 'ready' && byName !== 'unsupported' && byName !== classifyDocumentPreview(openedFile)
-  const typed = metadata?.status === 'ready' && !isGenericMime(metadata.revision.content_type)
-  const revision = (result !== null || (coldOpen && typed)) && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
-  const online = useReadsMayGo()
-  const [typeWaitOver, setTypeWaitOver] = useState<string | null>(null)
-  const waitingForType = coldOpen && result === null && latest.state === 'unknown' && online && typeWaitOver !== resource
-  useEffect(() => {
-    if (!waitingForType) return
-    const over = setTimeout(() => setTypeWaitOver(resource), COLD_OPEN_TYPE_WAIT_MS)
-    return () => clearTimeout(over)
-  }, [waitingForType, resource])
+  // Always start with the opener's bytes (local-first), even if a newer metadata read is already available.
+  const revision = result !== null && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
   const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
     source: { kind: 'item' as const, itemId: currentId } } : openedFile
   // Actions continue to name the bytes on screen while a replacement is being read, or could not be read.
   const file = shownResource.current === resource ? read?.file ?? readingFile : openedFile
-  // A generic type in the answer never chooses how the file is shown, on the first read or after it, with its name or a new
-  // one (a `clip.MP4` renamed `notes.pdf` and still generic is the same text). The same bytes keep the kind they were last
-  // shown as (a PDF refreshed as octet-stream stays a PDF), by the digest the read received, not the projection
-  // that chose its first viewer; bytes never shown take the opener's. Name and freshness are
-  // taken. What is on screen keeps the kind it was read as.
-  const shownSameBytes = read?.kind !== undefined && revision && read.sha256 != null && read.sha256 === revision.sha256 ? read.kind : undefined
-  const readingKind = revision && isGenericMime(revision.content_type) ? shownSameBytes ?? classifyDocumentPreview(openedFile) : classifyDocumentPreview(readingFile)
-  const kind = shownResource.current !== resource ? classifyDocumentPreview(openedFile) : read?.kind ?? readingKind
+  const kind = classifyDocumentPreview(file)
+  const readingKind = classifyDocumentPreview(readingFile)
   // A type with no preview, of a known small size, is read once: its bytes may be text (.log, .conf, none).
   const readsUnknown = readingKind === 'unsupported' && readingFile.sizeBytes > 0 && readingFile.sizeBytes <= UNKNOWN_TEXT_MAX_BYTES
   const key = file.source.kind === 'hosted' ? file.source.key : sourceKeyOf(file.source)
@@ -399,8 +370,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     setProgress(undefined)
     setSlow(false)
     const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
-    // A cold open's first read starts with the file's own answer (`@@@cold-open`); until then it is only being prepared.
-    if (waitingForType) return () => { live = false; clearTimeout(saying) }
     const source = readingFile.source
     // @@@link-back - one listener for this read and what it says, from its start to the next read: no timer guesses when.
     // A return while the transfer still spends its retries is marked (`backWhileReading`); once a failure the line caused is
@@ -455,7 +424,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         })
         if (!live) { void done.release?.(); return }
         void shownRelease.current?.(); shownRelease.current = done.release
-        setRead({ ...done, file: readingFile, kind: readingKind })
+        setRead({ ...done, file: readingFile })
       },
       (error: unknown) => {
         if (!live) return
@@ -478,7 +447,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     )
     return () => { live = false; clearTimeout(saying); stopBack() }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source and the current record identify the bytes; attempt reads them again
-  }, [readKey, resource, contentRevision, refusal, currentId, readingKind, readingFile.document, message?.id, message?.chat_id, t, attempt, refreshAttempt, waitingForType])
+  }, [readKey, resource, contentRevision, refusal, currentId, readingKind, readingFile.document, message?.id, message?.chat_id, t, attempt, refreshAttempt])
   // @@@video-silent-line - a phone's line that drops mid-range may hang without an error: the <video> only waits at the
   // end of what it has, and its range retries later carry an expired link. Offline, that wait is said as the line's stop;
   // on the link's return a streamed video still waiting (or never told) is read again, with a fresh link, from its stop.
@@ -575,7 +544,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     if (file.source.kind === 'hosted' && file.source.download) { file.source.download(); return }
     // A chat's file is saved the one way a message's Download saves it (main, from this machine's copy, on the desktop);
     // what is only here (a copy this device is sending, a folder document's text) is saved from the page.
-    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata)) ? previewBytes(file).then(({ blob }) => downloadBlob(blob, savedName)) : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
+    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata))
+      ? saveWithFeedback(key, savedName, async task => task.save((await previewBytes(file, { progress: task.progress })).blob, savedName))
+      : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'preview file download failed'); toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
     })
@@ -605,5 +576,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel fileSource={!mobile && !missing && !file.document && file.source.kind !== 'hosted' ? file.source : undefined} selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }

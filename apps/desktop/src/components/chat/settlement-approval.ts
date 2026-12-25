@@ -8,6 +8,7 @@ import { rendererLogger } from '../../lib/log'
 import { appInstallAskOf } from '@/session/shared/extensions/host-actions'
 import { deviceCapabilityAskOf } from '@/session/shared/device-capability-ask'
 import { deviceCapabilityWords } from '@/session/renderer/features/apps/device-capability-approval'
+import { passwordAskWords } from '@/session/renderer/features/apps/password-ask-approval'
 import { answerAppInstall, answeredTooLate, appInstallWords } from '@/session/renderer/features/apps/app-install-approval'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { machineRegistry } from '@/session/renderer/lib/machine-routing'
@@ -20,7 +21,7 @@ const permissionLog = rendererLogger('chat/settlement-approval')
  * The approvals this page answers itself, as the composer's approval card shows them: every pending one that is not a
  * question form, not a password ask (desktop: its own card) and answerable from here (`remoteSettlementGap`).
  */
-export function answerableApprovals(settlements: Readonly<Record<string, Settlement>>, runtime: SessionpageSessionSummary['runtime'], mobile: boolean): Settlement[] {
+function answerableApprovals(settlements: Readonly<Record<string, Settlement>>, runtime: SessionpageSessionSummary['runtime'], mobile: boolean): Settlement[] {
   return Object.values(settlements).filter(item => item.state === 'pending'
     && !(!mobile && passwordAskOf(item.origin))
     && !remoteSettlementGap(runtime, item.kind ?? 'permission', item.questions, item.origin)
@@ -41,7 +42,9 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
   harness?: string
   restoreNote: (note: string) => void
   respond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>
-}): { request: ComposerPermissionRequest; queueCount: number; resolve: (optionId: string, note?: string) => Promise<unknown> } | null {
+}): { request: ComposerPermissionRequest; queueCount: number; resolve: (optionId: string, note?: string) => Promise<unknown>
+  /** Whether 「停止生成」 sits beside it: not for a password request, whose 「拒绝」 turns down that request only. */
+  stoppable: boolean } | null {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const approvals = answerableApprovals(settlements, runtime, mobile)
@@ -58,16 +61,19 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
   // D-31 An App install the host asks for this agent: this window's own sheet first, then the session (with its places).
   const install = appInstallAskOf(item.origin)
   const capability = deviceCapabilityAskOf(item.origin)
+  const password = passwordAskOf(item.origin)
   const machineId = sessionId ? machineRegistry.machineOf(sessionId) : null
   const machine = machineId ? remoteHostsStore.device(machineId)?.label ?? machineId : undefined
-  const words = install ? appInstallWords(install, translateSessionMessage, machine)
-    : capability ? deviceCapabilityWords(capability, translateSessionMessage, machine) : null
+  const words: { title: string; description?: string; label: (optionId: string) => string | undefined } | null = install ? appInstallWords(install, translateSessionMessage, machine)
+    : capability ? deviceCapabilityWords(capability, translateSessionMessage, machine)
+      : password ? passwordAskWords(password, translateSessionMessage) : null
   const kind = item.kind ?? 'permission'
   const options = (item.options ?? []).map(option => ({ optionId: option.optionId, name: option.name, kind: option.kind ?? '', ...(words ? { label: words.label(option.optionId) } : {}) }))
-  const request = words ? { requestId: item.itemId, title: words.title, options }
+  const about: ComposerPermissionRequest['about'] = install ? 'app' : capability ? 'device' : password ? 'secret' : undefined
+  const request = words ? { requestId: item.itemId, title: words.title, about, ...(words.description ? { description: words.description } : {}), options }
     : toComposerPermission({
       requestId: item.itemId, toolCallId: item.itemId, waitKind: kind === 'question' ? 'question' : 'approval', title: item.title ?? '',
-      options, subject: item.subject, tool: item.tool, detail: item.detail,
+      options, subject: item.subject, tool: item.tool, detail: item.detail, description: item.description, about: item.about, purpose: item.purpose, files: item.files, readFiles: item.readFiles,
     }, translateSessionMessage, undefined, harness)!
   const resolve = (optionId: string, note?: string) => {
     const reply = (answer: { optionId: string; digest?: string }) =>
@@ -77,5 +83,5 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
       failed(error)
     })
   }
-  return { request, queueCount: approvals.length, resolve }
+  return { request, queueCount: approvals.length, resolve, stoppable: !password }
 }

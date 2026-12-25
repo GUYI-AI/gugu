@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONVERSION_PREFERENCE, chatModel, customModelAcceptsImages, customModelCatalogLevels, customModelDefaultEffort, customModelEfforts, customModelEntrySchema, customModelMetaSchema, proposedDefaultEffort, customModelOptionId, customModelRefFromOption, customModelRuntimeOption, detectModelProtocol, matchCustomModel, modelEndpointSchema, normalizeModelBaseUrl, runtimeModelId, sessionModelSelectionSchema } from './custom-model';
-import { providerPresets } from './provider-presets';
+import { officialEndpointsAt, providerPresets } from './provider-presets';
 
 const connectionId = '481825a8-60b9-4c83-8d1b-f104e3db0269';
 describe('custom model identity and metadata', () => {
@@ -120,6 +120,14 @@ it('every preset endpoint has an official source and no frozen model list', () =
     }
     expect(preset).not.toHaveProperty('models');
   }
+});
+
+it('knows which protocols a provider documents at an address, and nothing about other addresses', () => {
+  expect(officialEndpointsAt('https://ark.cn-beijing.volces.com/api/coding/')).toEqual([{ protocol: 'anthropic-messages', baseUrl: 'https://ark.cn-beijing.volces.com/api/coding' }]);
+  expect(officialEndpointsAt('https://ark.cn-beijing.volces.com/api/coding/v3').map(({ protocol }) => protocol)).toEqual(['openai-chat-completions', 'openai-responses']);
+  // Two Zhipu presets name this address; its protocol is still said once.
+  expect(officialEndpointsAt('https://open.bigmodel.cn/api/anthropic')).toHaveLength(1);
+  expect(officialEndpointsAt('https://relay.test/v1')).toEqual([]);
 });
 
 describe('custom model image input', () => {

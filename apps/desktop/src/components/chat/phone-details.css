@@ -1,0 +1,474 @@
+/* Only the conversation drawer and popups opt in. The desktop details tab
+   uses the same actions without the phone geometry. */
+/* These signed phone lists use 15/20 rather than the shell's 16/24
+   generic row title. Match the surface, including sheets portalled outside it. */
+[data-testid='member-list-panel'][data-phone-group-roster] [data-member-row] .gg-list-row-title,
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-contact-option] .gg-list-row-title,
+[data-testid='forward-message-dialog'][data-sheet-mobile='true'] [data-pick-row] .gg-list-row-title {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+}
+
+.gg-room-page-head {
+  color: var(--fg);
+  background: var(--bg);
+}
+.gg-room-name { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; }
+.gg-room-name > :last-child { flex: 1; justify-content: flex-start; }
+.gg-room-topic-mark { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--muted); }
+.gg-room-identity small { display: block; margin-block: 4px; font-size: .75rem; line-height: 1rem; color: var(--muted-fg); }
+/* The first face sits on the text line: a 52 px cell holds a 32 px face, so the row starts 10 px early. */
+.gg-room-faces { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 16px -10px; }
+.gg-room-faces > div { width: 52px; min-width: 0; }
+.gg-room-faces span { line-height: 1rem; }
+/* On a phone faces and names start on the text line, and a cell widens with its name. */
+[data-phone-details] .gg-room-faces { gap: 12px; margin-inline-start: 0; }
+[data-phone-details] .gg-room-faces > div { width: auto; min-width: 52px; max-width: 100%; }
+
+[data-phone-details] .gg-room-row,
+.gg-room-page-head ~ * :is(.gg-room-row, .gg-room-setting) {
+  padding: 8px 0 !important;
+  min-height: 48px;
+  margin-inline: 0 !important;
+  gap: 12px !important;
+  align-items: center !important;
+}
+[data-phone-details] .gg-room-row-label, .gg-room-page-head ~ * .gg-room-row-label {
+  min-width: 0;
+  max-width: 65%;
+  font-size: .9375rem !important;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+[data-phone-details] .gg-room-row-end, .gg-room-page-head ~ * .gg-room-row-end {
+  font-size: .75rem !important;
+  line-height: 1rem;
+}
+/* A field brought back above the keyboard keeps its row's air under it. */
+[data-testid='chat-settings-panel'] :is(input, textarea) { scroll-margin-block: 12px; }
+/* What ends a row (›, a switch, a pencil) ends on one line: each is pulled out by the blank in its own box. */
+:is([data-phone-details], .gg-room-page-head ~ *) { --settings-row-weight: 500; }
+/* The shell too: a bot's form is a dialog, outside the settings pages. */
+:is([data-phone-shell], [data-phone-details], .gg-room-page-head ~ *) {
+  --settings-note-size: var(--font-size-sm);
+  --settings-note-line: calc(20px * var(--text-scale, 1));
+}
+:is([data-phone-details], .gg-room-page-head ~ *) .gg-room-chevron { flex: none; }
+:is([data-phone-details], .gg-room-page-head ~ *) [data-slot='switch'] { margin-block: 2px 0 !important; margin-inline-end: -6px; }
+.gg-room-notification { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 48px; gap: 4px 12px; }
+.gg-room-pin { display: flex; align-items: center; min-height: 48px; justify-content: space-between; gap: 12px; }
+/* The desktop's segmented control at a thumb's size; its keys reach 44 px. */
+.gg-room-levels {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-surface);
+  background: var(--muted);
+}
+.gg-room-levels button {
+  position: relative;
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1rem;
+  color: var(--muted-fg);
+}
+.gg-room-levels button::after { content: ''; position: absolute; inset: -6px 0; }
+.gg-room-levels button[aria-pressed='true'] { background: var(--bg); color: var(--fg); box-shadow: var(--segment-on-shadow); }
+[data-phone-member-card] .gg-pop-ph { padding: 12px 0; gap: 12px; }
+[data-phone-member-card] :is(.gg-pop-pacts, .gg-pop-fields) { padding-inline: 0; }
+[data-phone-member-card] .gg-pop-field-row { padding-block: 8px; font-size: .9375rem; line-height: 1.25rem; }
+[data-phone-member-card] .gg-pop-field-label { color: var(--fg); }
+[data-phone-member-card] .gg-pop-lm { margin-inline: 0; }
+
+/* Group management keeps real native selection and switch controls. The
+   assistance text remains available to assistive technology in the compact rows.
+   Sections are parted by space alone, as on the group's first page. */
+.gg-room-manage .gg-room-manage-section:not(:first-child) { margin-block-start: 24px !important; }
+[data-phone-shell] .gg-room-manage-policy {
+  position: relative;
+  align-items: center !important;
+  min-height: 48px;
+  padding-block: 8px !important;
+}
+[data-phone-shell] .gg-room-manage-policy > div > :first-child,
+.gg-room-manage .gg-room-setting > div > :first-child {
+  font-size: .9375rem !important;
+  line-height: 1.25rem;
+}
+.gg-room-manage-policy-value {
+  display: flex;
+  max-width: 55%;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted-fg);
+  font-size: .75rem;
+  line-height: 1rem;
+  text-align: end;
+}
+.gg-room-manage-policy-value svg { flex: none; }
+.gg-room-manage-policy-control {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+[data-phone-shell] .gg-room-manage-policy:has(> select:focus-visible:not([data-pointer-focus])) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.gg-room-manage .gg-room-setting-description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px !important;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'],
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'],
+.gg-sheet-content[data-sheet-mobile='true']:has(> .gg-room-profile-sheet) {
+  width: calc(100% - 16px) !important;
+  margin-block-end: 8px;
+  border-radius: 32px !important;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-picker-source][aria-checked='true'] {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-picker-source][aria-checked='true'] span {
+  color: inherit;
+}
+/* Keep the option as the single accessible control. This moves only its
+   decorative choice marker, leaving the shared creation picker untouched. */
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-contact-option] {
+  position: relative;
+  padding-inline-end: 30px;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-contact-option] .gg-list-row-leading {
+  position: static;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-contact-option] .gg-list-row-leading > span:first-child[aria-hidden='true'] {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-start: 50%;
+  margin: 0 !important;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+}
+/* F20: only the add-members tray gets the compact inline invite actions and pill search. */
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] .gg-room-invite-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] .gg-room-invite-actions button {
+  min-height: 36px;
+  justify-content: flex-start;
+  padding-inline: 8px;
+  font-size: .75rem;
+  line-height: 1rem;
+  color: var(--fg);
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] .gg-room-invite-actions svg { width: 16px; height: 16px; }
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-slot='search-field'] {
+  border-color: transparent;
+  border-radius: var(--radius-capsule);
+  background: var(--muted);
+  padding-inline: 16px;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-slot='search-field'] > svg { display: none; }
+[data-phone-details='group'] .gg-room-member-faces {
+  gap: 5px;
+  margin-inline-end: 4px !important;
+  padding-inline-start: 0 !important;
+}
+[data-phone-details='group'] .gg-room-member-face { margin-inline-start: 0 !important; }
+/* The alias reads as the other rows' values do; it takes its tint while it is edited. */
+.gg-room-alias-input { min-height: 28px; font-size: .75rem !important; line-height: 1rem !important; }
+/* A number is typed: no stepper, so the digits end where the box's padding does. */
+.gg-room-number { appearance: textfield; }
+.gg-room-number::-webkit-inner-spin-button { display: none; }
+/* The page's own action in the head: a capsule beside the round back key, reaching 44 px. */
+.gg-room-page-head .gg-room-head-actions { transform: translateY(-2px); margin-inline-end: 8px; }
+.gg-room-page-head .gg-room-head-actions > button:not(.gg-icon-btn) { position: relative; min-height: 36px; padding-inline: 16px; border-radius: var(--radius-capsule); }
+.gg-room-page-head .gg-room-head-actions > button:not(.gg-icon-btn)::after { content: ''; position: absolute; inset: -4px 0; }
+/* An icon in the head ends where the page's rows do. */
+.gg-room-head-actions > .gg-icon-btn:last-child { margin-inline-end: -10px; }
+.gg-room-page-head .gg-room-head-actions > .gg-icon-btn:last-child { margin-inline-end: -16px; }
+/* No drag corner under a thumb. */
+.gg-room-page-head ~ * textarea { resize: none !important; }
+.gg-room-page-head ~ * .gg-room-announcement-actions { gap: 0 !important; margin: -8px -11px -8px 0 !important; }
+.gg-room-page-head ~ * .gg-room-announcement-action { min-inline-size: 36px !important; min-block-size: 40px !important; }
+
+.gg-room-member-actions {
+  width: min(252px, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 20px;
+  background: var(--card);
+}
+.gg-room-member-actions .gg-menu-item {
+  min-height: 44px;
+  line-height: 1.25rem;
+  font-size: .9375rem;
+  padding-inline: 12px;
+}
+/* Every phone profile sheet holds its card's edge: the card drops its own inline padding on phones (above). */
+.gg-phone-profile-sheet { position: relative; padding: 0 20px 12px; }
+.gg-phone-profile-sheet > .gg-phone-bottom-sheet-header { margin-inline: -20px; }
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true']::before,
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true']::before {
+  content: '';
+  display: block;
+  position: absolute;
+  width: 36px;
+  height: 4px;
+  inset-block-start: 10px;
+  inset-inline-start: calc(50% - 18px);
+  border-radius: 999px;
+  background: var(--border);
+}
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'] .gg-room-apps { padding: 14px 8px 12px; }
+.gg-room-apps-heading h2 {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-semibold);
+}
+.gg-room-apps [data-app-id] > span {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-medium);
+}
+.gg-room-apps-heading .gg-icon-btn { color: var(--fg); }
+.gg-room-profile-sheet [data-phone-member-card] .gg-pop-lm {
+  border: 0;
+  padding-block: 8px 12px;
+}
+.gg-room-profile-sheet .gg-pop-lm > :first-child {
+  height: auto;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+}
+.gg-room-profile-sheet .gg-pop-lml { color: var(--muted-fg); font-size: .75rem; line-height: 1rem; }
+/* A bot's 收到什么 (gugu-dev#2745) is right on the desktop row, under its heading here. */
+.gg-room-profile-sheet [data-profile-bot-receives] { margin-inline-start: 0; }
+.gg-room-profile-sheet .gg-pop-lmseg {
+  display: flex;
+  width: auto;
+  height: auto;
+  padding: 0;
+  margin-inline-start: 0;
+  gap: 6px;
+  background: transparent;
+}
+.gg-room-profile-sheet .gg-pop-lmseg-btn { min-height: 36px; padding-inline: 12px; border-radius: 999px; }
+.gg-room-profile-sheet .gg-pop-lmseg-btn--on { background: var(--fg); color: var(--bg); }
+
+.gg-phone-pick-header h3 { font-size: .9375rem; line-height: 1.25rem; }
+
+.gg-room-profile-sheet .gg-pop-pn { font-size: .9375rem; line-height: 1.25rem; }
+.gg-room-profile-sheet .gg-pop-pacts { gap: 0; }
+.gg-room-profile-sheet .gg-pop-pacts > div { display: flex; flex-direction: column; gap: 0; }
+.gg-room-profile-sheet .gg-pop-pacts button {
+  display: flex;
+  min-height: 48px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+  text-align: start;
+  font-size: .9375rem;
+  line-height: 1.25rem;
+  border: 0;
+  color: var(--fg);
+  background: transparent;
+}
+.gg-room-profile-sheet .gg-pop-pacts svg { width: 20px; height: 20px; }
+
+
+/* Signed phone detail geometry only; the desktop continues using its shared settings styles. */
+.gg-room-page-title { transform: translateY(-2px); letter-spacing: -.025em; }
+[data-phone-details] .gg-room-row-end { gap: 4px !important; }
+[data-phone-details] :is(.gg-room-notification, .gg-room-pin) > span { font-weight: 500; }
+[data-phone-details] .gg-room-section-heading,
+.gg-room-manage .gg-room-manage-section {
+  font-size: .75rem !important;
+  line-height: 1rem !important;
+  font-weight: 600 !important;
+}
+.gg-room-manage .gg-room-setting { min-height: 48px; padding-block: 0 !important; }
+[data-phone-shell] [data-testid='agent-flood-threshold-row'] > div > :first-child {
+  font-size: var(--font-prose-phone) !important;
+  line-height: var(--lh-prose-phone);
+}
+[data-phone-group-roster] .gg-phone-roster-search { padding-block: 8px !important; }
+[data-phone-group-roster] .gg-phone-roster-search [data-slot='search-field'] {
+  min-height: 44px;
+  border-color: transparent;
+  border-radius: var(--radius-capsule);
+  background: var(--muted);
+  padding-inline: 12px;
+  box-shadow: none;
+}
+[data-phone-group-roster] .gg-phone-roster-search [data-slot='search-field']:focus-within { border-color: var(--border-strong); }
+/* People and agents are one kind of row: the face at 20, the words at 68, what ends a row at 20 from the right. */
+[data-phone-group-roster] [data-member-section] { padding: 8px 20px !important; }
+[data-phone-group-roster] [data-member-section] > [data-slot='section-label'] { padding: 0; }
+[data-phone-group-roster] [data-member-kind] { padding: 8px 0; gap: 12px; min-height: 56px; }
+[data-phone-group-roster] [data-member-kind] .gg-list-row-subtitle { min-height: 1rem; font-size: .75rem; line-height: 1rem; }
+[data-phone-group-roster] [data-member-kind] .gg-list-row-subtitle [data-member-role] { line-height: 1rem !important; }
+[data-phone-group-roster] [data-member-kind] .gg-list-row-body { gap: 4px; }
+[data-phone-group-roster] [data-member-kind] .gg-list-row-trailing { margin-block: -4px; }
+[data-phone-group-roster] [data-member-kind] .gg-list-row-meta .gg-icon-btn { margin-inline-end: -7px; }
+/* Leaving or dissolving is a row like the others, in the danger colour. */
+[data-phone-details] :is([data-testid='group-settings-exit'], .gg-phone-topic-leave) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-block-size: 48px;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-align: start;
+  color: var(--danger-fg);
+  font-size: .9375rem !important;
+  font-weight: 500 !important;
+  line-height: 1.25rem !important;
+}
+[data-phone-details='topic'] .gg-phone-topic-leave { margin-block-start: 16px !important; }
+[data-theme='light'] [data-phone-details] :is([data-testid='group-settings-exit'], .gg-phone-topic-leave) {
+  color: var(--phone-failure-ink, var(--danger-fg)) !important;
+}
+
+/* F27: topic actions and roster are separate rows; the desktop detail card is unchanged. */
+.gg-phone-topic-members-head { display: flex; align-items: center; min-width: 0; }
+.gg-phone-topic-members-head > .gg-room-row { flex: 1; min-width: 0; }
+.gg-phone-topic-member-preview {
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; list-style: none; margin: 4px -20px 0; padding: 0 20px;
+}
+.gg-phone-topic-member-preview > li {
+  display: flex; flex: 0 0 68px; min-width: 0; flex-direction: column; align-items: flex-start; gap: 4px;
+  font-size: var(--font-caption); line-height: var(--lh-caption);
+}
+.gg-phone-topic-member-preview > li > span:last-child {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* F25: the 44 px identity row above the metadata, then 12/16 section label and 48 px actions. */
+.gg-room-profile-sheet [data-phone-member-card] .gg-pop-ph { padding-block: 8px; }
+.gg-room-profile-sheet [data-phone-member-card] [data-profile-agent-meta] {
+  margin-block-start: 4px;
+  font-size: .75rem;
+  line-height: 1rem;
+}
+.gg-room-profile-sheet .gg-pop-lml { font-weight: 600; }
+.gg-room-profile-sheet .gg-pop-pacts button { padding-block: 8px; }
+
+/* F32 only: the target picker retains the shared controls with the phone-forwarding chrome. */
+.gg-phone-forward-picker .gg-phone-pick-header {
+  padding-inline: 16px 20px !important;
+}
+.gg-phone-forward-picker .gg-phone-pick-header .gg-icon-btn { color: var(--fg); }
+.gg-phone-forward-picker [data-testid='forward-several'][aria-pressed='false'] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--fg);
+  font-size: .75rem;
+  line-height: 1rem;
+  padding-inline: 0;
+}
+.gg-phone-forward-picker [data-slot='search-field'] {
+  width: auto;
+  margin-inline: 8px;
+  height: 36px;
+  background: var(--hover);
+  border-radius: var(--radius-capsule);
+}
+.gg-phone-forward-picker [data-slot='search-field'] > svg { display: none; }
+.gg-phone-forward-picker [role='listbox'] { border-top: 0; }
+.gg-phone-forward-picker [data-slot='section-label'] {
+  padding-inline: 12px;
+  font-size: .75rem;
+  line-height: 1rem;
+  font-weight: 600;
+}
+.gg-phone-forward-picker .gg-list-row.gg-share-apps-row {
+  border-bottom: 0;
+  padding-inline: 12px;
+  gap: 12px;
+}
+.gg-phone-forward-picker .gg-share-apps-row .gg-share-apps-icon { width: 20px; height: 20px; background: transparent; }
+.gg-phone-forward-picker .gg-share-apps-row .gg-list-row-title { font-size: .9375rem; line-height: 1.25rem; }
+.gg-phone-forward-picker [data-pick-row] .gg-list-row-subtitle { font-size: .75rem; line-height: 1rem; }
+
+/* U17: these two B sheets now have the shared real grip; do not paint the old one too. */
+:is([data-testid='group-add-members-sheet'], [data-testid='chat-apps-phone-sheet'])[data-sheet-mobile='true']:has(.gg-phone-bottom-sheet-header)::before {
+  content: none;
+}
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'] .gg-room-apps:has(> .gg-phone-bottom-sheet-header) {
+  padding-block: 0 12px;
+}
+
+/* U22–U26: signed topic settings only; ordinary group/DM and desktop use their current chrome. */
+/* U6 centers the back hitbox on the shared 52px page header. */
+.gg-room-page-head[data-phone-topic-settings-head] .gg-room-page-title { transform: none; }
+.gg-room-page-head[data-phone-topic-settings-head] + [data-phone-details='topic'] { padding-block-start: 12px !important; }
+[data-phone-details='topic'] .gg-phone-topic-name {
+  /* The 44px edit hit target fits the same 56px row as the 40px topic mark. */
+  min-block-size: 56px;
+  padding: 6px 0;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-title {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  text-align: start;
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: 600;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-title > * { grid-area: 1 / 1; min-inline-size: 0; }
+[data-phone-details='topic'] .gg-phone-topic-name-title input {
+  min-inline-size: 0;
+  text-align: start;
+  font-size: inherit !important;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-title > div > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-edit .gg-phone-topic-edit-action {
+  flex: 0 0 44px;
+  min-inline-size: 44px;
+  inline-size: 44px;
+  min-block-size: 44px;
+  block-size: 44px;
+  margin-inline-end: -15px;
+  padding: 0;
+  color: var(--muted-fg);
+}
+[data-phone-details='topic'] .gg-phone-topic-name-edit .gg-phone-topic-edit-action svg { inline-size: 16px; block-size: 16px; }
+/* Move the roster up without changing the already-matched section heading. */
+[data-phone-details='topic'] .gg-room-identity { margin-block-end: 4px; }
+[data-phone-details='topic'] .gg-phone-topic-roster { padding-block-end: 10px; }

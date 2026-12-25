@@ -56,38 +56,54 @@ final class GuguIOSLeaseModel: GuguModelCompleting {
                 self.requests[id] = Pending(context: context, body: body, done: completion)
                 if let grant = self.grant { try self.send(id, grant); return }
                 if self.issuingJobId != nil { return }
-                let key = "issue:\(context.jobId)"
-                var created = false
-                _ = try self.store.admit("leases", id: key, fingerprint: GuguHostJournal.digest(["agentId": self.agentId, "sessionId": self.sessionId, "modelId": self.modelId, "jobId": context.jobId])) {
-                    created = true
-                    return ["status": "issuing", "agentId": self.agentId, "sessionId": self.sessionId, "jobId": context.jobId]
-                }
-                guard created else { throw Self.failure("model_issue_uncertain", "Original model issue needs reconciliation; it will not be repeated") }
-                self.issuingJobId = context.jobId
-                self.broker.issueModel(binding: self.binding, agentId: self.agentId, sessionId: self.sessionId, modelId: self.modelId, recordLease: { leaseId in
-                    try self.store.update("leases", id: key) { $0["leaseId"] = leaseId; $0["status"] = "issued" }
-                }) { result in self.queue.async {
-                    self.issuingJobId = nil
-                    switch result {
-                    case .failure(let error):
-                        try? self.store.update("leases", id: key) { if $0["status"] as? String != "settled" { $0["status"] = $0["leaseId"] == nil ? "issue_uncertain" : "cleanup_required" } }
-                        self.failRequests(jobId: context.jobId, error: error)
-                    case .success(let grant):
-                        if self.externalRetirement { return }
-                        self.grant = grant; self.grantJobId = context.jobId
-                        if self.stopped || !self.requests.values.contains(where: { $0.context.jobId == context.jobId }) {
-                            self.settleCurrent { _ in }; return
-                        }
-                        self.armRenewal()
-                        for requestId in Array(self.requests.keys) {
-                            do { try self.send(requestId, grant) } catch { self.finish(requestId, Self.envelope(error)) }
-                        }
-                    }
-                } }
+                // @@@ask-before-row - the job counts as issuing while capabilities are read, so its later requests queue and
+                // other jobs stay busy; a refusal writes no `leases` row, since nothing was sent.
+                let jobId = context.jobId
+                self.issuingJobId = jobId
+                self.broker.platformModels { answer in self.queue.async { self.issue(jobId: jobId, offered: answer) } }
             } catch {
                 if self.requests[id] != nil { self.finish(id, Self.envelope(error)) } else { completion(Self.envelope(error)) }
             }
         }
+    }
+
+    private func issue(jobId: String, offered: Result<Void, Error>) {
+        let key = "issue:\(jobId)"
+        do {
+            try offered.get(); try check()
+            guard !stopped, requests.values.contains(where: { $0.context.jobId == jobId }) else { issuingJobId = nil; return }
+            var created = false
+            _ = try store.admit("leases", id: key, fingerprint: GuguHostJournal.digest(["agentId": agentId, "sessionId": sessionId, "modelId": modelId, "jobId": jobId])) {
+                created = true
+                return ["status": "issuing", "agentId": self.agentId, "sessionId": self.sessionId, "jobId": jobId]
+            }
+            guard created else { throw Self.failure("model_issue_uncertain", "Original model issue needs reconciliation; it will not be repeated") }
+        } catch {
+            issuingJobId = nil; failRequests(jobId: jobId, error: error); return
+        }
+        broker.issueModel(binding: binding, agentId: agentId, sessionId: sessionId, modelId: modelId, recordLease: { leaseId in
+            try self.store.update("leases", id: key) { $0["leaseId"] = leaseId; $0["status"] = "issued" }
+        }) { result in self.queue.async {
+            self.issuingJobId = nil
+            switch result {
+            case .failure(let error):
+                // Certainly no effect (not sent, not connected, or refused): no lease exists, so no row holds the next start.
+                // During retirement the row stays: the retirement plan may already have captured it as a scope key.
+                if (error as? GuguHostFailure)?.noEffect == true, !self.externalRetirement { try? self.store.remove("leases", id: key) }
+                else { try? self.store.update("leases", id: key) { if $0["status"] as? String != "settled" { $0["status"] = $0["leaseId"] == nil ? "issue_uncertain" : "cleanup_required" } } }
+                self.failRequests(jobId: jobId, error: error)
+            case .success(let grant):
+                if self.externalRetirement { return }
+                self.grant = grant; self.grantJobId = jobId
+                if self.stopped || !self.requests.values.contains(where: { $0.context.jobId == jobId }) {
+                    self.settleCurrent { _ in }; return
+                }
+                self.armRenewal()
+                for requestId in Array(self.requests.keys) {
+                    do { try self.send(requestId, grant) } catch { self.finish(requestId, Self.envelope(error)) }
+                }
+            }
+        } }
     }
 
     func selectModel(_ id: String, persist: @escaping () throws -> Void, completion: @escaping (Result<Void, Error>) -> Void) {

@@ -1,5 +1,5 @@
 import { nativeIOSAccountClosure } from './iosAccountClosure'
-import { saveToDevice, shareToApps } from './capacitorShare'
+import { saveStreamToDevice, saveToDevice, shareToApps } from './capacitorShare'
 import { schedulePhoneNotification } from './phoneNotificationOutlet'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -20,12 +20,15 @@ import { readPhoneFreeCreditsStatus } from '../mobile/phone-free-credits/phoneFr
 const push = registerPlugin<{
   requestAuthorization(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
 }>('GuguPushNotifications')
+import { phonePageSignInPlatform } from './mobileRuntimeRegistry'
+
 const base = createUnsupportedPlatform('capacitor', 'iOS')
 const lifecycleError = (error: unknown) => rendererLogger('ios/lifecycle').error({ error }, 'Cannot observe application lifecycle')
 
 /** Foreground client only. Missing Android plugins never become advertised iOS capabilities. */
 export const iosPlatform: AppPlatform = {
   ...base,
+  ...phonePageSignInPlatform,
   accountClosure: nativeIOSAccountClosure,
   textSelection: nativeTextSelection,
   capabilities: { ...base.capabilities, appVersion: true, clipboard: true, shareToApps: true, get notifications() { return Capacitor.isPluginAvailable('GuguPushNotifications') },
@@ -66,6 +69,7 @@ export const iosPlatform: AppPlatform = {
     return () => { active = false; void handle.then(value => value.remove()).catch(lifecycleError) }
   },
   saveFile: saveToDevice,
+  saveStream: saveStreamToDevice,
   shareToApps,
   getAppVersion: async () => readIOSAppVersion(),
   readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,

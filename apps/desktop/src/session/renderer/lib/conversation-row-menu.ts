@@ -11,7 +11,7 @@ import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } fro
  * felt by every member, they are at the bottom of the group's settings page and of the topic's members page.
  */
 export type ConversationRowAction =
-  | 'open-chat' | 'set-alias' | 'mark-read' | 'pin' | 'notifications'
+  | 'open-chat' | 'set-alias' | 'mark-read' | 'mark-unread' | 'pin' | 'notifications'
   | 'mark-topics-read' | 'leave-group' | 'remove-contact'
 export type ConversationMenuEntry = 'topic-popup' | 'contacts' | 'contacts-group'
 export type ConversationRowMenuState = {
@@ -49,14 +49,17 @@ const messaging = (key: string): MenuLabel => ({ ns: 'messaging', key })
 const contacts = (key: string): MenuLabel => ({ ns: 'contacts', key })
 
 // Keep the chat-list order on every surface. A contact without a chat cannot offer read at all;
-// otherwise keep its position and disable it when there is nothing to mark read.
+// otherwise offer the action opposite to the row's current state.
 function commonActions(
   state: Pick<ConversationRowMenuState, 'pinned' | 'hasUnread' | 'notificationsMuted'>,
   canRead = true,
-): MenuTableItem<'pin' | 'mark-read' | 'notifications'>[] {
+): MenuTableItem<'pin' | 'mark-read' | 'mark-unread' | 'notifications'>[] {
+  const readAction = state.hasUnread
+    ? { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' } as const
+    : { id: 'mark-unread', label: messaging('chatList.markUnread'), icon: 'unread' } as const
   return [
     { id: 'pin', label: messaging(state.pinned ? 'chatList.unpin' : 'chatList.pin'), icon: state.pinned ? 'unpin' : 'pin' },
-    ...(canRead || state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read', disabled: !state.hasUnread } as const] : []),
+    ...(canRead || state.hasUnread ? [readAction] : []),
     { id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell' },
   ]
 }
@@ -103,15 +106,15 @@ export function chatsInReadScope<T extends ChatScopeRow>(chats: readonly T[], ro
   return chats.filter((chat) => ids.has(chat.id))
 }
 
-export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | 'calls'>[]): boolean {
-  return rows.some(chatHasUnread)
+export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | 'calls' | 'marked_unread'>[]): boolean {
+  return rows.some(chat => chat.marked_unread || chatHasUnread(chat))
 }
 
 /** Hiding a row is this device's own; it does not archive the task, leave its group or remove its contact. */
 export function conversationCanHide(kind: string | null): boolean {
   return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
-export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window'
+export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'mark-unread' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'select' | 'set-alias'
 /** `canArchive`: it is my active Agent. */
 type PersonalConversationMenuState = {
   canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
@@ -120,6 +123,10 @@ type PersonalConversationMenuState = {
   inSplit?: boolean
   /** The conversation can open in a window of its own (screen-layout openInWindow; desktop rows only). */
   canOpenWindow?: boolean
+  /** The list the row is in can select several conversations (the chat list; ❌ the topics column). */
+  canSelect?: boolean
+  /** The DM's peer is a person who is my friend, and my name for them is read. */
+  canSetAlias?: boolean
 }
 export function personalConversationMenu(state: PersonalConversationMenuState): MenuTableItem<PersonalConversationAction>[] {
   const items: MenuTableItem<PersonalConversationAction>[] = [
@@ -130,9 +137,13 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
   // The agent's archive, as its tab, sidebar row and contacts row name it (session-menu.ts).
   if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive' })
+  // Last of the row's own actions: it starts acting on several rows, this one already selected.
+  if (state.canSelect) items.push({ id: 'select', label: messaging('chatList.selectMany'), icon: 'select' })
   if (state.pinnedToSidebar) items.push({ id: 'unpin-from-sidebar', label: messaging('chatList.unpinFromSidebar'), icon: 'sidebar-off', fold: true })
   // A window of its own: now and then, to keep an eye on a conversation beside the main window — the same row as a task's
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).
   if (state.canOpenWindow) items.push({ id: 'open-window', label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true })
+  // 更多 — alias: set once per friend, as the contacts row has it.
+  if (state.canSetAlias) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true })
   return items
 }

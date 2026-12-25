@@ -556,7 +556,7 @@ export class VaultSync {
 const maxRevision = (a: string, b: string) => BigInt(a) > BigInt(b) ? a : b
 function toSyncError(error: unknown): SyncError {
   const value = error as { code?: string; message?: string } | undefined
-  if (value?.code === '40001') return new SyncError('STALE')
+  if (value?.code === 'PT409') return new SyncError('STALE')
   if (value?.code === '42501') return new SyncError('NOT_MEMBER')
   if (value?.code === '55000') return new SyncError('STATE')
   if (value?.code === '22023' || value?.code === '54000') return new SyncError('INVALID')

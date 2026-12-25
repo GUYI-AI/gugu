@@ -1,4 +1,4 @@
-// #5906 —— 设备宿主的调度合同(spec device-runtime):取命令只由事件触发,没有公共节拍器。
+// #5906 —— 设备宿主收到事件立即取命令,另在每个监督节拍对账。
 //
 // 这些用例判的是**请求次数**,所以每一条都配阳控:「取命令的次数没涨」只有在同一段时间里
 // 监督节拍确实在跑(实例租约心跳在涨)时才算数 —— 否则一个根本没起来的宿主也会满足它。
@@ -17,8 +17,10 @@ import {
   isolatedGuguEnv,
   MemoryRuntimeIdentityClient,
   TEST_AGENT_USER_ID,
+  testAgentDeliverPayload,
   type MemoryCommandRow,
 } from '../../../support/deviceRuntimeHarness'
+import * as inbox from '@gugu/core/local/agent/agentInboxReader'
 import { until } from '../../../support/awaitCondition'
 
 const MACHINE_ID = 'event-driven-5906-machine'
@@ -73,9 +75,10 @@ type Wake = {
 
 /** The process's one per-owner device id resolver, as device-heartbeat-host builds it, on this fixture's client. */
 const resolverFor = (env: NodeJS.ProcessEnv, client: CountingClient) => createLocalDeviceIdResolver({
+  deviceKind: 'desktop',
   getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
   heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
-  capabilities: async () => ({ terminals: [], runtimes: [] }),
+  capabilities: () => ({ runtimes: [] }),
   machineIdentifier: () => MACHINE_ID,
   env,
   warn: () => undefined,
@@ -89,20 +92,19 @@ function startedHost(
   const wake: Wake = { onCommand: null, onSubscriptionLost: null, subscriptions: 0 }
   const host = createDeviceRuntimeHostLoop({
     env,
+    deviceKind: 'desktop',
     intervalMs: DRAIN_RETRY_MS,
     superviseIntervalMs: SUPERVISE_MS,
-    // Keep reconciliation on this fixture's short cadence while wake is subscribed.
-    safetyIntervalMs: extra.superviseIntervalMs ?? SUPERVISE_MS,
     // 让孤儿恢复闸每个监督 tick 都开(默认 60 s),否则「放回触发取」那条要等一分钟。
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
-    capabilities: { terminals: [], runtimes: [] },
+    capabilities: { runtimes: [] },
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
     resolveDeviceId: resolverFor(env, client),
     runtimeBridge: {
       create: async () => {},
-      injectAgentInbox: async () => 'accepted' as const,
+      injectAgentInbox: async () => 'enqueued' as const,
       stop: async () => {},
     },
     subscribeCommandWake: ({ onCommand, onSubscribed, onSubscriptionLost }) => {
@@ -164,6 +166,30 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     expect(client.count(LEASE)).toBe(0)
     expect(client.count(FETCH)).toBe(0)
     await expect(host.tickOnce()).resolves.toEqual({ skipped: true })
+  })
+
+  // Q-0166: the product's own relaunch after the first sign-in stops this host while its first tick is still registering
+  // the device. The stop reads the owner and the device once that tick has landed, so the device is marked offline;
+  // ❌ "no device published", with this instance's row left behind keeping the next process from saying offline.
+  test('a stop that comes while the first tick registers the device still marks the device offline', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-stop-registering-')
+    const client = newClient()
+    const resolving = Promise.withResolvers<void>()
+    const registered = Promise.withResolvers<void>()
+    const resolve = resolverFor(env, client)
+    const warn = vi.fn()
+    const { host } = startedHost(env, client, {
+      resolveDeviceId: async (input) => { resolving.resolve(); await registered.promise; return resolve(input) },
+      warn,
+    })
+    host.start()
+    await resolving.promise
+    const stopping = host.stop()
+    registered.resolve()
+    await stopping
+
+    expect(client.offlineUpdates.map(({ deviceId }) => deviceId)).toEqual([DEVICE_ID])
+    expect(warned(warn, 'offline on stop')).toBe(0)
   })
 
   test('quiesces only after owner admission is paused and keeps that owner from renewing', async () => {
@@ -375,6 +401,44 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     }
   })
 
+  test('a subscribed host pulls a silent agent delivery on the next 30-second check', async () => {
+    const env = await isolatedGuguEnv('gugu-silent-delivery-')
+    await createTestLocalAgent(env, {}, { cache: { acp_engine_id: 'codex' }, status: 'active' })
+    const client = newClient()
+    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'enqueued' })
+    const plan = vi.fn(async () => ({ nextDueAtMs: null }))
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const { host } = startedHost(env, client, {
+      superviseIntervalMs: undefined, intervalMs: undefined, orphanRecoveryIntervalMs: undefined,
+      runScheduledTasks: plan,
+    })
+    try {
+      host.start()
+      await waitFor(() => host.getDebugSnapshot().commandWakeSubscribed && !host.getDebugSnapshot().ticking, 'subscribed')
+      // The old gate also allowed the first check. Lose the broadcast immediately after that check.
+      vi.advanceTimersByTime(30_000)
+      await waitFor(() => !host.getDebugSnapshot().ticking, 'first empty check')
+      expect(client.count(FETCH)).toBe(2)
+      expect(plan).toHaveBeenCalledTimes(2)
+      client.add(deviceCommandRow({
+        id: 'silent', deviceId: DEVICE_ID, type: 'agent.deliver', createdAt: new Date().toISOString(),
+        payload: testAgentDeliverPayload(),
+      }))
+      vi.advanceTimersByTime(29_999)
+      expect(client.count(FETCH)).toBe(2)
+      vi.advanceTimersByTime(1)
+      await waitFor(() => !host.getDebugSnapshot().ticking, 'second check settled')
+      expect(client.statusOf('silent')).toBe('done')
+      expect(pull).toHaveBeenCalledTimes(1)
+      expect(host.getDebugSnapshot().commandWakeSubscribed).toBe(true)
+      expect(plan).toHaveBeenCalledTimes(2)
+    } finally {
+      await host.stop()
+      vi.useRealTimers()
+      pull.mockRestore()
+    }
+  })
+
   test('没被任何事件通知过的行:对账节拍取走它,并且响亮地说出来', async () => {
     const env = await isolatedGuguEnv('gugu-5906-unannounced-')
     await createTestLocalAgent(env, {}, { cache: { acp_engine_id: 'codex' }, status: 'active' })
@@ -507,20 +571,15 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     expect(() => host.start()).toThrow(/subscribeCommandWake/)
   })
 
-  test('续租不受设备心跳的能力探测闩牵连:探测超时之后 tick 仍被占着,租约照常续', async () => {
-    const env = await isolatedGuguEnv('gugu-5906-lease-latch-')
+  test('tick 被占着的时候,租约照常续', async () => {
+    const env = await isolatedGuguEnv('gugu-5906-lease-occupied-')
     const client = newClient()
-    const warn = vi.fn()
     let release!: () => void
     const occupied = new Promise<void>((resolve) => { release = resolve })
     let occupying = false
-    let hangProbe = false
     const { host } = startedHost(env, client, {
-      warn,
       heartbeatIntervalMs: 20,
       superviseIntervalMs: 60_000,
-      capabilityTimeoutMs: 15,
-      capabilities: () => (hangProbe ? new Promise<never>(() => undefined) : { terminals: [], runtimes: [] }),
       subscribeCommandWake: async () => {
         occupying = true
         await occupied
@@ -530,11 +589,8 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     host.start()
     try {
       await waitFor(() => occupying, 'tick 已被占住')
-      hangProbe = true
-      // 控:闩确实落了 —— 心跳报了能力探测超时;此后心跳那条 flight 不再出门,而 tick 进不来、清不了它。
-      await waitFor(() => warned(warn, 'device capability detection timed out') >= 1, '心跳的能力探测超时')
       const before = client.count(LEASE)
-      await waitFor(() => client.count(LEASE) >= before + 3, '闩落之后租约仍在续')
+      await waitFor(() => client.count(LEASE) >= before + 3, 'tick 占着,租约仍在续')
       expect(host.getDebugSnapshot().ticking).toBe(true)
     } finally {
       release()

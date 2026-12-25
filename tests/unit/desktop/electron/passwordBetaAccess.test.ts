@@ -118,14 +118,12 @@ describe('build-channel password Beta access', () => {
     expect(f.reads()).toBe(0)
   })
 
-  it('sanitizes private provider failures and rejects asynchronous native assertions', async () => {
+  it('sanitizes private provider failures', async () => {
     const f = fixture(), check = f.input('request')
     f.host.readPolicy = async () => { throw new Error('PRIVATE_PASSWORD_CANARY') }
     const port = await createBetaPasswordAccess(f.host).createPermission(f.native, f.target)
     const error = await port.revalidate(check, new AbortController().signal).catch(value => value)
     expect(error).toMatchObject(unavailable)
     expect(String(error.stack)).not.toContain('PRIVATE_PASSWORD_CANARY')
-    f.native.assertCurrent = async () => { throw new Error('PRIVATE_LATE_CANARY') }
-    await expect(port.revalidate(check, new AbortController().signal)).rejects.toMatchObject(unavailable)
   })
 })

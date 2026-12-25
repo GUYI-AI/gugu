@@ -51,7 +51,7 @@ export async function provisionOwnedAgent(
     const detail = await response.text().catch(() => '')
     throw new Error(`create_owned_agent failed (${response.status}): ${detail}`)
   }
-  const rows = (await response.json().catch(() => null)) as
+  const rows = (await response.json()) as
     | Array<{ id: string; display_name: string; avatar: string | null; created_at: string | null }>
     | null
   const row = Array.isArray(rows) ? rows[0] : null
@@ -145,7 +145,7 @@ export async function provisionSessionpageAgentOneTrip(
     }
     throw new Error(message)
   }
-  const rows = (await response.json().catch(() => null)) as
+  const rows = (await response.json()) as
     | Array<{ agent_id: string; display_name: string; chat_status: string | null }>
     | null
   const row = Array.isArray(rows) ? rows[0] : null

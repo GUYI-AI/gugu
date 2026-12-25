@@ -1,6 +1,6 @@
 /**
  * #7199 咕咕的 Mac 原生助手(`gugu-mac-helper`,Swift,源码 apps/desktop/native/mac-helper)的客户端。
- * 日历 / 提醒事项 / 通讯录 / 定位 / 文字识别 / 系统授权这些只有原生接口的能力都经它做(这些是 native 工具)。
+ * 日历 / 提醒事项 / 通讯录 / 定位 / 文字识别 / 系统授权 / 钥匙串这些只有原生接口的能力都经它做(这些是 native 工具)。
  *
  * 一个常驻子进程,stdin / stdout 各一行一个 JSON:
  *   → {"id":1,"method":"calendar.events.list","params":{…}}
@@ -61,7 +61,8 @@ export function createMacHelperClient(options: { binary: string | null; missingM
       try {
         msg = JSON.parse(line)
       } catch {
-        options.log?.warn({ line: line.slice(0, 200) }, 'mac helper wrote a non-JSON line')
+        // Only its length: stdout carries replies, and a reply can hold a secret (keychain.genericPassword).
+        options.log?.warn({ length: line.length }, 'mac helper wrote a non-JSON line')
         return
       }
       const id = typeof msg.id === 'number' ? msg.id : -1

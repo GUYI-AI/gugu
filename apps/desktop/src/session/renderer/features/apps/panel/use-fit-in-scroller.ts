@@ -35,13 +35,3 @@ export function useFitInScroller(target: () => HTMLElement | null, scroller: () 
     };
   }, [active]);
 }
-
-/**
- * The nearest ancestor that scrolls vertically: the page a column is fitted into, and where a list's place is kept.
- * Read with the element's own window, which is not the main one when the page is popped out.
- */
-export function scrollingAncestor(element: HTMLElement | null): HTMLElement | null {
-  let node = element?.parentElement ?? null;
-  while (node && !/(auto|scroll)/.test(node.ownerDocument.defaultView?.getComputedStyle(node).overflowY ?? '')) node = node.parentElement;
-  return node;
-}

@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import type { ChatItem, TranscriptTurn } from '@session-chat/model';
+import { planConversationSegments } from './conversation-segments';
+
+const say = (id: string, at: number) => ({ kind: 'message', seq: at, id, role: 'user', text: id, at }) as ChatItem;
+const run = (id: string, at: number, completedAt?: number, name = 'Bash') => ({
+  kind: 'unknown-tool-call', seq: at, id, toolCallId: id, title: name, name, toolKind: 'other', at,
+  status: completedAt === undefined ? 'running' : 'done', ...(completedAt === undefined ? {} : { completedAt }),
+}) as ChatItem;
+
+/** The lines and messages in order: a line is the ids of its steps. */
+function lines(items: ChatItem[], active: boolean, endedAt?: number) {
+  const turn = { id: 't', seq: 0, initiator: 'user', startedAt: 0, items, ...(endedAt === undefined ? {} : { endedAt }) } as TranscriptTurn;
+  return planConversationSegments(turn, active).map(block => block.kind === 'input' ? block.item.id : block.items.map(item => item.id));
+}
+
+describe('an answered approval', () => {
+  it('stands on its own ahead of the call it answered, which stays in the work below', () => {
+    const asked = { ...run('write', 3, 4), approval: { title: 'write', answer: 'allow_once' } } as ChatItem;
+    expect(lines([say('ask', 0), run('read', 1, 2), asked], false, 5))
+      .toEqual(['ask', ['read'], 'write:approval', ['write']]);
+  });
+
+  it('ends the line above where the card was raised', () => {
+    const asked = { ...run('write', 7, 9), approval: { title: 'write', answer: 'allow_once' } } as ChatItem;
+    const turn = { id: 't', seq: 0, initiator: 'user', startedAt: 0, items: [say('ask', 0), run('read', 1, 2), asked], endedAt: 10 } as TranscriptTurn;
+    expect(planConversationSegments(turn, false)[1]).toMatchObject({ kind: 'segment', startedAt: 0, endedAt: 7 });
+  });
+});
+
+describe('a step that is still running when the person speaks', () => {
+  it('moves under the message while running, and finished steps stay above', () => {
+    expect(lines([say('ask', 0), run('quick', 1, 2), run('slow', 3), say('steer', 10)], true))
+      .toEqual(['ask', ['quick'], 'steer', ['slow']]);
+  });
+
+  it('stays under the message once finished and after a reload', () => {
+    expect(lines([say('ask', 0), run('quick', 1, 2), run('slow', 3, 60), say('steer', 10)], false, 70))
+      .toEqual(['ask', ['quick'], 'steer', ['slow']]);
+  });
+
+  it('follows to the last of several messages, past work started in between', () => {
+    expect(lines([say('ask', 0), run('slow', 1, 60), say('first', 10), run('other', 11, 12), say('second', 20), say('third', 30)], false, 70))
+      .toEqual(['ask', 'first', ['other'], 'second', 'third', ['slow']]);
+  });
+
+  it('stops at the last message it outlived', () => {
+    expect(lines([say('ask', 0), run('slow', 1, 15), say('first', 10), say('second', 20)], false, 30))
+      .toEqual(['ask', 'first', ['slow'], 'second']);
+  });
+
+  it('keeps each line timed by its own side of the message', () => {
+    const turn = { id: 't', seq: 0, initiator: 'user', startedAt: 0, endedAt: 70, items: [say('ask', 0), run('quick', 1, 2), run('slow', 3, 60), say('steer', 10)] } as TranscriptTurn;
+    const [, above, , below] = planConversationSegments(turn, false);
+    expect(above).toMatchObject({ startedAt: 0, endedAt: 10 });
+    expect(below).toMatchObject({ startedAt: 10, endedAt: 70 });
+  });
+
+  it('stays where it was in a record without completion times', () => {
+    const { completedAt: _completedAt, ...old } = run('slow', 3, 60) as ChatItem & { completedAt: number };
+    expect(lines([say('ask', 0), old as ChatItem, say('steer', 10)], false, 70)).toEqual(['ask', ['slow'], 'steer']);
+  });
+
+  it('leaves a step that makes a picture where its tile is', () => {
+    expect(lines([say('ask', 0), run('draw', 1, undefined, 'image_gen.imagegen'), say('steer', 10)], true))
+      .toEqual(['ask', ['draw'], 'steer', []]);
+  });
+});
+
+describe('a turn that ends with nothing after the message', () => {
+  const ended = (kind: 'error' | 'cancelled', items: ChatItem[]) => planConversationSegments(
+    { id: 't', seq: 0, initiator: 'user', startedAt: 0, endedAt: 70, outcome: { kind }, items } as TranscriptTurn, false);
+  const shape = (blocks: ReturnType<typeof ended>) =>
+    blocks.map(block => block.kind === 'input' ? block.item.id : block.items.map(item => item.id));
+
+  it.each(['error', 'cancelled'] as const)('keeps the line that shows it was %s', kind => {
+    const blocks = ended(kind, [say('ask', 0), run('quick', 1, 2), say('steer', 10)]);
+    expect(shape(blocks)).toEqual(['ask', ['quick'], 'steer', []]);
+    expect(blocks.at(-1)).toMatchObject({ startedAt: 10, endedAt: 70 });
+  });
+
+  it.each(['error', 'cancelled'] as const)('keeps it when the turn was %s before its first step', kind => {
+    expect(shape(ended(kind, [say('ask', 0)]))).toEqual(['ask', []]);
+  });
+
+  it('draws no line after a message the turn was stopped to take', () => {
+    const blocks = planConversationSegments({ id: 't', seq: 0, initiator: 'user', startedAt: 0, endedAt: 10,
+      outcome: { kind: 'cancelled', reason: 'interrupted_for_message' },
+      items: [say('ask', 0), run('quick', 1, 2), say('steer', 10)] } as TranscriptTurn, false);
+    expect(shape(blocks)).toEqual(['ask', ['quick'], 'steer']);
+  });
+
+  it('gives that line the step that was still running', () => {
+    expect(shape(ended('cancelled', [say('ask', 0), run('slow', 1, 70), say('steer', 10)])))
+      .toEqual(['ask', 'steer', ['slow']]);
+  });
+});
+
+it('drops a line that every one of its steps left', () => {
+  expect(lines([say('ask', 0), run('slow', 1, 60), run('slower', 2, 65), say('steer', 10)], false, 70))
+    .toEqual(['ask', 'steer', ['slow', 'slower']]);
+});

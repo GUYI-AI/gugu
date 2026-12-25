@@ -1,8 +1,9 @@
 import { rendererLogger } from '../lib/log'
 import { clearViewState, readPanelEntries, readViewState, writeViewState, type ViewPanel } from '../lib/viewStateTable'
+import { viewStateCache } from '../session/renderer/lib/stores/view-state-cache'
 
 // #2383 群聊 / 私聊的输入框草稿(文字 + 选中的 @)落在本机,按账号隔离:整页重载、重启后还在;发出或清空后删掉。
-// 存在视图状态表里(lib/viewStateTable,面板 `draft`,条数和大小有上限,见 view-state-models.ts),首帧就在。
+// 存在视图状态表里(lib/viewStateTable,面板 `draft`,条数和大小有上限,见 view-state-models.ts),账号的界面画出来之前就读好了。
 // 排队的附件是 File,存不进去,只在内存里跟着会话切换走(#1872),重载后不在。
 const log = rendererLogger('chat/draft-storage')
 
@@ -14,10 +15,11 @@ function isMention(value: unknown): value is StoredDraftMention {
   return !!value && typeof (value as StoredDraftMention).userId === 'string' && typeof (value as StoredDraftMention).displayName === 'string'
 }
 
-// Drafts kept in localStorage before the table (`gugu.chat-draft:<account>/<chat>`): moved over once, when this module loads
-// (before anything renders), then removed there.
+// Drafts kept in localStorage before the table (`gugu.chat-draft:<account>/<chat>`): moved over once, when
+// the table has its entries (before anything of the account renders), then removed there.
 const LEGACY_PREFIX = 'gugu.chat-draft:'
-if (typeof localStorage !== 'undefined') {
+viewStateCache.whenHeld(() => {
+  if (typeof localStorage === 'undefined') return
   const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((key): key is string => !!key?.startsWith(LEGACY_PREFIX))
   const moved: string[] = []
   for (const key of keys) {
@@ -35,7 +37,7 @@ if (typeof localStorage !== 'undefined') {
   // Once all are in, every old key goes: the table holds what its caps allow (beyond 32 drafts or 96 KB the oldest drop,
   // as for any draft). Keeping the rest would only move them in again next start and push out others.
   for (const key of moved) localStorage.removeItem(key)
-}
+})
 
 /** This account's stored drafts, by chat id. No account (signed out / inactive) = nothing stored. */
 export function readChatDrafts(accountId: string | null): { texts: Record<string, string>; mentions: Record<string, StoredDraftMention[]> } {

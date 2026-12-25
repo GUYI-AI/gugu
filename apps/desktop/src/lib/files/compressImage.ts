@@ -5,14 +5,14 @@
  *   its text stays sharp, while a 12 MP photo still comes down to about 2450×1630.
  * - JPEG has no alpha: transparent pixels land on white, not black.
  * A GIF or SVG keeps its bytes, and so does an image that is already small, one this device cannot decode, or one the
- * encoding does not make smaller. Whoever wants the original attaches it as a file.
+ * encoding does not make smaller. Attaching an image as a file also preserves its bytes.
  */
 /** How an image came into a composer: a phone photo (Photos, Camera, recent photos), a paste, a drop, a picked file. */
 export type ImageSource = 'photo' | 'paste' | 'drop' | 'file'
 
 /**
- * The one rule for which images are sent compressed. To an agent: photos and pastes. To people: photos only, and the
- * phone attach panel's Original takes that back; what they paste keeps its pixels. A picked or dropped file is always
+ * The one rule for which images are sent compressed. To an agent: photos and pastes. To people: photos only, and a
+ * photo's own Original choice takes that back; what they paste keeps its pixels. A picked or dropped file is always
  * sent as itself.
  */
 export function sendsCompressed(to: 'agent' | 'people', source: ImageSource | undefined): boolean {

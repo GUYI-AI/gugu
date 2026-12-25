@@ -17,6 +17,14 @@ describe('chat list preview words', () => {
     expect(chatPreviewText(chat)).toBe('[2 attachments]')
   })
 
+  it('shows the words before an open code block, a line of a reply that is only code, and that a picture is one', () => {
+    setLocalePreference('zh-CN')
+    const shown = (text: string) => chatPreviewText({ last_message_preview: text, last_message_notice: null })
+    expect(shown('查询语句如下。\n\n```sql\nSELECT *')).toBe('查询语句如下。')
+    expect(shown('```sql\nSELECT *\nFROM orders')).toBe('SELECT *')
+    expect(shown('![](https://example.test/a.png)')).toBe('[图片]')
+  })
+
   it('keeps the cached words until sync provides the attachment count', () => {
     const oldRow = { last_message_preview: '[2 个附件]', last_message_notice: null }
     setLocalePreference('en-US')
@@ -33,6 +41,11 @@ describe('chat list preview words', () => {
   ])('keeps parentheses inside an angle-bracket destination out of the preview: %s', (source, words) => {
     expect(chatPreviewText({ last_message_preview: source })).toBe(words)
     expect(markdownPlainText(source)).toBe(words)
+  })
+
+  it('shows the words of a task list without its boxes, and keeps brackets the writer typed', () => {
+    expect(markdownPlainText('周会前待办清单\n\n- [x] 汇总进度\n- [ ] 订会议室\n1. [X] 发议程')).toBe('周会前待办清单 汇总进度 订会议室 发议程')
+    expect(markdownPlainText('- [1] 引用\n按 [x] 轴画')).toBe('[1] 引用 按 [x] 轴画')
   })
 
   it('draws a single message as its stored preview', () => {

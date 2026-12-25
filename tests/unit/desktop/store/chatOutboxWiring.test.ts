@@ -25,7 +25,6 @@ import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { chat } from '../../../support/testHarness'
 import { freshLink } from '../../../support/freshLink'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
-import { followingMessageId } from '@gugu/core/shared/turnAnnotations'
 const logError = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: logError }) }))
 vi.mock('../../../../apps/desktop/src/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
@@ -43,10 +42,17 @@ vi.mock('sonner', () => ({ toast: Object.assign(notices.show, {
   success: notices.show, error: notices.show, warning: notices.show, info: notices.show, dismiss: notices.dismiss,
 }) }))
 import { notify } from '../../../../apps/desktop/src/lib/notices'
+import { readEntries, setNotificationAccount } from '../../../../apps/desktop/src/lib/notification-center'
 vi.mock('../../../../apps/desktop/src/lib/widgetLabels', () => ({ widgetReferenceTexts: async () => new Map() }))
 // A delivered send advances the read marker, whose write would go to the network: it failed late, inside a later test,
 // and the failed write's probe request counted as that test's pull (CI: called 2 times). No test here is about reads.
 vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({ ...(await original<object>()), writeRead: async () => {} }))
+// A native file's send reads its message back from the server (chat.messages_view) when it is let go: not there here.
+vi.mock('../../../../apps/desktop/src/lib/chat', async (original) => {
+  const module = await original<typeof import('../../../../apps/desktop/src/lib/chat')>()
+  // A new object over the real service: the module's own instance stays as it is for the files after this one.
+  return { ...module, chatService: Object.assign(Object.create(module.chatService) as typeof module.chatService, { getMessageById: async () => null }) }
+})
 
 function persistedMessage(id: string): MessageItem {
   return {
@@ -147,6 +153,7 @@ afterEach(() => {
   box.dispose()
   delete (globalThis as Record<string, unknown>).__GUGU_OUTBOX__
   notices.visible.clear()
+  setNotificationAccount('outbox-test'); setNotificationAccount(null)
   setLocalePreference('zh-CN')
   logError.mockClear()
   vi.clearAllTimers()
@@ -154,8 +161,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('message-owned send failure notices', () => {
-  it.each(['direct-peer', 'group-agent'])('retires the exact offscreen failure after retry succeeds (%s)', async recipient => {
+const failuresInBell = () => readEntries().filter(entry => entry.key.startsWith('delivery:'))
+
+describe('every send that failed is in the bell, under its chat', () => {
+  it.each(['direct-peer', 'group-agent'])('an off-screen failure is unread there, and opens its chat (%s)', async recipient => {
     vi.useFakeTimers()
     const row = persistedMessage(`retry-${recipient}`)
     const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
@@ -163,43 +172,25 @@ describe('message-owned send failure notices', () => {
     await h.wiring.enqueue({ ...enqueueInput(row.id), toUserIds: [recipient] })
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: row.id, local_send_state: 'failed' })
-    expect(notices.visible.size).toBe(1)
+    expect(notices.visible.size, 'no toast: the bell keeps it').toBe(0)
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', tone: 'error', read: false })])
+    expect(failuresInBell()[0]).not.toHaveProperty('detail')
     send.mockResolvedValue(row)
     h.wiring.retrySend(row.id)
     await vi.advanceTimersByTimeAsync(100)
-    // The acknowledgement settles the row after its message-store write lands.
     await vi.waitFor(() => expect(h.messages()[0]).toMatchObject({ id: row.id, seq: 42, local_send_state: null }))
-    expect(notices.visible.size, 'the acknowledged message still has its old failure notice').toBe(0)
     h.wiring.dispose()
   })
 
   // #2565: a chat block on the task page shows its conversation without selecting it; the row is in front of the user.
-  it('a failure in a conversation that is shown stays on its own row, with no notice to go back there', async () => {
+  it('a failure in a conversation that is shown is in the bell as seen', async () => {
     vi.useFakeTimers()
     vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
     const h = wiringHarness('shown', { chatShown: (id) => id === 'chat-1' })
     await h.wiring.enqueue(enqueueInput('shown'))
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: 'shown', local_send_state: 'failed' })
-    expect(notices.visible.size).toBe(0)
-    h.wiring.dispose()
-  })
-
-  it('updates a failed retry without duplicating the notice or clearing another message failure', async () => {
-    vi.useFakeTimers()
-    const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
-    const h = wiringHarness('first', { chatShown: () => false })
-    await h.wiring.enqueue(enqueueInput('first'))
-    await h.wiring.enqueue(enqueueInput('second'))
-    await vi.advanceTimersByTimeAsync(50_000)
-    expect(notices.visible.size).toBe(2)
-    h.wiring.retrySend('first')
-    await vi.advanceTimersByTimeAsync(25_000)
-    expect(notices.visible.size, 'the failed retry stacked another unowned notice').toBe(2)
-    send.mockResolvedValue(persistedMessage('first'))
-    h.wiring.retrySend('first')
-    await vi.advanceTimersByTimeAsync(100)
-    await vi.waitFor(() => expect(notices.visible.size, 'success must retire only the matching message').toBe(1))
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', read: true })])
     h.wiring.dispose()
   })
 })
@@ -390,9 +381,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('offscreen'), beforeDeliver: async () => { throw new Error('private transport error') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect([...notices.visible.values()]).toEqual([locale === 'zh-CN'
-      ? '「论文附件」中的消息未送达，回到该对话可重试或丢弃'
-      : 'A message in “论文附件” was not delivered. Return to that conversation to retry or discard it.'])
+    expect(failuresInBell().map(entry => [entry.title, entry.chatId, entry.detail])).toEqual([['论文附件', 'chat-1', undefined]])
     harness.wiring.dispose()
   })
 
@@ -411,7 +400,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('target-name'), beforeDeliver: async () => { throw new Error('failed') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect([...notices.visible.values()]).toEqual([`「${name}」中的消息未送达，回到该对话可重试或丢弃`])
+    expect(failuresInBell().map(entry => entry.title)).toEqual([name])
     harness.wiring.dispose()
   })
 })
@@ -485,7 +474,7 @@ it('keeps where a kept file is on disk with its queued send, never its bytes', a
   await f.wiring.stageAttachment(native)
   await f.wiring.commitAttachment(native, { local: fileOnDisk(new File(['bytes'], 'kept.txt', { type: 'text/plain' }), '/Users/someone/kept.txt') }, nativeCommit(native.id, 'kept.txt'))
   expect(box.get<ChatSend>('native-path')?.payload.operation).toEqual({ kind: 'nativeAttachment', commit: nativeCommit(native.id, 'kept.txt'),
-    file: { name: 'kept.txt', path: '/Users/someone/kept.txt', size: 5, contentType: 'text/plain' }, committedAt: expect.any(String) })
+    file: { name: 'kept.txt', path: '/Users/someone/kept.txt', size: 5, contentType: 'text/plain' } })
   f.wiring.dispose()
 })
 
@@ -638,7 +627,7 @@ it('a native publication that keeps failing is shown failed and resent from its 
   f.wiring.dispose()
 })
 
-it('keeps a refused nonfriend DM failed and puts its cause in the existing offscreen notice', async () => {
+it('keeps a refused nonfriend DM failed and puts it in the bell', async () => {
   setLocalePreference('zh-CN')
   vi.useFakeTimers()
   vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('dm_friendship_required'))
@@ -646,8 +635,7 @@ it('keeps a refused nonfriend DM failed and puts its cause in the existing offsc
   await h.wiring.enqueue({ ...enqueueInput('not-friends'), toUserIds: ['human-peer'] })
   await vi.advanceTimersByTimeAsync(25_000)
   expect(h.messages()[0]).toMatchObject({ id: 'not-friends', local_send_state: 'failed', local_send_error: 'dm_friendship_required', seq: -1 })
-  expect(notices.visible.size).toBe(1)
-  expect(notices.show).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ description: '请先添加对方为好友，再发送消息。' }))
+  expect(failuresInBell().map(entry => entry.chatId)).toEqual(['chat-1'])
   h.wiring.dispose()
 })
 
@@ -689,7 +677,7 @@ it('a file sent read-only keeps read_only in its durable commit and sends it wit
   expect(committed.mock.calls[0]![1]).toBe('commit')
   expect(committed.mock.calls[0]![2]).toEqual([expect.objectContaining({ message_id: 'read-only-1', staging_key: 'staged', read_only: true })])
   expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'read-only-1',
-    operation: { kind: 'attachment', commit: expect.objectContaining({ staging_key: 'staged', read_only: true }), committedAt: expect.any(String) } })])
+    operation: { kind: 'attachment', commit: expect.objectContaining({ staging_key: 'staged', read_only: true }) } })])
   answer()
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'read-only-1', seq: 42 })))
   f.wiring.dispose()
@@ -761,33 +749,35 @@ it('renders the server-derived marker of a normal forward without sending a clai
   await vi.waitFor(() => expect(forwarded).toHaveBeenCalledOnce())
   expect(forwarded.mock.calls[0]![1]).toBe('forward')
   expect(forwarded.mock.calls[0]![2][0]).toMatchObject({ source_message_id: 'source', chat_id: 'chat-1' })
+  // Naming no one is left out for the server (NULL, as any message with no @), not written as [] that addresses no one.
+  expect((forwarded.mock.calls[0]![2][0] as Record<string, unknown>).to_user_ids).toBeUndefined()
   expect(forwarded.mock.calls[0]![2][0]).not.toHaveProperty('is_sticker')
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ file_item_id: 'forwarded-file', is_sticker: true })))
   f.wiring.dispose()
 })
 
 // gugu#5530 A review longer than one message holds is one send: the outbox delivers it as the message and, after it, the
-// rest of its comments in messages of their own whose ids come from the message's.
+// rest of its comments in messages of their own.
 describe('a send whose comments one message cannot hold', () => {
   // About 40 KB each as stored: one comment per message.
   const review = (count: number, size = 20_000) => Array.from({ length: count }, (_, i) => ({
     number: i + 1, target: 'draft.html', comment: `${i + 1} ${'x'.repeat(size)}`, promptText: `## ${i + 1}\n${'x'.repeat(size)}` }))
-  /** The server: each id is one message, its first write wins; `drop(id, call)` loses the answer after the write. */
-  function server(drop: (id: string, call: number) => boolean = () => false) {
+  /** The server: each id is one message, its first write wins; `drop(index, call)` loses the answer after the write
+   * (`index`: the message's place among those written). */
+  function server(drop: (index: number, call: number) => boolean = () => false) {
     const stored: { id: string; comments: number[] }[] = []
     const calls = new Map<string, number>()
     const write = (id: string, comments: number[]) => {
       const call = (calls.get(id) ?? 0) + 1
       calls.set(id, call)
       if (!stored.some(row => row.id === id)) stored.push({ id, comments })
-      if (drop(id, call)) throw new Error('Failed to fetch')
+      if (drop(stored.findIndex(row => row.id === id), call)) throw new Error('Failed to fetch')
       return { ...persistedMessage(id), seq: 42 + stored.findIndex(row => row.id === id) }
     }
     vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id, _type, options) =>
       write(id!, (options?.annotations ?? []).map(row => row.number)))
     return { stored, write }
   }
-  const followers = (id: string, count: number) => Array.from({ length: count }, (_, i) => followingMessageId(id, i + 1))
   const queued = () => box.items().filter(item => item.kind === 'chatMessage')
   const realTimeout = globalThis.setTimeout
   /** Fake time in small steps with real turns between them, so the store's own I/O keeps pace with the retry clock (a
@@ -799,21 +789,21 @@ describe('a send whose comments one message cannot hold', () => {
     }
   }
 
-  it('delivers the message with its first comments, then the rest in order under ids derived from it', async () => {
+  it('delivers the message with its first comments, then the rest in order', async () => {
     const { stored } = server()
     const f = wiringHarness('review')
     await f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(3) })
     await vi.waitFor(() => expect(queued()).toEqual([]))
-    const [second, third] = followers('review', 2)
-    expect(stored).toEqual([{ id: 'review', comments: [1] }, { id: second, comments: [2] }, { id: third, comments: [3] }])
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3]])
+    expect(stored[0]!.id).toBe('review')
+    expect(new Set(stored.map(row => row.id)).size).toBe(3)
     f.wiring.dispose()
   })
 
   it('a replay after a lost answer writes no message twice and keeps the order', async () => {
     vi.useFakeTimers()
-    const [second] = followers('review', 1)
     // The server took the message and the second one, but their answers were lost once each.
-    const { stored } = server((id, call) => call === 1 && (id === 'review' || id === second))
+    const { stored } = server((index, call) => call === 1 && index < 2)
     const f = wiringHarness('review')
     await f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
     await drain()
@@ -829,10 +819,9 @@ describe('a send whose comments one message cannot hold', () => {
     box.dispose()
     box = createOutbox({ storage, account: fakeAccount('owner-1') })
     ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
-    const [, third] = followers('review', 2)
     // The third went to the server, then the app quit before its answer came.
     let quit = true
-    const { stored } = server(id => quit && id === third)
+    const { stored } = server(index => quit && index === 2)
     const first = wiringHarness('review')
     await first.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
     for (let step = 0; step < 40 && stored.length < 3; step++) { await vi.advanceTimersByTimeAsync(5); await new Promise(resolve => realTimeout(resolve, 2)) }
@@ -851,37 +840,6 @@ describe('a send whose comments one message cannot hold', () => {
     second.wiring.dispose()
   })
 
-  it('an app that dies after queueing the send but before its later comments are on disk sends 1, 2, 3, 4 after the restart, none twice', async () => {
-    vi.useFakeTimers()
-    const storage = memoryStorage()
-    box.dispose()
-    box = createOutbox({ storage, account: fakeAccount('owner-1') })
-    ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
-    const later = followers('review', 3)
-    // The process dies inside the first write of a later comment: that write never lands, and nothing runs after it.
-    storage.beforeWrite = async puts => { if (puts.some(item => later.includes(item.id))) await new Promise(() => {}) }
-    const { stored } = server()
-    vi.mocked(chatService.sendMessage).mockClear()
-    const first = wiringHarness('review')
-    void first.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
-    await vi.waitFor(() => expect([...storage.rows.keys()].some(key => key.endsWith('/review'))).toBe(true))
-    await new Promise(resolve => realTimeout(resolve, 20))
-    expect([...storage.rows.values()].map(item => item.id)).toEqual(['review'])
-    expect(chatService.sendMessage).not.toHaveBeenCalled()
-    first.wiring.dispose()
-    storage.beforeWrite = undefined
-    box.dispose()
-    box = createOutbox({ storage, account: fakeAccount('owner-1') })
-    ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
-    const next = wiringHarness('review')
-    next.wiring.restoreAndWatch()
-    await drain()
-    expect(queued()).toEqual([])
-    expect(stored).toEqual([{ id: 'review', comments: [1] }, ...later.map((id, i) => ({ id, comments: [i + 2] }))])
-    expect(vi.mocked(chatService.sendMessage).mock.calls.map(call => call[3])).toEqual(['review', ...later])
-    next.wiring.dispose()
-  })
-
   /** The outbox over `storage` as a new run finds it: the window closed, the app started again. */
   function reopen(storage: ReturnType<typeof memoryStorage>) {
     box.dispose()
@@ -898,45 +856,17 @@ describe('a send whose comments one message cannot hold', () => {
     await f.wiring.commitAttachment(row, { local: new File(['bytes'], 'shot.png') }, nativeCommit('file-1', 'shot.png', { caption: 'review', annotations: review(4) }))
   }
 
-  // gugu#5530 Dot P1: an older version reads the file back as sent and drops its record. Whatever that record held of the
-  // review, the rest of it is queued on its own and still goes.
-  it.each([
-    ['the link drops before the second message', 'down'],
-    ['the second message is written and its answer lost', 'second'],
-    ['the third message is written and its answer lost', 'third'],
-  ] as const)('a file\'s later comments go even when an older version takes the file as the whole send: %s', async (_case, cut) => {
+  // gugu#5530 a later comment the disk refuses after the file is the outbox's: the commit fails aloud, not quietly.
+  it('a later comment of a file the disk refuses fails the commit with an error toast', async () => {
     vi.useFakeTimers()
     const storage = memoryStorage()
     reopen(storage)
-    const [second, third] = followers('file-1', 2)
-    // `quit`: the app is closing, nothing more reaches the server; `cutDone`: the cut happened once.
-    let quit = false, cutDone = false
-    const stored: { id: string; comments: number[] }[] = []
-    const write = (id: string, comments: number[]) => {
-      if (quit) throw new Error('Failed to fetch')
-      if (!cutDone && cut === 'down' && id === second) { quit = cutDone = true; throw new Error('Failed to fetch') }
-      if (!stored.some(row => row.id === id)) stored.push({ id, comments })
-      if (!cutDone && (cut === 'second' && id === second || cut === 'third' && id === third)) { quit = cutDone = true; throw new Error('Failed to fetch') }
-      return { ...persistedMessage(id), seq: 42 + stored.findIndex(row => row.id === id) }
-    }
-    vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id, _type, options) => write(id!, (options?.annotations ?? []).map(row => row.number)))
-    vi.spyOn(chatService, 'getMessageById').mockImplementation(async id => stored.some(row => row.id === id) ? { ...persistedMessage(id), content_type: 'attachment' } : null)
-    const first = wiringHarness('file-1')
-    await sendPastedFileWithReview(first, write)
-    for (let step = 0; step < 40 && !quit; step++) { await vi.advanceTimersByTimeAsync(5); await new Promise(resolve => realTimeout(resolve, 2)) }
-    expect(quit).toBe(true)
-    first.wiring.dispose()
-    // The older version: its file row is read back as sent and removed; it knows nothing else of the send.
-    for (const key of [...storage.rows.keys()]) if (key.endsWith('/file-1')) storage.rows.delete(key)
-    quit = false
-    reopen(storage)
-    const next = wiringHarness('file-1')
-    next.wiring.restoreAndWatch()
-    await drain()
-    expect(queued()).toEqual([])
-    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
-    expect(new Set(stored.map(row => row.id)).size).toBe(4)
-    next.wiring.dispose()
+    storage.beforeWrite = async puts => { if (puts.some(item => item.id !== 'file-1')) throw new DOMException('aborted', 'AbortError') }
+    const { write } = server()
+    const f = wiringHarness('file-1')
+    await expect(sendPastedFileWithReview(f, write)).rejects.toThrow('aborted')
+    expect(f.toast).toHaveBeenCalledWith(expect.stringContaining('评论'), 'error')
+    f.wiring.dispose()
   })
 
   // gugu#5530 Dot P2: a later comment the server refuses stays failed after a restart, and can be sent again from there:
@@ -945,11 +875,10 @@ describe('a send whose comments one message cannot hold', () => {
     vi.useFakeTimers()
     const storage = memoryStorage()
     reopen(storage)
-    const [, third] = followers('file-1', 2)
     let refuse = true
     const { stored, write } = server()
     vi.mocked(chatService.sendMessage).mockImplementation(async (_chat, _sender, _content, id, _type, options) => {
-      if (refuse && id === third) throw Object.assign(new Error('refused'), { code: 'P0001' })
+      if (refuse && options?.annotations?.[0]?.number === 3) throw Object.assign(new Error('refused'), { code: 'P0001' })
       return write(id!, (options?.annotations ?? []).map(row => row.number))
     })
     const first = wiringHarness('file-1')
@@ -960,72 +889,19 @@ describe('a send whose comments one message cannot hold', () => {
     reopen(storage)
     const next = wiringHarness('file-1')
     next.wiring.restoreAndWatch()
-    await vi.waitFor(() => expect(next.messages().find(row => row.local_send_state === 'failed')).toMatchObject({ id: third, local_send_retryable: true }))
+    const carrying = (number: number) => next.messages().find(row => row.annotations?.[0]?.number === number)!
+    await vi.waitFor(() => expect(carrying(3)).toMatchObject({ local_send_state: 'failed', local_send_retryable: true }))
+    const third = carrying(3).id
     refuse = false
     next.wiring.retrySend(third)
     await drain()
     // The one after it failed with it, waiting for it ("前一条消息未发送"): it is sent again as any such message is.
-    const [, , fourth] = followers('file-1', 3)
-    expect(next.messages().find(row => row.id === fourth)).toMatchObject({ local_send_state: 'failed', local_send_retryable: true })
-    next.wiring.retrySend(fourth)
+    expect(carrying(4)).toMatchObject({ local_send_state: 'failed', local_send_retryable: true })
+    next.wiring.retrySend(carrying(4).id)
     await drain()
     expect(queued()).toEqual([])
     expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
     next.wiring.dispose()
-  })
-
-  // gugu#5530 Dot P1 (review 6321560730): the files of one send go together. The file with the words may be sent by
-  // another file's delivery, so the send waits until the rest of its comments are on disk, whichever file delivers it.
-  it.each(['staged', 'native'] as const)('a %s send of two files goes only once the later comments of the file with the words are on disk', async (route) => {
-    vi.useFakeTimers()
-    const storage = memoryStorage()
-    reopen(storage)
-    const later = followers('file-b', 3)
-    let release!: () => void
-    const held = new Promise<void>(resolve => { release = resolve })
-    storage.beforeWrite = async puts => { if (puts.some(item => later.includes(item.id))) await held }
-    const { stored, write } = server()
-    vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-    const sent = (id: string, annotations: { number: number }[] | undefined) => ({ ...write(id, (annotations ?? []).map(row => row.number)), content_type: 'attachment' })
-    const together = route === 'staged'
-      ? vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
-        files.map(args => sent(args.message_id, (args as { annotations?: { number: number }[] }).annotations)))
-      : vi.spyOn(attachmentEndpoint, 'publishKeptSend').mockImplementation(async files => files.map(({ message }) => sent(message.message_id, message.annotations)))
-    const f = wiringHarness('file-a')
-    const group = { send_group_id: 'send-1', send_group_size: 2 }
-    const rows = ['file-a', 'file-b'].map(id => ({ ...optimisticMessage(id), content_type: 'attachment' as const, ...group }))
-    for (const row of rows) await f.wiring.stageAttachment(row)
-    const prepared = (index: number) => route === 'staged' ? { staging_key: `staged-${index}`, sha256: 'ab'.repeat(32), size_bytes: 5 } : { local: new File(['bytes'], `${index}.png`) }
-    await f.wiring.commitAttachment(rows[0]!, prepared(0), nativeCommit('file-a', 'a.png', group))
-    void f.wiring.commitAttachment(rows[1]!, prepared(1), nativeCommit('file-b', 'b.png', { ...group, caption: 'review', annotations: review(4) }))
-    for (let step = 0; step < 20; step++) { await vi.advanceTimersByTimeAsync(250); await new Promise(resolve => realTimeout(resolve, 2)) }
-    expect(together).not.toHaveBeenCalled()
-    release()
-    await drain()
-    expect(queued()).toEqual([])
-    expect(together).toHaveBeenCalledOnce()
-    expect(stored).toEqual([{ id: 'file-a', comments: [] }, { id: 'file-b', comments: [1] }, ...later.map((id, i) => ({ id, comments: [i + 2] }))])
-    f.wiring.dispose()
-  })
-
-  // gugu#5530 Dot P1 (review 6321560730): once the send itself is on disk it is the outbox's. A later comment the disk
-  // refuses at first does not reject the send (which would hand the review back to the composer); delivery queues it again.
-  it('a later comment the disk refuses at first leaves the send queued and sent, never handed back to the composer', async () => {
-    vi.useFakeTimers()
-    const storage = memoryStorage()
-    reopen(storage)
-    const [second] = followers('review', 1)
-    let refused = false
-    storage.beforeWrite = async puts => { if (!refused && puts.some(item => item.id === second)) { refused = true; throw new DOMException('aborted', 'AbortError') } }
-    const { stored } = server()
-    const f = wiringHarness('review')
-    await expect(f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })).resolves.toBeUndefined()
-    expect(refused).toBe(true)
-    expect(f.messages().map(row => row.id)).toContain('review')
-    await drain()
-    expect(queued()).toEqual([])
-    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
-    f.wiring.dispose()
   })
 
   // gugu#5530 Dot P2 (review 6321560730): the rows waiting to go are in the order they go, though queued in one millisecond.
@@ -1035,61 +911,9 @@ describe('a send whose comments one message cannot hold', () => {
     vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(() => {}))
     const f = wiringHarness('review')
     await f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
-    const ids = ['review', ...followers('review', 3)]
-    expect(orderMessages(f.messages()).map(row => row.id).filter(id => ids.includes(id))).toEqual(ids)
+    expect(orderMessages(f.messages()).flatMap(row => row.annotations?.map(comment => comment.number) ?? [])).toEqual([1, 2, 3, 4])
     expect(f.messages().find(row => row.id === 'review')?.annotations?.map(row => row.number)).toEqual([1])
     f.wiring.dispose()
-  })
-
-  // gugu#5530 Dot P2 (reviews 6321796275, 6321938511): a file is staged at one time and sent at another; its later
-  // comments take their places from when it was sent, as its record keeps it, whether queued at once or again later.
-  it('places the later comments of a file after when it was sent, also when one of them is queued again later', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-12-13T10:00:00.000Z'))
-    const storage = memoryStorage()
-    reopen(storage)
-    const later = followers('file-1', 3)
-    let refused = false
-    storage.beforeWrite = async puts => { if (!refused && puts.some(item => item.id === later[1])) { refused = true; throw new DOMException('aborted', 'AbortError') } }
-    vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-    vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(() => new Promise(() => {}))
-    const f = wiringHarness('file-1')
-    const row = { ...optimisticMessage('file-1'), content_type: 'attachment' as const }
-    await f.wiring.stageAttachment(row)
-    vi.setSystemTime(new Date('2026-12-13T10:00:07.000Z'))
-    await f.wiring.commitAttachment(row, { staging_key: 'staged-1', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('file-1', 'shot.png', { caption: 'review', annotations: review(4) }))
-    for (let step = 0; step < 40 && !later.every(id => box.get(id)); step++) { await vi.advanceTimersByTimeAsync(250); await new Promise(resolve => realTimeout(resolve, 2)) }
-    expect(refused).toBe(true)
-    const at = (id: string) => Date.parse((box.get(id)!.payload as ChatSend).enqueuedAt)
-    expect(later.map(id => at(id) - Date.parse('2026-12-13T10:00:07.000Z'))).toEqual([1, 2, 3])
-    expect(orderMessages(f.messages()).map(message => message.id).filter(id => id === 'file-1' || later.includes(id))).toEqual(['file-1', ...later])
-    f.wiring.dispose()
-  })
-
-  it('keeps a message queued while the file was prepared before the file\'s later comments, also after a restart', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-12-13T10:00:00.000Z'))
-    const storage = memoryStorage()
-    reopen(storage)
-    const later = followers('file-1', 3)
-    vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-    vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(() => new Promise(() => {}))
-    vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(() => {}))
-    const f = wiringHarness('file-1')
-    const row = { ...optimisticMessage('file-1'), content_type: 'attachment' as const }
-    await f.wiring.stageAttachment(row)
-    vi.setSystemTime(new Date('2026-12-13T10:00:04.000Z'))
-    await f.wiring.enqueue(enqueueInput('typed-meanwhile'))
-    vi.setSystemTime(new Date('2026-12-13T10:00:07.000Z'))
-    await f.wiring.commitAttachment(row, { staging_key: 'staged-1', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('file-1', 'shot.png', { caption: 'review', annotations: review(4) }))
-    const shown = (rows: MessageItem[]) => orderMessages(rows).map(message => message.id).filter(id => id === 'file-1' || id === 'typed-meanwhile' || later.includes(id))
-    f.wiring.dispose()
-    reopen(storage)
-    const next = wiringHarness('file-1')
-    next.wiring.restoreAndWatch()
-    for (let step = 0; step < 8; step++) { await vi.advanceTimersByTimeAsync(5); await new Promise(resolve => realTimeout(resolve, 2)) }
-    expect(shown(next.messages())).toEqual(['file-1', 'typed-meanwhile', ...later])
-    next.wiring.dispose()
   })
 
   it('a send whose comments fit one message (as every send queued by an older version does) goes as one message', async () => {

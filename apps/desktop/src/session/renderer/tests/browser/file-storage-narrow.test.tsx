@@ -64,8 +64,10 @@ it('leaves a gap between a class\'s size and its file count in the legend', asyn
   const legends = [...harness.container.querySelectorAll('[data-testid^="file-storage-legend-"]')];
   expect(legends.length).toBeGreaterThanOrEqual(2);
   for (const legend of legends) {
-    const size = legend.querySelector('b')!.getBoundingClientRect();
-    const count = legend.lastElementChild!.getBoundingClientRect();
+    const bytes = legend.querySelector('b')!;
+    const size = bytes.getBoundingClientRect();
+    // The phone layout groups the facts; measure the count, not its display:contents wrapper.
+    const count = bytes.nextElementSibling!.getBoundingClientRect();
     expect(count.left - size.right, legend.textContent).toBeGreaterThanOrEqual(3);
   }
 });

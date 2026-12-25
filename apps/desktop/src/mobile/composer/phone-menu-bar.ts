@@ -2,10 +2,8 @@
 const PHONE_COMPOSER_MENU_BAR = {
   direct: [],
   room: ['topics', 'agents'],
-  agent: ['work', 'agents'],
-  roomAgent: ['work', 'topics', 'agents'],
-  // A new Agent, in a group or not: its folder (which says the computer) then its agent and model, the desktop's row.
-  create: ['folder', 'work'],
+  agent: ['topics', 'agents', 'work'],
+  roomAgent: ['topics', 'agents', 'work'],
 } as const
 
 type PhoneMenuSurface = keyof typeof PHONE_COMPOSER_MENU_BAR

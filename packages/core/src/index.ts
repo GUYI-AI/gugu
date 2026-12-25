@@ -213,7 +213,6 @@ export {
   DEVICE_SUPERVISE_INTERVAL_MS,
   DEVICE_HEARTBEAT_INTERVAL_MS,
   DEVICE_SESSION_DIGEST_LIMIT,
-  detectDeviceCapabilities,
   deviceFile,
   deterministicDeviceId,
   readCachedDeviceId,
@@ -227,7 +226,6 @@ export {
   cleanupLegacyDeviceRows,
   writeDeviceIdCache,
   type DeviceCapabilities,
-  type DeviceCapabilityProbe,
   type DeviceIdCacheWriter,
   type DeviceHeartbeatOptions,
   type DeviceHeartbeatTableClient,
@@ -303,6 +301,7 @@ export {
   SERVER_ROLLBACK_FILE,
   SUPERVISOR_HEALTH_FILE,
   parseServerRollback,
+  type DeviceKind,
 } from './cloud/deviceHostInfo'
 export {
   serverMachineNotices,

@@ -153,6 +153,7 @@ type UnitRowProps = {
   expandedId?: string | null;
   editingMessage?: MeasureCtx['editingMessage'];
   bodySize?: MeasureCtx['bodySize'];
+  quotedMessage?: MeasureCtx['quotedMessage'];
   /** 跑完后的最后一条回复(从 ChatRoot 来),只有它量出页脚 —— 见 MeasureCtx.finalReplyId。 */
   finalReplyId?: string | null;
   latestConversationMessageId?: string | null;
@@ -194,6 +195,7 @@ export function UnitRow(props: UnitRowProps) {
     measureEpoch: props.measureEpoch,
     expandedId,
     bodySize: props.bodySize,
+    quotedMessage: props.quotedMessage,
     editingMessage: props.editingMessage,
     finalReplyId: finalReplyId(),
     latestConversationMessageId: latestConversationMessageId(),
@@ -205,7 +207,7 @@ export function UnitRow(props: UnitRowProps) {
     // Stop tracking changing row data while hidden; showing reads the latest inputs once.
     if (!shown()) return lastContentH;
     const d = def();
-    lastContentH = d.measure(props.unit.data, measureContext(id => props.viewState.isCollapsed(id)), d.vars ?? {});
+    lastContentH = d.measure(renderUnit()!.data, measureContext(id => props.viewState.isCollapsed(id)), d.vars ?? {});
     return lastContentH;
   });
 
@@ -329,7 +331,11 @@ function createRowContent(props: UnitRowProps, shown: Accessor<boolean>) {
   // A row first created while hidden waits until shown before mounting its leaf.
   let lastRenderUnit: UnitRowProps['unit'] | undefined;
   const renderUnit = createMemo(() => {
-    if (shown()) lastRenderUnit = props.unit;
+    if (shown()) {
+      const unit = props.unit;
+      const prepare = def().prepare;
+      lastRenderUnit = prepare ? { ...unit, data: prepare(unit.data, props.caches) } : unit;
+    }
     return lastRenderUnit;
   });
   const renderDef = createMemo(() => {

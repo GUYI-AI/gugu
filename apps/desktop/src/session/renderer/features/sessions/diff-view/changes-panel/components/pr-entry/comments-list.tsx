@@ -32,7 +32,7 @@ function CommentItem({ comment }: { comment: PullRequestSessionItem }) {
   const avatarRadiusClass = isBotAuthor(comment) ? 'rounded-sm' : 'rounded-full';
 
   return (
-    <div className="group relative flex w-full min-w-0 gap-2 rounded-md px-3 py-2 text-left hover:bg-row-hover">
+    <div className="group relative flex w-full min-w-0 gap-1 rounded-md px-2 py-2 text-left hover:bg-row-hover">
       {comment.author?.avatarUrl ? (
         <img
           src={comment.author.avatarUrl}
@@ -76,7 +76,7 @@ function CommentItem({ comment }: { comment: PullRequestSessionItem }) {
         </div>
       </div>
       <button
-        className="absolute top-2 right-3 hidden items-center justify-center rounded-sm bg-background-1 px-1 py-0.5 text-foreground-muted group-hover:flex hover:text-foreground"
+        className="absolute top-2 right-2 hidden items-center justify-center rounded-sm bg-background-1 px-1 py-0.5 text-foreground-muted group-hover:flex hover:text-foreground"
         onClick={() => void rpc.app.openExternal(comment.url)}
       >
         <ExternalLink className="size-3.5" />
@@ -88,8 +88,8 @@ function CommentItem({ comment }: { comment: PullRequestSessionItem }) {
 export function CommentsList({ comments }: { comments: Reading<PullRequestSessionItem[]> }) {
   const { translate } = useSessionMessages();
   return (
-    <ReadingSlot reading={comments} placeholder="mx-3 my-2 block h-10 w-auto" className="px-3 py-2" failed={() => translate('pr.commentsFailed')}>
-      {(items) => items.length === 0 ? <div className="px-3 py-2 text-xs text-foreground-passive">{translate('pr.noComments')}</div> : (
+    <ReadingSlot reading={comments} placeholder="mx-2 my-2 block h-10 w-auto" className="px-2 py-2" failed={() => translate('pr.commentsFailed')}>
+      {(items) => items.length === 0 ? <div className="px-2 py-2 text-xs text-foreground-passive">{translate('pr.noComments')}</div> : (
         <div className="flex flex-col gap-[1px]">
           {[...items].sort(sortPullRequestSessionItems).map((comment) => (
             <CommentItem key={comment.id} comment={comment} />

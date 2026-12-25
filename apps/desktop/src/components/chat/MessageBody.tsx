@@ -4,7 +4,6 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { formatVoiceDuration, parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { openSenderFile } from '@/lib/openMessageSender'
 import { Markdown } from '../markdown/Markdown'
@@ -41,14 +40,12 @@ type MessageBodyProps = {
   /** Cards render their own timestamp and its actions. */
   time: ReactNode
   star?: ReactNode
-  mention?: Pick<MentionRender, 'content' | 'mentionMarker'>
+  mention?: Pick<MentionRender, 'content' | 'mentionMarker' | 'selfSpans'>
   memberProfiles?: Record<string, MemberProfileCardModel>
   onOpenTopic?: (messageId: string) => void
   onOpenFile?: (meta: ParsedAttachment, message?: MessageItem) => void
   /** A link to a file in the sender's working folder. Default: open it through the sender; a task timeline opens it in that task. */
   onOpenWorkspaceFile?: (link: Extract<ReturnType<typeof classifyFileLink>, { kind: 'workspace-file' }>) => void
-  /** History nobody acts on any more (an old private chat): a question takes no answer, a widget is its text, ❌ its live App. */
-  readOnly?: boolean
   onShowAnnotationSource?: (messageId: string) => void
 }
 
@@ -76,20 +73,20 @@ export function MessageBody(props: MessageBodyProps) {
 }
 
 function MessageBodyContent({
-  message: msg, compact, isGroup, senderName, time, star, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
+  message: msg, compact, isGroup, senderName, time, star, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile,
 }: MessageBodyProps & { album: ReturnType<typeof useMessageAlbum> }) {
   const { t } = useTranslation('messaging')
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
-  if (card?.type === 'app-install') return <AppInstallCardView card={card} message={msg} time={time} mobile={compact} readOnly={readOnly} />
-  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} readOnly={readOnly} />
+  if (card?.type === 'app-install') return <AppInstallCardView card={card} message={msg} time={time} mobile={compact} />
+  if (card?.type === 'question') return <QuestionCardView card={card} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} />
   if (card) return <ComposerCardView card={card} messageId={msg.id} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} star={star} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
-  if (msg.content_type === 'widget') return readOnly ? <p>{parseWidgetMessage(msg.content)?.text ?? t('message.widget')}</p> : <WidgetBubble message={msg} />
+  if (msg.content_type === 'widget') return <WidgetBubble message={msg} />
   if (msg.content_type === 'attachment') {
-    if (album) return <MessageAlbumBubble members={album} isMine={msg.is_mine} chatId={msg.chat_id} senderName={senderName} onOpenFile={onOpenFile} />
+    if (album) return <MessageAlbumBubble members={album} isMine={msg.is_mine} chatId={msg.chat_id} senderName={senderName} onOpenFile={onOpenFile} mention={mention} />
     const voice = parseVoiceAttachmentContent(msg.content)
     if (voice) return <VoiceAttachmentBubble fileName={voice.fileName} durationMs={voice.durationMs} transcript={voice.transcript} isMine={msg.is_mine} />
     const media = parseAttachmentContent(msg.content, msg)
-    if (media) return <div className="contents" data-message-file={msg.id}><MediaAttachmentBubble meta={media} message={msg} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} /></div>
+    if (media) return <div className="contents" data-message-file={msg.id}><MediaAttachmentBubble meta={media} message={msg} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} mention={mention} /></div>
     return <span style={{ color: 'var(--text-link)' }}>{t('message.attachment')}</span>
   }
   return <div style={compact ? { alignSelf: 'stretch', minWidth: 0, maxWidth: '100%' } : { display: 'contents' }}>{(() => {
@@ -100,7 +97,7 @@ function MessageBodyContent({
     if (quoted && quoted.replyText) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
-          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}><InlineFluentText text={quoted.replyText} /></div>
+          <div className="gg-plain-reply" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}><PlainReply text={quoted.replyText} spans={mention?.selfSpans} /></div>
           <MessageQuoteFrame mine={msg.is_mine} head={quoted.senderName} text={quoted.quoteText} />
         </div>
       )
@@ -108,7 +105,7 @@ function MessageBodyContent({
     // #1515 段内软换行渲成 <br>:人手打的和 agent 发的一样(agent 群消息是给人在手机上看的,换行都是有意分行;与会话 transcript 一致)。
     // @@@2017 群内定向消息:渲染注入 nonce marker 后的正文(mention.content),并把本次 marker 传下 →
     // 只有被 to_user_ids 背书的 @Name 才渲成 mention;非群/whisper → content=undefined 用原始 raw、marker 空。
-    return <MessageReferenceContent content={partial ? raw : mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks wholeNames={compact} messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
+    return <MessageReferenceContent content={mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks wholeNames={compact} messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
       const link = classifyFileLink(href)
       if (link.kind !== 'workspace-file') return false
       if (onOpenWorkspaceFile) onOpenWorkspaceFile(link)
@@ -117,6 +114,20 @@ function MessageBodyContent({
       return true
     }} />} />
   })()}</div>
+}
+
+// A reply without a source link is plain text, including punctuation that would be Markdown elsewhere.
+function PlainReply({ text, spans }: { text: string; spans: MentionRender['selfSpans'] }) {
+  if (!spans?.length) return <InlineFluentText text={text} />
+  const parts: ReactNode[] = []
+  let cursor = 0
+  for (const { start, end } of spans) {
+    if (start > cursor) parts.push(<InlineFluentText key={cursor} text={text.slice(cursor, start)} />)
+    parts.push(<span key={start} data-mention="self"><InlineFluentText text={text.slice(start, end)} /></span>)
+    cursor = end
+  }
+  if (cursor < text.length) parts.push(<InlineFluentText key={cursor} text={text.slice(cursor)} />)
+  return parts
 }
 
 function VoiceAttachmentBubble({

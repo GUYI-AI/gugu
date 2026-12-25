@@ -7,7 +7,11 @@
 // 进程形态:用 Electron 二进制当 node 起(ELECTRON_RUN_AS_NODE=1),所以 runAsNode fuse 承重。
 // 开机顺序(先把 require('electron') 钉到替身、宿主模块一律动态 import)在 session/headless/session-host-boot.ts;
 // 这里只交进宿主侧接线,每一步都要 **动态** import(替身装好之前不许碰 electron)。
-import { startHeadlessSessionHost } from './sessionpage/host-api/host-boot'
+// @@@device-kind (shared/device-kind.ts) - This process is the desktop. Declared before any host module loads, which is why the
+// host boot is imported dynamically below (build-electron-app.mts checks the built task-host.js for this order).
+process.env.GUGU_DEVICE_KIND = 'desktop'
+// As in window-entry.ts: never the one of whatever started this process.
+delete process.env.GUGU_MACHINE_HOME
 
 // 用 stderr 不用 log:log 是在开机途中动态 import 的,挂在它上面会让整个启动窗口没有保护。
 const stderr = (line: string): void => void process.stderr.write(`${line}\n`)
@@ -32,11 +36,16 @@ process.on('unhandledRejection', (reason: unknown) => {
   )
 })
 
-startHeadlessSessionHost({
+void import('./sessionpage/host-api/host-boot').then(({ startHeadlessSessionHost }) => startHeadlessSessionHost({
   installEgress: async () => {
     // Before anything reaches the network (the shim is in place, so the egress module may import electron).
     const { installHostEgress } = await import('./egress/install')
     installHostEgress()
+  },
+  wireAccountDirectoryLock: async () => {
+    const [{ setAccountDirectoryLock }, { holdDirectory, releaseDirectory }] = await Promise.all([
+      import('./sessionpage/host-api/session-data'), import('./server/server-account-instance-lock')])
+    setAccountDirectoryLock(holdDirectory, releaseDirectory)
   },
   // 资源库 → MCP「咕咕提供」lists tools with the host's own listers; hand them in before boot (dynamic: after the hook).
   wireProvidedTools: async () => { (await import('./sessionpage/provided-tools-wiring')).wireProvidedTools() },
@@ -46,7 +55,7 @@ startHeadlessSessionHost({
     const { wireHeadlessSessionpageIdentity } = await import('./sessionpage/headless-identity')
     return wireHeadlessSessionpageIdentity(hostIpc)
   },
-}).catch((error: unknown) => {
+})).catch((error: unknown) => {
   stderr(`[session-host] boot failed — session page backend unavailable: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
   process.exit(1)
 })

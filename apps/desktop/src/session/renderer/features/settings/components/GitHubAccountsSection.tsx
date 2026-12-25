@@ -112,16 +112,15 @@ export function GitHubAccountRows({
 
   const confirmRemove = async (account: GitHubAccountSummary) => {
     let description = translate('github.removeConfirmDescription', { appName: PRODUCT_NAME });
-    try {
-      // 「有几个项目在用它」数的是本机的项目;账号在别的机器上时(#6264)那台机器的项目这里数不到,不数。
-      if (host.remote) throw new Error('remote');
+    // 「有几个项目在用它」数的是本机的项目;账号在别的机器上时(#6264)那台机器的项目这里数不到,不数。
+    if (!host.remote) {
       const count = await rpc.projects.countProjectsUsingGithubAccount(account.accountId);
       if (count > 0) {
         description = translate('github.removeConfirmInUse', {
           projects: translate('github.projectCount', { count }),
         });
       }
-    } catch {}
+    }
 
     showConfirmRemove({
       title: translate('github.removeConfirmTitle', { login: account.login }),

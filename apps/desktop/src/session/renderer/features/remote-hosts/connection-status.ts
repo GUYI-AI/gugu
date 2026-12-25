@@ -99,6 +99,14 @@ export function hostConnectionState(input: {
   return 'connected';
 }
 
+/**
+ * Its folders can be listed now: connected, or a cloud computer asleep (woken first, then listed). The desktop's folder
+ * picker and the phone's folder menu both ask this, ❌ each its own rule.
+ */
+export function canBrowseFolders(state: HostConnectionState | null): boolean {
+  return state === 'connected' || state === 'asleep';
+}
+
 export function hostStatusLabel(
   state: HostConnectionState | null,
   device: string,
@@ -235,6 +243,8 @@ export function cloudWakeFailureText(
       return translate('remoteHost.wake.signedOut');
     case 'gone':
       return translate('remoteHost.wake.gone', { device });
+    case 'computer_lost':
+      return translate('remoteHost.wake.computerLost', { device });
     default:
       return translate('remoteHost.wake.failed', { device });
   }

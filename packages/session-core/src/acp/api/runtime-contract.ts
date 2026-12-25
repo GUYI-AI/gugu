@@ -241,6 +241,9 @@ export const acpRuntimeApiContract = defineContract({
       sessionId: z.string().min(1),
       /** 跑这条会话的 harness —— 主进程据此维护「这家登录已失效」(#6264)。 */
       providerId: z.string().min(1).optional(),
+      /** 这一轮所在的 agent 会话和 harness 报的记录文件:journal 的 `source` 行据此登记,轮次行的 `src` 指向它。 */
+      providerSessionId: z.string().min(1).optional(),
+      transcriptPath: z.string().min(1).optional(),
       /**
        * 这条会话的凭据由宿主提供(咕咕平台票,或模型连接里用户自己的 key)—— 那时成败说明的是那份凭据,
        * 不是这家在这台机器上的登录,「登录已失效」❌ 据此增减(#6264)。
@@ -292,6 +295,9 @@ export const acpRuntimeApiContract = defineContract({
        * 同一轮里后来签出来了递 null 撤掉。见 SessionCell.noteCredentialRefusal。
        */
       credentialRefusal: z.string().min(1).nullable().optional(),
+      voiceCallId: z.uuid().optional(),
+      voiceCallActive: z.boolean().optional(),
+      voiceCallPrompt: z.string().trim().min(1).max(4_000).optional(),
     }),
     output: z.object({ delivered: z.boolean() }),
   }),

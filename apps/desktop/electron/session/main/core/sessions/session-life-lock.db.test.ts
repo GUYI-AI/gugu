@@ -27,7 +27,7 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 let blocker: Database.Database;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
   fixture.sqlite.pragma('busy_timeout=1');
   blocker = new Database(fixture.sqlite.name);
 });
@@ -52,7 +52,7 @@ function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork 
       onExit: (_have, cb) => { exit = cb; return () => {}; }, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
-    markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
+    markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, refuseOutsideHome: () => {}, now: Date.now });
   return { owner, store, failed, run, dispatch, teardown, letGo, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
     /** The agent finished what it was doing: a waiting message goes now. */
     idle: () => agent!(false),

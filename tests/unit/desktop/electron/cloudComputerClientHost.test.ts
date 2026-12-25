@@ -10,10 +10,10 @@ function loadClientWiring() {
     .mockResolvedValue({ accessToken: 'personal-first', userId: 'owner' })
   const globals = {
     cloudComputerBaseUrl: vi.fn<() => string | null>().mockReturnValue('https://compute.example.test'),
-    cloudComputerEnabled: () => true,
+    capabilityOffered: async (name: string) => name === 'cloud_computer',
     getSupabaseUrl: () => 'https://identity.example.test',
     getSupabaseAnonKey: () => 'anon',
-    teamAccountTokenHint: (token: string) => token.startsWith('personal-') ? 'personal' : token,
+    edition: { accountTokenKind: (token: string) => token.startsWith('personal-') ? 'personal' : token },
     createCloudComputerClient: vi.fn((options: ClientOptions) => options),
     process: { env: { GUGU_CLOUD_COMPUTER_URL: 'https://override.example.test' } },
   }

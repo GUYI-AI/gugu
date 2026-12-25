@@ -1,13 +1,20 @@
+import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
 import { userSearch } from '../lib/contactsReplicas'
 import { useReplica, useReplicaFetching, refreshFailure, retryOf } from '../lib/replica'
 import { createContactQrPayload, createGuguQrUrl, parseGuguQrPayload } from '@gugu/core/shared/qrPayload'
+import { resolveQrScanRoute } from '../lib/qrScanRoute'
+import { openLinkTarget } from '../lib/guguLinks'
+import { notify } from '../lib/notices'
+import { messageForUser } from '../lib/userFacingError'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { friendIds } from '../lib/contactsReplicas'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
+import { useContactAliases } from '../hooks/useContactAliases'
+import { shownAs } from '../lib/contactDisplayName'
 import { Avatar } from './Avatar'
 import { Button } from './ui/Button'
 import { Field } from './ui/Field'
@@ -26,6 +33,7 @@ import { Check, QrCode } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 // @@@add-friend-unify (#加人链路统一) AddFriendSearch 是「搜索用户 → 发好友申请」的唯一实现，
 // 同时被 ContactsPanel 的「添加联系人」路由（面板态，showHeader）与 ChatListPanel 的「+ 添加联系人」
@@ -116,7 +124,7 @@ function ResultRow({
         : <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-add" onClick={onOpen}>{agent ? t('friendSearch.requestToJoin') : t('friendSearch.add')}</Button>
   return (
     <div data-testid="friend-search-result" data-user-id={user.id} className={cn('rounded-[var(--radius-surface)]', open && 'shadow-[inset_0_0_0_1px_var(--border-color)] pb-3')}>
-      <div className="gg-list-row gg-row" data-selected={active && !open ? '' : undefined} onMouseEnter={onPick}>
+      <div className="gg-list-row gg-row" data-static="" data-selected={active && !open ? '' : undefined} onMouseEnter={onPick}>
         <ListRowContent
           leading={<Avatar name={user.display_name} avatarUrl={user.avatar} seed={user.id} size="sm" isAgent={agent} />}
           title={<Highlighted name={user.display_name} text={text} />}
@@ -174,12 +182,14 @@ export function AddFriendSearch({
   seed,
   autoFocus,
   showHeader,
+  phoneDirectory = false,
   onBack,
   mode = 'contact',
 }: {
   seed?: { query: string; token: number } | null
   autoFocus?: boolean
   showHeader?: boolean
+  phoneDirectory?: boolean
   onBack?: () => void
   // 「加人」与「加群」共用这一页,但**选哪一档发生在右上角那个加人按钮的菜单里**,
   // ❌ 页内不再放第二个开关(owner:「为什么不用这个按钮变多功能按钮」)。
@@ -188,6 +198,7 @@ export function AddFriendSearch({
   const { t } = useTranslation('contacts')
   useBackLayer(showHeader ? onBack : undefined) // 面板态(手机整页):安卓返回键 = 左上返回
   const { sentRequests, sendRequest } = useContactsStore()
+  const aliases = useContactAliases()
   const friends = useReplica(friendIds, [])
   const { user: me } = useAuth()
   const input = useRef<HTMLInputElement>(null)
@@ -217,7 +228,8 @@ export function AddFriendSearch({
   const [sendError, setSendError] = useState<string | null>(null)
   const [showQr, setShowQr] = useState(false)
 
-  useEffect(() => { setSubmitted(submissionOf(typed)) }, [typed])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!joinPasted(typed)) setSubmitted(submissionOf(typed)) }, [typed])
 
   // @@@scan-seed (#537-A) - 扫码得到的咕咕号路由到这里：填入搜索框并立即提交这次搜索，命中的人带「添加」按钮。
   useEffect(() => {
@@ -231,7 +243,8 @@ export function AddFriendSearch({
   const sentIds = new Set(sentRequests.map((r) => r.receiver_id))
   const mine = friends.state === 'value' ? new Set(friends.value) : null
   const statusOf = (u: ContactUser): Status => mine?.has(u.id) || u.owner_user_id === me?.id ? 'friend' : sentIds.has(u.id) ? 'sent' : null
-  const results = answer ?? previous ?? []
+  const visible = useContactVisibility()
+  const results = (answer ?? previous ?? []).filter(person => visible(person.id))
   const people = results.filter((u) => u.type !== 'agent')
   const agents = results.filter((u) => u.type === 'agent')
   const ordered = [...people, ...agents]
@@ -243,6 +256,15 @@ export function AddFriendSearch({
     setQuery(''); setSettled(''); setSubmitted(null); setOpenId(null); setActive(0)
     input.current?.focus()
   }
+  // A pasted group invite is no one to search for: it opens the group's join confirm, as a scan or a click on it does.
+  const joinPasted = (text: string) => {
+    const route = resolveQrScanRoute(text.trim())
+    if (route?.nav !== 'group_join') return false
+    clearSearch()
+    onBack?.()
+    void openLinkTarget({ kind: 'share', route }).catch((error: unknown) => notify({ tier: 'error', title: messageForUser(error) }))
+    return true
+  }
   const change = (value: string) => {
     setQuery(value)
     if (!composing) setSettled(value)
@@ -250,6 +272,7 @@ export function AddFriendSearch({
     setActive(0)
   }
   const searchNow = () => {
+    if (joinPasted(query)) return
     const next = submissionOf(query)
     if (next && next.query === submitted?.query) void userSearch.refresh(next.query)
     setSettled(query)
@@ -317,34 +340,38 @@ export function AddFriendSearch({
 
   const myQr = me?.gugu_number != null && me.gugu_number > 0 ? createGuguQrUrl(createContactQrPayload(me.gugu_number)) : null
   const waiting = sentRequests.filter((request) => request.receiver)
+  const waitingName = (request: typeof waiting[number]) => shownAs(request.receiver!.display_name, aliases[request.receiver_id])
   useReadShownProfiles(waiting.map((request) => request.receiver_id))
   const failure = submitted ? refreshFailure(found) : null
+
+  const myAccountActions = myQr ? <>
+    <span className={cn(captionClass, 'inline-flex items-center gap-2', phoneDirectory && 'gg-phone-add-contact-id gg-phone-add-contact-account-action')} data-testid="friend-search-my-id">
+      <span>{t('friendSearch.myGuguId')}</span><CopyValue value={String(me!.gugu_number)} message={t('common.copiedGuguNumber')} feedback="inline" />
+    </span>
+    <Button variant="ghost" size="sm" className={phoneDirectory ? "gg-phone-add-contact-account-action" : undefined} data-testid="friend-search-my-qr" onClick={() => setShowQr(true)}><QrCode size={15} aria-hidden />{t('friendSearch.showMyQr')}</Button>
+  </> : undefined
 
   let body: ReactNode
   if (!submitted) {
     body = (
       <div className="flex flex-col">
-        <div className="mt-10">
+        <div className={cn('mt-10', phoneDirectory && 'gg-phone-add-contact-empty')}>
           <PaneEmptyState
-            art={<Illustration name="add-contact" className="w-[132px]" />}
+            art={<Illustration name="add-contact" />}
             caption={t('friendSearch.emptyTitle')}
             hint={t('friendSearch.emptyHint')}
-            action={myQr ? <>
-              <span className={cn(captionClass, 'inline-flex items-center gap-2')} data-testid="friend-search-my-id">
-                {t('friendSearch.myGuguId')}<CopyValue value={String(me!.gugu_number)} message={t('common.copiedGuguNumber')} feedback="inline" />
-              </span>
-              <Button variant="ghost" size="sm" data-testid="friend-search-my-qr" onClick={() => setShowQr(true)}><QrCode size={15} aria-hidden />{t('friendSearch.showMyQr')}</Button>
-            </> : undefined}
+            action={phoneDirectory ? undefined : myAccountActions}
           />
         </div>
+        {phoneDirectory && myAccountActions ? <div className="gg-phone-add-contact-account">{myAccountActions}</div> : null}
         {waiting.length > 0 ? (
-          <section className="mt-8" data-testid="friend-search-waiting">
+          <section className={cn('mt-8', phoneDirectory && 'gg-phone-add-contact-rows')} data-testid="friend-search-waiting">
             <SectionLabel>{t('friendSearch.waitingForReply', { count: waiting.length })}</SectionLabel>
             {waiting.map((request) => (
-              <div key={request.id} className="gg-list-row gg-row">
+              <div key={request.id} className="gg-list-row gg-row" data-static="">
                 <ListRowContent
-                  leading={<Avatar name={request.receiver!.display_name} avatarUrl={request.receiver!.avatar} seed={request.receiver_id} size="sm" isAgent={request.receiver!.type === 'agent'} />}
-                  title={request.receiver!.display_name}
+                  leading={<Avatar name={waitingName(request)} avatarUrl={request.receiver!.avatar} seed={request.receiver_id} size="sm" isAgent={request.receiver!.type === 'agent'} />}
+                  title={waitingName(request)}
                   subtitle={request.message || t('friendSearch.requestSent')}
                 />
               </div>
@@ -355,18 +382,15 @@ export function AddFriendSearch({
     )
   } else if (failure) {
     body = (
-      <div role="alert" data-testid="friend-search-failed" className="mt-4 flex items-center gap-3 rounded-[var(--radius-surface)] border border-[var(--border-color)] p-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
-        <span className="flex-1">{t('friendSearch.searchFailed', { detail: messageOf(failure) })}</span>
-        <Button variant="secondary" size="sm" onClick={retryOf(found)}>{t('common.retry')}</Button>
-      </div>
+      <ReadFailed kind="block" data-testid="friend-search-failed" className="mt-4" message={t('friendSearch.searchFailed', { detail: messageForUser(failure) })} onRetry={retryOf(found)} />
     )
   } else if (!answer && !previous) {
     body = slow ? <AwaitingNetwork><SkeletonRows /></AwaitingNetwork> : null
-  } else if (answer && answer.length === 0) {
+  } else if (answer && results.length === 0) {
     body = (
       <div className="mt-10" data-testid="friend-search-empty">
         <PaneEmptyState
-          art={<Illustration name="no-match" className="w-[112px]" />}
+          art={<Illustration name="no-match" />}
           caption={t('friendSearch.noResultsFor', { query: submitted.text })}
           hint={t('friendSearch.noResultsHint')}
           action={submitted.text === query.trim() ? <InviteFriendsPreview /> : undefined}
@@ -375,9 +399,9 @@ export function AddFriendSearch({
     )
   } else {
     body = (
-      <div className={cn('flex flex-col transition-opacity duration-[var(--dur-fast)]', (!answer || fetching) && 'opacity-60')}>
-        {people.length > 0 ? <><SectionLabel className="!mt-3">{t('panel.contactSectionTitle')} · {people.length}</SectionLabel>{people.map(rowFor)}</> : null}
-        {agents.length > 0 ? <><SectionLabel className="!mt-3">{t('panel.agentSectionTitle')} · {agents.length}</SectionLabel>{agents.map(rowFor)}</> : null}
+      <div className={cn('flex flex-col transition-opacity duration-[var(--dur-fast)]', phoneDirectory && 'gg-phone-add-contact-rows', (!answer || fetching) && 'opacity-60')}>
+        {people.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.contactSectionTitle'), count: people.length })}</SectionLabel>{people.map(rowFor)}</> : null}
+        {agents.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.agentSectionTitle'), count: agents.length })}</SectionLabel>{agents.map(rowFor)}</> : null}
       </div>
     )
   }

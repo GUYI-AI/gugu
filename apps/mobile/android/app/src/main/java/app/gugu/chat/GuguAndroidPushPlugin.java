@@ -88,6 +88,7 @@ public final class GuguAndroidPushPlugin extends Plugin {
             }
             // #3416 Conversation notifications and shortcuts are this account's too, whatever the push provider.
             GuguChatNotificationsPlugin.clear(getContext(), revokedOwner);
+            if (Boolean.TRUE.equals(call.getBoolean("localOnly"))) { call.resolve(); return; }
             BaseMixPushProvider selected = provider != null ? provider : available();
             if (selected == null) { call.resolve(); return; }
             selected.revoke(getContext()).whenComplete((unused, error) -> {
@@ -99,8 +100,13 @@ public final class GuguAndroidPushPlugin extends Plugin {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager manager = getContext().getSystemService(NotificationManager.class);
         if (manager == null) throw new IllegalStateException("Notification channels unavailable");
-        manager.createNotificationChannel(new NotificationChannel("gugu-alerts", "咕咕", NotificationManager.IMPORTANCE_HIGH));
-        manager.createNotificationChannel(GuguNotificationChannelsPlugin.quietChannel("咕咕"));
+        // Only when missing: the app names these in its own language, which this must not overwrite.
+        if (manager.getNotificationChannel("gugu-alerts") == null) {
+            manager.createNotificationChannel(new NotificationChannel("gugu-alerts", "消息", NotificationManager.IMPORTANCE_HIGH));
+        }
+        if (manager.getNotificationChannel(GuguNotificationChannelsPlugin.QUIET_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(GuguNotificationChannelsPlugin.quietChannel("静音消息"));
+        }
     }
     private void opened(Intent intent) {
         if (intent == null || !OPEN.equals(intent.getAction())) return;

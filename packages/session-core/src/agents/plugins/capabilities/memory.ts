@@ -28,18 +28,7 @@ import type { PluginFs } from '../../runtime/fs';
  * `resolveSafe` 对任何越出 root 的路径**抛异常**。所以 project 作用域拿宿主那把 fs
  * 根本够不着,必须由调用方另给一把锚在工作区的 fs —— 见 `readMemoryFiles` 的入参形状。
  */
-/**
- * 产品里「记忆源」的 id 与 registry 里 provider 的 id **不是一套词表**,这里做映射。
- *
- * `AgentMemorySource`(`core/shared/types/agentProvision.ts`)是走云端载荷、并且**落库**的那套
- * (`memory_sources TEXT[]`),历史值是 `'claude-code'`;而 registry 里那一家的 id 是 `'claude'`。
- * 两边同名的只有 codex。
- *
- * ⚠️ 这不是洁癖,是一个真踩到的坑:把记忆读口从写死的两行路径改成按 registry 查之后,
- * `pluginRegistry.get('claude-code')` 返回 `undefined` —— **claude 的记忆会静默不再被读**,
- * 而且 tsc 绿、测试绿,用户只会发现「我的 CLAUDE.md 突然不被继承了」。
- * 落库的旧值改不得,所以别名表是必需的,不是过渡。
- */
+/** Persisted memory_sources use 'claude-code'. The provider registry uses 'claude'. */
 const MEMORY_SOURCE_PROVIDER_ALIASES: Readonly<Record<string, string>> = {
   'claude-code': 'claude',
 };

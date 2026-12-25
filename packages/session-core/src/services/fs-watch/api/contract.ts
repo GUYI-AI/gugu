@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 export const watchKeySchema = z.object({
   root: z.string(),
+  identity: z.string().optional(),
   ignore: z.array(z.string()),
   recursive: z.boolean(),
   coarse: z.boolean(),
@@ -33,6 +34,7 @@ export const watchErrorSchema = z.object({
 });
 
 export const fsWatchContract = defineContract({
+  ready: procedure({ input: watchKeySchema, output: z.union([watchReadySchema, watchErrorSchema]) }),
   events: eventStream({
     key: watchKeySchema,
     event: z.union([watchEventsBatchSchema, watchResyncSchema, watchReadySchema, watchErrorSchema]),

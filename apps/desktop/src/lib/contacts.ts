@@ -567,10 +567,11 @@ export const contactsService = {
     }
   },
 
-  /** Accept a received friend request (calls server-side RPC). */
+  /** Accept a received friend request (calls server-side RPC). The server writes my first line in the DM in my UI language. */
   async acceptRequest(requestId: string): Promise<AcceptFriendRequestResult> {
     const { data, error }: PostgrestSingleResponse<AcceptFriendRequestRow[] | AcceptFriendRequestRow> = await identityDb.rpc('accept_friend_request_by_id', {
       p_request_id: requestId,
+      p_locale: i18n.resolvedLanguage ?? i18n.language,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
     return normalizeAcceptFriendRequestResult(data)

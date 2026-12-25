@@ -1,6 +1,8 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
 import { guguMcpToolScope } from './mcp/password-native-identity'
-import { isTeamReadTool, teamCatalogTools } from './mcp/gugu-team-tools'
+import { edition } from '@gugu/edition/main'
+import { loadInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
+import { createLogger } from './lib/logger'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
@@ -148,6 +150,15 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
+/** The homes an adapter writes its session files under: this process's, and in an account's process the machine's, whose
+ * `agent-homes` it uses (config-root.ts @@@agent-homes-shared). */
+export function guguHomeEnv(source: NodeJS.ProcessEnv): Record<string, string> {
+  return {
+    GUGU_HOME: resolveGuguHome(source),
+    ...(source.GUGU_MACHINE_HOME ? { GUGU_MACHINE_HOME: source.GUGU_MACHINE_HOME } : {}),
+  }
+}
+
 type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {
   run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
 }
@@ -203,7 +214,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       canReadOwnedStickerLibrary?: (signal?: AbortSignal) => Promise<boolean>
-      getTeamReadAuth?: (signal: AbortSignal) => Promise<RuntimeAuth | null>
+      getEditionToolAuth?: (signal: AbortSignal) => Promise<RuntimeAuth | null>
       transcribeAudio?: BoundAudioTranscription
       generateVideo?: BoundVideoGeneration
       generateImage?: BoundImageGeneration
@@ -377,15 +388,16 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
     const agentUserId = context.kind === 'social' ? context.agentId : undefined
-    const team = context.kind === 'social' && context.forkOf === undefined && context.getTeamReadAuth
-      ? (requested?: string) => teamCatalogTools({ supabaseUrl: context.supabaseUrl, anonKey: context.anonKey,
-          getAuth: context.getTeamReadAuth!, signal: grantSignal }, requested)
+    const social = context.kind === 'social' && context.forkOf === undefined ? context : null
+    const getAuth = social?.getEditionToolAuth
+    const session = social && getAuth
+      ? { supabaseUrl: social.supabaseUrl, anonKey: social.anonKey, getAuth, signal: grantSignal }
       : null
-    if (name && isTeamReadTool(name)) return team ? await team(name) : []
+    if (name && edition.tools.owns(name)) return session ? await edition.tools.list(session, name) : []
     const apps = context.grantKey ? appsFor(context)?.tools(context.grantKey, agentUserId, name) : undefined
-    // An unavailable team service must not hide unrelated public or installed-app catalog entries.
-    const [appTools, teamTools] = await Promise.all([apps, !name && team ? team().catch(() => []) : []])
-    return [...appTools ?? [], ...teamTools]
+    // An unavailable edition service must not hide unrelated public or installed-app catalog entries.
+    const [appTools, editionTools] = await Promise.all([apps, !name && session ? edition.tools.list(session).catch(() => []) : []])
+    return [...appTools ?? [], ...editionTools]
   }, async () => {
     // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
     const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
@@ -423,9 +435,16 @@ export async function guguMcpTools(): Promise<Tool[]> {
   return tools
 }
 
+const mcpLog = createLogger('gugu-mcp-capabilities')
+
 export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): DesktopGuguMcpHost {
   return new GuguMcpHost<GuguMcpContext>(
-    async (...args) => buildGuguMcpServer(new Set(await guguToolsOff()), ...args),
+    async (...args) => {
+      // What a session lists (web search, account tools) follows the installation's answer: wait for it before listing.
+      await loadInstallationCapabilities().catch((error: unknown) => mcpLog.error({ error: error instanceof Error ? error.message : String(error) },
+        'capabilities() unreadable: this session lists no optional tools until it reconnects'))
+      return buildGuguMcpServer(new Set(await guguToolsOff()), ...args)
+    },
     (context) => ({
       ownerId: context.expectedOwnerUserId,
       subjectId: context.subjectId,
@@ -442,10 +461,10 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
 /** chat, file on this machine, acting agent, its message → the sent message; null when the chat does not keep files here. */
 /**
  * `next`: the folder file this is new content for, from the stamp it was read at (message_send with file and file_path).
- * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
+ * `folder`: where a new file goes (file_put's folder), a path from the top ("" the top); not given, the attachments folder.
  */
 type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
-  next?: ProjectFileReplacement, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
+  next?: ProjectFileReplacement, folder?: string) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearchSource
@@ -555,15 +574,10 @@ export async function buildSocialBridge(
         const auth = await getBoundAuth(signal)
         return ownsLiveAgent(auth, 'The current Agent’s sticker authorization could not be verified', signal)
       },
-      getTeamReadAuth: async (signal: AbortSignal) => {
+      getEditionToolAuth: async (signal: AbortSignal) => {
         const auth = await getBoundAuth(signal)
-        if (deps.forkOf !== undefined) return null
-        // Only a cheap discovery hint; the billing service still verifies session, membership and role on every call.
-        try {
-          const payload = JSON.parse(Buffer.from(auth.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'))
-          if (payload.app_metadata?.gugu_account_kind !== 'team_member') return null
-        } catch { return null }
-        return await ownsLiveAgent(auth, 'The current team Agent could not be verified', signal) ? auth : null
+        if (deps.forkOf !== undefined || !edition.tools.offeredTo(auth.accessToken)) return null
+        return await ownsLiveAgent(auth, 'The current Agent could not be verified', signal) ? auth : null
       },
       ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {

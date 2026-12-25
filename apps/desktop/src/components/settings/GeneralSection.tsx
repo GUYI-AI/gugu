@@ -96,7 +96,8 @@ export function GeneralSection() {
             options={LANGUAGE_OPTIONS.map(value => ({ value, label: t(`settings.general.languageOptions.${value}`) }))} />}
         />
         <SettingsRow
-          stack="wrap"
+          className="gg-phone-preference-value"
+          stack={mobile ? undefined : 'wrap'}
           title={<label htmlFor="settings-voice-input-language">{t('settings.general.voiceInputLanguage')}</label>}
           description={t('settings.general.voiceInputLanguageDescription')}
           control={<SettingsChoice id="settings-voice-input-language" label={t('settings.general.voiceInputLanguage')} mobile={mobile}
@@ -105,7 +106,7 @@ export function GeneralSection() {
         />
         {/* Appearance: the label on top, its options below (designer 12-12).
             The choice follows the preference: a system preference that resolves to light still selects System. */}
-        <SettingsRow title={themeLabel} stack control={mobile ? (
+        <SettingsRow className="gg-phone-appearance" title={themeLabel} stack control={mobile ? (
           <div className="w-full min-w-0 [&_.gg-segtabs]:flex-wrap [&_.gg-segtab]:min-h-[var(--control-h-touch)]">
             <SegmentedTabs ariaLabel={themeLabel} value={themePreference} onChange={setTheme} items={themeChoices} />
           </div>
@@ -115,14 +116,14 @@ export function GeneralSection() {
         </div>} />
       </SettingsGroup>
 
-      <SettingsGroup title={t('settings.general.composerHints')}>
+      <SettingsGroup title={t('settings.general.composerHints')} data-testid="settings-general-hints">
         {COMPOSER_HINTS.map(key => {
           const label = t(`settings.general.${key}`)
-          return <SettingsRow key={key} title={label} description={t(`settings.general.${key}Description`)}
+          return <SettingsRow key={key} data-phone-composer-hint={mobile ? key : undefined} className="gg-phone-general-switch-row" title={label} description={t(`settings.general.${key}Description`)}
             control={<Toggle ariaLabel={label} checked={devicePreferences[key]}
               onChange={on => writeDevicePreferences({ [key]: on })} />} />
         })}
-        <SettingsRow title={t('settings.general.groupDetailsEntryHint')} description={t('settings.general.groupDetailsEntryHintDescription')}
+        <SettingsRow className="gg-phone-general-switch-row" title={t('settings.general.groupDetailsEntryHint')} description={t('settings.general.groupDetailsEntryHintDescription')}
           control={<Toggle ariaLabel={t('settings.general.groupDetailsEntryHint')} checked={groupDetailsEntryHint}
             onChange={groupDetailsEntryHint => writeDevicePreferences({ groupDetailsEntryHint })} />} />
       </SettingsGroup>
@@ -190,6 +191,7 @@ function NotificationSettingsGroup({ devicePreferences }: {
   return (
     <SettingsGroup
       title={t('settings.general.notifications')}
+      data-testid="settings-general-notifications"
       note={t('settings.general.notificationsScope')}
       footer={notificationTest && <NotificationTestFeedback
         problem={androidProblem}
@@ -225,6 +227,7 @@ function NotificationSettingsGroup({ devicePreferences }: {
       {NOTIFICATION_ROWS.map((row) => (
         <SettingsRow
           key={row.key}
+          className="gg-phone-general-switch-row"
           title={t(row.labelKey)}
           description={row.descriptionKey ? t(row.descriptionKey) : undefined}
           control={(
@@ -242,6 +245,7 @@ function NotificationSettingsGroup({ devicePreferences }: {
           Electron 读不到 macOS 的通知授权状态,所以给一个能自己动手验的出口:点一下,看横幅出不出来 ——
           出来了 = 整条链通;没出来 = 卡在系统设置那一层,而不是这几个开关。 */}
       <SettingsRow
+        className="gg-phone-settings-test-notification"
         stack
         title={t('settings.general.notificationsTest')}
         control={(

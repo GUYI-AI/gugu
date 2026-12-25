@@ -2,7 +2,7 @@ div.phone-app-product {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: max(var(--spacing-lg), env(safe-area-inset-top)) var(--spacing-lg) max(var(--spacing-2xl), env(safe-area-inset-bottom));
+  padding: var(--spacing-lg) var(--spacing-lg) max(var(--spacing-2xl), env(safe-area-inset-bottom));
 }
 /* Shelf controls stay inside the phone content instead of widening its scroll area. */
 .phone-app-product .mk-shelf-arrow.is-prev {
@@ -11,27 +11,10 @@ div.phone-app-product {
 .phone-app-product .mk-shelf-arrow.is-next {
   right: 0;
 }
-/* Keep the phone header's action and facts below its icon, using the same product markup. */
-.phone-app-product .mk-dh-main {
-  display: contents;
-}
+/* The header is the shared product header (icon, then name, subtitle and publisher beside it; facts and actions below);
+   the phone only spaces its rows for touch. */
 .phone-app-product .mk-dh {
   gap: var(--spacing-lg);
-}
-.phone-app-product .mk-dh-title,
-.phone-app-product .mk-dh-sub,
-.phone-app-product .mk-dh-by,
-.phone-app-product .mk-facts,
-.phone-app-product .mk-acts {
-  grid-column: 1 / -1;
-}
-.phone-app-product .mk-dh > .mk-icon {
-  grid-column: 2;
-  grid-row: 1;
-}
-.phone-app-product .mk-dh-title {
-  grid-column: 1;
-  align-self: center;
 }
 .phone-app-product .mk-primary-action {
   width: 100%;

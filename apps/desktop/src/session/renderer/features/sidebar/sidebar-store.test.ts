@@ -328,6 +328,23 @@ describe('SidebarStore: 别的机器上的会话', () => {
     expect(store.remoteSession('local-proj', 'rc-listed')).toBeNull();
   });
 
+  it('a machine that is not linked: the sessions its listing names, in projects the table never read, are placed like any other, children nested', () => {
+    acquire('rt-placed', 'd22-app', 'rc-placed');
+    sessionRegistry.release('rt-placed');
+    listed.set('rc-ting', { ...listed.get('rc-placed')!, conversationId: 'rc-ting', projectId: 'd22-task', title: 'Tingting', bornInChatId: 'chat-shop', status: { status: 'needs_user', detail: null } });
+    listed.set('rc-ting-child', { ...listed.get('rc-placed')!, conversationId: 'rc-ting-child', projectId: 'd22-task', title: 'Helper', parentConversationId: 'rc-ting', bornInChatId: null });
+    // Only d22-app is in the project table: d22-task (where rc-ting works) was never read from d22.
+    const store = new SidebarStore(managerWithPaths([{ id: 'd22-app', path: '/root/app', sessionIds: [] }]));
+    store.machines = { ...machines, sessionsOf: () => ({ sessions: [...listed.values()], live: false }), listed: () => [...listed.values()].map((summary) => ({ deviceId: 'd22', summary })) };
+    expect(store.placement.nodeById.get('rc-ting')?.item).toEqual(
+      expect.objectContaining({ id: 'rc-ting', projectId: 'd22-task', bornInChatId: 'chat-shop', group: 'needs-you', hostOnline: false }),
+    );
+    expect(store.placement.nodeById.get('rc-ting')?.children.map((child) => child.item.id)).toEqual(['rc-ting-child']);
+    expect(store.parentOf('rc-ting-child')).toBe('rc-ting');
+    // The table's own project is placed once, from the table.
+    expect(store.placement.entries.filter((entry) => entry.id === 'rc-placed')).toHaveLength(1);
+  });
+
   it('不是此刻的读数(底稿 / 离线):行上「在跑」不算数;在等你照报;置顶照样记着', () => {
     for (const id of ['busy', 'ask', 'pin']) {
       acquire(`rt-${id}`, 'd22-app', `rc-${id}`);

@@ -18,7 +18,7 @@ function setup(SERVER_MODE: boolean) {
   const SERVER_LOGIN_ACTION = 'signed-out-help'
   const globals = {
     SERVER_MODE, createServerAuthProvider, getSupabaseUrl, getSupabaseAnonKey, SERVER_LOGIN_ACTION,
-    createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout,
+    createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout, stopAccountProcess: vi.fn(), serveAccountAuth: vi.fn(), readAuth: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('if (SERVER_MODE) {\n  state.serverAuth =')
@@ -65,8 +65,9 @@ describe('desktop server authentication wiring', () => {
     expect(f.error.mock.invocationCallOrder[0]).toBeLessThan(f.setTimeout.mock.invocationCallOrder[0])
     const [exit, delay] = f.setTimeout.mock.calls[0]
     expect(delay).toBe(1_000)
-    expect(f.process.kill).not.toHaveBeenCalled()
+    expect(f.stopAccountProcess).not.toHaveBeenCalled()
     exit()
-    expect(f.process.kill).toHaveBeenCalledExactlyOnceWith(72, 'SIGTERM')
+    expect(f.stopAccountProcess).toHaveBeenCalledOnce()
+    expect(f.process.kill).not.toHaveBeenCalled()
   })
 })

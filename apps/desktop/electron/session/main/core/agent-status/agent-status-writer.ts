@@ -20,7 +20,6 @@ import { recordPtyEngineEnd } from '@main/core/sessions/pty-turn-ends';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { clearInterruptedTurn, recordInterruptedTurns } from './interrupted-turns';
-import { clearAnsweredAsk } from '../asks/answered-asks';
 import { events } from '@main/lib/events';
 import { HookCore, type Hookable } from '@main/lib/hookable';
 import { log } from '@main/lib/logger';
@@ -48,6 +47,7 @@ import {
 } from './status-event-log';
 import { translateAgentEvent, type TranslationContext } from './status-event-translator';
 import { acknowledgeErrorNotice, clearErrorNotice, quotaErrorUnseen } from './error-notice';
+import { summaryRuntime } from '../sessions/session-row-readers';
 
 /**
  * spec agent-status-writer —— 会话页 agent 状态的唯一写入者。
@@ -74,12 +74,12 @@ type PublishMeta = { event?: AgentEvent; timestamp: number };
 
 // #6448 Compare the readings bracketing this event batch. Older stored rows lack detail,
 // so comparing against storage would publish no-ops and could clear unread completion.
-// A new completion edge still counts even if the reading is unchanged.
+// A new completion edge still counts even if the reading is unchanged. An error while the session is already in error
+// (a start retried with no work in between) is the same failure: told once, whatever its text says this time.
 function shouldPublishReading(
-  previous: SessionStatusLog['written'], before: AgentStatusReading,
-  reading: ReturnType<typeof readStatusLog>, errorChanged: boolean,
+  previous: SessionStatusLog['written'], before: AgentStatusReading, reading: ReturnType<typeof readStatusLog>,
 ): boolean {
-  return reading.finished || errorChanged || (previous === null ? reading.status !== 'idle'
+  return reading.finished || (previous === null ? reading.status !== 'idle'
     : before.status !== reading.status || before.detail !== reading.detail);
 }
 
@@ -149,6 +149,11 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     return status === 'working' || status === 'needs_user';
   }
 
+  /** The error this session is stopped on, as the failing side said it; null when it is not, or not since this process began. */
+  currentError(sessionId: string): string | null {
+    return this.logs.get(sessionId)?.state.error ?? null;
+  }
+
   currentReading(sessionId: string): AgentStatusReading | null {
     const entry = this.logs.get(sessionId);
     return entry ? readStatusLog(entry.state) : null;
@@ -197,7 +202,6 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     if (!entry) return;
     const { state } = entry;
     const before = readStatusLog(state);
-    const beforeError = state.error;
     const canonical = translate({
       running: state.running,
       waiting: waitsOnHarness(state),
@@ -214,16 +218,10 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
       });
     }
     if (canonical.length === 0) return;
-    // A new turn: what the person last answered is past, as a failure is (answered-asks.ts). Answering lets a running
-    // turn go on and is no `Started`.
-    if (!before.running && canonical.some(e => e.kind === 'Started') && clearAnsweredAsk(sessionId)) {
-      events.emit(sessionChangedChannel, { sessionId, projectId: entry.projectId, changes: { lastAnswered: true } });
-    }
     const reading = readStatusLog(state);
     const previous = entry.written;
     // 比同一批事件前后的读数。#6448 前的库行没有附属态，用它比会把同一句话重发并清掉未读。
-    const errorChanged = reading.status === 'error' && beforeError !== state.error && !!meta.event?.payload.message;
-    if (!shouldPublishReading(previous, before, reading, errorChanged)) return;
+    if (!shouldPublishReading(previous, before, reading)) return;
     // 做完、等人、出错写成未读;在跑、没做完的空闲(被打断)不是一句需要你看的话。
     if (reading.finished) clearErrorNotice(sessionId);
     const unseen = reading.status === 'error' ? quotaErrorUnseen(sessionId, meta.event)
@@ -383,6 +381,12 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     }, this.now()), writingVersion);
   }
 
+  /** A session born working can fail before the harness has a chance to end its first turn. */
+  settleFailedStart(sessionId: string, reason: string): Promise<void> {
+    return this.inOrder(sessionId, () => this.apply(sessionId, ({ running }) =>
+      running ? [{ kind: 'Error', sessionId, reason }] : [], this.now()));
+  }
+
   /** 宿主停下了在飞的一切(停止键、ACP 取消 / 关闭):被打断,不是做完也不是失败。 */
   interrupt(params: StatusWriteParams): Promise<void> {
     return this.inOrder(params.sessionId, () =>
@@ -394,13 +398,15 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
    * 这条会话的**传输没了**(进程意外退出、产品自己发起的 stop):它不会再打回任何一条 hook 边沿。
    * 返回 Promise:`session_stop` 紧接着就要把这一行读回去当回执,中间不能有「已经停了但还没落库」的窗口。
    */
-  async settleSessionExited(params: StatusWriteParams): Promise<void> {
+  /** `byPerson`: the person stopped it, which also settles a failure it was in (status-event-log `Interrupted`). */
+  async settleSessionExited(params: StatusWriteParams & { byPerson?: true }): Promise<void> {
     this.providerReviewGates.delete(params.sessionId);
     this.providerBlockers.delete(params.sessionId);
     const at = this.now();
     await this.inOrder(params.sessionId, async () => {
       recordPtyEngineEnd(params.sessionId, at.timestamp);
-      await this.apply(params.sessionId, () => [{ kind: 'Interrupted', sessionId: params.sessionId }], at);
+      await this.apply(params.sessionId, () => [{ kind: 'Interrupted', sessionId: params.sessionId,
+        ...(params.byPerson ? { byPerson: true as const } : {}) }], at);
     });
   }
 
@@ -554,7 +560,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
       .where(eq(sessions.id, sessionId))
       .limit(1);
     if (!row) return 'deleted';
-    if (row.runtime === 'acp') return 'present';
+    if (summaryRuntime(row.runtime) === 'acp') return 'present';
     if (!row.provider) throw new Error(`AgentStatusWriter: session ${sessionId} has no provider`);
     return hasStatusSource({ runtime: 'pty', hooksKind: getPlugin(row.provider).capabilities.hooks.kind }) ? 'present' : 'none';
   }

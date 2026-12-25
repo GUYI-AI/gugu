@@ -12,10 +12,11 @@ export function NextRunBanner({ automationId }: NextRunBannerProps) {
   const { translate } = useSessionMessages();
   const next = useScheduledAutomationRun(automationId);
   return (
-    <ReadingSlot reading={next} placeholder="h-8 w-full rounded-lg">
+    <ReadingSlot reading={next} placeholder="h-5 w-48" kind="item">
       {(run) => run?.scheduledAt ? (
-        <div className="flex items-center gap-1.5 rounded-lg bg-background-1 p-2 text-foreground-muted">
-          <Clock className="size-3 shrink-0" aria-hidden />
+        <div className="flex items-center gap-2 text-foreground-muted">
+          {/* As wide as the agent's picture on the next line, so both lines' words start together. */}
+          <Clock className="size-4 shrink-0" aria-hidden />
           {translate('automations.nextRunScheduled')} <AbsoluteTime value={run.scheduledAt} />
         </div>
       ) : null}

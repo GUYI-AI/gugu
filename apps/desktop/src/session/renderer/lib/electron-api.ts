@@ -9,7 +9,7 @@
 export type SessionHostBridge = Pick<
   NonNullable<Window['electronAPI']>,
   'invoke' | 'eventSend' | 'eventOn' | 'getPathForFile' | 'requestWirePort'
->
+> & { connection?: Pick<import('@shared/lib/ipc/session-host-client').SessionHostClient, 'state' | 'onStateChange'> }
 
 export const SESSION_HOST_BRIDGE_KEY = '__GUGU_TASK_HOST_BRIDGE__'
 
@@ -20,6 +20,29 @@ export function findSessionHostBridge(): SessionHostBridge | null {
     return injected as SessionHostBridge
   }
   return window.electronAPI ?? null
+}
+
+/**
+ * The link to this computer's own host going down (false) and coming back (true). Back, that host may be another process
+ * than before (an account's process started again, account-process-host.ts @@@account-process-again) that knows nothing
+ * this page subscribed or read. Never called for a host inside the window (preload): it has no link and lives as long as
+ * the page.
+ */
+export function onLocalHostLinkChange(changed: (open: boolean) => void): () => void {
+  const connection = findSessionHostBridge()?.connection
+  if (!connection) return () => undefined
+  let open = connection.state() === 'open'
+  return connection.onStateChange((state) => {
+    if ((state === 'open') === open) return
+    open = state === 'open'
+    changed(open)
+  })
+}
+
+/** Whether this computer's own host can be asked now; always, for a host inside the window. */
+export function localHostLinkOpen(): boolean {
+  const connection = findSessionHostBridge()?.connection
+  return !connection || connection.state() === 'open'
 }
 
 export function electronApi(): SessionHostBridge {

@@ -14,7 +14,7 @@ export function NotConnected() {
   const { t } = useTranslation('common')
   if (useNetworkOnline()) return null
   return <span role="status" aria-label={t('link.down')} data-testid="link-down"
-    className="flex h-[var(--lh-caption)] min-w-0 flex-wrap gap-x-1 overflow-hidden text-[length:var(--font-caption)] font-normal leading-[var(--lh-caption)] tracking-normal text-[var(--text-secondary)]">
+    className="gg-phone-link-down flex h-[var(--lh-caption)] min-w-0 flex-wrap gap-x-1 overflow-hidden text-[length:var(--font-caption)] font-normal leading-[var(--lh-caption)] tracking-normal text-[var(--text-secondary)]">
     <span className="grid h-full w-3 place-items-center"><span className="size-2 rounded-full bg-[var(--warn)]" /></span>
     <span className="self-baseline">{t('link.down')}</span>
   </span>

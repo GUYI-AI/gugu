@@ -85,23 +85,25 @@ export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider
       if (preview.status !== 'ready' && preview.reason !== 'missing-index') {
         throw importError('codex-import-index-unreadable')
       }
-      return { count: preview.rows.length, pending: false }
+      const count = preview.rows.length
+      return preview.pending > 0 ? { count, pending: true, verifying: preview.pending } : { count, pending: false }
     },
     capture(seen) {
-      const snapshot = preview && (!seen ? preview : { ...preview, rows: preview.rows.filter(item => !Object.hasOwn(seen, item.id)), blocked: [] })
-      return { ...provider, importAll: (deviceId, progress, signal, group) => run(snapshot, deviceId, progress, signal, group) }
+      // The host already checked each rollout and its live binding. An earlier attempt says nothing about either.
+      const snapshot = preview && (!seen ? preview : { ...preview, rows: preview.rows.filter(row => !row.manualOnly), blocked: [] })
+      return { ...provider, importAll: (deviceId, progress, signal, group) => run(snapshot, deviceId, progress, signal, group, !!seen) }
     },
     importAll: (deviceId, progress, signal, group) => run(preview, deviceId, progress, signal, group),
   }
   async function run(snapshot: CodexTaskScan | undefined, deviceId: string | null,
-    onProgress: (done: number, total: number, preparation?: ImportPreparation | null) => void, signal: AbortSignal, group: BirthGroup | undefined): Promise<ImportResult> {
+    onProgress: (done: number, total: number, preparation?: ImportPreparation | null) => void, signal: AbortSignal, group: BirthGroup | undefined, automatic = false): Promise<ImportResult> {
     if (deviceId) return transcripts.importAll(deviceId, onProgress, signal, group)
     if (!snapshot) throw new Error(i18n.t('settings.dataImport.refreshFirst', { ns: 'main' }))
     signal.throwIfAborted()
     const api = rpcOn(null).sessionImport
     const result = emptyResult()
     const cancel = () => { void api.cancelCodexTaskImport().catch(() => {}) }
-    result.attempts = Object.fromEntries(snapshot.rows.map(row => [row.id, row.revision]))
+    if (automatic && !snapshot.rows.length) return result
     result.details = snapshot.blocked.map(item => ({ id: item.id, title: item.title || item.id, category: 'tasks', status: 'skipped', reason: item.reason }))
     const titles = new Map(snapshot.rows.map(row => [row.id, row.title]))
     onProgress(0, snapshot.rows.length)
@@ -120,7 +122,7 @@ export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider
     const timer = setInterval(() => { void readProgress() }, 1000)
     try {
       signal.throwIfAborted()
-      const read = await api.importCodexTasks(snapshot.rows.map(({ id, revision }) => ({ id, revision })), group)
+      const read = await api.importCodexTasks(snapshot.rows.map(({ id, revision }) => ({ id, revision, ...(automatic ? { automatic: true as const } : {}) })), group)
       for (const item of read.items) {
         if (item.status === 'imported') result.imported.push({ title: titles.get(item.id) ?? item.id,
           projectId: item.projectId, sessionId: item.sessionId })

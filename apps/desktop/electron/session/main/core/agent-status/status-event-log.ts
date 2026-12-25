@@ -36,8 +36,11 @@ export type AgentStatusEvent =
   | { kind: 'WaitEnded'; sessionId: string; id: string }
   /** 回合边之外报来的自驱工作快照。 */
   | { kind: 'TasksObserved'; sessionId: string; backgroundTasks: number; scheduledTasks?: number }
-  /** 宿主停下了在飞的一切(停止键、ACP 取消 / 关闭、进程退出):不是做完,也不是失败,已有的失败照留。 */
-  | { kind: 'Interrupted'; sessionId: string }
+  /**
+   * 宿主停下了在飞的一切(停止键、ACP 取消 / 关闭、进程退出):不是做完,也不是失败,已有的失败照留;
+   * `byPerson`:人按了停止,失败也随之了结(起不来的会话停下后是「停着」,不再挂着 error,等人自己再开)。
+   */
+  | { kind: 'Interrupted'; sessionId: string; byPerson?: true }
   | { kind: 'Error'; sessionId: string; reason: string };
 
 type AgentWorkOutcome = 'done' | 'cancelled' | 'failed' | 'none';
@@ -182,7 +185,8 @@ export function stepStatusLog(s: AgentStatusLogState, e: AgentStatusEvent, anoma
       if (e.scheduledTasks !== undefined) s.scheduledTasks = e.scheduledTasks;
       return;
     case 'Interrupted':
-      if (hasOpenWork(s)) s.lastOutcome = 'cancelled';
+      if (hasOpenWork(s) || (e.byPerson && s.error !== null)) s.lastOutcome = 'cancelled';
+      if (e.byPerson) s.error = null;
       s.running = false;
       s.waits.clear();
       s.backgroundTasks = 0;

@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useInterface } from '@/lib/viewStateTable';
+import { useInterface } from '@/lib/workspace/workspace';
 import { SidebarMenu } from './sidebar-primitives';
 
 const DEFAULT_TOPIC_ROWS = 6;
+const INITIAL_ROW_HEIGHT = 32; // SidebarMenuRow (h-8) before the shell mounts its first row.
 
 export function TopicViewport({ children, all, total, label }: { children: ReactNode; all: boolean; total: number; label: string }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -10,7 +11,7 @@ export function TopicViewport({ children, all, total, label }: { children: React
   const [preferred, save] = useInterface('gugu.taskpage.topicRows', DEFAULT_TOPIC_ROWS);
   const [preview, setPreview] = useState<number | null>(null);
   const drag = useRef<{ pointer: number; y: number; rows: number } | null>(null);
-  const [geometry, setGeometry] = useState({ row: 32, capacity: DEFAULT_TOPIC_ROWS });
+  const [geometry, setGeometry] = useState({ row: INITIAL_ROW_HEIGHT, capacity: DEFAULT_TOPIC_ROWS });
 
   useLayoutEffect(() => {
     const menu = viewport.current;
@@ -20,12 +21,15 @@ export function TopicViewport({ children, all, total, label }: { children: React
     const header = menu?.previousElementSibling;
     if (all || !stack || !header || !content || !section) return;
     const measure = () => {
-      const height = content.querySelector('[role="listitem"]')?.getBoundingClientRect().height;
+      // Switching groups remounts this column before the shell fills its slot. Size it now
+      // so the first populated frame already respects the saved row count and available space.
+      const height = content.querySelector('[role="listitem"]')?.getBoundingClientRect().height ?? INITIAL_ROW_HEIGHT;
       if (!height) return;
       // Both module headings, their section margins, and one agent row stay within reach.
       const gap = parseFloat(getComputedStyle(section).marginBottom) || 0;
       const reserved = 2 * (header.getBoundingClientRect().height + gap) + height;
-      setGeometry({ row: height, capacity: Math.max(1, Math.floor((stack.clientHeight - reserved) / height)) });
+      const capacity = Math.max(1, Math.floor((stack.clientHeight - reserved) / height));
+      setGeometry(prev => prev.row === height && prev.capacity === capacity ? prev : { row: height, capacity });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -42,7 +46,7 @@ export function TopicViewport({ children, all, total, label }: { children: React
 
   return (
     <>
-      <SidebarMenu ref={viewport} id={id} data-inner-rows="" data-topic-viewport={all ? undefined : ''}
+      <SidebarMenu ref={viewport} id={id} data-inner-rows="" data-topic-viewport={all ? undefined : ''} data-growing-list={all ? undefined : ''}
         className={all ? undefined : 'overflow-x-hidden overflow-y-auto overscroll-y-contain [overflow-anchor:none]'}
         style={all ? undefined : { maxHeight: Math.max(1, Math.min(geometry.capacity, preview ?? preferred)) * geometry.row }}>
         {children}

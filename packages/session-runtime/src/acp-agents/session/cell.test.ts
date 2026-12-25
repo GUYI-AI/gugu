@@ -2,9 +2,12 @@ import type { PermissionOptionKind } from '@agentclientprotocol/sdk';
 import { guguBridgeRevert, guguBridgeRevertSince, type AcpAgentApi, type LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { isOk } from '@gugu/session-shared';
 import { noopLogger } from '@gugu/session-shared/logger';
-import { nativePromptDigest, SESSION_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
+import { nativePromptDigest, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
 import { describe, expect, it, vi } from 'vitest';
 import { decodePermissionRequest, createRequestActivity, permissionWaitKind, type SessionPromptReceipt } from '@gugu/session-core/acp';
+import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { echoOf } from '@gugu/session-core/session-record/inserts';
+import type { TimelineInsert } from '@gugu/session-core/session-record/contract';
 import { FakeAcpAgent } from '../acp-test-support';
 import { SessionCell } from './cell';
 
@@ -63,6 +66,24 @@ async function flushDrains(): Promise<void> {
 }
 
 describe('SessionCell prompts', () => {
+  it('limits voice guidance to messages from the active call', async () => {
+    const { cell, agent } = makeCell();
+    const requestText = () => vi.mocked(agent.prompt).mock.lastCall?.[0].prompt.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : '').join(' ');
+    try {
+      cell.setVoiceCallActive(true, 'call', '先用一句话说结论。');
+      expect((await cell.prompt({ text: 'status', clientMessageId: 'voice:call:1' })).success).toBe(true);
+      expect(requestText()).toContain('Current interaction mode: voice call');
+      expect(requestText()).toContain('先用一句话说结论。');
+      expect((await cell.prompt({ text: 'follow-up' })).success).toBe(true);
+      expect(requestText()).not.toContain('Current interaction mode');
+      cell.setVoiceCallActive(false);
+      expect(requestText()).not.toContain('先用一句话说结论。');
+      expect((await cell.prompt({ text: 'later' })).success).toBe(true);
+      expect(requestText()).not.toContain('Current interaction mode');
+      expect(cell.history().committed.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : [])).toEqual(['status', 'follow-up', 'later']);
+    } finally { cell.dispose(); }
+  });
+
   it('timestamps only an explicit live quota update, never replay or a later ordinary usage event', () => {
     const { cell } = makeCell();
     const clock = vi.spyOn(Date, 'now');
@@ -384,7 +405,7 @@ describe('SessionCell prompts', () => {
       .mockResolvedValueOnce({ stopReason: 'end_turn' });
 
     const first = cell.prompt({ text: 'first', origin: 'typed' });
-    const second = await cell.prompt({ text: 'second', origin: 'typed' });
+    const second = await cell.prompt({ text: 'second', origin: 'typed', sentAt: 1000 });
 
     expect(second).toEqual({ success: true, data: { queued: true } });
     expect(cell.sessionState.queuedPrompts).toHaveLength(1);
@@ -394,6 +415,9 @@ describe('SessionCell prompts', () => {
 
     expect(agent.prompt).toHaveBeenCalledTimes(2);
     expect(cell.sessionState.queuedPrompts).toHaveLength(0);
+    const [previous, queued] = cell.history().committed;
+    expect(queued.startedAt).toBe(1000);
+    expect(queued.openedAt).toBeGreaterThanOrEqual(previous.endedAt!);
   });
 
   it('never publishes a dequeued prompt as absent from both queue and transcript', async () => {
@@ -620,6 +644,35 @@ describe('SessionCell prompts', () => {
       detail: 'provider rate limited',
     });
     expect(JSON.stringify(failedTurn?.items)).toContain('retry me');
+  });
+
+  // The host lets go of a message by its identity in the turn that took it (`InsertPlaces.ended`), with no timeout: a
+  // turn that fails before its agent reads the message must still commit that message, first, under the message's id.
+  describe('a turn that fails before its agent reads the message', () => {
+    async function failedTurnOf(input: { text: string; origin: 'typed' | 'communication'; clientMessageId: string }) {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockRejectedValue(new Error('provider unavailable'));
+      await cell.prompt(input);
+      const turn = cell.history().committed.at(-1)!;
+      expect(turn.outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed' });
+      return turn;
+    }
+
+    it('commits a typed message first, under its id', async () => {
+      const turn = await failedTurnOf({ text: 'are you there?', origin: 'typed', clientMessageId: 'client-typed-1' });
+      expect(turn.items[0]).toMatchObject({ kind: 'message', role: 'user', text: 'are you there?', _meta: { guguClientMessageId: 'client-typed-1' } });
+      expect(echoOf({ id: 'client-typed-1', text: 'are you there?' } as TimelineInsert, turn.items)).toBe(turn.items[0]);
+    });
+
+    it('commits a delivery envelope first, known by its id and by its source message', async () => {
+      const envelope = renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
+        messageId: 'msg:0f2e8a51-3c7d-4b19-9e60-2a4d1c8b7f35', at: '2026-11-02 04:00 UTC-8', content: 'hello' });
+      const turn = await failedTurnOf({ text: envelope, origin: 'communication', clientMessageId: 'client-delivery-1' });
+      expect(turn.items[0]).toMatchObject({ kind: 'message', role: 'user', text: envelope, _meta: { guguClientMessageId: 'client-delivery-1' } });
+      expect(echoOf({ id: 'client-delivery-1', text: envelope } as TimelineInsert, turn.items)).toBe(turn.items[0]);
+      // The same delivery known only by the message it carries (a row under another id) is still this one.
+      expect(echoOf({ id: 'another-row', text: envelope } as TimelineInsert, turn.items)).toBe(turn.items[0]);
+    });
   });
 
   it('logs and exports the serialized cause when a prompt fails', async () => {
@@ -866,24 +919,6 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.lifecycle).toBe('ready');
   });
 
-  it('settles an end_turn as failed when the provider wrote its error as a reply (#6335)', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, {
-      turnFailure: {
-        fromAgentMessage: (text: string) => (text.startsWith('Agent execution error: ') ? text : null),
-        watchesStderr: false,
-      },
-    });
-    agent.prompt = vi.fn(async () => {
-      cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'Agent execution error: code 400' });
-      return { stopReason: 'end_turn' };
-    });
-    await cell.prompt({ text: 'hi' });
-    const turn = cell.history().committed.at(-1)!;
-    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: 'Agent execution error: code 400' });
-    expect(JSON.stringify(turn.items)).not.toContain('Agent execution error');
-  });
-
   it('settles a silent end_turn as failed when stderr reported the failure a moment later (#6335)', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { turnFailure: { watchesStderr: true } });
@@ -1052,7 +1087,7 @@ describe('SessionCell prompts', () => {
 
   it('a normal reply still settles as done', async () => {
     const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { turnFailure: { fromAgentMessage: () => null, watchesStderr: true } });
+    const { cell } = makeCell(agent, { turnFailure: { watchesStderr: true } });
     agent.prompt = vi.fn(async () => {
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'hello' });
       return { stopReason: 'end_turn' };
@@ -1461,6 +1496,41 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.lastStopReason).toBe('cancelled');
   });
 
+  it.each([
+    { cancel: 'for a message', forMessage: true as const, personStop: undefined, reason: 'interrupted_for_message' },
+    { cancel: 'by the person', forMessage: undefined, personStop: true as const, reason: 'cancelled' },
+  ])('records a turn stopped $cancel as $reason, and the next one stopped as any other', async ({ forMessage, personStop, reason }) => {
+    const { cell, agent } = makeCell();
+    const resolvers: ((value: { stopReason: string }) => void)[] = [];
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    for (const [index, expected] of [reason, 'cancelled'].entries()) {
+      const sent = cell.prompt({ text: `turn ${index}` });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await (index === 0 ? cell.cancel(undefined, personStop, forMessage) : cell.cancel());
+      resolvers[index]!({ stopReason: 'cancelled' });
+      await sent;
+      expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: expected });
+    }
+  });
+
+  it.each([
+    { order: 'person, then message', stops: ['person', 'message'], reason: 'cancelled' },
+    { order: 'message, then person', stops: ['message', 'person'], reason: 'cancelled' },
+    { order: 'message, then message', stops: ['message', 'message'], reason: 'interrupted_for_message' },
+  ])('names a turn stopped twice before it ends by $order', async ({ stops, reason }) => {
+    const { cell, agent } = makeCell();
+    let resolve!: (value: { stopReason: string }) => void;
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((done) => { resolve = done; }));
+    const sent = cell.prompt({ text: 'turn' });
+    await new Promise((done) => setTimeout(done, 0));
+    for (const stop of stops) {
+      await (stop === 'person' ? cell.cancel(undefined, true) : cell.cancel(undefined, undefined, true));
+    }
+    resolve({ stopReason: 'cancelled' });
+    await sent;
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason });
+  });
+
   it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
     const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
     agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });
@@ -1685,6 +1755,56 @@ describe('SessionCell permissions', () => {
       outcome: { outcome: 'selected', optionId: 'allow' },
     });
     expect(cell.sessionState.pendingPermissions).toHaveLength(0);
+  });
+
+  it.each([
+    { optionId: 'allow', note: undefined, expected: { answer: 'allow_once' } },
+    { optionId: 'reject', note: 'wait for me', expected: { answer: 'reject_once', note: 'wait for me' } },
+  ])('keeps the answer to an approval on its call: $optionId', async ({ optionId, note, expected }) => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'list the files' });
+    await flushDrains();
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      description: 'Reason: The folder is outside the workspace',
+      toolCall: { toolCallId: 'tool-1', title: 'cd /work && ls', kind: 'execute', rawInput: { command: 'ls', description: 'List the files' } },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+    }));
+    // The stream names the call only after the request here (#7139): the answer waits for that line.
+    cell.resolvePermission(cell.sessionState.pendingPermissions[0].requestId, optionId, note);
+    await response;
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'cd /work && ls', toolKind: 'execute', status: 'pending', locations: [], parentToolCallId: null });
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: {
+        title: 'cd /work && ls', about: 'command', purpose: 'List the files', description: 'The folder is outside the workspace', ...expected,
+      } });
+    cell.dispose();
+  });
+
+  it('keeps the lines of a refused change, which no record will hold', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'change the file' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'Edit /work/a.py', toolKind: 'edit', status: 'pending', locations: [], parentToolCallId: null });
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      toolCall: { toolCallId: 'tool-1', title: 'Edit /work/a.py', kind: 'edit',
+        content: [{ type: 'diff', path: '/work/a.py', oldText: 'print(1)\n', newText: 'print(2)\n' }] },
+      options: [{ optionId: 'reject', name: 'Reject', kind: 'reject_once' }],
+    }));
+    const [pending] = cell.sessionState.pendingPermissions;
+    cell.resolvePermission(pending!.requestId, 'reject');
+    await response;
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: { about: 'edit', files: ['/work/a.py'], answer: 'reject_once', diff: ['-print(1)', '+print(2)'] } });
+    cell.dispose();
   });
 
   it.each([
@@ -3176,7 +3296,7 @@ describe('#6387 extension messages: same-key replacement and attached context', 
     expect(cell.sessionState.queuedPrompts).toHaveLength(2);
   });
 
-  it('attached context wakes nobody, rides with the next turn, and shows in that turn', async () => {
+  it('attached context wakes nobody and rides with the next turn, without a row of its own', async () => {
     const mergeEnvelopes = vi.fn(stubMergeEnvelopes);
     const { cell, agent } = makeCell(new FakeAcpAgent(), { mergeEnvelopes });
     agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
@@ -3197,15 +3317,11 @@ describe('#6387 extension messages: same-key replacement and attached context', 
       { type: 'text', text: 'what am I looking at?' },
     ]);
 
-    // 用户看得见 agent 收到了什么:同一轮里,人那一句后面跟着附带那一行。
+    // The timeline draws only the person's words; their message keeps which context rode with it.
     const turn = cell.transcript.history.at(-1) ?? cell.transcript.activeTurn;
-    const userTexts = turn!.items
-      .filter((item) => item.kind === 'message' && item.role === 'user')
-      .map((item) => (item as { text: string }).text);
-    expect(userTexts).toEqual([
-      'what am I looking at?',
-      '<gugu_deliveries count="2"><ctx n="note"/><ctx n="3"/></gugu_deliveries>',
-    ]);
+    const users = turn!.items.filter((item) => item.kind === 'message' && item.role === 'user') as { text: string; _meta?: Record<string, unknown> }[];
+    expect(users.map((item) => item.text)).toEqual(['what am I looking at?']);
+    expect(users[0]!._meta?.[TURN_CONTEXT_SENT]).toBe(nativePromptDigest('<gugu_deliveries count="2"><ctx n="note"/><ctx n="3"/></gugu_deliveries>'));
 
     // 发过即清:下一轮不再带。
     await cell.prompt({ text: 'next', origin: 'manual' });

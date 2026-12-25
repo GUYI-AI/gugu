@@ -3,6 +3,7 @@
 // chat:<id>(conversationChannel)并落地。端口字段全部必填,哪条线少接一个 sink 就编译不过。
 import { announceLiveCalls, liveCallsOf } from './messages/liveCalls'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import { advanceMemberReadSeq } from '@gugu/core/shared/ui/messageState'
 import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
@@ -28,8 +29,6 @@ type MemberReadSeqsStore = {
 type ChatLine = MemberReadSeqsStore & {
   userId: string
   chatId: string
-  /** A topic's group (its source), if known now (@@@head-gaps). */
-  group?: () => string | null
   /** Main-stream messages that landed while the line is open (the read position may follow them). */
   noteCommittedMessages: (chatId: string, messages: readonly MessageItem[]) => void
   /** Paint what is stored, then open the conversation (open_chat); resolves with what it answered. */
@@ -62,7 +61,7 @@ function takeSeats(line: ChatLine, seats: readonly RosterSeat[], answer?: Opened
     moveSeats(prev, seats, line.userId, seat => seat.left && !answer ? null : value(seat))
   // Seats its answer covers are as the answer has them: what was said of them before (an older seat's read) is undone.
   if (answer) line.setMemberReadSeqs(prev => moved(prev, seat => answer.reads[seat.user_id]), prev => moved(prev, seat => answer.joins?.[seat.user_id]))
-  else line.setMemberReadSeqs(prev => moved(prev, seat => seat.last_read_seq), prev => moved(prev, seat => seat.joined_seq))
+  else line.setMemberReadSeqs(prev => moved(prev, seat => seat.left ? null : seat.last_read_seq), prev => moved(prev, seat => seat.left ? null : seat.joined_seq))
 }
 
 export function attachChatLine(line: ChatLine, at: ConversationConnection = connection): () => void {
@@ -97,7 +96,6 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
-    group: line.group,
     floor: () => rosterVersion(userId, chatId),
     ready: line.ready,
     read,
@@ -122,22 +120,25 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
 
 /**
  * One gapless span of the conversation's events into the store; the shared window publication shows the main stream.
- * A whisper this reader holds a row of and that changed is read again
- * (its change came as `hidden`, the channel cannot carry it).
+ * A `hidden` event's seq goes with it (@@@hidden-reach). A whisper this reader holds a row of and that changed is read
+ * again (its change came as `hidden`, the channel cannot carry it): those reads side by side, each writing its own seq
+ * (the store takes the writes one at a time).
  */
 async function land(line: ChatLine, span: { from: number; to: number; events: readonly NumberedEvent[] }): Promise<void> {
   const { chatId, userId } = line
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
-  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), channel: { chatId, from: span.from, to: span.to } })
+  const hidden = span.events.flatMap(event => event.kind === 'hidden' ? [event.seq] : [])
+  await ingestMessages(userId, { writes: messages.map(channelMessageWrite),
+    channel: { chatId, from: span.from, to: span.to, ...(hidden.length ? { hidden: Math.max(...hidden) } : {}) } })
   for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
   const held = messageWindow(userId, chatId) ?? []
-  for (const event of span.events) {
-    if (event.kind !== 'hidden') continue
+  const changed = span.events.flatMap(event => {
+    if (event.kind !== 'hidden') return []
     const row = held.find(message => message.seq === event.seq)
-    if (row && (row.ev ?? 0) < event.ev) {
-      await refreshStoredRange(userId, { chatId, threadRootId: row.thread_root_id ?? null, fromSeq: row.seq, toSeq: row.seq, ev: row.ev ?? 0 }, span.to)
-    }
-  }
+    return row && (row.ev ?? 0) < event.ev ? [row] : []
+  })
+  await mapWithConcurrency(changed, row =>
+    refreshStoredRange(userId, { chatId, threadRootId: row.thread_root_id ?? null, fromSeq: row.seq, toSeq: row.seq, ev: row.ev ?? 0 }, span.to))
   const main = messages.flatMap(message => message.message && !message.message.thread_root_id ? [message.message] : [])
   if (main.length) line.noteCommittedMessages(chatId, main)
 }

@@ -12,7 +12,6 @@ import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
 import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import';
 import { COMMANDS } from '@shared/commands';
-import { VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
 
 const projectSettingsSchema = z.object({
@@ -62,23 +61,6 @@ const terminalSettingsSchema = z.object({
   macOptionIsMeta: z.boolean(),
   defaultShell: z.enum(TERMINAL_SHELL_IDS),
 });
-
-/** @@@device-preferences — this device's own preferences (shared/device-preferences.ts); main applies theme, language and tray badge. */
-const devicePreferencesSchema = z.object({
-  theme: z.enum(['light', 'dark', 'system']),
-  locale: z.enum(['system', 'zh-CN', 'en-US']),
-  voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
-  voiceInputModel: z.string().min(1).nullable().default(null),
-  sidebarTint: z.boolean(),
-  trayBadge: z.boolean(),
-  chatMessages: z.boolean(),
-  chatSound: z.boolean(),
-  meetingReminder: z.boolean(),
-  composerListeningHint: z.boolean().default(true),
-  composerMentionHint: z.boolean().default(true),
-  groupDetailsEntryHint: z.boolean().nullable().default(null),
-  composerListeningIntroSeen: z.boolean().default(false),
-}) satisfies z.ZodType<DevicePreferences>;
 
 /** Commands folded into another one: a key the user gave the old one is the other's, unless that has its own. */
 const MERGED_COMMANDS = {
@@ -197,8 +179,6 @@ const browserSettingsSchema = z
   .object({
     defaultProfileId: z.union([browserProfileIdSchema, z.literal(BROWSER_ISOLATED_PROFILE_ID)]),
     relaxCorsForLocalhost: z.boolean(),
-    /** The engine new browser tabs use; a tab keeps the one it opened with. */
-    kernel: z.enum(['builtin', 'standalone']),
     profiles: z
       .array(
         z.object({
@@ -313,7 +293,6 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     dataImport: dataImportSettingsSchema,
     keyboard: keyboardSettingsSchema,
     notifications: notificationSettingsSchema,
-    devicePreferences: devicePreferencesSchema,
     openIn: openInSettingsSchema,
     interface: interfaceSettingsSchema,
     terminal: terminalSettingsSchema,

@@ -7,6 +7,7 @@ setlocal DisableDelayedExpansion
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "GUGU_TASK_HOST_APP_PATH=%ROOT%\app"
 set "GUGU_TASK_HOST_VERSION=${version}"
+set "GUGU_TASK_HOST_PACKAGED=0"
 if not defined GUGU_SERVER_HOME set "GUGU_SERVER_HOME=%USERPROFILE%\.gugu-server${suffix}"
 if "%~1"=="" goto run
 if "%~1"=="run" goto run
@@ -35,6 +36,7 @@ done
 dir="$(cd "$(dirname "$self")/.." && pwd -P)"
 export GUGU_TASK_HOST_APP_PATH="$dir/app"
 export GUGU_TASK_HOST_VERSION="${version}"
+export GUGU_TASK_HOST_PACKAGED=0
 case "$(uname -s)" in
   Linux) export MALLOC_MMAP_THRESHOLD_="\${MALLOC_MMAP_THRESHOLD_-16384}" ;;
   Darwin)

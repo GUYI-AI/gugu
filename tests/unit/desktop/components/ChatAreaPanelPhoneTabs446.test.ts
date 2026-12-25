@@ -35,6 +35,7 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({
   },
 }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
+  readAuthorizedMessageById: vi.fn(async () => null),
   chatService: {
     getChatFiles: vi.fn(async () => []),
     getMessages: vi.fn(async () => []),
@@ -161,7 +162,8 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
         await render('g1')
         await openTopics()
         expect(topicChoices().map(row => row.dataset.topicId)).toEqual(['t1', 't2'])
-        expect(topicsMenu()?.querySelector('button[data-slot="icon-button"]')).toBeNull()
+        // No pin button on a topic row; the drawer's only icon button is its Close.
+        expect(topicChoices().filter(row => row.querySelector('button[data-slot="icon-button"]'))).toEqual([])
         await changePin('t2', true)
         await changePin('t1', false)
         expect(pinChat.mock.calls).toEqual([['t2', false], ['t1', true]])
@@ -174,11 +176,12 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
     } finally { topicRows = {} }
   })
 
-  it('picking a topic opens it as the main conversation; inside it, Group chat opens the group', async () => {
+  it('picking a topic opens it as the main conversation; inside it, Group chat closes it onto the group', async () => {
     await render('g1')
     await openTopics()
     await selectChoice(choice('t1')!)
     expect(opened.chatIds).toEqual(['t1'])
+    expect(opened.closed).toEqual([])
     harness.cleanup()
     harness = createReactHarness()
     await render('t1', true, 'topic')
@@ -189,6 +192,7 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
     expect(mainChoice()?.textContent?.trim()).toBe(i18n.t('groupDetails.backToGroup', { ns: 'messaging' }))
     await selectChoice(mainChoice()!)
     expect(opened.chatIds).toEqual(['t1', 'g1'])
+    expect(opened.closed).toEqual(['t1'])
   })
 
   it('a group without topics still has the main conversation and Agent controls', async () => {
@@ -197,8 +201,7 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
     await openTopics()
     expect(topicChoices()).toHaveLength(0)
     expect(mainChoice()).toBeNull()
-    expect(topicsMenu()?.querySelector('[role="menuitem"][aria-disabled="true"]')?.textContent)
-      .toContain(i18n.t('history.empty.topics', { ns: 'messaging' }))
+    expect(topicsMenu()?.textContent).toContain(i18n.t('history.empty.topics', { ns: 'messaging' }))
     expect(q('[data-chat-area-header]')?.textContent).toContain('登录改版')
     expect(opened.chatIds).toEqual([])
   })

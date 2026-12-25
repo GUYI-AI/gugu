@@ -27,12 +27,13 @@ function messagePreviewHostDeps({ openTopicPublisher }: {
 }
 
 export function createPrimaryDeviceRpcHost({
-  loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles, recordings,
+  loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles, recordings, voiceCallRpc,
 }: {
   loadEmdashBridge: () => DeviceRpcBridge | null
   projectionDeviceRuntime: Pick<ReturnType<typeof createProjectionDeviceRuntime>, 'track' | 'options'>
   deviceActionsRuntime: () => Pick<DeviceActionsRuntime, 'rpcHandlers'>
   tunnelRpcHandlers: () => DeviceRpcHandlers
+  voiceCallRpc: DeviceRpcHandlers
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'handlers'>
   recordings: DeviceRpcHandlers
 }) {
@@ -51,6 +52,6 @@ export function createPrimaryDeviceRpcHost({
     // #7199 第二步:别的机器上的 agent 调这台电脑的单个动作(请执行 / 结果收到)。
     // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer from.
     const passwords = process.env.GUGU_SERVER_MODE === '1' ? {} : bridge.passwordBetaRemoteHandlers()
-    return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...recordings, ...passwords } }
+    return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...recordings, ...passwords, ...(io ? voiceCallRpc : {}) } }
   }
 }

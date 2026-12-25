@@ -6,6 +6,7 @@ import { app } from 'electron';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
+import type { SubscriptionPlanReading, SubscriptionUsageReading } from '@gugu/session-core/agents/plugins';
 import type {
   CreateHarnessConnection,
   HarnessConnection,
@@ -25,6 +26,7 @@ import {
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
 import { createClaudeCredentialStore, type ClaudeCredentialStore } from './claude-credential-store';
+import { agentHomesHome } from '@gugu/session-core/agents/plugins';
 import { readAgentHomeMarker, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import {
   copyCodexUpgradeSignIn,
@@ -47,7 +49,7 @@ import { nativeConfigRoot } from './native-config-root';
 import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
 import { withCodexNativeAuthLease } from './codex-native-auth-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
-import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
+import { planFromAuthJson, type ReportedCodexPlan } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
 
@@ -317,6 +319,51 @@ async function savedCodexIdentity(root: string): Promise<string | null> {
 
 type SignedInCodexAccount = HarnessConnection & { plan: string };
 
+/** The terminal's own sign-in while `native` follows it, else the connection's own. */
+async function codexConnectionAuth(connectionId: string, terminal: string | null) {
+  return (connectionId === 'native' && terminal ? await readNativeCodexOAuth(terminal) : null)
+    ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(connectionId));
+}
+
+async function codexTerminalRoot(): Promise<string | null> {
+  return await codexUsesTerminal() ? nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() }) : null;
+}
+
+type CodexReportedPlanRecord = ReportedCodexPlan & { identity: string };
+
+/** A record left by another account on the same connection says nothing about this one. */
+function recordedPlanFor(identity: string, record: CodexReportedPlanRecord | undefined) {
+  return record && record.identity === codexIdentityDigest(identity) ? record : undefined;
+}
+
+/**
+ * The plan of a signed-in Codex connection, as account rows and model menus name it: the saved token's, unless the
+ * usage service has reported the account's plan since that token was issued.
+ */
+export async function codexPlanAsReported(connectionId: string, saved: SubscriptionPlanReading): Promise<SubscriptionPlanReading> {
+  if (saved.payer !== 'subscription') return saved;
+  const record = (await registry.getAccount(namespace('codex'), connectionId))?.meta?.codexReportedPlan;
+  if (!record) return saved;
+  const auth = await codexConnectionAuth(connectionId, await codexTerminalRoot());
+  const identity = usableCodexIdentity(auth);
+  return identity ? planFromAuthJson(auth, recordedPlanFor(identity, record)) : saved;
+}
+
+/** Remember the plan a usage answer carries, when it changes the one shown. It outlives the reading and a restart. */
+export async function recordCodexReportedPlan(connectionId: string, reading: SubscriptionUsageReading): Promise<void> {
+  if (!reading.currentPlan) return;
+  const row = await registry.getAccount(namespace('codex'), connectionId);
+  if (!row) return;
+  const auth = await codexConnectionAuth(connectionId, await codexTerminalRoot());
+  const identity = usableCodexIdentity(auth);
+  if (!identity) return;
+  const next = { ...reading.currentPlan, identity: codexIdentityDigest(identity), readAt: reading.readAt };
+  const shown = planFromAuthJson(auth, recordedPlanFor(identity, row.meta?.codexReportedPlan));
+  const reported = planFromAuthJson(auth, next);
+  if (shown.plan === reported.plan && shown.tierUnknown === reported.tierUnknown) return;
+  await registry.setCodexReportedPlan(connectionId, next);
+}
+
 export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[]> {
   const scope = namespace('codex');
   await ensureNative('codex');
@@ -326,15 +373,14 @@ export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[
     return (row.accountId === 'native' || connection?.kind === 'account') && !connection?.removed && !connection?.migratedTo;
   });
   const selected = await defaultConnectionId('codex');
-  const terminal = await codexUsesTerminal() ? nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() }) : null;
+  const terminal = await codexTerminalRoot();
   // The saved identity is read only from each connection's own sign-in. A damaged one cannot hide the others.
   const accounts = await Promise.all(rows.map(async row => {
     try {
-      const auth = (row.accountId === 'native' && terminal ? await readNativeCodexOAuth(terminal) : null)
-        ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
+      const auth = await codexConnectionAuth(row.accountId, terminal);
       const identity = usableCodexIdentity(auth);
       if (!identity) return null;
-      const plan = planFromAuthJson(auth);
+      const plan = planFromAuthJson(auth, recordedPlanFor(identity, row.meta?.codexReportedPlan));
       return { identity, connection: { ...connectionView(row), current: row.accountId === selected,
         plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
     } catch {
@@ -494,7 +540,7 @@ export function connectionConfigRoot(providerId: string, connectionId: string): 
 function managedHome(providerId: Provider) {
   const bundle = pluginRegistry.get(providerId)!.capabilities.sessionBundle!;
   return resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: process.env })!;
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: process.env })!;
 }
 
 export function managedConfigRoot(providerId: Provider): string {
@@ -733,7 +779,7 @@ function antigravityVaultRoot(id: string): string {
 function antigravityManagedRoot(): string {
   const bundle = pluginRegistry.get('antigravity')!.capabilities.sessionBundle!;
   return resolveAgentHome({ providerId: 'antigravity', injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: process.env })!.configRoot;
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: process.env })!.configRoot;
 }
 
 type RestoredTerminal = {

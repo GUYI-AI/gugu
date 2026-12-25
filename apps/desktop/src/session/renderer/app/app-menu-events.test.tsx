@@ -13,6 +13,7 @@ import {
   sessionOpenBrowserInPaneChannel,
   sessionOpenBrowserInPaneResultChannel,
 } from '@shared/events/appEvents';
+import { setAuxLayer } from './aux-layers';
 import { AppMenuEvents } from './app-menu-events';
 
 type OpenBrowser = typeof import('@renderer/features/sessions/stores/open-file-in-file-editor').openHostRequestedBrowserInSessionWhenReady;
@@ -86,16 +87,26 @@ afterEach(() => {
 });
 
 describe('application menu event bindings', () => {
-  it('claims native close and falls back to closing the window only when needed', () => {
+  it('resolves a native close once in its own window and respects independent bindings', () => {
     expect(host.emit).toHaveBeenCalledWith(menuCloseHandlerChannel.name, true, undefined);
-    host.dispatch.mockReturnValueOnce(true).mockReturnValueOnce(false);
-
-    fromHost(menuCloseChannel, true);
-    fromHost(menuCloseChannel, true);
-    fromHost(menuCloseChannel, false);
-    expect(host.dispatch.mock.calls).toEqual([
-      ['session.tabClose'], ['session.tabClose'], ['app.closeWindow'], ['app.closeWindow'],
-    ]);
+    const child = document.body.appendChild(document.createElement('iframe'));
+    const doc = child.contentDocument!;
+    child.contentWindow!.name = 'tool';
+    const remove = setAuxLayer(doc, doc.body, doc.body);
+    try {
+      fromHost(menuCloseChannel, { tabFirst: true });
+      fromHost(menuCloseChannel, { tabFirst: true, frameName: 'tool' });
+      fromHost(menuCloseChannel, { tabFirst: false });
+      fromHost(menuCloseChannel, { tabFirst: true, frameName: 'gone' });
+      expect(host.dispatch.mock.calls).toEqual([
+        [['session.tabClose', 'app.closeWindow'], undefined, document],
+        [['session.tabClose', 'app.closeWindow'], undefined, doc],
+        ['app.closeWindow', undefined, document],
+      ]);
+    } finally {
+      remove();
+      child.remove();
+    }
 
     act(() => root?.unmount());
     root = undefined;

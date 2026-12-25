@@ -82,3 +82,21 @@ it.each(['type', 'Escape', 'Enter'])('respects %s before a switched transcript r
   expect(current.step).not.toHaveBeenCalled();
   expect(old.find).not.toHaveBeenCalled();
 });
+
+it('shows only the latest answer of a backend that answers later, and none after closing', async () => {
+  const answers: ((status: { currentIndex: number; total: number } | null) => void)[] = [];
+  const later = { find: vi.fn(() => new Promise<{ currentIndex: number; total: number } | null>((resolve) => answers.push(resolve))), step: vi.fn(), clear: vi.fn() };
+  const input = await queueFind(later);
+  act(() => { vi.advanceTimersByTime(150); });
+  typeQuery(input, 'revised');
+  act(() => { vi.advanceTimersByTime(150); });
+  expect(later.find.mock.calls).toEqual([['report'], ['revised']]);
+  await act(async () => { answers[1]!({ currentIndex: 1, total: 3 }); answers[0]!({ currentIndex: 1, total: 7 }); });
+  expect(view.container.textContent).toContain('1/3');
+
+  typeQuery(input, 'final');
+  act(() => { vi.advanceTimersByTime(150); });
+  act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  await act(async () => { answers[2]!({ currentIndex: 1, total: 5 }); });
+  expect(view.container.textContent).not.toContain('1/5');
+});

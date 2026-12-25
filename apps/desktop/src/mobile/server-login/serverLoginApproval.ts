@@ -4,7 +4,7 @@ import { dataClient } from '../../lib/supabase'
 
 /**
  * 咕咕 App 里批准一台跑了 `gugu-server login` 的机器:以 App 自己的登录调 server-login 的 view / decide
- * (nmhjklnm/gugu-supabase supabase/functions/server-login),批准与网页确认页是同一个(approveAs),只是不再要邮箱验证码。
+ * (GUYI-AI/gugu-backend supabase/functions/server-login),批准与网页确认页是同一个(approveAs),只是不再要邮箱验证码。
  */
 export type ServerLoginState = 'pending' | 'approved' | 'denied' | 'refused' | 'expired'
 

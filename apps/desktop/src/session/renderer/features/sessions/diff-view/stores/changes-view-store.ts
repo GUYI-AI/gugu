@@ -16,6 +16,7 @@ export class ChangesViewStore {
   expandedSections: ExpandedSections = { unstaged: true, staged: true, pullRequests: true };
 
   private _disposeReactions: Array<() => void> = [];
+  private initialized = false;
   private _suppressAutoExpand = new Set<keyof ExpandedSections>();
 
   constructor(
@@ -27,7 +28,9 @@ export class ChangesViewStore {
       unstagedSelectionState: computed,
       stagedSelectionState: computed,
     });
+  }
 
+  follow(): void {
     // Prune stale paths from selections whenever the file lists change.
     this._disposeReactions.push(
       reaction(
@@ -46,15 +49,17 @@ export class ChangesViewStore {
               if (!stagedSet.has(p)) this.stagedSelection.delete(p);
             }
           });
-        }
+        },
+        { fireImmediately: true }
       )
     );
 
     // Set sensible initial expanded state once the first git load completes.
-    this._disposeReactions.push(
+    if (!this.initialized) this._disposeReactions.push(
       when(
         () => !this.gitWorktree.isLoading && !this.gitWorktree.error,
         () => {
+          this.initialized = true;
           const hasUnstaged = this.gitWorktree.unstagedFileChanges.length > 0;
           const hasStaged = this.gitWorktree.stagedFileChanges.length > 0;
           const hasPullRequests = this.pr.pullRequests.length > 0;

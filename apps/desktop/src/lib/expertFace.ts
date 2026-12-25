@@ -1,28 +1,23 @@
-import { loadFor } from './loadOnce'
-import type { Expert } from './experts'
 import { EXPERT_FACE_COLORS } from '../assets/expert-faces/colors'
 
-// A market expert's face (Notionists by Zoish, CC0) on the agent avatar's base: its colour behind a turned rounded body.
-// Faces load on first use, one file each; an account's own expert (no slug) shows the beam seeded by its id.
-// Not eager (420 KB together), so each entry is a loader; this repo's glob typing describes only eager globs.
-const FACE_FILES = import.meta.glob('../assets/expert-faces/*.svg', { query: '?raw', import: 'default' }) as unknown as Record<string, () => Promise<string>>
-const faces = new Map<string, Promise<string>>()
-export function loadFace(slug: string): Promise<string> | null {
-  const file = FACE_FILES[`../assets/expert-faces/${slug}.svg`]
-  if (!file) return null
-  return loadFor(faces, slug, file)
+// A market expert's face: an invented person dressed for the job, cut out (256 px, transparent), on a disc of its own colour.
+// Inlined: the picture goes into an SVG and onto a canvas, neither of which may load a file.
+const PICTURES = import.meta.glob('../assets/expert-faces/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
+
+export type ExpertFace = { picture: string; color: string; portrait: string }
+
+function portrait(picture: string, color: string): string {
+  // The faint rim keeps a pale disc's edge visible on a white page.
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect width="256" height="256" fill="${color}"/>`
+    + `<image href="${picture}" width="256" height="256"/><circle cx="128" cy="128" r="127" fill="none" stroke="black" stroke-opacity=".1" stroke-width="2"/></svg>`)}`
 }
 
-export function expertFaceSvg(face: string, [background, body]: readonly [string, string]): string {
-  return '<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" width="256" height="256">'
-    + '<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="36"><rect width="36" height="36" rx="72" fill="#FFFFFF"/></mask>'
-    + `<g mask="url(#m)"><rect width="36" height="36" fill="${background}"/>`
-    + `<rect x="7" y="8" width="34" height="34" rx="9" transform="rotate(-12 24 25)" fill="${body}"/>${face}</g></svg>`
-}
+const FACES: Readonly<Record<string, ExpertFace>> = Object.fromEntries(Object.entries(EXPERT_FACE_COLORS).map(([slug, color]) => {
+  const picture = PICTURES[`../assets/expert-faces/${slug}.webp`]!
+  return [slug, { picture, color, portrait: portrait(picture, color) }]
+}))
 
-/** A market expert's face as one SVG in the light colours, for a picture that outlives the theme (an agent's avatar); null = no face (an account's own expert). */
-export async function expertFacePicture(expert: Pick<Expert, 'slug'>): Promise<string | null> {
-  const colors = expert.slug ? EXPERT_FACE_COLORS[expert.slug] : undefined
-  const face = expert.slug ? loadFace(expert.slug) : null
-  return colors && face ? expertFaceSvg(await face, colors.light) : null
+/** The face of the market's expert `slug`, the person alone (`picture`) and on its disc (`portrait`); null for an account's own expert. */
+export function expertFace(slug: string | null): ExpertFace | null {
+  return (slug && FACES[slug]) || null
 }

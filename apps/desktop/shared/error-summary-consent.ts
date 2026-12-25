@@ -56,6 +56,23 @@ export function createErrorSummaryConsentStore(deps: {
   }
   return {
     snapshot,
+    /**
+     * A person signed in: a box unticked while nobody was signed in becomes theirs, and the sign-in page's box goes
+     * back to ticked. So it never shows off to the next person while their reporting is on.
+     */
+    signedIn() {
+      const scope = deps.scope()
+      if (!record?.denied.anonymous || scope === undefined || scope === 'anonymous') return
+      const denied: Record<string, true> = { ...record.denied, [scope]: true }
+      delete denied.anonymous
+      const next: ErrorSummaryConsentRecord = { version: 1, denied }
+      // Off before disk I/O, as in `set`.
+      blocked.add(scope)
+      deps.save(next)
+      record = next
+      blocked.delete(scope)
+      deps.changed()
+    },
     block() {
       const scope = deps.scope()
       if (scope !== undefined) blocked.add(scope)

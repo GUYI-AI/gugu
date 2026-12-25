@@ -60,7 +60,7 @@ import type { ChatToolCall } from '@session-chat/model';
 
 /** Payload contract shared by generic and specialized tool rows. */
 export type ToolPayloadItem = Pick<ChatToolCall, 'id' | 'status' | 'request' | 'result' | 'error' | 'transportNote'>
-  & Partial<Pick<ChatToolCall, 'name' | 'inputSummary'>> & { reasoning?: string };
+  & Partial<Pick<ChatToolCall, 'name' | 'inputSummary'>> & { reasoning?: string; shell?: 'command' | 'plain' };
 
 /** Which payload a section carries; doubles as its `data-slot` suffix. */
 export type ToolPayloadSlot = 'request' | 'result' | 'error' | 'reasoning' | 'notice';
@@ -236,14 +236,32 @@ const HEADER_CHROME_X = 14 + 3 * 6 + 16 + 12;
 function requestShownByHeader(item: ToolPayloadItem, width: number, fonts: FontConfig): boolean {
   if (!item.request || item.request !== item.inputSummary || item.name === undefined) return false;
   const textWidth = (text: string, font: string) => measureNaturalWidth(prepareWithSegments(text, font, { whiteSpace: 'pre-wrap' }));
-  return textWidth(item.name, fonts.body.font) + textWidth(item.request, fonts.code.font) + HEADER_CHROME_X <= toolPayloadWidth(width);
+  return textWidth(item.name, fonts.body.font) + textWidth(item.request, fonts.code.font)
+    + (item.shell ? (item.status === 'error' ? 52 : 28) : HEADER_CHROME_X) <= (item.shell ? width + 2 * SHELL_PAD : toolPayloadWidth(width));
 }
 
 /** Columns a wrapped payload line hangs under its marker (`toolPayloadLine`'s padding and negative indent). */
+/** The shell block's own padding (PROCESS_CHILD_PANEL_PAD): the header above it is that much wider on each side. */
+const SHELL_PAD = 12;
 const PAYLOAD_HANG_COLUMNS = 2;
 
-function sectionSourceLines(slot: ToolPayloadSlot, text: string): string[] {
-  const marker = SLOT_MARKER[slot];
+/** An indented line keeps its indent: what follows wraps in the room left beside it, the indent never alone on a line. */
+function wrapIndented(line: string, width: number, font: string) {
+  const room = (text: string) => measureNaturalWidth(prepareWithSegments(text, font, { whiteSpace: 'pre-wrap' }));
+  let indent = line.length - line.trimStart().length;
+  if (!indent || indent === line.length) return { text: line, ...measureSoftWrap(line, width, font) };
+  // In a narrow box a deep indent gives up what passes half the width.
+  const kept = Math.min(indent, Math.max(1, Math.floor(width / 2 / room(' '))));
+  if (room(line) > width && kept < indent) { line = line.slice(indent - kept); indent = kept; }
+  const taken = room(line.slice(0, indent));
+  const rest = measureSoftWrap(line.slice(indent), width - taken, font);
+  return { ...rest, text: line, softWrapOffsets: rest.softWrapOffsets.map(offset => offset + indent) };
+}
+
+function sectionSourceLines(slot: ToolPayloadSlot, text: string, shell?: 'command' | 'plain'): string[] {
+  // A command's block reads as a terminal does: `$` before what was typed, nothing before what came back.
+  if (shell === 'plain' || (shell && slot !== 'request')) return text.replace(/\r\n/g, '\n').replace(/\s+$/, '').split('\n');
+  const marker = shell ? '$' : SLOT_MARKER[slot];
   // The marker is part of the measured text, the way execute's `$` is: a gutter
   // rendered outside the measured line would make the painted width disagree
   // with the width the wrap was computed against.
@@ -285,11 +303,12 @@ export function layoutToolPayload(
     ['result', expanded ? toolDisclosedResult(item) : undefined],
   ];
 
+  if (item.shell) texts.sort((a, b) => Number(b[0] === 'request') - Number(a[0] === 'request'));
   for (const [slot, text] of texts) {
     if (!text) continue;
-    const lines = sectionSourceLines(slot, text).map((line) => ({
+    const lines = sectionSourceLines(slot, text, item.shell).map((line) => ({
       text: line,
-      ...measureSoftWrap(line, contentWidth, fonts.code.font),
+      ...(item.shell ? wrapIndented(line, contentWidth, fonts.code.font) : measureSoftWrap(line, contentWidth, fonts.code.font)),
     }));
     sections.push({
       slot,
@@ -310,6 +329,7 @@ export type ToolPayloadGeometry = {
     lines: ToolPayloadLine[];
     sectionH: number;
     contentH: number;
+    gapBefore: number;
   }>;
 };
 
@@ -317,7 +337,12 @@ export type ToolPayloadGeometry = {
 type ToolPayloadCaps = {
   /** Cap for the sections the reader opened the row to see — all of them. */
   panelMaxLines: number;
+  /** Set when the payload sits in a box: its sections then share one cap, and are told apart by a gap. */
+  panelPad?: number;
 };
+
+const BOX_GAP = 8;
+const BOX_REQUEST_LINES = 3;
 
 /**
  * Turn laid-out sections into the heights the row reserves.
@@ -340,18 +365,24 @@ export function toolPayloadGeometry(
   codeLineH: number,
   caps: ToolPayloadCaps
 ): ToolPayloadGeometry {
-  const laid = sections.map((section) => {
-    const cap = caps.panelMaxLines * codeLineH;
+  const boxed = !!caps.panelPad && sections.length > 1;
+  // The command gives way to a long output, and takes the lines a short one leaves.
+  const answered = sections.reduce((sum, section) => sum + (section.slot === 'request' ? 0 : section.contentLines), 0);
+  const asked = boxed ? Math.min(Math.max(BOX_REQUEST_LINES, caps.panelMaxLines - answered), sections.find(section => section.slot === 'request')?.contentLines ?? 0) : 0;
+  const others = Math.max(2, Math.floor((caps.panelMaxLines - asked) / Math.max(1, sections.length - (asked ? 1 : 0))));
+  const laid = sections.map((section, index) => {
+    const cap = (!boxed ? caps.panelMaxLines : section.slot === 'request' ? asked : others) * codeLineH;
     const contentH = section.contentLines * codeLineH;
     return {
       slot: section.slot,
       lines: section.lines,
       sectionH: Math.min(contentH, cap),
       contentH,
+      gapBefore: boxed && index > 0 ? BOX_GAP : 0,
     };
   });
   return {
-    panelH: laid.reduce((sum, section) => sum + section.sectionH, 0),
+    panelH: laid.reduce((sum, section) => sum + section.sectionH + section.gapBefore, 0),
     sections: laid,
   };
 }

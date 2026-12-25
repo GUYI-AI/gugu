@@ -9,10 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 const apis = vi.hoisted(() => new Map<string, unknown>());
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: {} }, rpcOn: (id: string) => ({ extensions: apis.get(id) }), events: { on: () => () => {} }, onMachineEvent: () => () => {} }));
 let hosts = 0;
-// The 「给哪些 agent」 section reaches the window-bound platform layer; these pages are about the page's own words.
-vi.mock('./app-given-section', () => ({ AppGivenSection: () => React.createElement('div', { 'data-testid': 'given' }) }));
-
 const { AppManagePage } = await import('./app-manage-page');
+const { appGivenSlotOf, installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 await import('@renderer/lib/stores/app-state');
 
@@ -57,6 +55,8 @@ async function render(props: Record<string, unknown>, then?: (document: Document
   for (const key of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'navigator', 'getComputedStyle'] as const) {
     vi.stubGlobal(key, key === 'getComputedStyle' ? dom.window.getComputedStyle.bind(dom.window) : dom.window[key]);
   }
+  // The shell installs the slot registry on the window; the page only registers its slots there.
+  installShellSlots(dom.window as never);
   const root = createRoot(dom.window.document.getElementById('root') as HTMLDivElement);
   await act(async () => {
     root.render(React.createElement(AppManagePage, {
@@ -88,6 +88,15 @@ const click = (document: Document, selector: string) =>
   act(async () => void document.querySelector(selector)!.dispatchEvent(new document.defaultView!.MouseEvent('click', { bubbles: true })));
 
 describe('App 设置页', () => {
+  it('leaves 「谁可以使用」 to the shell: one slot naming the host, the App and whether it is blocked, nothing drawn into it here', async () => {
+    await render({ given: true, enabled: false }, async (document) => {
+      const slot = document.querySelector('[data-app-given-slot="notes"]')!;
+      const given = [...readShellSlots(document.defaultView as never)!.getSlots()].filter(([key]) => appGivenSlotOf(key));
+      expect(given.map(([key, element]) => [appGivenSlotOf(key)!.extensionId, appGivenSlotOf(key)!.hostKey.startsWith('remote:'), appGivenSlotOf(key)!.blocked, element === slot])).toEqual([['notes', true, 'off', true]]);
+      expect(slot.childElementCount).toBe(0);
+    });
+  });
+
   it('reads what is installed: tools from its program, skills by name, what it keeps here', async () => {
     await render({}, async (document) => {
       expect(document.querySelector('[data-testid="app-manage-tools"]')?.textContent).toContain('apps.manageTools(1)');

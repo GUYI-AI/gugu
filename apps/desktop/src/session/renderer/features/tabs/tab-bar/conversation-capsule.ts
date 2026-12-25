@@ -1,8 +1,8 @@
 /**
- * 第 16 版 .capsule:对话卡片顶上那颗浮动胶囊(34 高、两侧 16、14.5px 粗、最宽 80%、暖色底)。
+ * 第 16 版 .capsule:对话卡片顶上那颗浮动胶囊(34 高、两侧 16、14.5px 粗、最宽 80%)。浮起的按钮样子在 index.css .conversation-capsule-layer。
  * 最窄是两个高:名字只有一两个字时仍是横着的胶囊,❌ 一个圆(yangchichi 11-24),名字居中。
  */
-export const CONVERSATION_CAPSULE_CLASS = 'flex [--capsule-h:34px] h-(--capsule-h) max-w-[80%] min-w-[calc(var(--capsule-h)*2)] cursor-pointer items-center justify-center gap-[6px] rounded-full bg-[var(--capsule-bg)] px-4 text-[length:var(--font-body)] font-semibold whitespace-nowrap text-[var(--fg)] shadow-[var(--capsule-shadow)] [-webkit-app-region:no-drag] hover:bg-[var(--capsule-hover)]';
+export const CONVERSATION_CAPSULE_CLASS = 'relative flex [--capsule-h:34px] h-(--capsule-h) max-w-[80%] min-w-[calc(var(--capsule-h)*2)] cursor-pointer items-center justify-center gap-[6px] rounded-full px-4 text-[length:var(--font-body)] font-semibold whitespace-nowrap text-[var(--fg)] [-webkit-app-region:no-drag]';
 
 /**
  * The layer that centres the capsule on the whole card. It covers the strip and inherits its window-drag region: the

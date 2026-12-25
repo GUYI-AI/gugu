@@ -9,9 +9,9 @@ const MAX_SAID_LENGTH = 280;
 const JSON_RPC_INTERNAL_ERROR = /^Internal error:\s*/;
 /**
  * Status line in front of an HTTP error body: codex's `unexpected status <code> <reason>: <body>` (codex-rs `error.rs`,
- * with `, url: …` and later parts dropped), or a bare `<code> {json}` as claude records `errorDetails`.
+ * with `, url: …` and later parts dropped), Claude's `<code> {json}` or Pi's `<code>: {json}`.
  */
-const STATUS_LINE = /^(?:unexpected status (\d{3})[^:]*:\s*([\s\S]*?)(?:,\s*url:\s[\s\S]*)?|(\d{3})\s+(\{[\s\S]*\}))$/;
+const STATUS_LINE = /^(?:unexpected status (\d{3})[^:]*:\s*([\s\S]*?)(?:,\s*url:\s[\s\S]*)?|(\d{3}):?\s+(\{[\s\S]*\}))$/;
 
 /** The status the failing side reported beside its words: Codex's lifted `httpStatusCode`, a record's `statusCode`. */
 function dataStatus(data: unknown): number | undefined {

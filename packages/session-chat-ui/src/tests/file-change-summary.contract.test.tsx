@@ -10,7 +10,6 @@ import { until } from '../../../../tests/support/awaitCondition'
 import { fileChangeSummaryUnitDef } from '../components/rows/file-change-summary/file-change-summary.def'
 import type { FileChangeSummaryItem } from '../model'
 import { makeContractCtx, renderAndMeasureUnit } from './contract'
-import { fileIconColor } from '@gugu/session-shared/file-marks'
 import { mountRecordedFileDiff, type RecordedDiffAnnotationSlot } from '../components/rows/tools/diff/recorded-file-diff'
 const item: FileChangeSummaryItem = {
   kind: 'file-change-summary',
@@ -45,17 +44,41 @@ describe('an Edited row has the output card\'s Open with', () => {
       single,
       makeContractCtx({ width }),
       (host) => {
-        const row = host.querySelector<HTMLElement>('[role="button"][title]')!
-        const mode = row.querySelector<HTMLElement>('[data-slot="file-change-mode"]')!
+        const row = host.querySelector<HTMLElement>('.gg-file-row[title*="/"]')!
+        const mode = row.querySelector<HTMLElement>('[data-slot="file-card-open-with"]')!
         const inside = mode.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5 ? 1 : 0
         mode.click()
         return { inside, menu: onOutputMenu.mock.calls.length, opened: onOpenFile.mock.calls.length + onOpenFileChange.mock.calls.length }
       },
-      { onOpenFile, onOpenFileChange, onOutputMenu, outputOpenMode: () => 'Open with' }
+      { onOpenFile, onOpenFileChange, onOutputMenu, outputOpenMode: () => ({ label: 'Open with', menu: true }) }
     )
     expect(reading.dom).toBe(reading.computed)
     expect(reading.inspected).toEqual({ inside: 1, menu: 1, opened: 0 })
     expect(onOutputMenu.mock.calls[0]![0].output).toEqual({ kind: 'file', path: single.files[0].path })
+  })
+
+  // A menu of one is not a choice: where the host's menu would hold only Copy path, the button is that action, done on click.
+  it.each([240, 800])('a one-action host draws that action itself at %ipx: its own icon, named, no menu popup', async (width) => {
+    const onOpenFile = vi.fn()
+    const onOutputMenu = vi.fn()
+    const onOpenFileChange = vi.fn()
+    const reading = await renderAndMeasureUnit(
+      fileChangeSummaryUnitDef,
+      single,
+      makeContractCtx({ width }),
+      (host) => {
+        const row = host.querySelector<HTMLElement>('.gg-file-row[title*="/"]')!
+        const mode = row.querySelector<HTMLElement>('[data-slot="file-card-open-with"]')!
+        const inside = mode.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5 ? 1 : 0
+        const shape = { copyPath: mode.title === 'Copy path' ? 1 : 0, named: mode.getAttribute('aria-label') === `Copy path: ${row.title.split('/').pop()}` ? 1 : 0,
+          popup: mode.hasAttribute('aria-haspopup') ? 1 : 0, icons: mode.querySelectorAll('svg').length }
+        mode.click()
+        return { inside, ...shape, menu: onOutputMenu.mock.calls.length, opened: onOpenFile.mock.calls.length + onOpenFileChange.mock.calls.length }
+      },
+      { onOpenFile, onOpenFileChange, onOutputMenu, outputOpenMode: () => ({ label: 'Copy path', menu: false }) }
+    )
+    expect(reading.dom).toBe(reading.computed)
+    expect(reading.inspected).toEqual({ inside: 1, copyPath: 1, named: 1, popup: 0, icons: 1, menu: 1, opened: 0 })
   })
 
   it('opens just the selected file’s recorded patches on hosts that support a diff view', async () => {
@@ -71,7 +94,7 @@ describe('an Edited row has the output card\'s Open with', () => {
     ] }]
     await renderAndMeasureUnit(fileChangeSummaryUnitDef, { ...single, files }, makeContractCtx({ width: 800 }),
       (host) => {
-        host.querySelector<HTMLElement>('[role="button"][title]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        host.querySelector<HTMLButtonElement>('.gg-file-row[title*="/"] > button')!.click()
         return {}
       },
       { onOpenFile, onOpenFileChange }
@@ -120,18 +143,16 @@ it('renders all recorded hunks for the selected file and reports missing patch t
   }
 })
 
-// The output card's file tile, by each file's icon: a sheet and a script, ❌ the same grey document twice.
-describe('an Edited row draws its file as a tile of its icon', () => {
+// Each file's own icon: a sheet and a script, ❌ the same grey document twice.
+describe('an Edited row draws its file by its icon', () => {
   it('a sheet and a script each get their own icon and colour', async () => {
     const files = ['/w/预算.xlsx', '/w/run.py'].map((path, i) => ({ ...item.files[i]!, path }))
     const reading = await renderAndMeasureUnit(fileChangeSummaryUnitDef, { ...item, files }, makeContractCtx({ width: 420, isCollapsed: () => true }), (host) => {
-      const tiles = [...host.querySelectorAll<HTMLElement>('.gg-file-tile')]
-      const sheet = tiles[0]?.style.getPropertyValue('--gg-file-tile') === fileIconColor('sheet') && tiles[0].querySelector('svg')!.getAttribute('data-file-icon') === 'sheet'
-      const code = tiles[1]?.style.getPropertyValue('--gg-file-tile') === fileIconColor('py') && tiles[1].querySelector('svg')!.getAttribute('data-file-icon') === 'py'
-      return { tiles: tiles.length, sheet: sheet ? 1 : 0, code: code ? 1 : 0 }
+      const icons = [...host.querySelectorAll('.gg-file-row[title*="/"] svg[data-file-icon]')].map((icon) => icon.getAttribute('data-file-icon'))
+      return { files: icons.length, sheet: icons[0] === 'sheet' ? 1 : 0, code: icons[1] === 'py' ? 1 : 0 }
     })
     expect(reading.dom).toBe(reading.computed)
-    expect(reading.inspected).toEqual({ tiles: 2, sheet: 1, code: 1 })
+    expect(reading.inspected).toEqual({ files: 2, sheet: 1, code: 1 })
   })
 })
 
@@ -147,7 +168,7 @@ describe('file change result card geometry', () => {
           ctx,
           (host) => ({
             summaries: host.querySelectorAll('[data-slot="file-change-summary"]').length,
-            paths: host.querySelectorAll('[role="button"][title]').length,
+            paths: host.querySelectorAll('.gg-file-row[title*="/"]').length,
             panels: host.querySelectorAll('[role="region"]').length,
             diffText: host.textContent?.includes('+hello') ? 1 : 0
           }),
@@ -169,15 +190,15 @@ describe('file change result card geometry', () => {
       single,
       makeContractCtx({ width }),
       (host) => ({
-        paths: host.querySelectorAll('[role="button"][title]').length,
+        paths: host.querySelectorAll('.gg-file-row[title*="/"]').length,
         toggles: host.querySelectorAll('[data-collapse-id]').length,
         panels: host.querySelectorAll('[role="region"]').length,
         diffText: host.textContent?.includes('+hello') ? 1 : 0,
-        // owner 11-06 方案 A: the whole row is the one button — tile, name, 「已编辑 · +1 −0 · …/两层」, ›; the whole path as its tooltip.
-        rowTitle: host.querySelector<HTMLElement>('[role="button"][title]')?.title === '/workspace/subfolder/0/test.txt' ? 1 : 0,
-        rowName: host.querySelector('[role="button"][title]')?.textContent?.includes('test.txt') ? 1 : 0,
-        rowFolder: host.querySelector('[role="button"][title]')?.textContent?.replace(/\s/g, '').includes('…/subfolder/0') ? 1 : 0,
-        rowTile: host.querySelector('[role="button"][title] svg') ? 1 : 0,
+        // The whole card is the one button — icon, name, 「已编辑，+1 −0，…/一层」; the whole path as its tooltip.
+        rowTitle: host.querySelector<HTMLElement>('.gg-file-row[title*="/"]')?.title === '/workspace/subfolder/0/test.txt' ? 1 : 0,
+        rowName: host.querySelector('.gg-file-row[title*="/"]')?.textContent?.includes('test.txt') ? 1 : 0,
+        rowFolder: host.querySelector('.gg-file-row[title*="/"]')?.textContent?.replace(/\s/g, '').includes('…/0') ? 1 : 0,
+        rowTile: host.querySelector('.gg-file-row[title*="/"] svg') ? 1 : 0,
         counts: (host.textContent?.match(/\+1/g) ?? []).length
       }),
       { onOpenFile: () => {} }
@@ -186,7 +207,7 @@ describe('file change result card geometry', () => {
     expect(reading.spill).toBeLessThanOrEqual(1)
     expect(reading.inspected.paths).toBe(1)
     const { rowTitle, rowName, rowFolder, rowTile, counts } = reading.inspected
-    expect({ rowTitle, rowName, rowFolder, rowTile, counts }, 'the row is the whole button: the whole path as its tooltip, the last two folders on it, the counts once').toEqual({ rowTitle: 1, rowName: 1, rowFolder: 1, rowTile: 1, counts: 1 })
+    expect({ rowTitle, rowName, rowFolder, rowTile, counts }, 'the row is the whole button: the whole path as its tooltip, the last folder on it, the counts once').toEqual({ rowTitle: 1, rowName: 1, rowFolder: 1, rowTile: 1, counts: 1 })
     expect(reading.inspected.toggles, 'a one-file card has nothing to expand').toBe(0)
     expect(reading.inspected.panels).toBe(0)
     expect(reading.inspected.diffText).toBe(0)
@@ -220,7 +241,7 @@ it('settles once below the reply, lists the files without their changed lines, a
     await until('result card mounts after settlement', () => !!summary())
     expect(host.querySelectorAll('[data-slot="file-change-summary"]')).toHaveLength(1)
     summary()!.querySelector<HTMLButtonElement>('[data-collapse-id="t:file-changes"]')!.click()
-    await until('the file list opens', () => summary()!.querySelectorAll('[role="button"][title]').length === 2)
+    await until('the file list opens', () => summary()!.querySelectorAll('.gg-file-row[title*="/"]').length === 2)
     expect(summary()!.textContent, 'the card spread the changed lines inline').not.toContain('+hello')
     expect(summary()!.querySelectorAll('[role="region"]')).toHaveLength(0)
     // Every control the card offers (every button but a file path, which opens beside), pressed in turn: none may
@@ -228,7 +249,7 @@ it('settles once below the reply, lists the files without their changed lines, a
     // opened list never saw them.
     const pressed = new Set<string>()
     for (let round = 0; round < 8; round++) {
-      const control = [...summary()!.querySelectorAll<HTMLButtonElement>('button:not([title])')]
+      const control = [...summary()!.querySelectorAll<HTMLButtonElement>(':scope > .gg-file-row > button, [data-slot="file-card-open-with"]')]
         .find((button) => !pressed.has(button.textContent ?? ''))
       if (!control) break
       const label = control.textContent ?? ''
@@ -239,11 +260,11 @@ it('settles once below the reply, lists the files without their changed lines, a
       expect(summary()!.querySelectorAll('[role="region"]')).toHaveLength(0)
     }
     expect(pressed.size, 'no control was pressed: the sweep proved nothing').toBeGreaterThan(0)
-    if (summary()!.querySelectorAll('[role="button"][title]').length === 0) {
+    if (summary()!.querySelectorAll('.gg-file-row[title*="/"]').length === 0) {
       summary()!.querySelector<HTMLButtonElement>('[data-collapse-id="t:file-changes"]')!.click()
-      await until('the file list reopens', () => summary()!.querySelectorAll('[role="button"][title]').length === 2)
+      await until('the file list reopens', () => summary()!.querySelectorAll('.gg-file-row[title*="/"]').length === 2)
     }
-    summary()!.querySelector<HTMLButtonElement>('[role="button"][title]')!.click()
+    summary()!.querySelector<HTMLButtonElement>('.gg-file-row[title*="/"] > button')!.click()
     expect(onOpenFile).toHaveBeenCalledExactlyOnceWith({
       path: item.files[0].path,
       itemId: 'd0',

@@ -6,18 +6,19 @@
 import { replaceEqualDeep } from '@tanstack/react-query'
 import type { ChatCallPreview, ChatItem } from '@gugu/core/shared/types/chat'
 import { compareChatsByActivityDesc, fallbackChatName } from '@gugu/core/shared/ui/chatModels'
-import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
+import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
+import { shownActivity } from '@gugu/core/shared/chat-list/attention'
 import { composerCardLine } from '../composerCardCopy'
 import { sendGroupPreview } from '../sendGroupPreview'
 import type { CellTable } from './cells'
-import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from './conversation'
+import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from '@gugu/core/shared/chat-list/conversation'
 import { aliasKey } from './listAnswers'
 
 const word = (raw: Preview, field: string): string | null => typeof raw[field] === 'string' ? raw[field] as string : null
 const number = (raw: Preview, field: string): number | null => typeof raw[field] === 'number' ? raw[field] as number : null
 
 /** A message's line in the list. `quoted`: the line of one that quotes a message or a widget, once its label is read. */
-export function messageLine(raw: Preview, quoted: string | null | undefined): string | null {
+function messageLine(raw: Preview, quoted: string | null | undefined): string | null {
   const line = quoted ?? word(raw, 'preview')
   return line === null ? null : composerCardLine(line)
 }
@@ -28,13 +29,12 @@ type Quotes = ReadonlyMap<string, string | null>
  * is said as an image, not by its file's name: the server marks it (`is_sticker`). */
 function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): Pick<ChatItem,
   'last_message_at' | 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size' | 'last_message_is_sticker' | 'native_personal_activity_at'> {
-  const own = c.seat.activity?.value.at ?? null
-  const shown = preview && !isPendingDelivery(preview as unknown as Parameters<typeof isPendingDelivery>[0]) ? preview : null
-  if (own && (!shown || Date.parse(own) > Date.parse(shown.created_at))) {
-    return { last_message_at: own, last_message_preview: null, last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
+  const { own, shown, at } = shownActivity(c, preview)
+  if (!shown && own) {
+    return { last_message_at: at, last_message_preview: null, last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
   }
   return {
-    last_message_at: shown?.created_at ?? null, last_message_preview: shown && messageLine(shown, quotes.get(shown.id)),
+    last_message_at: at, last_message_preview: shown && messageLine(shown, quotes.get(shown.id)),
     // A system row says itself in the viewer's language.
     last_message_notice: shown && parseSystemNotice(shown as unknown as Parameters<typeof parseSystemNotice>[0]),
     last_message_send_group_size: shown && number(shown, 'send_group_size'), native_personal_activity_at: own,

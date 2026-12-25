@@ -17,7 +17,7 @@ async function readApplicationOnDevice(hostKey: string, appId: string) {
   const preinstalled = inventory.origins?.[appId] === 'preinstalled';
   const missedVersion = offered?.cloud.newerNeedsApp;
   const blockedByVersion = missedVersion && (!installed || compareExtensionVersions(missedVersion, installed.version) > 0);
-  const versions = blockedByVersion ? await marketVersionHistory.fetch(hostKey, appId).catch(() => null) : null;
+  const versions = blockedByVersion ? await marketVersionHistory.fetch(hostKey, appId) : null;
   const blockedRelease = versions?.find((entry) => entry.version === missedVersion);
   return { installed, preinstalled, offered, missedVersion: blockedByVersion ? missedVersion : null, blockedRelease };
 }

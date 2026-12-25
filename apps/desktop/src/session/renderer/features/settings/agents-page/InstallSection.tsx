@@ -26,7 +26,6 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { InstallationOverrideCard } from './InstallationOverrideCard';
 import { canUninstallManagedSource, managedInstallOption, resolveManagedSourceUpdate } from './agent-source-actions';
 import { ManagedVersionsRow } from './ManagedVersionsRow';
-import { useLibraryHost } from '@renderer/features/library/library-host';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -63,7 +62,6 @@ export const InstallSection = observer(function InstallSection({
   const { translate } = useSessionMessages();
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
   const vm = useAgentInstallationStatus(agentId, agentPayload);
-  const host = useLibraryHost();
   const hasRegistryOptions = installOptions.some((option) => option.registry !== undefined);
   /**
    * 只展示各源版本和平台可用性。选源属于实际安装，不依赖设置页是否打开过。
@@ -281,9 +279,7 @@ export const InstallSection = observer(function InstallSection({
         </div>}>
         {manualSlot}
       </SettingsRow>
-      {manageOldVersions && (managedCopy?.provenance.kind === 'mise'
-        ? <ManagedVersionsRow agentId={agentId} name={agentPayload?.name ?? agentId} disabled={busy || host.remote?.online === false} />
-        : managedInstall && <SettingsRow title={translate('agentsPage.oldVersions')} description={translate('agentsPage.oldVersionsNoOld')} />)}
+      {manageOldVersions && managedCopy?.provenance.kind === 'mise' && <ManagedVersionsRow agentId={agentId} />}
     </AgentAdvancedSection>
   );
 });

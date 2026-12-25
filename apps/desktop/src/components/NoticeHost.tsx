@@ -28,8 +28,8 @@ function canClaim(holder: string | undefined, embedded: boolean): boolean {
   return !holder || (!embedded && holder.startsWith('embedded:'))
 }
 function useDocumentClaim(claim: 'noticeHost', embedded: boolean): boolean {
-  // 能认领就在第一次渲染里就画出来:sonner 的提示条只认它挂上之后发的提示(之前发的不补),
-  // 晚一拍才画,同一次挂载里子组件发的提示就丢了。认领本身仍在下面的 layout effect 里做,认不到再收回。
+  // 能认领就在第一次渲染里就画出来:认领者一换,提示条就换一个挂上;sonner 会给新挂上的提示条补上还开着的提示,
+  // 第一次渲染就画,同一次挂载里子组件发的提示也落在这一条上。认领本身仍在下面的 layout effect 里做,认不到再收回。
   const [owner, setOwner] = useState(() => canClaim(document.documentElement.dataset[claim], embedded))
   useLayoutEffect(() => {
     const root = document.documentElement

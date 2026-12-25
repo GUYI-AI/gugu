@@ -9,12 +9,14 @@
 //
 // 壳那棵树知道每个对话(聊天列表那一份),会话页不知道:壳写、会话页读,同一个 window 对象 +
 // 一个 window 事件(谁先起来都接得上)。两边都只 import 这一个文件,❌ 各写一份键名。
+import { subscribeWindowSignal } from '../windowSignal';
 import type { ChatMessagePosition, ChatStatus } from '@gugu/core/shared/types/chat'
 import { useSyncExternalStore } from 'react'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from '../memoizeByReference'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import { isConversationOf } from '../agents/ownedAgentConversation'
+import type { LineRow } from './chatLineUnread'
 
 export type ChatSummary = {
   readonly peerUserId?: string | null
@@ -72,6 +74,11 @@ export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: stri
     notificationLevel: chat.notification_level ?? 'all',
     activityAt: chat.created_at ? chatActivityAt({ last_message_at: chat.last_message_at ?? null, created_at: chat.created_at }) : chat.last_message_at ?? null,
   }))
+
+/** A summary as the chat-list row it was made from, for the list's unread rule (chatLineUnread): the session page draws a line's mark with it. */
+export function summaryLineRow(id: string, summary: ChatSummary): LineRow {
+  return { id, kind: summary.kind as LineRow['kind'], source_chat_id: summary.sourceChatId, first_unread: summary.firstUnread, calls: summary.calls, hidden: summary.hidden }
+}
 
 /** 壳:聊天列表那一份(整份替换;没变不通知)。 */
 export function publishChatSummaries<T extends SummarySource>(chats: readonly T[], nameOf?: (chat: T) => string | null | undefined): void {
@@ -171,8 +178,7 @@ export function agentChatOf(agentUserId: string): { chatId: string; summary: Cha
 
 /** 会话页:壳那边的对话变了(有了消息、改了名)。 */
 function subscribeChatSummaries(listener: () => void): () => void {
-  window.addEventListener(EVENT, listener)
-  return () => window.removeEventListener(EVENT, listener)
+  return subscribeWindowSignal(EVENT, listener)
 }
 
 /** Transcript names depend on names and address resolution, not unread counts or previews. */
@@ -211,4 +217,18 @@ export function useContactSummaries(): readonly ContactSummary[] {
   return useSyncExternalStore(subscribeChatSummaries,
     () => (window as unknown as Record<string, unknown>)[CONTACT_KEY] as readonly ContactSummary[] ?? NO_CONTACTS,
     () => NO_CONTACTS)
+}
+
+type ContactAliases = Readonly<Record<string, string | null>>
+const ALIAS_KEY = '__GUGU_CONTACT_ALIASES__'
+const NO_ALIASES: ContactAliases = {}
+export function publishContactAliases(aliases: ContactAliases): void {
+  (window as unknown as Record<string, unknown>)[ALIAS_KEY] = aliases
+  window.dispatchEvent(new Event(EVENT))
+}
+/** My aliases for people, by their id; none until read. Contacts or not: a sender in a search hit may be neither. */
+export function useContactAliasMap(): ContactAliases {
+  return useSyncExternalStore(subscribeChatSummaries,
+    () => (window as unknown as Record<string, unknown>)[ALIAS_KEY] as ContactAliases ?? NO_ALIASES,
+    () => NO_ALIASES)
 }

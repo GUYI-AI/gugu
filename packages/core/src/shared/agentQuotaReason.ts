@@ -3,7 +3,7 @@ type AgentQuotaReason = 'five-hour' | 'weekly' | 'monthly' | 'credits' | 'exhaus
 
 /**
  * Why an agent reply failed, as the host records it on the failure row (see `shared/ui/systemNotice.ts`) and on what an App
- * records of it. Each one is also the key of its line under `agent.turnFailure` in the messaging i18n namespace.
+ * records of it. The row says the error as written; the reason only picks the way on (`replyFailure.ts`).
  * notAdmitted = Gugu never handed the batch to the agent; undelivered = no running Gugu instance holds the agent;
  * appUnavailable = the App it came from cannot run where the agent lives;
  * outcomeUnknown = Gugu handed it over but cannot know whether the agent took it, and does not resend it.
@@ -17,11 +17,11 @@ function agentModelUnavailable(raw: string | null | undefined): boolean {
   return /model access HTTP 503|model[^\n]*(?:service.unavailable|is not available|is at capacity|not found|does not exist)/i.test(raw ?? '')
 }
 
-/** Provider diagnostics are classified here; only an unclassified (`generic`) failure shows the raw error. */
+/** Which limit a raw provider error names, for the way on and the agent's status; the error itself is shown as written. */
 export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReason | null {
   const text = raw ?? ''
   // The Gugu gateway's refusals: the account's credits, not a provider window.
-  if (/"code"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b|用户额度不足/i.test(text)) return 'credits'
+  if (/"(?:code|type)"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b|用户额度不足/i.test(text)) return 'credits'
   const creditAmounts = /积分\s+(-?\d+(?:\.\d+)?)\s+remaining,\s*积分\s+(\d+(?:\.\d+)?)\s+required\b/i.exec(text)
   if (creditAmounts && Number(creditAmounts[1]) < Number(creditAmounts[2])) return 'credits'
   if (/weekly.{0,30}(?:limit|quota)|(?:limit|quota).{0,30}weekly|周限|每周.{0,8}(?:额度|上限)/i.test(text)) return 'weekly'
@@ -41,15 +41,6 @@ export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReas
   return null
 }
 
-/** An explicit provider reset instant. Retry-After and unzoned wall-clock text are not account reset times. */
-export function agentQuotaResetAt(reason: AgentFailureReason, raw: string): number | undefined {
-  if (!agentFailureIsQuota(reason)) return undefined
-  const value = /\b(?:resetsAt|resets_at|quotaResetTimeStamp)"?\s*[:=]\s*"?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|\d{13}|\d{10})(?=$|["\s,}])/i.exec(raw)?.[1]
-  if (!value) return undefined
-  const timestamp = /^\d+$/.test(value) ? Number(value) * (value.length === 10 ? 1000 : 1) : Date.parse(value)
-  return Number.isFinite(timestamp) ? timestamp : undefined
-}
-
 const QUOTA_FAILURE = {
   'five-hour': 'fiveHourQuota', weekly: 'weeklyQuota', monthly: 'monthlyQuota', credits: 'creditsQuota', exhausted: 'quota', 'rate-limited': 'rateLimited',
 } as const
@@ -64,11 +55,6 @@ export function agentFailureReason(raw: string | null | undefined): AgentFailure
   if (/ETIMEDOUT|\btimeout\b|timed out/i.test(text)) return 'timeout'
   if (/ECONNRESET|EPIPE|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|fetch failed/i.test(text)) return 'network'
   return null
-}
-
-/** Another model would get past it: the failure offers 「换模型」. */
-export function agentFailureNeedsModelChoice(reason: AgentFailureReason | null): boolean {
-  return agentFailureIsQuota(reason) || reason === 'modelUnavailable'
 }
 
 /** A limit on the model account (or the Gugu credits) refused the turn: it says which, and when it resets if known. */

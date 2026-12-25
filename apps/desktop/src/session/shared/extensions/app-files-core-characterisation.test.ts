@@ -45,6 +45,8 @@ vi.mock('@gugu/core/cloud/userSettings', () => ({
 }));
 
 const { createAppFiles } = await import('./app-files-core');
+const { resetInstallationCapabilitiesForTest } = await import('@gugu/core/cloud/optionalServices');
+const offering = (...names: string[]) => resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(names) });
 const PERSON = '11111111-1111-4111-8111-111111111111';
 const ACTOR = '22222222-2222-4222-8222-222222222222';
 const CHAT = '33333333-3333-4333-8333-333333333333';
@@ -129,7 +131,7 @@ function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'file
   const files = createAppFiles({
     account, hasCapability: (_app, capability) => grants.includes(capability), sync,
     identities, faces: async () => ({}),
-    filesUrl: () => 'http://files.test', resolveFile, ...(options.publisher === false ? {} : { publishFile }), warn: vi.fn(),
+    resolveFile, ...(options.publisher === false ? {} : { publishFile }), warn: vi.fn(),
   });
   return { files, account, sync, identities, resolveFile, publishFile };
 }
@@ -143,6 +145,7 @@ beforeEach(() => {
   backend.place.mockResolvedValue({ ...image, updated_at: LATER });
   backend.document.mockResolvedValue('note');
   backend.settings = { workspace: { show_app_data: false } };
+  offering('collab_files');
 });
 
 describe('App workspace file operations', () => {
@@ -306,6 +309,53 @@ describe('App workspace file operations', () => {
     expect(identities.mock.calls.some(([, ids]) => ids.includes(PERSON))).toBe(true);
   });
 
+  it('reads Markdown as the caller and grants no live connection without collab_files', async () => {
+    offering();
+    const { files, sync } = fixture();
+    const opened = await files.open(surface, { ref: ref(DOC), deferDetails: true });
+    expect(opened).toMatchObject({ docName: '', access: 'ro', documentText: 'note', entry: { id: DOC, createdBy: { name: 'Librarian' } } });
+    expect(opened.entry.detailsPending).toBeUndefined();
+    expect(backend.document).toHaveBeenCalledExactlyOnceWith('test-account', DOC, null);
+    backend.document.mockResolvedValueOnce('');
+    expect(await files.open(writer, { ref: ref(DOC) })).toMatchObject({ documentText: '', access: 'ro' });
+    expect(backend.document).toHaveBeenLastCalledWith('test-account', DOC, ACTOR);
+    expect(sync.ensureFor).not.toHaveBeenCalled();
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed read distinct from an empty document and respects the App grant', async () => {
+    offering();
+    const { files, sync } = fixture([]);
+    await expect(files.open(writer, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'denied' });
+    expect(backend.document).not.toHaveBeenCalled();
+    const { ChatFolderReadError } = await import('./chat-folder-text');
+    for (const [status, code] of [[403, 'denied'], [404, 'not-found'], [503, 'failed']] as const) {
+      backend.document.mockRejectedValueOnce(new ChatFolderReadError('attachments', 'unavailable', status));
+      await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code });
+    }
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('keeps the refusal for a document requiring the live JSON API', async () => {
+    offering();
+    backend.rpc.mockImplementation((name, args) => name === 'workspace_get_as'
+      ? ok([{ ...document, filename: 'data.json', content_type: 'application/json', path: 'data.json' }]) : originalRpc(name, args));
+    const { files, sync } = fixture();
+    await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'unavailable', detail: { reason: 'no-live-documents' } });
+    expect(backend.document).not.toHaveBeenCalled();
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('prepares no opening and connects nothing for a document where no document service runs', async () => {
+    offering();
+    const { files, sync } = fixture();
+    const target = await files.openTarget(surface, { ref: ref(DOC) });
+    expect(target).toMatchObject({ itemId: DOC, file: { document: true } });
+    expect(target.opening).toBeUndefined();
+    expect((await files.groupFile(CHAT, DOC)).opening).toBeUndefined();
+    expect(sync.ensureFor).not.toHaveBeenCalled();
+  });
+
   it('reports the file location, metadata and active text, and copies it', async () => {
     const { files } = fixture();
     expect(await files.chatOf(DOC)).toBe(CHAT);
@@ -328,6 +378,25 @@ describe('App workspace file operations', () => {
     const beside = await files.besideDocument(CHAT, 'front.png', new Map());
     expect(dispose).toHaveBeenCalledOnce();
     expect(beside).toMatchObject({ kind: 'offline', deviceId: 'peer', itemId: IMAGE });
+  });
+
+  // A file kept on its sender's device that this reader cannot reach: the read asks that device to upload it, and the
+  // upload is classified as any upload is (gugu-backend file-upload-settle): Markdown within the live-text limit is a live
+  // document from then on. The page that asked opens it as one, not as the bytes the read went for.
+  it('opens a kept text file live once the upload its read asked for made it a document', async () => {
+    const KEPT = '44444444-4444-4444-8444-44444444444a';
+    const text = new TextEncoder().encode('# kept\n');
+    const kept = { ...document, id: KEPT, kind: 'file', filename: 'kept.md', path: 'kept.md', size_bytes: text.length, host_device_id: 'peer' };
+    let uploaded = false;
+    backend.rpc.mockImplementation((name, args) => name === 'workspace_get_as' && args.p_item_id === KEPT
+      ? ok([uploaded ? { ...kept, kind: 'document', host_device_id: null, epoch: 7 } : kept]) : originalRpc(name, args));
+    const { files, resolveFile, sync } = fixture();
+    const handle = await verifiedFileHandle(text, { item_id: KEPT, chat_id: CHAT, file_name: 'kept.md', content_type: 'text/markdown', updated_at: AT });
+    resolveFile.mockImplementation(async () => { uploaded = true; return { ...handle, reader: { accountId: PERSON, actorId: PERSON }, revision: { ...handle.revision, source: 'local', host_device_id: 'peer' } }; });
+    const opened = await files.open({ ...surface, itemId: KEPT }, { ref: ref(KEPT) });
+    expect(opened).toMatchObject({ docName: `${KEPT}@7`, access: 'rw', entry: { id: KEPT } });
+    expect(opened.bytes).toBeUndefined();
+    expect(sync.grant.mock.calls[0]?.[1]).toMatchObject({ itemId: KEPT, access: 'rw' });
   });
 
   it('returns bounded path text and a beside-document reader for a stored image', async () => {
@@ -395,7 +464,8 @@ describe('App workspace file operations', () => {
     const { files, publishFile } = fixture();
     expect(await files.upload(CHAT, [upload], { asAgent: ACTOR, keep: 'temporary' })).toMatchObject([{ id: IMAGE, clashWith: null }]);
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ chat_id: CHAT, keep: 'temporary', file_name: 'front.png' }));
-    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, null, ACTOR);
+    // An App's upload names no folder: the top, said as "" (never left out, which is the attachments folder).
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, '', ACTOR);
 
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ id: IMAGE, updatedAt: LATER });
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ item_id: IMAGE, expected_updated_at: AT }));
@@ -428,7 +498,7 @@ describe('App workspace file operations', () => {
     const { files, publishFile } = fixture();
     publishFile.mockResolvedValueOnce({ ...image, kind: 'file', updated_at: LATER });
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ updatedAt: LATER });
-    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, FOLDER, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, undefined, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
     expect(backend.place).not.toHaveBeenCalled();
 
     publishFile.mockRejectedValueOnce(new Error('File revision conflict'));

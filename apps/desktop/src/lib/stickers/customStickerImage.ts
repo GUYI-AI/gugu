@@ -5,7 +5,7 @@ import { scaleBitmap } from '../files/imagePreview'
 import { staticStickerRaster } from '@gugu/core/shared/ui/stickerRasterContainer'
 
 export const STICKER_IMPORT_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif'
-export { MAX_FILE_BYTES, MAX_STICKER_BYTES, MAX_THUMBNAIL_BYTES } from './stickerLimits'
+export { MAX_FILE_BYTES } from './stickerLimits'
 const MAX_AREA = 2048 * 2048
 const MAX_EDGE = 4096
 

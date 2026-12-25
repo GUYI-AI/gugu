@@ -103,7 +103,7 @@ export const StagedSection = observer(function StagedSection() {
         count={changes.length}
         selectionState={changesView.stagedSelectionState}
         onToggleAll={() => changesView.toggleAllStaged()}
-        actions={<ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.staged')} />}
+        actions={hasChanges && <ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.staged')} />}
         collapsed={!changesView.expandedSections.staged}
         onToggleCollapsed={() => changesView.toggleExpanded('staged')}
       />
@@ -144,6 +144,7 @@ export const StagedSection = observer(function StagedSection() {
         )}
         <div className="min-h-0 flex-1 px-1">
           <ChangesListOrTree
+            foldKey="staged"
             viewMode={viewMode}
             changes={changes}
             rootPath={workspace.path}

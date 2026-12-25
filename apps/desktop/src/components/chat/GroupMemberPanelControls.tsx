@@ -13,13 +13,15 @@ import type { Identity } from '../../lib/displayIdentity'
 import { MemberProfilePopover, MemberProfileRoot } from '../MemberProfilePopover'
 import { Popover } from '../ui/Popover'
 import type { MemberProfileCardModel, MemberProfileChatTarget, MemberProfileEditControls } from '../MemberProfileCard'
-import { type ActiveMemberProfile, type MemberProfileHandle, agentOwnerDisplayName, toAgentProfile, toHumanProfile } from '../memberProfileModels'
+import { type ActiveMemberProfile, type MemberProfileHandle, agentOwnerDisplayName, memberShownName, toAgentProfile, toHumanProfile, withMyAliases } from '../memberProfileModels'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { closeInfoTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { settingsErrorStyle } from './groupSettingsStyles'
 import { agentHomeGroup } from '../../session/renderer/features/sidebar/inner-sidebar-scope'
+import { isGroupBot } from './useGroupBots'
 import { readChatSummaries } from '@/lib/chatSummariesBridge'
 
 // @@@6418 群成员面板里「和人有关的操作」:邀请、点开资料卡(角色 / 收听模式 / 移出 / 发消息 / 悄悄话)、
@@ -55,14 +57,15 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   useEffect(() => { profileCard.close(); manageMenu.close() }, [chatId, manageMenu, profileCard])
 
   const shownAgent = useShownAgentStatus() // #7199 资料卡画的那一格:宿主闲时收回着 ≠ 不在线
+  const aliases = useContactAliases()
   const profileOf = useCallback((memberId: string): MemberProfileCardModel | null => {
     if (!snapshot || !Object.hasOwn(identities, memberId)) return null
     const identity = identities[memberId]
     const human = snapshot.humans.find((member) => member.id === memberId)
-    if (human) return toHumanProfile(human, identity)
+    if (human) return withMyAliases(toHumanProfile(human, identity), aliases)
     const agent = snapshot.agents.find((member) => member.id === memberId)
-    return agent ? toAgentProfile(agent, identity, shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses)), agentOwnerDisplayName(identity, identities)) : null
-  }, [agentStatuses, identities, shownAgent, snapshot])
+    return agent ? withMyAliases(toAgentProfile(agent, identity, shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses)), agentOwnerDisplayName(identity, identities)), aliases) : null
+  }, [agentStatuses, aliases, identities, shownAgent, snapshot])
 
   const runMutation = useCallback(async (action: () => Promise<void>): Promise<boolean> => {
     setBusy(true)
@@ -90,14 +93,14 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
     !!currentUserId && profile.type === 'agent' && profile.ownerUserId === currentUserId
   ), [currentUserId])
   const canEditListenMode = useCallback((profile: MemberProfileCardModel) => (
-    canEditAgentListenMode(profile, currentUserId, settings)
+    canEditAgentListenMode(profile, currentUserId, settings, isGroupBot(profile.id))
   ), [currentUserId, settings])
   const isSelfLeaving = useCallback((profile: MemberProfileCardModel) => (
     chatKind === 'topic' && profile.id === currentUserId
   ), [chatKind, currentUserId])
   const canRemove = useCallback((profile: MemberProfileCardModel) => canManage(profile) || ownsAgent(profile) || isSelfLeaving(profile), [canManage, ownsAgent, isSelfLeaving])
   const topicRemovalLabel = useCallback((profile: MemberProfileCardModel) => isSelfLeaving(profile)
-    ? t('topic.leave') : t('createGroup.removeMember', { ns: 'contacts', name: profile.displayName }), [isSelfLeaving, t])
+    ? t('topic.leave') : t('createGroup.removeMember', { ns: 'contacts', name: memberShownName(profile) }), [isSelfLeaving, t])
   // Leaving a topic only stops its notifications; the source conversation can still read it. Say so where the action is.
   const topicRemovalHint = useCallback((profile: MemberProfileCardModel) => t(isSelfLeaving(profile) ? 'topic.leaveHint' : 'topic.removeHint'), [isSelfLeaving, t])
 
@@ -120,16 +123,16 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [profileCard])
   const transferOwner = useCallback(async (profile: MemberProfileCardModel) => {
     const title = t('group.memberList.transferOwner')
-    if (!(await ask({ title, description: t('group.memberList.transferOwnerConfirm', { name: profile.displayName }), confirmLabel: title }))) return
+    if (!(await ask({ title, description: t('group.memberList.transferOwnerConfirm', { name: memberShownName(profile) }), confirmLabel: title }))) return
     await runMutation(() => transferGroupOwner(chatId, profile.id))
   }, [ask, chatId, runMutation, t])
   // Removing someone from a group or topic (or leaving it) asks first, from the member menu and the profile card alike.
   const remove = useCallback(async (profile: MemberProfileCardModel) => {
     const title = !isGroup ? topicRemovalLabel(profile) : t('group.settings.removeMemberTitle')
-    const description = !isGroup ? topicRemovalHint(profile) : t('group.settings.removeMember', { name: profile.displayName })
+    const description = !isGroup ? topicRemovalHint(profile) : t('group.settings.removeMember', { name: memberShownName(profile) })
     // My own agent: it stays in the group it lives in, when that is another group I am in (agentHomeGroup).
     const home = isGroup && ownsAgent(profile) ? agentHomeGroup(profile.id, readChatSummaries() ?? new Map()) : null
-    if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(profile.displayName, home && home.chatId !== chatId ? home.name : null) : { title, description, confirmLabel: title }))) return
+    if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(memberShownName(profile), home && home.chatId !== chatId ? home.name : null) : { title, description, confirmLabel: title }))) return
     await runMutation(async () => { await chatService.removeGroupMember(chatId, profile.id) })
   }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 
@@ -173,13 +176,13 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       // 没有 hover 的触屏:一直显示 —— 否则管理者在手机上永远找不到它。
       <span
         data-kbd-scope=""
-        className="pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 kbd-focus-within:pointer-events-auto kbd-focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+        className={mobile ? undefined : "pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 kbd-focus-within:pointer-events-auto kbd-focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"}
       >
         <DropdownMenu.Trigger handle={manageMenu} payload={memberId} onClick={(event) => event.stopPropagation()}
-          render={<IconButton size="sm" aria-label={t('group.memberList.manage', { name: profile.displayName })}><MoreHorizontal /></IconButton>} />
+          render={<IconButton size="sm" aria-label={t('group.memberList.manage', { name: memberShownName(profile) })}><MoreHorizontal /></IconButton>} />
       </span>
     )
-  }, [canEditListenMode, canRemove, manageMenu, profileOf, t])
+  }, [canEditListenMode, canRemove, manageMenu, mobile, profileOf, t])
 
   const overlays: ReactNode = (
     <>
@@ -187,7 +190,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
         {({ payload }) => {
           const menuProfile = payload ? profileOf(payload) : null
           return menuProfile ? (
-            <DropdownMenu.Content aria-label={t('group.memberList.manage', { name: menuProfile.displayName })}>
+            <DropdownMenu.Content className={mobile ? 'gg-room-member-actions' : undefined} aria-label={t('group.memberList.manage', { name: memberShownName(menuProfile) })}>
               {/* Ordered by session/shared/menu-table.ts @@@menu-order (no click data; a short menu, so flat). Listen mode:
                   weekly, tuning how an agent joins in. Admin: set once per member, if ever. Remove: rare, destructive, last,
                   asks first. */}

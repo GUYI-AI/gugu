@@ -8,7 +8,6 @@ import { createContext, useContext } from 'react';
 import type { ScopedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-store';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { events, onMachineEvent, routeMachine, rpc, rpcOn } from '@renderer/lib/ipc';
-import { TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import {
   createRemoteAppsHost,
   LOCAL_APPS_HOST,
@@ -103,7 +102,6 @@ export type LibraryHost = {
   skillLibrary: LibrarySkillRpc;
   integrations: LibraryIntegrationsRpc;
   github: LibraryGithubRpc;
-  /** 扩展(另一台咕咕桌面才有;咕咕 server 没有窗口,那一格不用它)。 */
   extensions: AppsHost;
   /** null = 本机。 */
   remote: LibraryRemoteDevice | null;
@@ -146,11 +144,6 @@ const localIntegrations: LibraryIntegrationsRpc = {
   checkAllConnections: () => rpc.integrations.checkAllConnections(),
   checkConfiguredConnections: () => rpc.integrations.checkConfiguredConnections(),
 };
-
-export function isTooOld(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && TOO_OLD_CODES.has(code);
-}
 
 const localGithub: LibraryGithubRpc = {
   listAccounts: () => rpc.github.listAccounts(),

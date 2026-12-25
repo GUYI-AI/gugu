@@ -76,6 +76,8 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a changed record starts an install
   }, [wanted])
 
+  // Over = the record is read and asks for nothing. Before that, `tasks` being empty says nothing.
+  const over = tasks.length === 0 && record.settings.state === 'value' && wanted.length === 0
   useNotice('first-run-install', showNotification && tasks.length > 0 ? {
     title: t('firstRun.backgroundInstall'), ongoing: true,
     description: <div data-testid="first-run-install-notification">
@@ -83,7 +85,7 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
         onRetry={() => void run(task.id)}
         onCancel={() => { void unwant(task.id).then(() => rpc.agents.cancelInstall(task.id)).catch((error: unknown) => update({ ...task, error: messageForUser(error) })) }} />)}
     </div>,
-  } : null)
+  } : over ? null : undefined)
 
   const want = async (ids: readonly AgentProviderId[]) => {
     await fetchAppSettingValue('agentInstalls') // may not be read yet this early; the write below adds to it

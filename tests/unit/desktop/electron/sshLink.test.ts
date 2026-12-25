@@ -10,6 +10,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type net from 'node:net'
+import { createServer } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   encodeFrame,
@@ -20,7 +21,9 @@ import {
   LINK_PROTOCOL_MISMATCH_MARK,
   LINK_READY_MARK,
   parseLinkHello,
+  ptyAttachSocketPath,
 } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-protocol'
+import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
 import { linkRefusal, parseLinkArgs, pollServer, readLinkAck, runLink } from '../../../../apps/desktop/electron/server/link-cli'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
 import {
@@ -117,6 +120,52 @@ describe('那台机器上:gugu-server link', () => {
     await flush()
     expect(Buffer.concat(toServer).equals(request)).toBe(true)
     socket.emit('close')
+    expect(await done).toBe(0)
+  })
+
+  // Only the window of this computer may say `window` in its hello (device-session-host.ts refuses another computer what
+  // belongs to the screen showing the page). Another computer reaches the account through this command, which greets the
+  // account process with a hello of its own: a hello the far side sends first is never the one the account process reads.
+  it('greets the account process with its own hello: a `window` hello from the far side never marks the link as the window', async () => {
+    const asked: Array<true | null> = []
+    const link = createDeviceLinkHost({
+      userId: () => ACCOUNT,
+      createHandlers: () => ({ handlers: { 'demo.asker': (_payload, ctx) => { asked.push(ctx.window ?? null); return { result: { asked: true } } } }, dispose: () => undefined }),
+    })
+    const socketPath = ptyAttachSocketPath(dir)
+    fs.mkdirSync(path.dirname(socketPath), { recursive: true })
+    const accepted: net.Socket[] = []
+    const server = createServer((socket) => { accepted.push(socket); serveAttachConnection(socket, { warn: () => undefined, link }) })
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve))
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const replies: unknown[] = []
+    const decoder = new FrameDecoder()
+    let ready = false
+    let pending = Buffer.alloc(0)
+    stdout.on('data', (chunk: Buffer) => {
+      if (!ready) {
+        pending = Buffer.concat([pending, chunk])
+        const after = afterReadyMark(pending)
+        if (!after) return
+        ready = true
+        chunk = after
+      }
+      for (const frame of decoder.push(chunk)) if (frame.type === FRAME.message) replies.push(JSON.parse(frame.payload.toString('utf8')))
+    })
+    // The far side speaks first: a hello claiming the window, then a request.
+    stdin.write(encodeJsonFrame(FRAME.link, { v: 1, window: true }))
+    stdin.write(encodeJsonFrame(FRAME.message, asBroadcast({ type: 'demo.asker', request_id: 'r-forged', user_id: ACCOUNT, payload: null })))
+    const done = runLink(['--account', ACCOUNT], { stdin, stdout, stderr: new PassThrough() }, { account: () => account(dir) })
+    try {
+      await vi.waitFor(() => expect(replies).toHaveLength(1), { timeout: 3000 })
+      expect(replies[0]).toMatchObject({ payload: { type: 'demo.asker:reply', request_id: 'r-forged', result: { asked: true } } })
+      expect(asked).toEqual([null])
+    } finally {
+      stdin.end()
+      for (const socket of accepted) socket.destroy()
+      server.close()
+    }
     expect(await done).toBe(0)
   })
 
@@ -289,7 +338,7 @@ describe('账号进程里:设备连接用与咕咕云同一张处理表', () => 
       }),
     })
     const sent: unknown[] = []
-    const session = factory((message) => sent.push(message), async () => undefined)
+    const session = factory((message) => sent.push(message), async () => undefined, { v: 1 })
     session.handle(asBroadcast({ type: 'demo.echo', request_id: 'r1', user_id: 'someone-else', payload: { type: 'inner', a: 1 } }))
     await flush()
     // 请求自己的 payload 里带 type 也不会被当成信封读(外壳就是为此)。
@@ -305,7 +354,7 @@ describe('账号进程里:设备连接用与咕咕云同一张处理表', () => 
 
   it('还没登录的账号不接', () => {
     const factory = createDeviceLinkHost({ userId: () => null, createHandlers: () => ({ handlers: {}, dispose: () => undefined }) })
-    expect(() => factory(() => undefined, async () => undefined)).toThrow()
+    expect(() => factory(() => undefined, async () => undefined, { v: 1 })).toThrow()
   })
 })
 
@@ -649,5 +698,99 @@ describe('a device link over a remote tunnel', () => {
     expect(await openForRenderer()).toEqual({ ok: true })
     expect(tunnels.linkOpened).toHaveBeenCalledExactlyOnceWith('tunnel-device')
     expect(tunnels.linkRefused).toHaveBeenCalledTimes(1)
+  })
+})
+
+/** A local socket as the window sees it: what the window writes, and the account process's side to answer on. */
+function fakeLocalSocket() {
+  const socket = new EventEmitter() as EventEmitter & { written: Buffer[]; write(bytes: Buffer): boolean; destroy(): void; destroyed: boolean }
+  socket.written = []
+  socket.destroyed = false
+  socket.write = (bytes: Buffer) => {
+    socket.written.push(Buffer.from(bytes))
+    return true
+  }
+  socket.destroy = () => {
+    if (socket.destroyed) return
+    socket.destroyed = true
+    socket.emit('close')
+  }
+  return socket
+}
+
+describe('the window and its own account process: the local link', () => {
+  it('greets the attach socket with L, opens on its L ack, then speaks the same frames as over SSH', async () => {
+    const socket = fakeLocalSocket()
+    const messages: unknown[] = []
+    const spawnSsh = vi.fn()
+    const connectLocal = vi.fn(() => socket as unknown as net.Socket)
+    const links = createSshLinkManager({
+      machineFor: async () => ({ via: 'local', socket: '/run/acct.sock' }),
+      controlPath: () => null,
+      onMessage: (_id, message) => messages.push(message),
+      onClosed: vi.fn(),
+      spawnSsh,
+      connectLocal,
+    })
+    const opening = links.open('device-a')
+    await flush()
+    expect(connectLocal).toHaveBeenCalledWith('/run/acct.sock')
+    expect(spawnSsh).not.toHaveBeenCalled()
+    const greeting = new FrameDecoder().push(Buffer.concat(socket.written))
+    expect(greeting).toHaveLength(1)
+    expect(greeting[0]!.type).toBe(FRAME.link)
+    expect('code' in parseLinkHello(greeting[0]!.payload)).toBe(false)
+    // The ack and a message right behind it in one chunk: the message is not lost.
+    socket.emit('data', Buffer.concat([encodeFrame(FRAME.link), encodeJsonFrame(FRAME.message, { hello: 1 })]))
+    await expect(opening).resolves.toEqual({ ok: true })
+    expect(messages).toEqual([{ hello: 1 }])
+    expect(links.send('device-a', { ask: 2 })).toBe(true)
+    const sent = new FrameDecoder().push(Buffer.concat(socket.written.slice(1)))
+    expect(sent.map((frame) => JSON.parse(frame.payload.toString('utf8')))).toEqual([{ ask: 2 }])
+    links.close('device-a')
+    expect(socket.destroyed).toBe(true)
+  })
+
+  // The page keeps a link closed as `disconnected` closed: that is the person's pause (sshLinkChannel.ts sshDisconnected).
+  // Said of an account process that crashed, the window never reached the one started after it.
+  it('an account process that ended closes the link as notRunning, never as the person\'s own pause', async () => {
+    const socket = fakeLocalSocket()
+    const onClosed = vi.fn()
+    const links = createSshLinkManager({
+      machineFor: async () => ({ via: 'local', socket: '/run/acct.sock' }),
+      controlPath: () => null,
+      onMessage: vi.fn(),
+      onClosed,
+      connectLocal: () => socket as unknown as net.Socket,
+    })
+    const opening = links.open('device-a')
+    await flush()
+    socket.emit('data', encodeFrame(FRAME.link))
+    await opening
+    socket.emit('close')
+    expect(onClosed).toHaveBeenCalledWith('device-a', expect.objectContaining({ reason: 'notRunning' }))
+  })
+
+  it('no account process listening → notRunning at once, nothing kept; a refusal reads as the link command reports it', async () => {
+    const gone = fakeLocalSocket()
+    const refusing = fakeLocalSocket()
+    const sockets = [gone, refusing]
+    const links = createSshLinkManager({
+      machineFor: async () => ({ via: 'local', socket: '/run/acct.sock' }),
+      controlPath: () => null,
+      onMessage: vi.fn(),
+      onClosed: vi.fn(),
+      connectLocal: () => sockets.shift() as unknown as net.Socket,
+    })
+    const first = links.open('device-a')
+    await flush()
+    gone.emit('error', Object.assign(new Error('connect ENOENT'), { code: 'ENOENT' }))
+    gone.emit('close')
+    await expect(first).resolves.toMatchObject({ ok: false, reason: 'notRunning' })
+    const second = links.open('device-a')
+    await flush()
+    refusing.emit('data', encodeJsonFrame(FRAME.error, { code: 'bad_request', message: 'this process does not accept device links' }))
+    await expect(second).resolves.toMatchObject({ ok: false })
+    expect(refusing.destroyed).toBe(true)
   })
 })

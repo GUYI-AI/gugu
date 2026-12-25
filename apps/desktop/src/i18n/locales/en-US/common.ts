@@ -4,7 +4,10 @@ export default {
   },
   "staleRead": {
     "failed": "Could not load the latest content. Showing the last loaded version.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "refreshing": "Refreshing",
+    "notLatest": "Not the latest",
+    "pullFailed": "Couldn't refresh"
   },
   "menu": {
     "search": "Search",
@@ -39,7 +42,8 @@ export default {
       "provision_incomplete": "Setup did not finish. Try again.",
       "wake_incomplete": "Preparation did not finish. Try again later.",
       "sleep_incomplete": "The operation did not finish. Try again later.",
-      "close_incomplete": "Closing did not finish. Try again."
+      "close_incomplete": "Closing did not finish. Try again.",
+      "computer_lost": "The cloud provider reclaimed your Gugu, and its data cannot be recovered."
     }
   },
   "machineNotice": {
@@ -68,6 +72,7 @@ export default {
   "connection": {
     "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
     "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
+    "signInSsh": "“{{device}}” needs you to sign in to SSH again. Choose “Sign-in needed” at the top, and the original agents continue.",
     "online": "Online",
     "connecting": "Connecting",
     "unreachable": "Temporarily unreachable",
@@ -115,6 +120,8 @@ export default {
   },
   "errors": {
     "offline": "Could not connect. Check your network and try again.",
+    "renameFailed": "Could not rename it. Try again later.",
+    "transferNotConfigured": "File transfers are not configured on this server. Ask the administrator to finish setup.",
     "transferFull": {
       "download": {
         "account": "This account has used up its file download allowance for this month.",

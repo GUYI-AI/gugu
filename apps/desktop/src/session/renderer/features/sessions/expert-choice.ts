@@ -22,6 +22,11 @@ export const expertChoices = {
     choices.delete(from);
     if (expert) choices.set(to, expert);
   }),
+  /** The account's page went away: an expert picked under it may not be the next one's to use. */
+  clear: () => {
+    marketOpenedFor = null;
+    runInAction(() => choices.clear());
+  },
   openedMarketFrom: (composer: MarketComposer) => { marketOpenedFor = composer; },
   /** The composer the market answers to, once: the next market opened from elsewhere answers to the new-agent page. */
   takeMarketComposer: (): MarketComposer | null => {

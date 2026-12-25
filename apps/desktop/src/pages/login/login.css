@@ -2,13 +2,15 @@
 .gugu-auth-page { width: 100%; height: calc(100svh - var(--phone-keyboard-inset, 0px)); overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 0; box-sizing: border-box; background: var(--page); color: var(--fg); -webkit-app-region: drag; }
 .gugu-auth-window-drag { position: fixed; z-index: 10; inset: var(--window-titlebar-height) 0 auto; height: calc(var(--titlebar-actions-lane) - var(--window-titlebar-height)); -webkit-app-region: drag; }
 .gugu-auth-shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; min-height: 100svh; flex-shrink: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--card); }
-.gugu-auth-brand { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: 48px; overflow: hidden; background: var(--primary); color: var(--primary-fg); -webkit-app-region: no-drag; }
-.gugu-auth-motion { position: absolute; inset: 0; isolation: isolate; background: var(--primary); color: var(--primary-fg); }
+.gugu-auth-brand { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: 48px; overflow: hidden; background: var(--page); color: var(--fg); -webkit-app-region: no-drag; }
+[data-theme="light"] .gugu-auth-brand { background: var(--primary); color: var(--primary-fg); }
+.gugu-auth-motion { position: absolute; inset: 0; isolation: isolate; background-color: inherit; }
 .gugu-auth-motion iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; contain: strict; }
 .gugu-auth-brand-copy { position: relative; z-index: 2; pointer-events: none; }
 .gugu-auth-brand-line { margin: 0; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 500; }
 .gugu-auth-brand-sub { margin: 8px 0 0; font-size: var(--font-body); line-height: var(--lh-body); opacity: .78; }
-.gugu-auth-pane { display: flex; align-items: center; justify-content: center; min-width: 0; padding: 40px 24px; -webkit-app-region: no-drag; }
+/* The column hangs from one height, not from its middle: the mark and the title stay put from step to step, however long the step is. */
+.gugu-auth-pane { display: flex; align-items: flex-start; justify-content: center; min-width: 0; padding: max(40px, calc(50svh - 270px)) 24px 40px; -webkit-app-region: no-drag; }
 .gugu-auth-login { width: 300px; max-width: 100%; }
 .gugu-auth-heading { text-align: center; margin-bottom: 28px; }
 .gugu-auth-logo { display: block; width: 40px; height: 40px; object-fit: contain; margin: 0 auto 16px; }
@@ -25,26 +27,75 @@
 .gugu-auth-submit { width: 100%; margin-top: 16px; }
 .gugu-auth-status, .gugu-auth-error, .gugu-auth-instructions { margin: 12px 0 0; font-size: var(--font-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
 .gugu-auth-status, .gugu-auth-instructions { color: var(--text-secondary); }
-.gugu-auth-error { color: var(--danger-fg); }
+.gugu-auth-error { color: var(--danger-fg); text-wrap: balance; }
 .gugu-auth-instructions { margin: 0 0 16px; }
-.gugu-auth-otp { font-family: var(--font-family-mono); font-size: var(--font-size-xl); letter-spacing: 8px; text-align: center; }
-.gugu-auth-otp::placeholder { font: var(--font-body) var(--font-family-system); letter-spacing: normal; }
-.gugu-auth-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.gugu-auth-otp { font-family: var(--font-family-mono); text-align: center; }
+.gugu-auth-otp::placeholder { font-family: var(--font-family-system); }
+/* The last digit carries letter-spacing too: the start side takes as much, so the six sit in the middle. */
+.gugu-auth-otp:not(:placeholder-shown) { padding-inline-start: 20px; font-size: var(--font-size-xl); letter-spacing: 8px; }
+.gugu-auth-otp::selection { background: var(--text-selection); color: var(--fg); }
+/* The words line up with the field; the buttons' own padding stands outside it. */
+.gugu-auth-actions { display: flex; align-items: center; justify-content: space-between; margin: 12px -13px 0; font-variant-numeric: tabular-nums; }
 .gugu-auth-legal { margin: 24px 0 0; text-align: center; color: var(--text-secondary); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gugu-auth-legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* 「帮助改进咕咕」勾选(owner 11-09 方案 B):小字,跟在表单后面、条款上面。 */
+.gugu-auth-improve { display: flex; align-items: flex-start; justify-content: center; gap: 8px; margin-top: 16px; text-align: left; color: var(--text-secondary); font-size: var(--font-caption); line-height: var(--lh-caption); cursor: pointer; }
+.gugu-auth-improve input { margin: 2px 0 0; }
 @media (hover: hover) { .gugu-auth-page .gugu-auth-google:hover:not([data-disabled]) { background: color-mix(in oklab, var(--muted), var(--fg) 4%); } }
-@media (max-width: 900px) { .gugu-auth-shell { grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); } .gugu-auth-brand { padding: 24px; } .gugu-auth-pane { padding: 32px 20px; } }
+@media (max-width: 900px) { .gugu-auth-shell { grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); } .gugu-auth-brand { padding: 24px; } .gugu-auth-pane { padding: max(32px, calc(50svh - 270px)) 20px 32px; } }
 /* Native iPad uses the same phone shell at every width; desktop keeps its existing two columns. */
-.gugu-auth-page[data-mobile] { padding: 56px 20px 40px; }
+.gugu-auth-page[data-mobile] {
+  align-items: stretch;
+  padding: max(32px, env(safe-area-inset-top)) var(--spacing-2xl) max(58px, env(safe-area-inset-bottom));
+  background: var(--card);
+}
 .gugu-auth-page[data-mobile] .gugu-auth-window-drag { display: none; }
-.gugu-auth-page[data-mobile] .gugu-auth-shell { width: min(420px, 100%); min-height: 600px; grid-template-columns: minmax(0, 1fr); margin-block: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-surface); }
+.gugu-auth-page[data-mobile] .gugu-auth-shell {
+  width: min(420px, 100%);
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin-inline: auto;
+}
+/* The shell paints the system bars in --bg; the dark --card here would leave a band above and below. */
+[data-theme="dark"] :is(.gugu-auth-page[data-mobile], .gugu-auth-page[data-mobile] .gugu-auth-shell) { background: var(--bg); }
 .gugu-auth-page[data-mobile] .gugu-auth-brand { display: none; }
-.gugu-auth-page[data-mobile] .gugu-auth-pane { padding: 32px 16px 72px; }
-.gugu-auth-page[data-mobile] .gugu-auth-input { height: var(--control-h-touch); }
+.gugu-auth-page[data-mobile] .gugu-auth-pane { align-items: flex-start; padding: 0; }
+.gugu-auth-page[data-mobile] .gugu-auth-login { width: 100%; }
+.gugu-auth-page[data-mobile] .gugu-auth-heading { text-align: start; margin-bottom: 24px; }
+.gugu-auth-page[data-mobile] .gugu-auth-phone-illustration { display: block; width: 48px; height: 48px; margin-bottom: var(--spacing-md); object-fit: contain; object-position: center top; }
+[data-theme="dark"] .gugu-auth-page[data-mobile] .gugu-auth-phone-illustration { filter: invert(1); }
+.gugu-auth-page[data-mobile] .gugu-auth-heading p { margin-top: var(--spacing-xs); }
+.gugu-auth-page[data-mobile] .gugu-auth-label { font-size: var(--font-prose-phone); line-height: var(--lh-prose-phone); }
+.gugu-auth-page[data-mobile] .gugu-auth-label { margin-bottom: var(--spacing-md); font-weight: 500; }
+.gugu-auth-page[data-mobile] .gugu-auth-legal {
+  box-sizing: border-box;
+  min-height: var(--control-h-touch);
+  margin-top: var(--spacing-xl);
+  padding-block: 14px;
+  text-align: start;
+  line-height: calc(16px * var(--text-scale, 1));
+}
+.gugu-auth-page[data-mobile] .gugu-auth-legal a { color: var(--fg); font-weight: 500; text-underline-offset: 4px; }
+.gugu-auth-page[data-mobile] .gugu-auth-input {
+  height: var(--control-h-touch);
+  background: var(--muted);
+  border-color: transparent;
+  border-radius: var(--radius-xl);
+}
+.gugu-auth-page[data-mobile] :is(.gugu-auth-google, .gugu-auth-submit) { border-radius: var(--radius-xl); font-size: var(--font-size-md); line-height: var(--lh-title); }
+.gugu-auth-page[data-mobile] .gugu-auth-input[type='email'] { font-size: var(--font-size-md); border-inline-width: 0; line-height: var(--lh-title); }
 .gugu-auth-page[data-mobile] [data-slot='button']:not(.gugu-auth-account-link) { min-height: var(--control-h-touch); }
 
 .gugu-auth-error a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 
 .gugu-auth-page .gugu-auth-account-link { position: fixed; right: max(24px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 2; min-height: 36px; height: auto; padding: 8px 10px; gap: 6px; color: var(--text-secondary); font-size: var(--font-caption); font-weight: 400; -webkit-app-region: no-drag; }
 @media (hover: hover) { .gugu-auth-page .gugu-auth-account-link:hover:not([data-disabled]) { color: var(--fg); background: var(--hover); } }
-.gugu-auth-page[data-mobile] .gugu-auth-account-link { right: max(16px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+.gugu-auth-page[data-mobile] .gugu-auth-account-link {
+  right: max(var(--spacing-lg), env(safe-area-inset-right));
+  padding-inline-end: 0;
+  border-inline-end-width: 0;
+  bottom: max(var(--spacing-xl), calc(env(safe-area-inset-bottom) + var(--spacing-sm)));
+  color: var(--fg);
+  font-weight: 500;
+  line-height: calc(16px * var(--text-scale, 1));
+}

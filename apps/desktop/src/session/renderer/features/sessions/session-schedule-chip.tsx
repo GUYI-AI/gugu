@@ -209,7 +209,7 @@ function useScheduleItemActions(schedule: SessionSchedule, machine: string | nul
 
 function renderScheduleItemDetails(schedule: SessionSchedule, when: string | null, attention: ReturnType<typeof scheduleAttention>,
   { locale, translate }: ReturnType<typeof useSessionMessages>) {
-  const rule = scheduleRuleText(schedule.trigger, locale);
+  const rule = scheduleRuleText(schedule.trigger, locale, translate);
   const last = schedule.lastRun;
   const lastWhen = last?.at != null ? formatScheduleWhen(last.at, locale, translate) : null;
   return (
@@ -219,7 +219,9 @@ function renderScheduleItemDetails(schedule: SessionSchedule, when: string | nul
         {schedule.title}
       </div>
       {attention && lastWhen ? (
-        <div className="text-xs text-[var(--warn-fg)]">{scheduleMissText(attention, last?.error?.code, lastWhen, translate)}</div>
+        <div className="text-xs text-[var(--warn-fg)]">{scheduleMissText(attention, last?.error?.code, lastWhen, translate)}
+          {/* The run's own error, as raised, after when it failed. */}
+          {attention === 'failed' && last?.error?.message ? <span className="select-text break-words text-[var(--text-secondary)]"> {last.error.message}</span> : null}</div>
       ) : null}
       {rule ? (
         <div className="text-xs text-foreground-muted">

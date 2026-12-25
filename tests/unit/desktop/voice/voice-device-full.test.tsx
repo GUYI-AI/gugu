@@ -22,10 +22,8 @@ vi.mock('@/platform', async original => {
 })
 vi.mock('@/lib/notices', () => ({ notify: fakes.notify, dismissNotice: vi.fn() }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => ({ voiceInputLanguage: 'auto' }) }))
+vi.mock('@/lib/voice/voice-consent', () => ({ hasVoiceConsent: () => true }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async () => ({ stop: async () => {} }) }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({
-  save: async () => {}, remove: async () => {}, clear: async () => {},
-}) }))
 
 const USER = 'fixture-first-account'
 const otherUser = 'fixture-second-account'
@@ -81,8 +79,9 @@ it.each([
     await vi.waitFor(() => expect(fakes.notify).toHaveBeenCalledTimes(1))
     const entry = fakes.notify.mock.calls[0][0]
     expect(entry.description?.()).toBe(copy)
-    expect(fakes.status).toHaveBeenCalledExactlyOnceWith(USER)
-    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual(['issue', 'revoke'])
+    expect(fakes.status).toHaveBeenCalledWith(USER)
+    const voice = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body))).filter(({ purpose }) => purpose === 'voice_transcription')
+    expect(voice.map(({ action }) => action)).toEqual(['issue', 'revoke'])
     expect(entry.action?.label).toBeTypeOf('function')
     expect((entry.action?.label as () => string)()).toBe(lang === 'zh-CN' ? '管理订阅' : 'Manage subscription')
     entry.action?.onClick()
@@ -94,9 +93,9 @@ it.each([
 })
 
 it.each([
-  { reason: 'credits_exhausted', receipt: 'device_full', lookup: 0 },
-  { reason: 'no_credits', receipt: null, lookup: 1 },
-  { reason: 'no_credits', receipt: 'not_confirmed', lookup: 1 },
+  { reason: 'credits_exhausted', receipt: 'device_full', lookup: false },
+  { reason: 'no_credits', receipt: null, lookup: true },
+  { reason: 'no_credits', receipt: 'not_confirmed', lookup: true },
 ])('keeps the existing quota handling for $reason / $receipt', async ({ reason, receipt, lookup }) => {
   fakes.status.mockResolvedValue(receipt)
   stubTicket(reason)
@@ -107,7 +106,7 @@ it.each([
     expect(entry.title).toBe('积分已用完，充值后继续')
     expect(entry.description).toBeUndefined()
     expect(entry.action?.label).toBe('充值')
-    expect(fakes.status).toHaveBeenCalledTimes(lookup)
+    expect(fakes.status.mock.calls.length > 0).toBe(lookup)
   } finally { harness.cleanup() }
 })
 

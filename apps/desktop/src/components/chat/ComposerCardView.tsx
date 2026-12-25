@@ -9,7 +9,6 @@ import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
 import { readFileLinkLines, type FileLinkLine } from '@gugu/core/shared/ui/fileLinkLines'
 import { FileMark } from '@gugu/session-ui/file-mark'
-import { composerCardCopy } from '../../lib/composerCardCopy'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { Check, Clock, Sparkles } from '@/lib/icons'
 import { AgentHarnessIcon, EngineIcon } from '../AgentHarnessIdentity'
@@ -37,20 +36,9 @@ import { agentCardBirth } from '../../lib/messages/pendingAgentCardBridge'
  * 卡的记号:Agent 卡 画接手那个 agent 的引擎字形(和侧栏会话行同一枚),已安排卡画一枚钟。
  * 不知道是哪个 agent(引用块里引卡的是人)时画一枚通用的星。
  */
-function ComposerCardMark({ type, agentUserId, size }: { type: ComposerCard['type']; agentUserId: string | null; size: number }) {
+export function ComposerCardMark({ type, agentUserId, size }: { type: ComposerCard['type']; agentUserId: string | null; size: number }) {
   if (type === 'schedule') return <Clock size={size} />
   return agentUserId ? <AgentHarnessIcon agentId={agentUserId} size={size} /> : <Sparkles size={size} />
-}
-
-/** 引用块里的卡头「✳ 新任务」(agent 回群时引的是它那张卡):引的那一条是谁的不用说,卡上写着。 */
-export function ComposerCardHead({ type, agentUserId }: { type: ComposerCard['type']; agentUserId: string | null }) {
-  const { t } = useTranslation('messaging')
-  return (
-    <span className="inline-flex items-center gap-1 align-middle">
-      <ComposerCardMark type={type} agentUserId={agentUserId} size={12} />
-      {t(composerCardCopy[type].head)}
-    </span>
-  )
 }
 
 /**
@@ -198,7 +186,7 @@ function agentCardRecipient(
  * Agent 卡 / 已安排卡的那一面:卡头(记号、是什么、时刻)、原话,底下一行由调用方给。只管长相,❌ 读任何数据 ——
  * 群里的卡(ComposerCardView)和示例项目(#709)里那张预先写好的卡画的是同一面。
  */
-export function ComposerCardFrame({ cardType, mark, title, time, star, text, onOpen, tour, links = false, arrivalId, children }: {
+function ComposerCardFrame({ cardType, mark, title, time, star, text, onOpen, tour, links = false, arrivalId, children }: {
   cardType: ComposerCard['type']
   mark: ReactNode
   title: string
@@ -249,7 +237,7 @@ export function ComposerCardFrame({ cardType, mark, title, time, star, text, onO
 }
 
 /** Agent 卡 最后一行「交给 谁 · 在哪 …… 状态」。 */
-export function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
+function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
   agentName: string
   /** The agent, or null on a card drawn from its send before the host has made the agent (its face is a placeholder). */
   agentUserId: string | null
@@ -274,7 +262,7 @@ export function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
  * 行尾那一格,和侧栏会话行同一枚字形(AgentStatusGlyph,同一个 presentAgentStatus):在跑 = 字形在转、后台在跑 = 同一个字形停住、
  * 需要你 = 感叹号字形、出错 = 红点;做完(空闲)= 勾;归档 / 离线不画。
  */
-export function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
+function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
   const { t } = useTranslation('common')
   if (!status || status === 'pending' || status === 'starting' || status === 'resuming' || status === 'removed' || status === 'archived' || status === 'offline') return null
   if (status === 'idle') return <Check role="img" aria-label={t('agentStatus.idle')} size={14} className="text-[var(--muted-fg)]" />

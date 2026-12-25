@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities';
 import { notify } from '@/lib/notices'
 import { i18n } from '@/i18n'
 import '@/lib/connection-copy'
@@ -53,6 +54,7 @@ export function GithubDeviceFlowModal({ host, ...props }: GithubDeviceFlowModalP
 function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubDeviceFlowModalProps, 'host'>) {
   const { toast } = useToast();
   const { translate } = useSessionMessages();
+  const feedback = useCapability('feedback');
   const library = useLibraryHost();
   const events = library.github;
   const cancelGithubConnect = useCallback(() => {
@@ -68,12 +70,9 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<GitHubUser | null>(null);
-  const [browserOpening, setBrowserOpening] = useState(false);
-  const [browserOpenCountdown, setBrowserOpenCountdown] = useState(3);
 
   const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const hasAutocopied = useRef(false);
-  const hasOpenedBrowser = useRef(false);
   const authSucceededRef = useRef(false);
 
   // Cancel the auth flow if the modal is dismissed before auth completes
@@ -114,7 +113,6 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
     setUser(null);
     setCopied(false);
     hasAutocopied.current = false;
-    hasOpenedBrowser.current = false;
   }, []);
 
   const copyToClipboard = useCallback(
@@ -160,29 +158,10 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
       setVerificationUri(data.verificationUri);
       setTimeRemaining(data.expiresIn);
 
-      // Auto-copy code
+      // Auto-copy code. The page itself opens only from the button or its keys.
       if (!hasAutocopied.current) {
         hasAutocopied.current = true;
         void copyToClipboard(data.userCode, true);
-
-        // Show countdown and open browser after 3 seconds
-        setBrowserOpening(true);
-        let countdown = 3;
-        const countdownTimer = setInterval(() => {
-          countdown--;
-          setBrowserOpenCountdown(countdown);
-          if (countdown <= 0) {
-            clearInterval(countdownTimer);
-          }
-        }, 1000);
-
-        setTimeout(() => {
-          setBrowserOpening(false);
-          if (!hasOpenedBrowser.current) {
-            hasOpenedBrowser.current = true;
-            void rpc.app.openExternal(data.verificationUri);
-          }
-        }, 3000);
       }
     });
 
@@ -342,12 +321,6 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
               </div>
             </div>
 
-            {browserOpening ? (
-              <div className="rounded-lg border border-border-info bg-background-info p-3 text-sm text-foreground-info">
-                {translate('github.deviceOpening', { seconds: browserOpenCountdown })}
-              </div>
-            ) : null}
-
             <div className="flex items-center justify-between gap-3 text-xs text-foreground-muted">
               <div className="flex min-w-0 items-center gap-2">
                 <LoadingIndicator size="inline" />
@@ -356,13 +329,13 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
                   <span>{translate('github.deviceExpiresIn', { time: formatTime(timeRemaining) })}</span>
                 ) : null}
               </div>
-              <button
+              {feedback && <button
                 type="button"
                 onClick={() => openShellFeedback()}
                 className="shrink-0 underline-offset-3 hover:text-foreground hover:underline focus:text-foreground focus:underline"
               >
                 {translate('github.deviceHelp')}
-              </button>
+              </button>}
             </div>
           </>
         )}
@@ -387,7 +360,7 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copied ? translate('github.deviceCodeCopied') : translate('github.deviceCopyAction')}
             </Button>
-            <Button onClick={openGitHub} disabled={!verificationUri || browserOpening}>
+            <Button onClick={openGitHub} disabled={!verificationUri}>
               <ExternalLink className="h-4 w-4" />
               {translate('github.deviceOpenAction')}
             </Button>

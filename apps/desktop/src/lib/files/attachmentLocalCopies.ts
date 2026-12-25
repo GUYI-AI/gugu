@@ -18,6 +18,14 @@ export async function localAttachmentCopy(sha256: string | null, contentType = '
   return keptAttachmentCopy(sha256, contentType)
 }
 
+/** Whether this machine has a sha's bytes, without reading them. */
+export async function hasLocalAttachmentCopy(sha256: string | null, contentType = ''): Promise<boolean> {
+  if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256)) return false
+  const native = await nativeLocalBytes(sha256, contentType)
+  if (native) { await native.release(); return true }
+  return !mainKeepsFiles && !!await (await attachmentCache()).match(fullKey(fileReader().accountId, sha256))
+}
+
 /** The same bytes as an address a `<video>` reads in ranges: main's own, or a URL of what this renderer kept. */
 export async function localAttachmentUrl(sha256: string | null, contentType = ''): Promise<{ url: string; release(): Promise<void> } | null> {
   if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256)) return null

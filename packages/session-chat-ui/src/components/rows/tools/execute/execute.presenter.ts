@@ -12,6 +12,10 @@ function isStructuredRawOutput(value: string): boolean {
   }
 }
 
+/** What a command handed back as raw output, when that is text for a person (❌ the adapter's JSON envelope). */
+export const plainRawOutput = ({ rawOutput }: { rawOutput?: string }) =>
+  rawOutput !== undefined && !isStructuredRawOutput(rawOutput) ? rawOutput : undefined;
+
 export function executeFromItem(
   item: Extract<ToolNode, { kind: 'execute-tool-call' }>,
   ctx: SegmentCtx
@@ -34,11 +38,7 @@ export function executeFromItem(
     // out of the default disclosure as well when terminal output is present.
     // A raw output is retained only when it is the sole result, so providers
     // that have no terminal output do not lose their only user-facing text.
-    ...(outputText === undefined &&
-    item.rawOutput !== undefined &&
-    !isStructuredRawOutput(item.rawOutput)
-      ? { result: item.rawOutput }
-      : {}),
+    ...(outputText === undefined && plainRawOutput(item) !== undefined ? { result: item.rawOutput } : {}),
     status: item.status,
     awaitingPermission: ctx.pendingToolCallIds().has(item.toolCallId),
     startedAt: 0,

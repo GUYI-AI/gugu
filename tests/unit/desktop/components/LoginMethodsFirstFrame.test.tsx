@@ -18,11 +18,6 @@ vi.mock('@/lib/googleLogin', () => {
   const idle = { phase: 'idle', busy: false }
   return { googleLogin: { get available() { return fixture.available }, getSnapshot: () => idle, subscribe: () => () => undefined } }
 })
-vi.mock('@/features/team/context', () => { const api = {}; return { useTeamApi: () => api } })
-vi.mock('@/features/team/invitation', () => {
-  const idle = { version: 0, pending: false, invalid: false }
-  return { teamInvitation: { getSnapshot: () => idle, subscribe: () => () => undefined, readLink: () => null } }
-})
 vi.mock('@/pages/login/AuthBrandMotion', () => ({ AuthBrandMotion: () => null }))
 vi.mock('@/pages/login/signupConsentRuntime', () => ({ signupConsentAdapter: { enabled: false } }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
@@ -81,17 +76,4 @@ it('does not request public provider settings even after effects run', async () 
   await act(async () => { root.render(<LoginPage />) })
   await act(async () => { await vi.advanceTimersByTimeAsync(20) })
   expect(fetchSettings.mock.calls.map(([url]) => new URL(url).pathname)).not.toContain('/auth/v1/settings')
-})
-
-it.each([true, false])('uses the same platform Google capability in the real team pane (%s)', async available => {
-  fixture.available = available
-  fixture.pending = false
-  await act(async () => { root.render(<LoginPage />) })
-  await act(async () => { await vi.advanceTimersByTimeAsync(20) })
-  expect(email()).not.toBeNull()
-  if (!available) expect(google()).toBeNull()
-  await act(async () => { host.querySelector<HTMLButtonElement>('button.gugu-auth-account-link')!.click() })
-  expect(host.querySelector('.gg-team-auth')).not.toBeNull()
-  expect(email()).not.toBeNull()
-  expect(google() !== null).toBe(available)
 })

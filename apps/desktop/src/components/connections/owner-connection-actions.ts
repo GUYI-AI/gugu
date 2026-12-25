@@ -14,6 +14,7 @@ import '@/lib/connection-copy'
 import { connectionActionNoticeScope,isQuietConnectionActionFailure,reportConnectionActionFailure } from './connection-action-notice'
 import { assertConnectionApplicationAvailable } from './connection-action-guard'
 import { connectionClientForRoute,type ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 function authorizationAccount(rows: Awaited<ReturnType<NonNullable<LibraryIntegrationsRpc['ownerAccounts']>>>, id: string) {
   const account = rows.find(row => row.accountId === id)
@@ -28,8 +29,8 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
   const bridge = connectionBridge(),store = host.connectionMetadata!
   const client = connectionClientForRoute(bridge.client,bridge.routing,route)
   const assertRoute = () => bridge.routing.assert(route,true)
-  const assertApplicationAvailable = (provider: string,requireReady = false,operationIds?: readonly string[]) => {
-    const scopeKey = keptOnPlatform(provider) ? 'platform' : deviceId ? `device:${deviceId}` : null
+  const assertApplicationAvailable = async (provider: string,requireReady = false,operationIds?: readonly string[]) => {
+    const scopeKey = await keptOnPlatform(provider) ? 'platform' : deviceId ? `device:${deviceId}` : null
     if (!scopeKey) throw new ConnectionError('device-required','CONNECTION_DEVICE_REQUIRED')
     return assertConnectionApplicationAvailable({ ownerId: store.ownerId,accountId: bridge.accountId,client,provider,scopeKey,
       requireReady,operationIds,changed: () => store.invalidate() })
@@ -63,7 +64,8 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     const stop = event.name === githubAuthErrorChannel.name ? host.github.onEvent(event,listener) : undefined
     return () => { listeners.delete(receive); stop?.() }
   }
-  const providerName = (provider: string) => builtinConnectionCatalog(i18n.language).find(app => app.id === provider)?.name ?? provider
+  // Names only: the custody answer does not change a name.
+  const providerName = (provider: string) => builtinConnectionCatalog(i18n.language,false).find(app => app.id === provider)?.name ?? provider
   function message(error: unknown,provider = 'github',failure = 'connectFailed') {
     const { code,errorType } = (error ?? {}) as { code?: string; errorType?: string }
     if (error instanceof ConnectionError) {
@@ -103,7 +105,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
   function assertIntent(intent: ConnectionAuthorizationIntent) {
     if (generations.get(intent.providerId) !== intentGenerations.get(intent)) throw new ConnectionError('intent-changed','CONNECTION_AUTHORIZATION_CANCELLED')
   }
-  const keptOnPlatform = (provider: string) => builtinConnectionCatalog('en-US').find(row => row.id === provider)?.auth.methods
+  const keptOnPlatform = async (provider: string) => builtinConnectionCatalog('en-US',await capabilityOffered('cloud_computer')).find(row => row.id === provider)?.auth.methods
     .some(method => (method.kind === 'form' || method.kind === 'mcp-oauth') && method.custody === 'platform') ?? false
   async function beginNative(provider: string,accountId: string | null = null) {
     if (!deviceId) throw new ConnectionError('device-required','CONNECTION_DEVICE_REQUIRED')
@@ -150,7 +152,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     return result
   }
   async function connect(provider: string,credentials: IntegrationCredentials,editAccountId?: string) {
-    if (keptOnPlatform(provider)) {
+    if (await keptOnPlatform(provider)) {
       const intent = await intents.begin(provider,'platform',null,editAccountId ?? null)
       const fields = Object.fromEntries(Object.entries(credentials).filter((entry): entry is [string,string] => typeof entry[1] === 'string'))
       await assertApplicationAvailable(provider,true)
@@ -161,7 +163,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     return authorizeOnDevice(provider,() => base.integrations.connect(provider,credentials,editAccountId,true),editAccountId)
   }
   async function authorize(provider: string) {
-    if (!keptOnPlatform(provider)) return authorizeOnDevice(provider,() => base.integrations.authorize(provider,true))
+    if (!await keptOnPlatform(provider)) return authorizeOnDevice(provider,() => base.integrations.authorize(provider,true))
     browsers.get(provider)?.abort()
     const controller = new AbortController(),signal = controller.signal
     browsers.set(provider,controller)

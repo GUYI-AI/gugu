@@ -10,7 +10,7 @@ interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
   /** dot 没有字。 */
   children?: ReactNode
   tone?: 'default' | 'accent' | 'danger' | 'ok' | 'warn'
-  /** count = 圆形计数徽标(最小 18×18);dot = 不带数的小灰点(有新消息、没有叫到你,#2548)。 */
+  /** count = 圆形计数徽标(最小 18×18,数永远完整:不截断、不收窄,「99+」也整个显示);dot = 不带数的小灰点(有新消息、没有叫到你,#2548)。 */
   shape?: 'pill' | 'count' | 'dot'
   /** plain = 列表里的附属文字,不铺标签底板。 */
   appearance?: 'filled' | 'plain'
@@ -27,7 +27,7 @@ export function Chip({ children, tone = 'default', shape = 'pill', appearance = 
       data-appearance={appearance === 'plain' ? 'plain' : undefined}
       className={cn('gg-chip', className)}
     >
-      {typeof children === 'string' ? <span className="truncate">{children}</span> : children}
+      {typeof children === 'string' && shape !== 'count' ? <span className="truncate">{children}</span> : children}
     </span>
   )
 }

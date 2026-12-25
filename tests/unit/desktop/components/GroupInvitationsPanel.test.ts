@@ -1,16 +1,23 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GroupInvitationsPanel } from '../../../../apps/desktop/src/components/contacts/GroupInvitationsPanel'
+import { createElement, Fragment } from 'react'
+import { GroupInvitationRow } from '../../../../apps/desktop/src/components/contacts/GroupInvitationsPanel'
+import { useContactsStore } from '../../../../apps/desktop/src/store/contactsContext'
 import { NewFriendsPanel } from '../../../../apps/desktop/src/components/NewFriendsPanel'
 import { decideGroupInvitation } from '../../../../apps/desktop/src/lib/groupInvitations'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
-vi.mock('../../../../apps/desktop/src/lib/groupInvitations', () => ({ decideGroupInvitation: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/groupInvitations', async (original) => ({ ...await original<object>(), decideGroupInvitation: vi.fn() }))
 const invitation = {
   id: 'invite-1', chat_id: 'group-1', group_name: '论文评审', inviter_user_id: 'agent-a', inviter_type: 'agent' as const, inviter_name: '研究助手', inviter_owner_name: '小王',
   invitee_user_id: 'agent-b', invitee_name: '审稿助手', invitee_type: 'agent' as const, decision_user_id: 'owner-b',
   owner_will_join: true, message: '请来讨论实验结果', status: 'pending' as const, created_at: '2026-09-20T12:00:00Z',
+}
+/** The invitation rows as 「新的请求」 lists them, one per invitation the store holds. */
+function GroupInvitationsPanel() {
+  const { groupInvitations } = useContactsStore()
+  return createElement(Fragment, null, ...groupInvitations.map((invitation) => createElement(GroupInvitationRow, { key: invitation.id, invitation, phone: false })))
 }
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness(); vi.clearAllMocks() })
@@ -46,6 +53,19 @@ describe('group invitation owner consent', () => {
     await act(async () => decision.resolve())
     expect(order).toEqual(['requests'])
     expect(accept.disabled).toBe(false)
+  })
+  it('names the inviter and my Agent as I call them', async () => {
+    await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
+      contacts: { groupInvitations: [invitation], contacts: [
+        { id: 'agent-a', type: 'agent', display_name: '研究助手', avatar: null, alias: '小研' },
+        { id: 'agent-b', type: 'agent', display_name: '审稿助手', avatar: null, alias: '我的审稿' },
+      ] },
+    })
+    const text = harness.container.querySelector('[data-testid="group-invitation"]')!.textContent
+    expect(text).toContain('小研')
+    expect(text).toContain('我的审稿')
+    expect(text).not.toContain('研究助手')
+    expect(text).not.toContain('审稿助手')
   })
   it('shows the inviter\'s own note, not the one written for them when they gave none', async () => {
     await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
@@ -85,14 +105,12 @@ describe('group invitation owner consent', () => {
     expect(decideGroupInvitation).toHaveBeenCalledWith('invite-1', false)
     expect(refreshChats).not.toHaveBeenCalled()
   })
-  it('shows the pending invitation on its own discoverable requests tab (phone)', async () => {
+  it('lists the pending invitation in the one list on the phone, without tabs', async () => {
     await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onBack: () => {} }), {
       contacts: { groupInvitations: [invitation] },
     })
-    const tab = [...harness.container.querySelectorAll('[role="tab"]')].find((element) => element.textContent?.includes('群聊')) as HTMLButtonElement // @@@6418 页签改名「群聊」:群邀请 + 入群申请
-    expect(tab.textContent).toContain('1')
-    await clickElement(tab)
-    expect(harness.container.querySelector('#gg-req-panel-groups')?.hasAttribute('hidden')).toBe(false)
+    expect(harness.container.querySelectorAll('[role="tab"]')).toHaveLength(0)
+    expect(harness.container.querySelector('[data-testid="new-requests-list"] [data-invitation-id="invite-1"]')).not.toBeNull()
   })
   it('does not present failed loading as an empty inbox', async () => {
     await renderWithAppProviders(harness, createNode(NewFriendsPanel), {

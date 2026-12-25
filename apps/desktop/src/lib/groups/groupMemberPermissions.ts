@@ -7,14 +7,18 @@ export function isGroupManagerRole(role: string | null | undefined): boolean {
   return role === 'owner' || role === 'admin'
 }
 
-/** Agent ownership and current source-group authority are independent listen-mode rights. */
+/**
+ * Agent ownership and current source-group authority are independent listen-mode rights. What a group bot receives is
+ * the group managers' alone, not its creator's (gugu-dev#2745; chat.set_agent_listen_mode_as holds the same rule).
+ */
 export function canEditAgentListenMode(
   profile: { type: 'human' | 'agent'; ownerUserId?: string | null },
   currentUserId: string | null,
   settings: { my_role: string | null; can_manage: boolean } | null,
+  isBot = false,
 ): boolean {
   return !!currentUserId && profile.type === 'agent' && (
-    profile.ownerUserId === currentUserId ||
+    (profile.ownerUserId === currentUserId && !isBot) ||
     (settings?.can_manage === true && isGroupManagerRole(settings.my_role))
   )
 }

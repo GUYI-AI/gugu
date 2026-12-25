@@ -5,6 +5,7 @@ import { page } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
+import { AuthContext } from '@/store/auth'
 import '@/styles/tokens.css'
 
 const hostState = vi.hoisted(() => ({ kind: 'capacitor' as 'capacitor' | 'electron' }))
@@ -65,7 +66,61 @@ it('retains the desktop login layout at the same wide size', async () => {
   root.render(<LoginPage />)
   await until('the desktop login form is ready', () => !!host.querySelector('input[type="email"]'))
   expect(host.querySelector('.gugu-auth-brand')!.getBoundingClientRect().width).toBeGreaterThan(500)
+  expect(host.querySelector<HTMLImageElement>('img.gugu-auth-logo')!.getAttribute('src')).toContain('gugu-icon-512.png')
+  expect(host.querySelector('img.gugu-auth-phone-illustration')).toBeNull()
   expect(host.querySelector('input')!.getBoundingClientRect().height).toBe(40)
+})
+
+
+it('shows an expired personal login at the F69 viewport', async () => {
+  hostState.kind = 'capacitor'
+  document.documentElement.setAttribute('data-theme', 'light')
+  await page.viewport(348, 694)
+  await i18n.changeLanguage('zh-CN')
+  root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
+    <LoginPage />
+  </AuthContext.Provider>)
+  const rootPage = page.getByTestId('login-page')
+  await expect.element(rootPage).toBeVisible()
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
+  expect(rootPage.element().querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('')
+  expect(rootPage.element().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const form = host.querySelector<HTMLElement>('.gugu-auth-login')!
+  const illustration = form.querySelector('img.gugu-auth-phone-illustration')!
+  const title = form.querySelector('h1')!
+  const subtitle = form.querySelector('.gugu-auth-heading p')!
+  const label = form.querySelector('label')!
+  const submit = form.querySelector('button[type="submit"]')!
+  const typography = (el: Element) => {
+    const { fontSize, lineHeight } = getComputedStyle(el)
+    return [fontSize, lineHeight]
+  }
+  expect([illustration.getBoundingClientRect().width, illustration.getBoundingClientRect().height]).toEqual([48, 48])
+  expect(getComputedStyle(illustration).objectFit).toBe('contain')
+  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+    expect(getComputedStyle(link).textUnderlineOffset).toBe('4px')
+  }
+  expect(form.getBoundingClientRect().left).toBe(24)
+  expect(form.getBoundingClientRect().top).toBe(32)
+  expect(typography(title)).toEqual(['24px', '32px'])
+  expect(typography(subtitle)).toEqual(['14px', '20px'])
+  expect(typography(label)).toEqual(['15px', '20px'])
+  expect(getComputedStyle(label).fontWeight).toBe('500')
+  expect(getComputedStyle(form.querySelector('input[type="email"]')!).fontSize).toBe('16px')
+  expect(getComputedStyle(submit).opacity).toBe('0.58')
+  expect(getComputedStyle(submit).justifyContent).toBe('center')
+  expect(getComputedStyle(form.querySelector('.gugu-auth-legal')!).lineHeight).toBe('16px')
+  expect(typography(submit)).toEqual(['16px', '24px'])
+  const ink = getComputedStyle(title).color
+  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+    const { color, fontWeight, textDecorationLine } = getComputedStyle(link)
+    expect([color, fontWeight, textDecorationLine]).toEqual([ink, '500', 'underline'])
+  }
+  if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
+    await document.fonts.ready
+    await page.screenshot({ path: '__screenshots__/phone-2694-D/F69.png', animations: 'disabled' })
+  }
 })
 
 // @@@phone-keyboard-inset - The login page is outside the product's shell: it ends above the keyboard itself and scrolls,

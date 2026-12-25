@@ -2,9 +2,10 @@ import { useLayoutEffect, useState } from 'react'
 import { isElementVisible } from '@/lib/elementVisibility'
 import { isDom } from '@shared/dom-realm'
 
-// The phone bar's actual box includes its token height, lower gap and safe area.
-const ANCHORS = '[data-slot="composer"], [data-phone-shell] [data-phone-tabbar]'
-// Product spacing: the notice stack ends 8px above every visible composer or phone bar.
+// The phone bar's actual box includes its token height, lower gap and safe area. A selection bar (contacts,
+// conversations) is the topmost of these while it is up: a batch's result is told right above the actions that ran it.
+const ANCHORS = '[data-slot="composer"], [data-phone-shell] [data-phone-tabbar], [data-contacts-selection-bar], [data-conversation-selection-bar]'
+// Product spacing: the notice stack ends 8px above every visible composer, phone bar or selection bar.
 const COMPOSER_GAP = 8
 // One notice of the strip (Sonner's own mark).
 const NOTICE = '[data-sonner-toast]'

@@ -1,13 +1,12 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import type { ChildProcess } from 'node:child_process';
-import type { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
+import type { PtyProcess } from '@gugu/session-core/pty';
+import { NodePtySpawner } from '@gugu/session-core/pty/node';
 import type { AgentAuthContext, AgentAuthStatus, SubscriptionUsageReading, SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins';
 import { log } from '@gugu/session-shared/logger';
 import { clampPercent, finiteNumber, usageUnavailable } from '../../helpers/subscription';
-import { accountFingerprint, createAgyProbeRoot } from './acp-tier';
+import { accountFingerprint, createAgyProbeProfile } from './acp-tier';
 import { rememberAgyAccount } from './account-memory';
 
 /**
@@ -28,10 +27,17 @@ import { rememberAgyAccount } from './account-memory';
  *
  * ## How
  *
- * agy runs interactively in a pseudo-terminal (`script`) on a probe copy of the account's root (`createAgyProbeRoot`: the
- * same sign-in, no MCP servers). `--settings` ("for this session only, never saved") points `statusLine` at a command that
- * appends each payload to a file in the probe's scratch directory. The first payload with both `email` and `quota` is the
- * reading, and the process tree is stopped.
+ * agy runs interactively in a pseudo-terminal (node-pty, the same one Gugu's terminal sessions use; ConPTY on Windows) on
+ * a probe profile of the account (`createAgyProbeProfile`: the same sign-in, no MCP servers, never the person's own
+ * `~/.gemini`). `--settings` ("for this
+ * session only, never saved") points `statusLine` at a command that appends each payload to a file in the probe's scratch
+ * directory, which is agy's working directory. The first payload with both `email` and `quota` is the reading, and the
+ * process tree is stopped.
+ *
+ * agy runs the status-line command through the platform shell, in its own working directory. Measured on agy 1.5.32 in
+ * Windows 11 (signed out, payloads still arrive as `authenticating`): `%USERNAME%` expands and `$env:USERNAME` does not,
+ * so it is cmd, also with `SHELL=/bin/sh` in its environment; a relative file name lands in the working directory; a
+ * double quote inside the command breaks it (nothing runs), so the command names the file without a path or quotes.
  *
  * Measured on agy 1.5.27 (a signed-in macOS keychain account): the first payloads are `authenticating` with neither field
  * (agy is still loading its sign-in), then `initializing` with `email`, then `quota` arrives while still `initializing`,
@@ -42,21 +48,27 @@ import { rememberAgyAccount } from './account-memory';
 
 const TIMEOUT_MS = 30_000;
 const POLL_MS = 250;
+/** The pty's tree gets SIGTERM, then SIGKILL two seconds later (PosixPtyTerminator); ConPTY closes at once. */
+const STOP_MS = 5_000;
 const STATUS_FILE = 'status.jsonl';
+/** One payload per line: cmd's `more` ends each with a line break, `cat` does not. */
+const STATUS_LINE_COMMAND = process.platform === 'win32'
+  ? `more >> ${STATUS_FILE}`
+  : `cat >> ${STATUS_FILE}; echo >> ${STATUS_FILE}`;
 
 /**
  * The bucket ids agy 1.5.27 reports in the status line (measured), under the groups its `/usage` panel names
  * (https://antigravity.google/docs/cli/commands/usage: "Gemini models … and Claude and GPT models … share a weekly
  * limit and a five-hour limit").
  */
-export const ANTIGRAVITY_QUOTA_BUCKETS: Record<string, { group: string; windowMinutes: number }> = {
+const ANTIGRAVITY_QUOTA_BUCKETS: Record<string, { group: string; windowMinutes: number }> = {
   'gemini-5h': { group: 'Gemini models', windowMinutes: 300 },
   'gemini-weekly': { group: 'Gemini models', windowMinutes: 10_080 },
   '3p-5h': { group: 'Claude and GPT models', windowMinutes: 300 },
   '3p-weekly': { group: 'Claude and GPT models', windowMinutes: 10_080 },
 };
 
-export type AgyStatusLine = { email?: unknown; quota?: unknown; agent_state?: unknown };
+type AgyStatusLine = { email?: unknown; quota?: unknown; agent_state?: unknown };
 
 export async function readAntigravityStatusLineQuota(
   ctx: AgentAuthContext, signIn: AgentAuthStatus, timeoutMs = TIMEOUT_MS,
@@ -120,28 +132,32 @@ function failed(message: string): SubscriptionUsageReading {
 async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Promise<AgyStatusLine> {
   const managed = ctx.env.GEMINI_HOME?.trim();
   if (!managed) throw new Error('宿主没给 GEMINI_HOME，找不到 agy 的账号目录。');
-  if (process.platform === 'win32') throw new Error('Windows 上咕咕还不能在终端里起 agy，读不到它的额度。');
   const scratch = await mkdtemp(join(tmpdir(), 'gugu-agy-quota-'));
-  let owned: OwnedChild<ChildProcess & { stdout: Readable; stderr: Readable }> | undefined;
+  let pty: PtyProcess | undefined;
+  let exited: Promise<void> | undefined;
   try {
-    if (scratch.includes("'")) throw new Error(`临时目录名带引号:${scratch}`);
-    const root = await createAgyProbeRoot(managed, scratch);
+    const profile = await createAgyProbeProfile(managed, scratch);
     const status = join(scratch, STATUS_FILE);
     const settings = join(scratch, 'settings.json');
-    await writeFile(settings, JSON.stringify({ statusLine: { type: 'command', command: `cat >> '${status}'; echo >> '${status}'` } }), { mode: 0o600 });
-    const [command, args] = inTerminal(ctx.cli, ['--settings', settings]);
+    await writeFile(settings, JSON.stringify({ statusLine: { type: 'command', command: STATUS_LINE_COMMAND } }), { mode: 0o600 });
     let exit: string | undefined;
-    owned = spawnOwnedChild(command, args, {
+    // No input ever reaches agy's terminal (see above).
+    pty = await new NodePtySpawner().spawn({
+      command: ctx.cli,
+      args: ['--settings', settings],
       cwd: scratch,
-      env: { ...ctx.env, GEMINI_HOME: root, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', BROWSER: 'true', TERM: 'xterm-256color', SHELL: '/bin/sh' },
-      // No input ever reaches agy's terminal (see above). Not a pipe either: Node's pipes are sockets on macOS, where
-      // `script` exits at once ("tcgetattr/ioctl: Operation not supported on socket").
-      stdio: ['ignore', 'pipe', 'pipe'],
-      onError: error => { exit ??= error.message; },
+      cols: 120,
+      rows: 40,
+      env: {
+        ...ctx.env, ...profile,
+        AGY_CLI_DISABLE_AUTO_UPDATE: 'true', BROWSER: 'true', TERM: 'xterm-256color', SHELL: '/bin/sh',
+      },
     });
-    owned.child.on('exit', (code, signal) => { exit ??= `agy 提前退出了(${signal ?? code})。`; });
-    owned.child.stdout.resume();
-    owned.child.stderr.resume();
+    exited = new Promise(resolve => pty!.onExit(({ exitCode, signal }) => {
+      exit ??= `agy 提前退出了(${signal ?? exitCode})。`;
+      resolve();
+    }));
+    pty.onData(() => {});
     const started = Date.now();
     for (;;) {
       const payloads = (await readFile(status, 'utf8').catch(() => '')).split('\n').flatMap(line => {
@@ -157,22 +173,23 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
       await new Promise(resolve => setTimeout(resolve, POLL_MS));
     }
   } finally {
-    try { await owned?.stop({ graceMs: 500 }); }
-    catch (error) { log.error('Antigravity quota probe process tree did not stop', { pid: owned?.child.pid, error }); }
+    // The scratch directory goes only after agy has let go of it (Windows refuses to delete a file a process holds open).
+    if (pty && exited) await stopped(pty, exited);
     await rm(scratch, { recursive: true, force: true });
   }
 }
 
+async function stopped(pty: PtyProcess, exited: Promise<void>): Promise<void> {
+  pty.kill();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = await Promise.race([
+    exited.then(() => false),
+    new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(true), STOP_MS); }),
+  ]);
+  clearTimeout(timer);
+  if (late) log.error('Antigravity quota probe did not exit after it was stopped', { pid: pty.getPid?.() });
+}
+
 function hasQuota(payload: AgyStatusLine): boolean {
   return !!payload.quota && typeof payload.quota === 'object' && Object.keys(payload.quota).length > 0;
-}
-
-/** `script` gives agy a terminal: util-linux takes one command line (`-c`), BSD/macOS takes the argv after the log file. */
-function inTerminal(cli: string, args: string[]): [string, string[]] {
-  if (process.platform === 'darwin') return ['/usr/bin/script', ['-q', '/dev/null', cli, ...args]];
-  return ['script', ['-q', '-e', '-c', [cli, ...args].map(quote).join(' '), '/dev/null']];
-}
-
-function quote(arg: string): string {
-  return `'${arg.replace(/'/g, `'\\''`)}'`;
 }

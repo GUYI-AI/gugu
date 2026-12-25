@@ -49,6 +49,47 @@ describe('createWatchService', () => {
     }
   });
 
+  it.runIf(process.platform === 'linux').each(['docs', 'docs/sub'])('rebinds the shared %s tree when docs is replaced, even at the same inode', async relative => {
+    const root = await mkdtemp(path.join(tmpdir(), 'gugu-same-inode-'));
+    const replaced = path.join(realpathOrResolve(root), 'docs');
+    const child = path.join(realpathOrResolve(root), relative);
+    const opened: WatchKey[] = [], closed: WatchKey[] = [];
+    const sinks: WatchSink[] = [];
+    const service = createWatchService({ backend: {
+      async subscribe(key, sink, scope) {
+        opened.push(key);
+        sinks.push(sink);
+        scope.add(() => { closed.push(key); });
+      },
+    } });
+    try {
+      await mkdir(child, { recursive: true });
+      const changed = vi.fn();
+      const parent = service.watch(root, changed, { recursive: false });
+      const first = service.watch(child, vi.fn());
+      await Promise.all([parent.ready(), first.ready()]);
+      sinks[0]!.events([{ kind: 'update', path: child }, { kind: 'create', path: path.join(root, 'other') }]);
+      const peer = service.watch(child, vi.fn());
+      await peer.ready();
+      expect(opened).toHaveLength(2);
+      // Two create records can describe one removal and recreation. Keep the old leases alive across the new acquire.
+      sinks[0]!.events([{ kind: 'create', path: replaced }, { kind: 'create', path: replaced }]);
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+      expect(closed).toEqual([opened[1]]);
+      const a = service.watch(child, vi.fn()), b = service.watch(child, vi.fn());
+      await Promise.all([a.ready(), b.ready()]);
+      expect(opened).toHaveLength(3);
+      expect(opened[2]!.identity).toEqual(opened[1]!.identity);
+      await Promise.all([first.release(), peer.release()]);
+      expect(closed).toEqual([opened[1]]);
+      await Promise.all([a.release(), b.release(), parent.release()]);
+      expect(closed).toHaveLength(3);
+    } finally {
+      await service.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('applies debounce per consumer and forwards resync signals', async () => {
     vi.useFakeTimers();
     const root = await mkdtemp(path.join(tmpdir(), 'emdash-fs-watch-debounce-'));
@@ -113,9 +154,7 @@ describe('createWatchService', () => {
     }
   });
 
-  // Linux trees are directory-backed (@@@tree-by-directories in native-backend.ts): a recursive
-  // subscription opens no native watch of its own, so there is no subscription failure to surface.
-  it.skipIf(process.platform === 'linux')('surfaces watcher subscription failures through ready()', async () => {
+  it('surfaces watcher subscription failures through ready()', async () => {
     // @@@unique-missing-root(#6259) — 「不存在的根」必须只属于这一次运行。从前用
     // `tmpdir()/…-${Date.now()}`,并发的另一次运行同一毫秒拿到同名、先把它 mkdir 出来,这边的
     // ready() 就 resolve 了(mac1 16 路共用 TMPDIR 时 4/160 红);建出来的目录也从不删,TMPDIR 里攒了 777 个。

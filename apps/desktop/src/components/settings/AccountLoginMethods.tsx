@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
@@ -10,6 +10,8 @@ import { Button } from '../ui/Button'
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives'
 import { SettingsSelect } from './SettingsSelect'
 import { RefreshFailed } from '../ui/RefreshFailed'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { messageForUser } from '@/lib/userFacingError'
 
 type Action = 'email' | 'link' | 'unlink'
 
@@ -32,7 +34,19 @@ const loginMethodsModel = replica({
 })
 type Stage = 'idle' | 'verify' | 'email' | 'email-code' | 'unlink' | 'signout'
 
-export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string; onEmailChanged(email: string): void }) {
+function maskPhoneLoginAddress(address: string) {
+  const at = address.lastIndexOf('@')
+  return at > 0 ? `${Array.from(address)[0]} · · · ${address.slice(at)}` : address
+}
+function LoginMethodValue({ label, value, mobile, action }: { label: string; value: string; mobile: boolean; action?: ReactNode }) {
+  if (!mobile) return <SettingsRow title={label} description={value} control={action} />
+  return <>
+    <SettingsRow title={label} control={<span className="gg-settings-row-value">{maskPhoneLoginAddress(value)}</span>} />
+    {action}
+  </>
+}
+
+export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: { userId: string; mobile?: boolean; onEmailChanged(email: string): void }) {
   const { t } = useTranslation('settings')
   const service = useRef<AccountLinking | null>(null)
   const reading = useReplica(loginMethodsModel, [])
@@ -80,7 +94,7 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
     } else setStage(action === 'email' ? 'email' : 'unlink')
   }
   const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`) : userVisibleAuthError(reason)
-  const alert = error || (reading.state === 'error' ? errorText(reading.error) : '')
+  const alert = error
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
 
   const verificationRow = (methods: LoginMethodsView) => {
@@ -104,13 +118,22 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
         }) })}
       </div>} />
   }
+  const emailMethod = (current: LoginMethodsView) => {
+    const label = t('loginMethods.email')
+    const actionLabel = t('loginMethods.changeEmail')
+    if (!mobile) return <SettingsRow title={label} description={current.email} control={button(actionLabel, () => begin('email'), stage !== 'idle')} />
+    return <>
+      <LoginMethodValue label={label} value={current.email} mobile />
+      <Button className="gg-phone-settings-action" variant="ghost" size="sm" disabled={busy || stage !== 'idle'} onClick={() => begin('email')}>{actionLabel}</Button>
+    </>
+  }
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
     return <>
-      <SettingsRow title={t('loginMethods.email')} description={current.email} control={button(t('loginMethods.changeEmail'), () => begin('email'), stage !== 'idle')} />
-      <SettingsRow title="Google" description={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
-        control={current.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
+      {emailMethod(current)}
+      <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
+        action={current.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
           : accountGoogleAvailable() ? button(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
@@ -158,8 +181,7 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
       {reading.state === 'value' && <RefreshFailed reading={reading} />}
     </>}>
     {!methods ? (reading.state === 'error'
-      ? <SettingsRow title={t('loginMethods.email')} control={button(t('loginMethods.retry'), () => void reading.retry?.())} />
-      : ['email', 'google'].map(method => (
+      ? <SettingsRow title={t('loginMethods.email')} control={<ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />: ['email', 'google'].map(method => (
           <SettingsRow key={method} title={method === 'email' ? t('loginMethods.email') : 'Google'} description={<Unknown className="w-40" />} />
         ))) : linkedMethods(methods)}
     {stage === 'signout' && <SettingsRow description={t('loginMethods.unlinkNote')} control={button(t('loginMethods.retrySignOut'), () => { void run(controller => controller.finishUnlink()) })} />}

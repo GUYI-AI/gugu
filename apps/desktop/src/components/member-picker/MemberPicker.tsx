@@ -28,13 +28,19 @@ import { Marked, SelectionCheckbox } from '../contacts/ContactSearch'
 import { ContactsAzIndex } from '../contacts/ContactsLetterPicker'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
+import { useBackLayer } from '../ui/sheetStack'
 import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
-import { pickerModel, pickerSourceLabel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
+import { pickerModel, pickerSourceLabel, projectsOf, withMembers, type PickerEntry, type PickerSource } from './memberPickerModel'
+import { myBotList } from '../chat/useGroupBots'
+import { useReplica, valueOf } from '../../lib/replica'
+import { edition } from '@gugu/edition/renderer'
+import { Chip } from '../ui/Chip'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 
 /** 新建群聊与添加成员共用这一个外壳尺寸:桌面左栏来源 + 右栏列表,手机整屏。 */
@@ -52,6 +58,8 @@ type PickerSelection = {
 
 type MemberPickerProps = PickerSelection & {
   title: string
+  /** A phone bottom sheet supplies its shared title row; other pickers keep the page header. */
+  heading?: ReactNode
   confirmLabel: (count: number) => string
   onClose: () => void
   initialSelectedIds?: readonly string[]
@@ -74,29 +82,37 @@ type MemberPickerProps = PickerSelection & {
   /** 建群可以不选人；添加成员仍然至少选一人。 */
   allowEmptySelection?: boolean
   underlineMobileSources?: boolean
+  phoneCreateGroup?: boolean
+  /** gugu-dev#2745 This group's removed bots (adding members): listed under 外部接入; the viewer's other bots nowhere. */
+  returningBots?: ReadonlyMap<string, string | null>
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false }: MemberPickerProps) {
+export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
   useReadContacts()
-  const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
+  const { contacts: addressBook, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
+  const members = edition.directory.useMembers()
+  const contacts = useMemo(() => withMembers(addressBook, members.people), [addressBook, members.people])
+  // Someone from my organization is marked wherever they are listed, one of my friends included.
+  const inOrganization = useMemo(() => new Set(members.people.map((person) => person.id)), [members.people])
   const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
   const live = useLiveDeviceSessions()
   const [openedAt] = useState(() => Date.now())
-
+  const myBots = valueOf(useReplica(myBotList, []))
+  const bots = useMemo(() => ({ mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set(returningBots?.keys()) }), [myBots, returningBots])
 
   const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
-    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
-  [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
+    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots }),
+  [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied, bots])
   const { sources } = model
   const labelOf = (source: PickerSource) => pickerSourceLabel(source, t)
   const deviceLabelOf = (id: string): string | null => {
-    const key = model.sourcesOf(id).find((k) => k !== 'recent' && k !== 'people')
+    const key = model.sourcesOf(id).find((k) => k !== 'recent' && k !== 'people' && k !== 'external')
     const source = key ? sources.find((s) => s.key === key) : undefined
     return source ? labelOf(source) : null
   }
@@ -199,7 +215,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); activate(index) }
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); move(index, event.key, true) }
   }
-  const sourceControls = () => <MemberPickerSources mobile={mobile} underline={underlineMobileSources} searching={Boolean(result)}
+  const sourceControls = () => <MemberPickerSources mobile={mobile} underline={underlineMobileSources && !phoneCreateGroup} searching={Boolean(result)}
     value={result ? searchScope : source.key} onChange={pickSource} items={[
       ...(result ? [{ key: 'all', label: t('memberPicker.allResults'), count: searchRows.length, picked: 0 }] : []),
       ...sources.map(source => ({ key: source.key, label: labelOf(source),
@@ -241,20 +257,21 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         const row = visibleRows[index]!
         const id = row.entry.contact.id
         return (
-          <PickerOption row={row} index={index} mobile={mobile} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
-            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
+          <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
+            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
     />
   )
   const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
-  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back"><ChevronLeft size={18} /></IconButton> : null
+  useBackLayer(onBack && (() => onBack(selected)), mobile)
+  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back" data-phone-header-round={mobile && phoneCreateGroup ? '' : undefined} data-phone-page-back={mobile && phoneCreateGroup ? '' : undefined}><ChevronLeft size={18} /></IconButton> : null
   const showEmpty = (() => empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
     && sources.every(s => s.entries.length === 0))()
 
   const renderRows = () => {
     if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <AwaitingNetwork><p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p></AwaitingNetwork>
-    if (contacts.length === 0 && contactsStatus === 'error') return <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void refreshContacts()}>{t('common.retry')}</Button></div>
+    if (contacts.length === 0 && contactsStatus === 'error') return <ReadFailed kind="page" className="justify-center p-8" message={t('panel.contactsUnread')} onRetry={() => refreshContacts()} />
     if (showPeopleDenied) return <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
     return visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t(contacts.length === 0 ? 'createGroup.emptyContacts' : 'createGroup.noResults')}</p> : list
   }
@@ -298,16 +315,13 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
           }} /> : null}
         </div>
       </div>
+      {members.notice}
       {!loadingContacts && contactsStatus === 'ready' && selectionUnavailable ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('memberPicker.selectionUnavailable')}</p> : null}
       </>
   )
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
-      <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-        {backButton ?? (mobile ? closeButton : null)}
-        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{title}</h3>
-        {mobile && !backButton ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-phone-group-members={mobile && phoneCreateGroup || undefined} data-picker-empty={showEmpty ? '' : undefined}>
+      {heading ?? <MemberPickerHeader title={title} mobile={mobile} phoneCreateGroup={phoneCreateGroup} back={backButton} close={closeButton} />}
       {pickerBody()}
       {footer}
       {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{confirmButton()}</div>
@@ -316,16 +330,50 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   )
 }
 
+function MemberPickerHeader({ title, mobile, phoneCreateGroup, back, close }: {
+  title: string
+  mobile: boolean
+  phoneCreateGroup: boolean
+  back: ReactNode
+  close: ReactNode
+}) {
+  const standardPhone = mobile && !phoneCreateGroup
+  return (
+    <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pb-2' : '!px-5 !pt-4 !pb-3', standardPhone && '!pt-3')}>
+      {back ?? (mobile ? close : null)}
+      <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', standardPhone && 'text-center')}>{title}</h3>
+      {mobile && phoneCreateGroup && back ? null : mobile && !back ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : close}
+    </div>
+  )
+}
+
+function pickerOptionTime(mobile: boolean, where: string | null, time: string) {
+  return mobile || !where ? time : `${where}${metadataSeparator()}${time}`
+}
+
+/** The marks after the name, and the second line: on the phone the faint text goes below; on the desktop beside the
+ *  name, except a bot's 「…来取过」, which goes below there too. */
+function pickerOptionLines(mobile: boolean, bot: boolean, marks: ReactNode, faint: ReactNode, where: string | null) {
+  if (mobile) return { accessory: marks, subtitle: <>{where ? `${where} ` : ''}{faint}</> }
+  if (bot) return { accessory: marks, subtitle: faint }
+  return { accessory: <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>, subtitle: undefined }
+}
+
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */
-function PickerOption({ row, index, mobile, active, checked, locked, where, note, onToggle, onKeyDown }: {
+function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, tag, bot, onToggle, onKeyDown }: {
   row: Row
   index: number
   mobile: boolean
+  checkAtEnd: boolean
   active: boolean
   checked: boolean
   locked: boolean
   where: string | null
   note?: ReactNode
+  /** The organization's name for its section, when they are listed in its directory. */
+  tag: string | null
+  /** A group bot coming back (外部接入): 「name · where it runs」 and its 机器人 tag. */
+  bot: { origin: string | null } | null
   onToggle: () => void
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
 }) {
@@ -336,18 +384,20 @@ function PickerOption({ row, index, mobile, active, checked, locked, where, note
   const { status, presence } = useAgentDisplayStatus(isAgent ? contact.id : null)
   const { tone, label } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = displayName(contact)
-  const nameText = hit?.field === 'title' ? <Marked text={name} hits={hit.hits} /> : name
+  const marked = hit?.field === 'title' ? <Marked text={name} hits={hit.hits} /> : name
+  const nameText = bot?.origin ? <>{marked}{' · '}{bot.origin}</> : marked
   const hint = () => note
     ?? (hit && hit.field !== 'title' && hit.field !== 'device' && hit.field !== 'type' ? <Marked text={hit.text} hits={hit.hits} /> : null) // 设备在行尾、类型就是图标,❌ 再说一遍
     ?? (isAgent ? entry.session ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
   const faint = hint()
   const time = entry.lastAt ? formatCalendarDay(new Date(entry.lastAt).toISOString()) : ''
-  const marks = isAgent ? (
+  const marks = bot ? <Chip appearance="filled" className="shrink-0" data-bot-tag="">{t('message.botTag', { ns: 'messaging' })}</Chip> : isAgent ? (
     <span className="inline-flex shrink-0 items-center gap-1" title={label} aria-label={label}>
       <AgentHarnessIcon agentId={contact.id} size={14} />
       <AgentContactStatusMark tone={tone} />
     </span>
-  ) : null
+  ) : tag ? <Chip appearance="filled" className="shrink-0" data-organization-tag="">{tag}</Chip> : null
+  const lines = pickerOptionLines(mobile, !!bot, marks, faint, where)
   return (
     <ListRow
       role="option"
@@ -361,13 +411,13 @@ function PickerOption({ row, index, mobile, active, checked, locked, where, note
       mobile={mobile}
       className={cn(locked && 'opacity-60')}
       leading={<>
-        <SelectionCheckbox checked={checked} />
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 'md' : 'sm'} isAgent={isAgent} />
+        {!checkAtEnd && <SelectionCheckbox checked={checked} />}
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={checkAtEnd ? 36 : mobile ? 'md' : 'sm'} isAgent={isAgent} />
       </>}
       title={nameText}
-      accessory={mobile ? marks : <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>}
-      meta={mobile || !where ? time : `${where}${metadataSeparator()}${time}`}
-      subtitle={mobile ? <>{where ? `${where} ` : ''}{faint}</> : undefined}
+      accessory={lines.accessory}
+      meta={checkAtEnd ? <SelectionCheckbox checked={checked} /> : pickerOptionTime(mobile, where, time)}
+      subtitle={lines.subtitle}
       onClick={onToggle}
       onKeyDown={onKeyDown}
     />

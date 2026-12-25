@@ -1,4 +1,4 @@
-import { expertFacePicture } from '@/lib/expertFace';
+import { expertFace } from '@/lib/expertFace';
 import { contactsService } from '@/lib/contacts';
 import type { Expert } from '@/lib/experts';
 import { onSessionpageIdentityEvent } from '@renderer/lib/shell-port';
@@ -38,17 +38,20 @@ async function setAgentFace(agentUserId: string, expert: Expert): Promise<void> 
     await contactsService.uploadOwnedAgentAvatar(agentUserId, new File([picture], `expert-${expert.id}.${picture.type.split('/')[1] ?? 'png'}`, { type: picture.type }));
     return;
   }
-  const svg = await expertFacePicture(expert);
-  if (!svg) throw new Error(`no face for ${expert.slug}`);
-  await contactsService.uploadOwnedAgentAvatar(agentUserId, new File([await pngOf(svg, 256)], `${expert.slug}.png`, { type: 'image/png' }));
+  const face = expertFace(expert.slug);
+  if (!face) throw new Error(`no face for ${expert.slug}`);
+  await contactsService.uploadOwnedAgentAvatar(agentUserId, new File([await pngOf(face, 256)], `${expert.slug}.png`, { type: 'image/png' }));
 }
 
-async function pngOf(svg: string, size: number): Promise<Blob> {
+async function pngOf(face: { picture: string; color: string }, size: number): Promise<Blob> {
   const image = new Image(size, size);
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  image.src = face.picture;
   await image.decode();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
-  canvas.getContext('2d')!.drawImage(image, 0, 0, size, size);
+  const paint = canvas.getContext('2d')!;
+  paint.fillStyle = face.color;
+  paint.fillRect(0, 0, size, size);
+  paint.drawImage(image, 0, 0, size, size);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('the face did not encode')), 'image/png'));
 }

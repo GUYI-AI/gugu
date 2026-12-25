@@ -1,4 +1,3 @@
-import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useContactsPanelReads } from './contacts/useContactsPanelReads'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -37,7 +36,7 @@ import { ContactsSectionPane } from './contacts/ContactsSectionPane'
 import { useDesktopContactSearch } from './contacts/ContactsSearchPane'
 import type { ContactsRowHandlers } from './contacts/ContactRows'
 import { ContactSearch } from './contacts/ContactSearch'
-import { ContactsListDock } from './contacts/ContactsListDock'
+import { ContactsSelectionBar } from './contacts/ContactsListDock'
 import { GroupChatDetailPane } from './contacts/GroupChatDetailPane'
 import { sortGroupsByActivity } from './contacts/groupRowFacts'
 import { useToast } from './toastContext'
@@ -124,8 +123,8 @@ function NavButton({
 
 // 桌面左栏:新的请求 + 分组(一行一个,❌ 折叠展开)。点分组 → 右边大区域铺开这一组(ContactsSectionPane)。
 function ContactsThreeSectionSidebar({
-  mobile, searchField, pendingCount, sections, selectedSectionKey, onSelectSection, selectionMode, selectedContactIds, newFriendsActive,
-  onEnterSelectionMode, onFinishSelectionMode, onCreateGroupFromSelection, onSelectNewFriends, onSelectAddFriend,
+  mobile, searchField, pendingCount, sections, selectedSectionKey, onSelectSection, selectionMode, newFriendsActive,
+  onEnterSelectionMode, onFinishSelectionMode, onSelectNewFriends, onSelectAddFriend,
 }: {
   mobile?: boolean
   /** 搜索框(结果铺在右边大区域,见 ContactsSearchPane)。 */
@@ -135,11 +134,9 @@ function ContactsThreeSectionSidebar({
   selectedSectionKey: string | null
   onSelectSection: (key: string) => void
   selectionMode: boolean
-  selectedContactIds: Set<string>
   newFriendsActive?: boolean
   onEnterSelectionMode: () => void
   onFinishSelectionMode: () => void
-  onCreateGroupFromSelection: () => void
   onSelectNewFriends: () => void
   onSelectAddFriend: (mode: 'contact' | 'group', seed?: string) => void
 }) {
@@ -147,8 +144,8 @@ function ContactsThreeSectionSidebar({
     // @@@ui-ruler 导航列 = Pane nav:列宽 --nav-col-w、底色 --sidebar、右分隔线全由原语给,
     // 与会话列表同宽同色 —— 切 tab 时分隔线不再左右跳。
     <Pane paneRole="nav" mobile={mobile}>
-      {/* @@@4322-selection-dock 标题不再在多选态换成计数 —— 计数与批量动作一起收在底部坞里
-          （见 contacts/ContactsListDock.tsx）；头部只留稳定标题与模式进出，切模式时不再抖一下。
+      {/* @@@4322-selection-dock 标题不再在多选态换成计数 —— 桌面的计数与批量动作在右侧内容区底部的浮条里
+          （ContactsSelectionBar，见 contacts/ContactsListDock.tsx）；头部只留稳定标题与模式进出，切模式时不再抖一下。
           添加联系人走独立的 add_friend 路由（@@@add-friend-unify），不是「新的请求」。 */}
       <PaneHeader
         mobile={mobile}
@@ -170,12 +167,6 @@ function ContactsThreeSectionSidebar({
         <ContactsSectionNav sections={sections} selectedKey={selectedSectionKey} onSelect={onSelectSection}
           requests={{ count: pendingCount, active: !!newFriendsActive, disabled: selectionMode, onSelect: onSelectNewFriends }} />
       </div>
-      <ContactsListDock
-        mobile={mobile}
-        selectionMode={selectionMode}
-        selectedCount={selectedContactIds.size}
-        onCreateGroupFromSelection={onCreateGroupFromSelection}
-      />
     </Pane>
   )
 }
@@ -183,7 +174,7 @@ function ContactsThreeSectionSidebar({
 /**
  * 桌面详情列的外壳。原来四个分支各写一遍 `<main style>` + 一条 50px 空 header 条
  * （截图里 y≈77 那条只有线、上面什么都没有的横杠）。现在统一成 Pane detail + PaneHeader：
- * 列头有内容（当前联系人/群名），与会话头同高同线，切 tab 时标题基线不跳。
+ * 列头写这是什么资料（名字只在卡片上写一次），与会话头同高同线，切 tab 时标题基线不跳。
  */
 function CpaneShell({ title, overlay, children }: { title?: string; overlay?: ReactNode; children: ReactNode }) {
   return (
@@ -759,11 +750,10 @@ export const ContactsPanel = memo(function ContactsPanel({
   // ── three-section sidebar derived state ────────────────────────────────────
   const selectedSidebarContact = useMemo(
     () => contacts.find((c) => c.id === selectedContactId)
-      ?? sharedGroupAgents.find((c) => c.id === selectedContactId)
+      ?? [...sharedGroupAgents, ...sections.flatMap((s) => s.people)].find((c) => c.id === selectedContactId)
       ?? null,
-    [contacts, selectedContactId, sharedGroupAgents]
+    [contacts, selectedContactId, sharedGroupAgents, sections]
   )
-  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
   const selectedSidebarGroup = useMemo(
     () => groupChats.find((g) => g.id === selectedSidebarGroupId) ?? null,
     [groupChats, selectedSidebarGroupId]
@@ -901,7 +891,7 @@ export const ContactsPanel = memo(function ContactsPanel({
           })
           return (
             <CpaneShell
-              title={selectedShownName}
+              title={ct('profile.agentProfile')}
               overlay={
                 <>
                   {cpaneSettingsContact?.id === selectedSidebarContact.id ? (
@@ -939,7 +929,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         }
         // human contact — 设计稿人物 cpane = 仅头像/名称 + 发消息卡片；旧 HumanDetail 不在设计稿 → 不 stack。
         return (
-          <CpaneShell title={selectedShownName}>
+          <CpaneShell title={ct('profile.personProfile')}>
             <PersonContactProfileCard
               contact={selectedSidebarContact}
               onSwitchToChat={onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
@@ -965,15 +955,16 @@ export const ContactsPanel = memo(function ContactsPanel({
           selectedSectionKey={search.pane ? null : section.key}
           onSelectSection={(key) => { setQuery(''); setSelectedNav('contacts'); setSelectedSectionKey(key); closeDetail() }}
           selectionMode={contactSelectionMode}
-          selectedContactIds={selectedContactIds}
           newFriendsActive={!search.pane && selectedNav === 'new_friends'}
           onEnterSelectionMode={enterContactSelectionMode}
           onFinishSelectionMode={finishContactSelectionMode}
-          onCreateGroupFromSelection={() => setShowGroupModal(true)}
           onSelectNewFriends={selectNewFriends}
           onSelectAddFriend={selectAddFriendDesktop}
         />
-        {cpaneRight}
+        <ContactsSelectionBar open={contactSelectionMode} contacts={contacts} selectedIds={selectedContactIds} ownerId={user?.id} archive={removeOwnedAgent}
+          onSelectionChange={(left) => left.size ? setSelectedContactIds(left) : finishContactSelectionMode()} onCreateGroupFromSelection={() => setShowGroupModal(true)}>
+          {cpaneRight}
+        </ContactsSelectionBar>
         {groupModal}
         {groupInviteJoinModal}
       </div>

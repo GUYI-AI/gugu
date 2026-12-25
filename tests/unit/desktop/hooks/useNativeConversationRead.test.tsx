@@ -78,7 +78,7 @@ async function tick(ms = 500) {
 
 function chatView(openItem: ChatView['openItem']): ChatView {
   const noop = () => {}
-  const emptyFind = () => ({ total: 0, currentIndex: -1 })
+  const emptyFind = async () => ({ total: 0, currentIndex: -1 })
   return {
     composerSlot: null,
     heroSlot: null,

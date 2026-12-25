@@ -42,7 +42,7 @@ describe('conversation hooks remain semantic process steps', () => {
     await until('the reply appears', () => v.host.textContent?.includes('Fixture done.') === true);
     const head = v.host.querySelector<HTMLElement>('[data-conversation-part="head"]')!;
     expect(head.textContent).toContain('Fixture agent');
-    expect(head.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+    expect(head.querySelector('[data-slot="conversation-quote-line"]')).toBeNull();
     expect(v.host.querySelectorAll('[data-conversation-part="head"]')).toHaveLength(1);
     expect(v.host.querySelector('[data-conversation-step="wake"]')).toBeNull();
     expect(v.host.textContent).not.toContain('RAW-WAKE-991');
@@ -74,7 +74,7 @@ describe('conversation hooks remain semantic process steps', () => {
       expect(v.host.textContent).not.toContain('checking-a-long-command-line');
     }
     await until('the process shows the completion phrase', () => v.host.querySelector('[data-slot="conversation-process-steps"]')?.textContent?.includes('1 background command finished') === true);
-    expect(v.host.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+    expect(v.host.querySelector('[data-slot="conversation-quote-line"]')).toBeNull();
   });
 
   it.each(['notice', 'legacy'] as const)('keeps the reply before a %s Stop hook in its own bubble and starts a new segment', async mode => {
@@ -95,7 +95,7 @@ describe('conversation hooks remain semantic process steps', () => {
     expect(heads[1].textContent).not.toContain('Fixture agent');
     expect(heads[1].querySelector('[data-conversation-process]')).not.toBeNull();
     v.state.viewState.setCollapsed('hooks:process@stop-hook', true);
-    await until('the hook summary appears', () => v.host.textContent?.includes('triggered 1 hook') === true);
+    await until('the hook summary appears', () => v.host.textContent?.includes('1 hook') === true);
     expect(v.host.textContent).not.toContain('Stop says:');
     expect(v.host.textContent).not.toContain('Bash');
   });
@@ -123,7 +123,7 @@ describe('conversation hooks remain semantic process steps', () => {
     const reason = v.host.querySelector<HTMLElement>('[data-conversation-terminal-reason]');
     expect(reason).not.toBeNull();
     expect(reason!.closest('[data-slot="conversation-process-steps"]')).toBeNull();
-    expect(v.host.textContent).toMatch(/triggered 1 hook/i);
+    expect(v.host.textContent).toMatch(/1 hook/i);
     expect(v.host.textContent).not.toContain('Stop says:');
     reason!.querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
     await until('the full reason opens', () => v.host.querySelector('[data-conversation-terminal-reason]')?.textContent?.includes('Stop reason ending.') === true);
@@ -137,7 +137,7 @@ describe('conversation hooks remain semantic process steps', () => {
     await v.settle();
     expect(v.host.querySelectorAll('[data-conversation-part="head"]')).toHaveLength(1);
     expect(v.host.querySelector('[data-agent-conversation-message="narration"][data-conversation-part="body"]')).toBeNull();
-    expect(v.host.textContent).toMatch(/triggered 1 hook/i);
+    expect(v.host.textContent).toMatch(/1 hook/i);
     expect(v.host.textContent).not.toContain('SessionStart:compact says:');
     expect(v.host.querySelector('[data-slot="hook-notice"]')).toBeNull();
   });
@@ -152,8 +152,8 @@ describe('conversation hooks remain semantic process steps', () => {
     await v.settle();
     const runs = [...v.host.querySelectorAll<HTMLElement>('[data-slot="tool-run"]')];
     expect(runs).toHaveLength(2);
-    expect(runs[0].textContent).toMatch(/ran 1 shell command/i);
-    expect(runs[1].textContent).toMatch(/ran 1 shell command, triggered 1 hook/i);
+    expect(runs[0].textContent).toMatch(/1 command/i);
+    expect(runs[1].textContent).toMatch(/1 command, 1 hook/i);
     expect(v.host.textContent).not.toContain('Stop says:');
     expect(v.host.textContent).not.toContain('Bash');
     expect(v.host.querySelector('[data-conversation-step]')).toBeNull();

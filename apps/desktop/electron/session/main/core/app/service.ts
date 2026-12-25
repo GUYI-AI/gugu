@@ -2,6 +2,7 @@ import { exec } from '@gugu/core/local/childProcess';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
+import { canonicalPath } from '@gugu/session-core/files';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
 import { dialogWindowFor, getMainWindow } from '@main/app/window';
@@ -9,6 +10,7 @@ import { showContentContextMenu } from '@main/core/context-menu/content-context-
 import { defaultDownloadPath } from '@main/core/download-path';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
+import { revealFile } from './file-handlers';
 import { sessionHostCopy } from '@main/core/host-copy';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
@@ -116,6 +118,19 @@ async function resolveOpenablePath(rawPath: string, workspaceRoot?: string): Pro
     if (realPath === realRoot || realPath.startsWith(rootWithSep)) return realPath;
   }
   return resolveHomeJailedPath(rawPath);
+}
+
+/** The path a request names is not on this computer: the renderer says so in its own words. */
+export class PathNotOnThisComputer extends Error {
+  constructor(readonly path: string) {
+    super(`Not on this computer: ${path}`);
+  }
+}
+
+/** A folder that runs when opened: a macOS app or other bundle (`Contents/Info.plist`), whatever it is named. */
+async function isRunnableBundle(realDirectory: string): Promise<boolean> {
+  if (extname(realDirectory).toLowerCase() === '.app') return true;
+  return stat(join(realDirectory, 'Contents', 'Info.plist')).then(() => true, () => false);
 }
 
 /** 缩略图能画出来的那几种(#5269)。表在这里而不是复用拖放那份:那一份还管 HEIC 转码。 */
@@ -273,36 +288,21 @@ class AppService implements IInitializable, IDisposable {
 
   async showItemInFolder(rawPath: string): Promise<void> {
     const realPath = await resolveHomeJailedPath(rawPath);
-    shell.showItemInFolder(realPath);
+    await revealFile(realPath);
   }
 
   /**
-   * Restricted to the user home directory: terminal output drives these reads,
-   * and AI-injected paths must not be a vector for reading e.g. `/etc/passwd`.
-   * Symlinks are resolved before the home-jail check so they can't escape.
-   */
-  async readUserFile(rawPath: string, maxBytes = 1_048_576): Promise<{ content: string }> {
-    const realPath = await resolveHomeJailedPath(rawPath);
-    const stats = await stat(realPath);
-    if (stats.size > maxBytes) {
-      throw new Error(`File too large (${stats.size} bytes, max ${maxBytes})`);
-    }
-    const buffer = await readFile(realPath);
-    return { content: buffer.toString('utf8') };
-  }
-
-  /**
-   * 读一张**图**给渲染层显示(#5269)。与 `readUserFile` 同一道 home jail、同一套符号链接
-   * 先解析后判断 —— 这里只是把「读到的字节按 utf8 拼成字符串」换成「按 data URL 拼」:
-   * 图片是二进制,utf8 那条路会把它读成一堆替换字符。
+   * 读一张**图**给渲染层显示(#5269)。限在用户 home 目录里(符号链接先解析再判断,逃不出去):
+   * 终端输出和 AI 给的路径会驱动这一读,❌ 让它成为读 `/etc/passwd` 一类文件的口子。
    *
    * ⚠️ 只认图片扩展名。它的调用方是消息里的缩略图,给它一个 .env 的路径没有任何意义,
    * 而「能把任意文件读成 base64 递进渲染层」正是这道闸要防的那件事。
    */
   async readUserImageDataUrl(rawPath: string, maxBytes = 8 * 1024 * 1024): Promise<{ dataUrl: string }> {
-    const mimeType = IMAGE_MIME_BY_EXTENSION[extname(rawPath).toLowerCase()];
-    if (!mimeType) throw new Error(`Not an image path: ${rawPath}`);
+    // The kind is the file's that is read: a `.png` link to `~/.ssh/id_rsa` is the key, not an image.
     const realPath = await resolveHomeJailedPath(rawPath);
+    const mimeType = IMAGE_MIME_BY_EXTENSION[extname(realPath).toLowerCase()];
+    if (!mimeType) throw new Error(`Not an image path: ${rawPath}`);
     const stats = await stat(realPath);
     if (stats.size > maxBytes) {
       throw new Error(`Image too large (${stats.size} bytes, max ${maxBytes})`);
@@ -413,17 +413,20 @@ class AppService implements IInitializable, IDisposable {
       // ⚠️ `shell.openPath(文件)` 是「用系统默认程序打开这个文件」,不是「在文件管理器里显示」。
       // 目录传进去恰好会打开文件管理器,所以这条以前只喂目录时看着是对的;文件面板开始把**文件**
       // 路径传进来之后就暴露了:owner 点「Finder」,macOS 按 .json 的默认程序开了 Cursor。
-      // 目录 → 打开它本身;文件 → 在所在目录里选中它(showItemInFolder,三端都有)。
+      // 目录 → 打开它本身;文件 → 在所在目录里选中它(revealFile,三端都有)。
       // ❌ 别退回「一律 openPath」:那等于把这一项变成「用默认程序打开」,而它的标签写的是 Finder。
-      const isDirectory = await stat(target)
-        .then((info) => info.isDirectory())
-        .catch(() => false);
-      if (isDirectory) {
+      // 一个不在这台电脑上的路径说出来(PathNotOnThisComputer),❌ 交给文件管理器 静默什么都不做。
+      // 一个程序(macOS 的 .app 是能运行的文件夹,经符号链接也算)只选中、❌ 打开:openPath 会运行它。
+      if (!isAbsolute(target)) throw new Error('Path must be absolute');
+      const real = await realpath(target).catch((error: NodeJS.ErrnoException) => {
+        throw error.code === 'ENOENT' || error.code === 'ENOTDIR' ? new PathNotOnThisComputer(target) : error;
+      });
+      if ((await stat(real)).isDirectory() && !(await isRunnableBundle(real))) {
         const errorMessage = await shell.openPath(target);
         if (errorMessage) throw new Error(errorMessage);
         return;
       }
-      shell.showItemInFolder(target);
+      await revealFile(target);
       return;
     }
 
@@ -481,18 +484,20 @@ class AppService implements IInitializable, IDisposable {
     message: string;
     defaultPath?: string;
   }): Promise<string | undefined> {
+    // A picked folder enters here (a group mount, a project): hand it back in the canonical spelling the host writes projects in.
     // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1): the folder a test names.
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1' && process.env.GUGU_SELECT_DIRECTORY_PATH) {
-      return process.env.GUGU_SELECT_DIRECTORY_PATH;
+      return canonicalPath(process.env.GUGU_SELECT_DIRECTORY_PATH);
     }
     const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
-      properties: ['openDirectory'],
+      // createDirectory is macOS-only: without it the panel has no "New Folder" button.
+      properties: ['openDirectory', 'createDirectory'],
       message: args.message,
       defaultPath: args.defaultPath,
     });
     if (result.canceled) return undefined;
-    return result.filePaths[0];
+    return canonicalPath(result.filePaths[0]);
   }
 
   async saveTextFile(args: {

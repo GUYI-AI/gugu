@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
-import { emptyConversation } from '../../../../apps/desktop/src/lib/sync/conversation'
+import { emptyConversation } from '@gugu/core/shared/chat-list/conversation'
 import { displayIdentity } from '../../../support/testHarness'
 import { IM_STORE_NAMES, openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
+import { ownDatabases } from '../../../support/ownIndexedDb'
 
 // #3956: every account revision was a `view` row written, then deleted once acknowledged. Chromium keeps each deleted
 // row's `accountId` index entry, and the readonly startup read walked all of them (1.3M on one install, ~6.7 s).
@@ -15,7 +16,10 @@ const room = (accountId: string, id: string) => ({ accountId, id, value: { chat_
 
 async function seeded() {
   vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-  const adapter = await openLocalSyncDb(new IDBFactory())
+  const factory = new IDBFactory()
+  // The prototype spies in this file act on this test's databases only, never on another file's store still running here.
+  const own = ownDatabases(factory)
+  const adapter = await openLocalSyncDb(factory)
   // 'account-a' is a prefix of 'account-ab': the key range must still keep them apart.
   await adapter.commit(['account-a', 'account-ab'].flatMap((accountId) => [
     { type: 'put' as const, store: 'identity' as const, value: { accountId, id: 'user-1', value: displayIdentity('user-1') } },
@@ -27,15 +31,19 @@ async function seeded() {
     await adapter.commit([{ type: 'put', store: 'roster', value: room('account-a', `gone:${revision}`) }])
     await adapter.commit([{ type: 'delete', store: 'roster', key: ['account-a', `gone:${revision}`] }])
   }
-  return adapter
+  return { adapter, own }
 }
 
 describe('local IM cache reads and clears by account key range (#3956)', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   it('loads, clears and retires without opening any secondary index', async () => {
-    const adapter = await seeded()
-    const index = vi.spyOn(FakeObjectStore.prototype, 'index')
+    const { adapter, own } = await seeded()
+    const index = vi.fn(), ownIndex = FakeObjectStore.prototype.index
+    vi.spyOn(FakeObjectStore.prototype, 'index').mockImplementation(function (this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof ownIndex>) {
+      if (own(this.transaction.db)) index(...args)
+      return ownIndex.apply(this, args)
+    })
     expect(keys(await adapter.loadAccount('account-a'))).toMatchObject({
       roster: ['account-a/live'], identity: ['account-a/user-1'], chat: ['account-a/chat-1'],
     })
@@ -86,6 +94,7 @@ describe('local IM cache reads and clears by account key range (#3956)', () => {
   it('pages reads, hides old rows before reclamation, and resumes an interrupted sweep without deleting the new generation', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
+    const own = ownDatabases(factory)
     const original = await openLocalSyncDb(factory)
     const padding = 'x'.repeat(2_048)
     for (let offset = 0; offset < 1_000; offset += 100) {
@@ -103,7 +112,7 @@ describe('local IM cache reads and clears by account key range (#3956)', () => {
     }
     const cursors = vi.spyOn(FakeObjectStore.prototype, 'openCursor').mockImplementation(function (this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof cursor>) {
       const request = cursor.call(this, ...args)
-      if (this.name === 'roster') {
+      if (own(this.transaction.db) && this.name === 'roster') {
         const sample = { rows: 0, bytes: 0, ms: 0 }, started = performance.now()
         request.addEventListener('success', () => { if (request.result) save(sample, request.result.value) })
         this.transaction.addEventListener('complete', () => { sample.ms = performance.now() - started; samples.push(sample) })
@@ -121,7 +130,7 @@ describe('local IM cache reads and clears by account key range (#3956)', () => {
     const keysSpy = vi.spyOn(FakeObjectStore.prototype, 'getAllKeys').mockImplementation(function (this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof keysBefore>) {
       const request = keysBefore.call(this, ...args)
       request.addEventListener('success', () => {
-        if (this.name === 'roster' && request.result.length && !interrupted) {
+        if (own(this.transaction.db) && this.name === 'roster' && request.result.length && !interrupted) {
           interrupted = true
           this.transaction.abort()
         }
@@ -157,7 +166,7 @@ describe('local IM cache reads and clears by account key range (#3956)', () => {
   })
 
   it('keeps an account whose id the cleared one prefixes, and lands the clear before the put queued after it', async () => {
-    const adapter = await seeded()
+    const { adapter } = await seeded()
     const other = await adapter.loadAccount('account-ab')
     expect(keys(other)).toMatchObject({ roster: ['account-ab/live'], identity: ['account-ab/user-1'] })
     await adapter.commit([

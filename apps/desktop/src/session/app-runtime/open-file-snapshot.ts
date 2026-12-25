@@ -9,7 +9,7 @@ import { internals, liveObject } from './open-file-internals';
 /** `f.snapshot()`'s answers → the replica and the Yjs snapshot taken with them (opaque to the App). */
 export const snapshots = new WeakMap<object, { doc: Y.Doc; snapshot: Y.Snapshot }>();
 
-/** A read-only, local text view over a stored file's bytes; it has no collaborative file-service document. */
+/** A local read-only text view over file bytes or authorized document text, with no live connection. */
 export class StoredTextSnapshot {
   readonly type = 'text' as const;
   readonly doc = new Y.Doc();
@@ -61,11 +61,11 @@ export class StoredTextSnapshot {
     this.doc.destroy();
   }
 
-  handle(blob: Blob): object {
+  handle(blob: Blob, reason: 'stored-bytes' | 'no-live-documents' = 'stored-bytes'): object {
     const file = liveObject({
       entry: { get: () => ({ ...this.entry }) },
       readOnly: { value: true },
-      readOnlyReason: { value: 'stored-bytes' },
+      readOnlyReason: { value: reason },
       exact: { value: this.exact },
       status: { get: () => (this.closed ? 'gone' : 'online') },
       saved: { value: true },

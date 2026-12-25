@@ -28,6 +28,7 @@ import './core/automations/actions/deliverToAgent' // load order only: used by .
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
+import { deviceKind } from '../../../shared/device-kind'
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
 import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
@@ -170,7 +171,6 @@ import '@main/core/app/service' // load order only: used by ./boot-services
 import '@main/core/settings/settings-service' // load order only: used by ./boot-services
 import '@main/core/settings/terminal-visibility' // load order only: used by ./boot-services
 import '@main/core/sessions/sidebar-pin-upgrade' // load order only: used by ./boot-services
-import '@main/core/settings/keyboard-settings' // load order only: used by ./boot-services
 import '@main/core/browser/browser-profile-session' // load order only: used by ./boot-services
 import '@main/core/prompt-library/service' // load order only: used by ./boot-services
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
@@ -188,7 +188,7 @@ import './core/sessions/subscription-migration' // load order only: used by ./bo
 import '@main/core/session-timeline/write-bridge' // load order only: used by ./boot-services
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
-import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
+import { hasPendingSessionNames, loadSessionNames, reportSessionsOutsideHome, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
@@ -356,7 +356,8 @@ setTabAppManifestReader((id) => appsService().list().extensions.find(({ manifest
 
 export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
-  if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
+  // 账号各在自己进程里时,本机账号进程也按 server 起,但它有窗口(经本机链路):和桌面走同一条。
+  if (HEADLESS_SERVER && deviceKind() === 'server') setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
   else setRemoteSessionViewers(sharedRemotePaneRoute())
   const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })
@@ -407,6 +408,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadSessionNames()
+  await reportSessionsOutsideHome()
   await loadAcpForkHandshakes()
   await initializeSessionHostProxy()
 
@@ -417,7 +419,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
     installPlatformCheckpointFeed, onAgentStatus, openLink,
     installAppAgentChangeFeed: () => installAppAgentChangeFeed(heardAgentEvent, notifyAppAgentsChanged),
-    ensureEmdashSession, cancelEmdashTurn,
+    ensureEmdashSession, cancelSessionTurn,
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
@@ -460,10 +462,10 @@ export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
 }
 
-const { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
+const { cancelSessionTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
 })
-export { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }
+export { cancelSessionTurn, ensureEmdashSession, announceEmdashSession }
 
 // `reloadEmdashSession` and its helpers live in core/sessions/session-reload.ts (imported above).
 export { reloadEmdashSession, type ReloadNativeSession }

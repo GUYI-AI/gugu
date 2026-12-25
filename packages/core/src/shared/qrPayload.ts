@@ -1,4 +1,7 @@
-type GuguQrPayload = GuguGroupInviteQrPayload | GuguContactQrPayload
+import { isOwnLink, siteOrigin } from './siteOrigin'
+import { guguLinkScheme } from './ui/linkScheme.mjs'
+
+export type GuguQrPayload = GuguGroupInviteQrPayload | GuguContactQrPayload
 
 type GuguGroupInviteQrPayload = {
   version: 1
@@ -17,14 +20,21 @@ type GuguContactQrPayload = {
 }
 
 /**
- * @@@short-qr - every QR / share link the app makes is `https://gugu.nextmind.space/j/?<code>`:
+ * @@@short-qr - every QR / share link the app makes is `<site>/j/?<code>` (siteOrigin.ts, the official site by default):
  *   group invite  `<public_id>.<join_token as base64url>`  (16-byte hex token → 22 chars; ≤ 60 chars in all)
  *   contact       `<gugu_number>`
  * The official site serves `j/index.html` (GUYI-AI/gugu-website): it sends a phone camera / WeChat scan to the
  * App (`gugu://…/j/?<code>`) or to the download for that platform. The site is static, so the code rides in the
  * query, not the path. The in-app scanner reads the code directly and never opens the page.
+ * A build without a site (a community backend) writes the App's own form, `<build scheme>://open/j/?<code>`: the
+ * in-app scanner and a paste read it the same way, and a phone with the App opens it; no join token goes to a site.
  */
-const GUGU_SHORT_LINK_BASE = 'https://gugu.nextmind.space/j/'
+declare const __GUGU_TIER__: string | undefined
+function shortLinkBase(): string {
+  const site = siteOrigin()
+  if (site) return `${site}/j/`
+  return `${guguLinkScheme({ tier: typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : undefined, devLaunch: false })}://open/j/`
+}
 
 // Codes printed before the short link (posters, README) were `<any url>?gugu_qr=<JSON>`. Read-only.
 const LEGACY_QR_PARAM = 'gugu_qr'
@@ -61,11 +71,11 @@ export function createContactQrPayload(guguNumber: number): GuguContactQrPayload
 export function createGuguQrUrl(payload: GuguQrPayload): string {
   const id = payload.kind === 'contact' ? payload.gugu_number : payload.group_public_id
   if (!isPositiveInteger(id)) throw new Error('QR link requires a positive safe integer id')
-  if (payload.kind === 'contact') return `${GUGU_SHORT_LINK_BASE}?${payload.gugu_number}`
+  if (payload.kind === 'contact') return `${shortLinkBase()}?${payload.gugu_number}`
   const token = payload.join_token ?? ''
   // join_token is encode(gen_random_bytes(16), 'hex') in the database; anything else is a bug upstream.
   if (!HEX_TOKEN.test(token)) throw new Error('Group invite link requires a 32-hex join_token')
-  return `${GUGU_SHORT_LINK_BASE}?${payload.group_public_id}.${hexToBase64Url(token)}`
+  return `${shortLinkBase()}?${payload.group_public_id}.${hexToBase64Url(token)}`
 }
 
 export function parseGuguQrPayload(value: unknown): GuguQrPayload | null {
@@ -86,6 +96,16 @@ export function parseGuguQrPayload(value: unknown): GuguQrPayload | null {
     return { version: 1, kind: 'contact', gugu_number: payload.gugu_number }
   }
   return null
+}
+
+/**
+ * A share link this app writes, clicked or pasted: its site's (`<site>/j/?<code>`) or an App scheme's (`gugu…://…`).
+ * A scan reads a code from anywhere (`parseGuguQrPayload`); a link of another site is that site's page.
+ */
+export function parseGuguShareLink(href: string): GuguQrPayload | null {
+  let url: URL
+  try { url = new URL(href.trim()) } catch { return null }
+  return isOwnLink(url) ? parseGuguQrPayload(href) : null
 }
 
 /** A `…/j/?<code>` URL on any origin or scheme (the site hands `gugu://…` to the App). undefined = not a short link. */

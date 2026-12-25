@@ -561,6 +561,13 @@ describe('a folded page leaves out what stands behind a fold', () => {
     `<gugu_delivery route="chat" chat="dm-1" chat_kind="dm" from="d3" from_id="${from}"${type ? ` from_type="${type}"` : ''} msg="msg:${id}">\n  <message_context><![CDATA[${'c'.repeat(300)}]]></message_context>\n<![CDATA[${body}]]>\n  <arrival>reply with message_send</arrival>\n</gugu_delivery>` }) as unknown as TranscriptItem;
   const step = (fields: Record<string, unknown> = {}) => execTool('e', { title: 'Run', command: 'make test', rawInput: '{"command":"make test"}', outputText: 'ok', completedAt: 5, terminalId: 'term', ...fields });
 
+  it('sends a call a person approved or refused with what its answered card reads, outside the fold', () => {
+    const answered = step({ approval: { title: 'ls', about: 'command', answer: 'allow_once' } });
+    const sent = one([answered]);
+    expect(sent.items[0]).toMatchObject({ command: (answered as { command?: string }).command, approval: { answer: 'allow_once' } });
+    expect(sent.items[0]).not.toHaveProperty('held');
+  });
+
   it('carries a finished step as what orders, counts and times it, marked', () => {
     const sent = one([step()]);
     expect(sent.items[0]).toEqual({ kind: 'execute-tool-call', id: 'e', seq: 1, toolCallId: 'e', title: '', status: 'done', completedAt: 5, held: true });

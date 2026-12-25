@@ -3,6 +3,7 @@ import { createLogger } from '../lib/logger'
 import { stopOnLostLock } from '../process-exit'
 import { EXIT_CONFIG, isSingleServerRun } from './server-exit'
 import type * as ServerStartup from './server-startup'
+import { launcherFact } from '../../shared/launcher-facts'
 
 export function createServerActivityHost({
   activityFile, stopping, loadEmdashBridge, reap, markServerReady, ownsHomeLock,
@@ -32,7 +33,7 @@ export function createServerActivityHost({
         busy: activity?.busy ?? false,
         busyAgents: activity?.busyAgents,
         bootFailures: loadEmdashBridge()?.sessionpageBootFailures(),
-        at: Date.now(), version: process.env.GUGU_TASK_HOST_VERSION ?? null,
+        at: Date.now(), version: launcherFact('GUGU_TASK_HOST_VERSION'),
         pid: process.pid, startedAt: activityStartedAt,
       }))
       if (isSingleServerRun()) markServerReady(process.env.GUGU_SERVER_HOME!)

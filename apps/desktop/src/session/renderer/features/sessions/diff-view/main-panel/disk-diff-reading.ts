@@ -49,7 +49,7 @@ export function useDiskDiffModels(
       if (disposed) return;
       await modelRegistry.registerModel(projectId, workspaceId, root, path, language, 'buffer');
       own(buildModelUri(root, path));
-    })().catch(() => {});
+    })();
     return () => {
       disposed = true;
       for (const uri of acquired.reverse()) modelRegistry.unregisterModel(uri);

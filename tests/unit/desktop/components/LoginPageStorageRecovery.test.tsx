@@ -17,11 +17,6 @@ vi.mock('@/lib/googleLogin', () => {
   const idle = { phase: 'idle', busy: false }
   return { googleLogin: { available: false, getSnapshot: () => idle, subscribe: () => () => undefined } }
 })
-vi.mock('@/features/team/TeamAuthPane', () => ({ TeamAuthPane: () => null }))
-vi.mock('@/features/team/invitation', () => {
-  const idle = { pending: false, invalid: false }
-  return { teamInvitation: { getSnapshot: () => idle, subscribe: () => () => undefined } }
-})
 vi.mock('@/pages/login/AuthBrandMotion', () => ({ AuthBrandMotion: () => null }))
 vi.mock('@/pages/login/signupConsentRuntime', () => ({ signupConsentAdapter: { enabled: false } }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
@@ -143,4 +138,14 @@ it('keeps rejected digits distinct and never accepts a session for an invalid OT
   expect(alert()).toBe(main.auth.otpCheckDigits)
   expect(submit().textContent).toBe(main.auth.retry)
   expect(changeEmail().disabled).toBe(false)
+})
+
+it('focuses the code field once a code is sent, and again after a resend', async () => {
+  await requestCode('synthetic@example.test')
+  expect(document.activeElement).toBe(digits())
+  await act(async () => { vi.advanceTimersByTime(60_000) })
+  const button = resend()
+  button.focus()
+  await click(button)
+  expect(document.activeElement).toBe(digits())
 })

@@ -16,10 +16,10 @@ import { CLAUDE_TUI_BASE_SETTINGS } from './claude-tui-settings'
 // means editing this file.
 
 import type { Server } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { AgentModelSelection, RuntimeAuthProvider } from '@gugu/core'
 import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { MODEL_CONFIG_DIALECT, platformArmedEffort, type HarnessSessionSurface, type PlatformCallableRoutes, type PlatformProvider } from '@gugu/session-core/agents/plugins'
@@ -78,7 +78,8 @@ import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
   type ClaudeReviewRunContext,
 } from '../session/main/core/agents/claude-reviewer'
-import { assertTeamTaskSession, readTeamModelContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from '../team-model-funding'
+import { edition } from '@gugu/edition/main'
+import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
@@ -87,7 +88,7 @@ const log = createLogger('sessionpage/platform-model')
 
 /** Sessions holding a platform token, so the token is released when the session ends. */
 const activeAccessSessions = new Map<string, {
-  teamTask?: TeamTaskIdentity
+  payer?: TicketPayer
   accessSessionId: string
   authProvider: RuntimeAuthProvider
   desktopAuthKnown?: Promise<void>
@@ -150,7 +151,7 @@ export function clearPlatformClosureProofsForTest(): void { platformClosureRelea
  * 没配置(测试、没有数据目录)时一切照旧。
  */
 type PersistedRelaySession = {
-  teamTask?: TeamTaskIdentity
+  payer?: TicketPayer
   /** conversation id */
   key: string
   accessSessionId: string
@@ -167,6 +168,7 @@ type PersistedRelaySession = {
 }
 
 type RelayPersistence = {
+  dataDir: string
   ports: EndpointPorts
   secret: PrivateJsonFile<{ secret?: string }>
   sessions: PersistedRecords<PersistedRelaySession>
@@ -181,9 +183,10 @@ let relayPersistence: RelayPersistence | null = null
  */
 export function configurePlatformRelayPersistence(input: { dataDir: string; log: EndpointLog }): void {
   relayPersistence = {
+    dataDir: input.dataDir,
     ports: new EndpointPorts(input.dataDir),
     secret: new PrivateJsonFile(join(input.dataDir, 'platform-relay-secret.json')),
-    sessions: new PersistedRecords<PersistedRelaySession>(join(input.dataDir, 'platform-relay-sessions.json')),
+    sessions: new PersistedRecords<PersistedRelaySession>(join(input.dataDir, RELAY_SESSIONS_FILE)),
     log: input.log,
   }
   relayRestore = new Promise<RelayRestoreInput>((resolve) => { beginRelayRestore = resolve }).then(restoreRelaySessions)
@@ -210,7 +213,7 @@ function persistRelaySession(sessionId: string): void {
   relayPersistence.sessions.put({
     key: sessionId,
     accessSessionId: held.accessSessionId,
-    ...(held.teamTask ? { teamTask: held.teamTask } : {}),
+    ...(held.payer ? { payer: held.payer } : {}),
     credentialRoute: held.credentialRoute,
     ...(held.settingsPath ? { settingsPath: held.settingsPath } : {}),
     ...(held.credentialConfigPath ? { credentialConfigPath: held.credentialConfigPath } : {}),
@@ -224,11 +227,48 @@ function persistRelaySession(sessionId: string): void {
   })
 }
 
-/** 盘上记着的会话用到的文件:开机收尸不能收它们(那些 agent 还在 tmux 里用)。 */
-function persistedRelayFiles(): Set<string> {
+const RELAY_SESSIONS_FILE = 'platform-relay-sessions.json'
+
+/**
+ * @@@shared-tmpdir - 一个临时目录是这个用户所有咕咕进程共用的:窗口进程、每个账号进程(数据目录
+ * `<档案>/accounts/<id>`)、以及另一套安装(正式版旁边的 Beta)。台账却是各记各的 ⇒ 只照自己那一份收尸,
+ * 就会删掉别的进程留给 tmux 里终端会话的文件,那个 agent 下一次请求模型就失败。
+ * 所以:收尸看本安装名下全部台账;文件名带安装标记,别的安装的文件不归这里收。
+ */
+function installationRoot(dataDir: string): string {
+  const parent = dirname(dataDir)
+  return basename(parent) === 'accounts' ? dirname(parent) : dataDir
+}
+
+const installationTag = (dataDir: string) =>
+  `i${createHash('sha256').update(installationRoot(dataDir)).digest('hex').slice(0, 8)}`
+
+/** 临时文件名里「谁写的」那一段:`<pid>[-<安装标记>]-<一次性随机段>`。 */
+function platformFileStem(): string {
+  const tag = relayPersistence ? `-${installationTag(relayPersistence.dataDir)}` : ''
+  return `${process.pid}${tag}-${randomUUID().slice(0, 8)}`
+}
+
+const ofAnotherInstallation = (tag: string | undefined, own: string | undefined) =>
+  /^i[0-9a-f]{8}$/.test(tag ?? '') && tag !== own
+
+/** 这一轮收尸认哪些文件是有主的。没有数据目录(终端宿主,不落台账)= 一份台账都没有、也不认领带标记的文件。 */
+async function sweepOwnership(dataDir: string | undefined): Promise<{ keep: Set<string>; installation?: string }> {
+  return dataDir ? { keep: await persistedRelayFiles(dataDir), installation: installationTag(dataDir) } : { keep: new Set() }
+}
+
+/** 本安装任何一份台账记着的文件:那些 agent 还在 tmux 里用,开机收尸不能收。读不出账号目录就抛(整轮不收)。 */
+async function persistedRelayFiles(dataDir: string): Promise<Set<string>> {
+  const root = installationRoot(dataDir)
+  const accounts = await readdir(join(root, 'accounts')).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
   const files = new Set<string>()
-  for (const record of relayPersistence?.sessions.list() ?? []) {
-    for (const file of [record.settingsPath, record.credentialConfigPath, record.helperPath]) if (file) files.add(file)
+  for (const dir of [root, ...accounts.map((id) => join(root, 'accounts', id))]) {
+    for (const record of new PersistedRecords<PersistedRelaySession>(join(dir, RELAY_SESSIONS_FILE)).list()) {
+      for (const file of [record.settingsPath, record.credentialConfigPath, record.helperPath]) if (file) files.add(file)
+    }
   }
   return files
 }
@@ -292,7 +332,10 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
       persistence.sessions.remove(record.key)
       await Promise.all([record.settingsPath, record.credentialConfigPath, record.helperPath]
         .filter((file): file is string => Boolean(file))
-        .map((file) => rm(file, { force: true }).catch(() => undefined)))
+        .map((file) => rm(file, { force: true }).catch((error: unknown) => {
+          // A credential config among them stays on disk: said, never silently.
+          persistence.log.warn('平台转发口:丢弃的会话有文件删不掉,留在了磁盘上', { sessionId: record.key, file, error: String(error) })
+        })))
       result.dropped.push(record.key)
       return
     }
@@ -305,7 +348,7 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
     platformClosureReleaseProofs.open(record.key, record.accessSessionId)
     credentialRoutes.set(record.credentialRoute, record.key)
     activeAccessSessions.set(record.key, {
-      ...(record.teamTask ? { teamTask: record.teamTask } : {}),
+      ...(edition.funding.stored(record) ? { payer: edition.funding.stored(record) } : {}),
       accessSessionId: record.accessSessionId,
       authProvider: input.authProvider,
       desktopAuthKnown: input.desktopAuthKnown,
@@ -420,18 +463,14 @@ async function proxyPlatformRequest(
       throw new PlatformCredentialUnavailableError('service-unavailable', error)
     }
   }
-  const teamRefusal = (error: unknown) => {
-    const reason = teamModelStopReason(error)
-    return { code: reason ? 'credits_exhausted' : 'team_access_denied', ...(reason ? { reason_code: reason } : {}),
-      message: reason ? hostCopy().sessionPlatform.credentialUnavailable[reason === 'team_credits_exhausted' ? 'teamCredits' : 'teamMonthlyCap'] : hostCopy().sessionPlatform.credentialUnavailable.serviceUnavailable }
-  }
+  const refusal = (error: unknown) => edition.funding.refusal(error)
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
-    divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
+    ...reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
     credential: async () => {
       const token = await credential()
@@ -449,24 +488,20 @@ async function proxyPlatformRequest(
       }
       return next
     },
-    ...(held.teamTask ? {
+    ...(held.payer ? {
       refreshForbidden: true,
       refusal: async (_status: number, retried: boolean) => {
         try {
-          const auth = await requireRuntimeAuth(held.authProvider, 'team task refusal')
-          assertTeamTaskSession(auth, held.teamTask)
-          const context = await withinCredentialDeadline(readTeamModelContext(auth, egress.fetch))
-          if (context.teamId !== held.teamTask!.funding.team_id || context.memberId !== held.teamTask!.funding.member_id
-            || context.memberIdentityId !== held.teamTask!.memberIdentityId) throw new TeamFundingError('team_identity_required')
-          if (context.stopReason) {
-            const error = new TeamFundingError('credits_exhausted', context.stopReason)
-            await tellCredentialRefusal(sessionId, new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error))
-            return teamRefusal(error)
-          }
-          return retried ? teamRefusal(null) : null
-        } catch (error) { return teamRefusal(error) }
+          const auth = await requireRuntimeAuth(held.authProvider, 'funded task refusal')
+          await edition.funding.verify(auth, held.payer!, egress.fetch, withinCredentialDeadline)
+          return retried ? refusal(null) : null
+        } catch (error) {
+          // Mid-turn (the cloud revoked the ticket): the running turn gets the reason before the harness gets its answer.
+          if (edition.funding.stop(error)) await tellCredentialRefusal(sessionId, new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error))
+          return refusal(error)
+        }
       },
-      refusalError: teamRefusal,
+      refusalError: refusal,
     } : {}),
     warn: event => log.warn({ sessionId, path: suffix, ...event, error: event.code }, event.kind === 'stream'
       ? '平台中转:网关中途掐断了回答,给 harness 的那条也当场断开'
@@ -521,7 +556,7 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
         if (unavailable && !response.headersSent) {
           await tellCredentialRefusal(sessionId, error)
           response.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-          const reason = teamModelStopReason(error)
+          const reason = edition.funding.stop(error)?.reasonCode
           response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', code: reason ? 'credits_exhausted' : 'gugu_credential_unavailable',
             ...(reason ? { reason_code: reason } : {}), message: unavailable } }))
           return
@@ -703,7 +738,7 @@ export function relayKeyHelperFile(
 async function writeRelayKeyHelper(secret: string): Promise<{ helperPath: string; helperCommand: string }> {
   // Same prefix as the ticket helper files: release and the startup sweep collect them.
   const helper = relayKeyHelperFile(process.platform, {
-    basePath: join(tmpdir(), `${CREDENTIAL_FILE_PREFIX}${process.pid}-${randomUUID().slice(0, 8)}`),
+    basePath: join(tmpdir(), `${CREDENTIAL_FILE_PREFIX}${platformFileStem()}`),
     secret,
   })
   await writeFile(helper.path, helper.contents, { mode: 0o600 }).catch(async error => {
@@ -717,7 +752,7 @@ async function writeSessionCredentialFiles(): Promise<{ credentialConfigPath: st
   // 只写取票要用的两份:helper 与装 secret 的 curl 配置,都是 0600 数据文件(没有执行位)。
   // ❌ 不再把网关令牌落盘:helper 经回环端点向宿主要票,令牌只在宿主内存里(见 credentialForRuntimeRequest)。
   // 文件名都带 CREDENTIAL_FILE_PREFIX + pid,release 与启动时的残留清扫按这个前缀收。
-  const basePath = join(tmpdir(), `${CREDENTIAL_FILE_PREFIX}${process.pid}-${randomUUID().slice(0, 8)}`)
+  const basePath = join(tmpdir(), `${CREDENTIAL_FILE_PREFIX}${platformFileStem()}`)
   const credentialRoute = randomUUID()
   const endpoint = await ensureCredentialEndpoint()
   const helperUrl = `${endpoint.baseUrl}/gugu-platform-credentials/${credentialRoute}`
@@ -791,8 +826,8 @@ async function credentialForHelperRequest(sessionId: string): Promise<{ access_t
 
 /** 给 agent 界面看的那一句;认不出的失败(会话已结束之类)返回 null,由调用方按内部错误处理。 */
 function credentialUnavailableMessage(error: unknown): string | null {
-  const team = teamModelStopReason(error)
-  if (team) return hostCopy().sessionPlatform.credentialUnavailable[team === 'team_credits_exhausted' ? 'teamCredits' : 'teamMonthlyCap']
+  const stop = edition.funding.stop(error)
+  if (stop) return stop.message()
   return error instanceof PlatformCredentialUnavailableError ? hostCopy().sessionPlatform.credentialUnavailable[error.kind] : null
 }
 
@@ -839,9 +874,9 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   if (!held?.credentialRoute) throw new Error('platform runtime credential session is not active')
 
   if (held.rotationPromise) await held.rotationPromise
-  // A still-valid gateway ticket cannot outlive the login session that authorized its team task.
-  if (held.teamTask) {
-    try { assertTeamTaskSession(await requireRuntimeAuth(held.authProvider, 'team task request'), held.teamTask) }
+  // A still-valid gateway ticket cannot outlive the login session that authorized its funded task.
+  if (held.payer) {
+    try { edition.funding.assertSession(await requireRuntimeAuth(held.authProvider, 'funded task request'), held.payer) }
     catch (cause) { throw new PlatformCredentialUnavailableError(modelAccessFailureReason(cause), cause) }
   }
 
@@ -852,7 +887,7 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
     const backoff = activeIssueBackoff(sessionId, held.agentUserId, held.modelId ?? null)
     if (backoff) {
       // 退避窗口内:还有没过期的令牌就先用着,没有就当场给出同一个原因 —— ❌ 不打控制面。
-      if (!hasUsableRuntimeCredential(held) || held.teamTask) throw backoff.error
+      if (!hasUsableRuntimeCredential(held) || held.payer) throw backoff.error
     } else {
       try {
         if (!await rotatePlatformLease(sessionId)) {
@@ -869,8 +904,8 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   const current = activeAccessSessions.get(sessionId)
   const token = current?.token
   if (!token) throw new Error('platform runtime credential is unavailable')
-  if (current.teamTask) {
-    try { assertTeamTaskSession(await requireRuntimeAuth(current.authProvider, 'team task credential'), current.teamTask) }
+  if (current.payer) {
+    try { edition.funding.assertSession(await requireRuntimeAuth(current.authProvider, 'funded task credential'), current.payer) }
     catch (cause) { throw new PlatformCredentialUnavailableError(modelAccessFailureReason(cause), cause) }
   }
   return token
@@ -906,7 +941,7 @@ function handleRequestCredentialRotationFailure(sessionId: string, held: ActiveR
     { sessionId, kind: unavailable.kind, attempts, retryAt: new Date(retryAt).toISOString(), err: error },
     hasUsableRuntimeCredential(held) ? '平台运行时令牌重新签发失败，暂继续使用当前未过期令牌' : '平台运行时令牌重新签发失败，退避后再试',
   )
-  if (!hasUsableRuntimeCredential(held) || held.teamTask) throw unavailable
+  if (!hasUsableRuntimeCredential(held) || held.payer) throw unavailable
 }
 
 /** Check a plugin-declared user model allowlist before minting platform quota. */
@@ -933,8 +968,8 @@ export async function assertUserModelAllowed(
  * 留到自然过期。❌ 不按时间粗暴清扫:同机可能有另一个咕咕实例正在用它自己的文件。判据是写文件的
  * 那个 pid 还在不在。
  */
-export async function sweepStalePlatformSettingsFiles(scope?: 'terminal'): Promise<void> {
-  const keep = persistedRelayFiles()
+export async function sweepStalePlatformSettingsFiles(scope?: 'terminal', dataDir = relayPersistence?.dataDir): Promise<void> {
+  const { keep, installation } = await sweepOwnership(dataDir)
   let entries: string[]
   try {
     entries = await readdir(tmpdir())
@@ -953,7 +988,10 @@ export async function sweepStalePlatformSettingsFiles(scope?: 'terminal'): Promi
     // #6264 写它的宿主已经不在,但那条会话还在 tmux 里用它、下一个宿主要认回来:不收。
     if (keep.has(join(tmpdir(), name))) continue
     const prefix = isSettings ? SETTINGS_FILE_PREFIX : CREDENTIAL_FILE_PREFIX
-    const owner = Number(name.slice(prefix.length).split('-')[0])
+    const [pid, tag] = name.slice(prefix.length).split('-')
+    // 另一套安装写的:它的台账这里看不见,留给它自己收。
+    if (ofAnotherInstallation(tag, installation)) continue
+    const owner = Number(pid)
     // 认不出 pid 的 = 旧命名(会话 id 哈希)留下的残留,那种名字这一版再也不会写出来,直接收掉。
     if (Number.isInteger(owner) && owner > 0 && isProcessAlive(owner)) continue
     await rm(join(tmpdir(), name), { force: true }).catch((error: unknown) => {
@@ -1120,7 +1158,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     // The harness holds a route (relay URL + host secret, or the helper command), never the ticket: its provider is unchanged.
     const platformProvider = held.launch.platformProvider
     held.accessSessionId = replacement.accessSessionId
-    held.teamTask = replacement.teamTask
+    held.payer = replacement.payer
     held.token = replacement.token
     held.relayUrl = replacement.relayUrl
     noteMembershipLocked(sessionId, held, replacement.membershipLocked)
@@ -1610,8 +1648,8 @@ async function platformLaunchReviewer(
 async function platformAgentIdentity(
   input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, selection?: AgentModelSelection,
 ) {
-  // #4277 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
-  // (provisioning 会停放别家的行、给当前账号登记),❌ 拿别家的 agent 去签额度(RLS 必拒)。
+  // 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
+  // (provisioning 在那里拒绝别的账号的会话),❌ 拿别家的 agent 去签额度(RLS 必拒)。
   const currentOwnerUserId = (await input.authProvider.getAuth())?.userId ?? null
   const agentUserId = await guguAgentUserIdForSession(
     input.identitySessionId ?? input.sessionId,
@@ -1908,7 +1946,7 @@ async function activatePlatformLaunch(
       ? { ...CLAUDE_TUI_BASE_SETTINGS, ...materialized.settingsOverride }
       : materialized.settingsOverride
     : undefined
-  const settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument, documentOnly ? 'terminal' : undefined) : undefined
+  const settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument, documentOnly ? 'terminal' : undefined, platformFileStem()) : undefined
   if (settingsPath) staged.push(settingsPath)
   // Codex remote TUI owns no inference, but it still runs Codex's startup auth gate. Current Codex skips
   // that gate only when the client itself sees a custom provider declaration; OPENAI_API_KEY alone is the
@@ -1944,7 +1982,7 @@ async function activatePlatformLaunch(
   platformClosureReleaseProofs.open(input.sessionId, launch.access.accessSessionId)
   credentialRoutes.set(credentialRoute, input.sessionId)
   activeAccessSessions.set(input.sessionId, {
-    ...(launch.access.teamTask ? { teamTask: launch.access.teamTask } : {}),
+    ...(launch.access.payer ? { payer: launch.access.payer } : {}),
     accessSessionId: launch.access.accessSessionId,
     authProvider: input.authProvider,
     token: launch.access.token,

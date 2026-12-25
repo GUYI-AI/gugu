@@ -4,7 +4,6 @@ import { AppSendError, dispatchFromApp, type DispatchHere } from '@shared/extens
 import { account } from './app-account';
 import { createAppMessages } from '@shared/extensions/app-messages-core';
 import { createAppCloud, type CloudChannel } from '@shared/extensions/app-cloud-core';
-import { subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol';
 import { pillCite } from '@gugu/session-shared/markdown';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
@@ -37,9 +36,8 @@ const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
   let stopped = false;
   void (async () => {
     await account();
-    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, (status) => {
-      const name = subscribeStatusName(status);
-      if (!stopped && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))) onSubscribed();
+    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, () => {
+      if (!stopped) onSubscribed();
     });
     if (stopped) await unsubscribe();
     else stop = unsubscribe;
@@ -94,7 +92,7 @@ async function draftOfComputerRefs(args: Record<string, unknown>, page: { sessio
   const id = conversation.sessionId;
   const { agentSessionContext } = await import('./app-agent-context');
   const { sessionMachine } = await import('./app-programs-elsewhere');
-  const projectId = (await agentSessionContext(id).catch(() => null))?.projectId ?? (await sessionMachine(id).catch(() => null))?.projectId;
+  const projectId = (await agentSessionContext(id))?.projectId ?? (await sessionMachine(id).catch(() => null))?.projectId;
   if (!projectId) throw new AppSendError('not-found', 'The session of this page is in no project here');
   return { session: { id, projectId }, text: `${pillCite(words, pills).draft}\n` };
 }

@@ -26,7 +26,10 @@ const HOST_CATALOG = {
         key: '已按键', navigate: '已打开网页', reload: '已刷新网页', view: '已查看网页',
       },
     },
-    teamPaymentTitle: '团队积分充值',
+    /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
+    accountProcess: {
+      title: '这个账号的任务没能启动',
+    },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
       appDirectoryInUse: 'App 目录正被别的程序占用，没能移动。请关闭占用它的程序，然后重启 Gugu。',
@@ -65,8 +68,13 @@ const HOST_CATALOG = {
       settings: '设置…',
     },
     fileViewerMenu: {
-      copy: '复制', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
+      copy: '复制', cite: '引用', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
+    },
+    fileActions: {
+      finder: '在访达中显示', explorer: '在文件资源管理器中显示', manager: '在文件管理器中显示',
+      download: '下载', saveAs: '另存为…', open: '打开方式', path: '复制本机路径',
+      unavailable: '暂时无法读取这份文件', changed: '文件已变化，请重新打开菜单',
     },
     /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
     resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
@@ -86,14 +94,29 @@ const HOST_CATALOG = {
       restore: '还原',
       close: '关闭',
     },
+    album: {
+      saved: '已保存到相册',
+    },
     barcodeScan: {
       hint: '将二维码放入框内',
       cancel: '取消',
     },
     /** 安卓通知渠道名 —— 用户在系统「设置 → 应用 → 咕咕 → 通知」的类别列表里看到的名字(product spec)。 */
     notificationChannels: {
-      alerts: '提醒',
-      quiet: '静音提醒',
+      alerts: '消息',
+      quiet: '静音消息',
+      backgroundWatch: '后台运行',
+      phoneAgent: '手机智能体',
+    },
+    /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
+    chatCard: {
+      messagesOne: '{count} 条新消息',
+      messagesOther: '{count} 条新消息',
+      conversationsOne: '来自 {count} 个会话',
+      conversationsOther: '来自 {count} 个会话',
+      authorSaid: '{author}：{body}',
+      unsureOne: '{count} 个会话有新消息',
+      unsureOther: '{count} 个会话有新消息',
     },
     /**
      * 「后台守着」那条常驻通知的第二行(product spec)。标题由渲染层给(在看管几台机器),
@@ -111,6 +134,23 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
+      /** 密码卡的结果,咕咕系统交给发起请求的 agent;会话里人也看得到。id 不进正文(放投递的上下文格)。 */
+      passwordRequest: {
+        filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
+        unavailable: '代填没有完成：页面可能已经变了。确认标签页还在那个页面后，需要时重新发起。',
+        approved: '你的代填请求已获本人批准。',
+        rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
+        expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
+        invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
+        cancelled: '你的代填请求已取消。这次请求已结束，不要继续使用；需要时重新发起。',
+      },
+      passwordSave: {
+        saved: '你的密码保存请求有结果了：本人已保存。以后用 password_credentials 里的这条 credentialId；保存的值不会返回给你。',
+        rejected: '你的密码保存请求有结果了：本人拒绝保存。不要再次请求，除非本人主动要求。',
+        expired: '你的密码保存请求有结果了：这次保存请求已过期，本人没有处理。需要时重新发起。',
+        invalidated: '你的密码保存请求有结果了：这次保存请求已失效。需要时重新发起。',
+      },
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -195,8 +235,6 @@ const HOST_CATALOG = {
         membership: '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
         serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
-        teamMonthlyCap: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。',
-        teamCredits: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。',
       },
     },
   },
@@ -213,7 +251,9 @@ const HOST_CATALOG = {
         key: 'Pressed a key', navigate: 'Opened the page', reload: 'Reloaded the page', view: 'Read the page',
       },
     },
-    teamPaymentTitle: 'Team credit payment',
+    accountProcess: {
+      title: "This account's tasks could not start",
+    },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
       appDirectoryInUse: 'Gugu could not move the App directory because another program is using it. Close that program, then restart Gugu.',
@@ -250,8 +290,13 @@ const HOST_CATALOG = {
       settings: 'Settings…',
     },
     fileViewerMenu: {
-      copy: 'Copy', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
+      copy: 'Copy', cite: 'Cite', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
+    },
+    fileActions: {
+      finder: 'Show in Finder', explorer: 'Show in File Explorer', manager: 'Show in File Manager',
+      download: 'Download', saveAs: 'Save As…', open: 'Open With', path: 'Copy Local Path',
+      unavailable: 'This file is unavailable', changed: 'The file changed. Open its menu again.',
     },
     resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
     notifications: {
@@ -270,19 +315,49 @@ const HOST_CATALOG = {
       restore: 'Restore',
       close: 'Close',
     },
+    album: {
+      saved: 'Saved to your photo album',
+    },
     barcodeScan: {
       hint: 'Place the QR code inside the frame',
       cancel: 'Cancel',
     },
     notificationChannels: {
-      alerts: 'Alerts',
-      quiet: 'Silent alerts',
+      alerts: 'Messages',
+      quiet: 'Silent messages',
+      backgroundWatch: 'Background running',
+      phoneAgent: 'Phone agent',
+    },
+    chatCard: {
+      messagesOne: '{count} new message',
+      messagesOther: '{count} new messages',
+      conversationsOne: 'From {count} conversation',
+      conversationsOther: 'From {count} conversations',
+      authorSaid: '{author}: {body}',
+      unsureOne: 'New messages in {count} conversation',
+      unsureOther: 'New messages in {count} conversations',
     },
     /** 见 zh-CN 那条的说明:插件不给正文就会填一句英文默认句,所以这一行必须自己写。 */
     backgroundWatch: {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      finderFailed: 'Could not reveal the file. Check that Finder can open.',
+      passwordRequest: {
+        filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
+        unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
+        approved: 'Your fill request was approved.',
+        rejected: 'Your fill request was declined. It is closed; request again if needed.',
+        expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
+        invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
+        cancelled: 'Your fill request was cancelled. It is closed; request again if needed.',
+      },
+      passwordSave: {
+        saved: 'Your request to save a password was accepted: it is saved. Use its credentialId from password_credentials from now on; the saved values are not returned to you.',
+        rejected: 'Your request to save a password was declined. Do not ask again unless the person asks you to.',
+        expired: 'Your request to save a password expired without an answer. Request again if needed.',
+        invalidated: 'Your request to save a password is no longer valid. Request again if needed.',
+      },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
@@ -356,8 +431,6 @@ const HOST_CATALOG = {
         membership: 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
         serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
-        teamMonthlyCap: 'You have used your monthly team credit limit. Only your AI use is paused; other members are not affected. Ask an administrator to raise your limit.',
-        teamCredits: 'Team credits have run out. AI use is paused for everyone. Ask an administrator to top up.',
       },
     },
   },
