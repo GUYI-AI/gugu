@@ -37,7 +37,7 @@ import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 import type { AttentionPage } from '@/session/shared/core/sessions/attentionEvents'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
-import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordRunVisible, type PasswordRequestView, type PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
 
@@ -96,7 +96,7 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
     for (const request of passwords) {
       addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now, title: request.agentName,
         agent: { userId: request.agent.replace(/^user:/, ''), deviceId: request.deviceId, sessionId: request.sessionId },
-        detail: request.kind === 'run' ? t('passwords.bellRun', { name: request.name })
+        detail: request.kind === 'run' ? t('passwords.bellRun', { name: passwordRunVisible(request.name, 'words').text })
           : t(request.kind === 'save' ? 'passwords.bellSave' : 'passwords.bellUse', { site: siteOf(request.origin) }) })
     }
     for (const device of devices) {

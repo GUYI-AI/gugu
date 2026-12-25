@@ -8,14 +8,6 @@ import { openPasswordRequest } from './beta-messages'
 const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
 const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|EDITOR|VISUAL|PAGER|GIT_(SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|CONFIG.*))$/
-/** Characters the card draws as nothing, or not as they are: controls but a newline (a tab, a lone \r), format and
- * direction characters, and every code point a font may show as nothing (soft hyphen, variation selectors, tags, blank
- * braille, the object replacement character…).
- * `bash ./deploy\u00ad.sh` must not look like `bash ./deploy.sh`. */
-const INVISIBLE = /[^\P{Cc}\n]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Bidi_Control}|\u2800|\ufffc/u
-/** What draws a command differently from how bash reads it, or pushes part of it out of sight on the card: the above,
- * every space that bash does not take for a space, and a long run of spaces. */
-const HIDES = new RegExp(`${INVISIBLE.source}|[^\\S \\n]| {16}`, 'u')
 
 export interface RunInput { name: string; description: string; command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
 export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
@@ -60,17 +52,12 @@ export function maskValues(text: string, values: readonly string[]): string {
 }
 
 const DENIED = "The owner's password permission rules do not let this Agent use saved values."
-/** What is wrong with a request as given, before any saved entry is looked at. */
+/** What is wrong with a request as given, before any saved entry is looked at. No character is: the card shows each as it
+ * is or as a code (`passwordRunVisible`). */
 function inputProblem(input: RunInput): string | undefined {
-  if (HIDES.test(input.command) || HIDES.test(input.cwd)) return 'Remove tabs, runs of spaces, control, format, text-direction, invisible and non-ASCII space characters: the card could not show the command as it runs.'
-  if (INVISIBLE.test(input.name) || INVISIBLE.test(input.description)) return 'Remove control, format, text-direction and invisible characters from name and description: the card shows them.'
   const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
   if (reserved) return `${reserved.env} changes what the command runs; use another env name and refer to it in the command.`
-  // A folder name ending in a space, or a newline, draws as its twin without one.
-  if (/\n|\s(?:\/|$)/.test(input.cwd)) return 'cwd may not hold a newline or a folder name ending in a space.'
-  if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return 'cwd must be an existing absolute directory.'
-  const real = realpathSync(input.cwd), resolved = real === input.cwd ? undefined : inputProblem({ ...input, cwd: real })
-  if (resolved) return `cwd resolves to a folder the card could not show: ${resolved}`
+  if (!isAbsolute(input.cwd) || !folder(input.cwd)) return 'cwd must be an existing absolute directory.'
   if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return 'Each env name may appear once.'
   return undefined
 }

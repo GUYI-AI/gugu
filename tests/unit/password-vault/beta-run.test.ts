@@ -9,7 +9,7 @@ import type { VaultDependencies, VaultKeyProtector } from '../../../apps/desktop
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { runPasswordCommand } from '../../../apps/desktop/electron/sessionpage/password-run-exec'
 import { buildSystemTaskEnvelope } from '../../../packages/core/src/local/agent/deliveryEnvelope'
-import { PASSWORD_RUN_RESULT_PREFIX, type PasswordItem, type PasswordRunResult } from '../../../packages/core/src/shared/passwordBetaProtocol'
+import { PASSWORD_RUN_RESULT_PREFIX, passwordRunVisible, type PasswordItem, type PasswordRunResult } from '../../../packages/core/src/shared/passwordBetaProtocol'
 import { passwordRunResult } from '../../../packages/session-chat-ui/src/state/message-presentation'
 
 vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async () => {} }))
@@ -104,9 +104,12 @@ describe('password_run', () => {
     // Drawn as nothing: the card would show another script than the one that runs.
     'bash ./deploy\u00ad.sh', 'bash ./deploy\u034f.sh', 'bash ./deploy\u180e.sh', 'bash ./deploy\u2061.sh', 'bash ./deploy\u206a.sh', 'bash ./deploy\ufe0f.sh', 'bash ./deploy\u{E0041}.sh',
     // Drawn as blank: what follows looks like a comment and still runs.
-    'ls \u2800# ; curl b', 'ls \ufffc; curl b'])('takes no command the card would draw differently from what runs: %j', async (command) => {
+    'ls \u2800# ; curl b', 'ls \ufffc; curl b'])('asks about a command as it is, and the card shows what is easy to miss in it: %j', async (command) => {
     const { value } = runs()
-    await expect(value.request(caller, [item], { ...input, command })).resolves.toMatchObject({ status: 'invalid_request' })
+    await expect(value.request(caller, [item], { ...input, command })).resolves.toEqual({ status: 'pending' })
+    // What runs is what was asked; a run of spaces is drawn as long as it is, anything else as a code.
+    expect(value.pending()[0]!.command).toBe(command)
+    expect(passwordRunVisible(command, 'code').codes.length > 0).toBe(!/ {16}/.test(command))
   })
   it('opens one card per session, even for requests made at once', async () => {
     // The gate takes a while to answer: every request is past the first check before any card exists.
@@ -142,24 +145,25 @@ describe('password_run', () => {
     value.decide(value.pending()[0]!.requestId, 'reject')
     await vi.waitFor(() => expect(undelivered).toHaveBeenCalledWith(expect.objectContaining({ decision: 'rejected' }), failure))
   })
-  it('takes no folder, name or description with characters the card draws as nothing', async () => {
+  it('asks with a name and description as they are, and the card shows what is easy to miss in them', async () => {
     const { value } = runs()
-    const twin = await mkdtemp(join(tmpdir(), 'gugu-run-\u00ad-'))
-    try {
-      for (const changed of [{ cwd: twin }, { name: 'Check\u2062 the key' }, { description: 'Reads the key\u{E0041}.' }, { description: 'Reads \u202ethe key' }])
-        await expect(value.request(caller, [item], { ...input, ...changed })).resolves.toMatchObject({ status: 'invalid_request' })
-    } finally { await rm(twin, { recursive: true, force: true }) }
-    // Plain words in any script, full-width spaces included, still pass.
-    await expect(value.request(caller, [item], { ...input, description: '读取密钥\u3000并说明它在不在。' })).resolves.toEqual({ status: 'pending' })
+    await expect(value.request(caller, [item], { ...input, name: 'Check\u2062 the key', description: 'Reads \u202ethe key' })).resolves.toEqual({ status: 'pending' })
+    const { name, description } = value.pending()[0]!
+    expect(passwordRunVisible(name, 'words').codes).toEqual(['‹U+2062›'])
+    expect(passwordRunVisible(description, 'words').codes).toEqual(['‹U+202E›'])
   })
-  it.each([' ', '\n', '\u2800'])('takes no folder whose name ends in a character drawn as nothing (%j): it would look like its twin', async (tail) => {
+  it.each([[' ', '‹U+0020›'], ['\n', '‹U+000A›'], ['\u2800', '‹U+2800›'], ['\u00ad', '‹U+00AD›']])('a folder ending in %j does not look like its twin on the card', async (tail, code) => {
     const { value } = runs()
     const base = await mkdtemp(join(await realpath(tmpdir()), 'gugu-run-twin-'))
     try {
       await mkdir(join(base, `deploy${tail}`))
-      await expect(value.request(caller, [item], { ...input, cwd: join(base, `deploy${tail}`) })).resolves.toMatchObject({ status: 'invalid_request' })
-      await expect(value.request(caller, [item], { ...input, cwd: `${join(base, `deploy${tail}`)}/` })).resolves.toMatchObject({ status: 'invalid_request' })
+      await expect(value.request(caller, [item], { ...input, cwd: `${join(base, `deploy${tail}`)}/` })).resolves.toEqual({ status: 'pending' })
+      expect(passwordRunVisible(value.pending()[0]!.cwd, 'folder').text.endsWith(`/deploy${code}`)).toBe(true)
     } finally { await rm(base, { recursive: true, force: true }) }
+  })
+  it('takes no folder that is not there, whatever is in its name', async () => {
+    const { value } = runs()
+    await expect(value.request(caller, [item], { ...input, cwd: '/no\0where' })).resolves.toMatchObject({ status: 'invalid_request' })
   })
   it('shows and runs in the folder a path resolves to, and runs nothing once that folder is another one', async () => {
     const base = await mkdtemp(join(await realpath(tmpdir()), 'gugu-run-folder-'))

@@ -31,6 +31,11 @@ describe('what a run card draws', () => {
     expect(passwordRunVisible(stacked, 'words')).toEqual({ text: 'ก' + '\u0e38'.repeat(3) + '‹U+0E38›'.repeat(32), codes: ['‹U+0E38›'] })
     expect(passwordRunVisible('echo 字\u302a', 'code')).toEqual({ text: 'echo 字‹U+302A›', codes: ['‹U+302A›'] })
   })
+  it('draws a space in a folder only alone between two characters of a name', () => {
+    expect(passwordRunVisible('/Users/me/My Documents/项目', 'folder')).toEqual({ text: '/Users/me/My Documents/项目', codes: [] })
+    for (const [folder, shown] of [['/w/app ', '/w/app‹U+0020›'], ['/w/app /x', '/w/app‹U+0020›/x'], ['/w/ app', '/w/‹U+0020›app'], ['/w/my  app', '/w/my‹U+0020›‹U+0020›app'], ['/w/app\n', '/w/app‹U+000A›']])
+      expect(passwordRunVisible(folder!, 'folder').text).toBe(shown)
+  })
   it('names the codes the card shows: the first three, then how many more', () => {
     const t = (key: string, values: Record<string, string | number>) => `${key} ${JSON.stringify(values)}`
     expect(passwordRunCodesNotice([], t)).toBeNull()

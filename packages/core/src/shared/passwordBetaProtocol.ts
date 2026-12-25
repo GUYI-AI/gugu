@@ -69,14 +69,17 @@ const WORDS_SHOWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} \u3000]$/u
 const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}\u2800\ufffc]$/u
 /** Combining marks drawn on one character, at most: more stack up or down over the rest of the card. */
 const MARKS_SHOWN = 3
+/** A space in a folder that could pass unseen: anywhere but one alone between two characters of a name. */
+const folderSpace = (before = '/', after = '/') => /[ /]/.test(before) || /[ /]/.test(after)
 /** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
  * new invisible character appears. `codes`: each code it holds, once, in order; the card names them. */
-export function passwordRunVisible(text: string, kind: 'code' | 'words'): { text: string; codes: string[] } {
+export function passwordRunVisible(text: string, kind: 'code' | 'folder' | 'words'): { text: string; codes: string[] } {
   const codes = new Set<string>()
   let marks = 0
-  const shown = [...text].map(char => {
+  const shown = [...text].map((char, at, all) => {
     marks = /^\p{M}$/u.test(char) ? marks + 1 : 0
-    if ((kind === 'code' ? codeShown(char) : WORDS_SHOWN.test(char)) && !NEVER_SHOWN.test(char) && marks <= MARKS_SHOWN) return char
+    const plain = kind === 'words' ? WORDS_SHOWN.test(char) : codeShown(char) && !(kind === 'folder' && (char === '\n' || char === ' ' && folderSpace(all[at - 1], all[at + 1])))
+    if (plain && !NEVER_SHOWN.test(char) && marks <= MARKS_SHOWN) return char
     const code = `‹U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`
     codes.add(code)
     return code

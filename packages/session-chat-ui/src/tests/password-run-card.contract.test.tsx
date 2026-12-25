@@ -43,6 +43,18 @@ describe('password_run card at every text size', () => {
     expect(reading.inspected).toEqual({ ...whole, alerts: 0 })
     expect(reading.dom).toBe(Math.round(reading.computed))
   })
+  it.each([340, 640])('shows what follows a tab, a long run of spaces or a blank character in a command (%spx)', async (width) => {
+    for (const gap of ['\t'.repeat(60), ' '.repeat(400), '\u2800'.repeat(60)]) {
+      const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: `echo a${gap}; echo tail` }), makeContractCtx({ width, isCollapsed: () => true }), host => {
+        const pre = host.querySelector('pre')!, lines = pre.querySelectorAll('[data-code-line] > span:last-child > div'), last = lines[lines.length - 1]!
+        const box = last.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(last.lastChild!)
+        const ink = range.getBoundingClientRect()
+        return { ...cut(host), tail: last.textContent!.endsWith('; echo tail') || last.textContent!.endsWith('tail') ? 1 : 0, outside: Math.max(0, Math.round(ink.right - pre.getBoundingClientRect().right)), drawn: box.height > 0 ? 1 : 0 }
+      })
+      expect(reading.inspected).toEqual({ ...whole, tail: 1, outside: 0, drawn: 1 })
+      expect(reading.dom).toBe(Math.round(reading.computed))
+    }
+  })
   it('draws every code in the command red, also one that wraps', async () => {
     const reading = await renderAndMeasureUnit(messageUnitDef, row(), makeContractCtx({ width: 340, isCollapsed: () => true }), host => {
       const plain = [...host.querySelectorAll('pre [data-code-line] > span:last-child > div')].flatMap(line => [...line.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent!))

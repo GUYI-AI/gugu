@@ -39,10 +39,10 @@ function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslat
  * as codes (named), a command of more than one line, and URL hosts written with non-ASCII letters. */
 function runShown(request: PasswordRunShown, t: ChatTranslator) {
   const codes = new Set<string>()
-  const visible = (text: string, kind: 'code' | 'words') => { const shown = passwordRunVisible(text, kind); for (const code of shown.codes) codes.add(code); return shown.text }
+  const visible = (text: string, kind: Parameters<typeof passwordRunVisible>[1]) => { const shown = passwordRunVisible(text, kind); for (const code of shown.codes) codes.add(code); return shown.text }
   const seen = (text: string) => visible(text, 'words')
   // What runs first: its codes lead the notice, ahead of any in the Agent's words.
-  const command = visible(request.command, 'code'), cwd = visible(request.cwd, 'code')
+  const command = visible(request.command, 'code'), cwd = visible(request.cwd, 'folder')
   const name = seen(request.name), description = seen(request.description)
   const secrets = request.secrets.map(secret => secretText(secret, t, seen))
   const entries = [...new Map(request.secrets.map(secret => [secret.credentialId, { credentialId: secret.credentialId, credential: seen(secret.credential) }])).values()]
@@ -173,7 +173,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     if (elsewhere()) return t('transcript.password.runElsewhere')
     return read() ? t('transcript.password.ended') : ''
   }
-  return <div ref={card} class="gg-ask" role="group" aria-label={props.request.name} data-password-request={props.request.requestId} data-password-run
+  return <div ref={card} class="gg-ask" role="group" aria-label={layout().name} data-password-request={props.request.requestId} data-password-run
     style={{ 'min-height': `${layout().height}px`, 'font-family': vars.fontSans }}>
     <div class="gg-ask-head" style={{ 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
