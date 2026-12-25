@@ -481,10 +481,32 @@ function forgetAccount(id: string): void {
   try { localStorage.removeItem(SNAPSHOT_PREFIX + id) } catch { /* nothing stored */ }
 }
 
+/** The account held lost its session without a sign-out; its next one has not arrived. */
+let lapsed = false
+
+/**
+ * The same person is back after their session ended (expired, revoked, the account disabled): what was read stands, but a
+ * read the ended session was refused, or one still on its way from it, is not this session's answer. Those entries are
+ * read from nothing.
+ */
+function forgetEndedSessionReads(id: string): void {
+  const ended = (query: Query) => definitions.has(String(query.queryKey[0])) && query.queryKey[1] === id
+    && (query.state.error !== null || lastFailure.has(query.queryHash) || query.state.fetchStatus !== 'idle')
+  for (const query of queryClient.getQueryCache().findAll({ predicate: ended })) {
+    lastFailure.delete(query.queryHash)
+    failing.delete(query.queryHash)
+    readAgainAfter.get(query.queryHash)?.settle()
+    readAgainAfter.delete(query.queryHash)
+    query.reset() // stops the read on its way without an outcome
+  }
+}
+
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
 export function followRendererSession(event: string, userId: string | null): void {
   if (userId) {
     if (account.id && account.id !== userId) forgetAccount(account.id)
+    else if (account.id && lapsed) forgetEndedSessionReads(account.id)
+    lapsed = false
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
@@ -493,9 +515,11 @@ export function followRendererSession(event: string, userId: string | null): voi
   }
   if (event === 'SIGNED_OUT') {
     if (account.id) forgetAccount(account.id)
+    lapsed = false
     setAccount({ id: null, live: false })
     return
   }
+  if (account.live) lapsed = true
   setAccount({ id: account.id, live: false })
 }
 
