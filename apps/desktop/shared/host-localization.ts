@@ -257,6 +257,10 @@ const HOST_CATALOG = {
         // A quoted value keeps its own quotes as the nested ones, so it cannot close ours and go on as our words.
         quotes: ['「」', '『』'],
         eventCreate: '要在手机日历里建「{title}」({when})吗?',
+        months: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+        day: '{month}{day}日',
+        dayWithYear: '{year}年{month}{day}日',
+        dayTime: '{day} {time}',
         allDayOn: '{date} 全天',
         eventUpdate: '要改手机日历里的这条日程吗:{changes}?',
         changeSeparator: ',',
@@ -589,6 +593,10 @@ const HOST_CATALOG = {
       questions: {
         quotes: ['"“”', '\'‘’'],
         eventCreate: 'Create "{title}" ({when}) in the phone\'s calendar?',
+        months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+        day: '{month} {day}',
+        dayWithYear: '{month} {day}, {year}',
+        dayTime: '{day}, {time}',
         allDayOn: '{date}, all day',
         eventUpdate: 'Change this event in the phone\'s calendar? {changes}',
         changeSeparator: '; ',

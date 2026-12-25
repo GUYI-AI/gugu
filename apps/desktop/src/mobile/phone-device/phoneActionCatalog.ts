@@ -182,11 +182,35 @@ function quotable(value: string, { quotes: [ours, nested] }: PhoneQuestions): st
     .map((character) => nested[ours.indexOf(character)] ?? character).join('')
 }
 
+/**
+ * A day as a person writes it: "Dec 28", with the year when it is not this one. The month names are in the catalog,
+ * not from Intl: the host's Node on the phone may carry no language data.
+ */
+function dayText([year, month, day]: readonly [number, number, number], text: PhoneQuestions): string {
+  const values = { year: String(year), month: text.months[month], day: String(day) }
+  return hostText(year === new Date().getFullYear() ? text.day : text.dayWithYear, values)
+}
+
+const localDayText = (d: Date, text: PhoneQuestions) => dayText([d.getFullYear(), d.getMonth(), d.getDate()], text)
+
+/** A moment on the phone's clock: "Dec 28, 15:00". */
+function whenText(ms: number, text: PhoneQuestions): string {
+  const d = new Date(ms)
+  return hostText(text.dayTime, { day: localDayText(d, text), time: clock(d) })
+}
+
+const clock = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+
 function describeWhen(args: Record<string, unknown>, text: PhoneQuestions): string {
-  if (args.all_day === true) return hostText(text.allDayOn, { date: utcDate(utcDayStart(args.start, 'start')) })
+  if (args.all_day === true) {
+    const d = new Date(utcDayStart(args.start, 'start'))
+    return hostText(text.allDayOn, { date: dayText([d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()], text) })
+  }
   const start = parseInstant(args.start, 'start')
   const end = args.end === undefined || args.end === null ? null : parseInstant(args.end, 'end')
-  return end === null ? localIso(start) : `${localIso(start)} – ${localIso(end)}`
+  if (end === null) return whenText(start, text)
+  const sameDay = new Date(start).toDateString() === new Date(end).toDateString()
+  return `${whenText(start, text)} – ${sameDay ? clock(new Date(end)) : whenText(end, text)}`
 }
 
 const isDndMode = (value: unknown): value is DndMode => value === 'off' || value === 'priority' || value === 'alarms' || value === 'silent'
@@ -321,8 +345,8 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
       requiredText(args, 'event_id')
       const changes: string[] = []
       if (typeof args.title === 'string') changes.push(hostText(text.changeTitle, { value: quotable(args.title, text) }))
-      if (args.start !== undefined) changes.push(hostText(text.changeStart, { value: localIso(parseInstant(args.start, 'start')) }))
-      if (args.end !== undefined) changes.push(hostText(text.changeEnd, { value: localIso(parseInstant(args.end, 'end')) }))
+      if (args.start !== undefined) changes.push(hostText(text.changeStart, { value: whenText(parseInstant(args.start, 'start'), text) }))
+      if (args.end !== undefined) changes.push(hostText(text.changeEnd, { value: whenText(parseInstant(args.end, 'end'), text) }))
       if (typeof args.location === 'string') changes.push(hostText(text.changeLocation, { value: quotable(args.location, text) }))
       if (typeof args.description === 'string') changes.push(text.changeNotes)
       if (changes.length === 0) invalid('没有要改的字段')

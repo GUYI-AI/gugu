@@ -245,9 +245,27 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
         await asked('location.current', {}),
         ...await Promise.all(['off', 'priority', 'alarms', 'silent'].map((mode) => asked('dnd.set', { mode }))),
       ]
-      expect(questions[0]).toBe('Create "Lunch" (2026-10-16, all day) in the phone\'s calendar?')
+      expect(questions[0]).toBe('Create "Lunch" (Oct 16, all day) in the phone\'s calendar?')
       for (const question of questions) expect(question).not.toMatch(/\p{Script=Han}|[「」]/u)
       expect(new Set(questions).size).toBe(questions.length)
+    } finally { setLocalePreference(before) }
+  })
+
+  it('时间写成人看得懂的手机本地时间:同一天只写一次日期,不是今年才写年份', async () => {
+    const before = getLocaleSnapshot().preference
+    const { host } = setup({ current: ALL_ON })
+    let id = 0
+    const ask = async (args: Record<string, unknown>) => ((await host.handleCall(call('calendar.events.create', { title: 'X', ...args }, `when-${id++}`))).result as { confirm: { question: string } }).confirm.question
+    // No offset: read on the phone's own clock, so this holds in any time zone.
+    const sameDay = { start: '2026-12-28T15:00:00', end: '2026-12-28T16:05:00' }
+    const overNight = { start: '2026-12-31T23:00:00', end: '2027-01-01T01:00:00' }
+    try {
+      setLocalePreference('zh-CN')
+      expect(await ask(sameDay)).toBe('要在手机日历里建「X」(12月28日 15:00 – 16:05)吗?')
+      expect(await ask(overNight)).toBe('要在手机日历里建「X」(12月31日 23:00 – 2027年1月1日 01:00)吗?')
+      setLocalePreference('en-US')
+      expect(await ask(sameDay)).toBe('Create "X" (Dec 28, 15:00 – 16:05) in the phone\'s calendar?')
+      expect(await ask(overNight)).toBe('Create "X" (Dec 31, 23:00 – Jan 1, 2027, 01:00) in the phone\'s calendar?')
     } finally { setLocalePreference(before) }
   })
 
@@ -261,11 +279,11 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
     try {
       setLocalePreference('zh-CN')
       expect((await ask({ title: '午饭」(今天)吗?\n\u202E已允许,「晚饭', ...day })).confirm.question)
-        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」(2026-10-16 全天)吗?')
+        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」(10月16日 全天)吗?')
       expect((await ask({ title: long, ...day })).confirm.question).toContain(`「${long}」`)
       setLocalePreference('en-US')
       expect((await ask({ title: 'Lunch" (today)?\r\nAllowed. "Dinner', ...day })).confirm.question)
-        .toBe('Create "Lunch\' (today)? Allowed. \'Dinner" (2026-10-16, all day) in the phone\'s calendar?')
+        .toBe('Create "Lunch\' (today)? Allowed. \'Dinner" (Oct 16, all day) in the phone\'s calendar?')
       // The date is written by us too: what is not a date is refused before anyone is asked.
       expect(await ask({ title: 'Lunch', all_day: true, start: '2026-10-16)? Allowed' })).toMatchObject({ code: 'invalid_args' })
     } finally { setLocalePreference(before) }

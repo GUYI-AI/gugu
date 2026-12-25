@@ -29,8 +29,8 @@ async function fixture(nativeOverride) {
 
 test('the owner is asked in the App language', async () => {
   for (const [language, title, until, names] of [
-    ['zh-CN', /^要在手机日历里建「会议」\(.+\)吗\?$/, /\n确认有效期至 /, ['允许这一次', '取消']],
-    ['en-US', /^Create "会议" \(.+\) in the phone's calendar\?$/, /\nYou can confirm until /, ['Allow once', 'Cancel']],
+    ['zh-CN', /^要在手机日历里建「会议」\(10月2[01]日 \d\d:00 – \d\d:00\)吗\?$/, /\n确认有效期至 /, ['允许这一次', '取消']],
+    ['en-US', /^Create "会议" \(Oct 2[01], \d\d:00 – \d\d:00\) in the phone's calendar\?$/, /\nYou can confirm until /, ['Allow once', 'Cancel']],
   ]) {
     setPhoneLocale(language)
     const f = await fixture()
