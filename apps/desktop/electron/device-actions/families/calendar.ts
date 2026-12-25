@@ -255,8 +255,7 @@ export function createCalendarFamily(): ActionFamily {
       needs: 'macHelper',
       iconApp: '/System/Applications/Calendar.app',
       settingsUrl: MAC_PRIVACY('Privacy_Calendars'),
-      osPermission: '系统设置 → 隐私与安全性 → 日历 → 打开咕咕（完全访问）',
-      probe: (ctx) => requestHelperPermission(ctx, 'calendar', '日历'),
+      probe: (ctx) => requestHelperPermission(ctx, 'calendar'),
     }],
     actions: [
       {

@@ -30,6 +30,8 @@ import {
   type FamilyContext,
   type Outcome,
 } from '../catalog'
+import { hostText } from '../../../shared/host-localization'
+import { hostCopy } from '../../foundation/host-locale-store'
 import { MacScriptPermissionError } from '../mac-scripts'
 import { NativeCallError } from '../native/mac-helper-client'
 import { expandHome, grantedRootTitles, resolveInsideRoots, resolveTargetInsideRoots, rootDir, type FileRoot } from '../paths'
@@ -39,7 +41,6 @@ type NamedRoot = Exclude<FileRoot, 'files.other'>
 type Tag = { name: string; color: string }
 
 const NAMED: readonly NamedRoot[] = ['files.desktop', 'files.documents', 'files.downloads']
-const LABEL: Record<FileRoot, string> = { 'files.desktop': '桌面', 'files.documents': '文稿', 'files.downloads': '下载', 'files.other': '个人文件夹' }
 /** Finder 的八种标签颜色(顺序 = Finder 写进文件的颜色序号)。 */
 const TAG_COLORS = ['none', 'gray', 'green', 'purple', 'blue', 'yellow', 'red', 'orange'] as const
 const CONFIRMED = { [DEVICE_ACTION_CONFIRMED_ARG]: { type: 'boolean', description: 'true only after the person agreed to exactly what the previous needs_confirmation asked' } }
@@ -547,13 +548,13 @@ function probeRoot(root: FileRoot) {
       return ok(null)
     } catch (error) {
       const code = errnoOf(error)
+      const copy = hostCopy().deviceActions
+      const folder = copy.folders[root]
       if (code === 'EPERM' || code === 'EACCES') {
-        return fail('os_permission', root === 'files.other'
-          ? `macOS 没让咕咕读个人文件夹（${dir}）：去 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里打开咕咕，再点一次「连接」`
-          : `macOS 没允许咕咕访问「${LABEL[root]}」文件夹：去 系统设置 → 隐私与安全性 → 文件与文件夹 → 咕咕，打开「${LABEL[root]}文件夹」，再点一次「连接」`)
+        return fail('os_permission', root === 'files.other' ? hostText(copy.homeFolderDenied, { path: dir }) : hostText(copy.folderDenied, { folder }))
       }
-      if (code === 'ENOENT') return fail('execution_failed', `这台电脑上没有「${LABEL[root]}」文件夹（${dir}）`)
-      return fail('execution_failed', `读不了「${LABEL[root]}」文件夹：${error instanceof Error ? error.message : String(error)}`)
+      if (code === 'ENOENT') return fail('execution_failed', hostText(copy.folderMissing, { folder, path: dir }))
+      return fail('execution_failed', hostText(copy.folderUnreadable, { folder, detail: error instanceof Error ? error.message : String(error) }))
     }
   }
 }
@@ -565,9 +566,6 @@ function rootGroup(root: FileRoot): ActionGroupDef {
     platforms: ['darwin'],
     section: 'files',
     settingsUrl: MAC_PRIVACY(other ? 'Privacy_AllFiles' : 'Privacy_FilesAndFolders'),
-    osPermission: other
-      ? '系统设置 → 隐私与安全性 → 完全磁盘访问权限 → 打开咕咕（个人文件夹里受保护的地方才需要）'
-      : `系统设置 → 隐私与安全性 → 文件与文件夹 → 咕咕 → 打开「${LABEL[root]}文件夹」`,
     probe: probeRoot(root),
   }
 }

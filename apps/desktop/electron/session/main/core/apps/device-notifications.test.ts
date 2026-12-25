@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActionRunContext } from '../../../../device-actions/catalog';
 import { createExtrasFamily } from '../../../../device-actions/families/extras';
+import { HostLocaleStore, installHostLocaleStore } from '../../../../foundation/host-locale-store';
 import { showDeviceNotification } from './app-notifications';
+
+installHostLocaleStore(new HostLocaleStore(() => ['en-US']));
 
 const { settings, shown, state, instances, log } = vi.hoisted(() => ({
   settings: { enabled: true, sound: true },
