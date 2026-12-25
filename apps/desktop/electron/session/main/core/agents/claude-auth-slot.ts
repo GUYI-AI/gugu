@@ -64,6 +64,8 @@ type ClaudeSignInHomes = {
   list(): Promise<ClaudeSignInHome[]>;
   /** 不在上面的账号(账号共用一个目录的版本里存的)在这里。 */
   shared: string;
+  /** 最后往 `shared` 里存的咕咕账号;账号共用一个目录时没有。 */
+  sharedOwner?: string | null;
   /** 共用一个目录、而且这台电脑上不止一个账号。 */
   mixed(): Promise<boolean>;
 };
@@ -78,7 +80,7 @@ type Account = { identity: string; fields: Record<string, unknown> };
 type Json = Record<string, unknown>;
 
 const native = (paths: ClaudeAuthSlotPaths): ClaudeCredentialLocation => ({ root: paths.nativeRoot, suffixed: paths.nativeSuffixed });
-const vaultAt = (root: string): ClaudeCredentialLocation => ({ root, suffixed: true });
+export const vaultAt = (root: string): ClaudeCredentialLocation => ({ root, suffixed: true });
 const vault = (paths: ClaudeAuthSlotPaths, id: string): ClaudeCredentialLocation => vaultAt(paths.vaultRoot(id));
 const configAt = (root: string): string => join(root, GLOBAL_CONFIG);
 const vaultConfig = (paths: ClaudeAuthSlotPaths, id: string): string => configAt(paths.vaultRoot(id));
@@ -189,7 +191,7 @@ async function writeJsonAtomic(path: string, value: Json): Promise<void> {
 }
 
 /** 只改账号那两格,其余原样;在 CLI 同一把锁(`<文件>.lock`)里重读再写。 */
-async function mergeAccount(path: string, fields: Json | null, retries: number): Promise<void> {
+export async function mergeAccount(path: string, fields: Json | null, retries = DEFAULT_LOCK_RETRIES): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const release = await lockLikeClaude(`${path}.lock`, retries, { stale: 10_000, update: 5_000 });
   try {
@@ -261,13 +263,13 @@ function parseCredential(text: string | null): Json | null {
 }
 
 /** 一份凭据文本里的账号登录(`claudeAiOauth`),没有或读不出来 = null。 */
-function oauthOf(text: string | null): Json | null {
+export function oauthOf(text: string | null): Json | null {
   const oauth = parseCredential(text)?.claudeAiOauth;
   return isObject(oauth) ? oauth : null;
 }
 
 /** 在 `base` 的基础上换上 `oauth`,`base` 里别的键原样保留;`base` 读不出来就只放这一个键。 */
-function withOauth(base: string | null, oauth: Json): string {
+export function withOauth(base: string | null, oauth: Json): string {
   return JSON.stringify({ ...(parseCredential(base) ?? {}), claudeAiOauth: oauth });
 }
 
@@ -280,7 +282,7 @@ function withoutOauth(text: string): string {
 }
 
 /** `live` 严格早于 `saved` 过期 ⇒ 保管目录那份是后来被刷新过的,活动根里这份是作废的旧 token。读不出过期时间就当不旧。 */
-function isStale(live: Json, saved: Json | null): boolean {
+export function oauthIsOlder(live: Json, saved: Json | null): boolean {
   const liveExpiry = live.expiresAt;
   const savedExpiry = saved?.expiresAt;
   return typeof liveExpiry === 'number' && typeof savedExpiry === 'number' && liveExpiry < savedExpiry;
@@ -384,7 +386,7 @@ async function inPlace(paths: ClaudeAuthSlotPaths, owner: Owner | null, targetId
   if (owner?.root !== paths.vaultRoot(targetId)) return false;
   const saved = oauthOf(await paths.store.read(vault(paths, targetId)));
   const live = oauthOf(await paths.store.read(native(paths)));
-  return !saved || !!live && !isStale(live, saved);
+  return !saved || !!live && !oauthIsOlder(live, saved);
 }
 
 /** 活动根里换上这份登录;`null` = 没登录(别的键原样留着)。 */
@@ -522,8 +524,10 @@ async function adoptEarlierRecords(paths: ClaudeAuthSlotPaths, connectionIds: re
     }
     return null;
   };
-  const unnamed = (home: ClaudeSignInHome, identity: string) => several && !records.some(({ home: { root }, state }) =>
-    root === home.root && state.connectionId === NATIVE && state.identity === identity);
+  // 搬家时从共用目录给了最后在用的账号的(window-data-carry.ts),不算说不出。
+  const brought = await claudeIdentityAt(join(homes.shared, claudeVaultName(NATIVE), '.claude'));
+  const unnamed = (home: ClaudeSignInHome, identity: string) => several && !(home.account === homes.sharedOwner && identity === brought)
+    && !records.some(({ home: { root }, state }) => root === home.root && state.connectionId === NATIVE && state.identity === identity);
   for (const home of list) {
     await retireNative(paths, home.root, async (identity) => unnamed(home, identity) || await elsewhere(home, identity) !== null);
   }
@@ -537,7 +541,7 @@ async function saveBack(paths: ClaudeAuthSlotPaths, owner: Owner, oauth: Json | 
   const release = await lockStorage(owner.root, retries);
   try {
     const saved = await paths.store.read(vaultAt(owner.root));
-    if (!oauth || isStale(oauth, oauthOf(saved))) return;
+    if (!oauth || oauthIsOlder(oauth, oauthOf(saved))) return;
     await paths.store.write(vaultAt(owner.root), withOauth(saved, oauth));
     if (account) await mergeAccount(configAt(owner.root), account.fields, retries);
   } finally {
@@ -604,6 +608,10 @@ async function swapUnderLock(
 export async function claudeSignInSaved(paths: ClaudeAuthSlotPaths, connectionId: string): Promise<boolean> {
   return Boolean(oauthOf(await paths.store.read(vault(paths, connectionId)))) && Boolean(await readAccount(vaultConfig(paths, connectionId)));
 }
+
+/** 一个配置根里登着的 Claude 账号。 */
+export const readAccountAt = (root: string): Promise<Account | null> => readAccount(configAt(root));
+export const claudeIdentityAt = async (root: string): Promise<string | null> => (await readAccountAt(root))?.identity ?? null;
 
 /** 保管目录要存在(`claude auth login` 以它为配置根;凭据落钥匙串条目或其下的 `.credentials.json`)。 */
 export async function ensureClaudeVault(root: string): Promise<void> {

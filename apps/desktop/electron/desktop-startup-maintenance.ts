@@ -12,6 +12,8 @@ import { sweepStalePlatformSettingsFiles } from './sessionpage/sessionpage-platf
 import { sweepStoppedTerminalFiles } from './sessionpage/terminal-files'
 import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
 import { homePath } from '@gugu/core/local/state/localData'
+import { accountProcessModeOn } from '../shared/account-process-mode'
+import { keepAccountsBefore } from './account-process/window-data-carry'
 
 type StartupMaintenanceLog = { log: (message: string) => void; error(message: string, ...details: unknown[]): void }
 
@@ -49,20 +51,25 @@ export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['
  * account claims it when it first uses Claude (claude-auth-slot.ts), which may be after a switch: the account signed in
  * when this build first starts is kept here once, before the page signs anyone in, where that claim writes its record.
  */
-function keepLastAccountForClaude(warn: (message: string, fields?: object) => void): void {
+function keepLastAccountForClaude(lastAccount: string, warn: (message: string, fields?: object) => void): void {
   const home = homePath(agentHomesHome(process.env), AGENT_HOMES_DIRNAME, 'claude')
-  const file = join(home, 'live-account.json'), signedIn = humanAuthSessionFile()
+  const file = join(home, 'live-account.json')
   if (!existsSync(home) || existsSync(file)) return
   try {
-    let lastAccount: unknown = ''
-    try {
-      if (existsSync(signedIn)) lastAccount = (JSON.parse(readFileSync(signedIn, 'utf8')) as { user_id?: unknown }).user_id
-    } catch (error) {
-      warn('The account signed in last could not be read', { error: String(error) })
-    }
     writeFileSync(file, JSON.stringify({ lastAccount }), { mode: 0o600 })
   } catch (error) {
     warn('The account signed in last could not be kept', { error: String(error) })
+  }
+}
+
+function accountSignedInLast(warn: (message: string, fields?: object) => void): string {
+  const signedIn = humanAuthSessionFile()
+  try {
+    const id = existsSync(signedIn) ? (JSON.parse(readFileSync(signedIn, 'utf8')) as { user_id?: unknown }).user_id : ''
+    return typeof id === 'string' ? id : ''
+  } catch (error) {
+    warn('The account signed in last could not be read', { error: String(error) })
+    return ''
   }
 }
 
@@ -73,7 +80,13 @@ export function acquireDesktopInstance(serverMode: boolean): boolean {
     return false
   }
   const claudeLog = createLogger('claude/last-account')
-  if (!serverMode) keepLastAccountForClaude((message, fields) => claudeLog.warn(fields ?? {}, message))
+  if (!serverMode) {
+    const warn = (message: string, fields?: object) => claudeLog.warn(fields ?? {}, message), last = accountSignedInLast(warn)
+    keepLastAccountForClaude(last, warn)
+    if (accountProcessModeOn()) {
+      try { keepAccountsBefore(app.getPath('userData'), last) } catch (error) { warn('The accounts this computer has could not be kept', { error: String(error) }) }
+    }
+  }
   const migrationLog = createLogger('browser/saved-login-migration')
   removeLegacyBrowserLogins(app.getPath('userData'), {
     info: (message, fields) => migrationLog.info(fields ?? {}, message),

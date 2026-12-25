@@ -138,6 +138,20 @@ it('gives each split account its own workspace rows and a copy of the older view
   expect(layout('B')).toEqual([...older, 'session:b:tabs', 'workspace:B/shell'].map(key => 'view-state:' + key).sort());
 });
 
+it('gives the connections and keys, which name no account, to the one that ran last, and says whom the data names', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  const db = new Database(join(state.root, 'gugu4.db'));
+  db.exec("INSERT INTO provider_accounts (id, provider_id, account_id, credential_ref, created_at, updated_at) VALUES ('x', 'harness:claude', 'work', '', 1, 1); INSERT INTO app_secrets (key, secret) VALUES ('model', 'sealed')");
+  db.close();
+  await open('B');
+  const kept = (account: string) => {
+    const copy = new Database(join(state.root, 'accounts', account, 'gugu4.db'), { readonly: true });
+    try { return ['SELECT account_id FROM provider_accounts', 'SELECT key FROM app_secrets'].flatMap(sql => copy.prepare(sql).pluck().all()); } finally { copy.close(); }
+  };
+  expect([kept('A'), kept('B')]).toEqual([[], ['work', 'model']]);
+  expect(JSON.parse(readFileSync(join(state.root, 'legacy-session-data', 'summary.json'), 'utf8'))).toMatchObject({ found: ['A', 'B'] });
+});
+
 it('keeps unbound sessions on a single-account machine', async () => {
   legacy(['bound', 'unbound'], [['bound', 'A']]);
   expect(await boot(await open(null))).toEqual([]);

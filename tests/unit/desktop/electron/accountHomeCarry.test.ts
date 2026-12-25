@@ -43,9 +43,8 @@ describe('carrying the machine\'s home into an account\'s', () => {
     expect(readFileSync(path.join(home, 'runtime-sessions', 'mine.json'), 'utf8')).toBe('{"token":"mine"}')
     expect(existsSync(path.join(home, 'runtime-sessions', 'unrecorded.json'))).toBe(true)
     expect(existsSync(path.join(home, 'runtime-sessions', 'theirs.json'))).toBe(false)
-    expect(readFileSync(path.join(home, 'private', 'password-vault', 'v1', A, 'vault.json'), 'utf8')).toBe('mine')
-    expect(existsSync(path.join(home, 'private', 'password-vault', 'v1', 'sync', 'state.json'))).toBe(true)
-    expect(existsSync(path.join(home, 'private', 'password-vault', 'v1', B))).toBe(false)
+    // Only the window opens the vault, in the machine's home.
+    expect(existsSync(path.join(home, 'private'))).toBe(false)
     expect(existsSync(path.join(home, 'file-revisions', B))).toBe(false)
     expect(readFileSync(path.join(home, 'platform-access', 'grant.json'), 'utf8')).toBe('access')
     for (const machineOnly of ['agents', 'auth.json', 'device-runtime-owner.json']) expect(existsSync(path.join(home, machineOnly))).toBe(false)
@@ -56,8 +55,8 @@ describe('carrying the machine\'s home into an account\'s', () => {
   })
 
   it('leaves exactly what is not an account\'s, and carries a name the list does not know', async () => {
-    const left = ['acp-bridges', 'agent-homes', 'agents', 'attachments', 'auth.json', 'bin', 'cache', 'capability-packages', 'desktop-user-data-path',
-      'device-reads', 'device-runtime-owner.json', 'devices', 'engine-pids', 'file-cache', 'file-store', 'project-files']
+    const left = ['acp-bridges', 'agent-homes', 'agents', 'attachments', 'auth.json', 'bin', 'bots', 'cache', 'capability-packages', 'desktop-user-data-path',
+      'device-reads', 'device-runtime-owner.json', 'devices', 'engine-pids', 'file-cache', 'file-store', 'private', 'project-files', 'terminal-starts']
     // The roster and the sign-ins are carried agent by agent (above).
     const names = [...Object.keys(HOME).filter(name => name !== 'agents.json'), 'from-another-version']
     rmSync(machine, { recursive: true })
@@ -70,7 +69,6 @@ describe('carrying the machine\'s home into an account\'s', () => {
     const homeB = path.join(root, 'accounts', B, 'home')
     await carryMachineHome(machine, homeB, B)
     expect(roster(homeB)).toEqual(['theirs'])
-    expect(existsSync(path.join(homeB, 'private', 'password-vault', 'v1', A))).toBe(false)
   })
 
   it('keeps what the account\'s process wrote, and runs once', async () => {

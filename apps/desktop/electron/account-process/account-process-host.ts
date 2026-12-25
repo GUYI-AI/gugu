@@ -10,6 +10,7 @@ import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory,
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
+import { carryWindowData, endWindowTerminals } from './window-data-carry'
 import type { WindowAppearance } from '../foundation/window-appearance'
 import { dataPath } from '@gugu/core/local/state/localData'
 
@@ -335,14 +336,22 @@ export function createDesktopAccountProcessHost(options: {
     execPath: process.execPath,
     app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
-    makeDirectory: async (accountId) => {
+    makeDirectory: async (accountId, left) => {
       // The window's device preferences adopt what the shared session database kept before the split moves it
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
       makeAccountDirectory(app.getPath('userData'), accountId)
       carrySealedKey(app.getPath('userData'), accountId)
-      const carried = await carryMachineHome(resolveGuguHome(), path.join(accountDirectory(app.getPath('userData'), accountId), 'home'), accountId)
+      const windowData = app.getPath('userData'), accountData = accountDirectory(windowData, accountId), machineHome = resolveGuguHome()
+      const ended = left && await endWindowTerminals(accountData).catch((error: unknown) => log.warn({ accountId, error: String(error) }, 'could not end the terminals the window had started'))
+      if (ended) log.info({ accountId, ended }, 'ended the terminals the window had started')
+      const carried = await carryMachineHome(machineHome, path.join(accountData, 'home'), accountId, left)
       if (carried) log.info({ accountId, ...carried }, 'carried the machine home into the account home')
+      if (!left) return
+      // The account starts without what this could not bring.
+      const brought = await carryWindowData({ windowData, accountData, machineHome, accountId, stopped: left, warn: (message, detail) => log.warn({ accountId, ...detail }, message) })
+        .catch((error: unknown) => log.error({ accountId, error: String(error) }, 'could not bring what the window kept'))
+      if (brought) log.info({ accountId, ...brought }, 'brought what the window kept into the account')
     },
     deviceReported: () => {
       host.deviceReported()
