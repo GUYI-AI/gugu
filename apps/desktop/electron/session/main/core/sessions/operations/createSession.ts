@@ -5,8 +5,9 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';
 import {
   composerPlatformModel,
-  inheritSessionPlatformModel,
-  recordSessionPlatformModel,
+  sessionPlatformModel,
+  type SessionPlatformModel,
+  writeSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection';
 import { buildSessionRow, type InternalSessionRelations } from '@main/core/sessions/build-session-row';
 import { bindBirthIdentity } from '@main/core/sessions/session-birth-identity';
@@ -77,6 +78,8 @@ interface PreparedCreateSession {
   convInsert: ConvInsert;
   /** Created in a chat: the chat's answer (session-birth-identity.ts); null = created in no chat. */
   admitted: Promise<void> | null;
+  /** The composer's model decision, written with the row; undefined = none was made. */
+  modelChoice: SessionPlatformModel | undefined;
 }
 
 /**
@@ -128,15 +131,10 @@ export async function prepareCreateSession(
     }
   }
 
-  // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。写在事务之外、启动之前:
-  // 会话是在 provisioning 之后才 spawn 的,这里落库足够早。
+  // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。和会话行同一个事务写下(commitCreateSession):编号已被占用的创建改不到已建好的那个。
   // 载荷里没有这个字段(自动化建的会话)= 没有 composer 决策 → 什么都不记,沿用 agent 级默认;派生的会话跟着源会话的记录走。
   const platformModel = composerPlatformModel(ic);
-  if (platformModel !== undefined) {
-    await recordSessionPlatformModel(ic.id, platformModel);
-  } else if (lineage?.inheritPlatformModelFrom) {
-    await inheritSessionPlatformModel(ic.id, lineage.inheritPlatformModelFrom);
-  }
+  const modelChoice = platformModel !== undefined ? platformModel : lineage?.inheritPlatformModelFrom ? await sessionPlatformModel(lineage.inheritPlatformModelFrom) : undefined;
   // 会话行只有一处构造(buildSessionRow):这里曾经抄着另一份,于是 config、出生状态、
   // session_id 三处各自漂移。闸也在那里 —— 新建不带首轮当场抛。
   const convInsert = buildSessionRow({
@@ -169,7 +167,7 @@ export async function prepareCreateSession(
     claimsFirstSpawn: false,
   });
 
-  return ok({ params, workspaceId, convInsert, admitted });
+  return ok({ params, workspaceId, convInsert, admitted, modelChoice });
 }
 
 /** The chat's answer to a creation in it, as a create result: a refusal carries the chat's reason. */
@@ -190,6 +188,7 @@ export async function creationAdmitted(prepared: PreparedCreateSession): Promise
  */
 export function commitCreateSession(prepared: PreparedCreateSession, tx: DrizzleTx): SessionRow {
   const [convRow] = tx.insert(sessions).values(prepared.convInsert).returning().all();
+  if (prepared.modelChoice !== undefined) writeSessionPlatformModel(tx, convRow!.id, prepared.modelChoice);
   return convRow;
 }
 

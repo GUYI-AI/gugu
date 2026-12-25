@@ -138,6 +138,8 @@ vi.mock('@gugu/session-ui/react/components', () => ({
   // 底排渐进披露:这些用例验的是完整形态,所以这里恒回「还有地方」。
   // 收起形态另有真机取证;❌ 别在这里让它随档位变 —— 那会把两种形态混进同一批断言。
   useToolbarOutOfRoom: () => false,
+  composerModelTriggerLabel: (label: string) => label,
+  composerTriggerEffort: () => undefined,
   ChatComposer: (props: unknown) => {
     mocks.lastChatComposerProps = props;
     const { editorApiRef } = props as { editorApiRef?: React.Ref<PromptEditorRef> };
@@ -652,15 +654,20 @@ vi.mock('@renderer/features/sessions/use-effective-provider', () => ({
     initialOverride?: string,
     _sessionpageSurface?: string,
     rememberedProviderId?: string | null
-  ) => ({
-    providerId: effectiveProviderRef.noProviderSelected
-      ? null
-      : (initialOverride ?? rememberedProviderId ?? 'claude'),
-    setProviderOverride: mocks.setProviderOverride,
-    createDisabled: effectiveProviderRef.noProviderSelected,
-    chosenByUser: true,
-    known: true,
-  }),
+  ) => {
+    const [picked, setPicked] = React.useState<string | null>(null);
+    const providerOverride = picked ?? initialOverride ?? null;
+    return {
+      providerId: effectiveProviderRef.noProviderSelected
+        ? null
+        : (providerOverride ?? rememberedProviderId ?? 'claude'),
+      providerOverride,
+      setProviderOverride: (id: string | null) => { mocks.setProviderOverride(id); setPicked(id); },
+      createDisabled: effectiveProviderRef.noProviderSelected,
+      chosenByUser: true,
+      known: true,
+    };
+  },
 }));
 
 type InitialSessionOptions = Parameters<typeof useInitialSessionState>[3];
@@ -1411,6 +1418,24 @@ describe('useInitialSessionState', () => {
     await renderProbe('project-2');
 
     expect(latestState?.provider).toBe('codex');
+  });
+
+  it('two boxes open side by side key what they show by their own agent', async () => {
+    settingsStore.set('defaultAgent', 'claude');
+    remember({ provider: 'claude' });
+    const boxes: Record<string, InitialSessionState> = {};
+    function Box({ name }: { name: string }) {
+      boxes[name] = useInitialSessionState('project-1');
+      return null;
+    }
+    const open = (...names: string[]) => act(async () => root.render(names.map((name) => React.createElement(Box, { key: name, name }))));
+    await open('left', 'right');
+    await act(async () => { boxes.left!.setProvider('codex'); });
+    await act(async () => { boxes.right!.setProvider('claude'); });
+    expect(boxes.left!.controlsFrom).not.toBe(boxes.right!.controlsFrom);
+    // A box opened afterwards starts from the last pick, and finds what that box kept.
+    await open('left', 'right', 'later');
+    expect(boxes.later!.controlsFrom).toBe(boxes.right!.controlsFrom);
   });
 
   // 阴控:正在编辑一条已存记录(自动化)时,改的是那条记录的属性,❌ 不写进全局的「我上次选的」。

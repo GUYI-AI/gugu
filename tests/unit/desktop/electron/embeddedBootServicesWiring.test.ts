@@ -41,7 +41,8 @@ function setup(browserFeatures: boolean) {
     upgradeProjectPinsToSidebarOnce: action('sidebar-pins'),
     setBrowserCorsRelaxationSettings: action('apply-browser'),
     promptLibraryService: { initialize: wait('prompt-library') },
-    setAgentNotificationOpener: action('notification-opener'), openLink: vi.fn(),
+    setAgentNotificationPorts: action('notification-opener'), openLink: vi.fn(),
+    agentBannerClicked: vi.fn(async () => true),
     agentStatusWriter: { initialize: action('status-writer'), on: action('status-listener') },
     installSessionsGoneFeed: action('sessions-gone-feed'), onSessionsGone: vi.fn(() => () => {}), noteDatabaseActivity: vi.fn(),
     agentHookService: { initialize: wait('agent-hooks') },
@@ -101,6 +102,18 @@ describe('embedded startup services', () => {
       'connection-config', 'session-wake', 'session-cancel', 'mcp-tools', 'retired-secret',
     ])
     expect(f.globals.stopActivityCollector).toBe(f.stopActivity)
+  })
+
+  it('joins an agent banner to the account window and its click to the session opener', async () => {
+    const f = setup(true)
+    await f.run()
+    const [ports] = f.globals.setAgentNotificationPorts.mock.calls[0] as unknown as [{
+      bannerClicked(banner: object): Promise<boolean>; open: unknown
+    }]
+    const banner = { title: 'Codex', body: 'Your agent needs your approval', silent: false }
+    await expect(ports.bannerClicked(banner)).resolves.toBe(true)
+    expect(f.globals.agentBannerClicked).toHaveBeenCalledExactlyOnceWith(banner)
+    expect(ports.open).toBe(f.globals.openLink)
   })
 
   it('keeps the session status feed on headless hosts and defers only delivery for presence I/O', async () => {

@@ -13,10 +13,16 @@ import { sessionHostCopy } from '../host-copy';
 import { sessionName } from '@main/core/sessions/session-name';
 
 type NotificationTarget = Extract<OpenTarget, { kind: 'session' }>;
-let openNotificationLink: ((target: NotificationTarget) => Promise<unknown>) | undefined;
+/** Boot hands these in (boot-services.ts): the window side imports the code that raises a banner, so not the reverse. */
+type NotificationPorts = {
+  /** Shows the banner in the window of its account; true once the person clicks it and the window is in front. */
+  bannerClicked(banner: { title: string; body: string; silent: boolean }): Promise<boolean>;
+  open(target: NotificationTarget): Promise<unknown>;
+};
+let ports: NotificationPorts | undefined;
 
-export function setAgentNotificationOpener(opener: typeof openNotificationLink): void {
-  openNotificationLink = opener;
+export function setAgentNotificationPorts(next: NotificationPorts | undefined): void {
+  ports = next;
 }
 
 export function focusAppFromNotification(): BrowserWindow | null {
@@ -77,9 +83,8 @@ export async function maybeShowNotification(
     const title = label.title ? `${providerName} — ${label.title}` : providerName;
 
     // The window shows it, wherever the session runs; it is in front by the time a click is told.
-    const { agentBannerClicked } = await import('../apps/app-notification-window');
-    if (await agentBannerClicked({ title, body, silent: !sound })) {
-      void openNotificationLink?.({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId });
+    if (await ports!.bannerClicked({ title, body, silent: !sound })) {
+      void ports!.open({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId });
     }
   } catch (error) {
     log.warn('notification: the agent notification was not shown, or its click was lost', { sessionId: session.sessionId, error: String(error) });
