@@ -126,24 +126,12 @@ it('cuts nothing off a command or folder: what would lay over a line is shown as
   dispose(); host.remove();
 });
 
-it('follows the text size, and says so when the name or description is cut off', async () => {
-  const host = document.createElement('div');
-  document.body.append(host);
-  // jsdom lays nothing out: the title says its text is taller than its box.
-  const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
-  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get() { return this.tagName === 'H3' ? 90 : 0; } });
-  try {
-    const dispose = render(() => createComponent(PasswordRunCard, { request: { ...result.request, name: 'ก' + '\u0e38'.repeat(3) }, result }), host);
-    const title = host.querySelector('h3')!;
-    expect(title.style.height).toBe('calc(24px * var(--text-scale, 1))');
-    expect(title.getAttribute('title')).toBe('ก' + '\u0e38'.repeat(3));
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    expect([...host.querySelectorAll('[role=alert]')].map(node => node.textContent)).toContain('The name or description is too long or stacked and is cut off; hover over it to read all of it');
-    dispose();
-  } finally {
-    if (scroll) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', scroll); else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
-    host.remove();
-  }
+it('reserves the height the card has at the person’s text size', () => {
+  const height = () => passwordCardHeight(result.request, 340);
+  const usual = height();
+  document.documentElement.style.setProperty('--text-scale', '2');
+  try { expect(height()).toBeGreaterThan(usual); } finally { document.documentElement.style.removeProperty('--text-scale'); }
+  expect(height()).toBe(usual);
 });
 
 it('names the codes of what runs first, ahead of those in the Agent’s words', () => {

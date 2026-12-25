@@ -424,7 +424,6 @@ const fallbackMessages = {
   'transcript.password.runEscaped': "Holds special characters, shown as codes: {codes}",
   'transcript.password.runEscapedMore': "Holds special characters, shown as codes: {codes}, +{more} more",
   'transcript.password.runCommandLines': "The command has {count} lines",
-  'transcript.password.runCut': "The name or description is too long or stacked and is cut off; hover over it to read all of it",
   'transcript.password.runForeignHost': "A web address uses non-English letters and may imitate another site: {host}",
   'transcript.password.runAllow': "Allow",
   'transcript.password.runAllowedWith': "Allowed: {note}",

@@ -56,8 +56,8 @@ function codeShown(char: string): boolean {
   const point = char.codePointAt(0)!
   if (point === 0x0a || point >= 0x20 && point <= 0x7e) return true
   if (/^\p{M}$/u.test(char)) return false
-  // Ideographs, hiragana and full-width katakana (not the half-width forms, U+FF66 on).
-  if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(char)) return /^[\p{L}\p{Nl}]$/u.test(char) && point < 0xff00
+  // Ideographs, hiragana and full-width katakana (not the half-width forms, U+FF66 to U+FF9D).
+  if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(char)) return /^[\p{L}\p{Nl}]$/u.test(char) && (point < 0xff66 || point > 0xff9d)
   return CODE_RANGES.some(([from, to]) => point >= from && point <= to)
 }
 /** The rest drawn as it is in a command: the kana marks ・ ー, Hangul syllables (each one glyph, not the conjoining
@@ -83,8 +83,9 @@ export function passwordRunVisible(text: string, kind: 'code' | 'words'): { text
   }).join('')
   return { text: shown, codes: [...codes] }
 }
-/** A code as `passwordRunVisible` writes it, also when a line break was put inside it. */
-export const PASSWORD_RUN_CODE = /‹U\+[0-9A-F\n]+›/g
+/** A code as `passwordRunVisible` writes it, also when a line break was put inside it. Splits a text into what is
+ * between codes (even places) and the codes (odd places). */
+export const PASSWORD_RUN_CODE = /(‹\n?U\n?\+[0-9A-F\n]+›)/
 /** The notice naming the codes a card shows: the first three, and how many more. */
 export function passwordRunCodesNotice(codes: readonly string[], translate: (key: 'transcript.password.runEscaped' | 'transcript.password.runEscapedMore', values: Record<string, string | number>) => string): string | null {
   if (!codes.length) return null

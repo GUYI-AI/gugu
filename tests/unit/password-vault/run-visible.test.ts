@@ -17,7 +17,7 @@ describe('what a run card draws', () => {
     for (const char of ['\u1160', '\u3099', '\u302e', '\uff76', '\uff21'])
       expect(passwordRunVisible(`a${char}b`, 'code').codes).toHaveLength(1)
     // Single-glyph CJK stays as it is: ideographs, kana with ー, a Hangul syllable, CJK and full-width punctuation.
-    expect(passwordRunVisible('echo 密钥〇 ノート 가 「好」：', 'code').codes).toEqual([])
+    expect(passwordRunVisible('echo 密钥〇 ノート 가 「好」：' + String.fromCodePoint(0x20bb7), 'code').codes).toEqual([])
   })
   it('keeps any script in words, with its marks, and still codes what would be drawn as nothing', () => {
     for (const words of ['Проверить ключ — «да»', 'कुंजी की जाँच करें', 'ตรวจสอบกุญแจ', 'تحقُّق من المفتاح', 'Kiểm tra khóa'.normalize('NFD')])
