@@ -4,7 +4,6 @@ import type { ListedPageSignIn, PageSpace } from '../../../shared/account-proces
 import { androidPushReleaseEntry, iosPushReleaseEntry, phoneSignInsEntry } from '@/platform/mobileRuntimeRegistry'
 import { phoneSignInSecrets } from '../supabase'
 import { rendererLogger } from '../log'
-import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { releasePhoneHost } from './phoneHostAuth'
 
 /**
@@ -26,7 +25,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { ...next[id], email: accountEmail(session.user.email) || null }
+  next[id] = { ...next[id], email: session.user.email ?? null }
   save(next)
 }
 

@@ -12,17 +12,14 @@ import { SettingsSelect } from './SettingsSelect'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
-import { displayPhone } from '@/lib/phoneNumber'
-import { CN_BUILD } from '@gugu/core/shared/region'
 
 type Action = 'email' | 'link' | 'unlink'
 
-type LoginMethodsView = { phone?: string; email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
+type LoginMethodsView = { email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
 
 function viewOf(user: User): LoginMethodsView {
   const methods = loginMethods(user)
-  // A phone account has no email of its own: its number is the one way it signs in.
-  return { phone: methods.email ? '' : user.phone ?? '', email: methods.email, emailIdentity: !!methods.emailIdentity, google: !!methods.google, googleEmail: methods.googleEmail,
+  return { email: methods.email, emailIdentity: !!methods.emailIdentity, google: !!methods.google, googleEmail: methods.googleEmail,
     provider: typeof user.app_metadata.provider === 'string' ? user.app_metadata.provider : null, notice: loginMethodNotice(user) }
 }
 
@@ -130,9 +127,6 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
       <Button className="gg-phone-settings-action" variant="ghost" size="sm" disabled={busy || stage !== 'idle'} onClick={() => begin('email')}>{actionLabel}</Button>
     </>
   }
-  const phoneMethod = (stored: string) => mobile
-    ? <SettingsRow title={t('loginMethods.phone')} control={<span className="gg-settings-row-value">{displayPhone(stored, true)}</span>} />
-    : <SettingsRow title={t('loginMethods.phone')} description={displayPhone(stored)} />
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
@@ -177,15 +171,6 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
       {googlePending && <Button type="button" variant="ghost" size="sm" onClick={() => { void cancelAccountGoogle() }}>{t('loginMethods.cancelGoogle')}</Button>}
     </>
   }
-
-  if (methods?.phone) return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
-    footer={reading.state === 'value' && <RefreshFailed reading={reading} />}>{phoneMethod(methods.phone)}</SettingsGroup>
-
-  // The China edition signs in by phone, so the email and Google rows are not held open while it is read.
-  if (!methods && CN_BUILD) return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}>
-    <SettingsRow title={t('loginMethods.phone')} description={reading.state === 'error' ? undefined : <Unknown className="w-40" />}
-      control={reading.state === 'error' && <ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />
-  </SettingsGroup>
 
   return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={t('loginMethods.intro')}
     footer={<>

@@ -559,22 +559,6 @@ export default {
       "consentRequired": "请升级到新版咕咕后再注册。",
       "notRegistered": "此邮箱尚未注册。请点击「换邮箱」返回，再点击「新用户注册」。"
     },
-    "phone": {
-      "subtitle": "用手机号登录，没注册过的会自动注册",
-      "label": "手机号",
-      "placeholder": "请输入手机号",
-      "agreeFirst": "请先勾选同意协议",
-      "sendCode": "获取验证码",
-      "sentTo": "验证码已发送至 +86 {{phone}}",
-      "change": "换个手机号",
-      "invalid": "请输入 11 位中国大陆手机号",
-      "codeRejected": "验证码不对或已过期",
-      "tooSoon": "发送太频繁，{{seconds}} 秒后再试",
-      "limitMinutes": "发送次数太多，请 {{minutes}} 分钟后再试",
-      "limitHours": "发送次数太多，请 {{hours}} 小时后再试",
-      "smsUnavailable": "短信暂时发不出，请稍后再试",
-      "banned": "这个账号已被封禁，无法登录"
-    },
     "otpLabel": "验证码",
     "or": "或",
     "invalidEmail": "邮箱地址格式不正确",

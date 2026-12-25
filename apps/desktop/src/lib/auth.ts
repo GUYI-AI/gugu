@@ -8,7 +8,6 @@ import { readDisplayIdentities } from './identityReadAdapter'
 import { loginOtpRequestKey, runLoginOtpRequest, type LoginOtpIntent, type LoginOtpMetadata } from './loginOtpTransport'
 import { signupConsentRequired, validSignupConsent } from './signupConsent'
 import { edition } from '@gugu/edition/shared'
-import { accountEmail } from '@gugu/core/shared/accountEmail'
 
 const authLog = rendererLogger('auth/otp')
 
@@ -23,7 +22,7 @@ interface AuthUser {
   onboardedAt?: string | null
 }
 
-export interface AuthResult {
+interface AuthResult {
   success: boolean
   userId?: string
   session?: Session
@@ -32,7 +31,7 @@ export interface AuthResult {
   otpRejected?: boolean
 }
 
-export type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' | 'signup_refused' }
+type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' | 'signup_refused' }
 /** The server takes no new account for this address: sign-up is off, or its sign-up hook turned it away. No code was
  *  sent. A hook's words are the administrator's own, shown as written. */
 function signupRefusal(detail: { code?: string; message?: string } | undefined, status: number | undefined): string | undefined {
@@ -89,7 +88,7 @@ export async function hydrateIdentityAuthUser(user: User, signal: AbortSignal): 
     id: user.id,
     accountKind: edition.accountKind(user.app_metadata),
     gugu_number: identityUser.gugu_number,
-    email: accountEmail(user.email),
+    email: user.email ?? '',
     nickname: identityUser.display_name,
     avatarUrl: identityUser.avatar ?? undefined,
     bio: identityUser.bio,
