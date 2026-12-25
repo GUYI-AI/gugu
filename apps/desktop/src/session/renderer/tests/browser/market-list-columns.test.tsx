@@ -106,9 +106,9 @@ it('gives every rail the same content column, and puts the tools at the end edge
   expect(installed.toolEnd).toBeCloseTo(installed.listEnd, 0)
 })
 
-/** @@@browse-columns: an App's page and an expert's card open beside the list on the same two columns — the list one
+/** @@@browse-columns: an App's page and the expert forge open beside the list on the same two columns — the list one
  *  width (--mk-browse-list-width), the page the rest — whatever the window, and whether the rail folds or stays. */
-it.each([1080, 968])('opens an App page and an expert card beside a list of one width (market %i px wide)', async (width) => {
+it.each([1080, 968])('opens an App page and the expert forge beside a list of one width (market %i px wide)', async (width) => {
   const measure = async (className: string) => {
     const harness = createReactHarness()
     const { container } = harness
@@ -130,8 +130,8 @@ it.each([1080, 968])('opens an App page and an expert card beside a list of one 
     } finally { harness.cleanup() }
   }
   const apps = await measure('mk-browse')
-  const experts = await measure('mk-browse-pair')
-  for (const pair of [apps, experts]) {
+  const forge = await measure('mk-browse-pair')
+  for (const pair of [apps, forge]) {
     expect(pair.list).toBe(272)
     expect(pair.gap).toBe(32)
     expect(pair.page).toBeCloseTo(pair.pair - 272 - 32, 0)

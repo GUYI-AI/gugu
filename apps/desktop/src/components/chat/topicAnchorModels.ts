@@ -49,8 +49,6 @@ export function topicAnchorLine(
   topic: Pick<TopicSummary, 'name' | 'message_count' | 'last_message_at'>,
   opts: {
     sourceContent: string | null | undefined
-    /** The source is from someone the reader blocked: the name may be cut from their words, so it is not written. */
-    sourceHidden?: boolean
     /** 「话题」这个词 */
     genericLead: string
     openedBy: string | null
@@ -64,7 +62,7 @@ export function topicAnchorLine(
     labels: { messageCount: (count: number) => string; openedBy: (name: string) => string; quiet: string }
   },
 ): TopicAnchorLine {
-  const named = !opts.sourceHidden && (opts.disambiguate === true || !isTopicNameCutFromSource(topic.name, opts.sourceContent))
+  const named = opts.disambiguate === true || !isTopicNameCutFromSource(topic.name, opts.sourceContent)
   const lead = named && topic.name ? topic.name : opts.genericLead
   const segments: string[] = []
   if (topic.message_count > 0) segments.push(opts.labels.messageCount(topic.message_count))

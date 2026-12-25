@@ -1,8 +1,6 @@
 import { useRosterCells } from '@/lib/rosterChanges'
 import { useContactsStore } from '../../store/contactsContext'
-import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
-
-export type AgentRequestState = 'available' | 'requesting' | 'requested' | 'joined'
+import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 
 /** A match is enough to open a room. Only a complete list and all its answers prove there are none. */
 export function useGroupMemberships(groups: readonly ContactGroupChat[]) {
@@ -19,24 +17,4 @@ export function useGroupMemberships(groups: readonly ContactGroupChat[]) {
     all: (id: string) => groups.filter(includes(id)),
     first: (id: string) => groups.find(includes(id)) ?? (state === 'ready' ? null : undefined),
   } as const
-}
-
-export function requestStateForAgent({
-  agent,
-  currentUserId,
-  commonGroup,
-  sentRequestIds,
-  requestingAgentId,
-}: {
-  agent: ContactUser
-  currentUserId?: string | null
-  commonGroup: ContactGroupChat | null | undefined
-  sentRequestIds: Set<string>
-  requestingAgentId: string | null
-}): AgentRequestState | null {
-  if (!currentUserId || !agent.owner_user_id || agent.owner_user_id === currentUserId) return null
-  if (commonGroup) return 'joined'
-  if (requestingAgentId === agent.id) return 'requesting'
-  if (sentRequestIds.has(agent.id)) return 'requested'
-  return commonGroup === null && hasProfile(agent) && agent.agent_public ? 'available' : null
 }

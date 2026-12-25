@@ -28,7 +28,6 @@ export const SESSION_SHELL_CHANNELS = {
   /** 本机绑定索引上**全部**「会话 → agent id」并加入 canonical display_name,一次读完(侧栏身份卡用,#6092)。 */
   agentNames: 'sessionpage:agent-names',
   /** 请壳打开它已有的分享名片(SharePosterDialog);没身份时由壳说明原因。 */
-  shareAgent: 'sessionpage:share-agent',
   /** 请壳打开它已有的问题反馈(侧栏那一个);报障只有这一处,会话页不另建通路。 */
   openFeedback: 'sessionpage:open-feedback',
   /** 首轮走路由时要的「这条会话的地址」:{chatId, agentUserId}。 */
@@ -121,11 +120,6 @@ export interface SessionShellPort {
   agentCard(sessionId: string): Promise<SessionShellAgentCard | null>
   /** 已绑定身份的会话才在列;没有身份的会话不出现(❌ 不回一个空名字占位)。 */
   agentNames(): Promise<SessionShellAgentName[]>
-  /**
-   * true = 壳已接手打开分享;false = 壳已向用户说明为何不能分享。
-   * `card`:#6264 会话在别的机器上时,名片由那台机器答,壳只负责画(缺席 = 壳自己按会话查)。
-   */
-  shareAgent(sessionId: string, card?: SessionShellAgentCard | null): Promise<boolean>
   /** true = 壳已打开问题反馈。`context`:报的是哪个会话的哪一轮(从出错那一轮打开时才有)。 */
   openFeedback(context?: FeedbackContext): Promise<boolean>
   ensureAgentAddress(input: SessionShellAgentAddressInput): Promise<SessionShellAgentAddress>
@@ -196,8 +190,6 @@ export function createSessionShellPort(invoke: SessionShellInvoke): SessionShell
     agentCard: async (sessionId) =>
       cardOrNull(await invoke(SESSION_SHELL_CHANNELS.agentCard, sessionId)),
     agentNames: async () => agentNames(await invoke(SESSION_SHELL_CHANNELS.agentNames)),
-    shareAgent: async (sessionId, card) =>
-      (await invoke(SESSION_SHELL_CHANNELS.shareAgent, sessionId, ...(card === undefined ? [] : [card]))) === true,
     openFeedback: async (context) => (await invoke(SESSION_SHELL_CHANNELS.openFeedback, ...(context ? [context] : []))) === true,
     ensureAgentAddress: async (input) =>
       requireAddress(await invoke(SESSION_SHELL_CHANNELS.ensureAgentAddress, input)),
@@ -218,7 +210,6 @@ export type SessionShellAnswers = Partial<SessionShellPort>
 const ANSWER_BY_CHANNEL: Record<SessionShellChannel, keyof SessionShellPort> = {
   [SESSION_SHELL_CHANNELS.agentCard]: 'agentCard',
   [SESSION_SHELL_CHANNELS.agentNames]: 'agentNames',
-  [SESSION_SHELL_CHANNELS.shareAgent]: 'shareAgent',
   [SESSION_SHELL_CHANNELS.openFeedback]: 'openFeedback',
   [SESSION_SHELL_CHANNELS.ensureAgentAddress]: 'ensureAgentAddress',
   [SESSION_SHELL_CHANNELS.fatalBoot]: 'fatalBoot',
