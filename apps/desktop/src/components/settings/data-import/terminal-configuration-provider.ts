@@ -55,7 +55,7 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
       const diff = await readAgentHomeDiff(cli, deviceId)
       previews.set(deviceId, { diff, groups })
       // A plugin both sides changed is never taken by itself: it is said, with what the terminal did to it.
-      const asks = diff.entries.filter((entry) => entry.group === 'plugins' && entry.state === 'bothChanged')
+      const asks = diff.entries.filter((entry) => entry.group === 'plugins' && entry.state === 'bothChanged' && !entry.notAgreed)
         .map(({ id, path, switchedOff }) => ({ id, title: path, reason: switchedOff ? 'switched-off' as const : 'both-changed' as const }))
       return { count: followed(diff, groups).length, pending: false, ...(asks.length ? { asks } : {}) }
     },

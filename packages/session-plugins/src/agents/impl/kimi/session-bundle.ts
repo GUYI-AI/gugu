@@ -588,9 +588,9 @@ export const kimiSessionBundleDescriptor = {
       { id: 'rules', paths: ['AGENTS.md', 'SYSTEM.md'], evidence: 'Kimi global instruction files.' },
       { id: 'skills', paths: ['skills/'], evidence: 'Kimi skills directory.' },
       { id: 'agents', paths: ['agents/'], evidence: 'Kimi agents directory.' },
-      // Before plugins were a group, the whole plugins directory came with agents.
-      { id: 'plugins', broughtBy: ['agents'], paths: [
-        { path: 'plugins/installed.json', entries: 'plugins', enablement: true, nameField: 'id', header: ['version'] },
+      { id: 'plugins', paths: [
+        { path: 'plugins/installed.json', entries: 'plugins', enablement: true, nameField: 'id', header: ['version'],
+          writeTimes: ['installedAt', 'updatedAt'] },
         // The record says where the copy is: `managed/<id>`, or `<id>~<suffix>` when the old folder was in use.
         { path: 'plugins/managed/', directories: { at: (_name, [record]) => kimiManagedCopy(record), ignore: ['__pycache__'] } },
       ], evidence: 'MoonshotAI/kimi-code@3716b53 packages/agent-core-v2/src/features/plugin/app/store.ts and manager.ts. Kimi Code 2.9.1: a plugin is its record in plugins/installed.json (enablement included) and the folder its absolute root names under plugins/managed; the rest of plugins/ is download and marketplace cache.' },

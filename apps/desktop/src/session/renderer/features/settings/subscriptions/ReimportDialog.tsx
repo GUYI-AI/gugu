@@ -27,8 +27,9 @@ export function ReimportDialog({ providerId, machine, diff, titleId, onClose, on
       const client = await getAgentConfigRuntimeClient(machine)
       const result = await client.reimportAgentHome({ providerId, decisions: diff.entries.filter((entry) => picked.has(entry.id)).map(({ id, revision }) => ({ id, revision })) })
       if (!result.success) throw new Error(errorText(result.error))
-      if (result.data.issues.some((issue) => !['sensitive', 'database'].includes(issue.reason))) {
-        throw new Error(result.data.issues.filter((issue) => !['sensitive', 'database'].includes(issue.reason))
+      const failed = result.data.issues.filter((issue) => !['sensitive', 'database', 'linked'].includes(issue.reason))
+      if (failed.length) {
+        throw new Error(failed
           .map((issue) => `${issue.path}: ${t(`agentHome.issue.${issue.reason}`)}`).join('\n'))
       }
       onSuccess()

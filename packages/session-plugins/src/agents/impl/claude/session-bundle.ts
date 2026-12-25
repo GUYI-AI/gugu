@@ -104,11 +104,11 @@ export const claudeSessionBundleDescriptor = {
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
       { id: 'agents', paths: ['agents/', 'commands/'], evidence: 'https://code.claude.com/docs/en/sub-agents' },
-      // Before plugins were a group, their enablement came with settings and their registries with agents.
-      { id: 'plugins', broughtBy: ['settings'], paths: [
+      { id: 'plugins', paths: [
         ...['settings.json', 'settings.local.json'].flatMap((path) => [{ path, entries: 'enabledPlugins', enablement: true as const }, { path, entries: 'extraKnownMarketplaces' }]),
-        { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'] },
-        { path: 'plugins/known_marketplaces.json', entries: '' },
+        // Claude rewrites these times on a marketplace refresh or a second install of the same plugin.
+        { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'], writeTimes: ['installedAt', 'lastUpdated'] },
+        { path: 'plugins/known_marketplaces.json', entries: '', writeTimes: ['lastUpdated'] },
         { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at' } },
         // A marketplace is an item like a plugin: its records are keyed by its own name.
         { path: 'plugins/marketplaces/', directories: { at: (name) => name.includes('@') ? null : [name], ignore: ['__pycache__'] } },

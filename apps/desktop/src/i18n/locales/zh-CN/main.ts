@@ -196,6 +196,7 @@ export default {
     "database": "数据库未导入",
     "excluded": "不在所选配置范围内",
     "symlink": "符号链接，未导入",
+    "linked": "插件目录是个链接，咕咕直接用着终端那份，不用再导",
     "tooLarge": "文件太大，未导入",
     "sourceChanged": "来源已更新，请重试",
     "unreadable": "无法读取此文件"

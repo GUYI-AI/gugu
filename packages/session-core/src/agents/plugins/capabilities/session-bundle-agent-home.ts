@@ -13,8 +13,6 @@ export type AgentHomeImportPath = string | {
   path: string;
   keys?: readonly string[];
   omitKeys?: readonly string[];
-  /** Keys the harness writes into this file on its own, as dotted paths: not a change the person made, on either side. */
-  selfWritten?: readonly string[];
   target?: string;
   /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
   isLegacyGeneratedTarget?: (existing: string) => boolean;
@@ -32,6 +30,8 @@ export type AgentHomeImportPath = string | {
   nameField?: string;
   /** Top-level fields of a registry that a copy of it starts with (its format version). */
   header?: readonly string[];
+  /** Fields of a registry's members that only say when the CLI wrote them: not compared. */
+  writeTimes?: readonly string[];
   /** The plugins' own directories under this path. */
   directories?: AgentHomePluginDirectories;
 };
@@ -54,11 +54,6 @@ export type AgentHomeImportGroup = {
   id: AgentHomeGroupId;
   paths: readonly AgentHomeImportPath[];
   evidence: string;
-  /**
-   * For a group whose content older import records counted under other groups: such a record counts this one where all
-   * of these were ticked. Absent: a record without this group never imported it.
-   */
-  broughtBy?: readonly AgentHomeGroupId[];
 };
 
 /** A persistent per-harness root. Declared groups drive fresh import, upgrade and explicit re-import. */

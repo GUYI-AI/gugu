@@ -11,18 +11,21 @@ import { dirname, join, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
 import type { ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentHomePluginDirectories } from '../capabilities/session-bundle';
-import { disk, linkType, makeDirectory, missing, object, parseDocument, snapshot, sorted, stable } from './agent-home-files';
+import { disk, linkType, makeDirectory, missing, object, parseDocument, replaceFile, snapshot, sorted, stable } from './agent-home-files';
 import { streamImportFile } from './agent-home-migration';
 
 /** A registry (`entries`) or the directories that together say what plugins there are. */
 export type PluginDeclaration = {
   path: string;
-  spec: { entries?: string; enablement?: true; nameField?: string; header?: readonly string[]; directories?: AgentHomePluginDirectories };
+  spec: {
+    entries?: string; enablement?: true; nameField?: string; header?: readonly string[]; writeTimes?: readonly string[];
+    directories?: AgentHomePluginDirectories;
+  };
 };
 type TreeEntry = { path: string; hash: string; linkTarget?: string };
 type Record_ = {
   kind: 'record'; key: string; path: string; value: unknown; header: Record<string, unknown>;
-  document: Record<string, unknown>; bytes: Buffer;
+  document: Record<string, unknown>; bytes: Buffer; writeTimes?: readonly string[];
 };
 type Files = { kind: 'files'; key: string; at: readonly string[]; root: string; entries: TreeEntry[] };
 export type PluginPart = Record_ | Files;
@@ -52,14 +55,14 @@ export function pluginItemName(id: string): string | undefined {
 const partKey = ({ path, spec }: PluginDeclaration) => spec.entries === undefined ? path : `${path}#${spec.entries}`;
 /** A checkout's `.git` differs from one clone to the next (index, logs, pack names) over the same files: copied, not compared. */
 const compared = (entries: readonly TreeEntry[]) => entries.filter(({ path }) => !path.split('/').includes('.git'));
-/** When a CLI last wrote a record: it moves with a marketplace refresh or a second install of the same plugin. */
-const WRITTEN_AT: ReadonlySet<string> = new Set(['installedAt', 'lastUpdated']);
-function undated(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(undated);
+/** A record without the fields its registry says only tell when it was written. */
+function undated(value: unknown, times: readonly string[]): unknown {
+  if (Array.isArray(value)) return value.map((entry) => undated(entry, times));
   if (!object(value) || value instanceof Date) return value;
-  return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => WRITTEN_AT.has(key) ? [] : [[key, undated(entry)]]));
+  return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => times.includes(key) ? [] : [[key, undated(entry, times)]]));
 }
-const digest = (part: PluginPart) => hash(stable(part.kind === 'record' ? undated(sorted(part.value)) : compared(part.entries)));
+const digest = (part: PluginPart) => hash(stable(part.kind === 'record'
+  ? undated(sorted(part.value), part.writeTimes ?? []) : compared(part.entries)));
 export const pluginHash = (parts: readonly PluginPart[]) =>
   hash(stable(parts.map((part) => [part.key, digest(part)]).sort(([a], [b]) => a!.localeCompare(b!))));
 /** Everything in `held` is in `parts` as it is: writing `parts` over it only adds. */
@@ -151,7 +154,8 @@ async function readRecords(
   const header = Object.fromEntries((spec.header ?? []).filter((key) => key in document).map((key) => [key, document[key]]));
   return members(spec.entries ? document[spec.entries] : document, spec.nameField)
     .filter(([name]) => options.name === undefined || name === options.name)
-    .map(([name, value]) => [name, { kind: 'record', key: partKey(declaration), path, value: repoint(value, source.moves), header, document, bytes }]);
+    .map(([name, value]) => [name, { kind: 'record', key: partKey(declaration), path, value: repoint(value, source.moves), header, document, bytes,
+      writeTimes: spec.writeTimes }]);
 }
 
 /** A link that cannot be followed may lead to a plugin: it is read as one, which reports why. */
@@ -285,13 +289,7 @@ async function writeRegistry(
   // @@@verbatim - when Gugu's copy comes out equal to the terminal's whole file, keep that file's own bytes.
   const bytes = source && stable(source.document) === stable(document) ? source.bytes
     : path.endsWith('.toml') ? toml.stringify(document) : `${JSON.stringify(document, null, 2)}\n`;
-  const temporary = `${target}.${randomUUID()}`;
-  await disk.writeFile(temporary, bytes, { mode: 0o600, flag: 'wx' });
-  try {
-    const current = await snapshot(home.configRoot, target);
-    if (existing ? !current?.equals(existing) : current) throw new Error('Managed configuration changed; review the differences before importing');
-    await disk.rename(temporary, target);
-  } finally { await disk.rm(temporary, { force: true }); }
+  await replaceFile(home, target, existing, bytes, 0o600);
 }
 
 /**

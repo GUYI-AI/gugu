@@ -1,5 +1,6 @@
 /** The bounded, link-refusing file reads and writes the agent-home import is built on. */
 import { constants, promises as fs } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import * as toml from 'smol-toml';
@@ -92,4 +93,14 @@ export async function snapshot(root: string, path: string, limit = FILE_LIMIT, s
 }
 export function linkType(source: string, target: string) {
   return disk.stat(source).then(stat => stat.isDirectory() ? directoryLinkType(target) : 'file' as const, () => 'file' as const);
+}
+/** The new content takes the file's place in one step, and only while the file still is what `existing` was read from. */
+export async function replaceFile(home: ResolvedAgentHome, target: string, existing: Buffer | null, bytes: Buffer | string, mode: number): Promise<void> {
+  const temporary = `${target}.${randomUUID()}`;
+  await disk.writeFile(temporary, bytes, { mode, flag: 'wx' });
+  try {
+    const current = await snapshot(home.configRoot, target);
+    if (existing ? !current?.equals(existing) : current) throw new Error('Managed configuration changed; review the differences before importing');
+    await disk.rename(temporary, target);
+  } finally { await disk.rm(temporary, { force: true }); }
 }

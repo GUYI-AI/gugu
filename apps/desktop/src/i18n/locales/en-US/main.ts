@@ -207,6 +207,7 @@ export default {
     "database": "Database not imported",
     "excluded": "Outside the selected configuration scope",
     "symlink": "Symbolic link skipped",
+    "linked": "The plugins folder is a link: Gugu already uses the terminal’s copy, nothing to import",
     "tooLarge": "Too large; not imported",
     "sourceChanged": "Source changed; retry",
     "unreadable": "Could not read this file"

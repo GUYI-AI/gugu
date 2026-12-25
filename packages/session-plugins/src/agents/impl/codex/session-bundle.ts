@@ -191,14 +191,11 @@ export const codexSessionBundleDescriptor = {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],
     importGroups: regionImportGroups([
-      // Codex 0.180.0's terminal UI writes these by itself, with no key pressed: the marker on first start, and a start
-      // counter per model outside the full-screen transcript.
-      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers', 'plugins', 'marketplaces'], selfWritten: ['tui.screen_reader_detection_done', 'tui.model_availability_nux'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
+      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers', 'plugins', 'marketplaces'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
-      // Before plugins were a group, `[plugins]` and `[marketplaces]` in config.toml came with settings.
-      { id: 'plugins', broughtBy: ['settings'], paths: [
+      { id: 'plugins', paths: [
         { path: 'config.toml', entries: 'plugins', enablement: true },
         { path: 'config.toml', entries: 'marketplaces' },
         { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['__pycache__'] } },
