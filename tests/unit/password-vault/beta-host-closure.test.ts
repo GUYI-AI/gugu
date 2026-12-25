@@ -48,7 +48,7 @@ function host() {
     return held.get(actual)?.promise ?? { initialized: false }
   } }
   installPasswordBetaHost({ window: () => ({ webContents, isDestroyed: () => false }) as never,
-    account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, deliverSave: async () => {},
+    account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, runCommand: async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }), runRefusal: async () => null, deliverRun: async () => {}, deliverSave: async () => {},
     readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
     changes: async () => async () => {}, atMachine: () => () => {}, rpc: () => currentHost.rpc() })
   const block = (id: string) => {

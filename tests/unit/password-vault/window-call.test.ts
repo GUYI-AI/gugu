@@ -43,7 +43,7 @@ beforeEach(async () => {
   const key = randomBytes(32)
   h.keys = { verifyPerson: async () => {}, wrap: async (bytes, binding) => JSON.stringify(seal(key, bytes, binding)),
     unwrap: async (wrapped, binding) => unseal(key, JSON.parse(wrapped), binding) }
-  installPasswordBetaHost({ window: () => null, account: async () => shown, device: () => 'this-device', deliver: async () => {}, deliverSave: async () => {},
+  installPasswordBetaHost({ window: () => null, account: async () => shown, device: () => 'this-device', deliver: async () => {}, runCommand: async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }), runRefusal: async () => null, deliverRun: async () => {}, deliverSave: async () => {},
     readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
     changes: async (owner, changed) => h.changes(owner, changed), atMachine: () => () => {}, rpc: async () => ({ initialized: false }) })
 })

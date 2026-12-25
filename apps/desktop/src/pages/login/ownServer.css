@@ -84,7 +84,7 @@
 .gg-pane-header.gg-phone-file-head[data-inline] > .gg-own-seat { margin-inline-start: 0; }
 .gg-pane-title:has(.gg-own-seat) { overflow: visible; }
 .gg-own-seat.gg-own-seat.gg-own-seat .gg-own-live.gg-own-live { color: var(--text-secondary); }
-[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header][data-own-server] { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr); }
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header][data-own-server] { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
 .gg-own-sheet { display: flex; flex-direction: column; gap: 16px; padding: 4px 20px 20px; }
 .gg-own-sheet > p { margin: 0; font-size: var(--font-size-md); line-height: var(--lh-title); overflow-wrap: anywhere; }
 /* ── 手机登录页:框和按钮用这一页自己的尺寸 ── */

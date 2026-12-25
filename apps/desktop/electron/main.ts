@@ -1,4 +1,5 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
+import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
@@ -63,6 +64,7 @@ import { collectFeedbackAttachments } from './lib/feedback-bundle'
 import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
+import { registerProductEvents } from './product-events-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
@@ -792,6 +794,7 @@ async function announceVoiceCallHere(sessionId: string, active: boolean, callId:
 const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(
   () => state.mainWindow?.webContents, accountId,
   accountProcessHost?.announceVoiceCall ?? announceVoiceCallHere,
+  createVoiceCallGateway(() => state.authProvider),
 )
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
@@ -900,6 +903,7 @@ registerErrorSummaryReporting({
   distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => state.pushedHumanAuth === undefined ? undefined : accountId(),
 })
+registerProductEvents({ serverMode: SERVER_MODE, tier: __GUGU_TIER__, distribution: __GUGU_BUILD_DISTRIBUTION__ })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
   set: (auth) => {

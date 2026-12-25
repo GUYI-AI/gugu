@@ -307,7 +307,7 @@ export default {
       "other": "Other"
     },
     "otherPlaceholder": "Briefly describe your occupation",
-    "helpImprove": "Help improve Gugu: send an error summary automatically when something goes wrong. Your chats and files are never included.",
+    "helpImprove": "Help improve Gugu: automatically send error summaries and usage steps. Your chats and files are never included.",
     "helpImproveFailed": "Could not save this setting. Try again.",
     "installLocalOutdated": "Your {{command}} {{version}} is too old. Installing another copy…",
     "installLocalBroken": "Your {{command}} won't run. Installing another copy…",
@@ -787,7 +787,7 @@ export default {
       "terminal": "Allow starting agents in terminal (TUI) mode",
       "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
-      "helpImproveDescription": "When something goes wrong, automatically send an error summary (error type, code location, version, system, time of the error). Your chats and files are never included.",
+      "helpImproveDescription": "Automatically send error summaries (error type, code location, version, system, time of the error) and usage steps (such as what was pressed on the home page, whether an agent engine installed, whether an agent was created, and how long it took). Your chats and files are never included.",
       "helpImproveFailed": "Could not save. Try again.",
       "trayBadge": "Tray badge",
       "trayBadgeAria": "Show the unread count on the tray icon",
@@ -886,7 +886,7 @@ export default {
       "importAll": "Import all",
       "syncTitle": "Sync settings",
       "autoSync": "Automatic sync",
-      "syncDescription": "Automatically import new content. Review updates to existing content before importing.",
+      "syncDescription": "Automatically import new content. Terminal configuration changed only on this computer updates by itself; review other updates to existing content.",
       "syncPrerequisite": "Import data from an app to enable sync",
       "syncScope": "Sync scope",
       "customize": "Customize",
@@ -1012,7 +1012,6 @@ export default {
       "title": "Cannot connect to the server"
     },
     "settings": "Settings",
-    "shareSubtitle": "Agent, Gugu ID {{number}}",
     "accountDataFailed": "Couldn't read this account's data on this computer.",
     "accountDataRetry": "Retry",
     "accountDataSignOut": "Back to sign-in",
@@ -1048,7 +1047,6 @@ export default {
       "scanCameraPermissionDenied": "Camera permission denied",
       "scanFailed": "Scan failed: {{reason}}",
       "scanUnknownFailure": "The scanner could not start",
-      "shareUnavailable": "This agent does not have an identity that can be shared yet.",
       "taskCreated": "Agent created",
       "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
     },

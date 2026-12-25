@@ -102,19 +102,7 @@ export default {
     "none": "状态不可用"
   },
   "agentShare": {
-    "guguNumber": "咕咕号",
-    "close": "关闭",
-    "dialog": "分享 {{name}}",
-    "generatePoster": "生成名片海报",
-    "inviteLink": "邀请链接",
-    "numberUnassigned": "未分配",
     "copied": "已复制",
-    "copyRow": "复制{{label}}",
-    "makePublic": "开启公开",
-    "makingPublic": "正在开启…",
-    "makePublicHint": "开启公开后才有咕咕号和邀请链接",
-    "makePublicFailed": "开启公开失败",
-    "makePrivateFailed": "关闭公开失败"
   },
   "dialog": {
     "close": "关闭对话框",

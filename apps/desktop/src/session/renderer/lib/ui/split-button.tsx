@@ -58,6 +58,15 @@ export function SplitButton({
   const { px, iconSize } = chevronConfig[size];
   const isDisabled = disabled || loading;
 
+  if (actions.length === 1) {
+    return (
+      <Button variant={variant} size={size} className={className} onClick={selectedAction.action} disabled={isDisabled}>
+        {icon}
+        {loading ? (loadingLabel ?? 'Loading...') : selectedAction.label}
+      </Button>
+    );
+  }
+
   return (
     <div data-slot="split-button" className={cn('flex items-center', className)}>
       <Button

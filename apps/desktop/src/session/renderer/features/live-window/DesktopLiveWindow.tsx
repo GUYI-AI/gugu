@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
+import { Hint } from '@/components/ui/Tooltip';
 import { PanelRightOpen } from '@/lib/icons';
 import { fitLiveWindow } from './geometry';
 import type { LiveWindowAction, LiveWindowPresentation, LiveWindowSource } from './types';
@@ -85,16 +86,17 @@ export function DesktopLiveWindow({ source, sources = [source], state, connected
   return <div ref={root} className="pointer-events-none absolute inset-0 z-10" data-live-window-layer>
     {children}
     {fit && <section data-live-window={state.mode} data-source-kind={source.kind}
-      className="group pointer-events-auto absolute cursor-grab overflow-hidden rounded-xl border border-border bg-background-1 shadow-lg"
+      className="group pointer-events-auto absolute cursor-grab overflow-hidden rounded-xl bg-background-1 shadow-[var(--shadow-lift)] active:cursor-grabbing"
       style={{ left, top, width, height: height + sourceTabsHeight, touchAction: 'none' }} onPointerDown={begin(null)} {...handlers}>
-      {switchSources && <div role="tablist" aria-label={t('sources')} className="flex h-8 items-center justify-center gap-4 text-xs text-muted-foreground">
+      {switchSources && <div role="tablist" aria-label={t('sources')} className="flex h-8 items-center gap-1 px-1">
         {sources.map(item => <button key={item.id} type="button" role="tab" aria-selected={item.id === source.id}
-          className="cursor-pointer aria-selected:text-foreground" onClick={() => dispatch({ type: 'select-source', sourceId: item.id })}>{t(item.kind === 'browser' ? 'web' : 'computer')}</button>)}
+          data-live-window-tab onClick={() => dispatch({ type: 'select-source', sourceId: item.id })}>{t(item.kind === 'browser' ? 'web' : 'computer')}</button>)}
       </div>}
       {/* A picture to watch: the person operates the source in its own tab ("Open in sidebar"). */}
-      <div data-live-window-picture className="pointer-events-none relative" style={{ width, height }}>{source.picture}<LiveWindowDisconnected connected={connected} /></div>
-      {openTab && <IconButton size="sm" aria-label={t('sidebar')} onClick={openTab} style={{ top: sourceTabsHeight + 4 }}
-        className="invisible absolute right-1 bg-background-1/70 opacity-0 group-hover:visible group-hover:opacity-100"><PanelRightOpen /></IconButton>}
+      <div data-live-window-picture data-live-window-stale={!connected || undefined} className="pointer-events-none relative" style={{ width, height }}>{source.picture}<LiveWindowDisconnected connected={connected} /></div>
+      {/* Clear of the resize corner (14px); hidden by opacity, not visibility, so the keyboard still reaches it. */}
+      {openTab && <Hint label={t('sidebar')} side="top" sideOffset={6}><IconButton size="sm" aria-label={t('sidebar')} onClick={openTab} style={{ top: sourceTabsHeight + 8 }}
+        className="gg-live-window-act absolute right-2 z-[1] opacity-0 focus-visible:opacity-100 group-hover:opacity-100"><PanelRightOpen /></IconButton></Hint>}
       {CORNERS.map(corner => <div key={corner} data-live-window-resize={corner}
         className={`absolute size-3.5 ${corner.startsWith('top') ? 'top-0' : 'bottom-0'} ${corner.endsWith('left') ? 'left-0' : 'right-0'} ${corner === 'top-left' || corner === 'bottom-right' ? 'cursor-nwse-resize' : 'cursor-nesw-resize'}`}
         onPointerDown={begin(corner)} {...handlers} />)}
