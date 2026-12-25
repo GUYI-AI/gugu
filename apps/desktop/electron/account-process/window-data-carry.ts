@@ -63,6 +63,7 @@ function accountsBefore(windowData: string): Before | null {
  * has had a process by then, or its folder, made for a process that never ran, has no sessions database. Where one of the
  * folders cannot be read there is no list: it would take that account for a new one, or a new one for older.
  * Says whether the one signed in is in it for that alone: it has no folder yet, its sessions being still the shared ones.
+ * Once any account has a database of its own the shared ones were split, and one without a folder is new.
  */
 export function keepAccountsBefore(windowData: string, signedIn: string): boolean {
   const file = dataPath(windowData, BEFORE)
@@ -71,7 +72,7 @@ export function keepAccountsBefore(windowData: string, signedIn: string): boolea
   const homes = folders.map(id => path.join(folder, id, 'home')).filter(home => there(path.join(home, MARKER)))
   const since = homes.length ? Math.min(...homes.map(home => Math.min(carriedAt(home), madeAt(home) ?? Infinity))) : null
   const accounts = folders.filter(id => databaseIn(path.join(folder, id)))
-  const bySignIn = signedIn !== '' && !folders.includes(signedIn)
+  const bySignIn = signedIn !== '' && !folders.includes(signedIn) && !accounts.length
   if (bySignIn) accounts.push(signedIn)
   found = { windowData, before: { accounts, since } }
   writeWhole(file, JSON.stringify(found.before))

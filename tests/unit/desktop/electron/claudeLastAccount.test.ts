@@ -52,8 +52,10 @@ it('starts all the same when it cannot be kept', async () => {
 it('keeps the accounts this computer has at the first start with account processes, and no later ones', async () => {
   const [A, B, C] = ['a', 'b', 'c'].map(letter => `${letter.repeat(8)}-0000-4000-8000-000000000000`) as [string, string, string]
   const before = path.join(home, 'userData', 'accounts-before.json')
-  mkdirSync(path.join(home, 'userData', 'accounts', A), { recursive: true })
-  writeFileSync(path.join(home, 'userData', 'accounts', A, 'gugu4.db'), '')
+  for (const id of [A, B]) {
+    mkdirSync(path.join(home, 'userData', 'accounts', id), { recursive: true })
+    writeFileSync(path.join(home, 'userData', 'accounts', id, 'gugu4.db'), '')
+  }
   signedIn(B)
   await start()
   expect(existsSync(before)).toBe(false)

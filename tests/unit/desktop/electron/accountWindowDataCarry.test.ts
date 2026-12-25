@@ -518,8 +518,18 @@ describe('bringing what the window kept into an account', () => {
     it('an account signed in at the first start whose sessions are still the shared ones, and says so', () => {
       const C = '9967eb6a-0000-4000-8000-000000000000'
       rmSync(path.join(root, 'accounts-before.json'))
+      for (const id of [A, B]) rmSync(path.join(account(id), 'gugu4.db'))
       expect(keepAccountsBefore(root, C)).toBe(true)
       expect(usedBefore(root, machine, C)).toBe(true)
+    })
+
+    it('not an account signed in without a folder where another has sessions of its own: they were split before it came', async () => {
+      const C = '9967eb6a-0000-4000-8000-000000000000'
+      rmSync(path.join(root, 'accounts-before.json'))
+      expect(keepAccountsBefore(root, C)).toBe(false)
+      store(C, [])
+      await start(C)
+      expect(apps(C)).toEqual([])
     })
 
     it('an account whose folder was made before any had a process, whatever is in it', async () => {
