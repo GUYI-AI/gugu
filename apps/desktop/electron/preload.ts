@@ -2,7 +2,6 @@ import type { AttachmentUploadIpc } from './attachmentUploadHost'
 import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
 import { webUtils as electronWebUtils } from 'electron'
 import { installProcessMetricsResponder } from './process-metrics-responder'
@@ -228,14 +227,11 @@ function readHostSystemLanguages(): readonly string[] {
 
 // @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
-// No host = the sign-in screen draws no way to type a server.
-if (!CN_BUILD) {
-  contextBridge.exposeInMainWorld('guguOwnServerHost', {
-    probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
-    connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
-    leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
-  } satisfies OwnServerHost)
-}
+contextBridge.exposeInMainWorld('guguOwnServerHost', {
+  probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
+  connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
+  leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
+} satisfies OwnServerHost)
 
 contextBridge.exposeInMainWorld('guguHostLocale', {
   // 首帧种子:preload 加载时已同步取好,renderer 启动时零 IPC 等待。

@@ -142,3 +142,16 @@ it('names the codes of what runs first, ahead of those in the Agent’s words', 
   expect(notice).toBe('Holds special characters, shown as codes: ‹U+0430› ‹U+E000› ‹U+E001›, +1 more');
   dispose(); host.remove();
 });
+
+it('says first that an allowed command did not run', () => {
+  const says = (ended: Partial<PasswordRunResult>) => {
+    const host = document.createElement('div');
+    const dispose = render(() => createComponent(PasswordRunCard, { request: result.request, result: { ...result, decision: 'allowed', ...ended } }), host);
+    const text = host.querySelector('[role=status]')!.textContent;
+    dispose();
+    return text;
+  };
+  expect(says({})).toBe('Allowed');
+  expect(says({ notRun: true })).toBe('The command did not run · Allowed');
+  expect(says({ notRun: true, note: 'go on' })).toBe('The command did not run · Allowed: go on');
+});

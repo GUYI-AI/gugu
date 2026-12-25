@@ -65,8 +65,22 @@ describe('password_run', () => {
     await vi.waitFor(() => expect(delivered).toHaveLength(1))
     expect(release).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
-    expect(delivered[0]![0].decision).toBe('allowed')
+    // What the card says: allowed, and nothing ran.
+    expect(delivered[0]![0]).toMatchObject({ decision: 'allowed', notRun: true })
     expect(delivered[0]![1]).toEqual({ error: refused })
+  })
+  it('tells a command that never started from one that was stopped', async () => {
+    const ended = async (execute: BetaRunHost['execute']) => {
+      const { value, delivered } = runs(execute)
+      await value.request(caller, [item], input)
+      value.decide(value.pending()[0]!.requestId, 'allow_once')
+      await vi.waitFor(() => expect(delivered).toHaveLength(1))
+      return delivered[0]![0].notRun
+    }
+    const gone = join(tmpdir(), randomUUID())
+    await expect(ended((_command, _cwd, env, signal, started) => runPasswordCommand('true', gone, env, signal, started))).resolves.toBe(true)
+    await expect(ended((_command, cwd, env, signal, started) => runPasswordCommand('head -c 5000000 /dev/zero', cwd, env, signal, started))).resolves.toBeUndefined()
+    await expect(ended((_command, cwd, env, signal, started) => runPasswordCommand('exit 3', cwd, env, signal, started))).resolves.toBeUndefined()
   })
   it('runs nothing when refused, and carries the person’s words', async () => {
     const execute = vi.fn()
@@ -211,7 +225,7 @@ describe('password_run', () => {
     expect(JSON.stringify(delivered)).not.toContain('cret-value')
   })
   it('ends with bash, not with what it left in the background', async () => {
-    await expect(runPasswordCommand('sleep 30 & echo done', tmpdir(), {}, new AbortController().signal)).resolves.toMatchObject({ exitCode: 0, stdout: 'done\n' })
+    await expect(runPasswordCommand('sleep 30 & echo done', tmpdir(), {}, new AbortController().signal, () => {})).resolves.toMatchObject({ exitCode: 0, stdout: 'done\n' })
   })
   it.each(['BASH_ENV', 'PATH', 'LD_PRELOAD', 'NODE_OPTIONS', 'GIT_EDITOR'])('takes no value under %s, which would run it unseen', async (env) => {
     const { value } = runs()
@@ -231,13 +245,16 @@ describe('password_run', () => {
   })
   it('starts nothing when the vault closed while the values were released', async () => {
     const abort = new AbortController(); abort.abort()
-    await expect(runPasswordCommand('true', tmpdir(), {}, abort.signal)).rejects.toThrow('stopped')
+    await expect(runPasswordCommand('true', tmpdir(), {}, abort.signal, () => {})).rejects.toThrow('The command was not started: the vault was locked')
+    // Locked once it runs: stopped, not never started.
+    const running = new AbortController()
+    await expect(runPasswordCommand('sleep 30', tmpdir(), {}, running.signal, () => running.abort())).rejects.toThrow('The command was stopped: the vault was locked')
   })
   it('gives the command the PATH the app has', async () => {
-    await expect(runPasswordCommand('printf %s "$PATH"', tmpdir(), {}, new AbortController().signal)).resolves.toMatchObject({ stdout: process.env.PATH })
+    await expect(runPasswordCommand('printf %s "$PATH"', tmpdir(), {}, new AbortController().signal, () => {})).resolves.toMatchObject({ stdout: process.env.PATH })
   })
   it('runs the command in bash with the value as an environment variable', async () => {
-    await expect(runPasswordCommand('printf %s "$KEY"; exit 3', tmpdir(), { KEY: 'a b$c' }, new AbortController().signal))
+    await expect(runPasswordCommand('printf %s "$KEY"; exit 3', tmpdir(), { KEY: 'a b$c' }, new AbortController().signal, () => {}))
       .resolves.toMatchObject({ exitCode: 3, stdout: 'a b$c' })
   })
   it('draws the ending delivery as the card it was asked on, whatever the command contains', async () => {

@@ -13,13 +13,12 @@ import { deliveredSource } from '@renderer/lib/chat/delivered-message-presentati
 import { rendererLogger } from '@/lib/log';
 import { platform } from '@/platform';
 import { notifyCopied } from '@/lib/copyFeedback';
-import { aiCopyText } from '@/lib/aiNote';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
 import { sessionMessageQuoteSource } from './session-message-quote';
 import { linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
-import { fromAgent, sessionForwardPieces } from './session-message-forward';
+import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
 import { openCommentLine } from '../annotations/selection-line';
@@ -142,7 +141,6 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const selection = menu.kind === 'selection' ? menu.text : undefined, at = menu.kind === 'selection' ? menu.at : null;
       const message = target.message();
       const text = selection ?? message.text;
-      const copied = (words: string, picked?: Range | null) => aiCopyText(words, message.role === 'assistant' || fromAgent(message.guguDelivery?.segments[0]?.facts), translateCurrent('transcript.aiNote'), picked);
       const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
       const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file'
         ? fileTargetRows(menu.file, message, current.sessionId, target.commands?.(), { mobile: !!acts.phone, ...latest.current.fileHandlers }) : {};
@@ -156,8 +154,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       // Android's handles stay with the system: Copy reads the adjusted selection.
       if (range) {
         void showRendererContentMenu([{ id: 'copy', label: translateCurrent('transcript.copySelection') }], { x: event.clientX, y: event.clientY }, range).then(action => {
-          const live = root.ownerDocument.getSelection(), adjusted = live?.toString();
-          if (alive.current && latest.current.store === current && action === 'copy') copy(copied(adjusted?.trim() ? adjusted : text, adjusted?.trim() && live?.rangeCount ? live.getRangeAt(0) : range));
+          if (alive.current && latest.current.store === current && action === 'copy') copy(text, root.ownerDocument.getSelection()?.toString());
         }).catch(error => log.error({ error }, 'Message copy menu failed'));
         return;
       }
@@ -172,7 +169,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         showRendererMessageMenu({
           x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles.at(0)?.fileName ?? '', about,
           ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user' } } : {}),
-          onCopy: about === 'image' || about === 'image-only' ? copyAttachment : usable(() => copy(copied(text, selection === undefined ? undefined : at))),
+          onCopy: about === 'image' || about === 'image-only' ? copyAttachment : usable(() => copy(text)),
           // Phone selections are copied only. Quotes need a durable source.
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
             // The files linked after the words are the quote's files: the card shows them, so their lines go.

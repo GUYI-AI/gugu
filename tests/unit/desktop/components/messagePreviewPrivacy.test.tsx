@@ -111,3 +111,17 @@ it('says a reply that is only a picture is one, without its address', async () =
   expect(h.container.querySelector('.mp-text')?.textContent).not.toContain('example.test')
   expect(h.container.querySelector('.mp-text')?.textContent).toMatch(/\[图片\]|\[Image\]|quoteLine\.image/)
 })
+
+const filed = '[附件] list.docx (application/octet-stream)\n[URL] https://example.com/list.docx\n[Size] 3516\n[Kind] file'
+it.each([
+  ['a voice message', '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=2100\n[转写] see you at three', 'see you at three'],
+  ['files sent with words', `${filed}\n[Caption]\nrelease checklist`, 'release checklist'],
+  ['a file sent without words', filed, '[文件] list.docx'],
+])('shows what %s says instead of how its row is stored', async (_, content, words) => {
+  fixture.row = { content_type: 'attachment', content }
+  await renderPreview({
+    running: true, now: null, ended: null, activityVersion: 1,
+    entries: [{ kind: 'prompt', id: 'prompt', messageId: 'msg:6417511d-8f36-4cbc-8cbb-81ce9f97df72', activityVersion: 1, activity: null }],
+  })
+  expect(h.container.querySelector('.mp-prompt-body')?.textContent).toBe(words)
+})
