@@ -99,6 +99,7 @@ import './sessionpage/cloud-session-names' // load order only: used by ./session
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import { registerAgentCreationToolsIpc } from './sessionpage/agent-creation-tools-ipc'
 import { refreshAgentNamingFacts } from './sessionpage/agent-naming'
+import { createOwnedAgentsChanged } from './sessionpage/owned-agents-changed'
 import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
 import { installResourceMonitorHost } from './sessionpage/resource-monitor-host'
 import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
@@ -1235,18 +1236,28 @@ async function ensureSessionpageSessionReady(
     ?? { status: 'ready' }
 }
 
+/** Ask the process of the account this window shows, over the link the window has to it. */
+function askAccountProcess(request: Parameters<typeof callAccountApp>[2]): Promise<unknown> {
+  const home = accountProcessHost?.home()
+  if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
+  return callAccountApp(state.sshLinks, home, request)
+}
+const ownedAgentsChanged = createOwnedAgentsChanged({
+  tellAccountProcess: accountProcessHost && (async (removed) =>
+    askAccountProcess({ kind: 'ownedAgentsChanged', accountId: accountProcessHost.home()?.accountId ?? '', removed })),
+  endRemovedSessions: () => state.deviceRuntimeHost?.notifyAgentRemoval(),
+  adoptCloudSessionNames: () => state.adoptCloudSessionNames?.(),
+  readAuth,
+  refreshNamingFacts: refreshAgentNamingFacts,
+})
+
 registerSessionpageAgentIpcHandlers({
   loadEmdashBridge,
   sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
   localDeviceId,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   readAuth,
-  // My agents changed (renamed, made or removed anywhere): their tasks take the cloud names, and naming takes the numbers used.
-  ownedAgentsChanged: async () => {
-    void state.adoptCloudSessionNames?.()
-    const auth = await readAuth()
-    if (auth) refreshAgentNamingFacts(auth)
-  },
+  ownedAgentsChanged,
   handleShellChannel,
 })
 // 主进程 → 界面的事件只经这一个口发,通道名取自 MAIN_UI_EVENTS(preload 按同一份定义转发),❌ 手写通道字符串。
@@ -1263,11 +1274,7 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   if (state.emdashBridge) return state.emdashBridge
   return adoptEmdashBridge({
     emdashBridgeModule: () => state.emdashBridgeModule,
-    callAccountApp: request => {
-      const home = accountProcessHost?.home()
-      if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
-      return callAccountApp(state.sshLinks, home, request)
-    },
+    callAccountApp: askAccountProcess,
     setEmdashBridge: (bridge) => {
       state.emdashBridge = bridge
       // Beats before the agents were looked up kept the row's list; write the found one now, not at the next beat.
@@ -1355,7 +1362,7 @@ const sessionpageReady = createSessionpageReadyStages({
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => state.tunnelMachines, flushPendingGuguLinks,
     GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
-    sessionpageActivityLogger, localDeviceId: () => localDeviceId(),
+    sessionpageActivityLogger, localDeviceId: () => localDeviceId(), ownedAgentsChanged,
   },
 })
 

@@ -114,7 +114,7 @@ interface SessionpageAgentIpcDeps {
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   readAuth: () => Promise<RuntimeAuth | null>
   /** The window's account log said one of my agents changed (@@@owned-agents-changed). */
-  ownedAgentsChanged: () => Promise<void>
+  ownedAgentsChanged: (removed: boolean) => Promise<void>
   /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
 }
@@ -129,10 +129,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     readAuth,
     ownedAgentsChanged,
   } = deps
-  ipcMain.handle('sessionpage:owned-agents-changed', (_event, change?: unknown) => {
-    if (change === 'removed') deviceRuntimeHost()?.notifyAgentRemoval()
-    return ownedAgentsChanged()
-  })
+  ipcMain.handle('sessionpage:owned-agents-changed', (_event, change?: unknown) => ownedAgentsChanged(change === 'removed'))
   deps.handleShellChannel(AGENT_CONTEXT_CHANNEL, async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) return null
