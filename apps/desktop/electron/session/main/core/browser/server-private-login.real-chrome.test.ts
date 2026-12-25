@@ -37,6 +37,13 @@ describe.skipIf(!executable)('a password login on a server, in a real Chrome', (
     '/away': () => `<form action="${elsewhere}/in" method="post">${INPUTS}</form>`,
     '/get': () => `<form action="/in">${INPUTS}</form>`,
     '/hidden': () => `<form action="/in" method="post"><div style="display:none">${INPUTS}</div></form>`,
+    '/transparent': () => `<form action="/in" method="post"><div style="opacity:0">${INPUTS}</div></form>`,
+    '/off-page': () => `<form action="/in" method="post" style="position:absolute;left:-9999px">${INPUTS}</form>`,
+    '/fading': () => `<style>@keyframes in { from { opacity: 0 } }</style><form action="/in" method="post" style="animation: in 1s step-end">${INPUTS}</form>`,
+    '/scrolled': () => `<body style="margin:0;height:100vh;overflow:hidden"><div style="height:100vh;overflow:auto;scroll-behavior:smooth"><div style="height:3000px"></div><form action="/in" method="post">${INPUTS}</form></div></body>`,
+    '/named': () => `<form action="/in" method="post">${INPUTS}<input type="hidden" name="action" value="a"><input type="hidden" name="method" value="m"><button name="requestSubmit">Go</button></form>`,
+    '/two': () => `<form action="/in" method="post">${INPUTS}<input type="password" name="again"></form>`,
+    '/beside': () => `<form action="/in" method="post">${INPUTS}<input type="password" name="trap" style="display:none"></form><form action="/up" method="post"><input type="password" name="new"></form>`,
     '/shown': () => '<form action="/in" method="post"><input id="user" name="user"><input id="pass" name="pass"></form>',
   };
   const listen = (server: Server) => new Promise<string>(resolve => server.listen(0, '127.0.0.1', () => {
@@ -84,13 +91,26 @@ describe.skipIf(!executable)('a password login on a server, in a real Chrome', (
   beforeEach(() => { typed = false; posts = []; beforeFill = undefined; });
 
   const login = (page: string, password = '#pass') => runPrivateLogin(send, events, { url: `${origin}${page}`, origin, selection: { account: '#user', password },
-    account: 'tomsmith', password: PASSWORD, signal: AbortSignal.timeout(20_000), timeouts: { loadMs: 10_000, confirmMs: 5_000 },
+    account: 'tomsmith', password: PASSWORD, signal: AbortSignal.timeout(20_000), timeouts: { loadMs: 10_000, appearMs: 2_000, confirmMs: 5_000 },
     website: (url, expected) => { if (new URL(url).origin !== expected) throw new Error('website changed'); } });
   const untouched = () => { expect(typed).toBe(false); expect(posts).toEqual([]); };
 
   it.each(['/form', '/linked'])('signs in on an ordinary sign-in page: %s', async page => {
     await expect(login(page)).resolves.toMatchObject({ status: 'submitted_unconfirmed', cookies: 1 });
     expect(posts).toEqual([`${new URL(origin).host} user=tomsmith&pass=${PASSWORD}`]);
+  });
+  it.each([['/fading', ''], ['/scrolled', ''], ['/named', '&action=a&method=m'], ['/beside', '&trap=']])('signs in all the same: %s', async (page, more) => {
+    await expect(login(page)).resolves.toMatchObject({ status: 'submitted_unconfirmed' });
+    expect(posts).toEqual([`${new URL(origin).host} user=tomsmith&pass=${PASSWORD}${more}`]);
+  });
+  it.each([['/transparent', 'cannot be seen'], ['/off-page', 'cannot be seen'], ['/hidden', 'cannot be seen'], ['/two', 'more than one password input']])('leaves it to the person, and says so: %s', async (page, reason) => {
+    await expect(login(page)).resolves.toMatchObject({ status: 'not_filled', person: true, error: expect.stringContaining(reason) });
+    untouched();
+  });
+  it('submits nothing when an input goes out of sight just before it is filled in', async () => {
+    beforeFill = session => raw('Runtime.evaluate', { expression: `document.querySelector('form').style.opacity = '0'` }, session);
+    await expect(login('/form')).resolves.toMatchObject({ status: 'not_filled', person: true, error: expect.stringContaining('cannot be seen') });
+    expect(posts).toEqual([]);
   });
   it('fills in nothing when the page has changed', async () => {
     beforeFill = async session => {
@@ -119,7 +139,7 @@ describe.skipIf(!executable)('a password login on a server, in a real Chrome', (
     await expect(login('/no-form')).resolves.toMatchObject({ status: 'not_filled', error: expect.stringContaining('not in a form') });
     untouched();
   });
-  it.each([['/apart', 'same form'], ['/away', 'its own website'], ['/get', 'its own website'], ['/shown', 'a password input'], ['/hidden', 'visible']])('fills in nothing and says why: %s', async (page, reason) => {
+  it.each([['/apart', 'same form'], ['/away', 'its own website'], ['/get', 'its own website'], ['/shown', 'a password input']])('fills in nothing and says why: %s', async (page, reason) => {
     await expect(login(page)).resolves.toMatchObject({ status: 'not_filled', error: expect.stringContaining(reason) });
     untouched();
   });

@@ -110,26 +110,26 @@ describe('password vault host wiring', () => {
   // What decides is the machine, not the process: an account's process on a computer is started as a server too.
   it.each([
     ['a personal computer', 'the open tab', false, 'desktop', false],
-    ['a personal computer with accounts in their own processes', 'nowhere', true, 'desktop', true],
+    ['a personal computer with accounts in their own processes', 'the open tab', true, 'desktop', true],
     ['a Gugu server', 'its own browser', true, 'server', false],
     ['a Gugu server told to keep accounts in their own processes', 'its own browser', true, 'server', true],
   ] as const)('signs in on %s: %s', (_machine, where, serverMode, kind, accountProcesses) => {
     const f = install(serverMode, true, kind, accountProcesses)
     const host = f.emdash.createServerPasswordAgent.mock.calls[0]?.[0]
-    expect(host ? host.privateLogin ? 'its own browser' : 'nowhere' : 'the open tab').toBe(where)
+    expect(host?.privateLogin ? 'its own browser' : 'the open tab').toBe(where)
     expect(f.bindPasswordBetaAgent).toHaveBeenCalledExactlyOnceWith(host ? 'server-agent' : 'desktop-agent')
   })
 
   it('opens no browser of its own and takes no password out on a personal computer with accounts in their own processes', async () => {
     const f = install(true, true, 'desktop', true)
     const requestId = '44444444-4444-4444-8444-444444444447'
-    f.callWindow.mockResolvedValue({ result: { requestId, status: 'approved', view: {} } })
+    f.callWindow.mockResolvedValue({ result: { requestId, status: 'filled' } })
     const agent = createServerPasswordAgent(f.emdash.createServerPasswordAgent.mock.calls[0]![0] as unknown as ServerPasswordHost)
     const context = { kind: 'social', expectedOwnerUserId: 'owner', subjectId: 'agent', nativeSessionId: 'session' } as unknown as GuguMcpContext
     expect(await agent.request(context, new AbortController().signal, { credentialId: 'saved', url: 'https://site.example/login',
-      fill: [{ field: '账号', into: '#user' }, { field: '密码', into: '#pass' }] })).toMatchObject({ status: 'not_available', retry: false })
-    await expect(agent.start(context, requestId)).rejects.toThrow()
-    expect(f.callWindow).not.toHaveBeenCalled()
+      fill: [{ field: '账号', into: '#user' }, { field: '密码', into: '#pass' }] })).toEqual({ requestId, status: 'filled' })
+    expect(await agent.start(context, requestId)).toEqual({ status: 'filled' })
+    expect((f.callWindow.mock.calls as unknown[][]).map(([to, payload]) => [to, (payload as { op: string }).op])).toEqual([['password-window', 'fill'], ['password-window', 'status']])
     expect(f.emdash.serverSessionPrivateLogin).not.toHaveBeenCalled()
   })
 

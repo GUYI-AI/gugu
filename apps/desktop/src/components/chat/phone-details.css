@@ -82,6 +82,7 @@
 [data-phone-member-card] .gg-pop-ph { padding: 12px 0; gap: 12px; }
 [data-phone-member-card] :is(.gg-pop-pacts, .gg-pop-fields) { padding-inline: 0; }
 [data-phone-member-card] .gg-pop-field-row { padding-block: 8px; font-size: .9375rem; line-height: 1.25rem; }
+:is([data-phone-member-card], .gg-room-profile-sheet) :is(.gg-pop-share, .gg-pop-copy) svg { width: 20px; height: 20px; color: var(--muted-fg); }
 [data-phone-member-card] .gg-pop-field-label { color: var(--fg); }
 [data-phone-member-card] .gg-pop-lm { margin-inline: 0; }
 
@@ -279,24 +280,6 @@
 .gg-phone-pick-header h3 { font-size: .9375rem; line-height: 1.25rem; }
 
 .gg-room-profile-sheet .gg-pop-pn { font-size: .9375rem; line-height: 1.25rem; }
-.gg-room-profile-sheet .gg-pop-pacts { gap: 0; }
-.gg-room-profile-sheet .gg-pop-pacts > div { display: flex; flex-direction: column; gap: 0; }
-.gg-room-profile-sheet .gg-pop-pacts button {
-  display: flex;
-  min-height: 48px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 12px;
-  padding: 6px 0;
-  text-align: start;
-  font-size: .9375rem;
-  line-height: 1.25rem;
-  border: 0;
-  color: var(--fg);
-  background: transparent;
-}
-.gg-room-profile-sheet .gg-pop-pacts svg { width: 20px; height: 20px; }
 
 
 /* Signed phone detail geometry only; the desktop continues using its shared settings styles. */
@@ -374,7 +357,6 @@
   line-height: 1rem;
 }
 .gg-room-profile-sheet .gg-pop-lml { font-weight: 600; }
-.gg-room-profile-sheet .gg-pop-pacts button { padding-block: 8px; }
 
 /* F32 only: the target picker retains the shared controls with the phone-forwarding chrome. */
 .gg-phone-forward-picker .gg-phone-pick-header {

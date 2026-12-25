@@ -29,6 +29,7 @@ export interface DeviceActionGrantsStore {
   resetActionOverrides(): DeviceActionGrants
   recent(): DeviceActionCallRecord[]
   record(entry: DeviceActionCallRecord): void
+  forgetRecent(): void
   /** `grants` = 授权变了(要重新登记);`recent` = 只是多了一条最近调用。 */
   onChange(listener: (kind: 'grants' | 'recent') => void): () => void
 }
@@ -122,6 +123,10 @@ export function createDeviceActionGrantsStore(file: string): DeviceActionGrantsS
         recent.unshift(entry)
         if (recent.length > RECENT_LIMIT) recent.length = RECENT_LIMIT
       }
+      notify('recent')
+    },
+    forgetRecent() {
+      recent.length = 0
       notify('recent')
     },
     onChange(listener) {
