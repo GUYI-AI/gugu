@@ -22,6 +22,7 @@ import { VoiceCallToolbar } from './voice-call-toolbar'
 import { CallDialog } from './call-dialog'
 import { useVoiceCallSlot } from './voice-call-slot'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { reaction } from 'mobx'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type RefObject } from 'react'
 import { IconButton } from '@/components/ui/IconButton'
@@ -72,16 +73,23 @@ export function VoiceCallControl({ store, eligible, reachable, anchor }: { store
     send={(transcript, id) => sendThroughCustody(store, transcript, [], [], false, undefined, id)} />
 }
 
+/** The person left the conversation or the app, which ends a phone call: they hear nothing of it, so it is said. */
+function cutCall(call: RefObject<AgentVoiceCall | null>) {
+  if (!call.current) return
+  call.current.close()
+  notify({ key: 'voice-call', tier: 'info', title: translateSessionMessage('voice.call.ended') })
+}
+
 function useMobileCallLifecycle(call: RefObject<AgentVoiceCall | null>, setAppActive: (active: boolean) => void) {
   useEffect(() => {
     if (platform.kind !== 'capacitor') return
-    const onVisibility = () => { if (document.hidden) call.current?.close() }
+    const onVisibility = () => { if (document.hidden) cutCall(call) }
     document.addEventListener('visibilitychange', onVisibility)
     // iOS briefly becomes inactive for the microphone permission dialog; only cut the call on backgrounding.
     let watching = true
     const pause = App.addListener('pause', () => {
       if (!watching) return
-      call.current?.close()
+      cutCall(call)
       setAppActive(false)
     })
     const resume = App.addListener('resume', () => { if (watching) setAppActive(true) })
@@ -255,7 +263,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
     })
     return () => {
       stop?.()
-      call.current?.close()
+      cutCall(call)
     }
   }, [windowOwned, canCall, sessionId, store, transport])
 

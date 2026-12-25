@@ -140,6 +140,32 @@ it('does not hang up a phone call when the question asked on opening the page co
   expect(mocks.ended).toHaveBeenCalledOnce()
 })
 
+it.each([
+  ['the app went to the background', async () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  }],
+  ['the person left the conversation', () => harness.render(<LocalizationProvider><i /></LocalizationProvider>)],
+])('says once that a phone call ended when %s', async (_case, cut) => {
+  mocks.kind = 'capacitor'
+  await phone()
+  await dial()
+  await expect.element(hangUp()).toBeVisible()
+  await cut()
+  expect(mocks.ended).toHaveBeenCalledOnce()
+  expect(await refusal()).toEqual(['通话已结束', undefined, undefined])
+})
+
+it('says nothing when the person hangs up, or leaves without a call', async () => {
+  mocks.kind = 'capacitor'
+  await phone()
+  await dial()
+  await act(async () => { await hangUp().click() })
+  await harness.render(<LocalizationProvider><i /></LocalizationProvider>)
+  expect(mocks.ended).toHaveBeenCalledOnce()
+  expect(mocks.notify).not.toHaveBeenCalled()
+})
+
 it('asks at every press, says why a call cannot start, and starts one as soon as it can', async () => {
   mocks.available.mockResolvedValue(NO_CREDIT)
   await desktop()
