@@ -1425,6 +1425,7 @@ export default {
       "stale": "This password has been changed. Go back and try again.",
       "recoveryInvalid": "The recovery code is incorrect. Check it and enter it again.",
       "replaced": "The password file on this computer was replaced, so your change wasn't saved. Try again.",
+      "syncing": "The passwords on this computer are syncing, so your change wasn't saved. Stay online and try again in a moment.",
       "generic": "Could not complete the operation. Try again later."
     }
   }

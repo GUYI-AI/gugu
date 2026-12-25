@@ -48,7 +48,7 @@ export interface VaultDependencies {
   /** Synchronous revocation first, then wait for browser cleanup before edit/delete success. */
   invalidate(event: Invalidation): Promise<void>
   /** Cross-device sync (SYNC.md). Absent = this device keeps a local-only vault. */
-  sync?: { publish(change: import('./management').SyncChange): Promise<void> }
+  sync?: Pick<import('./sync').VaultSync, 'publish' | 'opened' | 'wrote'>
   now?: () => number
 }
 import type { PasswordAvailability } from '../permissions/password-readiness'

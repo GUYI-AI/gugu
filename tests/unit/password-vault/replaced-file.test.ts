@@ -36,7 +36,7 @@ async function computer() {
   const start = () => {
     const vault = new LocalPasswordVault({ root, accountId: owner, installationBinding: 'here', assertLocalPerson() {}, assertOwnedLocalAgent() {}, assertPrivateStorageReady: async () => {},
       acquireFeatureGuard: async () => ({ status: 'ready', signal: new AbortController().signal, assertCurrent() {} }), invalidate: async event => { ended.push(event) },
-      sync: { publish: async change => { published.push(change) } },
+      sync: { publish: async change => { published.push(change) }, opened: async () => {}, wrote: async () => {} },
       keys: { verifyPerson: async () => {}, wrap: async (bytes, binding) => JSON.stringify(seal(key, bytes, binding)), unwrap: async (wrapped, binding) => unseal(key, JSON.parse(wrapped), binding) } })
     vaults.push(vault)
     return vault
@@ -121,6 +121,14 @@ describe('a vault whose file was replaced by another vault\'s while it was open'
       await pc.unchanged()
       expect(await names(vault)).toEqual(['one', 'two'])
     })
+    it('of the registration of a first setup', async () => {
+      const pc = await computer(), vault = pc.start(), registration = await readFile(join(pc.root, 'installation.json'))
+      await pc.away('root'); Object.assign(writing, { kind: 'installation.json.', then: () => cp(pc.copy, pc.root, { recursive: true }) })
+      await expect(vault.list(person)).rejects.toMatchObject({ code: 'REPLACED' })
+      expect((await readFile(join(pc.root, 'installation.json'))).equals(registration)).toBe(true)
+      await pc.unchanged()
+      expect(await names(vault)).toEqual(['one', 'two'])
+    })
     it('of a new password', async () => {
       const pc = await computer(), vault = pc.start()
       await pc.away('folder'); await vault.list(person); during(pc, 'vault.json.')
@@ -164,10 +172,10 @@ describe('the same vault is written as before', () => {
     await vault.save(person, randomUUID(), login('four'))
     expect(await names(vault)).toEqual(['four', 'one', 'three', 'two'])
   })
-  it('where its files went away and nothing took their place: what was open is kept', async () => {
+  it.each(['folder', 'root'] as const)('where its files went away and nothing took their place: what was open is kept (%s)', async what => {
     const pc = await computer(), vault = pc.start()
     await vault.list(person)
-    await pc.away('folder')
+    await pc.away(what)
     await vault.save(person, randomUUID(), login('three'))
     await vault.dispose()
     expect(await names(pc.start())).toEqual(['one', 'three', 'two'])

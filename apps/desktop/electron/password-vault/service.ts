@@ -3,7 +3,7 @@ import type { AuditInput, AuditReceipt, AuditRecord, CredentialGrant, Credential
 import { VaultError } from './contracts'
 import { EncryptedVaultAudit } from './audit'
 import { sealedJson } from './crypto'
-import { auditInput, binding, credentialInputSchema, grantSchema, payloadSchema, uuid, identity, httpsOrigin, type VaultDocument, type VaultPayload } from './schema'
+import { auditInput, binding, credentialInputSchema, grantSchema, payloadSchema, hash, uuid, identity, httpsOrigin, type VaultDocument, type VaultPayload } from './schema'
 import { VaultFile } from './vault-file'
 import { captureBrowserSink, performCredentialUse } from './browser-use'
 import { OutcomeAuditIssuer } from './outcome-audit'
@@ -14,6 +14,8 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 
 const activeRoots = new Map<string, object>()
 const safe = (error: unknown): VaultError => error instanceof VaultError ? error : new VaultError('STORAGE_FAILED')
+/** Which vault.json this is: every write of it seals anew. */
+const digest = ({ payload }: VaultDocument): string => hash(payload.tag + payload.ciphertext)
 const replaced = (error: unknown): boolean => safe(error).code === 'REPLACED'
 
 /** Main-process service. The vault opens on first use with the Keychain-wrapped key; there is no person setup/unlock step.
@@ -145,6 +147,7 @@ export class LocalPasswordVault {
       try {
         key = await this.#dependencies.keys.unwrap(document.localKey, binding(document, 'local')); this.#transientKeys.add(key); this.current(epoch)
         this.#file.payload(document, key)
+        await this.#dependencies.sync?.opened(digest(document)); this.current(epoch)
         this.#key = key; this.#document = document; this.#failure = undefined
       } catch (error) { key?.fill(0); throw safe(error) }
       finally { if (key) this.#transientKeys.delete(key) }
@@ -156,7 +159,7 @@ export class LocalPasswordVault {
       await this.#file.disk.withFeature(feature, async () => {
         await feature.wait(() => this.#file.assertEmpty())
         const created = await feature.wait(() => this.#file.make(key, randomUUID(), { credentials: [], operations: [] }))
-        this.current(epoch)
+        await this.#dependencies.sync?.opened(digest(created)); this.current(epoch)
         await feature.wait(() => this.#file.create(created)); this.current(epoch)
         this.#key = key; this.#document = created
         await this.record({ id: randomUUID(), action: 'setup', source: 'lifecycle', outcome: 'completed' })
@@ -220,7 +223,7 @@ export class LocalPasswordVault {
     const detach = feature?.onInvalidate(() => sensitive.clear()), current = () => { this.current(epoch); feature?.assertCurrent() }
     const publish = this.#dependencies.sync ? (change: Parameters<ManagementRuntime['publish']>[0]) => this.#dependencies.sync!.publish(change) : () => Promise.resolve()
     return { key, epoch, payload, cleanup, publish, release: () => { detach?.(); sensitive.clear(); this.#activeSecrets.delete(sensitive) }, check: reference => this.check(reference, payload, true), current, record: event => this.record(event),
-      persist: async value => { current(); const next = { ...document, payload: sealedJson(key, value, binding(document, 'data')) }; await this.#file.persist(next); current(); this.#document = next } }
+      persist: async value => { current(); const next = { ...document, payload: sealedJson(key, value, binding(document, 'data')) }; await this.#file.persist(next); await this.#dependencies.sync?.wrote(digest(next)); current(); this.#document = next } }
   }
   save(context: object, operationId: string, input: CredentialInput, previous?: CredentialReference, creator?: CredentialGrant): Promise<CredentialSummary> {
     this.person(context)
@@ -290,11 +293,17 @@ export class LocalPasswordVault {
       try {
         await this.gates(); await this.kept(); await this.open(undefined, true)
         const { key, document, epoch } = this.unlocked(), before = this.#file.payload(document, key)
+        // Pulled again from the start: what is here already stays as it is, and its uses go on.
+        changes = changes.filter(({ id, value }) => {
+          const old = before.credentials.find(item => item.id === id)
+          return !old || !value || JSON.stringify(old) !== JSON.stringify(payloadSchema.shape.credentials.element.safeParse({ ...value, id, version: old.version }).data)
+        })
         for (const change of changes) {
           const old = before.credentials.find(item => item.id === change.id)
           if (old) revocations.push(this.revoke({ id: old.id, version: old.version, epoch }, change.value ? 'edit' : 'delete'))
         }
         for (const item of before.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' }
+        if (!changes.length) return
         await Promise.all(revocations.map(revocation => revocation.cleanup))
         runtime = this.management(Promise.resolve(true))
         const { payload } = runtime, events: AuditInput[] = []

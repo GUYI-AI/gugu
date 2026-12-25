@@ -80,8 +80,12 @@ export class VaultSync {
   #view: SyncView = { state: 'off' }
   #queue: Promise<unknown> = Promise.resolve()
   #writes: Promise<unknown> = Promise.resolve()
-  /** Whether this start has looked if the local vault still holds what was pulled (`compare`). */
-  #compared = false
+  /** The vault.json that is open, by the digest of its ciphertext; none until this start opened it. */
+  #vault?: string
+  /** One that was opened and not yet held against the vault.json the sync state was kept for (`check`). */
+  #unchecked?: string
+  /** The one the sync state is for (`synced-vault`), read once: what is on the disk later may be a copy put back. */
+  #synced?: string
   #closed = false
   #closing?: Promise<void>
   readonly #active = new Set<Promise<unknown>>()
@@ -154,15 +158,17 @@ export class VaultSync {
       return this.#file
     } finally { pair.secretKey.fill(0) }
   }
-  private save(): Promise<void> {
+  private save(): Promise<void> { return this.write(this.path, () => this.#file && JSON.stringify(this.#file)) }
+  private write(path: string, content: () => string | undefined): Promise<void> {
     this.assertOpen()
     const write = this.#writes.then(async () => {
       this.assertOpen()
-      if (!this.#file) return
+      const text = content()
+      if (text === undefined) return
       await mkdir(this.#o.root, { recursive: true, mode: 0o700 })
-      const temporary = `${this.path}.${randomUUID()}.tmp`
-      await writeFile(temporary, JSON.stringify(this.#file), { mode: 0o600 })
-      await rename(temporary, this.path)
+      const temporary = `${path}.${randomUUID()}.tmp`
+      await writeFile(temporary, text, { mode: 0o600 })
+      await rename(temporary, path)
     })
     this.#writes = write.catch(() => undefined)
     return write
@@ -260,19 +266,38 @@ export class VaultSync {
   }
   /** The next pull starts from nothing again, and what is here merges into it. */
   private async startOver(file: DeviceFile): Promise<void> {
-    Object.assign(file, { merged: false, revision: '0', versions: {} }); this.#state = undefined; await this.save()
+    Object.assign(file, { merged: false, revision: '0', versions: {} }); this.#state = undefined; this.#synced = ''; await this.save()
   }
-  /** An empty vault beside a finished pull was set up anew since (its files were removed): a pull of changes only would
-   * never bring its passwords back. One that cannot be opened now says so where it is used, and is looked at next time. */
-  private async compare(file: DeviceFile): Promise<void> {
-    if (!file.merged || this.#compared) return
-    const local = await this.#o.vault.syncExport().catch(() => undefined)
-    if (local && !local.length) await this.startOver(file)
-    this.#compared = !!local
+  // @@@synced-vault - `versions` and `revision` say what the cloud and one vault.json have in common, so they count only
+  // for that one. This file beside them names it, and only once everything is merged. Another vault.json may be opened (an
+  // older copy put back, a new vault, one an older Gugu wrote, a write that stopped half way): its values can be older than
+  // the versions say, and an edit of one would go over the newer value in the cloud. So all is pulled and merged again first.
+  private get syncedPath() { return join(this.#o.root, 'synced-vault') }
+  private mark(vault: string): Promise<void> { this.#vault = this.#synced = vault; return this.write(this.syncedPath, () => vault) }
+  /** Called by the vault, inside its queue, when it opened this vault.json. It opens either way: a check that failed is
+   * made again before anything is written to the cloud. */
+  async opened(vault: string): Promise<void> {
+    if (vault === this.#vault) return
+    this.#vault = this.#unchecked = vault
+    await this.track(async () => { const file = await this.load(); await this.check(file); if (file.trusted && !file.merged) this.later() }).catch(() => undefined)
   }
+  /** Called by the vault when this vault.json took the place of the one that was open. Not noted: merged again next time. */
+  async wrote(vault: string): Promise<void> {
+    this.#vault = vault
+    if (this.#unchecked === undefined && this.#file?.merged) await this.track(() => this.mark(vault)).catch(() => undefined)
+  }
+  private async check(file: DeviceFile): Promise<void> {
+    const vault = this.#unchecked
+    if (vault === undefined) return
+    if ((this.#synced ??= await readFile(this.syncedPath, 'utf8').catch(() => '')) !== vault) await this.startOver(file)
+    if (this.#unchecked === vault) this.#unchecked = undefined
+  }
+  private later(): void { setTimeout(() => { void this.refresh().catch(() => {}) }, 0) }
   private async step(): Promise<SyncView> {
     const file = await this.load()
-    await this.compare(file)
+    // Opens the vault. One that cannot be opened now says so where it is used, and is looked at next time.
+    if (file.merged) await this.#o.vault.syncExport().catch(() => undefined)
+    await this.check(file)
     const current = await this.fetch(file, file.revision)
     let state = current.initialized ? current : await this.initializeVault(file)
     if (!state) return { state: 'off' }
@@ -288,10 +313,12 @@ export class VaultSync {
     const vaultKey = await this.openVaultKey(state, file)
     if (!vaultKey) return { state: 'joining' }
     // A brand-new member pulls everything once, then only what changed.
-    if (!file.merged && file.revision !== '0') { Object.assign(file, { revision: '0' }); state = await this.fetch(file, '0') as RemoteState }
+    if (!file.merged && file.revision !== '0') { Object.assign(file, { revision: '0', versions: {} }); state = await this.fetch(file, '0') as RemoteState }
     this.#state = state
     await this.apply(file, state, vaultKey)
     if (!file.merged) await this.merge(file, state, vaultKey)
+    // Another vault.json was opened meanwhile.
+    if (this.#state !== state) return this.step()
     if (state.rotationRequired && me.scope === 'full') { await this.rotate([]); this.#state = state = await this.fetch(file, file.revision) as RemoteState }
     return this.ready(file, state)
   }
@@ -327,6 +354,7 @@ export class VaultSync {
       changes.push(item.deleted ? { id: item.itemId } : { id: item.itemId, value: this.open(vaultKey, item) })
     }
     await this.#o.vault.syncApply(changes)
+    if (this.#state !== state) return
     for (const item of state.items) file.versions[item.itemId] = item.version
     file.revision = maxRevision(file.revision, state.revision)
     await this.save()
@@ -338,6 +366,7 @@ export class VaultSync {
     const twinKey = (value: SyncValue) => JSON.stringify([value.origin, value.account, value.account ? '' : value.name ?? ''])
     for (const item of state.items) if (!item.deleted) { const value = this.open(vaultKey, item); remote.set(twinKey(value), { id: item.itemId, value }) }
     const local = await this.#o.vault.syncExport(), dropped: { id: string }[] = []
+    if (this.#state !== state) return
     for (const entry of local) {
       if (file.versions[entry.id]) continue
       const { id, ...value } = entry, twin = remote.get(twinKey(value))
@@ -348,7 +377,9 @@ export class VaultSync {
       } else if (!twin) await this.publishSave(file, state.epoch, vaultKey, id, value)
     }
     await this.#o.vault.syncApply(dropped)
+    if (this.#state !== state || this.#unchecked !== undefined) return
     file.merged = true; await this.save()
+    if (this.#vault !== undefined) await this.mark(this.#vault)
   }
   private ready(file: DeviceFile, state: RemoteState): SyncView {
     const view = (device: z.infer<typeof remoteDevice>): SyncDevice => ({ deviceId: device.deviceId, label: device.label ?? '', platform: device.platform ?? '', current: device.deviceId === file.deviceId })
@@ -525,12 +556,20 @@ export class VaultSync {
   }
 
   /** Called by the vault before a local commit. A device that never joined keeps the change local; it merges on joining.
-   * A joined device that cannot reach the cloud refuses the edit: offline devices read and use, they do not edit. */
+   * A joined device that cannot reach the cloud, or has not merged the vault.json it opened, refuses the edit: offline
+   * devices read and use, they do not edit. */
   publish(change: SyncChange): Promise<void> { return this.track(() => this.publishNow(change)) }
   private async publishNow(change: SyncChange): Promise<void> {
     const file = await this.load()
-    if (!file.merged) return
+    await this.check(file)
+    if (!file.merged) {
+      if (!file.trusted) return
+      this.later(); throw new VaultError('SYNCING')
+    }
+    const vault = this.#vault
     try {
+      // Until the local write is done (`wrote`), the versions are ahead of vault.json.
+      await this.mark('')
       const state = this.#state ?? await this.fetch(file, file.revision)
       if (!state.initialized) throw new SyncError('NOT_MEMBER')
       const vaultKey = await this.openVaultKey(state, file)
@@ -544,7 +583,8 @@ export class VaultSync {
       }
     } catch (error) {
       // Another device changed it first (or the key moved on): the person sees a conflict, and the next refresh pulls it.
-      setTimeout(() => { void this.refresh().catch(() => {}) }, 0)
+      this.later()
+      if (vault !== undefined) await this.mark(vault)
       if (error instanceof SyncError && error.code === 'STALE') throw new VaultError('STALE_REFERENCE')
       throw new VaultError('UNAVAILABLE')
     }
@@ -558,10 +598,10 @@ export class VaultSync {
     return true
   }
   private async publishSave(file: DeviceFile, epoch: number, vaultKey: Buffer, id: string, value: SyncValue) {
-    const expected = Number(file.versions[id] ?? 0), sealed = this.seal(vaultKey, epoch, id, expected + 1, value)
+    const { versions } = file, expected = Number(versions[id] ?? 0), sealed = this.seal(vaultKey, epoch, id, expected + 1, value)
     const result = await this.call<{ version: string; revision: string }>('password_vault_save', { p_device_id: file.deviceId, p_item_id: id,
       p_expected_version: expected, p_epoch: epoch, p_wrapped_key: sealed.wrappedKey, p_ciphertext: sealed.ciphertext, p_shares: [] })
-    file.versions[id] = result.version; this.advance(file, result.revision); await this.save()
+    versions[id] = result.version; this.advance(file, result.revision); await this.save()
   }
   /** Our own write may skip the revision only when nothing else was written in between. */
   private advance(file: DeviceFile, revision: string) {

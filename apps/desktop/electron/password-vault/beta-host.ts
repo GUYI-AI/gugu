@@ -135,7 +135,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const port: { sync?: VaultSync } = {}
   const assertPerson = (value: unknown) => { assertCurrent(); if (value !== person) throw unavailable() }
   const { vault } = createVaultStorage({ root, accountId: ownerId, installationBinding: app.getPath('userData'),
-    sync: { publish: change => port.sync ? port.sync.publish(change) : Promise.resolve() },
+    sync: { publish: change => port.sync!.publish(change), opened: vault => port.sync!.opened(vault), wrote: vault => port.sync!.wrote(vault) },
     assertLocalPerson: assertPerson, assertOwnedLocalAgent: assertPerson,
     assertPrivateStorageReady: protection, keys,
     invalidate: async event => { login.invalidate(); remote.invalidate(); runs.invalidate(event.credentialId); if (event.reason === 'replaced') changed() },
