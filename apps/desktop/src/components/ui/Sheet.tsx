@@ -147,6 +147,8 @@ function useSheetLayer(mobile: boolean, mobileViewportRoot: boolean, zIndex: num
       bottom: 'auto',
       height: viewport.viewportHeight,
     } : {}),
+    // Portaled outside the phone's viewport (an image viewer's sheets): stand on the keyboard as dialogs and drawers do.
+    ...(mobile && !viewport ? { bottom: 'var(--phone-keyboard-inset, 0px)' } : {}),
   }
   return { viewport, viewportStyle, portalProps: rootedMobile ? { container: document.body } : {} }
 }

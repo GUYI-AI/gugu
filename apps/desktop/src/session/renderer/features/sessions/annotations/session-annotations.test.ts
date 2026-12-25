@@ -190,6 +190,22 @@ describe('the conversation annotation draft', () => {
     expect(sessionAnnotations.forSession('two').items).toHaveLength(0);
   });
 
+  it('counts a comment as sent when it was only opened and cancelled while Send waited', async () => {
+    const draft = new SessionAnnotations();
+    const first = draft.add(page('First'));
+    const second = draft.add(page('Second'));
+    const sent = draft.items;
+    await sendComposerInput(annotatedSend('', sent), { hasFailedAttachments: () => false, attachedFiles: () => 0,
+      committed: () => draft.submitted(sent), deliver: async (_text, _annotations, accept) => {
+        // Cancelling writes back the words the box opened with, typed over or not.
+        draft.update(first.id, 'First');
+        draft.update(second.id, 'Half a thought');
+        draft.update(second.id, 'Second');
+        accept();
+      } });
+    expect(draft.items).toEqual([]);
+  });
+
   it('edits and deletes one item while preserving the others and their reference numbers', () => {
     const draft = new SessionAnnotations();
     const first = draft.add(page('First'));
