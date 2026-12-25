@@ -16,6 +16,7 @@ import {
 } from '@main/core/sessions/impl/harness-availability';
 import { resolveProjectFolder } from '@main/core/projects/operations/project-folders';
 import { projectManager } from '@main/core/projects/project-manager';
+import { eq } from 'drizzle-orm';
 import { db, type DrizzleTx } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { SessionRow } from '@main/db/schema';
@@ -37,7 +38,12 @@ type ConvInsert = typeof sessions.$inferInsert;
  */
 async function preflightCreation(ic: InitialSession, codexPreflightPassed: boolean): Promise<CreateSessionError | undefined> {
   if (ic.origin?.kind === 'import') return;
-  return await preflightCodex(ic, codexPreflightPassed) ?? await unavailableHarness(ic.provider);
+  return await preflightCodex(ic, codexPreflightPassed) ?? await unavailableHarness(ic.provider) ?? alreadyMade(ic.id);
+}
+
+/** One agent of an id: a request that arrives after its retry made the agent stops here, ❌ after writing its older picks over it. */
+function alreadyMade(id: string): CreateSessionError | undefined {
+  if (db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get()) return { type: 'provision-failed', message: `session ${id} already exists` };
 }
 
 async function unavailableHarness(provider: string): Promise<CreateSessionError | undefined> {

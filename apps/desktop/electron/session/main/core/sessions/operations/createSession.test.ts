@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   getProject: vi.fn(),
   resolveRun: vi.fn(async (..._args: unknown[]) => ({ cli: { kind: 'resolved', path: '/fixture/codex' } })),
-  // The task namer reads the names this host's sessions already carry.
-  select: vi.fn(() => ({ from: async () => [] })),
+  // The task namer reads the names this host's sessions already carry; a creation reads whether its id is taken.
+  select: vi.fn(() => ({ from: () => Object.assign(Promise.resolve([]), { where: () => ({ get: () => undefined }) }) })),
   recordSessionPlatformModel: vi.fn(async () => {}),
   checkLocalHarnessAvailable: vi.fn(async () => null as unknown),
   resolveProjectFolder: vi.fn(async () => ({ kind: 'root' }) as unknown),

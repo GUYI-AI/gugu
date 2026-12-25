@@ -18,6 +18,11 @@ import { ComposerDraft, composerDrafts } from '../composer-drafts';
 const mocks = vi.hoisted(() => ({
   leave: vi.fn(),
   createSession: vi.fn(),
+  acceptCreated: vi.fn(),
+  find: vi.fn(),
+  setOption: vi.fn(),
+  record: vi.fn(),
+  drawn: vi.fn(),
   ensureAddress: vi.fn(),
   start: vi.fn(),
   localSendMessage: vi.fn(),
@@ -42,7 +47,7 @@ vi.mock('@/components/chat/useGroupChatSettings', () => ({ groupSettings: { peek
 vi.mock('@/hooks/useRoomCollab', () => ({ groupRoster: { peekValue: mocks.groupRoster } }));
 
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
-  getSessionManagerStore: () => ({ createSession: mocks.createSession }),
+  getSessionManagerStore: () => ({ createSession: mocks.createSession, acceptCreatedSession: mocks.acceptCreated }),
   getSessionPageStore: () => ({ workspaceId: 'workspace' }),
   asProvisioned: (value: unknown) => value,
   sessionViewKind: mocks.viewKind,
@@ -50,7 +55,7 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
 vi.mock('@renderer/lib/ipc', () => ({
   rpc: { extensions: {} },
   events: { on: () => () => {} },
-  rpcOn: () => ({ extensions: {}, sessionTimeline: { sessionStart: mocks.start }, agents: { install: mocks.installAgent } }),
+  rpcOn: () => ({ extensions: {}, sessions: { getUnarchivedSession: mocks.find, recordLiveSessionSetting: mocks.record }, sessionTimeline: { sessionStart: mocks.start, sessionSetOption: mocks.setOption }, agents: { install: mocks.installAgent } }),
   onMachineEvent: (_device: string, _channel: unknown, listener: unknown) => {
     if (_channel !== agentInstallProgressChannel) return () => {};
     mocks.listenInstallProgress(listener);
@@ -65,6 +70,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string, params?: Record<string, unknown>) => `${key} ${Object.values(params ?? {}).join(' ')}`.trim() }),
 }));
 vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: mocks.ensureAddress }) }));
+vi.mock('@renderer/features/sessions/acp/acp-chat-resource-manager', () => ({ findAcpChatStore: () => ({ chatState: { session: { setPendingPrompt: mocks.drawn } } }) }));
 vi.mock('../leave-session-view', () => ({ leaveSessionView: mocks.leave }));
 vi.mock('../expert-agent-face', () => ({ giveExpertFaceAtBirth: () => {} }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
@@ -126,8 +132,10 @@ function ProbeBody({
   remoteInstall = false,
   birthFolder,
   prompt,
+  projectId = 'project-1',
   onConfirmedCreationFailure, onHostLost,
 }: {
+  projectId?: string
   prompt?: string
   onConfirmedCreationFailure?: (retry: () => void) => void
   onHostLost?: Parameters<typeof useCreateSessionCallback>[0]['onHostLost']
@@ -138,7 +146,7 @@ function ProbeBody({
 }) {
   const { beforeCreate, note } = useRemoteInstallBeforeCreate(remoteInstall ? { deviceId: 'remote-1', label: 'Remote' } : null, initialSession.provider);
   latest = useCreateSessionCallback({
-    selectedProjectId: 'project-1',
+    selectedProjectId: projectId,
     state: sessionState,
     initialSession: prompt === undefined ? initialSession : { ...initialSession, prompt },
     onConfirmedCreationFailure, onHostLost,
@@ -217,6 +225,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     mocks.localSendMessage.mockResolvedValue({ id: 'local-id' });
     mocks.holdTurnFile.mockReturnValue(folderFile);
     mocks.start.mockResolvedValue({ ok: true });
+    mocks.find.mockResolvedValue([]);
+    mocks.record.mockResolvedValue(undefined);
     mocks.viewKind.mockReturnValue('ready');
     mocks.installAgent.mockResolvedValue({ success: true });
     initialSession.attachments = [];
@@ -351,24 +361,19 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     } finally { machine.mockRestore(); }
   });
 
-  it('submits a refused input once until the prompt or folder changes', async () => {
+  it('a refused creation is sent once per press, and the same words can be sent again', async () => {
     const detail = 'This folder is in use by another project.';
     mocks.createSession.mockRejectedValue(new SessionCreationFailedError('provision-failed', { kind: 'raw', detail }));
     const first = latest!.handleCreateSession;
     await act(async () => { first(); first(); });
     expect(mocks.createSession).toHaveBeenCalledTimes(1);
     expect(latest!.deliveryError).toMatchObject({ kind: 'raw', detail });
-    expect(latest!.canCreate).toBe(false);
-    await act(async () => root.render(React.createElement(Probe)));
-    await act(async () => { first(); latest!.handleCreateSession(); });
-    expect(mocks.createSession).toHaveBeenCalledTimes(1);
-    initialSession.prompt = 'corrected task';
-    await act(async () => root.render(React.createElement(Probe)));
-    await act(async () => latest!.handleCreateSession());
+    expect(latest!.canCreate).toBe(true);
+    await act(async () => { latest!.handleCreateSession(); latest!.handleCreateSession(); });
     expect(mocks.createSession).toHaveBeenCalledTimes(2);
-    await act(async () => root.render(React.createElement(Probe, { birthFolder: { deviceId: 'mac', path: '/new-folder' } })));
-    await act(async () => latest!.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledTimes(3);
+    const [one, two] = mocks.createSession.mock.calls.map(([input]) => input.sessionConfig.initialSession.id);
+    expect(two).not.toBe(one);
+    expect(mocks.find).not.toHaveBeenCalled();
   });
 
   it('replays only the confirmed guided creation once using its original words and folder', async () => {
@@ -381,8 +386,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: oldFolder, prompt: 'original request' })));
     await act(async () => { latest!.handleCreateSession(); });
     expect(confirmed).toHaveBeenCalledOnce();
-    await act(async () => { latest!.handleCreateSession(); });
-    expect(mocks.createSession).toHaveBeenCalledOnce();
     await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: { ...oldFolder, path: '/other' }, prompt: 'edited draft' })));
     const replay = confirmed.mock.calls[0]![0];
     await act(async () => { replay(); replay(); });
@@ -457,7 +460,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(draft.prompt).toBe(change === 'unchanged' ? '' : change === 'added' ? 'another task' : 'first task rewritten');
       expect(draft.pending).toEqual(change === 'unchanged' ? [] : [later]);
       expect(draft.deliveryError).toBeNull();
-      expect(draft.failedCreationInput).toBeNull();
+      expect(draft.unanswered).toEqual([]);
       expect(draft.cardFilesIn('group').size).toBe(0);
       expect(draft.sessionView).toBeNull();
       expect(clearChoice).toHaveBeenCalledOnce();
@@ -474,6 +477,194 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     }
   });
 
+  describe('a creation whose computer did not answer', () => {
+    const KEY = 'unanswered';
+    const created = (index: number) => mocks.createSession.mock.calls[index]![0].sessionConfig.initialSession;
+    const file = (name: string) => ({ chip: { id: name, name, kind: 'file' as const }, file: new File([name], name) });
+    let draft: ComposerDraft;
+    const press = async (props: Parameters<typeof ProbeBody>[0] = {}) => {
+      Object.assign(initialSession, { prompt: draft.prompt, attachments: draft.attachments });
+      await act(async () => root.render(React.createElement(Probe, props)));
+      await act(async () => latest!.handleCreateSession());
+    };
+    /** The host's row of the agent that try made. */
+    const madeBy = (index: number) => ({ id: created(index).id, projectId: 'project-1', runtime: 'acp', permissionMode: created(index).permissionMode, firstUtterance: created(index).origin.firstUtterance });
+
+    beforeEach(() => {
+      draft = composerDrafts.forKey(KEY);
+      draft.setPrompt('first task');
+      Object.assign(initialSession, {
+        draft, takeDraft: draft.take, promptCapability: { kind: 'none', startupDelivery: 'startup-prompt' },
+        pendingAttachmentFiles: () => draft.pending.map(({ chip, file }) => ({ id: chip.id, file })),
+        dropAttachment: (id: string) => draft.setPending(draft.pending.filter(({ chip }) => chip.id !== id)),
+        permissionModeMap: { 'full-access': { id: 'native-full' }, 'ai-review': { id: 'native-review' } },
+      });
+      vi.mocked(initialSession.setPrompt).mockImplementation(update => draft.setPrompt(typeof update === 'function' ? update(draft.prompt) : update));
+      mocks.createSession.mockRejectedValueOnce(new SessionHostReplyLost('reply lost'));
+    });
+    afterEach(() => {
+      Object.assign(initialSession, { draft: undefined, takeDraft: undefined, permissionModeMap: undefined });
+      composerDrafts.discard(KEY);
+    });
+
+    it('was made: the next press opens it, and its words went once', async () => {
+      await press();
+      expect(draft.prompt).toBe('first task');
+      mocks.find.mockResolvedValue([madeBy(0)]);
+      await press();
+      expect(mocks.find).toHaveBeenCalledExactlyOnceWith('project-1', created(0).id);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(mocks.localSendMessage).not.toHaveBeenCalled();
+      expect(mocks.acceptCreated).toHaveBeenCalledExactlyOnceWith(madeBy(0));
+      expect(mocks.navigate).toHaveBeenLastCalledWith('session', { projectId: 'project-1', sessionId: created(0).id });
+      expect(draft.prompt).toBe('');
+      expect(draft.creating).toBe(false);
+      expect(mocks.setOption).not.toHaveBeenCalled();
+    });
+
+    it('was not made: it is created under the same id with what is picked now', async () => {
+      await press();
+      initialSession.permissionMode = 'ai-review';
+      await press();
+      expect(created(1)).toMatchObject({ id: created(0).id, permissionMode: 'ai-review' });
+      expect(draft.prompt).toBe('');
+      expect(draft.unanswered).toEqual([]);
+    });
+
+    it('is made between the question and the next request: that one is opened, no other is created', async () => {
+      await press();
+      mocks.find.mockResolvedValueOnce([]).mockResolvedValueOnce([madeBy(0)]);
+      mocks.createSession.mockRejectedValueOnce(new Error('UNIQUE constraint failed: sessions.id'));
+      await press();
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+      expect(mocks.navigate).toHaveBeenLastCalledWith('session', { projectId: 'project-1', sessionId: created(0).id });
+      expect(draft.prompt).toBe('');
+      expect(draft.deliveryError).toBeNull();
+    });
+
+    it('was made and archived since: another is created under an id of its own', async () => {
+      await press();
+      mocks.createSession.mockRejectedValueOnce(new SessionCreationFailedError('provision-failed', { kind: 'raw', detail: 'already exists' }));
+      await press();
+      expect(mocks.createSession).toHaveBeenCalledTimes(3);
+      expect(created(1).id).toBe(created(0).id);
+      expect(created(2).id).not.toBe(created(0).id);
+      expect(draft.prompt).toBe('');
+      expect(draft.deliveryError).toBeNull();
+    });
+
+    const NOT_LIVE = { ok: false, error: { code: 'session_not_live', message: 'not running' } };
+    const settles = (answer: object, recorded: string, runtime: string) => {
+      const row = { ...madeBy(0), runtime };
+      mocks.find.mockResolvedValueOnce([row]).mockResolvedValue([{ ...row, permissionMode: recorded }]);
+      mocks.setOption.mockResolvedValue(answer);
+      initialSession.permissionMode = 'ai-review';
+      mocks.navigate.mockClear();
+    };
+    it.each([
+      ['running', { ok: true, value: { mode: { selected: 'native-review' } } }],
+      ['never started', NOT_LIVE],
+    ])('was made with another permission and is %s: it takes the one picked since, read back, and only then opens', async (_case, answer) => {
+      await press();
+      settles(answer, 'ai-review', 'acp');
+      let confirm = () => {};
+      const last = answer === NOT_LIVE ? mocks.record : mocks.setOption;
+      last.mockReturnValueOnce(new Promise(resolve => { confirm = () => resolve(answer); }));
+      await press();
+      expect(last).toHaveBeenCalledOnce();
+      expect(mocks.setOption).toHaveBeenCalledExactlyOnceWith({ conversationId: created(0).id, dimension: 'mode', value: 'native-review' });
+      expect([mocks.navigate, mocks.acceptCreated, mocks.start].flatMap(({ mock }) => mock.calls), 'not opened before it is confirmed').toEqual([]);
+      await act(async () => confirm());
+      if (answer === NOT_LIVE) expect(mocks.record).toHaveBeenCalledWith(created(0).id, { dimension: 'permission', modeId: 'native-review' });
+      expect(mocks.acceptCreated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: created(0).id, permissionMode: 'ai-review' }));
+      expect(mocks.navigate).toHaveBeenLastCalledWith('session', { projectId: 'project-1', sessionId: created(0).id });
+      expect(mocks.toast).not.toHaveBeenCalled();
+      expect(draft.prompt).toBe('');
+    });
+
+    it.each([
+      ['running and reads back another one', { ok: true, value: { mode: { selected: 'native-full' } } }, 'full-access', 'acp'],
+      ['running and refuses', { ok: false, error: { code: 'set_option_failed', message: 'refused' } }, 'full-access', 'acp'],
+      ['never started and its record keeps its own', NOT_LIVE, 'full-access', 'acp'],
+      ['a terminal', NOT_LIVE, 'ai-review', 'pty'],
+    ])('was made with another permission and is %s: it is not opened, that is said, and the words stay for another agent', async (_case, answer, recorded, runtime) => {
+      await press();
+      settles(answer, recorded, runtime);
+      await press();
+      expect([mocks.navigate, mocks.acceptCreated, mocks.start, mocks.localSendMessage].flatMap(({ mock }) => mock.calls)).toEqual([]);
+      expect(mocks.toast.mock.calls.map(([{ title }]) => title)).toEqual([expect.stringMatching(/“Approve for me”.*still has “Full access”/)]);
+      expect(draft.prompt).toBe('first task');
+      expect(draft.creating).toBe(false);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      await press();
+      expect(created(1)).toMatchObject({ permissionMode: 'ai-review', origin: { firstUtterance: 'first task' } });
+      expect(created(1).id).not.toBe(created(0).id);
+      expect(draft.prompt).toBe('');
+    });
+
+    it.each([
+      ['rewritten', 'another task', 'another task'],
+      ['added to', 'first task\nand more', 'and more'],
+    ])('was made and the words were %s: it opens, and what it did not get stays in the box', async (_case, words, left) => {
+      await press();
+      mocks.find.mockResolvedValue([madeBy(0)]);
+      draft.setPrompt(words);
+      draft.setPending([file('later.txt')]);
+      await press();
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(draft.prompt).toBe(left);
+      expect(draft.attachments.map(({ name }) => name)).toEqual(['later.txt']);
+    });
+
+    it('does not answer again: nothing is created and the words stay', async () => {
+      await press();
+      mocks.find.mockRejectedValue(Object.assign(new Error('cannot reach it'), { code: 'unreachable' }));
+      await press();
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(draft.prompt).toBe('first task');
+      expect(draft.creating).toBe(false);
+      expect(draft.deliveryError).toMatchObject({ kind: 'raw', detail: 'cannot reach it' });
+    });
+
+    it('does not answer and another computer is picked: the agent is created there', async () => {
+      const machineOf = vi.spyOn(machineRegistry, 'machineOf').mockImplementation(id => id === 'project-2' ? 'new-computer' : 'old-computer');
+      try {
+        await press();
+        mocks.find.mockRejectedValue(Object.assign(new Error('cannot reach it'), { code: 'unreachable' }));
+        await press({ projectId: 'project-2' });
+        expect(mocks.createSession).toHaveBeenCalledTimes(2);
+        expect(mocks.createSession.mock.calls[1]![0].projectId).toBe('project-2');
+        expect(created(1).id).not.toBe(created(0).id);
+        expect(draft.prompt).toBe('');
+      } finally { machineOf.mockRestore(); }
+    });
+
+    it('was made without its files, which follow a creation: another agent takes the words and the files', async () => {
+      mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
+      draft.setPending([file('brief.txt')]);
+      await press();
+      mocks.find.mockResolvedValue([madeBy(0)]);
+      await press();
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+      expect(created(1).id).not.toBe(created(0).id);
+      expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: created(1).id }));
+      expect(draft.pending).toEqual([]);
+    });
+
+    it('two tries, a file added between them: the first made it, so its words are not sent again', async () => {
+      await press();
+      draft.setPending([file('later.txt')]);
+      mocks.createSession.mockRejectedValueOnce(new SessionHostReplyLost('reply lost'));
+      await press();
+      expect(created(1).id).toBe(created(0).id);
+      mocks.find.mockResolvedValue([madeBy(0)]);
+      await press();
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+      expect(draft.prompt).toBe('');
+      expect(draft.attachments.map(({ name }) => name)).toEqual(['later.txt']);
+    });
+  });
+
   it('only offers the existing retry when losing the connection before creating on an uninstalled host', async () => {
     initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
     const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn<(retry: () => void) => void>();
@@ -488,32 +679,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => { retry(); retry(); });
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(mocks.createSession.mock.calls[0]![0].birthGroup.folder).toEqual(birthFolder);
-  });
-
-  it('keeps the same failed attachment locked across remounts and permits a replacement', async () => {
-    const draft = new ComposerDraft();
-    const chip = { id: 'brief', name: 'brief.txt', kind: 'file' as const };
-    const file = new File(['original'], chip.name);
-    draft.setPending([{ chip, file }]);
-    initialSession.draft = draft;
-    initialSession.attachments = [chip];
-    initialSession.attachmentEditSeq = 1;
-    mocks.createSession.mockRejectedValue(new Error('Workspace is unavailable'));
-    try {
-      await act(async () => root.render(React.createElement(Probe, { key: 'first' })));
-      await act(async () => latest!.handleCreateSession());
-      initialSession.attachmentEditSeq = 0;
-      await act(async () => root.render(React.createElement(Probe, { key: 'reopened' })));
-      await act(async () => latest!.handleCreateSession());
-      expect(mocks.createSession).toHaveBeenCalledTimes(1);
-      draft.setPending([{ chip, file: new File(['replacement'], chip.name) }]);
-      await act(async () => root.render(React.createElement(Probe, { key: 'reopened' })));
-      await act(async () => latest!.handleCreateSession());
-      expect(mocks.createSession).toHaveBeenCalledTimes(2);
-    } finally {
-      initialSession.draft = undefined;
-      initialSession.attachmentEditSeq = 0;
-    }
   });
 
   it('keeps the first sentence and retries an installation refusal without editing it', async () => {
@@ -586,6 +751,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => latest?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(initialSession.dropAttachment).not.toHaveBeenCalled();
+    expect(mocks.drawn, 'its page stops saying it is being sent').toHaveBeenCalledExactlyOnceWith(null);
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw' });
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
@@ -1030,10 +1196,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(mocks.logWarn).toHaveBeenCalledWith(expect.stringContaining('no channel for its hidden context'), expect.anything());
       expect(draft.handoff?.hiddenContext).toBe('the sample context');
       expect(draft.deliveryError).toMatchObject({ kind: 'raw', detail: 'credits exhausted' });
-      await act(async () => latest?.handleCreateSession());
-      expect(mocks.createSession).toHaveBeenCalledTimes(1);
-      initialSession.prompt = 'updated hand-off';
-      await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession).toHaveBeenCalledTimes(2);
       expect(draft.handoff).toBeNull();
