@@ -18,10 +18,9 @@ import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { localizeEffortOptions, resolveComposerTargetEfforts, shownCustomEffort } from '../session-config/effort-options';
+import { localizeEffortOptions, resolveComposerTargetEfforts, shownTerminalEffort } from '../session-config/effort-options';
 import { requestTerminalModelMenu, useTerminalModelMenuRequest } from './terminal-model-menu-request';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { usePlatformModelCatalog } from '../session-config/platform-model-catalog';
 import { useComposerModelFooter, useComposerModelOptions } from '../session-config/use-composer-model-options';
@@ -267,14 +266,6 @@ export function TerminalModelMenu({
 
   if (panel.kind === 'hidden') return null;
 
-  // A custom model's level reads as the one its launch sends (`shownCustomEffort`).
-  const customRef = customModelRefFromOption(selectedOptionId);
-  const shownEffort = customRef && currentEffort
-    ? shownCustomEffort({ customModels: customConnections, ref: customRef,
-        agent: capabilities ? { id: providerId, capabilities } : undefined,
-        effortCapability: capabilities?.effort, recorded: currentEffort })
-    : currentEffort && effortOptions?.[currentEffort] ? currentEffort : undefined;
-
   return (
     <span data-testid="terminal-model-switch" className="flex items-center">
       <ComposerModelMenu
@@ -292,7 +283,8 @@ export function TerminalModelMenu({
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
         effortItems={effortItems}
-        selectedEffort={shownEffort}
+        selectedEffort={shownTerminalEffort({ optionId: selectedOptionId, recorded: currentEffort, options: effortOptions,
+          customModels: customConnections, providerId, capabilities })}
         onEffortChange={handleEffortChange}
         defaultEffort={efforts?.defaultId ?? undefined}
         pickedEffort={pickedEffort(sessionId)}

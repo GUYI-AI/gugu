@@ -99,3 +99,20 @@ export function shownCustomEffort(input: {
   const entry = customModelServedEntry(connection?.models.find(({ id }) => id === input.ref.modelId), connection, input.agent);
   return customModelSentEffort(entry, input.effortCapability, input.recorded) ?? undefined;
 }
+
+/** The terminal chat's level: a custom model's as its launch sends it, else the recorded one where the model lists it. */
+export function shownTerminalEffort(input: {
+  optionId: string | null | undefined;
+  recorded: string | null;
+  options: Record<string, unknown> | null | undefined;
+  customModels: readonly CustomModelConnection[] | undefined;
+  providerId: string;
+  capabilities: (NonNullable<Parameters<typeof customModelServedEntry>[2]>['capabilities'] & { effort: Parameters<typeof customModelSentEffort>[1] }) | null | undefined;
+}): string | undefined {
+  const { recorded, capabilities, providerId } = input;
+  if (!recorded) return undefined;
+  const ref = customModelRefFromOption(input.optionId);
+  if (!ref) return input.options?.[recorded] ? recorded : undefined;
+  return shownCustomEffort({ customModels: input.customModels, ref, recorded, effortCapability: capabilities?.effort,
+    agent: capabilities ? { id: providerId, capabilities } : undefined });
+}
