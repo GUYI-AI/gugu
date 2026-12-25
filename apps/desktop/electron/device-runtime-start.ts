@@ -9,7 +9,6 @@ import {
 } from '@gugu/core'
 import { createLogger, switchLogFileForOwner } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
-import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
 import { createDesktopDeviceRpcSubscription } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
@@ -163,7 +162,6 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
         createLogger('logger').warn({ ownerUserId, sessionLog }, '#4277 任务页日志没能切到账号文件,继续写原文件')
       }
     },
-    runScheduledTasks: (ctx) => runDueScheduledTasksForOwner(ctx),
     warn: (message) => console.warn(message),
     onAuthExpired: (message) => { void showAuthExpiredNotification(message) },
     ...(serverAuth() ? { onDeviceRemoved: serverDeviceRemovedHandler(serverAuth()!) } : {}),

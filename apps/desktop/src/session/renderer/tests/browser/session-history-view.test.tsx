@@ -1160,4 +1160,12 @@ describe('会话历史(按目录分节)核心合同', () => {
     await pick('session-history-time', 'session-history-time-any');
     await vi.waitFor(() => expect(directoryParams().at(-1)?.before).toBeUndefined());
   });
+
+  it('still lists the conversation of an agent removed while its computer is off, so it stays reachable', async () => {
+    mocks.listDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
+    world.digests = { 'dev-off': [{ conversationId: 'gone', title: 'Weekly release notes', projectId: 'away', harness: 'codex', runtime: 'acp', cwd: '/home/me/notes', lastInteractedAt: '2026-01-02T00:00:00Z', agent: { userId: 'removed' } }] };
+    render();
+    await expandUntil(() => expect(rowKeys()).toEqual(['dev-off/gugu:gone']));
+    await expect.element(screen.getByText('Weekly release notes')).toBeVisible();
+  });
 });

@@ -391,6 +391,8 @@ jobs:
           profile: desktop
       - run: pnpm build:app:ci
       - run: pnpm rebuild:native
+      - name: Build the China edition
+        run: GUGU_REGION=cn pnpm exec tsx scripts/build/build-electron-app.mts
   # Immutable callees choose the mac1 CI runners for same-repository PRs; forks stay hosted.
   # Keep calls unconditional so docs/mobile skips still register their child checks. Each callee's Route job
   # is guarded by the same input as its child, so a run that does not need the child starts no runner for it.
@@ -531,10 +533,11 @@ jobs:
           test -x "$RUNNER_TEMP/test-chrome"
           echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/test-chrome" >> "$GITHUB_ENV"
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - name: Agent screenshot regression on the image's Chrome
+      - name: Agent screenshot and server login regressions on the image's Chrome
         run: >-
           pnpm exec vitest run --project session-main --shard=${{ matrix.shard }}/4 --passWithNoTests
           apps/desktop/electron/session/main/core/browser/agent-capture.real-chrome.test.ts
+          apps/desktop/electron/session/main/core/browser/server-private-login.real-chrome.test.ts
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}

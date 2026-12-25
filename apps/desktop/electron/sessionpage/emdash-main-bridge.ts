@@ -192,6 +192,7 @@ export {
   // @@@4972 会话发现工具的「咕咕提供的模型」读取口 —— 宿主装的就是 composer 那条 IPC 调的
   // 同一个 sessionpagePlatformCatalog,于是 agent 查到的和用户看到的是同一次计算。
   setPlatformModelCatalogResolver,
+  setPlatformDraftResolver,
   setCustomModelEffortResolver,
   setAccountToolModelsResolver,
   // 那道门本身(composer 从 `agents.modelCatalog` 读它的答案,platform-model-catalog-hook.ts)。
@@ -215,6 +216,9 @@ export {
   sessionpageSessionDigest,
   // server 换版看的忙闲(activity.json)。同上,经桥拿。
   sessionpageVersionSwitchActivity,
+  // 离开这个账号之前:会打断哪些会话,先停下 tmux 里的 Claude。
+  sessionsLeavingInterrupts,
+  stopTerminalsBeforeLeaving,
   sessionpageBootFailures,
   onSessionpageAuthorizationActivityChange,
   recordFailedSessionDirectMessage,

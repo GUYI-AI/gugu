@@ -56,12 +56,13 @@ export const phonePageSignIns = {
    * The account shown is being left for another, its sign-in staying: its push registration goes (the next account
    * registers this device) and the agent host lets go of it. ❌ The sign-out cleanup: it ends the login for good.
    */
-  async leave(session: Session): Promise<void> {
+  async leave(session: Session): Promise<true> {
     await keep(session)
     const release = Capacitor.getPlatform() === 'ios' ? iosPushReleaseEntry : androidPushReleaseEntry
     // A registration that could not be removed does not hold the switch: the next account's takes this device's token.
     await release.get()().catch((error: unknown) => log.error({ error: String(error) }, 'the account left could not release its push registration'))
     await releasePhoneHost(session.user.id, keep)
+    return true
   },
 }
 phoneSignInsEntry.register(phonePageSignIns)

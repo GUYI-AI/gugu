@@ -97,6 +97,14 @@ describe('claude acp behavior', () => {
   const claude = () => pluginRegistry.get('claude')!;
   const acpBehavior = () => claude().behavior.acp!;
 
+  it('gives a text-only run no tool, no MCP server, no attachment and no history', () => {
+    expect(acpBehavior().textOnly).toEqual({
+      modeId: 'default',
+      env: { CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' },
+      sessionMeta: { claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } },
+    });
+  });
+
   it('behavior.acp is defined', () => {
     expect(acpBehavior()).toBeDefined();
   });

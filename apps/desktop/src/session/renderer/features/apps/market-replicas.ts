@@ -13,7 +13,7 @@ import { keepShelf, keptShelfItems } from './panel/kept-shelf';
 // @@@market-replicas — the App market and an installed App's pages, keyed by host (@@@client-state-model).
 
 /** The models read from a host's market catalog: one catalog change reads them all again (`marketChanged`). */
-const MARKET = 'market';
+export const MARKET = 'market';
 
 function marketApiOf(hostKey: string): Pick<PhoneStore, 'marketListing' | 'marketHistory'> {
   return hostKey === PHONE_HOST ? { marketListing: phoneStore('marketListing'), marketHistory: phoneStore('marketHistory') } : appsApiOf(hostKey);

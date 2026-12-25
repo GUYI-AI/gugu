@@ -448,6 +448,39 @@ export default {
       "readFailed": "读取系统权限失败",
       "statusUnknown": "未读取",
       "localAgentOnly": "仅这台手机上的智能体可使用。",
+      "notify": {
+        "askTitle": "打开消息通知",
+        "notifyRow": "通知",
+        "line": { "blocked": "系统里关着", "banner": "横幅没开", "seen": "弹出来了吗" },
+        "seenYes": "看到了",
+        "seenNo": "没有",
+        "maker": {
+          "oppo": { "how": "点「耗电管理」，\n选「完全允许后台行为」。" },
+          "xiaomi": { "how": "点「省电策略」，选「无限制」。" },
+          "huawei": { "how": "在设置里搜「应用启动管理」，找到咕咕，关掉「自动管理」，把弹出的开关都打开。" },
+          "vivo": { "how": "在设置里搜「后台耗电管理」，找到咕咕，选「允许后台高耗电」。" }
+        },
+        "changedYes": "改好了",
+        "allowMain": "允许",
+        "backgroundRow": "后台运行",
+        "open": "去打开",
+        "later": "以后再说",
+        "sampleName": "周报助手",
+        "sampleText": "本周周报写好了，等你看",
+        "sampleTime": "现在",
+        "rows": {
+          "guide": "打开消息通知",
+          "allow": "允许通知",
+          "banner": "横幅",
+          "bannerText": "从屏幕顶上弹出来",
+          "background": "后台运行",
+          "backgroundText": "离开咕咕后也能收到消息",
+          "vibration": "震动",
+          "on": "已开启",
+          "off": "未开启",
+          "look": "去查看"
+        }
+      },
       "setupTitle": "设置这台手机",
       "setupBack": "返回咕咕",
       "setupDone": "完成",
@@ -709,7 +742,6 @@ export default {
         "waiting": "等待机器上线…",
         "appeared": "{{name}} 已添加"
       },
-      "installingOn": "正在添加 {{target}}",
       "steps": {
         "connect": "连接",
         "detect": "识别系统",
