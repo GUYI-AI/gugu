@@ -425,7 +425,6 @@ export default {
     "disabled": "You cannot send messages in this chat",
     "exitWhisper": "Send publicly",
     "replyUnavailable": "The original message is unavailable. Cancel the reply to send a new message.",
-    "replyWhisperOnly": "Only the two in this whisper and the owners of its agents can reply. Cancel the reply to send a new message.",
     "file": "File",
     "photos": "Photos",
     "recentPhotos": "Recent photos",

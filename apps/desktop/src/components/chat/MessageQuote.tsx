@@ -39,10 +39,11 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
   // A retracted original reads as gone once loaded. Before it loads the line comes from the server's reply preview,
   // which carries no words for it only after migration 20261219182500_close_message_retraction (that turns retracted
   // rows into deleted ones, which the preview skips); the same line before and after loading depends on it.
-  // The server's preview carries nothing of a quoted whisper: the loaded original says it, and one not loaded is not gone.
-  const quotedSenderId = msg.reply_to_sender_user_id ?? source?.sender_user_id
+  // The loaded original says who and what; the server's preview stands in until it is loaded. A quoted whisper has no
+  // preview: the live row is one for the whole conversation, so the server leaves a whisper's words out of it.
+  const quotedSenderId = source ? source.sender_user_id : msg.reply_to_sender_user_id
   const blocked = msg.reply_blocked || source?.blocked
-  const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content || source?.content, gone: !!source?.retracted_at, blocked, unloaded: !!msg.is_whisper && !source },
+  const { card, text } = quoteLineText(t, { id: target ?? '', content: source ? source.content : msg.reply_to_content, gone: !!source?.retracted_at, blocked },
     blocked ? null : noticeText ?? partialQuotedContent(msg)?.quoteText)
   const sender = card ? t(composerCardCopy[card].head) : quotedSenderName(msg, quotedSenderId, memberProfiles)
   // @@@bubble-quote-width - the line is as wide as its words, never wider than the reply under it (one-line-quote.css).

@@ -9,6 +9,7 @@ import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { UI_EVENTS } from '@/lib/uiEvents'
+import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
@@ -40,7 +41,10 @@ const messages = [whisper('asked', 1, 'swift', 'tern'), whisper('answered', 2, '
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 const sendMessage = vi.fn(async (): Promise<string | undefined> => undefined)
-afterEach(() => { harness?.cleanup(); harness = undefined; sendMessage.mockClear(); document.documentElement.removeAttribute('data-phone-shell') })
+afterEach(() => {
+  sessionAnnotations.forConversation({ kind: 'chat', chatId: room.id }).clear()
+  harness?.cleanup(); harness = undefined; sendMessage.mockClear(); document.documentElement.removeAttribute('data-phone-shell')
+})
 
 async function mount(mobile: boolean, shown = messages) {
   await page.viewport(mobile ? 390 : 1200, mobile ? 844 : 790)
@@ -82,21 +86,39 @@ it.each([
   expect(sendMessage).toHaveBeenCalledWith(expect.stringContaining('收到'), expect.objectContaining({ isWhisper: true, toUserIds: [peer], replyToMessageId: id }))
 })
 
-it('quotes a whisper with its words although the server preview carries none', async () => {
-  const reply = (id: string, seq: number, target: string) => message({
-    id, seq, chat_id: room.id, sender_user_id: 'user-1', is_mine: true, content: `reply ${id}`, is_whisper: true, to_user_ids: ['swift'], reply_to_message_id: target,
-  })
-  await mount(false, [...messages, reply('near', 5, 'asked'), reply('far', 6, 'not-loaded')])
-  const quotes = () => [...document.querySelectorAll('[data-testid="message-reply-quote"]')].map(line => line.textContent)
-  await until('both replies show their quote', () => quotes().length === 2)
-  expect(quotes()[0]).toContain('swift to tern')
-  expect(quotes()[1]).not.toContain('原消息已不在')
+it('sends a comment on the whisper to the owned Agent with the words it is about', async () => {
+  await mount(false)
+  await replyFromMenu('swift to tern')
+  act(() => { sessionAnnotations.forConversation({ kind: 'chat', chatId: room.id }).add({
+    kind: 'message', messageId: 'asked', authorId: 'swift', authorName: 'Swift', text: 'swift to tern', annotation: 'check this',
+    source: { kind: 'chat', chatId: room.id, messageId: 'asked' }, audience: { is_whisper: true, sender_user_id: 'swift', to_user_ids: ['tern'] },
+  }) })
+  await userEvent.click(document.querySelector<HTMLElement>('[contenteditable="true"]')!)
+  await userEvent.keyboard('收到{Enter}')
+  await until('the reply is sent', () => sendMessage.mock.calls.length > 0)
+  expect(sendMessage).toHaveBeenCalledWith(expect.stringContaining('收到'), expect.objectContaining({
+    isWhisper: true, toUserIds: ['swift'],
+    annotations: [expect.objectContaining({ source: expect.objectContaining({ excerpt: 'swift to tern' }) })],
+  }))
 })
 
-it('says who can reply when a draft quotes a whisper with nobody to answer', async () => {
+it('quotes a loaded whisper with its author and words although the server preview carries none', async () => {
+  const reply = message({
+    id: 'near', seq: 5, chat_id: room.id, sender_user_id: 'user-1', is_mine: true, content: 'reply near', is_whisper: true, to_user_ids: ['swift'], reply_to_message_id: 'asked',
+  })
+  await mount(false, [...messages, reply])
+  const quote = () => document.querySelector('[data-testid="message-reply-quote"]')?.textContent ?? ''
+  await until('the reply shows its quote', () => quote().includes('swift to tern'))
+  expect(quote()).toContain('Swift')
+})
+
+it('sends nothing for a quoted whisper with nobody to answer', async () => {
   await mount(false)
   const source = messages[3]!
   await act(async () => { window.dispatchEvent(new CustomEvent(UI_EVENTS.quoteMessage, { detail: { messageId: source.id, source, senderName: 'Tern', content: source.content } })) })
-  await until('the reason is said', () => document.body.innerHTML.includes('只有悄悄话的收发双方和其中智能体的主人能回复'))
-  expect(document.body.innerHTML).not.toContain('原消息不可用')
+  await until('the composer says so', () => document.body.innerHTML.includes('原消息不可用'))
+  await userEvent.click(document.querySelector<HTMLElement>('[contenteditable="true"]')!)
+  await userEvent.keyboard('收到{Enter}')
+  await new Promise(resolve => setTimeout(resolve, 300))
+  expect(sendMessage).not.toHaveBeenCalled()
 })

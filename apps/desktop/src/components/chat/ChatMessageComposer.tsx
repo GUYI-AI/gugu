@@ -70,18 +70,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
   const aliases = useContactAliases()
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : identitiesById[privatePeer]?.display_name
-      // The quoted author's name stands in only for the author: the peer may be the other end.
-      ?? (replySource?.sender_user_id === privatePeer ? quoteContent?.senderName : undefined) ?? privatePeer), aliases[privatePeer]) } : null,
-  [privatePeer, groupMembers, props.whisperTarget, identitiesById, replySource, quoteContent?.senderName, aliases])
+    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : identitiesById[privatePeer]?.display_name ?? privatePeer), aliases[privatePeer]) } : null,
+  [privatePeer, groupMembers, props.whisperTarget, identitiesById, aliases])
   const onExitWhisper = useCallback(() => { setPublicQuote(quoteContent); if (chatId) setDraftWhisper(chatId, null); exitWhisper?.() }, [quoteContent, chatId, setDraftWhisper, exitWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)
   const disabled = props.disabled || replyUnavailable
-  // A whisper whose pair is known and still has nobody for this person to answer is there: not called unavailable.
-  const othersWhisper = !delivery && !!currentUserId && !!replySource?.sender_user_id
-  const disabledReason = !replyUnavailable ? props.disabledReason : t(othersWhisper ? 'composer.replyWhisperOnly' : 'composer.replyUnavailable')
+  const disabledReason = replyUnavailable ? t('composer.replyUnavailable') : props.disabledReason
   const { resolvedLocale } = useLocale()
   const { theme } = useTheme()
   const mobile = useMobileShell()
