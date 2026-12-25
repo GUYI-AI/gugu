@@ -243,7 +243,7 @@ it.each([['terminal-b', true], ['terminal-c', false]])('cleans an already-native
 function claudePaths(root: string): ClaudeAuthSlotPaths {
   return { nativeRoot: join(root, 'terminal'), nativeGlobalConfig: join(root, 'terminal/.claude.json'),
     nativeSuffixed: true, vaultRoot: (id) => join(root, 'vaults', id), backupDir: join(root, 'backup'),
-    liveStateFile: join(root, 'old-live.json'), store: createClaudeCredentialStore({ platform: 'linux' }), lockRetries: 0 };
+    liveStateFile: join(root, 'old-live.json'), account: 'gugu', store: createClaudeCredentialStore({ platform: 'linux' }), lockRetries: 0 };
 }
 async function claudeSignIn(path: string, id: string, refresh: string, expiresAt = 1) {
   await put(path, '.credentials.json', JSON.stringify({ claudeAiOauth: { refreshToken: refresh, expiresAt }, mcpLogin: 'fixture-mcp' }));

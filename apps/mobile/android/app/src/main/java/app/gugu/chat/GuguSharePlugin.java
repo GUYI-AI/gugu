@@ -1,6 +1,7 @@
 package app.gugu.chat;
 
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.Manifest;
 import android.content.ContentResolver;
@@ -238,6 +239,25 @@ public class GuguSharePlugin extends Plugin {
                 startChooser(call, view, null);
             } catch (Exception error) {
                 deleteTree(batch);
+                call.reject(describe(error), error);
+            }
+        });
+    }
+
+    /**
+     * { id, name } → the clipboard, as an address of the staged copy (kept until the next launch prunes it). The WebView
+     * may not write a picture there itself ("Write permission denied").
+     */
+    @PluginMethod
+    public void copyImage(PluginCall call) {
+        io.execute(() -> {
+            try {
+                File source = sharedFile(call.getString("id", ""), call.getString("name", ""));
+                Uri uri = FileProvider.getUriForFile(getContext(), authority(), source);
+                getContext().getSystemService(ClipboardManager.class)
+                    .setPrimaryClip(ClipData.newUri(getContext().getContentResolver(), source.getName(), uri));
+                call.resolve();
+            } catch (Exception error) {
                 call.reject(describe(error), error);
             }
         });

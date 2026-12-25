@@ -16,7 +16,7 @@ import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
@@ -128,7 +128,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   const conversation = timeline
   const recovery = useSessionRestart({ deviceId: device.device_id, projectId: session.projectId, sessionId: session.conversationId,
-    missing: errorCode === 'record_not_found', online, local,
+    missing: errorCode === 'record_not_found', online, local, machine: local ? null : machineLabel(device),
     onReady: () => { reload() } })
   useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery,
     errorCode === 'journal_unreachable' && error ? { link: error, device: local ? null : machineLabel(device), reload } : null)
@@ -173,8 +173,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
   useOwnedAgentEntries()
-  // 「智能体设置」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
-  const settingsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
+  // 「详情」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
+  const detailsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
@@ -254,7 +254,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <VoiceCallSlot sessionId={session.conversationId} />
       <CloudWakeAction credit={wakeCredit} lost={wakeIssue?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems || settingsAgentId ? (
+      {canManage || appItems || detailsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -308,7 +308,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
-          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}
+          phoneHost={phoneHost} opensFiles={agentOpensFiles(device)} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
           machineLabel={machineLabel(device)}
           sessionRuntime={session.runtime}
@@ -342,7 +342,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} settingsAgentId={settingsAgentId} />
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={detailsAgentId} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>

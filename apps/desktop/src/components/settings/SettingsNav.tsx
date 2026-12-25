@@ -8,6 +8,7 @@ import { Pane, PaneHeader } from '../ui/Pane'
 import { ListRow } from '../ui/ListRow'
 import { IconButton } from '../ui/IconButton'
 import {
+  Bell,
   Plug,
   PlugFilled,
   ChevronLeft,
@@ -143,6 +144,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'connectors', labelKey: 'settings.nav.connectors', il: <Plug size={15} />, ib: <PlugFilled size={15} /> },
   { key: 'account', labelKey: 'settings.nav.account', il: <IlAccount />, ib: <IbAccount /> },
   { key: 'general', labelKey: 'settings.nav.general', il: <IlGeneral />, ib: <IbGeneral /> },
+  { key: 'notifications', labelKey: 'settings.nav.notifications', il: <Bell size={15} />, ib: <Bell size={15} /> },
   { key: 'data-import', labelKey: 'settings.nav.data-import', il: <LogIn size={15} />, ib: <LogIn size={15} /> },
   { key: 'passwords', labelKey: 'settings.nav.passwords', il: <IlPermissions />, ib: <IbPermissions /> },
   { key: 'permissions', labelKey: 'settings.nav.permissions', il: <IlPermissions />, ib: <IbPermissions /> },

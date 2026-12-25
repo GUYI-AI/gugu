@@ -30,6 +30,10 @@ export type AccountWindowCalls = {
   deviceSlept(sleep: ConfirmedSleep): void
   /** The computer woke up. */
   hostResumed(): void
+  /** The working sessions leaving this account would interrupt. */
+  busySessions(): Promise<string[]>
+  /** Before the account is left: its Claude terminals stop; the name of one that would not, or null. */
+  stopTerminals(): Promise<string | null>
 }
 let windowCalls: AccountWindowCalls | null = null
 /** How this account process takes the window's calls (main.ts, server mode). */

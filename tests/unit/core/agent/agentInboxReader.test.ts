@@ -231,7 +231,6 @@ function makeDeps(
     wake: (agentUserId) => { wakes.push(agentUserId) },
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
-    failureAutoReply: async () => true,
     readInstructions: async () => ({ text: '', hash: '' }),
     ...overrides,
   }
@@ -1564,21 +1563,6 @@ describe('三态判决与失败面', () => {
     expect(notices[0]!.addressed).toEqual(named ? [{ userId: HUMAN, messageIds: [cloud.rows[0]!.id] }] : [])
     expect(cloud.markReadCalls).toHaveLength(1)
     expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
-  })
-
-  it('with the owner\'s auto-reply off, says nothing in the chat and leaves the failure to the owner', async () => {
-    const cloud = seed()
-    cloud.rows[0]!.toUserIds = [AGENT]
-    const notices: unknown[] = []
-    const { deps } = makeDeps(cloud, {
-      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error('HTTP 429 rate_limit_error: You\'ve hit your 5-hour limit'))) }),
-      postDisclosure: async row => { notices.push(row) },
-      failureAutoReply: async () => false,
-    })
-    const admitted = await pullAgentInbox(AGENT, deps)
-    const failure = await admitted.completion!.catch((error: unknown) => error)
-    expect(notices).toEqual([])
-    expect(failure).toMatchObject({ disclosedInChat: false, reason: 'fiveHourQuota' })
   })
 
   // Owner 11-30 (「失败不就是失败, 和有没有回复有毛线关系」): a turn that failed is said as failed in its chat, though the

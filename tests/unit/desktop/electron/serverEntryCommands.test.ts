@@ -100,9 +100,9 @@ it.each([
   expect(mocks.prepareInstallation).not.toHaveBeenCalled()
 })
 
-it('reports an unknown command to stderr and exits 2', async () => {
+it('reports an unknown command to stderr with an exit code of its own', async () => {
   const result = await invoke('not-a-command')
-  expect(result).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('not-a-command') })
+  expect(result).toMatchObject({ code: 64, stdout: '', stderr: expect.stringContaining('not-a-command') })
   expect(mocks.prepareInstallation).not.toHaveBeenCalled()
 })
 
@@ -116,7 +116,7 @@ it('reports the local, installed, supervisor and account versions independently'
   expect(result.code).toBe(0)
   expect(result.stdout).toContain('owner@example.test')
   expect(parseStatusJson(result.stdout)).toEqual({
-    version: '4.0.0', installedVersion: '3.0.0', supervisorVersion: '2.1.0', migrationRequired: true,
+    home, version: '4.0.0', installedVersion: '3.0.0', supervisorVersion: '2.1.0', migrationRequired: true,
     accounts: [{ userId: 'fixture', email: account.email, signedIn: true, running: true, version: '2.0.0', signedOut: null }],
   })
   expect(mocks.readAccountRuntime).toHaveBeenCalledExactlyOnceWith(path.join(account.dir, 'data'))

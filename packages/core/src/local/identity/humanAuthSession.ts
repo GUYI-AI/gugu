@@ -1,9 +1,9 @@
 import { readFile, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '../state/paths'
 import { accessTokenExpirySeconds, refreshSupabaseSession } from '../../cloud/runtimeAuthProvider'
 import { getSupabaseAnonKey, getSupabaseUrl } from '../../cloud/config'
 import { serverNow } from '../../shared/serverClock'
+import { homePath } from '../state/localData'
 
 export type HumanAuthRefreshOwner = 'desktop' | 'cli'
 
@@ -17,7 +17,7 @@ export interface HumanAuthSession {
 }
 
 export function humanAuthSessionFile(env: NodeJS.ProcessEnv = process.env): string {
-  return join(resolveGuguHome(env), 'auth.json')
+  return homePath(resolveGuguHome(env), 'auth.json')
 }
 
 export async function readHumanAuthSession(

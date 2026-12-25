@@ -428,14 +428,13 @@ module.exports = {
   // 连传递依赖按 npm 发布原样整包复制进 app/node_modules,与代码里怎么 import 无关。而渲染层依赖
   // (react / mermaid / framer-motion …)早被 vite 编译进 dist/,运行时只读那一份 ——
   // 留在 dependencies 里就是同一批代码装箱两次(0.2.40 实测:458 个包 / 150 MiB 没有任何主进程字符串
-  // 引用它们)。所以**渲染层依赖一律放 devDependencies**(tests/unit/packaging/rendererDepsAreDev4917
-  // 守着 dependencies 的准入名单)。dependencies 的目标是只留主进程在运行时真要从磁盘加载的东西:
+  // 引用它们)。所以**渲染层依赖一律放 devDependencies**。dependencies 的目标是只留主进程在运行时真要从磁盘加载的东西:
   //  · 原生模块及其解析链(EMDASH_EXTERNAL + bindings/detect-libc/file-uri-to-path/is-glob…,#2282);
   //  · 按字符串 require.resolve 的 ACP 适配器(@agentclientprotocol/claude-agent-acp、codex-acp),以及
   //    claude-agent-acp 自己 import 的 @anthropic-ai/claude-agent-sdk —— 后者不是谁 resolve 它,而是
   //    pnpm 严格布局下 transitive 包不在顶层、electron-builder 收集不到,只能由根声明(acpAdapterDeps.test);
   //  · engine-downloader 用 Electron 内嵌 node 跑的 npm CLI;
-  //  · rollup 没能内联、产物里仍有运行时 require 的(@supabase/* drizzle-orm @modelcontextprotocol/sdk)。
+  //  · rollup 没能内联、产物里仍有运行时 require 的(@modelcontextprotocol/sdk 带来的 ajv、ajv-formats)。
   // 「运行时真要从磁盘加载」的判据不是猜的:把真包 dist-electron 全部 js 里残留的 require/import 裸包名
   // 扫一遍(0.2.40-beta.643.1),出现的留、没出现的挪 —— 被 rollup 内联的 SDK(
   // @octokit/*、pino、ssh2 …)一个都没出现,已全部挪走。ssh2 挪走连带它 optional 的

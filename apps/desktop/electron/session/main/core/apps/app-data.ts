@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appDataTooLarge } from '@shared/extensions/app-data';
 import { resolvesInside } from '@shared/extensions/path-containment';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * One folder per extension that both halves of it share: its tab / background pages
@@ -17,7 +18,7 @@ import { resolvesInside } from '@shared/extensions/path-containment';
 export const APP_DATA_DIR_NAME = 'extension-data';
 
 export function appDataDir(userDataDir: string, appId: string): string {
-  return path.join(userDataDir, APP_DATA_DIR_NAME, appId);
+  return dataPath(userDataDir, APP_DATA_DIR_NAME, appId);
 }
 
 /** The codes a page branches on (`bridgeFailure`), the same here and for a page on another machine. */

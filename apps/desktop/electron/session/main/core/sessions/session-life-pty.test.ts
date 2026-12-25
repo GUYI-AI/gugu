@@ -7,27 +7,31 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   router: vi.fn(),
   deferred: [] as string[],
+  release: vi.fn(async (_sessionId: string) => {}),
+  provision: vi.fn(async (_input: object) => ({ guguAgentUserId: 'agent' })),
   status: null as null | ((change: { sessionId: string; reading: { status: string } }) => void),
 }));
 vi.mock('./getSessions', () => ({ getSessions: async () => [mocks.row] }));
 vi.mock('@main/core/projects/utils', () => ({
   persistedWorkspacePath: () => '/repo',
-  resolveSession: () => ({ sessions: { sendMessage: mocks.sendMessage } }),
+  resolveSession: () => ({ sessions: { sendMessage: mocks.sendMessage, ownsSession: () => false } }),
 }));
 vi.mock('@main/core/acp/runtime-process/host', () => ({
-  provisionStartIdentity: async () => ({ guguAgentUserId: 'agent' }),
-  readSessionInjectionFacts: async () => ({}),
+  provisionStartIdentity: mocks.provision,
+  // The real one reads the record of a session that has an engine id, and there is none before the engine wrote it.
+  readSessionInjectionFacts: async () => { throw new Error('no record of this session'); },
 }));
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({
   agentStatusWriter: { on: (_event: string, cb: typeof mocks.status) => { mocks.status = cb; return () => {}; } },
 }));
+vi.mock('./agent-display-name', () => ({ sessionAgentDisplayName: async () => undefined }));
 vi.mock('./session-message-router', () => ({ getSessionMessageRouter: () => mocks.router }));
 // What waits for the next turn, put ahead of the row's text (the real one reads the messages table).
 vi.mock('./session-deferred-messages', () => ({
   withDeferredMessagesBeforeAdmission: async (_sessionId: string, text: string, admit: (text: string) => Promise<unknown>) =>
     admit([...mocks.deferred.splice(0), text].join('\n\n')),
 }));
-vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true }));
+vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release }));
 vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, onPtyEngineExit: () => () => {}, releasePtyEngine: () => {} }));
 vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDeliveryLive: async () => {} }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));
@@ -54,6 +58,7 @@ beforeEach(() => {
   mocks.sendMessage.mockReset().mockResolvedValue({ status: 'accepted', messageId: 'row-7' });
   mocks.router.mockReset();
   mocks.deferred = [];
+  mocks.release.mockClear();
 });
 
 describe('terminal leg delivery', () => {
@@ -95,5 +100,38 @@ describe('terminal leg delivery', () => {
     }
     expect(mocks.router.mock.calls.map(([sessionId, message]) => [sessionId, message.text])).toEqual([['s', 'hello'], ['s', 'hello']]);
     expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+it('a fork starts as a session of its own, before its engine has written a record under the id it was born with', async () => {
+  Object.assign(mocks.row, { providerSessionId: 's', forkedFrom: { sessionId: 'source' } });
+  const identity = createPtyLegAdapter('s').run('identity', {} as never, { gen, signal: new AbortController().signal });
+  Object.assign(mocks.row, { providerSessionId: null, forkedFrom: null });
+  await expect(identity).resolves.toEqual({ kind: 'bound', agentUserId: 'agent' });
+  // Named after its source it would be a side chat: no identity, so no message could ever reach it.
+  expect(mocks.provision.mock.lastCall![0]).not.toHaveProperty('sourceSessionId');
+});
+
+describe('a first terminal start whose engine ends', () => {
+  async function run(upTo: 'process' | 'channel', providerSessionId: string | null) {
+    Object.assign(mocks.row, { providerId: 'amp', providerSessionId });
+    const adapter = createPtyLegAdapter('s');
+    const ctx = { gen, signal: new AbortController().signal };
+    await adapter.run('identity', {} as never, ctx);
+    await adapter.run('process', {} as never, ctx);
+    if (upTo === 'channel') await adapter.run('channel', {} as never, ctx);
+    await adapter.teardown({ process: { projectId: 'p' } } as never, { gen } as never);
+    Object.assign(mocks.row, { providerSessionId: null });
+  }
+
+  it('before its channel came up: gives back the id it claimed, so the retry is a first start and not a resume', async () => {
+    await run('process', null);
+    expect(mocks.release).toHaveBeenCalledExactlyOnceWith('s');
+  });
+
+  it('after its channel came up, or on a resume: keeps the id', async () => {
+    await run('channel', null);
+    await run('process', 'thread-1');
+    expect(mocks.release).not.toHaveBeenCalled();
   });
 });

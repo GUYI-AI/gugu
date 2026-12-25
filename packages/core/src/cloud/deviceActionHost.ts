@@ -174,7 +174,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     let lastNote: string | undefined
     const controller = new AbortController()
     // 放在对象里:定时器回调里改它,TS 的收窄看不见闭包里的赋值。
-    const stop: { code: 'timeout' | 'revoked' | null; message: string } = { code: null, message: '' }
+    const stop: { code: 'timeout' | 'revoked' | 'no_answer' | null; message: string } = { code: null, message: '' }
     record(call, startedAt)
     const timeout = setTimeout(() => {
       stop.code = 'timeout'
@@ -187,8 +187,9 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
       void (async () => {
         const permit = await Promise.resolve(provider.permit(call.action)).catch((): DeviceActionPermit => ({ ok: false, code: 'execution_failed', message: '查不到授权' }))
         if (!permit.ok) {
-          stop.code = 'revoked'
-          stop.message = `执行中授权被撤销:${permit.message}；已请求取消，操作可能部分执行，结果未确认`
+          // Whoever keeps the grants not answering is not the person taking one back.
+          stop.code = permit.code === 'no_answer' ? 'no_answer' : 'revoked'
+          stop.message = `${stop.code === 'revoked' ? '执行中授权被撤销:' : ''}${permit.message}；已请求取消，操作可能部分执行，结果未确认`
           controller.abort(new Error('revoked'))
           return
         }
@@ -231,7 +232,11 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     // 交结果前再查一次:做完的那一刻授权已经撤了,结果不交出去(动作本身可能已经做了 —— 如实说)。
     if (outcome.ok) {
       const permit = await Promise.resolve(provider.permit(call.action)).catch((): DeviceActionPermit => ({ ok: false, code: 'execution_failed', message: '查不到授权' }))
-      if (!permit.ok) outcome = { ok: false, code: 'revoked', message: `动作已执行,但交结果前授权被撤销,结果不交出:${permit.message}` }
+      if (!permit.ok) {
+        outcome = permit.code === 'no_answer'
+          ? { ok: false, code: 'no_answer', message: `动作已执行,但交结果前查不到授权,结果不交出:${permit.message}` }
+          : { ok: false, code: 'revoked', message: `动作已执行,但交结果前授权被撤销,结果不交出:${permit.message}` }
+      }
     }
     const result = stamp(call.call_id, outcome)
     record(call, startedAt, result, new Date(now()).toISOString())

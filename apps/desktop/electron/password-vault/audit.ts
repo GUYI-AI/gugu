@@ -25,15 +25,14 @@ export class EncryptedVaultAudit {
     if (JSON.stringify(auditInput(previous)) !== JSON.stringify(auditInput(input))) throw new VaultError('INVALID_INPUT')
     return found[0].id
   }
-  async persist(prepared: ReturnType<EncryptedVaultAudit['prepare']>): Promise<void> {
-    try { await this.prune(); await this.disk.write(prepared.path, prepared.bytes) }
+  async persist(prepared: ReturnType<EncryptedVaultAudit['prepare']>, check: () => Promise<void>): Promise<void> {
+    try { await check(); await this.prune(); await this.disk.write(prepared.path, prepared.bytes, check) }
     finally { prepared.bytes.fill(0) }
   }
   private async files(): Promise<string[]> {
     const files = await this.disk.list(`${this.owner}/audit`)
-    // A crashed atomic write can leave ciphertext-only .tmp files. Never treat these as records.
-    if (files.some(file => !auditFile.test(file) && !/\.tmp$/.test(file))) throw new VaultError('AUDIT_FAILED')
-    return files.filter(file => auditFile.test(file)).sort()
+    if (files.some(file => !auditFile.test(file))) throw new VaultError('AUDIT_FAILED')
+    return files.sort()
   }
   async prune(): Promise<void> {
     for (const file of await this.files()) if (Number(auditFile.exec(file)![1]) < this.now() - RETENTION_MS) await this.disk.remove(`${this.owner}/audit/${file}`)

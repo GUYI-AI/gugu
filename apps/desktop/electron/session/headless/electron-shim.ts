@@ -14,6 +14,7 @@ import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
 import { isAccountSessionDir } from '../../../shared/session-layout'
 import { deviceKind } from '../../../shared/device-kind'
 import { launcherFact } from '../../../shared/launcher-facts'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -81,7 +82,7 @@ class HeadlessApp extends EventEmitter {
   // file-logger 只在 app.setAppLogsPath 存在时才初始化文件落点;替身缺它 → 无头宿主的结构化日志
   // 静默丢失(2026-09-04 排"反复重连"时发现:连接建立/关闭一条都没落)。默认 <userData>/logs。
   setAppLogsPath(target?: string): void {
-    const resolved = target ? path.resolve(target) : path.join(userDataDir(), 'logs')
+    const resolved = target ? path.resolve(target) : dataPath(userDataDir(), 'logs')
     fs.mkdirSync(resolved, { recursive: true })
     this.logsPath = resolved
   }
@@ -120,13 +121,14 @@ export const app = new HeadlessApp()
 let cachedKey: Buffer | null = null
 
 /**
- * @@@host-secret-key - Every account process, a server's and the desktop's, keeps the key its credentials are encrypted
- * with in its own directory (`task-host-secret.key`, 0600), as the human sign-in and the agents' tokens beside it are
- * kept: no system keychain is asked, so an account runs on any computer, a Linux one without a keyring included.
+ * @@@host-secret-key - Every account process, a server's and the desktop's, keeps the key its own sign-in is encrypted
+ * with in its own directory (`task-host-secret.key`, 0600), as the agents' tokens beside it are kept: no system keychain
+ * is asked, so an account runs on any computer, a Linux one without a keyring or offline included. The person's secrets
+ * are another matter: a server's use this key too, the desktop's are sealed by the system (foundation/secrets/window-keys.ts).
  */
 function secretKey(): Buffer {
   if (cachedKey !== null) return cachedKey
-  const keyPath = path.join(userDataDir(), 'task-host-secret.key')
+  const keyPath = dataPath(userDataDir(), 'task-host-secret.key')
   if (fs.existsSync(keyPath)) {
     cachedKey = fs.readFileSync(keyPath)
   } else {

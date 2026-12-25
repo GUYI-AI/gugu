@@ -1,20 +1,21 @@
 // #skill-market The phone's Skills: the market (search, categories, a skill's page, 「选择要安装的电脑」) and, under
 // 「已安装」, one computer's skills with their switches. The phone installs nothing on itself: every row is a computer.
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { retryOf, useReplica, useReplicas, type Reading } from '@/lib/replica'
+import { useReplica, useReplicas } from '@/lib/replica'
 import { useTheme } from '@/store/theme'
 import { Button } from '@/components/ui/Button'
 import { SearchField } from '@/components/ui/SearchField'
 import { Sheet } from '@/components/ui/Sheet'
 import { Switch } from '@/components/ui/Switch'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
-import { MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
 import { sessionSkinClassName } from '@/components/sessionpage/sessionSkin'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { notify } from '@/lib/notices'
+import { devicesModel } from '@/store/devicesCache'
 import { messageForUser } from '@/lib/userFacingError'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { MarketDetailConfirmations, useMarketDetailConfirmation } from '@renderer/features/apps/panel/market-detail-dialog'
@@ -24,11 +25,12 @@ import { ShelfSkeleton } from '@renderer/features/apps/panel/app-skeletons'
 import { librarySkills, skillFile } from '@renderer/features/apps/installed/use-skill-library'
 import { skillIcon } from '@renderer/features/apps/installed/InstalledSkills'
 import {
-  catalogFailure, checkAndInstall, HeaderLink, InstallCount, SkillFace, SkillMd, SkillPage, skillCategoryChoices,
+  checkAndInstall, HeaderLink, InstallCount, SkillFace, SkillMd, SkillPage, skillCategoryChoices,
 } from '@renderer/features/apps/skill-market/SkillMarket'
 import {
-  installedAs, lastSkillComputer, marketSkillDetail, removeLibrarySkill, skillFace, useMoreOnScroll, useSkillCatalog, type MarketSkill,
+  installedAs, lastSkillComputer, marketSkillDetail, removeLibrarySkill, skillFace, skillPlace, useSkillMarket, type MarketSkill,
 } from '@renderer/features/apps/skill-market/skill-market'
+import { useMarketScroll } from '@renderer/features/apps/panel/market-listing'
 import type { LibrarySkill } from '@shared/skill-library'
 import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from './PhoneMarketList'
 import { PhoneMarketInstallSheet, PhoneMarketInstallSummary, type PhoneMarketInstallRow } from './PhoneMarketInstallSheet'
@@ -48,39 +50,32 @@ function useLibraries(devices: readonly Device[]) {
 export const PhoneSkillMarket = observer(function PhoneSkillMarket({ devices }: { devices: readonly Device[] }) {
   const { t } = useTranslation('main')
   const { translate } = useSessionMessages()
-  const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('all')
   const [open, setOpen] = useState<string | null>(null)
-  const catalog = useSkillCatalog(query, category)
-  const reading = catalog.reading
-  const page = reading.state === 'value' ? reading.value : null
-  const moreRef = useMoreOnScroll(catalog.more, catalog.rest === 'more')
+  const { listing } = useSkillMarket(translate)
+  const { words, rows, failure, rest } = listing
+  const root = useRef<HTMLDivElement>(null)
+  const end = useMarketScroll(skillPlace, listing, root)
   const libraries = useLibraries(devices)
-  const failed = (what: Reading<unknown>) => {
-    const failure = catalogFailure(what, translate)
-    return failure && <SettingsNote role="alert">{failure} <Button onClick={retryOf(what)}>{t('phoneMarket.retry')}</Button></SettingsNote>
-  }
   const installedSomewhere = (skill: MarketSkill) => libraries.some(({ library }) => installedAs(library, skill) === 'same')
-  return <div className="phone-market" data-testid="phone-skill-market">
-    <PhoneMarketFilters search={translate('apps.searchSkills')} query={query} onQueryChange={(value) => { setQuery(value); if (value) setCategory('all') }}
-      choices={skillCategoryChoices(translate)} category={category} onCategoryChange={(value) => { setCategory(value); setQuery('') }} />
-    {reading.state === 'unknown' && <ShelfSkeleton label="" />}
-    {failed(reading)}
-    {page && <div>
-      {page.items.map((skill) => <PhoneMarketRow key={skill.id} testId={`phone-skill-${skill.id}`} name={skill.name}
+  return <div className="phone-market" data-testid="phone-skill-market" ref={root}>
+    <PhoneMarketFilters search={translate('apps.searchSkills')} query={skillPlace.query} onQueryChange={skillPlace.search}
+      choices={skillCategoryChoices(translate)} category={words ? 'all' : skillPlace.category} onCategoryChange={skillPlace.browse} />
+    {rows && <div>
+      {rows.map((skill) => <PhoneMarketRow key={skill.id} testId={`phone-skill-${skill.id}`} name={skill.name}
         description={<span className="skill-row-sub"><span>{skill.source}</span><InstallCount n={skill.installs} /></span>}
         icon={<SkillFace skill={skill} />} onOpen={() => setOpen(skill.id)}
         action={installedSomewhere(skill) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
           : <PhoneMarketAction label={t('phoneMarket.install')} name={skill.name} onClick={() => setOpen(skill.id)} />} />)}
-      {!page.items.length && <SettingsNote role="status">{t('phoneMarket.noResults')}</SettingsNote>}
-      {catalog.rest && (typeof catalog.rest === 'object' ? failed(catalog.rest) : <div ref={moreRef}><ShelfSkeleton more label="" /></div>)}
+      {!rows.length && <SettingsNote role="status">{t('phoneMarket.noResults')}</SettingsNote>}
     </div>}
+    {failure ? <SettingsNote role="alert">{failure.text} <Button onClick={failure.retry}>{t('phoneMarket.retry')}</Button></SettingsNote>
+      : (!rows || rest) && <div ref={end}><ShelfSkeleton more={!!rows} label="" /></div>}
     {open && <PhoneSkillDetail id={open} devices={devices} onClose={() => setOpen(null)} onOpen={setOpen} />}
   </div>
 })
 
 /** A skill's page on the phone: the desktop page in a sheet; its button checks, then asks which computers. */
-export const PhoneSkillDetail = observer(function PhoneSkillDetail({ id, devices, onClose, onOpen, backLabel }: {
+const PhoneSkillDetail = observer(function PhoneSkillDetail({ id, devices, onClose, onOpen, backLabel }: {
   id: string; devices: readonly Device[]; onClose: () => void; onOpen?: (id: string) => void; backLabel?: string
 }) {
   const { theme } = useTheme()
@@ -120,7 +115,12 @@ export const PhoneSkillInstalled = observer(function PhoneSkillInstalled({ devic
   const list = useReplica(librarySkills, [host.key], { read: online })
   const [open, setOpen] = useState<LibrarySkill | null>(null)
   const [query, setQuery] = useState('')
-  if (!online) return <MachineConnectionNotice content="apps" issues={[{ id: device.device_id, name: device.label || device.hostname, offline: true, cached: false }]} onRetry={async () => false} />
+  // Nothing of it can be shown: said in the page's place, as under 「智能体」, ❌ a strip that leaves a blank page once closed.
+  if (!online) return <MachineConnectionEmpty reason={t('phoneMarket.deviceOffline')} onRetry={async () => {
+    await devicesModel.refresh()
+    const current = devicesModel.peek()
+    return current.state === 'value' && !current.error && current.value.some(row => row.device_id === device.device_id && row.is_online)
+  }} />
   if (list.state !== 'value') return <ShelfSkeleton label="" />
   const mine = list.value.filter((skill) => skill.group === undefined)
   const rows = mine.filter((skill) => skill.name.toLowerCase().includes(query.trim().toLowerCase()))

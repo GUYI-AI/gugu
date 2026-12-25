@@ -1,4 +1,4 @@
-import { acpFailureReason, type SessionSummary, type StopReason } from '@gugu/session-core/acp';
+import { acpFailureReason, type SessionState, type SessionSummary, type StopReason } from '@gugu/session-core/acp';
 import type { AgentEvent } from '@shared/core/agents/agentEvents';
 
 const normalStopReasons = new Set<StopReason>([
@@ -54,29 +54,31 @@ function errorPayload(summary: SessionSummary): AgentEvent['payload'] {
 
 type StopKind = 'stop' | 'error' | 'reset';
 
+/** How the work that just ended ended, as WorkEnded recorded it: by itself (`stop`), cancelled (`reset`) or failed. */
+export function workEndKind(sessionId: string, ended: Pick<SessionState, 'lastTurnOutcome' | 'lastStopReason'>): StopKind {
+  if (ended.lastTurnOutcome === 'errored') return 'error';
+  if (ended.lastTurnOutcome === 'stopped' && ended.lastStopReason === 'cancelled') return 'reset';
+  if (
+    ended.lastTurnOutcome === 'stopped'
+    && ended.lastStopReason !== null
+    && normalStopReasons.has(ended.lastStopReason)
+  ) {
+    return 'stop';
+  }
+  // machine 的 WorkEnded 必写 stopped / errored;读不到 = 摘要与 machine 对不上。响亮抛给调用方,❌ 猜一个结局。
+  throw new Error(
+    `ACP agent work of ${sessionId} ended without a recorded outcome `
+    + `(lastTurnOutcome=${ended.lastTurnOutcome}, lastStopReason=${String(ended.lastStopReason)})`,
+  );
+}
+
 /**
  * agent 刚停下,怎么停的:
  *  - 它在干活:读 WorkEnded 刚写下的结局。
  *  - 只有排队的 prompt 撑着「忙」、还没发出去就没了:没有活跑过,是重置。
  */
 function stopKind(previous: SessionSummary, next: SessionSummary): StopKind {
-  if (agentWorking(previous)) {
-    if (next.lastTurnOutcome === 'errored') return 'error';
-    if (next.lastTurnOutcome === 'stopped' && next.lastStopReason === 'cancelled') return 'reset';
-    if (
-      next.lastTurnOutcome === 'stopped'
-      && next.lastStopReason !== null
-      && normalStopReasons.has(next.lastStopReason)
-    ) {
-      return 'stop';
-    }
-    // machine 的 WorkEnded 必写 stopped / errored;读不到 = 摘要与 machine 对不上。响亮抛给调用方,❌ 猜一个结局。
-    throw new Error(
-      `ACP agent work of ${next.sessionId} ended without a recorded outcome `
-      + `(lastTurnOutcome=${next.lastTurnOutcome}, lastStopReason=${String(next.lastStopReason)})`,
-    );
-  }
-  return 'reset';
+  return agentWorking(previous) ? workEndKind(next.sessionId, next) : 'reset';
 }
 
 export function deriveAcpAgentStatusActions(

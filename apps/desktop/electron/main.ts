@@ -34,6 +34,7 @@ import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
 import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
   app,
@@ -91,7 +92,6 @@ import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectron
 import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
-import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
 import './wechat/handoff' // load order only: used by ./wechat/handoff-host
 import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
@@ -100,6 +100,7 @@ import './sessionpage/cloud-session-names' // load order only: used by ./session
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import { registerAgentCreationToolsIpc } from './sessionpage/agent-creation-tools-ipc'
 import { refreshAgentNamingFacts } from './sessionpage/agent-naming'
+import { createOwnedAgentsChanged } from './sessionpage/owned-agents-changed'
 import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
 import { installResourceMonitorHost } from './sessionpage/resource-monitor-host'
 import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
@@ -327,6 +328,8 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
+import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
+import { interruptCopy } from '../shared/host-localization'
 import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
@@ -334,6 +337,7 @@ import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
 import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
 import { holdDirectory, releaseDirectory } from './server/server-account-instance-lock'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 // Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window, or an
 // account process that already holds its directory; the kernel lets it go when this process ends.
@@ -348,7 +352,7 @@ const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPoi
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
 // installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
 // 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
-const logDir = join(app.getPath('userData'), 'logs')
+const logDir = dataPath(app.getPath('userData'), 'logs')
 initLogging({
   dir: logDir,
   // 生产/开发由 app.isPackaged 判(打包后 NODE_ENV 是 undefined,靠它会把生产当成 dev)
@@ -366,6 +370,8 @@ const autonomyDebugLogger = createLogger('autonomy-debug')
 const sessionpageActivityLogger = createLogger('sessionpage/activity')
 // 应用重启(设置 → 设备动作里的「重启」)这条路上的日志必须落盘 —— 进程都没了,stdout 没人接。
 const relaunchLogger = createLogger('relaunch')
+/** An account left either way waits this long for its terminals to stop. */
+const TERMINALS_LEFT_MS = 5_000
 const integrationMcpLogger = createLogger('sessionpage/integration-mcp')
 // @@@devtools-lock — 锁定态本身与它被突破时都要落盘:装机包上出问题时,日志文件是唯一的现场。
 const devtoolsLockLogger = createLogger('devtools-lock')
@@ -487,7 +493,14 @@ if (SERVER_MODE) {
     deviceSlept: sleep => recordDeviceSleep(sleep),
     // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
     hostResumed: () => { powerMonitor.emit('resume') },
+    busySessions: () => sessionBridge().sessionsLeavingInterrupts(),
+    stopTerminals: () => sessionBridge().stopTerminalsBeforeLeaving(),
   })
+}
+function sessionBridge() {
+  const bridge = loadEmdashBridge()
+  if (!bridge) throw new Error('The session host is not up')
+  return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
@@ -504,6 +517,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
   copy: () => hostCopy().accountProcess,
   homeChanged: (home) => {
     state.emdashBridgeModule?.setWindowAppAccount(home?.accountId ?? null)
+    windowDeviceActions().accounts.shown(home?.accountId ?? null)
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
@@ -677,8 +691,8 @@ const serverTunnelHost = createServerTunnelHost({
 })
 const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
 
-const { deviceActionsRuntime, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
-  localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => state.deviceRuntimeHost, SERVER_MODE,
+const { deviceActionsRuntime, windowDeviceActions, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
+  localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => state.deviceRuntimeHost,
 })
 installResourceMonitorHost(deviceActionsRuntimeInstance)
 
@@ -717,7 +731,11 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   showAuthExpiredNotification,
   serverAuth: () => state.serverAuth,
   serverDeviceRemovedHandler,
-  restartForAccount: () => SERVER_MODE ? exitOnSignal('SIGTERM', EXIT_RESTART) : scheduleDesktopRelaunch(relaunchLogger),
+  restartForAccount: () => {
+    if (SERVER_MODE) return void exitOnSignal('SIGTERM', EXIT_RESTART)
+    // The window has taken the other account already: the restart comes either way.
+    void terminalsGivenTimeToStop().then(() => scheduleDesktopRelaunch(relaunchLogger))
+  },
 }))
 
 const { localCapabilities, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
@@ -753,7 +771,7 @@ const { appPresence } = registerWindowChromeIpcHandlers({
 const betaTypingDiagnosticsEnabled = typingDiagnosticsEnabled(BETA_TYPING_DIAGNOSTICS_BUILD, process.env.GUGU_TYPING_DIAGNOSTICS)
 const typingDiagnostics = createBetaTypingDiagnosticsHandler({
   enabled: betaTypingDiagnosticsEnabled,
-  directory: () => join(app.getPath('userData'), 'diagnostics', 'typing'),
+  directory: () => dataPath(app.getPath('userData'), 'diagnostics', 'typing'),
   mainWindowId: () => state.mainWindow && !state.mainWindow.isDestroyed() ? state.mainWindow.webContents.id : undefined,
   version: app.getVersion(),
   captureTarget: () => state.mainWindow && !state.mainWindow.isDestroyed() ? state.mainWindow.webContents : null,
@@ -804,7 +822,7 @@ const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
   recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
-    directory: join(app.getPath('userData'), 'recordings'),
+    directory: dataPath(app.getPath('userData'), 'recordings'),
     ownerId: async () => (await readAuth())?.userId ?? null,
     logged: event => recordingLog.info(event, 'phone recording chunk staged'),
   }),
@@ -942,7 +960,33 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
+const stopTerminals = async () => accountProcessHost ? accountProcessHost.stopTerminals() : sessionBridge().stopTerminalsBeforeLeaving()
+/** Before an account is left: its Claude terminals stop. When they did not, the window says so and the account is not left. */
+async function terminalsStopped(): Promise<boolean> {
+  try {
+    const running = await stopTerminals()
+    if (running === null) return true
+    showTerminalStillRunning(state.mainWindow, hostCopy(), running)
+  } catch (error) {
+    relaunchLogger.error({ error: String(error) }, 'Terminals of the account could not be stopped')
+    showTerminalStillRunning(state.mainWindow, hostCopy(), null)
+  }
+  return false
+}
+/** An account left either way: its Claude terminals get this long to stop. One that did not is logged, and holds nothing up. */
+async function terminalsGivenTimeToStop(): Promise<void> {
+  const stopped = stopTerminals().then((running) => running === null ? null : `Claude in ${running} would not stop`, String)
+  const left = await Promise.race([stopped, sleep(TERMINALS_LEFT_MS, 'not stopped in time', { ref: false })])
+  if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
+}
 registerAccountSessionIpcHandlers({
+  terminalsStopped,
+  terminalsGivenTimeToStop,
+  mayLeaveAccount: async () => {
+    const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
+    if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+    return terminalsStopped()
+  },
   state,
   accountId,
   humanAuthSessionIpc,
@@ -971,7 +1015,7 @@ installSshMachines({
   rendererAccountKnown: rendererAccountKnown.promise,
   readAuth,
   requireAuth,
-  deviceActionsRuntime,
+  windowDeviceActions,
   crossMachine,
   localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
   localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
@@ -986,7 +1030,9 @@ const updateHost = createUpdateHost({
   focusMainWindow,
   noteQuitIntent,
   sendUiEvent,
-  loadEmdashBridge,
+  // The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
+  busyAgents: async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
+    : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
 
@@ -1194,18 +1240,28 @@ async function ensureSessionpageSessionReady(
     ?? { status: 'ready' }
 }
 
+/** Ask the process of the account this window shows, over the link the window has to it. */
+function askAccountProcess(request: Parameters<typeof callAccountApp>[2]): Promise<unknown> {
+  const home = accountProcessHost?.home()
+  if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
+  return callAccountApp(state.sshLinks, home, request)
+}
+const ownedAgentsChanged = createOwnedAgentsChanged({
+  tellAccountProcess: accountProcessHost && (async (removed) =>
+    askAccountProcess({ kind: 'ownedAgentsChanged', accountId: accountProcessHost.home()?.accountId ?? '', removed })),
+  endRemovedSessions: () => state.deviceRuntimeHost?.notifyAgentRemoval(),
+  adoptCloudSessionNames: () => state.adoptCloudSessionNames?.(),
+  readAuth,
+  refreshNamingFacts: refreshAgentNamingFacts,
+})
+
 registerSessionpageAgentIpcHandlers({
   loadEmdashBridge,
   sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
   localDeviceId,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   readAuth,
-  // My agents changed (renamed, made or removed anywhere): their tasks take the cloud names, and naming takes the numbers used.
-  ownedAgentsChanged: async () => {
-    void state.adoptCloudSessionNames?.()
-    const auth = await readAuth()
-    if (auth) refreshAgentNamingFacts(auth)
-  },
+  ownedAgentsChanged,
   handleShellChannel,
 })
 // 主进程 → 界面的事件只经这一个口发,通道名取自 MAIN_UI_EVENTS(preload 按同一份定义转发),❌ 手写通道字符串。
@@ -1222,11 +1278,7 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   if (state.emdashBridge) return state.emdashBridge
   return adoptEmdashBridge({
     emdashBridgeModule: () => state.emdashBridgeModule,
-    callAccountApp: request => {
-      const home = accountProcessHost?.home()
-      if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
-      return callAccountApp(state.sshLinks, home, request)
-    },
+    callAccountApp: askAccountProcess,
     setEmdashBridge: (bridge) => {
       state.emdashBridge = bridge
       // Beats before the agents were looked up kept the row's list; write the found one now, not at the next beat.
@@ -1314,7 +1366,7 @@ const sessionpageReady = createSessionpageReadyStages({
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => state.tunnelMachines, flushPendingGuguLinks,
     GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
-    sessionpageActivityLogger, localDeviceId: () => localDeviceId(),
+    sessionpageActivityLogger, localDeviceId: () => localDeviceId(), ownedAgentsChanged,
   },
 })
 

@@ -17,11 +17,11 @@ struct NativeRichText {
     struct Paragraph {
         let range: NSRange
         let height: CGFloat
-        let before: CGFloat
-        let after: CGFloat
+        let top: CGFloat
+        let gap: CGFloat
         let indent: CGFloat
         let first: CGFloat
-        let marker: Bool
+        let tabs: [CGFloat]
     }
     struct Block {
         let range: NSRange
@@ -31,7 +31,6 @@ struct NativeRichText {
         let top: CGFloat
         let bottom: CGFloat
         let radius: CGFloat
-        let trailing: CGFloat
     }
     let text: String
     let runs: [Run]
@@ -69,14 +68,13 @@ struct NativeRichText {
         }
         self.paragraphs = try paragraphs.map { value in
             Paragraph(range: try Self.range(value, length: length), height: try Self.number(value["lineHeight"], positive: true),
-                      before: try Self.number(value["before"]), after: try Self.number(value["after"]),
-                      indent: try Self.number(value["indent"]), first: try Self.number(value["firstLineIndent"]), marker: value["marker"] != nil)
+                      top: try Self.number(value["top"]), gap: try Self.number(value["gap"]),
+                      indent: try Self.number(value["indent"]), first: try Self.number(value["firstLineIndent"]), tabs: try (value["tabs"] as? [Any] ?? []).map { try Self.number($0) })
         }
         self.blocks = try blocks.map { value in
             Block(range: try Self.range(value, length: length), color: try Self.color(value["background"]),
                   left: try Self.number(value["insetLeft"]), right: try Self.number(value["insetRight"]),
-                  top: try Self.number(value["paddingTop"]), bottom: try Self.number(value["paddingBottom"]), radius: try Self.number(value["radius"]),
-                  trailing: try Self.number(value["trailingSpacing"]))
+                  top: try Self.number(value["paddingTop"]), bottom: try Self.number(value["paddingBottom"]), radius: try Self.number(value["radius"]))
         }
     }
 
@@ -117,11 +115,9 @@ struct NativeRichText {
                 let style = NSMutableParagraphStyle()
                 style.minimumLineHeight = paragraph.height * scale
                 style.maximumLineHeight = style.minimumLineHeight
-                style.paragraphSpacingBefore = at == entire.location ? paragraph.before * scale : 0
-                style.paragraphSpacing = NSMaxRange(line) == NSMaxRange(entire) ? paragraph.after * scale : 0
                 style.headIndent = paragraph.indent * scale
                 style.firstLineHeadIndent = (at == entire.location ? paragraph.first : paragraph.indent) * scale
-                if paragraph.marker { style.tabStops = [NSTextTab(textAlignment: .left, location: paragraph.indent * scale)] }
+                if !paragraph.tabs.isEmpty { style.tabStops = paragraph.tabs.map { NSTextTab(textAlignment: .left, location: $0 * scale) } }
                 result.addAttribute(.paragraphStyle, value: style, range: line)
                 at = NSMaxRange(line)
             }
@@ -130,21 +126,39 @@ struct NativeRichText {
     }
 }
 
-/** Rounded code block decoration is drawn below UIKit's own selection backgrounds and glyphs. */
-final class NativeRichLayoutManager: NSLayoutManager {
+/**
+ * Rounded code block decoration is drawn below UIKit's own selection backgrounds and glyphs. A paragraph's first line begins
+ * where the page's does, or a gap below lines that took more than the page's.
+ */
+final class NativeRichLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     var blocks: [NativeRichText.Block] = []
+    var paragraphs: [NativeRichText.Paragraph] = []
     var scale: CGFloat = 1
+
+    func layoutManager(_ layoutManager: NSLayoutManager, paragraphSpacingBeforeGlyphAt glyphIndex: Int, withProposedLineFragmentRect rect: CGRect) -> CGFloat {
+        let at = characterIndexForGlyph(at: glyphIndex)
+        guard let text = textStorage?.string as NSString?,
+              let paragraph = paragraphs.first(where: { text.paragraphRange(for: NSRange(location: $0.range.location, length: 0)).location == at }) else { return 0 }
+        return max(paragraph.gap * scale, paragraph.top * scale - rect.minY)
+    }
+
+    /** How far lines that broke further than the page's push the paragraph at a character down from its place there. */
+    func displacement(at character: Int) -> CGFloat {
+        guard let paragraph = paragraphs.first(where: { NSLocationInRange(character, $0.range) }) else { return 0 }
+        let line = lineFragmentRect(forGlyphAt: glyphIndexForCharacter(at: paragraph.range.location), effectiveRange: nil)
+        return max(0, line.maxY - (paragraph.height + paragraph.top) * scale)
+    }
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         if let container = textContainers.first {
             for block in blocks {
                 let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
                 if NSIntersectionRange(glyphs, glyphsToShow).length == 0 { continue }
-                var bounds = CGRect.null
-                enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, _, _ in bounds = bounds.union(rect) }
-                if bounds.isNull { continue }
-                let rect = CGRect(x: origin.x + block.left * scale, y: origin.y + bounds.minY - block.top * scale,
-                                  width: max(0, container.size.width - (block.left + block.right) * scale), height: max(0, bounds.height + (block.top + block.bottom - block.trailing) * scale))
+                guard glyphs.length > 0, let first = paragraphs.first(where: { $0.range.location == block.range.location }) else { continue }
+                let top = lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).maxY - (first.height + block.top) * scale
+                let bottom = lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY + block.bottom * scale
+                let rect = CGRect(x: origin.x + block.left * scale, y: origin.y + top,
+                                  width: max(0, container.size.width - (block.left + block.right) * scale), height: max(0, bottom - top))
                 block.color.setFill()
                 UIBezierPath(roundedRect: rect, cornerRadius: block.radius * scale).fill()
             }

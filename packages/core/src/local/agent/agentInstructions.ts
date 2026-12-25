@@ -8,8 +8,8 @@
  */
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '../state/paths'
+import { homePath } from '../state/localData'
 
 /** As the settings page limits it. */
 export const AGENT_INSTRUCTIONS_LIMIT = 8000
@@ -24,7 +24,7 @@ const NONE: AgentInstructions = { text: '', hash: '' }
 
 export function agentInstructionsPath(agentUserId: string, env: NodeJS.ProcessEnv = process.env): string {
   if (!/^[0-9a-f-]{36}$/i.test(agentUserId)) throw new Error(`agent instructions: ${agentUserId} is not an agent id`)
-  return join(resolveGuguHome(env), 'agent-instructions', `${agentUserId}.md`)
+  return homePath(resolveGuguHome(env), 'agent-instructions', `${agentUserId}.md`)
 }
 
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex')

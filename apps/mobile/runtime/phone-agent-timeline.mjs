@@ -7,12 +7,12 @@ import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTran
 import { createPhoneLiveProjection } from './phone-agent-live.mjs'
 import { phoneInputIdentity } from './phone-input-identity.mjs'
 import { phoneInterruptionRevision } from './phone-task-outcomes.mjs'
+import { phoneText } from './phone-text.mjs'
 
 const failure = (code, message) => Object.assign(new Error(message), { code })
 const terminal = new Set(['done', 'failed', 'cancelled', 'interrupted'])
 const permissionCodes = new Set(['revoked', 'not_granted', 'os_permission'])
 const piRecordId = ({ key }) => /^pi:([^#]+)#/.exec(key)?.[1]
-const hiddenNotice = '手机数据授权已改变，旧记录已隐藏。可以发送新的任务。'
 const timestamp = (value) => { const at = Date.parse(value); return Number.isFinite(at) ? at : undefined }
 const message = (key, at, text, role = 'user') => ({ key, ...(at === undefined ? {} : { at }), event: { kind: 'message', role, messageId: key, text } })
 
@@ -73,7 +73,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     // A queued/failed admission is a real user input, not an invented empty transcript.
     if (!recorded && job.status !== 'done') entries.push(message(`phone-input:${job.id}`, began, job.prompt))
     if (terminal.has(job.status) && job.status !== 'done') {
-      if (!recorded && job.status !== 'interrupted') entries.push(message(`phone-failure:${job.id}`, ended, job.error ?? '手机任务已取消', 'assistant'))
+      if (!recorded && job.status !== 'interrupted') entries.push(message(`phone-failure:${job.id}`, ended, job.error ?? phoneText().phoneTaskCancelled, 'assistant'))
       entries.push({ key: `phone-boundary:${job.id}`, at: ended, boundary: { kind: job.status === 'cancelled' ? 'turn_aborted' : 'turn_failed' } })
     }
     entries.push(...(job.runtimeNotices ?? []).map((notice) => ({ key: notice.key, at: notice.at, ...(end && notice.at >= (end.at ?? 0) ? { before: end.key } : {}), event: { kind: 'session_notice', code: 'provider-notice', title: notice.title, detail: notice.description ?? notice.title } })))
@@ -130,18 +130,18 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     }
   }
   const load = async (agent) => {
-    if (closed) throw failure('host_not_ready', '手机宿主已停止')
+    if (closed) throw failure('host_not_ready', phoneText().stopped)
     await checkAuthorization(agent)
     discard(hidden, agent.sessionId)
     const path = await recordOf(agent)
-    if (!path && jobsOf(agent).some((job) => job.status === 'done')) throw failure('record_unreadable', '这条手机任务记录暂时无法读取，请重试；不会用摘要冒充完整转录')
+    if (!path && jobsOf(agent).some((job) => job.status === 'done')) throw failure('record_unreadable', phoneText().recordUnreadable)
     const key = `${agent.contextEpoch}:${path ?? 'admitted'}:${phoneInterruptionRevision(jobsOf(agent))}`
     let cached = open.get(agent.sessionId)
     if (cached?.key !== key) {
       cached?.timeline.dispose()
       let settlementAt = null
       const timeline = await createSessionTimeline(sourceFor(agent, path), { sessionId: agent.sessionId, now: () => settlementAt ?? Date.now() })
-      if (closed) { timeline.dispose(); throw failure('host_not_ready', '手机宿主已停止') }
+      if (closed) { timeline.dispose(); throw failure('host_not_ready', phoneText().stopped) }
       cached = { key, timeline, settle: (settlement) => {
         settlementAt = settlement.resolvedAt
         try { timeline.settle({ itemId: settlement.itemId, optionId: settlement.optionId, by: settlement.resolvedBy }) } finally { settlementAt = null }
@@ -165,7 +165,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
   }
   const timeline = (agent) => serialized(agent, () => load(agent))
   const hiddenTimeline = (agent) => serialized(agent, async () => {
-    if (closed) throw failure('host_not_ready', '手机宿主已停止')
+    if (closed) throw failure('host_not_ready', phoneText().stopped)
     discard(open, agent.sessionId); live.reset(agent.sessionId)
     const key = agent.contextEpoch
     let cached = hidden.get(agent.sessionId)
@@ -176,13 +176,13 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
         locator: { harness: 'pi', providerSessionId: 'phone-permission-hidden', roots: [] },
         async start(events) {
           events.onEntries([
-            { key: 'phone-permission-hidden:notice', at, event: { kind: 'session_notice', code: 'provider-notice', title: hiddenNotice, detail: hiddenNotice } },
+            { key: 'phone-permission-hidden:notice', at, event: { kind: 'session_notice', code: 'provider-notice', title: phoneText().accessChanged, detail: phoneText().accessChanged } },
             { key: 'phone-permission-hidden:end', at, boundary: { kind: 'turn_end', stopReason: 'end_turn' } },
           ])
         },
         async catchUp() {}, stop() {},
       }, { sessionId: `phone-permission-hidden:${agent.sessionId}` })
-      if (closed) { safe.dispose(); throw failure('host_not_ready', '手机宿主已停止') }
+      if (closed) { safe.dispose(); throw failure('host_not_ready', phoneText().stopped) }
       cached = { key, timeline: safe }; hidden.set(agent.sessionId, cached)
     }
     return cached.timeline
@@ -197,7 +197,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       : raw.ok === false && raw.snapshot ? { ...raw, snapshot: { ...raw.snapshot, turns: identify(raw.snapshot.turns) } } : raw
     // Recheck authorization and epoch after asynchronous file reads, before returning content.
     await checkAuthorization(agent)
-    if (agent.contextEpoch !== epoch) throw failure('record_unreadable', '手机任务上下文已更新，请重新读取时间线')
+    if (agent.contextEpoch !== epoch) throw failure('record_unreadable', phoneText().recordChanged)
     return value
   }
   const readable = async (agent, read) => {

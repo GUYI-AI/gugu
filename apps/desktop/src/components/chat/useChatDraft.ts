@@ -46,6 +46,14 @@ export function makePendingAttachment(file: File, id: string = crypto.randomUUID
   return withPreviewUrl({ id, file, kind: inferAttachmentKind(file) })
 }
 
+/** Puts unsent words, @s and files in front of what a chat's draft now holds, mounted composer or not. */
+export function mergeIntoDraft(store: Pick<ReturnType<typeof useChatStore>, 'writeDraft' | 'setDraftMentions' | 'setDraftAttachments'>,
+  chatId: string, snapshot: { text: string; mentions: MentionTarget[]; attachments: PendingAttachment[] }): void {
+  store.writeDraft(chatId, { at: 'start', text: snapshot.text })
+  store.setDraftMentions(chatId, (existing) => [...snapshot.mentions, ...existing.filter((m) => !snapshot.mentions.some((r) => r.userId === m.userId))])
+  store.setDraftAttachments(chatId, (existing) => [...toDraftAttachments(snapshot.attachments), ...existing])
+}
+
 const applyUpdate = <T>(u: SetStateAction<T>, prev: T): T => (typeof u === 'function' ? (u as (p: T) => T)(prev) : u)
 
 interface ChatDraft {
@@ -133,14 +141,24 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
     attachments: EMPTY_ATTACHMENTS,
   })
 
+  // @@@own-write-echo - the store draws a write later than it is made, and the mirror may have moved on by then (a
+  // choice tapped, a photo removed). The hook's own arrays coming back are not another writer's: taking them as one undid
+  // that change and revoked the preview addresses in use. The shared empties stay out: they also mean a dropped slot.
+  const ownWrites = useRef(new WeakSet<object>())
+  const wrote = useCallback((value: DraftMention[] | DraftAttachment[]) => {
+    if (value !== EMPTY_MENTIONS && value !== EMPTY_ATTACHMENTS) ownWrites.current.add(value)
+  }, [])
+
   // ── Debounced persistence: flush the reconciled snapshot to the store slot after typing pauses ──────────
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flushTo = useCallback((targetKey: string) => {
     const s = synced.current
     setDraft(targetKey, s.text)
+    wrote(s.mentions)
+    wrote(s.attachments)
     setDraftMentions(targetKey, s.mentions)
     setDraftAttachments(targetKey, s.attachments)
-  }, [setDraft, setDraftMentions, setDraftAttachments])
+  }, [setDraft, setDraftMentions, setDraftAttachments, wrote])
   const cancelFlush = useCallback(() => {
     if (flushTimer.current) { clearTimeout(flushTimer.current); flushTimer.current = null }
   }, [])
@@ -165,8 +183,8 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
     const next = applyUpdate(u, mentionsRef.current)
     mentionsRef.current = next
     setMentionsState(next)
-    if (keyRef.current) { synced.current.mentions = next; keepDraft(keyRef.current, { mentions: next }); scheduleFlush() }
-  }, [scheduleFlush, edited, keepDraft])
+    if (keyRef.current) { synced.current.mentions = next; wrote(next); keepDraft(keyRef.current, { mentions: next }); scheduleFlush() }
+  }, [scheduleFlush, edited, keepDraft, wrote])
 
   const setAttachments = useCallback((u: SetStateAction<PendingAttachment[]>) => {
     edited()
@@ -177,17 +195,14 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
   }, [scheduleFlush, edited])
 
   // 合并进那条会话的草稿槽,❌ 整段覆盖:发送在途时用户可能已切回那条会话打了新草稿(与同会话回滚同一规矩)。
-  // 读的是**结算那一刻**的槽位(ref):persistTo 被发送时的闭包捕获,闭包里的值早就旧了。
-  const storedRef = useRef({ draftMentions, draftAttachments })
-  storedRef.current = { draftMentions, draftAttachments }
+  // 合并用的是**写入那一刻**的槽位(函数式更新):persistTo 被发送时的闭包捕获,调用它时这个输入框可能早已卸掉。
   const persistTo = useCallback<ChatDraft['persistTo']>((targetChatId, snapshot) => {
     edited(targetChatId)
-    const stored = storedRef.current
-    const existingMentions = stored.draftMentions[targetChatId] ?? []
-    writeDraft(targetChatId, { at: 'start', text: snapshot.text })
-    setDraftMentions(targetChatId, [...snapshot.mentions, ...existingMentions.filter((m) => !snapshot.mentions.some((r) => r.userId === m.userId))])
-    setDraftAttachments(targetChatId, [...toDraftAttachments(snapshot.attachments), ...(stored.draftAttachments[targetChatId] ?? [])])
+    mergeIntoDraft({ writeDraft, setDraftMentions, setDraftAttachments }, targetChatId, snapshot)
   }, [writeDraft, setDraftMentions, setDraftAttachments, edited])
+  // 读的是**结算那一刻**的槽位(ref),不是发起发送那次渲染里的值。
+  const storedRef = useRef({ draftMentions, draftAttachments })
+  storedRef.current = { draftMentions, draftAttachments }
 
   const flush = useCallback(() => {
     if (!flushTimer.current) return
@@ -233,8 +248,8 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
 
     // Another composer can write another slot while this one still has unsaved words. Only a change
     // to this exact stored dimension is external; a different chat or an attachment update must not erase typing.
-    if (storeMentions !== previous.mentions && storeMentions !== s.mentions) { mentionsRef.current = storeMentions; setMentionsState(storeMentions); s.mentions = storeMentions }
-    if (storeAtt !== previous.attachments && storeAtt !== s.attachments) {
+    if (storeMentions !== previous.mentions && !ownWrites.current.has(storeMentions)) { mentionsRef.current = storeMentions; setMentionsState(storeMentions); s.mentions = storeMentions }
+    if (storeAtt !== previous.attachments && !ownWrites.current.has(storeAtt)) {
       revokeAttachmentPreviewUrls(attachmentsRef.current)
       const rehydrated = storeAtt.map(withPreviewUrl)
       attachmentsRef.current = rehydrated; setAttachmentsState(rehydrated); s.attachments = storeAtt

@@ -54,6 +54,7 @@ import {
   type SshRunResult,
 } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { readSshConfigHosts } from '../../../../apps/desktop/electron/server/ssh-install/ssh-config-hosts'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { parseSshMachines } from '../../../../apps/desktop/electron/server/ssh-machines'
 import type { ServerSshInstallState } from '../../../../apps/desktop/shared/server-ssh-install'
 import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../../../packages/core/src/cloud/serverMachineHealth'
@@ -61,6 +62,8 @@ import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../../../packag
 import { formatStatusJson } from '../../../../apps/desktop/electron/server/server-status'
 import { SERVER_PACKAGE_IDENTITY } from '../../../../apps/desktop/electron/server/server-package-environment.mts'
 import { serverPackageIdentityFile } from '../../../../scripts/build/server-package-identity.mts'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 const statusLines = (fields: string[]): string[] => {
   const version = fields.find(line => line.startsWith('installed='))?.slice('installed='.length)
@@ -267,11 +270,11 @@ describe('远端脚本', () => {
   })
 
   it('loginScript 只收 base64url,凭证只在脚本(标准输入)里、经内建 printf 递出', () => {
-    const script = loginScript('abcDEF0123456789_-xyz')
+    const script = loginScript('abcDEF0123456789_-xyz', null, 'zh-CN')
     expect(script).toContain(`printf '%s\\n' 'abcDEF0123456789_-xyz' |`)
     expect(script).toContain('login --grant-stdin')
-    expect(() => loginScript("abc'; rm -rf ~; echo '0123456789")).toThrow()
-    expect(() => loginScript('short')).toThrow()
+    expect(() => loginScript("abc'; rm -rf ~; echo '0123456789", null, 'zh-CN')).toThrow()
+    expect(() => loginScript('short', null, 'zh-CN')).toThrow()
   })
 
   it('默认名照 VS Code Remote-SSH:别名就叫别名,用户@主机叫主机,主机是 IP 不给名字(库里退回 Linux N)', () => {
@@ -279,10 +282,10 @@ describe('远端脚本', () => {
     expect(machineNameFromTarget({ destination: 'root@gpu-box.lab' })).toBe('gpu-box.lab')
     expect(machineNameFromTarget({ destination: 'root@203.0.113.47' })).toBeNull()
     expect(machineNameFromTarget({ destination: 'root@::1' })).toBeNull()
-    expect(loginScript('abcDEF0123456789_-xyz', 'd22')).toContain("login --grant-stdin --name 'd22'\n")
-    expect(loginScript('abcDEF0123456789_-xyz', null)).toContain('login --grant-stdin\n')
+    expect(loginScript('abcDEF0123456789_-xyz', 'd22', 'zh-CN')).toContain("login --grant-stdin --name 'd22'\n")
+    expect(loginScript('abcDEF0123456789_-xyz', null, 'zh-CN')).toContain('login --grant-stdin\n')
     // 不是 HOST_RE 认的字符:不拼进脚本(❌ 靠引号兜底)
-    expect(loginScript('abcDEF0123456789_-xyz', "x'; id; '")).not.toContain('--name')
+    expect(loginScript('abcDEF0123456789_-xyz', "x'; id; '", 'zh-CN')).not.toContain('--name')
   })
 
   it('loginScript 真跑一遍:gugu-server 从标准输入读到凭证,命令行参数里没有', () => {
@@ -292,7 +295,7 @@ describe('远端脚本', () => {
       const fake = path.join(home, '.local', 'bin', 'gugu-server')
       fs.writeFileSync(fake, '#!/bin/sh\necho "args=$*"\nread -r line\necho "stdin=$line"\n', { mode: 0o755 })
       const script = path.join(home, 'login.sh')
-      fs.writeFileSync(script, loginScript('Zm9vYmFyYmF6cXV4MTIzNDU2'))
+      fs.writeFileSync(script, loginScript('Zm9vYmFyYmF6cXV4MTIzNDU2', null, 'zh-CN'))
       const out = execFileSync('sh', [script], { env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] }).toString()
       expect(out).toContain('args=login --grant-stdin')
       expect(out).toContain('stdin=Zm9vYmFyYmF6cXV4MTIzNDU2')
@@ -356,23 +359,23 @@ describe('远端脚本', () => {
   })
 
   it('installScript 与 installFromUploadScript 都是合法的 sh;下载根只在指定时带过去', () => {
-    const plain = installScript({ installUrl: 'https://d/x/install.sh', manifestUrl: 'https://d/x/stable/linux-x64.txt', channel: 'stable', backend: BACKEND, downloadBase: null })
+    const plain = installScript({ installUrl: 'https://d/x/install.sh', manifestUrl: 'https://d/x/stable/linux-x64.txt', channel: 'stable', backend: BACKEND, downloadBase: null, locale: 'zh-CN' })
     expect(plain).toContain("U='https://d/x/install.sh'")
     expect(plain).toContain(`GUGU_SERVER_BACKEND='${BACKEND}' sh "$T" --channel 'stable' --no-service --no-login`)
     expect(plain).not.toContain('GUGU_SERVER_DOWNLOAD_BASE')
-    const custom = installScript({ installUrl: 'http://h:1/install.sh', manifestUrl: 'm', channel: 'beta', backend: BACKEND, downloadBase: "http://h:1/it's" })
+    const custom = installScript({ installUrl: 'http://h:1/install.sh', manifestUrl: 'm', channel: 'beta', backend: BACKEND, downloadBase: "http://h:1/it's", locale: 'zh-CN' })
     expect(custom).toContain(`GUGU_SERVER_BACKEND='${BACKEND}' GUGU_SERVER_DOWNLOAD_BASE='http://h:1/it'\\''s' sh "$T"`)
-    const upload = installFromUploadScript({ installSh: '#!/bin/sh\necho hi\n', channel: 'stable', version: '0.2.99', sha256: 'a'.repeat(64), backend: BACKEND })
+    const upload = installFromUploadScript({ installSh: '#!/bin/sh\necho hi\n', channel: 'stable', version: '0.2.99', sha256: 'a'.repeat(64), backend: BACKEND, locale: 'zh-CN' })
     expect(upload).toContain(`GUGU_SERVER_BACKEND='${BACKEND}' sh "$T" --channel 'stable' --package`)
     expect(upload).not.toContain('GUGU_SERVER_DOWNLOAD_BASE')
     // Both install paths carry a non-official site, so the server's own upgrades stay on it.
-    const uploadCustom = installFromUploadScript({ installSh: '#!/bin/sh\necho hi\n', channel: 'beta', version: '0.2.99', sha256: 'a'.repeat(64), backend: BACKEND, downloadBase: 'http://h:1/s' })
+    const uploadCustom = installFromUploadScript({ installSh: '#!/bin/sh\necho hi\n', channel: 'beta', version: '0.2.99', sha256: 'a'.repeat(64), backend: BACKEND, downloadBase: 'http://h:1/s', locale: 'zh-CN' })
     expect(uploadCustom).toContain(`GUGU_SERVER_BACKEND='${BACKEND}' GUGU_SERVER_DOWNLOAD_BASE='http://h:1/s' sh "$T"`)
     for (const script of [plain, custom, upload, uploadCustom]) {
       expect(runScript(script, process.env, ['-n']).status).toBe(0)
     }
-    expect(() => installFromUploadScript({ installSh: 'x\n__GUGU_INSTALL_SH_EOF__\n', channel: 'stable', version: '1', sha256: 'a'.repeat(64), backend: BACKEND })).toThrow()
-    expect(() => installFromUploadScript({ installSh: 'x', channel: 'stable', version: '1; rm', sha256: 'a'.repeat(64), backend: BACKEND })).toThrow()
+    expect(() => installFromUploadScript({ installSh: 'x\n__GUGU_INSTALL_SH_EOF__\n', channel: 'stable', version: '1', sha256: 'a'.repeat(64), backend: BACKEND, locale: 'zh-CN' })).toThrow()
+    expect(() => installFromUploadScript({ installSh: 'x', channel: 'stable', version: '1; rm', sha256: 'a'.repeat(64), backend: BACKEND, locale: 'zh-CN' })).toThrow()
   })
 
   it('安装脚本按通道取:Beta 桌面拿 Beta 发的那份,❌ 共用根目录那份(那是正式版的)', () => {
@@ -415,14 +418,14 @@ describe('远端脚本', () => {
 
 // ── 真跑:本机造一个假的下载站(file://)+ 假包,走同一份 install.sh ─────────────────────
 
-function fakeReleaseSite(backend: string | null = BACKEND): { root: string; base: string; version: string; sha256: string; tarball: string; manifest: string; home: string } {
+function fakeReleaseSite(backend: string | null = BACKEND, command = 'echo "gugu-server help --grant-stdin"'): { root: string; base: string; version: string; sha256: string; tarball: string; manifest: string; home: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-site-'))
   const version = '9.9.9'
   const osName = os.platform() === 'darwin' ? 'darwin' : 'linux'
   const arch = os.arch() === 'arm64' ? 'arm64' : 'x64'
   const stage = path.join(root, 'stage', `gugu-server-${version}-${osName}-${arch}`)
   fs.mkdirSync(path.join(stage, 'bin'), { recursive: true })
-  fs.writeFileSync(path.join(stage, 'bin', 'gugu-server'), '#!/bin/sh\necho "gugu-server help --grant-stdin"\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(stage, 'bin', 'gugu-server'), `#!/bin/sh\n${command}\n`, { mode: 0o755 })
   fs.writeFileSync(path.join(stage, 'version'), version)
   // The backend the package was built for, as the build writes it (scripts/build/server-package-identity.mts).
   if (backend) {
@@ -462,7 +465,7 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
   it('能上网:报版本、总量、字节进度,装进 ~/.gugu-server', () => {
     const site = fakeReleaseSite()
     try {
-      const script = installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base })
+      const script = installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale: 'zh-CN' })
       const run = runScript(script, { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '', PATH: process.env.PATH })
       expect(run.status, run.stderr).toBe(0)
       const progress = parseDownloadProgress(run.stdout)
@@ -477,7 +480,7 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
   it('连不上下载站:以约定的退出码与标记退出,❌ 在黑洞地址上干等', () => {
     const site = fakeReleaseSite()
     try {
-      const script = installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.root}/nope.txt`, channel: 'stable', backend: BACKEND, downloadBase: site.base })
+      const script = installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.root}/nope.txt`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale: 'zh-CN' })
       const run = runScript(script, { ...process.env, HOME: site.home })
       expect(run.status).toBe(NO_INTERNET_EXIT)
       expect(run.stdout).toContain(NO_INTERNET_MARK)
@@ -491,7 +494,7 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
     const site = fakeReleaseSite()
     try {
       fs.copyFileSync(site.tarball, path.join(site.home, UPLOAD_FILE))
-      const script = installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: site.sha256, backend: BACKEND })
+      const script = installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: site.sha256, backend: BACKEND, locale: 'zh-CN' })
       // 没有 curl / wget 也要装得上:PATH 里只留基本工具
       const run = runScript(script, { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
       expect(run.status, run.stderr).toBe(0)
@@ -507,7 +510,7 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
     const site = fakeReleaseSite()
     try {
       fs.copyFileSync(site.tarball, path.join(site.home, UPLOAD_FILE))
-      const script = installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: 'b'.repeat(64), backend: BACKEND })
+      const script = installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: 'b'.repeat(64), backend: BACKEND, locale: 'zh-CN' })
       const run = runScript(script, { ...process.env, HOME: site.home })
       expect(run.status).not.toBe(0)
       expect(run.stderr).toContain('包校验不通过')
@@ -525,16 +528,16 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
         run = runScript(oneLineInstallCommand(site.base, BACKEND, 'stable'),
           { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '', GUGU_SERVER_DOWNLOAD_BASE: site.base + '/wrong' })
       } else if (via === 'download') {
-        run = runScript(installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base }),
+        run = runScript(installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale: 'zh-CN' }),
           { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
       } else {
         fs.copyFileSync(site.tarball, path.join(site.home, UPLOAD_FILE))
-        run = runScript(installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: site.sha256, backend: BACKEND }),
+        run = runScript(installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: site.sha256, backend: BACKEND, locale: 'zh-CN' }),
           { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
       }
       expect(run.status).not.toBe(0)
       expect(isNoInternet({ code: run.status, stdout: run.stdout, stderr: run.stderr })).toBe(false)
-      expect(classifyInstallFailure(`${run.stdout}\n${run.stderr}`)).toBe('otherBackend')
+      expect(classifyInstallFailure(run)).toBe(via === 'manual' ? 'installFailed' : 'otherBackend')
       expect(installFailureDetail(run.stderr, run.stdout)).toContain(OTHER_BACKEND)
       expect(fs.existsSync(path.join(site.home, '.gugu-server', 'current'))).toBe(false)
       expect(fs.existsSync(path.join(site.home, '.gugu-server', 'versions', site.version))).toBe(false)
@@ -543,13 +546,78 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
     }
   })
 
+  it.each([
+    ['安装失败:下载失败:https://d/p', 'exit 1', 1],
+    ['安装失败:查不到版本信息:https://d/m', 'exit 1', 1],
+    ['已安装', 'exit 0', 0],
+  ])('an install.sh from before the marks: %s', (sentence, end, status) => {
+    const site = fakeReleaseSite()
+    try {
+      fs.writeFileSync(path.join(site.root, 'install.sh'), `#!/bin/sh\necho "${sentence}" >&2\n${end}\n`)
+      const run = runScript(installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale: 'en-US' }), { ...process.env, HOME: site.home })
+      expect(run.status).toBe(status)
+      expect(isNoInternet({ code: run.status, stdout: run.stdout, stderr: run.stderr })).toBe(false)
+      if (status) expect(classifyInstallFailure(run)).toBe('installerOutdated')
+    } finally {
+      fs.rmSync(site.root, { recursive: true, force: true })
+    }
+  })
+
+  describe.each(['en-US', 'zh-CN'] as const)('failure marks (%s)', (locale) => {
+    const HAN = /\p{Script=Han}/u
+    const remote = (site: ReturnType<typeof fakeReleaseSite>) => runScript(
+      installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale }),
+      { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '', LANG: 'C', LC_ALL: '' })
+    const cases: Array<[string, string, (site: ReturnType<typeof fakeReleaseSite>) => void]> = [
+      ['package gone', 'download', site => fs.rmSync(site.tarball)],
+      ['install script gone', 'download', site => fs.rmSync(path.join(site.root, 'install.sh'))],
+      ['package for another backend', 'otherBackend', () => undefined],
+      ['package cannot run', 'noExec', () => undefined],
+    ]
+    it.each(cases)('%s → %s, in the desktop language', (name, expected, damage) => {
+      const site = name === 'package for another backend' ? fakeReleaseSite(OTHER_BACKEND) : name === 'package cannot run' ? fakeReleaseSite(BACKEND, 'exit 1') : fakeReleaseSite()
+      try {
+        damage(site)
+        const run = remote(site)
+        expect(run.status).toBe(1)
+        expect(isNoInternet({ code: run.status, stdout: run.stdout, stderr: run.stderr })).toBe(expected === 'download')
+        if (expected !== 'download') expect(classifyInstallFailure(run)).toBe(expected)
+        const detail = installFailureDetail(run.stderr, run.stdout)
+        expect(detail).toMatch(locale === 'zh-CN' ? /^安装失败:/ : /^Installation failed: /)
+        if (locale === 'en-US') expect(`${run.stdout}${run.stderr}`).not.toMatch(HAN)
+        // The mark carries a code and nothing about the machine.
+        expect(run.stderr.match(/^__GUGU_INSTALL_ERROR__.*$/gm)).toEqual([expect.stringMatching(/^__GUGU_INSTALL_ERROR__ [a-z_]+$/)])
+      } finally {
+        fs.rmSync(site.root, { recursive: true, force: true })
+      }
+    })
+  })
+
+  it.each(['download', 'upload'] as const)('an install.sh from before the marks fails as out of date (%s)', (via) => {
+    const site = fakeReleaseSite()
+    const old = '#!/bin/sh\necho "安装失败:这个包连的是另一个后端(x)" >&2\nexit 1\n'
+    try {
+      fs.writeFileSync(path.join(site.root, 'install.sh'), old)
+      const run = runScript(via === 'download'
+        ? installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale: 'en-US' })
+        : installFromUploadScript({ installSh: old, channel: 'stable', version: site.version, sha256: site.sha256, backend: BACKEND, locale: 'en-US' }),
+      { ...process.env, HOME: site.home })
+      expect(run.status).toBe(1)
+      expect(isNoInternet({ code: run.status, stdout: run.stdout, stderr: run.stderr })).toBe(false)
+      expect(classifyInstallFailure(run)).toBe('installerOutdated')
+      expect(installFailureDetail(run.stderr, run.stdout)).toContain('安装失败:这个包连的是另一个后端(x)')
+    } finally {
+      fs.rmSync(site.root, { recursive: true, force: true })
+    }
+  })
+
   it('包里没有后端标识:核对不了就不装', () => {
     const site = fakeReleaseSite(null)
     try {
-      const run = runScript(installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base }),
+      const run = runScript(installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base, locale: 'zh-CN' }),
         { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
       expect(run.status).not.toBe(0)
-      expect(classifyInstallFailure(`${run.stdout}\n${run.stderr}`)).toBe('otherBackend')
+      expect(classifyInstallFailure(run)).toBe('otherBackend')
       expect(fs.existsSync(path.join(site.home, '.gugu-server', 'current'))).toBe(false)
     } finally {
       fs.rmSync(site.root, { recursive: true, force: true })
@@ -560,7 +628,7 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
     const site = fakeReleaseSite()
     try {
       fs.copyFileSync(site.tarball, path.join(site.home, UPLOAD_FILE))
-      const run = runScript(installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: site.sha256, backend: BACKEND, downloadBase: site.base }),
+      const run = runScript(installFromUploadScript({ installSh: fs.readFileSync(INSTALL_SH, 'utf8'), channel: 'stable', version: site.version, sha256: site.sha256, backend: BACKEND, downloadBase: site.base, locale: 'zh-CN' }),
         { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
       expect(run.status, run.stderr).toBe(0)
       expect(fs.readFileSync(path.join(site.home, '.gugu-server', 'download-base'), 'utf8').trim()).toBe(site.base)
@@ -589,7 +657,7 @@ function fakePackage(root: string, version: string): { tarball: string; sha256: 
       'case "$1" in',
       '  help) echo prepare-install ;;',
       `  service) [ -n "$FAKE_SERVICE_FAIL" ] && exit 1; echo "咕咕 server ${version} 已在运行(进程 4242)。" ;;`,
-      '  status) echo "登录的账号:无(执行 gugu-server login)" ;;',
+      `  status) echo '{"version":"${version}","accounts":[]}' ;;`,
       'esac',
       '',
     ].join('\n'),
@@ -834,10 +902,13 @@ describe('读远端输出', () => {
   })
 
   it('装失败的原因:盘满、没权限、跑不起来', () => {
-    expect(classifyInstallFailure('tar: write error: No space left on device')).toBe('diskFull')
-    expect(classifyInstallFailure('mkdir: /home/x/.gugu-server: Permission denied')).toBe('noPermission')
-    expect(classifyInstallFailure('安装失败:这个包在本机跑不起来(系统太旧或架构不符)')).toBe('noExec')
-    expect(classifyInstallFailure('安装失败:包校验不通过')).toBe('installFailed')
+    const failed = (stderr: string) => classifyInstallFailure({ stdout: '', stderr })
+    expect(failed('tar: write error: No space left on device')).toBe('diskFull')
+    expect(failed('mkdir: /home/x/.gugu-server: Permission denied')).toBe('noPermission')
+    expect(failed('__GUGU_INSTALL_ERROR__ cannot_run\nInstallation failed: x')).toBe('noExec')
+    expect(failed('__GUGU_INSTALL_ERROR__ other\nInstallation failed: x')).toBe('installFailed')
+    // The sentence decides nothing.
+    expect(failed('安装失败:这个包在本机跑不起来(系统太旧或架构不符)')).toBe('installFailed')
   })
 
   it('下载进度行 → 版本 / 总量 / 字节;进日志时滤掉机器可读行与流量统计', () => {
@@ -948,7 +1019,7 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
       if (machine.internet === false) return { code: NO_INTERNET_EXIT, stdout: `${NO_INTERNET_MARK}\n`, stderr: '' }
       onStdout?.('__GUGU_MANIFEST__ 0.2.99 abc https://x\n__GUGU_TOTAL__ 1000\n')
       onStdout?.('正在下载咕咕 server 0.2.99 …\n__GUGU_BYTES__ 500\n')
-      if (machine.installExit) return { code: machine.installExit, stdout: '', stderr: machine.installStderr ?? '安装失败:包校验不通过\n' }
+      if (machine.installExit) return { code: machine.installExit, stdout: '', stderr: machine.installStderr ?? '__GUGU_INSTALL_ERROR__ other\n安装失败:包校验不通过\n' }
       machine.installed = true
       machine.grant = true
       machine.version = '0.2.99'
@@ -1196,7 +1267,7 @@ describe('runSshInstall', () => {
   })
 
   it('下载中盘满:认出是盘满', async () => {
-    const { final } = await install({ installed: false, grant: false, running: false, installExit: 1, installStderr: 'tar: No space left on device\n安装失败:解包失败\n' })
+    const { final } = await install({ installed: false, grant: false, running: false, installExit: 1, installStderr: 'tar: No space left on device\n__GUGU_INSTALL_ERROR__ other\n安装失败:解包失败\n' })
     expect(final.failure).toMatchObject({ step: 'download', reason: 'diskFull', detail: '安装失败:解包失败' })
   })
 
