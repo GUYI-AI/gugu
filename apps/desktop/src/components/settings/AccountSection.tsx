@@ -21,6 +21,8 @@ import { rendererLogger } from '../../lib/log'
 import { useCapability } from '../../lib/installationCapabilities'
 import { GuguSubscriptionRow } from '../../session/renderer/features/settings/subscriptions/GuguSubscriptionRow'
 import { AccountLoginMethods } from './AccountLoginMethods'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { BlockList } from '../safety/SafetyActions'
 import { PasswordRecoveryGroup } from '../password/PasswordRecovery'
 import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettings'
 
@@ -282,6 +284,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       {user && <PasswordRecoveryGroup />}
       <ReferralAccountPreview />
     </>}
+
+    {CN_BUILD ? <BlockList /> : null}
 
     {mobile && !managed && billing && <GuguSubscriptionRow />}
 
