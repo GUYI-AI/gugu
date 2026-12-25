@@ -101,7 +101,7 @@ const live = new Set<import('electron').Notification>();
 
 function showSystemBanner(
   Notification: typeof import('electron').Notification,
-  source: 'extension' | 'device',
+  source: 'extension' | 'device' | 'agent',
   { title, body, silent }: { title: string; body: string; silent: boolean },
 ) {
   const banner = new Notification({ title, body, silent });
@@ -135,7 +135,9 @@ function showSystemBanner(
   return { shown: shown.promise, clicked: click.promise, close: () => { release(false); banner.close(); } };
 }
 
-/** The one native outlet, shared with device notifications. Only the window calls this for Apps. */
+export const showAgentBanner = (banner: { title: string; body: string; silent: boolean }) => showSystemBanner(Notification, 'agent', banner);
+
+/** The one native outlet, shared with device and agent notifications. Only the window calls this for Apps. */
 export function showAppBanner(banner: { appId: string; title: string; body: string; silent: boolean }, account?: string) {
   admitBanner(JSON.stringify([account, banner.appId]), Date.now());
   return showSystemBanner(Notification, 'extension', banner);

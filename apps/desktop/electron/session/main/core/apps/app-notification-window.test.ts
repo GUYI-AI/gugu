@@ -162,3 +162,58 @@ it('keeps a single process local, replaces a tag and ignores a click on the old 
   expect(f.focus).toHaveBeenCalledOnce();
   expect(call).not.toHaveBeenCalled();
 });
+
+const waiting = { title: 'Codex — Fix it', body: 'Your agent needs your approval', silent: false };
+async function agentSetup(remote = true) {
+  const { setNotificationWindow } = await setup(false);
+  const { agentBannerClicked, answerNotificationWindow } = await import('./app-notification-window');
+  const call = vi.fn((input: unknown) => answerNotificationWindow(JSON.parse(JSON.stringify(input)), 'a'));
+  if (remote) setNotificationWindow(call);
+  return { agentBannerClicked, call };
+}
+
+it.each([true, false])('shows a waiting agent once with the same words and tells its click (own process: %s)', async (remote) => {
+  if (!remote) vi.stubEnv('GUGU_SERVER_MODE', '0');
+  const { agentBannerClicked, call } = await agentSetup(remote);
+  const clicked = agentBannerClicked(waiting);
+  await vi.waitFor(() => expect(f.banners).toHaveLength(1));
+  expect(f.banners[0]!.options).toEqual(waiting);
+  expect(f.focus).not.toHaveBeenCalled();
+  f.banners[0]!.emit('click');
+  await expect(clicked).resolves.toBe(true);
+  expect(f.focus).toHaveBeenCalledOnce();
+  expect(f.banners).toHaveLength(1);
+  expect(call).toHaveBeenCalledTimes(remote ? 2 : 0);
+});
+
+it('a waiting agent is not brought up by a click after the account changed, nor by closing its banner', async () => {
+  const { agentBannerClicked } = await agentSetup();
+  const late = agentBannerClicked(waiting);
+  await vi.waitFor(() => expect(f.banners).toHaveLength(1));
+  await new Promise(resolve => setImmediate(resolve));
+  f.selection = { accountId: 'b' };
+  f.banners[0]!.emit('click');
+  await expect(late).resolves.toBe(false);
+  await expect(agentBannerClicked(waiting)).rejects.toThrow(/not showing/);
+  f.selection = { accountId: 'a' };
+  const closed = agentBannerClicked(waiting);
+  await vi.waitFor(() => expect(f.banners).toHaveLength(2));
+  f.banners[1]!.emit('close');
+  await expect(closed).resolves.toBe(false);
+  expect(f.focus).not.toHaveBeenCalled();
+});
+
+it('says why a waiting agent could not be shown, and shows nothing on a Gugu server', async () => {
+  const { agentBannerClicked } = await agentSetup();
+  f.gate.mockResolvedValueOnce(false);
+  await expect(agentBannerClicked(waiting)).rejects.toThrow(/no system notification service/);
+  const refused = agentBannerClicked(waiting);
+  await vi.waitFor(() => expect(f.banners).toHaveLength(1));
+  f.banners[0]!.emit('failed', {}, 'UNErrorDomain 1');
+  await expect(refused).resolves.toBe(false);
+  expect(f.warn).toHaveBeenCalledWith(expect.stringMatching(/refused agent banner/), expect.anything());
+  vi.resetModules();
+  const server = await agentSetup(false);
+  await expect(server.agentBannerClicked(waiting)).resolves.toBe(false);
+  expect(f.banners).toHaveLength(1);
+});
