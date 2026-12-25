@@ -1,33 +1,41 @@
+import { useMemo } from 'react'
 import type { AgentDisplayStatus, ChatItem } from '@gugu/core/shared/types/chat'
+import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
+import { useRosterCells } from '@/lib/rosterChanges'
 
-type Row = Pick<ChatItem, 'id' | 'kind' | 'peer_user_id' | 'source_chat_id'>
+type Row = Pick<ChatItem, 'id' | 'kind' | 'peer_user_id'>
 
-/** Count each working agent once, even if both its DM and the group hosting its task are visible. */
+/** A group quiet longer than this is not followed, so an agent still working there goes uncounted. */
+const FOLLOW_GROUP_MS = 24 * 3600_000
+
+/**
+ * The agents seated in each group with activity in the last day, as its running bar counts them (@@@roster-cell);
+ * a room not read yet is absent.
+ */
+export function useGroupAgentSeats<T extends Pick<ChatItem, 'id' | 'kind'>>(chats: readonly T[], activityOf: (chat: T) => number): Readonly<Record<string, readonly string[]>> {
+  const since = Date.now() - FOLLOW_GROUP_MS
+  const rooms = useRosterCells(chats.filter(chat => chat.kind === 'group' && activityOf(chat) > since).map(chat => chat.id))
+  return useMemo(() => Object.fromEntries(Object.entries(rooms).flatMap(([id, room]) =>
+    room && room !== 'error' ? [[id, room.seats.filter(seat => seat.type === 'agent').map(seat => seat.user_id)]] : [])), [rooms])
+}
+
+/**
+ * The phone's running count and filter: each working agent once, over what the listed conversations show as running —
+ * a group's running bar (every agent seated there, a sub-agent like any other) and a private chat's own agent.
+ */
 export function phoneRunningRows(
-  chats: readonly Row[],
   visible: readonly Row[],
   status: Readonly<Record<string, AgentDisplayStatus>>,
-  homes: ReadonlyMap<string, ReadonlySet<string | null>>,
+  seats: Readonly<Record<string, readonly string[]>>,
 ) {
   const agents = new Set<string>()
   const rows = new Set<string>()
-  const byId = new Map(visible.map(row => [row.id, row]))
-  const groups = new Map(chats.map(row => [row.id, row.source_chat_id ?? row.id]))
   for (const row of visible) {
-    const peer = row.peer_user_id
-    if (row.kind === 'dm' && peer && status[peer] === 'working') {
-      agents.add(peer)
-      rows.add(row.id)
-    }
-  }
-  for (const [agent, sources] of homes) {
-    if (status[agent] !== 'working') continue
-    for (const source of sources) {
-      if (!source) continue
-      const group = groups.get(source)
-      if (!group || byId.get(group)?.kind !== 'group') continue
+    const here = row.kind === 'group' ? seats[row.id] ?? [] : row.kind === 'dm' && row.peer_user_id ? [row.peer_user_id] : []
+    for (const agent of here) {
+      if (!isTransientAgentConversationStatus(status[agent] ?? 'offline')) continue
       agents.add(agent)
-      rows.add(group)
+      rows.add(row.id)
     }
   }
   return { count: agents.size, rows }

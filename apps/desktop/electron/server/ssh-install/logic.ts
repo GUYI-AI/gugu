@@ -594,7 +594,9 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
 }
 
 /**
- * 与 electron/server-entry.ts 对不认识的命令打的那一句逐字相同(退出码 2):老版本据此明确说「我不认这条命令」。
+ * What a server released before EXIT_UNKNOWN_COMMAND (../server-exit.ts) prints for a command it does not know, always in
+ * Chinese and with exit code 2, which other usage errors share: the sentence is the only sign. Newer servers know
+ * `protocol` and `link`; for a command added later, read the exit code instead of this.
  */
 export function unknownCommandLine(command: string): string {
   return `不认识的命令:${command}`

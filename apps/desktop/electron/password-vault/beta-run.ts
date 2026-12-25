@@ -48,7 +48,7 @@ function valueKey(item: PasswordItem, field: string | undefined): string | undef
 }
 
 /** A command's output may repeat what it was given: every released value is replaced before anything leaves this process. */
-export function maskValues(text: string, values: readonly string[]): string {
+function maskValues(text: string, values: readonly string[]): string {
   return [...values].sort((a, b) => b.length - a.length).reduce((masked, value) => value ? masked.split(value).join('••••') : masked, text)
 }
 

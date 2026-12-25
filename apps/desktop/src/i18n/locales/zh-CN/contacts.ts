@@ -38,13 +38,14 @@ export default {
     "guguNumber": "咕咕号",
     "listSeparator": "，",
     "loadFailed": "加载失败",
+    "saveTimedOut": "保存超时，请重试。",
     "loading": "加载中…",
     "noMatches": "无匹配结果",
     "person": "个人",
     "retry": "重试",
     "save": "保存",
     "sendMessage": "发消息",
-    "settings": "设置",
+    "details": "详情",
     "share": "分享",
     "unassigned": "未分配",
     "unknown": "未知"
@@ -52,6 +53,7 @@ export default {
   "commonGroups": {
     "empty": "暂无共同群聊",
     "open": "打开群聊",
+    "ownTitle": "所在的群",
     "title": "共同群聊"
   },
   "confirmations": {
@@ -307,7 +309,7 @@ export default {
     "myAgentLabel": "我的智能体",
     "agentOwnerUnavailable": "主人信息不可用",
     "agentOwnerLabel": "{{owner}} 的智能体",
-    "agentProfile": "智能体资料",
+    "agentProfile": "智能体",
     "personProfile": "联系人资料",
     "alias": "备注",
     "bio": "简介",

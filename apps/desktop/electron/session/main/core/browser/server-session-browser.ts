@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import type { Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
-import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
+import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginOutcome } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
 import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
@@ -32,7 +32,7 @@ export type SessionAppPageScreenFrame = { data: string; width: number; height: n
   feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
-export interface SessionAppPageContents {
+interface SessionAppPageContents {
   readonly debugger: {
     attach(protocolVersion?: string): void;
     detach(): void;
@@ -515,7 +515,7 @@ export interface ServerSessionBrowser {
   /** The task ended: close its page. */
   closeSession(sessionId: string): Promise<void>;
   /** A password login in a private context (server-private-login.ts); on success the task's page opens the site. */
-  privateLogin(sessionId: string, input: Omit<PrivateLoginInput, 'website'>): Promise<{ status: PrivateLoginStatus; cookies: number }>;
+  privateLogin(sessionId: string, input: Omit<PrivateLoginInput, 'website'>): Promise<PrivateLoginOutcome>;
   dispose(): Promise<void>;
 }
 

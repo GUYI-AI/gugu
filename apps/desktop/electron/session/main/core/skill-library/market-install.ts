@@ -24,7 +24,7 @@ export class MarketInstallError extends Error {
   }
 }
 
-export function skillMarketUrl(params: Record<string, string>): string {
+function skillMarketUrl(params: Record<string, string>): string {
   return `${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/skill-market?${new URLSearchParams(params)}`;
 }
 

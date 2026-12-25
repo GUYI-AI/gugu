@@ -56,6 +56,9 @@ function account(dataDir: string): ServerAccount {
   }
 }
 
+// These read the Chinese sentences; the language follows the shell (cli-text.ts).
+beforeEach(() => { vi.stubEnv('LC_ALL', 'zh_CN.UTF-8') })
+
 describe('那台机器上:gugu-server link', () => {
   let dir: string
   beforeEach(() => {

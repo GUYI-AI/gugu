@@ -254,6 +254,7 @@ export const electronPlatform: AppPlatform = {
   describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
   renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
+  leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')
@@ -263,11 +264,6 @@ export const electronPlatform: AppPlatform = {
     const api = electronApi()
     if (!api?.clearHumanAuthSession) throw unavailable('Local human auth session')
     await api.clearHumanAuthSession(reason)
-  },
-  notifyScheduledTasksChanged() {
-    const api = electronApi()
-    if (!api?.notifyScheduledTasksChanged) throw unavailable('Device runtime notification')
-    api.notifyScheduledTasksChanged()
   },
   getPathForFile(file) {
     return electronApi()?.getPathForFile(file) ?? ''

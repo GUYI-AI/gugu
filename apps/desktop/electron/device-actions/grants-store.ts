@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DeviceActionCallRecord } from '@gugu/core/cloud/deviceActionHost'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 interface DeviceActionGrants {
   /** 连上了的组(`calendar`、`files.desktop`……)。 */
@@ -131,5 +132,5 @@ export function createDeviceActionGrantsStore(file: string): DeviceActionGrantsS
 }
 
 export function defaultDeviceActionGrantsFile(userData: string): string {
-  return path.join(userData, 'device-action-grants.json')
+  return dataPath(userData, 'device-action-grants.json')
 }

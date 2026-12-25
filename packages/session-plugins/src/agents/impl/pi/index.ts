@@ -17,6 +17,7 @@ import { connectStdioAcp } from '../../helpers/acp-stdio';
 import { requireBridgeEntry } from '../../helpers/acp-bridge-entry';
 import { NODE_WITH_IMPORT_ATTRIBUTES, resolveNodeInterpreter } from '../../helpers/node-interpreter';
 import { parseEventModuleHook } from '../../helpers/event-module-hook-events';
+import { withPiToolApprovals } from './approval';
 import { PI_EXTENSION_CONTENT } from './plugin-file';
 import { buildPiTrustBehavior } from './trust';
 import {
@@ -131,6 +132,13 @@ const plugin = definePlugin(
           recovery: 'none',
         },
       },
+    },
+    // Pi itself never asks. In the chat panel Gugu's extension asks before a tool (./plugin-file.ts says which), set at launch through
+    // `GUGU_PI_AUTONOMY` (./session-bundle.ts `units.autonomy`); the terminal does not get it.
+    autoApprove: {
+      kind: 'supported',
+      modes: { 'read-only': { id: 'approval-required', legs: ['acp'] }, 'full-access': { id: 'full-access' } },
+      modesExhaustive: true,
     },
     /**
      * Pi 1.3.0 内置 MCP,读取全局 `<Pi agent dir>/mcp.json`。
@@ -255,7 +263,7 @@ export const provider = registerPluginBehavior(plugin, {
         PI_ACP_PI_COMMAND: ctx.cli,
       },
     }),
-    connect: (io, toClient) => connectStdioAcp(io, toClient),
+    connect: (io, toClient) => connectStdioAcp(io, withPiToolApprovals(toClient)),
   },
   mcp: passthroughMcpAdapter(PI_HOME_MCP_RELATIVE),
   prompt: {

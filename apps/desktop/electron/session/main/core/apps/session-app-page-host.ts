@@ -3,7 +3,6 @@ import { appsService } from './apps-root';
 import { appPageProtocol, desktopSessionPages, log, nativeSessionPageForScreen, projectEvents,
   serverBrowserFactory, sessionEvents, sessionActions } from '../session-extension-services';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
-import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import { appPagePresentation } from '../app-pages/bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
@@ -11,6 +10,7 @@ import { sessionAppPageViewport } from '@shared/extensions/session-app-page-view
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 import { setAgentBrowserState } from '../browser/agent-browser-state';
 import { heldTaskPage } from '../browser/held-task-page';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
 export const appSessionAppPages = new SessionAppPages(appId => {
@@ -92,9 +92,17 @@ export async function sessionAppPageForScreen(sessionId: string): Promise<Sessio
   return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId);
 }
 
+/** The person sees the task's page where they look at this task, and can take it over there. */
+async function showTaskPage(sessionId: string): Promise<void> {
+  try { await (await sessionActions()).showSessionAppPageOnDesktop(sessionId); }
+  catch (error) { log.warn('Task page could not be shown on the desktop', { error: String(error) }); }
+}
+
 /** 「本机送」: a password login for a task on this Gugu server, in a private context of the account's browser. */
 export async function serverSessionPrivateLogin(sessionId: string, input: Parameters<ServerSessionBrowser['privateLogin']>[1]) {
-  return (await accountSessionBrowser()).privateLogin(sessionId, input);
+  const outcome = await (await accountSessionBrowser()).privateLogin(sessionId, input);
+  if (outcome.person) await showTaskPage(sessionId);
+  return outcome;
 }
 
 /** The account's browser on this Gugu server: one page a task, for its Apps and for `js`. */
@@ -103,7 +111,7 @@ export async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
     const createServerSessionBrowser = await serverBrowserFactory();
     const { findAppBrowser } = await import('../../../../foundation/server/app-browser');
     serverBrowser ??= createServerSessionBrowser({ binary: () => findAppBrowser(process.env), log,
-      profile: path.join(app.getPath('userData'), 'TaskBrowser') });
+      profile: dataPath(app.getPath('userData'), 'TaskBrowser') });
   }
   return serverBrowser;
 }
@@ -119,10 +127,9 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   signal.throwIfAborted();
   if (!context) throw new Error('The task has no page on this computer');
   const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
-  const [{ showSessionAppPageOnDesktop }, [{ leasePageProtocol }]] = await Promise.all([sessionActions(), appPageProtocol()]);
+  const [{ leasePageProtocol }] = await appPageProtocol();
   signal.throwIfAborted();
-  // The person sees it where they look at this task, and can take it over there.
-  void showSessionAppPageOnDesktop(sessionId).catch((error: unknown) => log.warn('Task page could not be shown on the desktop', { error: String(error) }));
+  void showTaskPage(sessionId);
   const { protocol, cleanup } = leasePageProtocol(contents, {
     ready: Promise.resolve(),
     capture: params => contents.debugger.sendCommand('Page.captureScreenshot', params),

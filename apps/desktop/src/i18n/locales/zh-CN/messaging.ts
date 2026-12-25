@@ -15,7 +15,7 @@ export default {
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
-    "pigeonPack": "鸽子表情包",
+    "pigeonPack": "咕咕表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
@@ -240,6 +240,7 @@ export default {
     "modelSwitchFailed": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelOriginal": "原配置",
     "modelListFailed": "读不到 {{names}} 的模型列表",
     "modelSignedOut": "{{names}} 的引擎还没登录",
     "modelNoneShared": "这几个没有都能用的模型",
@@ -418,9 +419,12 @@ export default {
     "attach": "添加",
     "attachmentsMenu": "附件",
     "cancelQuote": "取消回复",
+    "putBack": "放回输入框",
+    "putBackBlocked": "输入框现在发给别人，先发出或取消那边，再放回",
     "disabled": "当前对话不可发送",
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
+    "imageOnlyTo": "框里有一张只能发给 {{name}} 的图：移除它，或改回发给 TA",
     "file": "文件",
     "photos": "相册",
     "recentPhotos": "最近照片",
@@ -871,6 +875,7 @@ export default {
     "folder": "文件"
   },
   "history": {
+    "otherTopics": "其他话题",
     "searchTopics": "搜索话题",
     "createTopic": "开话题",
     "empty": {

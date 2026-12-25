@@ -39,7 +39,27 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
   const name = useShownAgentName({ name: entry?.title ?? '', createdAt: entry?.createdAt });
   const menu = useRowContextMenu();
   if (!entry) return null;
-  const open = oneListSessionLit(sessionId);
+  return (
+    <div onContextMenu={menu.onContextMenu}>
+      <OneListRow
+        leading={<SessionAvatar agentId={agentId} sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
+        name={name}
+        preview=""
+        selected={oneListSessionLit(sessionId)}
+        onOpen={(beside) => openSidebarSession(projectId, sessionId, beside)}
+        // 双击 = 单独成窗(同内层侧栏那一行):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
+        onDoubleClick={() => openInWindow({ kind: 'session', projectId, sessionId })}
+        data-task-row={sessionId}
+      />
+      {menu.menuPos ? <OneListSessionMenu projectId={projectId} sessionId={sessionId} agentId={agentId} at={menu.menuPos} onClose={menu.closeMenu} /> : null}
+    </div>
+  );
+});
+
+/** The session menu of a row that no agent conversation stands for: this one, and a just-created agent's in the chat list (SidebarFreshAgent). */
+export const OneListSessionMenu = observer(function OneListSessionMenu({ projectId, sessionId, agentId, at, onClose }: {
+  projectId: string; sessionId: string; agentId?: string; at: { x: number; y: number }; onClose: () => void;
+}) {
   const run: Partial<Record<SessionMenuAction, () => void>> = {
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId })),
@@ -48,26 +68,12 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
     ...(agentId ? { 'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, false) } : {}),
   };
   return (
-    <div onContextMenu={menu.onContextMenu}>
-      <OneListRow
-        leading={<SessionAvatar agentId={agentId} sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
-        name={name}
-        preview=""
-        selected={open}
-        onOpen={(beside) => openSidebarSession(projectId, sessionId, beside)}
-        // 双击 = 单独成窗(同内层侧栏那一行):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
-        onDoubleClick={run['open-window']}
-        data-task-row={sessionId}
+    <Menu x={at.x} y={at.y} onClose={onClose}>
+      <MenuTableItems
+        items={sessionMenu('one-list-task', { pinned: sidebarStore.placement.nodeById.get(sessionId)?.item.isPinned ?? false, sidebarPin: agentId ? 'unpin' : null, canOpenWindow: true }, new Set(Object.keys(run) as SessionMenuAction[]))}
+        onAction={(id) => { onClose(); run[id]!(); }}
+        testIdPrefix="one-list-task-menu"
       />
-      {menu.menuPos ? (
-        <Menu x={menu.menuPos.x} y={menu.menuPos.y} onClose={menu.closeMenu}>
-          <MenuTableItems
-            items={sessionMenu('one-list-task', { pinned: entry.isPinned, sidebarPin: agentId ? 'unpin' : null, canOpenWindow: true }, new Set(Object.keys(run) as SessionMenuAction[]))}
-            onAction={(id) => { menu.closeMenu(); run[id]!(); }}
-            testIdPrefix="one-list-task-menu"
-          />
-        </Menu>
-      ) : null}
-    </div>
+    </Menu>
   );
 });
