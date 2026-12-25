@@ -39,8 +39,8 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
   // A retracted original reads as gone once loaded. Before it loads the line comes from the server's reply preview,
   // which carries no words for it only after migration 20261219182500_close_message_retraction (that turns retracted
   // rows into deleted ones, which the preview skips); the same line before and after loading depends on it.
-  const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content, gone: !!source?.retracted_at, blocked: msg.reply_blocked || source?.blocked },
-    msg.reply_blocked || source?.blocked ? null : noticeText ?? partialQuotedContent(msg)?.quoteText)
+  const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content, gone: !!source?.retracted_at },
+    noticeText ?? partialQuotedContent(msg)?.quoteText)
   const sender = card ? t(composerCardCopy[card].head) : quotedSenderName(msg, memberProfiles)
   // @@@bubble-quote-width - the line is as wide as its words, never wider than the reply under it (one-line-quote.css).
   return <div className="gg-bubble-quote">
