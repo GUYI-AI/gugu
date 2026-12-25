@@ -24,7 +24,7 @@ import { ThreadComposer } from '@/components/assistant-ui/thread.aui'
 import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extras'
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
-import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
 import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
@@ -144,9 +144,10 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
   const folderChatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
   if (!folderChatId) throw new Error('The agent chat of this session is not available')
   const linked = await Promise.all(files.map(file => holdTurnFile(file, { folderChatId })))
-  // The new session's first message, under the id the opened session draws it by.
+  // The new session's first message, under the id the opened session draws it by. A phone takes only the request's own id
+  // (a UUID, made once with it): a try after a lost answer is the same message.
   const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked), queued: false,
-    id: creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
+    id: phone ? request.initialMessageId : creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
   if (draftKey) createdAwaitingFiles.delete(draftKey)
   return sent
 }
@@ -383,9 +384,11 @@ function CreateOnMachine({
       const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
       const picks = creationDraft?.picks
       submittedDraft?.hold(originalText, files)
+      // Said before a session is made, ❌ a turn spent on a file its agent cannot open.
+      const unreadFiles = !!device && files.length > 0 && !agentOpensFiles(device)
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt) {
-        setCreateError(blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading'))
+      if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
+        setCreateError(unreadFiles ? tFlow('errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading'))
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
         return
@@ -676,7 +679,7 @@ function CreateOnMachine({
           draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
           prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
-          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit} longPasteAsFile={!device || agentOpensFiles(device)}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
             <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>
