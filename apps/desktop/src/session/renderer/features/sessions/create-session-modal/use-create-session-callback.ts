@@ -4,7 +4,7 @@ import { isCodexStartupFailure } from '../session-input-failure-copy';
 import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
-import { reportProductEvent } from '@/lib/diagnostics/productEvents';
+import { productEventReporter } from '@/lib/diagnostics/productEvents';
 import { awaitFirstTurn } from '../first-turn-event';
 import { useCallback, useRef, useState } from 'react';
 import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
@@ -46,7 +46,7 @@ function pendingCardOf(chatId: string | null | undefined, id: string | undefined
 function creationFailureReason(error: unknown): string {
   if (!(error instanceof SessionCreationFailedError)) return 'unknown';
   const { failure } = error;
-  return failure.kind === 'harness-unavailable' ? `harness-${failure.reason}` : failure.kind === 'raw' ? error.errorType : failure.kind;
+  return failure.kind === 'harness-unavailable' ? `harness-${failure.reason}` : error.errorType;
 }
 
 export interface CreatedSession {
@@ -453,14 +453,17 @@ export function useCreateSessionCallback({
     let openedOptimistically = false;
     let requested = false;
     const startedAt = performance.now();
-    const creationEnded = (result: 'ok' | 'failed', reason?: string) => reportProductEvent({ event: 'agent_create', result,
+    const tell = productEventReporter();
+    const creationEnded = (result: 'ok' | 'failed', reason?: string) => tell({ event: 'agent_create', result,
       ...(input.provider ? { engine: input.provider } : {}), ...(reason ? { reason } : {}), duration_ms: performance.now() - startedAt });
+    // The session exists, but its folder could not be prepared: written in its state, ❌ thrown by createSession.
+    const provisionFailed = () => sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error';
     let created = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
         giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
         requested = true;
-        awaitFirstTurn(sessionId);
+        awaitFirstTurn(sessionId, tell);
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.
@@ -472,7 +475,8 @@ export function useCreateSessionCallback({
           },
         });
         created = true;
-        creationEnded('ok');
+        if (provisionFailed()) creationEnded('failed', 'workspace-not-ready');
+        else creationEnded('ok');
       } catch (error) {
         if (card) removePendingAgentCard(card.id);
         const retryable = error instanceof SessionCreationFailedError && error.failure.kind === 'harness-unavailable' && error.failure.reason === 'install-failed';
@@ -504,13 +508,13 @@ export function useCreateSessionCallback({
       setDeliveryError(null);
       draft?.completeHandoff();
       createTeamMembers(createInput, expert, selectedProjectId);
-      const provisionFailed = agentCardChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error';
-      onCreated?.(card && !provisionFailed ? { ...destination, cardId: card.id } : destination);
+      const cardLost = agentCardChatId && provisionFailed();
+      onCreated?.(card && !cardLost ? { ...destination, cardId: card.id } : destination);
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
       // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
       if (agentCardChatId) {
-        if (provisionFailed) {
+        if (cardLost) {
           if (card) removePendingAgentCard(card.id);
           navigate('session', destination);
         }

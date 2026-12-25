@@ -1,6 +1,6 @@
 import { ownServer } from '@gugu/core/cloud/ownServer'
 import { egress } from '@gugu/core/shared/egress'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { cleanProductEvent, productEventRequest, productEventsDestination } from '../shared/product-events'
 
@@ -29,7 +29,6 @@ export function registerProductEvents(deps: { serverMode: boolean; tier: string;
     return now
   }
   let onTheWay = new AbortController()
-  let sendingFor: string | undefined
   const send = async (account: string, event: NonNullable<ReturnType<typeof cleanProductEvent>>) => {
     const time = new Date().toISOString()
     // A private connection: never the signed-in Chromium session or its cookies.
@@ -56,7 +55,6 @@ export function registerProductEvents(deps: { serverMode: boolean; tier: string;
       if (told.has(key)) return
       told.add(key)
     }
-    sendingFor = account
     // Lost statistics are not a user error.
     void send(account, event).catch(() => undefined)
   }
@@ -66,13 +64,16 @@ export function registerProductEvents(deps: { serverMode: boolean; tier: string;
     const { account, allowed } = reading()
     // Signed out, or signing in is still settling.
     if (!account) return
-    // Turned off, or somebody else: what has not left yet does not leave.
-    if (!allowed || account !== sendingFor) { onTheWay.abort(); onTheWay = new AbortController() }
+    // Turned off: what has not left yet does not leave.
+    if (!allowed) { onTheWay.abort(); onTheWay = new AbortController() }
     opened()
   })
   app.on('browser-window-focus', opened)
-  ipcMain.on('product-event:report', (event, input: unknown) => {
-    if (BrowserWindow.fromWebContents(event.sender)) report(input)
+  ipcMain.on('product-event:report', (event, input: { account?: unknown; event?: unknown } | null) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || typeof input?.account !== 'string') return
+    // This process changes accounts before the page does, and a switch fails the calls the page still waits for: only
+    // what began under the account signed in now is told.
+    if (createHash('sha256').update(input.account).digest('hex') === reading().account) report(input.event)
   })
   opened()
 }

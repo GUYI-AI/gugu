@@ -2,7 +2,7 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { useMutation, useMutationState } from '@tanstack/react-query';
 import { messageForUser } from '@/lib/userFacingError';
-import { reportProductEvent } from '@/lib/diagnostics/productEvents';
+import { productEventReporter } from '@/lib/diagnostics/productEvents';
 import { refreshFailure, refreshTag, replicaAccount } from '@/lib/replica';
 import { createElement, type ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -264,17 +264,17 @@ export function useAgentInstallationStatuses({ inline = false } = {}) {
     AgentInstallResult,
     Error,
     { id: AgentProviderId; method?: InstallMethod; registry?: string },
-    number
+    { startedAt: number; tell: ReturnType<typeof productEventReporter> }
   >({
     mutationKey: opKey('install', host.key),
     mutationFn: ({ id, method, registry }) =>
       agentsRpc.install(id, method, registry) as Promise<AgentInstallResult>,
-    onMutate: () => performance.now(),
-    onSettled: (result, _error, { id }, startedAt = performance.now()) => {
-      if (machine !== null) return;
+    onMutate: () => ({ startedAt: performance.now(), tell: productEventReporter() }),
+    onSettled: (result, _error, { id }, started) => {
+      if (machine !== null || !started) return;
       const reason = result?.success ? undefined : result?.error?.type ?? 'unknown';
-      reportProductEvent({ event: 'engine_install', engine: id, result: !reason ? 'ok' : reason === 'cancelled' ? 'cancelled' : 'failed',
-        ...(reason && { reason }), duration_ms: performance.now() - startedAt });
+      started.tell({ event: 'engine_install', engine: id, result: !reason ? 'ok' : reason === 'cancelled' ? 'cancelled' : 'failed',
+        ...(reason && { reason }), duration_ms: performance.now() - started.startedAt });
     },
     onSuccess: (result, vars) => {
       invalidate(vars.id);

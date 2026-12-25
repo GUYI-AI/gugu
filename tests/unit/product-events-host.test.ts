@@ -31,7 +31,7 @@ let consent: ReturnType<typeof registerErrorSummaryConsent>
 const fetch = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, body: null }))
 const sent = () => fetch.mock.calls.flatMap(([, init]) => (JSON.parse(String(init.body)) as { batch: { event: string; distinct_id: string; properties: Record<string, unknown> }[] }).batch)
 const told = () => sent().map(row => [row.event, row.properties.step, row.distinct_id].filter(Boolean).join(' '))
-const report = (event: unknown) => ipcMain.emit('product-event:report', { sender: {} }, event)
+const report = (event: unknown, account = owner) => ipcMain.emit('product-event:report', { sender: {} }, { account, event })
 const step = (name: string) => report({ event: 'onboarding_step', step: name })
 const settled = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)) }
 
@@ -133,6 +133,24 @@ describe('product events host', () => {
     step('home')
     await settled()
     expect(told()).toEqual([`app_opened ${hash('u1')}`, `onboarding_step home ${hash('u1')}`])
+  })
+
+  it.each([
+    { event: 'engine_install', engine: 'codex', result: 'failed', reason: 'unknown' },
+    { event: 'agent_create', result: 'failed', reason: 'engine-not-installed' },
+    { event: 'agent_first_turn', result: 'failed' },
+  ])('does not count what began under another account: $event', async (event) => {
+    start()
+    signIn('u2')
+    fetch.mockClear()
+    report(event, 'u1')
+    await settled()
+    expect(fetch).not.toHaveBeenCalled()
+    // Back with the account it began under, it is that account's again.
+    signIn('u1')
+    report(event, 'u1')
+    await settled()
+    expect(told()).toContain(`${event.event} ${hash('u1')}`)
   })
 
   it('tells every agent created, not only the first', async () => {
