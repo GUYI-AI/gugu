@@ -323,8 +323,9 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
     const outcome = groupResult(results.filter(({ providerId }) => group.providers.some(provider => provider.id === providerId)), history, home)
     const { items, sessions } = outcome
     // Read live, not stored with a run: it goes as soon as the person settles it.
-    const asks = rows.flatMap(({ reading }) => (reading?.state === 'value' ? reading.value?.asks ?? [] : [])
-      .map(ask => ({ ...ask, category: 'configuration' as const, status: 'conflict' as const })))
+    const asks = rows.map(({ reading }) => reading?.state === 'value' ? reading.value?.asks : undefined)
+      .filter(list => list !== undefined).flat()
+      .map(ask => ({ ...ask, category: 'configuration' as const, status: 'conflict' as const }))
     const refused = [...outcome.refused, ...asks], missing = outcome.missing + asks.length
     return (
       <FoldingRow key={group.id} label={group.label} title={group.label} className="gg-import-source"
