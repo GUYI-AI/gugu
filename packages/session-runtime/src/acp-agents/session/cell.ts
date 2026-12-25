@@ -82,7 +82,7 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
-import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { failedTurnText, isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
 import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
 import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
@@ -156,9 +156,6 @@ type PromptAttempt = {
   recordUserMessage: () => void;
   logReceipt: (receipt: Record<string, unknown>) => void;
 };
-
-/** What a failed empty reply says where only words go: to its sender, and to the chat it came from. */
-const EMPTY_REPLY_TEXT = 'The model returned nothing. Please try again later.';
 
 const transcriptEventKinds = new Set<NormalizedEvent['kind']>([
   'message', 'thinking', 'tool_call', 'tool_update', 'subagent', 'search', 'mcp_tool', 'web_fetch', 'plan',
@@ -536,7 +533,7 @@ export class SessionCell {
    * message is read for it.
    */
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
-    this.lastTurnError = outcome?.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome?.kind === 'error' ? failedTurnText(outcome) : null;
     this.foldingReplay = true;
     try {
       for (const event of this.replayedEvents.splice(0)) this.push(event);
@@ -1709,6 +1706,8 @@ export class SessionCell {
 
   private openTurnCompletion(): void {
     if (this.activeTurnCompletion) return;
+    // Cleared as a turn opens: a replay, or the tail of the last turn, also passes through the transcript.
+    this.turnHadAgentOutput = false;
     this.activeTurnCompletion = new Promise<Result<SessionPromptResult, AcpSendPromptError>>((resolve) => {
       this.resolveActiveTurnCompletion = resolve;
     });
@@ -1720,7 +1719,6 @@ export class SessionCell {
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
-    this.turnHadAgentOutput = false;
     const resolve = this.resolveActiveTurnCompletion;
     this.dequeueAfterFailure = true;
     this.requeuedAfterTokenBoundary = false;
@@ -1781,8 +1779,7 @@ export class SessionCell {
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.settleTurn(outcome, Date.now(), opts?.foreground);
     this.lastWorkEndedAt = Date.now();
-    this.lastTurnError = outcome.kind === 'error'
-      ? outcome.detail ?? outcome.said ?? (outcome.reason === 'empty_reply' ? EMPTY_REPLY_TEXT : outcome.reason) ?? null : null;
+    this.lastTurnError = outcome.kind === 'error' ? failedTurnText(outcome) : null;
     this.settleRequests();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.emitTranscriptChanged();
@@ -1819,8 +1816,7 @@ export class SessionCell {
 
   private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
     return outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError',
-        message: outcome.detail ?? (outcome.reason === 'empty_reply' ? EMPTY_REPLY_TEXT : outcome.reason) ?? 'Foreground failed' })
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: failedTurnText(outcome) ?? 'Foreground failed' })
       : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 

@@ -346,6 +346,28 @@ describe('SessionCell prompts', () => {
       expect(cell.lastTurnError).toBe('The model returned nothing. Please try again later.');
     });
 
+    // A reopened session is told how its last turn ended by the record, not by having watched it.
+    it('says the same after the session is reopened', () => {
+      const { cell } = makeCell();
+
+      cell.beginReplay();
+      cell.endReplay(Date.now(), { kind: 'error', reason: 'empty_reply' });
+
+      expect(cell.lastTurnError).toBe('The model returned nothing. Please try again later.');
+    });
+
+    it('fails in a resumed session too: what was replayed is not this turn\'s output', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue(emptyReply);
+      cell.beginReplay();
+      cell.push({ kind: 'message', role: 'assistant', messageId: 'earlier', text: 'an answer from before' });
+      cell.endReplay();
+
+      await cell.prompt({ text: 'and today?' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'empty_reply' });
+    });
+
     it('is finished when the agent showed anything, whatever the count says', async () => {
       const { cell, agent } = makeCell();
       agent.prompt = vi.fn().mockImplementation(async () => {
