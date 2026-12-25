@@ -7,7 +7,7 @@ import { setBrand, type OrganizationBrand } from '../../../../lib/brand'
 import { startStartupMotion, claimStartupBrand, commitStartupContent, discardStartupMotion, hasStartupMotion } from '../../../../lib/startup-motion'
 
 // The edition's own picture: the personal edition has none, so one is stood in for the closed edition here.
-const edition = vi.hoisted(() => ({ startBrandStartup: vi.fn((_host: HTMLElement) => false) }))
+const edition = vi.hoisted(() => ({ startupPicture: vi.fn((): { moves: boolean; read(): Promise<Blob | null> } | null => null) }))
 vi.mock('@gugu/edition/boot', () => edition)
 
 const team: OrganizationBrand = { name: '青澜工作台', slogan: '让每一件事，都有人在做。', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }
@@ -55,7 +55,7 @@ afterEach(async () => {
   discardStartupMotion()
   for (const element of added.splice(0)) element.remove()
   setBrand(null)
-  edition.startBrandStartup.mockReset().mockReturnValue(false)
+  edition.startupPicture.mockReset().mockReturnValue(null)
 })
 
 it('leaves the gugu poster alone with no team look', () => {
@@ -104,19 +104,30 @@ for (const [word, label] of [['', '青澜'], ['ACME Apps', 'ACME Apps'], ['Qygj'
     expect(letters.clipped).toBe(0)
   })
 
-it('shows the edition picture in place of the dot letters until content is ready', async () => {
-  await page.viewport(1280, 840)
+const svgFile = (fill: string) => new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="${fill}"/></svg>`], { type: 'image/svg+xml' })
+/** A team boot: the still first frame is on screen and the edition holds a file. */
+function teamBoot(moves: boolean, read: () => Promise<Blob | null>) {
   setBrand(team)
   localStorage.setItem('gugu.brand.poster', still)
   const boot = mount()
   parseFirstFrameScript()
-  edition.startBrandStartup.mockReturnValue(true)
+  const spy = vi.fn(read)
+  edition.startupPicture.mockReturnValue({ moves, read: spy })
+  return { boot, read: spy }
+}
+const shown = (boot: HTMLElement) => [...boot.querySelectorAll<HTMLImageElement>('[data-startup-brand-picture]')].map(node => node.src.split(':')[0])
+
+it('puts the edition file over the still frame, and draws no dot letters', async () => {
+  await page.viewport(1280, 840)
+  const { boot, read } = teamBoot(false, async () => svgFile('#1f8a9e'))
   const handle = startStartupMotion({ hold: true })!
   expect(handle.frame).toBeNull()
+  expect(shown(boot)).toEqual(['data'])
   await handle.frameReady
+  await expect.poll(() => shown(boot)).toEqual(['blob'])
   handle.reveal()
   expect(startStartupMotion()!.frame).toBeNull()
-  expect(edition.startBrandStartup).toHaveBeenCalledTimes(1)
+  expect(read).toHaveBeenCalledTimes(1)
   expect(boot.querySelector('iframe')).toBeNull()
   const box = boot.querySelector('img')!.getBoundingClientRect()
   expect(box.width).toBeCloseTo(1280 * .52, 0)
@@ -129,6 +140,30 @@ it('shows the edition picture in place of the dot letters until content is ready
   expect(boot.isConnected).toBe(false)
 })
 
+it('leaves a moving picture unread on the still frame with motion turned down', async () => {
+  await reducedMotion(true)
+  const { boot, read } = teamBoot(true, async () => svgFile('#1f8a9e'))
+  await startStartupMotion()!.frameReady
+  expect(read).not.toHaveBeenCalled()
+  expect(shown(boot)).toEqual(['data'])
+})
+
+it.each([
+  ['is not here', () => Promise.resolve(null)],
+  ['does not open', () => Promise.resolve(new Blob(['not a picture'], { type: 'image/png' }))],
+  ['is a video that does not open', () => Promise.resolve(new Blob(['not a video'], { type: 'video/mp4' }))],
+  ['cannot be read', () => Promise.reject(new Error('store closed'))],
+] as const)('keeps the still frame when the file %s', async (_, file) => {
+  const { boot, read } = teamBoot(false, file)
+  const handle = startStartupMotion()!
+  await handle.frameReady
+  await expect.poll(() => read.mock.results[0]?.type).toBeDefined()
+  await new Promise(resolve => setTimeout(resolve, 300))
+  expect(shown(boot)).toEqual(['data'])
+  expect(handle.frame).toBeNull()
+  expect(boot.querySelector('[data-startup-slogan]')).not.toBeNull()
+})
+
 it('starts with the dot letters when what is stored misses fields', async () => {
   setBrand({ name: '青澜', slogan: null } as unknown as OrganizationBrand)
   await reducedMotion(true)
@@ -138,17 +173,3 @@ it('starts with the dot letters when what is stored misses fields', async () => 
   await expect.poll(async () => (await lettersIn(handle.frame!)).pixels).toBeGreaterThan(100)
   expect((await lettersIn(handle.frame!)).label).toBe('青澜')
 })
-
-it('starts with the dot letters when the edition fails to draw its picture', async () => {
-  edition.startBrandStartup.mockImplementation((host: HTMLElement) => {
-    host.append(document.createElement('video'))
-    throw new Error('no picture')
-  })
-  const boot = mount()
-  const handle = startStartupMotion({ initialPhase: 'settled' })!
-  await handle.frameReady
-  expect(handle.frame).not.toBeNull()
-  expect(boot.querySelector('video')).toBeNull()
-  expect(boot.querySelector('[data-startup-slogan]')).not.toBeNull()
-})
-

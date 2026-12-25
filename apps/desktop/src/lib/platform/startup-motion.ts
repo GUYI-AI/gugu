@@ -1,20 +1,29 @@
-import { startBrandStartup } from '@gugu/edition/boot'
+import { startupPicture, type StartupPicture } from '@gugu/edition/boot'
 import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility'
-import { brand, wordWidth } from '../brand'
-import motionDocument from '../startup-motion.html?raw'
+import { brand } from '../brand'
+import { startupWordDocument } from '../startupWord'
 import { rendererLogger } from './log'
 import { mountStartupSlogan } from './startup-slogan'
 
-// This runs while the entry module loads: a throw here would leave a blank window on every launch.
-function editionPicture(host: HTMLElement): boolean {
-  const kept = new Set(host.childNodes)
-  try { return startBrandStartup(host) }
-  catch (error) {
-    rendererLogger('startup').warn({ error: String(error) }, 'the edition could not draw its picture')
-    // Only what the edition added goes: the slogan and the still picture were there before it.
-    for (const node of [...host.childNodes]) if (!kept.has(node)) node.remove()
-    return false
-  }
+/** Puts the edition's file over the still first frame index.html painted; a file that does not open leaves that frame. */
+async function showPicture(host: HTMLElement, picture: StartupPicture): Promise<void> {
+  const blob = await picture.read()
+  if (!blob || !host.isConnected) return
+  const video = blob.type.startsWith('video/')
+  const element = document.createElement(video ? 'video' : 'img')
+  const opened = new Promise<boolean>(resolve => {
+    element.addEventListener(video ? 'loadeddata' : 'load', () => resolve(true), { once: true })
+    element.addEventListener('error', () => resolve(false), { once: true })
+  })
+  const src = URL.createObjectURL(blob)
+  element.setAttribute('data-startup-brand-picture', '')
+  if (element instanceof HTMLVideoElement) Object.assign(element, { muted: true, loop: true, playsInline: true, preload: 'auto', src })
+  else Object.assign(element, { alt: '', src })
+  if (!await opened) return URL.revokeObjectURL(src)
+  if (!host.isConnected) return
+  host.querySelector(':scope > [data-startup-brand-picture]')?.remove()
+  host.append(element)
+  if (element instanceof HTMLVideoElement) void element.play().catch(() => {})
 }
 
 type StartupMotionOptions = {
@@ -126,9 +135,14 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
     state.held = Boolean(options.hold)
     state.attemptId = options.attemptId ?? crypto.randomUUID()
     state.host.style.backgroundColor = palette.background
-    state.picture = editionPicture(state.host)
-    if (state.picture) reportPictureReady(state)
-    else mountDotLetters(state, options, palette)
+    const picture = startupPicture()
+    state.picture = Boolean(picture)
+    if (!picture) mountDotLetters(state, options, palette)
+    else {
+      if (!(picture.moves && matchMedia('(prefers-reduced-motion: reduce)').matches))
+        void showPicture(state.host, picture).catch(error => rendererLogger('startup').warn({ error: String(error) }, 'the startup picture could not be read'))
+      reportPictureReady(state)
+    }
   }
   return { frame: state.frame, frameReady: state.readyPromise, reveal: () => {
     if (!state.ready || state.revealed || state.discarded || !state.host.isConnected) return
@@ -163,15 +177,7 @@ function mountDotLetters(state: StartupState, options: StartupMotionOptions, pal
   sizeFrame()
   window.addEventListener('resize', sizeFrame)
   state.cleanup.push(() => window.removeEventListener('resize', sizeFrame))
-  frame.srcdoc = motionDocument
-    .replaceAll('__MOTION_RGB__', palette.foregroundRgb)
-    .replaceAll('__MOTION_BG__', palette.background)
-    .replaceAll('__STARTUP_PHASE__', options.initialPhase ?? 'assemble')
-    .replaceAll('__STARTUP_HOLD__', options.hold ? 'true' : 'false')
-    .replaceAll('__STARTUP_ATTEMPT__', state.attemptId)
-    // Typed by a team admin and placed inside a script: as a JSON string, with no way to close the tag.
-    .replace('__STARTUP_WORD__', () => JSON.stringify(word).replaceAll('<', '\\u003c'))
-    .replace('__STARTUP_WIDE__', String(wordWidth(word) > Array.from(word).length))
+  frame.srcdoc = startupWordDocument(word, palette.foregroundRgb, { background: palette.background, phase: options.initialPhase, hold: options.hold, attemptId: state.attemptId })
   const onMessage = (event: MessageEvent<Partial<Record<'attemptId' | 'type' | 'message', unknown>> | null>) => {
     if (event.source !== frame.contentWindow || event.data?.attemptId !== state.attemptId || state.discarded || !state.host.isConnected) return
     if (event.data.type === 'gugu-startup-error') {
