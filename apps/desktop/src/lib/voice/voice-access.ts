@@ -1,6 +1,7 @@
 import type { VoiceConnection, VoiceSocket } from './realtime-transcription'
 import { getRendererSession } from '@/lib/sessionPublication'
 
+const TEAM_LIMITS: ReadonlySet<string> = new Set(['team_member_monthly_cap_reached', 'team_credits_exhausted'])
 export class VoiceAccessError extends Error {
   constructor(readonly reason: string, readonly retryable = false) { super('Voice access failed') }
 }
@@ -167,7 +168,9 @@ export async function gatewayVoiceInvoke(body: Record<string, unknown>, userId =
   } catch { throw new VoiceAccessError('gateway_unreachable', true) }
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {
-    const reason = typeof payload.reason === 'string' ? payload.reason : 'internal'
+    // A team account's refusal says which limit it is in `reason_code`; `reason` alone would offer a personal top-up.
+    const reason = typeof payload.reason_code === 'string' && TEAM_LIMITS.has(payload.reason_code) ? payload.reason_code
+      : typeof payload.reason === 'string' ? payload.reason : 'internal'
     throw new VoiceAccessError(reason, ['gateway_busy', 'gateway_unreachable', 'internal', 'session_ended'].includes(reason))
   }
   return payload
