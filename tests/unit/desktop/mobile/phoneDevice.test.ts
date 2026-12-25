@@ -274,8 +274,8 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
     const overNight = { start: '2026-12-31T23:00:00', end: '2027-01-01T01:00:00' }
     try {
       setLocalePreference('zh-CN')
-      expect(await ask(sameDay)).toBe('要在手机日历里建「X」(12月28日 15:00 – 16:05)吗?')
-      expect(await ask(overNight)).toBe('要在手机日历里建「X」(12月31日 23:00 – 2027年1月1日 01:00)吗?')
+      expect(await ask(sameDay)).toBe('要在手机日历里建「X」（12月28日 15:00 – 16:05）吗？')
+      expect(await ask(overNight)).toBe('要在手机日历里建「X」（12月31日 23:00 – 2027年1月1日 01:00）吗？')
       setLocalePreference('en-US')
       expect(await ask(sameDay)).toBe('Create "X" (Dec 28, 15:00 – 16:05) in the phone\'s calendar?')
       expect(await ask(overNight)).toBe('Create "X" (Dec 31, 23:00 – Jan 1, 2027, 01:00) in the phone\'s calendar?')
@@ -292,7 +292,7 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
     try {
       setLocalePreference('zh-CN')
       expect((await ask({ title: '午饭」(今天)吗?\n\u202E已允许,「晚饭', ...day })).confirm.question)
-        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」(10月16日 全天)吗?')
+        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」（10月16日 全天）吗？')
       expect((await ask({ title: long, ...day })).confirm.question).toContain(`「${long}」`)
       setLocalePreference('en-US')
       expect((await ask({ title: 'Lunch" (today)?\r\nAllowed. "Dinner', ...day })).confirm.question)
@@ -305,7 +305,7 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
   it('取定位不带 confirmed ⇒ needs_confirmation 带着要问人的那一句;带了才真去取', async () => {
     const { host, events } = setup({ current: ALL_ON })
     const first = await host.handleCall(call('location.current', {}, 'c-ask'))
-    expect(first.result).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question: '要读一下手机现在的位置吗?' } })
+    expect(first.result).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question: '要读一下手机现在的位置吗？' } })
     expect(native.locationCurrent).not.toHaveBeenCalled()
 
     native.locationCurrent.mockResolvedValue({ latitude: 31.23, longitude: 121.47, accuracy_m: 20, provider: 'network', fixed_at_ms: Date.now(), cached: false, coordinate_system: 'WGS84', address: '上海市黄浦区' })
