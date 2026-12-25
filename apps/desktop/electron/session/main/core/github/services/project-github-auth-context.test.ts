@@ -1,5 +1,6 @@
 import { err, ok } from '@gugu/session-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveProjectGitHubAuthContext } from './project-github-auth-context';
 import type { ProjectSettings } from '@shared/core/project-settings/project-settings';
 import {
   ProjectGitHubAuthContextResolver,
@@ -9,6 +10,13 @@ import {
 type FakeProject = {
   settings: { get(): Promise<ProjectSettings> };
 };
+
+const mounted = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, bind: vi.fn() }));
+vi.mock('@main/core/projects/project-manager', () => ({
+  projectManager: { getProject: () => ({ settings: { get: async () => mounted.settings } }) },
+}));
+vi.mock('./project-github-account-backfill-instance', () => ({ backfillGitHubAccount: mounted.bind }));
+vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 
 class FakeProjectLookup {
   private readonly projects = new Map<string, FakeProject>();
@@ -105,5 +113,27 @@ describe('ProjectGitHubAuthContextResolver', () => {
       projectId: 'project-1',
       error: 'settings failed',
     });
+  });
+});
+
+describe('resolveProjectGitHubAuthContext', () => {
+  beforeEach(() => {
+    mounted.settings = {};
+    mounted.bind.mockReset();
+  });
+
+  it('binds an account connected after the project was opened', async () => {
+    mounted.bind.mockImplementation(async () => {
+      mounted.settings = { githubAccountId: 'github.com:42' };
+    });
+
+    await expect(resolveProjectGitHubAuthContext('project-1')).resolves.toEqual(ok({ accountId: 'github.com:42' }));
+  });
+
+  it('leaves a project that turned GitHub off alone', async () => {
+    mounted.settings = { githubAccountId: null };
+
+    await expect(resolveProjectGitHubAuthContext('project-1')).resolves.toMatchObject({ error: { type: 'disabled' } });
+    expect(mounted.bind).not.toHaveBeenCalled();
   });
 });

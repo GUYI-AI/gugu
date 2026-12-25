@@ -225,7 +225,7 @@ async function backToBase(exec: BoundExec, base: string, mergedHead: string, del
   return done(base, !covered);
 }
 
-async function succeeds(exec: BoundExec, args: string[]): Promise<boolean> {
+export async function succeeds(exec: BoundExec, args: string[]): Promise<boolean> {
   try {
     await exec.exec(args);
     return true;
@@ -234,7 +234,7 @@ async function succeeds(exec: BoundExec, args: string[]): Promise<boolean> {
   }
 }
 
-async function currentBranch(exec: BoundExec): Promise<string | null> {
+export async function currentBranch(exec: BoundExec): Promise<string | null> {
   try {
     return (await exec.exec(['symbolic-ref', '--short', '-q', 'HEAD'])).stdout.trim() || null;
   } catch {

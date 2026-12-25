@@ -17,9 +17,11 @@ import {
 } from './errors';
 import type { GitOnError, GitRepository } from './git-repository';
 import {
+  currentBranch,
   listWorktrees,
   readBranchState,
   runBranchAction,
+  succeeds,
   type BranchAction,
   type BranchActionError,
   type BranchActionOutcome,
@@ -531,8 +533,8 @@ export class GitWorktree implements IGitWorktree {
   ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>> {
     try {
       // A branch the remote does not have yet is published: a bare `git push` refuses one that tracks nothing.
-      const branch = remote && (await this.exec.exec(['symbolic-ref', '--short', '-q', 'HEAD']).then(({ stdout }) => stdout.trim(), () => ''));
-      const publish = branch && (await this.exec.exec(['rev-parse', '-q', '--verify', `refs/remotes/${remote}/${branch}`]).then(() => false, () => true));
+      const branch = remote && (await currentBranch(this.exec));
+      const publish = branch && !(await succeeds(this.exec, ['rev-parse', '-q', '--verify', `refs/remotes/${remote}/${branch}`]));
       const target = publish ? ['--set-upstream', remote!, 'HEAD'] : remote ? [remote] : [];
       const { stdout, stderr } = await this.exec.exec(['push', ...target]);
       return ok({ output: stdout || stderr, sequences: await this.refreshAfterHistoryChange() });
