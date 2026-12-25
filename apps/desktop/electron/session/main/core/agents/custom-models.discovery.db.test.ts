@@ -6,6 +6,8 @@ import { eq } from 'drizzle-orm';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { providerAccounts, sessions } from '@main/db/schema';
 import { customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { SecretUnreadableError } from '@main/core/secrets/secret-unreadable';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
@@ -442,4 +444,24 @@ it('confirms a missing-key candidate with a typed key and does not rediscover it
   const saved = await saveCustomModel({ id: found.id, name: found.name, preset: found.preset, endpoints: found.endpoints, models: found.models, apiKey: KEY });
   vi.stubEnv('ACME_API_KEY', KEY);
   expect((await listCustomModels()).map(model => model.id)).toEqual([saved.id]);
+});
+
+it('refuses to start on a key that cannot be decrypted, by its reason, until the person types it again', async () => {
+  const acme = { name: 'Acme', preset: null, endpoints: [{ protocol: 'openai-responses' as const, baseUrl: ACME }], models: [{ id: 'm' }] };
+  const saved = await saveCustomModel({ ...acme, apiKey: KEY });
+  session('s', 'codex', customModelOptionId({ connectionId: saved.id, modelId: 'm' }));
+  // Only the bytes sealed before are unreadable: what is typed now is sealed with today's key.
+  const store = state.fixture!.secretStore;
+  const reading = vi.spyOn(store, 'getSecret').mockImplementation(async (key) => {
+    const secret = store.secrets.get(key) ?? null;
+    if (secret === KEY) throw new SecretUnreadableError('cannot decrypt');
+    return secret;
+  });
+  const failure: Error = await resolveCustomModel('codex', 's').then(() => { throw new Error('started'); }, (error) => error);
+  expect(guguReasonInText(failure.message)).toBe('key-unreadable');
+  expect(failure.message).toContain('Enter it again');
+  await saveCustomModel({ ...acme, id: saved.id, apiKey: ROTATED });
+  expect((await resolveCustomModel('codex', 's'))?.models[0]).toBe('m');
+  reading.mockRejectedValue(new Error('LOCKED'));
+  await expect(resolveCustomModel('codex', 's')).rejects.toThrow(/^LOCKED$/);
 });
