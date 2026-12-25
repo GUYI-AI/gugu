@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { HOME } from '@gugu/core/local/state/localData'
 import { carryMachineHome } from '../../../../apps/desktop/electron/account-process/account-home-carry'
 
 // A computer that ran its accounts in the window kept their agents in the machine's home; an account's own process
@@ -52,6 +53,17 @@ describe('carrying the machine\'s home into an account\'s', () => {
     for (const cache of ['agent-homes', 'file-store', 'file-cache', 'attachments', 'device-reads', 'project-files']) expect(existsSync(path.join(home, cache))).toBe(false)
     expect(readFileSync(path.join(home, 'integration-tools', 'dws', 'home', 'sign-in.json'), 'utf8')).toBe('tool sign-in')
     expect(roster(machine).sort()).toEqual(['mine', 'theirs', 'unrecorded'])
+  })
+
+  it('leaves exactly what is not an account\'s, and carries a name the list does not know', async () => {
+    const left = ['acp-bridges', 'agent-homes', 'agents', 'attachments', 'auth.json', 'bin', 'cache', 'capability-packages', 'desktop-user-data-path',
+      'device-reads', 'device-runtime-owner.json', 'devices', 'engine-pids', 'file-cache', 'file-store', 'project-files']
+    // The roster and the sign-ins are carried agent by agent (above).
+    const names = [...Object.keys(HOME).filter(name => name !== 'agents.json'), 'from-another-version']
+    rmSync(machine, { recursive: true })
+    for (const name of names) write(path.join(machine, name), name)
+    await carryMachineHome(machine, home, A)
+    expect(names.filter(name => !existsSync(path.join(home, name))).sort()).toEqual([...left, 'runtime-sessions'].sort())
   })
 
   it('gives an unrecorded agent only to the account the machine last ran for', async () => {

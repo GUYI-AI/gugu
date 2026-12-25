@@ -3,7 +3,6 @@ import { appsService } from './apps-root';
 import { appPageProtocol, desktopSessionPages, log, nativeSessionPageForScreen, projectEvents,
   serverBrowserFactory, sessionEvents, sessionActions } from '../session-extension-services';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
-import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import { appPagePresentation } from '../app-pages/bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
@@ -11,6 +10,7 @@ import { sessionAppPageViewport } from '@shared/extensions/session-app-page-view
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 import { setAgentBrowserState } from '../browser/agent-browser-state';
 import { heldTaskPage } from '../browser/held-task-page';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
 export const appSessionAppPages = new SessionAppPages(appId => {
@@ -103,7 +103,7 @@ export async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
     const createServerSessionBrowser = await serverBrowserFactory();
     const { findAppBrowser } = await import('../../../../foundation/server/app-browser');
     serverBrowser ??= createServerSessionBrowser({ binary: () => findAppBrowser(process.env), log,
-      profile: path.join(app.getPath('userData'), 'TaskBrowser') });
+      profile: dataPath(app.getPath('userData'), 'TaskBrowser') });
   }
   return serverBrowser;
 }

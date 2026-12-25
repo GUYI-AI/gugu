@@ -14,6 +14,7 @@ import { sessionDataDirFor } from '../../shared/session-layout'
 import type { WindowAppearance } from '../foundation/window-appearance'
 import type { VoiceCallAnnouncement } from '../account-ready'
 import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -161,7 +162,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
   /** The account's process, its first line written; `ended` settles once, however it ends. Its directory is made. */
   function spawnAccount(accountId: string, first: object): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
-    const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
+    const logFile = dataPath(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)
     let child: ChildProcess
@@ -170,7 +171,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         '--require', path.join(deps.distDir, 'server-boot.cjs'), path.join(deps.distDir, 'server.js'), 'desktop-account',
       ], {
         env: {
-          ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes'),
+          ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: dataPath(deps.userData, 'account-processes'),
           // Its own home is in its directory (applyAccountEnv); its harnesses stay in the window's (config-root.ts @@@agent-homes-shared).
           GUGU_MACHINE_HOME: resolveGuguHome(deps.env),
           GUGU_TASK_HOST_APP_PATH: deps.app.path, GUGU_TASK_HOST_VERSION: deps.app.version, GUGU_TASK_HOST_PACKAGED: deps.app.packaged ? '1' : '0',

@@ -335,6 +335,7 @@ import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
 import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
 import { holdDirectory, releaseDirectory } from './server/server-account-instance-lock'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 // Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window, or an
 // account process that already holds its directory; the kernel lets it go when this process ends.
@@ -349,7 +350,7 @@ const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPoi
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
 // installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
 // 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
-const logDir = join(app.getPath('userData'), 'logs')
+const logDir = dataPath(app.getPath('userData'), 'logs')
 initLogging({
   dir: logDir,
   // 生产/开发由 app.isPackaged 判(打包后 NODE_ENV 是 undefined,靠它会把生产当成 dev)
@@ -767,7 +768,7 @@ const { appPresence } = registerWindowChromeIpcHandlers({
 const betaTypingDiagnosticsEnabled = typingDiagnosticsEnabled(BETA_TYPING_DIAGNOSTICS_BUILD, process.env.GUGU_TYPING_DIAGNOSTICS)
 const typingDiagnostics = createBetaTypingDiagnosticsHandler({
   enabled: betaTypingDiagnosticsEnabled,
-  directory: () => join(app.getPath('userData'), 'diagnostics', 'typing'),
+  directory: () => dataPath(app.getPath('userData'), 'diagnostics', 'typing'),
   mainWindowId: () => state.mainWindow && !state.mainWindow.isDestroyed() ? state.mainWindow.webContents.id : undefined,
   version: app.getVersion(),
   captureTarget: () => state.mainWindow && !state.mainWindow.isDestroyed() ? state.mainWindow.webContents : null,
@@ -815,7 +816,7 @@ const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
   recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
-    directory: join(app.getPath('userData'), 'recordings'),
+    directory: dataPath(app.getPath('userData'), 'recordings'),
     ownerId: async () => (await readAuth())?.userId ?? null,
     logged: event => recordingLog.info(event, 'phone recording chunk staged'),
   }),

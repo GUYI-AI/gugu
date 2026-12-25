@@ -4,13 +4,14 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
 import { BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX } from '@shared/browser';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 const PERSIST_PREFIX = 'persist:';
 const CURRENT_DIR_PREFIX = BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 const LEGACY_DIR_PREFIX = LEGACY_BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 
 function defaultPartitionsDir(): string {
-  return join(app.getPath('userData'), 'Partitions');
+  return dataPath(app.getPath('userData'), 'Partitions');
 }
 
 function isKeptPartition(name: string, dirPrefix: string): boolean {

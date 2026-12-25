@@ -27,6 +27,7 @@ import { sessionpageSurfaceKey } from './session-surface'
 import { platformAudioTranscription } from './sessionpage-platform-transcription'
 import { platformVideoGeneration } from './sessionpage-platform-video'
 import { platformImageGeneration } from './sessionpage-platform-image'
+import { dataPath, homePath } from '@gugu/core/local/state/localData'
 
 export function installDesktopFileHost({
   readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
@@ -40,14 +41,14 @@ export function installDesktopFileHost({
   readOwnSessionExecution?: (sessionId: string) => Promise<unknown> | undefined
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
-  const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
+  const remoteFileTempRoot = dataPath(app.getPath('userData'), 'cache', 'remote-files')
   // @@@offline-now: main's file reads ask the system whether it is offline, and spend no retries then.
   setFileReadsOffline(() => !systemOnline())
   const downloads = join(app.getPath('downloads'), '咕咕')
   const desktopFiles = createDesktopFileAccess({ auth: readAuth, accountProcessDevice, tempRoot: remoteFileTempRoot, downloads,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
-    deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+    deviceStore: homePath(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
     settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
