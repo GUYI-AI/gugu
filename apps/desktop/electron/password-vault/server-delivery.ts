@@ -63,7 +63,7 @@ export type WindowFill = z.infer<typeof windowFillSchema>
 /** The app's own use of the vault in the account's process (a connector's token, an App's saved credential): the calls of
  * `passwordVaultForHost`, one credential at a time. Over the window's own link only, as filling in is. */
 export const windowHostSchema = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('hostList'), site: z.string().min(1).max(253).optional() }),
+  z.strictObject({ op: z.literal('hostList'), site: z.string().min(1).max(253) }),
   z.strictObject({ op: z.literal('hostSecret'), credentialId: z.string().uuid(), site: z.string().min(1).max(260) }),
   z.strictObject({ op: z.literal('hostSave'), input: z.strictObject({ origin: z.string().url(), name: z.string().max(200), account: z.string().max(4096), password: z.string().max(65536) }),
     credentialId: z.string().uuid().optional() }),

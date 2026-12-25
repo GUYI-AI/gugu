@@ -9,7 +9,7 @@ describe('hostPasswordVault', () => {
   it('rejects every call with the vault error UNAVAILABLE until the host binds its vault', async () => {
     expect(ContractsVaultError).toBe(VaultError);
     for (const call of [
-      () => hostPasswordVault.list(),
+      () => hostPasswordVault.list('example.com'),
       () => hostPasswordVault.save(input),
       () => hostPasswordVault.secret('credential-1', 'example.com'),
       () => hostPasswordVault.remove('credential-1'),

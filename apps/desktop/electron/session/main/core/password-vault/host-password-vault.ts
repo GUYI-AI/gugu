@@ -5,7 +5,9 @@
 import { VaultError } from '../../../../foundation/password-vault/vault-error';
 import type { passwordVaultForHost } from '../../../../password-vault/beta-host';
 
-export type HostPasswordVault = Pick<typeof passwordVaultForHost, 'list' | 'save' | 'secret' | 'remove'>;
+type Vault = typeof passwordVaultForHost;
+/** `list` is asked for one website: the session backend has no use for all of them. */
+export type HostPasswordVault = Pick<Vault, 'save' | 'secret' | 'remove'> & { list(site: string): ReturnType<Vault['list']> };
 
 let bound: HostPasswordVault | null = null;
 

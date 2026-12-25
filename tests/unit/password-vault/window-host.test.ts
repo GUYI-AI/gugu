@@ -76,7 +76,7 @@ describe('the app in an account\'s own process uses the vault the window keeps',
     const id = await vault.save(github), other = await vault.save({ ...github, origin: 'https://mail.example', password: 'canary-mail' })
     const listed = await vault.list('github.com')
     expect(listed).toMatchObject([{ id, name: 'GitHub', origin: 'https://github.com', account: 'mona' }])
-    expect(JSON.stringify(await vault.list())).not.toContain('canary')
+    expect(JSON.stringify([listed, await vault.list('mail.example')])).not.toContain('canary')
     await expect(vault.secret(id, 'github.com')).resolves.toBe(token)
     await expect(vault.save({ ...github, password: 'canary-new' }, id)).resolves.toBe(id)
     await expect(vault.secret(id, 'github.com')).resolves.toBe('canary-new')
@@ -86,10 +86,16 @@ describe('the app in an account\'s own process uses the vault the window keeps',
       await expect(vault.secret(credential, site)).resolves.toBeNull()
   })
 
+  it('lists for one website only', async () => {
+    await vault.save(github)
+    expect(JSON.stringify(await answerPasswordWindowCall({ op: 'hostList' }, a))).not.toContain('mona')
+    expect(JSON.stringify(await answerPasswordWindowCall({ op: 'hostList', site: 'github.com' }, a))).toContain('mona')
+  })
+
   it('answers nothing of an account the window does not show', async () => {
     const id = await vault.save(github)
     await show(b)
-    for (const call of [() => vault.secret(id, 'github.com'), () => vault.list(), () => vault.save(github), () => vault.remove(id)])
+    for (const call of [() => vault.secret(id, 'github.com'), () => vault.list('github.com'), () => vault.save(github), () => vault.remove(id)])
       expect(await refused(call())).toMatchObject({ code: WINDOW_ACCOUNT_NOT_SHOWN })
     expect(await kept()).toEqual([])
     await show(a)
@@ -103,7 +109,7 @@ describe('the app in an account\'s own process uses the vault the window keeps',
 
   it('is not asked by another machine of the account', async () => {
     const id = await vault.save(github)
-    for (const payload of [{ op: 'hostSecret', credentialId: id, site: 'github.com' }, { op: 'hostList' }, { op: 'hostRemove', credentialId: id }]) {
+    for (const payload of [{ op: 'hostSecret', credentialId: id, site: 'github.com' }, { op: 'hostList', site: 'github.com' }, { op: 'hostRemove', credentialId: id }]) {
       const answer = await passwordWindowRelayHandlers()[PASSWORD_AGENT_RPC]!(payload, { request: { user_id: a } } as never)
       expect(answer).toHaveProperty('error')
       expect(JSON.stringify(answer)).not.toContain('canary')

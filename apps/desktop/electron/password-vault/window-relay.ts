@@ -2,7 +2,7 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { PASSWORD_SAVE_CARD_RPC } from '@gugu/core/shared/passwordCardCipher'
 import { callWindow } from '../server/window-calls'
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
-import type { passwordVaultForHost } from './beta-host'
+import type { HostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { VaultError, type VaultCode } from './contracts'
 import { passwordCardUnavailable } from './save-card-host'
 import { PASSWORD_AGENT_RPC, PASSWORD_DESKTOP_AWAY, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError, type WindowHost, type WindowRelay } from './server-delivery'
@@ -30,8 +30,8 @@ async function askVault(asked: WindowHost): Promise<unknown> {
   return answer.result
 }
 /** The vault for the app itself in an account's own process (`passwordVaultForHost` in the window): each call asks the window, nothing is kept here. */
-export const passwordVaultOfWindow: typeof passwordVaultForHost = Object.freeze({
-  list: async (site) => await askVault({ op: 'hostList', ...(site === undefined ? {} : { site }) }) as Awaited<ReturnType<typeof passwordVaultForHost.list>>,
+export const passwordVaultOfWindow: HostPasswordVault = Object.freeze({
+  list: async (site) => await askVault({ op: 'hostList', site }) as Awaited<ReturnType<HostPasswordVault['list']>>,
   save: async (input, credentialId) => await askVault({ op: 'hostSave', input, ...(credentialId ? { credentialId } : {}) }) as string,
   secret: async (credentialId, site) => await askVault({ op: 'hostSecret', credentialId, site }) as string | null,
   remove: async (credentialId) => { await askVault({ op: 'hostRemove', credentialId }) },
