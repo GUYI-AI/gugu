@@ -531,10 +531,11 @@ jobs:
           test -x "$RUNNER_TEMP/test-chrome"
           echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/test-chrome" >> "$GITHUB_ENV"
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - name: Agent screenshot regression on the image's Chrome
+      - name: Agent screenshot and server login regressions on the image's Chrome
         run: >-
           pnpm exec vitest run --project session-main --shard=${{ matrix.shard }}/4 --passWithNoTests
           apps/desktop/electron/session/main/core/browser/agent-capture.real-chrome.test.ts
+          apps/desktop/electron/session/main/core/browser/server-private-login.real-chrome.test.ts
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}

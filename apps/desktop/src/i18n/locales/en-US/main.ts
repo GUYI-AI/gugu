@@ -378,7 +378,7 @@ export default {
       "loadFailed": "Could not load agents",
       "actionFailed": "Action failed",
       "tasks": "Agents",
-      "agentSettings": "Agent settings",
+      "agentDetails": "Details",
       "menu": "More",
       "cancel": "Cancel",
       "stop": "Stop current agent",
