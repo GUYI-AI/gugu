@@ -38,15 +38,10 @@
   white-space: nowrap;
 }
 
+/* A short title stays centred; a long one gives way to what sits beside it, however wide that is. */
 .gg-pane-header[data-centered] {
-  --session-header-side-width: var(--control-h-touch);
   display: grid;
-  grid-template-columns: var(--session-header-side-width) minmax(0, 1fr) var(--session-header-side-width);
-}
-/* 两侧槽按真实动作个数定宽。菜单开着时 Base UI 在触发钮前后插两个隐藏的 focus guard span:不占位,❌ 算进个数 ——
-   算进去,⋯ 一打开两侧就各宽一格,居中的标题跟着重新截断。 */
-.gg-pane-header[data-centered]:has(> .gg-pane-actions > :nth-child(2 of :not([data-base-ui-focus-guard]))) {
-  --session-header-side-width: calc(var(--control-h-touch) * 2 + 2px);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
 }
 .gg-pane-header[data-centered] > .gg-pane-heading {
   grid-area: 1 / 2;
