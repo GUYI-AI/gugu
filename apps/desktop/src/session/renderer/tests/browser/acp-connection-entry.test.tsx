@@ -39,7 +39,7 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({
 
 Object.defineProperty(window, 'electronAPI', {
   configurable: true,
-  value: { invoke: async () => [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
+  value: { invoke: async (channel: string) => channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false } : [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
     subscribeAppActive: (listener: (active: boolean) => void) => { listener(true); return () => {} },
   },
 })

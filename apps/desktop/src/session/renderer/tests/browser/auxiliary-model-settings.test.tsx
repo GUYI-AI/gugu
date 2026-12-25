@@ -37,7 +37,7 @@ vi.mock('@renderer/lib/ipc', async importOriginal => ({
     },
   } },
 }));
-// The account's catalog, read on this device (no signed-in account in this card's fixture).
+// The account's catalog, given by this fixture.
 vi.mock('@/lib/agentModelReplicas', async () => {
   const { replica } = await import('@/lib/replica');
   return { platformModels: replica({ name: 'auxiliary-models-catalog', scope: 'device', read: async () => state.catalog }) };
@@ -95,7 +95,7 @@ it('shows a failed write and restores the stored default', async () => {
   renderCard();
   state.failSave = true;
   await choose('Reviewer A Reviewer A');
-  await expect.element(page.getByRole('alert')).toHaveTextContent('Settings write refused');
+  await expect.element(page.getByRole('alert').filter({ hasText: 'Settings write refused' })).toHaveTextContent('Settings write refused');
   expect(state.selection).toBeNull();
   await expect.element(page.getByTestId('auto-review-model')).toHaveTextContent('Default (recommended)');
 });
