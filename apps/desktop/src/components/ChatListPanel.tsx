@@ -30,7 +30,7 @@ import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
 import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
 import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
-import { phoneRunningRows } from '@/mobile/phoneRunningRows'
+import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
@@ -192,9 +192,9 @@ export function ChatListPanel({
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
-  // the peers of the private chats. A group row draws none, so its agent members are not followed here.
-  const followed = useMemo(() => mobile ? membership.agentIds.concat([...agentHomes.bornIn.keys()]) : membership.agentIds,
-    [mobile, agentHomes.bornIn, membership.agentIds])
+  // the peers of the private chats. A group row draws none; only the phone's running count follows group members.
+  const groupSeats = useGroupAgentSeats(useMemo(() => mobile ? chats.filter((chat) => chat.kind === 'group').map((chat) => chat.id) : [], [mobile, chats]))
+  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat()), [groupSeats, membership.agentIds])
   const agentStatuses = useAgentDisplayStatuses(followed)
   const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   const [showGroupModal, setShowGroupModal] = useState<boolean | string>(false)
@@ -271,7 +271,7 @@ export function ChatListPanel({
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedMatches = pinnedChats.filter(matchesFilters)
   const normalMatches = normalChats.filter(matchesFilters)
-  const running = mobile ? phoneRunningRows(chats, pinnedMatches.concat(normalMatches), agentStatuses, agentHomes.bornIn) : null
+  const running = mobile ? phoneRunningRows(pinnedMatches.concat(normalMatches), agentStatuses, groupSeats) : null
   const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
   const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)

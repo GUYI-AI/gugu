@@ -9,6 +9,7 @@ import '@renderer/lib/stores/app-state'
 import { ChatListPanel } from '../../../apps/desktop/src/components/ChatListPanel'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto, unread } from '../../support/testHarness'
+import { bindTestRosters, rosterOf } from '../../support/rosterCells'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
 vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsRead: state.read }))
@@ -271,4 +272,34 @@ it('keeps the running filter reversible when the last visible agent goes idle', 
   await clickElement(filter()!)
   expect(h.container.querySelector('[data-chat-row="group"]')).toBeTruthy()
   expect(filter()).toBeNull()
+})
+
+it('counts every agent its group running bars and private chats show working, sub-agents included', async () => {
+  // `child` was spawned by `lead`'s task, so the task list files it under that task rather than under a group.
+  state.sessions = [
+    { conversationId: 'lead-task', parentConversationId: null, bornInChatId: 'group', agent: { userId: 'lead' } },
+    { conversationId: 'child-task', parentConversationId: 'lead-task', bornInChatId: 'group', agent: { userId: 'child' } },
+  ] as SessionpageSessionSummary[]
+  const agents = (...ids: string[]) => ({ humans: [], agents: ids.map(id => ({ id, role: 'member' as const, type: 'agent' as const, account_status: 'active' as const, listen_mode: 'active' as const })) })
+  const rooms: Record<string, ReturnType<typeof rosterOf>> = {
+    group: rosterOf('group', agents('lead', 'child', 'resting')),
+    second: rosterOf('second', agents('child')),
+    quiet: rosterOf('quiet', agents('resting')),
+  }
+  const unbind = bindTestRosters('user-1', id => rooms[id] ?? null, true)
+  try {
+    const second = chat({ id: 'second', kind: 'group', name: 'Release' })
+    const quiet = chat({ id: 'quiet', kind: 'group', name: 'Archive' })
+    const dm = chat({ id: 'solo-chat', kind: 'dm', peer_user_id: 'solo', last_message_at: '2026-06-05T00:00:00Z' })
+    state.statuses = { lead: 'working', child: 'working', resting: 'idle', solo: 'working' }
+    await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true }), {
+      chat: { chats: [source, second, quiet, dm], identitiesById: { solo: displayIdentity('solo', { type: 'agent', display_name: 'Solo' }) } },
+      contacts: {},
+    })
+    const filter = h.container.querySelector<HTMLButtonElement>('[data-testid="phone-running-only"]')!
+    expect(filter.textContent).toBe('3')
+    await clickElement(filter)
+    expect([...h.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map(row => row.dataset.chatRow).sort())
+      .toEqual(['group', 'second', 'solo-chat'])
+  } finally { unbind() }
 })
