@@ -381,6 +381,7 @@ function CreateOnMachine({
       const submittedDraft = draft.current
       // Where this draft keeps what its card already put into a chat's folder, across a try that made no session.
       const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
+      const picks = creationDraft?.picks
       submittedDraft?.hold(originalText, files)
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
       if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt) {
@@ -447,7 +448,7 @@ function CreateOnMachine({
           firstPrompt = { id: sent.id, text, sentAt }
         }
         submittedDraft?.accepted(originalText, files)
-        creationDraft?.completeHandoff()
+        if (picks) creationDraft?.completeHandoff(picks)
         if (page.active) onCreated(device, result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
       } catch (err) {
         const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null

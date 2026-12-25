@@ -3343,17 +3343,37 @@ describe('the permission picked in the box is the one the agent starts with', ()
     expect(startedAs('codex')).toBe(ASK.codex);
   });
 
-  it('a scheduled task, which has no draft', async () => {
-    let state!: InitialSessionState;
-    function Form({ projectId }: { projectId: string }) {
-      state = useInitialSessionState(projectId, 'codex', true, { resetPromptOnProjectChange: false, unattended: true });
-      return null;
-    }
-    await act(async () => root.render(React.createElement(Form, { projectId: 'project-1' })));
-    expect(state.permissionMode).toBe('full-access');
-    await act(async () => state.setPermissionMode('read-only'));
-    await act(async () => root.render(React.createElement(Form, { projectId: 'project-2' })));
-    expect(state.permissionMode).toBe('read-only');
+  it.each(['codex', 'claude'] as const)('%s, picked for the next one while the last is still being created', async (engine) => {
+    let created!: () => void;
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((resolve) => { created = resolve; }));
+    composerDrafts.set('box', 'the first');
+    await render({ engine, projectId: 'project-1' });
+    await send();
+    await act(async () => composerDrafts.forKey('box').setPrompt('the second'));
+    await pickAsk();
+    await act(async () => created());
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    mocks.createSession.mockClear();
+    await send();
+    expect(startedAs(engine)).toBe(ASK[engine]);
+  });
+
+  it('picked for the first and left alone: the next one opens with it, and shows nothing else on the way', async () => {
+    let created!: () => void;
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((resolve) => { created = resolve; }));
+    remember({ provider: 'codex', permissionMode: 'full-access' });
+    composerDrafts.set('box', 'the first');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await send();
+    await act(async () => composerDrafts.forKey('box').setPrompt('the second'));
+    const shown = new Set<unknown>();
+    let props = mocks.lastChatComposerProps;
+    Object.defineProperty(mocks, 'lastChatComposerProps', { configurable: true, get: () => props, set: (next: ChatComposerProps) => { props = next; shown.add(next.selectedPermissionMode); } });
+    try { await act(async () => created()); }
+    finally { Object.defineProperty(mocks, 'lastChatComposerProps', { configurable: true, writable: true, value: props }); }
+    expect(composerDrafts.forKey('box').permissionMode).toBeNull();
+    expect([...shown]).toEqual(['read-only']);
   });
 
   it('is gone with the sent draft: a box nobody picked in starts from the last used one', async () => {
