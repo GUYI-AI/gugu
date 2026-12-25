@@ -1,4 +1,4 @@
-import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, copyFile, link, lstat, mkdir, readdir, readlink, rename, rm, stat, symlink, utimes } from 'node:fs/promises'
 import path from 'node:path'
 import { agentOwnerUserId, readDeviceRuntimeOwner, type LocalAgentRecord } from '@gugu/core'
@@ -26,6 +26,8 @@ import { HOME, homePath } from '@gugu/core/local/state/localData'
  */
 export const MARKER = '.machine-home-carried'
 const PARTIAL = '.machine-home-carrying'
+/** When the account's home was carried, as the marker says: a restored backup makes every file's own time new. */
+export const carriedAt = (accountHome: string) => Date.parse(readFileSync(path.join(accountHome, MARKER), 'utf8').trim()) || statSync(path.join(accountHome, MARKER)).mtimeMs
 // The roster and the sign-ins are carried agent by agent, below; the files store with the window's data.
 export const MACHINE = new Set<string>([...Object.entries(HOME).filter(([, owner]) => owner !== 'account').map(([name]) => name), 'file-store', MARKER, PARTIAL])
 export const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

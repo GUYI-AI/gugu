@@ -10,7 +10,7 @@ import {
   codexAuthIdentity, createClaudeCredentialStore, CURRENT_DB_FILENAME, decodeTmuxSessionName, defaultTmuxBackendDeps, mergeAccount, oauthIsOlder,
   oauthOf, readAccountAt, RENAMED_FROM_DB_FILENAME, TMUX_SESSION_PREFIX, vaultAt, withOauth, type ClaudeCredentialStore,
 } from '../sessionpage/host-api/account-data'
-import { ACCOUNT_ID, carry, carryEntry, CarryStoppedError, flush, MACHINE, MARKER, present, readJson, readRoster, writeWhole, type Copy } from './account-home-carry'
+import { ACCOUNT_ID, carriedAt, carry, carryEntry, CarryStoppedError, flush, MACHINE, MARKER, present, readJson, readRoster, writeWhole, type Copy } from './account-home-carry'
 
 /**
  * @@@window-data-carry - The other half of what an account had while its sessions ran in the window: what the window kept
@@ -51,7 +51,7 @@ export function keepAccountsBefore(windowData: string, signedIn: string): void {
   const folder = dataPath(windowData, 'accounts')
   const accounts = existsSync(folder) ? readdirSync(folder).filter(name => ACCOUNT_ID.test(name)) : []
   const homes = accounts.map(id => dataPath(windowData, 'accounts', id, 'home')).filter(home => existsSync(path.join(home, MARKER)))
-  const since = homes.length ? Math.min(...homes.map(home => Math.min(statSync(path.join(home, MARKER)).mtimeMs, madeAt(home) ?? Infinity))) : null
+  const since = homes.length ? Math.min(...homes.map(home => Math.min(carriedAt(home), madeAt(home) ?? Infinity))) : null
   writeWhole(file, JSON.stringify({ accounts: [...new Set([...accounts, ...signedIn ? [signedIn] : []])], since }))
 }
 
@@ -71,8 +71,8 @@ function usedBefore(windowData: string, machineHome: string, accountId: string):
   const split = path.join(windowData, 'legacy-session-data', 'summary.json')
   if (existsSync(split) && (readJson(split) as { found?: string[] }).found?.includes(accountId)) return true
   if (since === null) return accounts.includes(accountId)
-  // Its folder was there before the first process; made with it, the two are moments apart. A folder copied from another
-  // disk is as new as the copy: then its agents and sessions say.
+  // Any one of three says so. Its folder was there before the first process (made with it, the two are moments apart); a
+  // folder restored or copied from another disk is as new as the copy, so an agent or a session from before also does.
   const made = madeAt(dataPath(windowData, 'accounts', accountId))
   if (made !== null && made < since - 60_000) return true
   if (readRoster(homePath(machineHome, 'agents.json'))?.agents.some(agent => agentOwnerUserId(agent) === accountId)) return true
@@ -317,7 +317,7 @@ async function bringQueues(by: Carrier, root: string, target: string): Promise<b
   const sessions = readDatabase(by.accountData, (db, has) => has('sessions') ? db.prepare('SELECT id FROM sessions').pluck().all() as string[] : []) ?? []
   const queues = sessions.map(id => path.join('prompt-queues', `${encodeURIComponent(id)}.json`)).filter(name => existsSync(path.join(root, name)))
   if (!queues.length) return false
-  if (Date.now() - statSync(path.join(by.accountHome, MARKER)).mtimeMs > 24 * 60 * 60_000) {
+  if (Date.now() - carriedAt(by.accountHome) > 24 * 60 * 60_000) {
     by.warn('left what was queued days ago where it was', { name: 'prompt-queues', count: queues.length })
     return false
   }

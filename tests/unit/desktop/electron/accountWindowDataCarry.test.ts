@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -297,18 +297,28 @@ describe('bringing what the window kept into an account', () => {
       expect(readdirSync(account(C)).sort()).toEqual(['.window-data-carried', 'gugu4.db', 'home'])
     })
 
-    it('on a computer that already ran account processes, only one with an agent or a session from before', async () => {
+    // Every folder and file is of today, as after a restore or a move to another computer: only what they say tells.
+    describe('where the data folder was restored from a backup', () => {
       const [AGENT, SESSION, LATER] = ['a', 'b', 'c'].map(letter => `${letter.repeat(8)}-0000-4000-8000-000000000000`) as [string, string, string]
-      write({ agents: [{ gugu_user_id: 'x', cache: { sessionpage_owner_user_id: AGENT } }] }, machine, 'agents.json')
-      store(AGENT, []); store(SESSION, [{ id: 's', at: '2026-12-01 00:00:00' }]); store(LATER, [{ id: 's', at: '2026-12-23 00:00:00' }])
-      for (const [id, at] of [[AGENT, '2026-12-22T00:00:00Z'], [SESSION, '2026-12-22T10:00:00Z'], [LATER, '2026-12-23T00:00:00Z']] as const) {
-        write('', account(id), 'home', '.machine-home-carried')
-        utimesSync(path.join(account(id), 'home', '.machine-home-carried'), new Date(at), new Date(at))
-      }
-      rmSync(path.join(root, 'accounts-before.json'))
-      keepAccountsBefore(root, LATER)
-      for (const id of [AGENT, SESSION, LATER]) await start(id)
-      expect([AGENT, SESSION, LATER].map(id => apps(id).length)).toEqual([5, 5, 0])
+      beforeEach(() => {
+        write({ agents: [{ gugu_user_id: 'x', cache: { sessionpage_owner_user_id: AGENT } }] }, machine, 'agents.json')
+        store(AGENT, []); store(SESSION, [{ id: 's', at: '2026-12-01 00:00:00' }]); store(LATER, [{ id: 's', at: '2026-12-23 00:00:00' }])
+        for (const [id, at] of [[AGENT, '2026-12-22T00:00:00Z'], [SESSION, '2026-12-22T10:00:00Z'], [LATER, '2026-12-23T00:00:00Z']] as const) {
+          write(`${at}\n`, account(id), 'home', '.machine-home-carried')
+        }
+        rmSync(path.join(root, 'accounts-before.json'))
+        keepAccountsBefore(root, LATER)
+      })
+
+      it.each([['an agent', AGENT], ['a session', SESSION]])('an account with %s from before still gets it', async (_what, id) => {
+        await start(id)
+        expect(apps(id)).toHaveLength(5)
+      })
+
+      it('an account that came after still gets nothing', async () => {
+        await start(LATER)
+        expect(apps(LATER)).toEqual([])
+      })
     })
 
     it('an account whose folder was made before any had a process, whatever is in it', async () => {
@@ -350,8 +360,7 @@ describe('bringing what the window kept into an account', () => {
 
     it('leaves what was queued days before where it is', async () => {
       await carryMachineHome(machine, path.join(account(A), 'home'), A)
-      const days = new Date(Date.now() - 3 * 24 * 60 * 60_000)
-      utimesSync(path.join(account(A), 'home', '.machine-home-carried'), days, days)
+      write(new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(), account(A), 'home', '.machine-home-carried')
       await start()
       expect(existsSync(path.join(account(A), 'acp-attachments', 'prompt-queues'))).toBe(false)
       expect(warned).toEqual(['prompt-queues'])
