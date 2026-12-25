@@ -36,7 +36,7 @@ import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 import type { AttentionPage } from '@/session/shared/core/sessions/attentionEvents'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
+import { passwordNotifications, passwordRequestDetail, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
@@ -96,7 +96,7 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
     for (const request of passwords) {
       addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now, title: request.agentName,
         agent: { userId: request.agent.replace(/^user:/, ''), deviceId: request.deviceId, sessionId: request.sessionId },
-        detail: t(request.kind === 'save' ? 'passwords.bellSave' : 'passwords.bellUse', { site: siteOf(request.origin) }) })
+        detail: passwordRequestDetail(request, t) })
     }
     for (const device of devices) {
       addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: device.label || t('passwords.newDevice'),
@@ -104,8 +104,6 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
     }
   }), [passwords, devices, known, t])
 }
-/** An origin as a person reads a site: without the secure scheme every one of them has. */
-const siteOf = (origin: string) => origin.replace(/^https:\/\//, '')
 /** A device asking for the passwords: one pairing attempt per code (its prompt carries no request id). */
 const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${device.deviceId}${device.code ? `/${device.code}` : ''}`
 

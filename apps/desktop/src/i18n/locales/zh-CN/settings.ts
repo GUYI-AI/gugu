@@ -1388,6 +1388,7 @@ export default {
     "recover": "恢复",
     "bellSave": "请求保存 {{site}} 的密码",
     "bellUse": "请求使用 {{site}} 的密码",
+    "bellRun": "请求用你的密钥运行「{{name}}」",
     "bellDevice": "请求使用你的密码",
     "errors": {
       "systemStorage": "这台电脑的系统密码存储不可用，请稍后重试。",
