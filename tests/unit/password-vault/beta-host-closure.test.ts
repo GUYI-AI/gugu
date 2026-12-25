@@ -126,6 +126,14 @@ describe('an account whose vault does not end cleanly', () => {
     expect(await f.snapshot()).toMatchObject({ ok: true, snapshot: { items: [] } })
     expect(h.logged).toHaveBeenCalledWith(...noted)
   })
+  it('opens for an account whose sign-in was lost while its vault was being opened, once it is signed in again', async () => {
+    const f = host(), signedIn = currentHost.owner; let asked = 0
+    // Asked when it begins and once the vault is there: that answer is the one lost.
+    currentHost.owner = () => { if (++asked === 2) throw new Error('Session permanently lost'); return signedIn() }
+    expect(await f.snapshot()).toEqual({ ok: false, code: 'UNAVAILABLE' })
+    expect(await f.snapshot()).toMatchObject({ ok: true, snapshot: { items: [] } })
+    expect(await f.save()).toMatchObject({ ok: true })
+  })
   it.each(['its last record', 'the cleanup of its pages'] as const)('is told to the closing of the account for good (%s), and its sync is ended', async what => {
     const f = host(), A = f.owner(), closed = vi.spyOn(VaultSync.prototype, 'close')
     expect(await f.save()).toMatchObject({ ok: true })

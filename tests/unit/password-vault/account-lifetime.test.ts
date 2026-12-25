@@ -70,6 +70,17 @@ describe('password vault native account lifetime', () => {
     expect(unclean).toHaveBeenCalledOnce()
     expect(await get(lifetime)).toBe(made[1])
   })
+  it('ends the one just made when the account cannot be told, and keeps the one in use', async () => {
+    const made: Account[] = [], dispose = vi.fn(async (_value: Account) => {}); let answers: string[] = ['A', 'lost']
+    const lifetime = new PasswordAccountLifetime<Account>({ currentOwner: async () => { const owner = answers.shift() ?? 'A'; if (owner === 'lost') throw new Error('lost'); return owner },
+      create: async ownerId => { const value = { ownerId }; made.push(value); return value }, dispose, unclean() {}, unavailable: () => new Error('unavailable') })
+    await expect(get(lifetime)).rejects.toThrow('lost')
+    expect(dispose).toHaveBeenCalledExactlyOnceWith(made[0])
+    expect(await get(lifetime)).toBe(made[1])
+    answers = ['A', 'lost']
+    await expect(get(lifetime)).rejects.toThrow('lost')
+    expect(dispose).toHaveBeenCalledOnce(); expect(await get(lifetime)).toBe(made[1])
+  })
   it('does not swallow a failed disposal or forget the A account before a successful retry', async () => {
     const f = fixture(), value = { ownerId: 'A' }
     f.pending.get('A')!.resolve(value); await get(f.lifetime)

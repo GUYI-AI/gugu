@@ -49,7 +49,13 @@ export class PasswordAccountLifetime<T extends { ownerId: string }> {
     if (this.current?.ownerId !== ownerId) this.creating.set(ownerId, pending)
     try {
       const value = await pending
-      const actual = await this.ports.currentOwner()
+      let actual: string | null
+      try { actual = await this.ports.currentOwner() }
+      catch (error) {
+        // Nobody is known to be signed in. ❌ the one just made left behind, open and held by no one: no other could be opened.
+        if (this.current !== value) await this.leave(value)
+        throw error
+      }
       if (value.ownerId !== ownerId || actual !== ownerId || this.isClosing(ownerId)) {
         if (this.isClosing(value.ownerId)) await this.dispose(value)
         else if (actual !== value.ownerId) await this.leave(value)
