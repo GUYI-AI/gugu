@@ -83,6 +83,8 @@ it('keeps both source tabs at the top of the small and enlarged picture', async 
   await page.getByRole('tab', { name: 'controlWatch.computer', exact: true }).click()
   expect(model.getSnapshot().source!.id).toBe('desktop')
   const enlarged = host.querySelector('[data-phone-watch-picture]')!.getBoundingClientRect()
+  // Tabs and buttons share one 48px bar.
+  expect(enlarged.top - host.querySelector('[data-phone-watch-window]')!.getBoundingClientRect().top).toBe(48)
   expect(enlarged.width / enlarged.height).toBeCloseTo(.8, 2)
   await act(async () => model.dispatch({ type: 'minimize' }))
   expect(host.querySelectorAll('[data-phone-watch-switch] [role=tab]')).toHaveLength(2)
