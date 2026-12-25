@@ -42,15 +42,14 @@ it.each([
   expect([safeFailureLine(raw), failureText(raw, translateSessionMessage), messageForUser(new Error(raw))]).toEqual([said, said, said])
 })
 
+// A connection that broke may have carried the request: New Agent does not say whether the message went.
 it.each([
-  ['zh-CN', '没连上网络，没发出去。联网后再发一次。', '网络连接失败，请检查网络后重试'],
-  ['en-US', 'Not sent: no network connection. Send it again once you are connected.', 'Could not connect. Check your network and try again.'],
-])('a new agent\'s first message says it was not sent only when no connection was made: %s', async (locale, notSent, offline) => {
+  ['zh-CN', '网络连接失败，请检查网络后重试'], ['en-US', 'Could not connect. Check your network and try again.'],
+])('a new agent whose first message met a lost connection says it could not connect: %s', async (locale, offline) => {
   await i18n.changeLanguage(locale)
   const said = (raw: string) => creationFailureCopy(rawSessionFailure(new Error(raw)), translateSessionMessage)
-  for (const kind of ['connect', 'proxy', 'proxy-auth', 'tls']) expect(said(`egress ${kind}: service.example`)).toBe(notSent)
-  // The service may have received it and only the answer was lost.
-  for (const raw of ['egress timeout: service.example', 'Failed to fetch']) expect(said(raw)).toBe(offline)
+  for (const kind of ['connect', 'proxy', 'proxy-auth', 'tls', 'timeout']) expect(said(`egress ${kind}: service.example`)).toBe(offline)
+  expect(said('Failed to fetch')).toBe(offline)
   expect(said('No space left')).toBe('No space left')
 })
 
