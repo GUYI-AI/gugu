@@ -206,7 +206,7 @@ async function signIn(out: Out, args: readonly string[]): Promise<number> {
   catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
   const existing = readServerAccount()
   if (existing?.signedIn) {
-    out(`This server is already signed in as ${existing.email ?? existing.userId}. To sign in again or change accounts, run gugu-server logout first.`)
+    out(text.alreadySignedIn(existing.email ?? existing.userId))
     return 1
   }
   const nameAt = args.indexOf('--name')

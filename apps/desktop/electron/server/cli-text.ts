@@ -83,6 +83,7 @@ const zh = {
   dataDirectoryUnusable: (directory: string, reason: string) => `数据目录 ${directory} 不能用:${reason}`,
 
   notSignedInHere: '这台机器上没有登录的账号。',
+  signedInHere: (who: string) => `这台机器登录的是 ${who}。`,
   noGuguAccount: '这台机器上尚未登录咕咕账号。',
   noAccountConfigured: '这台机器上尚未配置账号。',
   otherAccount: (current: string, requested?: string) => requested
@@ -168,6 +169,7 @@ const zh = {
     denied: '登录被拒绝。',
     expired: '短码已过期,请重新执行 gugu-server login。',
     failed: (status: number, answer: string) => `登录出错(${status}): ${answer}`,
+    alreadySignedIn: (who: string) => `这台机器已登录 ${who}。要重新登录或换账号，请先执行 gugu-server logout。`,
     noNetwork: (reason: string) => `连不上咕咕服务器:${reason}。检查网络后重新执行 gugu-server login。`,
     sessionFailed: (status: number, reason: string) => `换取登录会话失败(${status}): ${reason}`,
     noUserId: '登录令牌里没有用户 id(sub)',
@@ -214,6 +216,7 @@ const en: typeof zh = {
   dataDirectoryUnusable: (directory, reason) => `Cannot use the data directory ${directory}: ${reason}`,
 
   notSignedInHere: 'No account is signed in on this machine.',
+  signedInHere: (who) => `This server is signed in as ${who}.`,
   noGuguAccount: 'No Gugu account is signed in on this machine.',
   noAccountConfigured: 'No account is set up on this machine.',
   otherAccount: (current, requested) => `The current account is ${current}, not the requested ${requested ?? 'one'}.`,
@@ -300,6 +303,7 @@ const en: typeof zh = {
     denied: 'The sign-in was denied.',
     expired: 'The code has expired. Run gugu-server login again.',
     failed: (status, answer) => `Sign-in failed (${status}): ${answer}`,
+    alreadySignedIn: (who) => `This server is already signed in as ${who}. To sign in again or change accounts, run gugu-server logout first.`,
     noNetwork: (reason) => `Could not reach Gugu: ${reason}. Check the network, then run gugu-server login again.`,
     sessionFailed: (status, reason) => `Could not get a session (${status}): ${reason}`,
     noUserId: 'The sign-in token has no user id (sub)',

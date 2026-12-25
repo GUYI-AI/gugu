@@ -316,7 +316,7 @@ async function logoutServerAccount(args: string[]): Promise<void> {
   const target = readServerAccount()
   const who = args[0]
   if (!target?.signedIn || (who && target.email !== who && target.userId !== who)) {
-    out(target?.signedIn ? `This server is signed in as ${target.email ?? target.userId}.` : cliText().notSignedInHere)
+    out(target?.signedIn ? cliText().signedInHere(target.email ?? target.userId) : cliText().notSignedInHere)
     return process.exit(1)
   }
   // 退的是此刻存着的这一次登录(它的 server 会话;续期不换,重新登录就是另一次)。
