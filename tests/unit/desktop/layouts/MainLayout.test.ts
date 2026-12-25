@@ -1551,9 +1551,8 @@ it.each(['group', 'topic'] as const)('keeps a private annotated image private in
     chatId: target, text: '① Check this', whisperTo: 'agent', images: [{ name: 'edited.png', type: 'image/png', bytes: new ArrayBuffer(3) }],
   } })) })
   expect(chatStoreMock.setDraftWhisper).toHaveBeenCalledWith(target, 'agent')
-  // A reply left in that draft does not come along: it would choose who reads the image.
-  expect(chatStoreMock.setDraftQuote).toHaveBeenCalledWith(target, null)
-  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }) })])
+  expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
+  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }), onlyTo: 'agent' })])
 })
 
 // Links and notifications retain the topic address. A file with no conversation to open from opens in the shared source

@@ -290,6 +290,8 @@ export default {
     "noSource": "This image has no source chat. Copy it or save it to your device.",
     "notSignedIn": "Sign in to put the image in a chat",
     "originalUnavailable": "The original message is no longer available to reply to.",
+    "boxForOther": "The message box has content for {{name}}. Send or clear it first.",
+    "boxForEveryone": "The message box has content for everyone. Send or clear it first.",
     "canvas": "Annotation canvas",
     "touchHint": "Draw with one finger, pan or zoom with two, and hold a mark to select it."
   },

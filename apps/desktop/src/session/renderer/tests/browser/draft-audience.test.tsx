@@ -1,6 +1,6 @@
 /**
  * A draft keeps who it is for: after another chat, a restart or a failed send, words written as a whisper are still a
- * whisper.
+ * whisper. A picture annotated from a whisper is only for that whisper's other side.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, useState } from 'react'
@@ -8,6 +8,12 @@ import { page, userEvent } from 'vitest/browser'
 import { toast } from 'sonner'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { NoticeHost } from '@/components/NoticeHost'
+import { ImagePreviewProvider } from '@/components/ImagePreviewProvider'
+import { chatService } from '@/lib/chat'
+import { openImageViewer } from '@/lib/imageViewer'
+import { APP_COMPOSE_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
+import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
+import { publishRendererSession } from '@/lib/sessionPublication'
 import { useUnsentNotices } from '@/lib/unsentNotices'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
@@ -34,13 +40,20 @@ vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicS
 const roster = vi.hoisted(() => ({ snapshot: null as null | { humans: object[]; agents: object[] } }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: roster.snapshot, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
 
+// “Done” asks the server only whether the chat can be read.
+vi.mock('@/session/shared/extensions/app-send-core', async original => ({ ...await original<object>(),
+  composeInChat: async (_platform: unknown, { chat: chatId, text, images }: { chat: string; text: string; images: unknown[] }) => ({ chatId, text, images }) }))
+
 const identitiesById = { peer: displayIdentity('peer', { display_name: 'Bo' }), cy: displayIdentity('cy', { display_name: 'Cy' }) }
 const sendMessage = vi.fn(async (): Promise<string | undefined> => undefined)
 const sendAttachments = vi.fn(async (): Promise<string | undefined> => undefined)
 let cases = 0, open: (chatId: string) => void, signIn: (accountId: string) => void
 const retracted = new Set<string>()
+// What the signed-in account's draft stores hold now.
+let storeNow: ReturnType<typeof useDraftStore> & ReturnType<typeof useDraftAttachmentsStore>
 // Only the cases that read a notice draw the app's notice strip.
 let toasts = false
+const said = vi.fn()
 
 function UnsentNotices({ account }: { account: string }) {
   useUnsentNotices(account)
@@ -59,19 +72,20 @@ function AccountPanel({ account, mobile, main }: { account: string; mobile: bool
   const [chatId, setChatId] = useState(main)
   open = setChatId
   const drafts = { ...useDraftStore(account), ...useDraftAttachmentsStore() }
+  storeNow = drafts
   const messages = chatId === main ? [message({ id: `${main}-from-bo`, chat_id: main, sender_user_id: 'peer', content: 'for you only', is_whisper: true, to_user_ids: ['user-1'] }),
     message({ id: `${main}-from-cy`, chat_id: main, seq: 2, sender_user_id: 'cy', content: 'for everyone' })]
     .map(one => retracted.has(one.id) ? { ...one, content: '', retracted_at: '2026-12-25T00:00:00Z' } : one) : []
   const surface = <ChatAreaPanel mobile={mobile} />
   return <ChatStoreProvider value={{ ...chatStore(), ...drafts, identitiesById, messages, sendMessage, sendAttachments, activeChatId: chatId, activeChat: chat({ id: chatId, kind: 'group', name: chatId }) }}>
     <UnsentNotices account={account} />
-    {mobile ? <PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>{surface}</PhoneViewportShell> : surface}
+    <ImagePreviewProvider>{mobile ? <PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>{surface}</PhoneViewportShell> : surface}</ImagePreviewProvider>
   </ChatStoreProvider>
 }
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 const unmount = () => { harness?.cleanup(); harness = undefined }
-afterEach(() => { unmount(); toast.dismiss(); toasts = false; roster.snapshot = null; sendMessage.mockReset(); sendAttachments.mockReset(); document.documentElement.removeAttribute('data-phone-shell') })
+afterEach(() => { unmount(); toast.dismiss(); toasts = false; roster.snapshot = null; said.mockReset(); sendMessage.mockReset(); sendAttachments.mockReset(); document.documentElement.removeAttribute('data-phone-shell') })
 
 async function mount(mobile: boolean, main: string) {
   await page.viewport(mobile ? 390 : 1280, mobile ? 844 : 790)
@@ -79,7 +93,7 @@ async function mount(mobile: boolean, main: string) {
   if (mobile) document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
-  await renderWithAppProviders(harness, <LocalizationProvider><Panel mobile={mobile} main={main} />{toasts ? <NoticeHost /> : null}</LocalizationProvider>)
+  await renderWithAppProviders(harness, <LocalizationProvider><Panel mobile={mobile} main={main} />{toasts ? <NoticeHost /> : null}</LocalizationProvider>, { toast: said })
   await until('the chat is shown', () => !!editor() && document.body.textContent!.includes('for you only'))
 }
 
@@ -497,4 +511,104 @@ it.each(matrix)('a quote that comes with the draft takes no focus after $how (ph
   await new Promise(done => setTimeout(done, 400))
   expect(quoteBar()).toContain('for you only')
   expect(document.activeElement).not.toBe(editor())
+})
+
+/** The real viewer: a picture of Bo's whisper, its editor, Done. */
+async function annotateBosPicture(main: string) {
+  publishRendererSession('SIGNED_IN', { user: { id: 'user-1' }, access_token: 'test-token' } as never)
+  Object.assign(chatService, { getMessageById: async () => message({ id: `${main}-from-bo`, chat_id: main, sender_user_id: 'peer', is_whisper: true, to_user_ids: ['user-1'] }) })
+  const picture = new OffscreenCanvas(600, 360)
+  picture.getContext('2d')!.fillRect(0, 0, 600, 360)
+  const url = URL.createObjectURL(await picture.convertToBlob())
+  const placed = vi.fn()
+  const listen = (event: Event) => placed((event as CustomEvent).detail)
+  window.addEventListener(APP_COMPOSE_EVENT, listen)
+  await act(async () => openImageViewer([{ url, size: { width: 600, height: 360 }, alt: 'source', source: { chatId: main, messageId: `${main}-from-bo` } }], 0))
+  await page.getByTestId('image-preview-edit').click()
+  await page.getByRole('button', { name: '完成', exact: true }).click()
+  // The viewer hangs off the page's body: it is closed, or it covers the next case.
+  const close = async () => {
+    window.removeEventListener(APP_COMPOSE_EVENT, listen)
+    for (let i = 0; i < 5 && document.querySelector('.gg-image-viewer'); i++) {
+      await userEvent.keyboard('{Escape}')
+      await new Promise(done => setTimeout(done, 200))
+    }
+    expect(document.querySelector('.gg-image-viewer')).toBeNull()
+    publishRendererSession('SIGNED_OUT', null)
+  }
+  return { placed, close }
+}
+const editorAlert = () => document.querySelector('.ia-error')?.textContent ?? ''
+
+it.each([
+  { box: 'words for everyone', mobile: false }, { box: 'words for everyone', mobile: true },
+  { box: 'words whispered to Cy', mobile: false }, { box: 'a comment alone', mobile: false },
+])('a whisper’s picture stays in the editor when the box holds $box (phone: $mobile)', async ({ box, mobile }) => {
+  const main = `held-${++cases}`
+  publishRendererSession('SIGNED_IN', { user: { id: 'user-1' } } as never)
+  await mount(mobile, main)
+  if (box === 'words whispered to Cy') await whisperFromTheMemberCard(1)
+  if (box === 'a comment alone') await act(async () => { sessionAnnotations.forConversation({ kind: 'chat', chatId: main }).add({ kind: 'message', messageId: `${main}-from-cy`, authorId: 'cy', authorName: 'Cy', text: 'for everyone', annotation: 'why' } as never) })
+  else await write('留着')
+  // The store draws typed words a moment after the box does.
+  if (box !== 'a comment alone') await until('the words are in the draft', () => storeNow.drafts[main] === '留着')
+  const before = { words: editor()!.textContent, whisper: whisperBar() }
+  const viewer = await annotateBosPicture(main)
+  try {
+    await until('the editor says why', () => !!editorAlert())
+    expect(editorAlert()).toBe(box === 'words whispered to Cy' ? '框里有写给 Cy 的内容，先发出或清掉再放' : '框里有公开的内容，先发出或清掉再放')
+    expect(viewer.placed).not.toHaveBeenCalled()
+    expect(document.querySelector('.ia-plane')).not.toBeNull()
+    expect({ words: editor()!.textContent, whisper: whisperBar() }).toEqual(before)
+    expect(storeNow.draftAttachments[main] ?? []).toEqual([])
+    await page.screenshot({ path: `__screenshots__/annotated-whisper-held-${mobile ? 'phone' : 'desktop'}-${cases}.png` })
+  } finally { await viewer.close() }
+})
+
+it.each(['an empty box', 'a box already whispered to Bo'])('a whisper’s picture goes into %s, addressed to the same member', async (box) => {
+  const main = `placed-${++cases}`
+  await mount(false, main)
+  if (box !== 'an empty box') { await whisperFromTheMemberCard(0); await write('留着'); await until('the words are in the draft', () => storeNow.drafts[main] === '留着') }
+  const viewer = await annotateBosPicture(main)
+  try {
+    await until('the picture is handed to the composer', () => viewer.placed.mock.calls.length === 1)
+    expect(viewer.placed.mock.calls[0][0]).toMatchObject({ chatId: main, whisperTo: 'peer', images: [expect.objectContaining({ type: 'image/png' })] })
+  } finally { await viewer.close() }
+})
+
+it.each([false, true])('a picture only for Bo is not sent to anyone else (phone: %s)', async (mobile) => {
+  const main = `only-${++cases}`
+  await mount(mobile, main)
+  const pixels = new OffscreenCanvas(20, 20)
+  pixels.getContext('2d')!.fillRect(0, 0, 20, 20)
+  const file = new File([await pixels.convertToBlob()], 'marked.png', { type: 'image/png' })
+  await act(async () => {
+    storeNow.setDraftAttachments(main, [{ id: 'marked', file, kind: 'image', onlyTo: 'peer' }])
+    storeNow.setDraftWhisper(main, 'peer')
+  })
+  await until('it is addressed to Bo', () => !!whisperBar())
+  if (!mobile) {
+    // Edited where it sits in the box, it is still only for Bo.
+    await userEvent.click(document.querySelector<HTMLElement>('[data-inline-image-id="marked"]')!)
+    await page.getByTestId('image-preview-edit').click()
+    await page.getByRole('button', { name: '完成', exact: true }).click()
+    await until('the edited picture took its place', () => storeNow.draftAttachments[main]?.[0]?.file !== file)
+    expect(storeNow.draftAttachments[main][0]).toMatchObject({ id: 'marked', onlyTo: 'peer' })
+    for (let i = 0; i < 5 && document.querySelector('.gg-image-viewer'); i++) {
+      await userEvent.keyboard('{Escape}')
+      await new Promise(done => setTimeout(done, 200))
+    }
+    expect(document.querySelector('.gg-image-viewer')).toBeNull()
+  }
+  await goPublic()
+  await send(mobile)
+  await until('the reason is said', () => said.mock.calls.length === 1)
+  expect(said).toHaveBeenCalledWith('框里有一张只能发给 Bo 的图：移除它，或改回发给 TA', 'info')
+  expect(sendAttachments).not.toHaveBeenCalled()
+  expect(storeNow.draftAttachments[main]).toHaveLength(1)
+  await page.screenshot({ path: `__screenshots__/annotated-whisper-not-sent-${mobile ? 'phone' : 'desktop'}.png` })
+  await whisperFromTheMemberCard(0)
+  await send(mobile)
+  await until('it goes to Bo', () => sendAttachments.mock.calls.length === 1)
+  expect(sendAttachments.mock.calls[0]).toEqual([[expect.any(File)], expect.objectContaining({ isWhisper: true, toUserIds: ['peer'] })])
 })
