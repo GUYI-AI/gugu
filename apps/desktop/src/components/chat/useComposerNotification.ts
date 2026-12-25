@@ -22,9 +22,11 @@ export function useComposerNotification(input: {
   // The line needs the roster only for roles, and for whether the room has agents at all: the phone knows the latter.
   const agents = input.agents ?? (namesAgents ? [] : null)
   const shown = input.enabled && !!input.chatId && !!agents
-  // The comments go exactly as the send carries them: the server reads their files the same way for both.
+  // Of the comments as the send carries them, the server reads only the file each is on: asking with that alone
+  // keeps the answer while a comment's words change.
+  const commented = plan.sentAnnotations?.map(({ fileItemId }) => ({ fileItemId })) ?? null
   const audience = useReplica(notificationAudience, shown && input.chatId
-    ? [input.chatId, plan.named.length ? plan.named : null, plan.replyId, plan.sentAnnotations] : null)
+    ? [input.chatId, plan.named.length ? plan.named : null, plan.replyId, commented] : null)
   const preview = shown && audience.state === 'value' && agents
     ? composerNotification(audience.value, input.members, agents, plan.explicit, namesAgents) : null
   // Someone the answer names may not be among the members read so far: the phone keeps its row until they are.

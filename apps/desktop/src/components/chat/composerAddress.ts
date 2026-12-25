@@ -10,7 +10,7 @@ type DeliveryInput = {
   index: ReturnType<typeof buildRosterNameIndex>; replyId?: string | null
   chatId?: string | null; whisperId?: string | null
   canAttach: boolean; attachments: readonly File[]; annotations: readonly SessionAnnotation[]
-  /** The annotations as this draft sends them (annotatedSend), for the send and the preview alike. */
+  /** The annotations as this draft sends them (annotatedSend): the preview asks about the same ones. */
   sentAnnotations: TurnAnnotation[] | null
 }
 
@@ -52,7 +52,7 @@ export function canSubmitDraft(hasWords: boolean, files: number, annotations: re
  * One draft plan drives Send, dispatch and preview. A message names only whom its words name (an @, a whisper, an opening
  * call). When it names no one, the server picks the default from what the plan carries: a reply's inherited recipients,
  * or, for comments on chat folder files, each file's last agent editor together with the active agents (read from the
- * annotations the send carries: `sentAnnotations`, which the preview passes on as they are).
+ * annotations the send carries: `sentAnnotations`; the preview passes on the files they are on).
  * A cited link or a comment on someone's words adds no one.
  */
 export function composeDraftDelivery(input: DeliveryInput) {

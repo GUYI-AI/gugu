@@ -165,6 +165,11 @@ it('a comment on a chat folder file with no @ goes to the server default, and th
   // The preview carries the comment as sent, file included, and shows whom the server's default notifies, not "no agents".
   await until('the default audience is shown', () => audience.elements().length === 1 && audience.element().getAttribute('data-kind') === 'directed')
   expect(previews.at(-1)).toMatchObject({ p_chat_id: 'file-comment-room', p_to_user_ids: null, p_annotations: [{ fileItemId: item }] })
+  // The files are all the preview asks about, so new words in a comment ask nothing again.
+  const asked = previews.length
+  draft.update(draft.items[0]!.id, 'why, exactly?')
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expect(previews).toHaveLength(asked)
   await send.click()
   await until('sent', () => onSend.mock.calls.length === 1)
   // The send names no one itself: the server applies the same default to the file the comment carries.
