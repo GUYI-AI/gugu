@@ -30,17 +30,27 @@ it('Antigravity: relay entries left for Apps that now go through `js` leave the 
     'workspace-gugu': old('workspace-gugu'),
   } }))
 
-  const materialization = pluginRegistry.get('antigravity')!.behavior.sessionBundle!.materialize(
-    { surface: 'acp', lifecycle: 'fresh', cwd: root },
-    {
-      mcpServers: [{ name: 'gugu', transport: 'http', url: 'http://127.0.0.1:1/mcp', owner: 'gugu' }],
-      env: { GUGU_HOME: guguHome, GEMINI_HOME: managed }, model: null, autonomy: null, promptBlocks: {}, packages: [],
-    } as unknown as SessionCapabilityBundle,
-  )
-  await applySessionMaterialization({ cwd: root, guguHome, materialization })
+  const start = async (surface: 'acp' | 'tui', ...library: string[]) => {
+    const materialization = pluginRegistry.get('antigravity')!.behavior.sessionBundle!.materialize(
+      { surface, lifecycle: 'fresh', cwd: root },
+      {
+        mcpServers: [
+          { name: 'gugu', transport: 'http', url: 'http://127.0.0.1:1/mcp', owner: 'gugu' },
+          ...library.map((name) => ({ name, transport: 'http', url: 'http://127.0.0.1:2/mcp', owner: 'integration', library: true })),
+        ],
+        env: { GUGU_HOME: guguHome, GEMINI_HOME: managed }, model: null, autonomy: null, promptBlocks: {}, packages: [],
+      } as unknown as SessionCapabilityBundle,
+    )
+    await applySessionMaterialization({ cwd: root, guguHome, materialization })
+    return JSON.parse(readFileSync(file, 'utf8')).mcpServers
+  }
 
-  const servers = JSON.parse(readFileSync(file, 'utf8')).mcpServers
+  const servers = await start('acp')
   expect(Object.keys(servers).sort()).toEqual(['computer-use', 'gugu-mcp', 'mine', 'workspace-gugu'])
   expect(servers['computer-use']).toEqual(theirs)
   expect(servers.mine).toEqual(mine)
+
+  // A terminal session writes the person's library servers into the same file; one without it leaves the entry.
+  await start('tui', 'browser-use')
+  expect(Object.keys(await start('tui'))).toContain('browser-use-library')
 })

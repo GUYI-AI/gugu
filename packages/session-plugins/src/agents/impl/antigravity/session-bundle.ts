@@ -777,7 +777,10 @@ function materializeSessionTui(
   bundle: SessionCapabilityBundle,
   env: Record<string, string>
 ): SessionMaterialization {
-  const mcp = relayMcpDelivery(bundle, bundle.mcpServers);
+  // `retire` removes relay entries under the `js` Apps' names, and no session is given those Apps: a server here carrying
+  // one of the names is the person's own, so it goes in under another.
+  const mcp = relayMcpDelivery(bundle, bundle.mcpServers, (server) =>
+    (JS_APP_NAMES as readonly string[]).includes(server.name) ? `${server.name}-library` : server.name);
   const context = tuiInvocationContext(bundle);
   return {
     argsAppend: [],
