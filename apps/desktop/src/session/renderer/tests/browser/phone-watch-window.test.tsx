@@ -59,6 +59,9 @@ it('reveals the central action on a first tap and enlarges on its button without
   await page.getByRole('region', { name: 'controlWatch.picture' }).click()
   expect(model.getSnapshot().presentation!.mode).toBe('floating')
   expect(clicked).not.toHaveBeenCalled()
+  // The close button is a small round one in the corner, not a 44px box over the picture.
+  const close = page.getByRole('button', { name: 'controlWatch.close', exact: true }).element().getBoundingClientRect()
+  expect([close.width, close.height]).toEqual([28, 28])
   await page.getByRole('button', { name: 'controlWatch.enlarge', exact: true }).click()
   expect(model.getSnapshot().presentation!.mode).toBe('enlarged')
   expect(host.querySelector('[data-testid="picture-web"]')).toBe(picture)

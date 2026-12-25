@@ -5,9 +5,9 @@
 [data-phone-watch-layout] [data-phone-watch-picture] { position: absolute; inset: 0; overflow: hidden; }
 [data-phone-watch-layout] [data-phone-watch-source] { width: 100%; height: 100%; }
 [data-phone-watch-layout] [data-phone-watch-gesture] { position: absolute; inset: 0; touch-action: none; cursor: grab; }
-[data-phone-watch-layout] [data-phone-watch-small-actions] { position: absolute; inset: 4px; display: flex; justify-content: flex-end; pointer-events: none; opacity: 0; visibility: hidden; }
+[data-phone-watch-layout] [data-phone-watch-small-actions] { position: absolute; inset: 4px; display: flex; justify-content: flex-end; align-items: flex-start; pointer-events: none; opacity: 0; visibility: hidden; }
 [data-phone-watch-layout] [data-revealed] [data-phone-watch-small-actions] { opacity: 1; visibility: visible; }
-[data-phone-watch-layout] [data-phone-watch-small-actions] > button { pointer-events: auto; width: 24px; height: 24px; min-height: 24px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: color-mix(in srgb, var(--color-white) 60%, transparent); color: var(--muted-fg); }
+[data-phone-watch-layout] [data-phone-watch-small-actions] > button { pointer-events: auto; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-circle); background: color-mix(in srgb, var(--color-white) 60%, transparent); color: var(--muted-fg); }
 [data-phone-watch-layout] [data-phone-watch-small-actions] > button svg { width: 14px; height: 14px; }
 [data-phone-watch-layout] [data-phone-watch-small-actions] > .phone-watch-enlarge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 40px; height: 40px; min-height: 40px; padding: 10px; border: 0; border-radius: var(--radius-circle); background: var(--bg-overlay-modal); color: var(--color-white); }
 [data-phone-watch-layout] [data-phone-watch-small-actions] > .phone-watch-enlarge svg { width: 20px; height: 20px; }

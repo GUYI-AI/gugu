@@ -185,7 +185,7 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
       {!large && <div data-phone-watch-gesture onPointerDown={begin} onPointerMove={move} onPointerUp={end}
         onPointerCancel={() => { drag.current = null; setMoving(null) }}>
         <div data-phone-watch-small-actions onPointerDownCapture={smallAction.down} onPointerCancelCapture={smallAction.reset} onKeyDownCapture={smallAction.keyDown}>
-          <IconButton aria-label={t('controlWatch.close')} onClick={event => smallAction.run(event, () => dispatch({ type: 'toggle-window' }))}><X /></IconButton>
+          <IconButton size="sm" className="phone-watch-close" aria-label={t('controlWatch.close')} onClick={event => smallAction.run(event, () => dispatch({ type: 'toggle-window' }))}><X /></IconButton>
           <IconButton className="phone-watch-enlarge" aria-label={t('controlWatch.enlarge')} onClick={event => smallAction.run(event, () => { setRevealed(false); dispatch({ type: 'set-orientation', orientation: 'portrait' }); dispatch({ type: 'enlarge' }) })}><Expand /></IconButton>
         </div>
       </div>}
