@@ -33,7 +33,7 @@ export const PhoneFirstScreen = observer(function PhoneFirstScreen({ onOpen, usu
   }
   return (
     <section className="gg-phone-first-screen" data-testid="phone-first-screen">
-      <h2 className="gg-type-page-title">{translate('firstScreen.exampleTitle')}</h2>
+      <h2 className="gg-type-page-title text-[length:var(--font-heading)] leading-[var(--lh-heading)]">{translate('firstScreen.exampleTitle')}</h2>
       <FirstScreenCards cards={CARDS} picking={null} onPick={(card) => 'example' in card && open(card.example)} />
     </section>
   )
