@@ -1,4 +1,3 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { app, dialog, safeStorage, type BaseWindow } from 'electron'
 import type { HostCatalog } from '../../shared/host-localization'
@@ -6,13 +5,13 @@ import { resolveGuguHome, type RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
-import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory, checkedAccountId, createAccountProcesses, type AccountProcesses } from './account-processes'
+import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory, createAccountProcesses, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
 import { carryWindowData, endWindowTerminals, usedBefore } from './window-data-carry'
 import type { WindowAppearance } from '../foundation/window-appearance'
-import { dataPath } from '@gugu/core/local/state/localData'
+import { answerWindowKeys } from './window-keys-host'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -308,24 +307,6 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
   }
 }
 
-// @@@sealed-key-carry - Earlier builds kept each account's key sealed by the system keychain in `account-keys/<id>.enc`
-// and handed it to the process; the process now keeps its own key file beside its credentials (electron-shim.ts
-// @@@host-secret-key). An account started by such a build has its key carried there once, so its stored sign-in still
-// opens; the sealed copy and the sealed page sign-in (page-sign-ins.ts now keeps a plain one) go. The key file is whole or
-// absent (renamed into place), so a carry cut short runs again. A sealed key that no longer opens (the keychain was reset)
-// fails this account's start loudly, as it did before: the credentials it encrypted are gone with it.
-export function carrySealedKey(userData: string, accountId: string): void {
-  const sealed = dataPath(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
-  if (!existsSync(sealed)) return
-  const keyFile = dataPath(accountDirectory(userData, accountId), 'task-host-secret.key')
-  if (!existsSync(keyFile)) {
-    writeFileSync(`${keyFile}.next`, Buffer.from(safeStorage.decryptString(readFileSync(sealed)), 'base64'), { mode: 0o600 })
-    renameSync(`${keyFile}.next`, keyFile)
-  }
-  rmSync(dataPath(userData, 'page-sign-ins', `${accountId}.enc`), { force: true })
-  rmSync(sealed)
-}
-
 /** The window's account process host: null unless GUGU_ACCOUNT_PROCESS_MODE=1. */
 export function createDesktopAccountProcessHost(options: {
   accountId: () => string | null
@@ -353,7 +334,6 @@ export function createDesktopAccountProcessHost(options: {
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
       makeAccountDirectory(app.getPath('userData'), accountId)
-      carrySealedKey(app.getPath('userData'), accountId)
       const windowData = app.getPath('userData'), accountData = accountDirectory(windowData, accountId), machineHome = resolveGuguHome()
       const ended = left && await endWindowTerminals(accountData).catch((error: unknown) => log.warn({ accountId, error: String(error) }, 'could not end the terminals the window had started'))
       if (ended) log.info({ accountId, ended }, 'ended the terminals the window had started')
@@ -371,6 +351,7 @@ export function createDesktopAccountProcessHost(options: {
     },
     unreadReported: options.unreadReported,
     appearance: options.appearance,
+    keys: answerWindowKeys(safeStorage),
     exited: (account) => {
       log.info({ accountId: account }, 'account process ended by itself; starting it again')
       host.exited(account)

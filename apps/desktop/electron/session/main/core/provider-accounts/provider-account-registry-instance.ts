@@ -11,7 +11,8 @@ const secretStore: ProviderAccountSecretStore = {
   },
   deleteSecret: async (key) => { const id = vaultCredentialOf(key); if (id) await hostPasswordVault.remove(id); else await encryptedAppSecretsStore.deleteSecret(key); },
   // Conditional replacement (a refreshed OAuth token) is the app store's: no vault-kept secret is refreshed in place.
-  atomicSecretSnapshot: (tx, key) => (vaultCredentialOf(key) ? null : encryptedAppSecretsStore.atomicSecretSnapshot(tx, key)),
+  sealedSecret: (tx, key) => (vaultCredentialOf(key) ? null : encryptedAppSecretsStore.sealedSecret(tx, key)),
+  openSealed: (sealed) => encryptedAppSecretsStore.openSealed(sealed),
   atomicSecretCompareAndSwap: (database, key, expected, replacement) => {
     if (vaultCredentialOf(key)) throw new Error('A vault credential is not replaced conditionally');
     return encryptedAppSecretsStore.atomicSecretCompareAndSwap(database, key, expected, replacement);
