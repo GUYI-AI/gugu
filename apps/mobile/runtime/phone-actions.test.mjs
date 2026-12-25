@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
-import { setPhoneLanguage } from './phone-text.mjs'
+import { setPhoneLocale } from './phone-text.mjs'
 
 async function fixture(nativeOverride) {
   const ownerId = randomUUID()
@@ -32,7 +32,7 @@ test('the owner is asked in the App language', async () => {
     ['zh-CN', /^要在手机日历里建「会议」\(.+\)吗\?$/, /\n确认有效期至 /, ['允许这一次', '取消']],
     ['en-US', /^Create "会议" \(.+\) in the phone's calendar\?$/, /\nYou can confirm until /, ['Allow once', 'Cancel']],
   ]) {
-    setPhoneLanguage(language)
+    setPhoneLocale(language)
     const f = await fixture()
     await f.call.execute('ask', { name: 'calendar.events.create', args: f.args })
     const [asked] = f.api.settlements(f.agent)
@@ -43,7 +43,7 @@ test('the owner is asked in the App language', async () => {
     assert.equal(remote.code, 'needs_confirmation')
     assert.match(remote.confirm.question, title)
   }
-  setPhoneLanguage('zh-CN')
+  setPhoneLocale('zh-CN')
 })
 
 test('models cannot manufacture approval and valid writes create a task settlement without sending a DM', async () => {

@@ -47,7 +47,7 @@ interface PhoneAgentHostConfig {
   installId: string
   deviceInfo: PhoneDeviceInfo
   /** The App language, for what the host itself says to the person. */
-  language: SupportedLocale
+  locale: SupportedLocale
   supabaseUrl: string
   supabaseAnonKey: string
   accessToken: string

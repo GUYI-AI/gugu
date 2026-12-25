@@ -769,11 +769,11 @@ test('the native task page approves a fixed phone operation once while a forged 
     // The App sends its language with the host's configuration; the waiting card follows it.
     const waiting = async () => (await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])).settlements[0].options.map((option) => option.name)
     assert.deepEqual(await waiting(), ['允许这一次', '取消'])
-    await fx.host.handle({ type: 'configure', config: { ...fx.config, language: 'en-US' } })
+    await fx.host.handle({ type: 'configure', config: { ...fx.config, locale: 'en-US' } })
     assert.deepEqual(await waiting(), ['Allow once', 'Cancel'])
     const offered = await fx.host.invoke('sessionTimeline.sessionCreateOptions', [])
     assert.deepEqual([offered.projects[0].name, offered.harnesses[0].name], ['Phone tasks', 'Phone agent'])
-    await fx.host.handle({ type: 'configure', config: { ...fx.config, language: 'zh-CN' } })
+    await fx.host.handle({ type: 'configure', config: { ...fx.config, locale: 'zh-CN' } })
     const input = { conversationId: created.conversationId, itemId: snapshot.settlements[0].itemId, kind: 'permission', optionId: 'approve', by: ownerId, source: 'native-ui' }
     await assert.rejects(fx.host.invoke('sessionTimeline.sessionRespond', [input], randomUUID()), /不能代替主人/)
     assert.equal(writes.length, 0)

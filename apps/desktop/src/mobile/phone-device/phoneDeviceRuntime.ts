@@ -288,7 +288,7 @@ export function startPhoneDevice(options: {
         const currentAuth = getRendererSession()
         if (!currentAuth || currentAuth.user.id !== userId) throw new Error(mobileWorkspaceText('phoneDevice.hostAuthChanged'))
         const auth = phoneHostSessionForHandoff(currentAuth)
-        await nativeAgent.configure({ ownerId: userId, deviceId, installId, deviceInfo: info, language: getLocaleSnapshot().resolvedLocale,
+        await nativeAgent.configure({ ownerId: userId, deviceId, installId, deviceInfo: info, locale: getLocaleSnapshot().resolvedLocale,
           supabaseUrl: getSupabaseUrl(), supabaseAnonKey: getSupabaseAnonKey(), accessToken: auth.access_token,
           refreshToken: auth.refresh_token, expiresAt: auth.expires_at,
           grants: effectiveGrants(readPhoneDeviceSettings(userId)), deviceRow: row })

@@ -45,7 +45,7 @@ import { personalConversationPreview } from '../../../packages/session-core/src/
 import { activityPreviewSources } from '../../../packages/session-chat-ui/src/state/activity-preview.ts'
 import { enterAttention } from './phone-attention.mjs'
 import { createPhoneInstructions } from './phone-agent-instructions.mjs'
-import { phoneText, setPhoneLanguage } from './phone-text.mjs'
+import { phoneText, setPhoneLocale } from './phone-text.mjs'
 
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
 const parseSession = (value) => {
@@ -57,7 +57,7 @@ const uniqueProofs = (...sets) => [...new Map(sets.flatMap((entries) => entries 
 /** Native Android owns this process. No receive, credential, or execution loop depends on a WebView. */
 export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, emit, nativeCall, cloudFactory = createPhoneAgentCloud, rpcFactory = startPhoneAgentRpc, modelFactory = createPhoneModelAccess, actionFactory = createPhoneActionRuntime, resolveIdentities = resolveGuguIds }) {
   const config = { ...initialConfig }
-  setPhoneLanguage(config.language)
+  setPhoneLocale(config.locale)
   const ownerId = uuid(config.ownerId, 'ownerId')
   const deviceId = required(config.deviceId, 'deviceId')
   if (deviceId.includes(':') || deviceId.length > 200) throw new Error('deviceId contains invalid channel characters')
@@ -1187,7 +1187,7 @@ async function handlePhoneHostCommand(host, command) {
       throw new Error('不能在当前手机宿主上切换账号或设备')
     }
     if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
-    setPhoneLanguage(next.language)
+    setPhoneLocale(next.locale)
     await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
   }
   if (command.type === 'recording_sync_enabled') {
