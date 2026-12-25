@@ -12,7 +12,7 @@ import { KV } from '@main/db/kv';
  * at every start: what could not be copied before may be there now, and a path whose copy is not there stays as it is.
  * It goes with those two files.
  */
-function movedFolders(): { from: string; to: string }[] {
+function movedFolders(): { from: string[]; to: string }[] {
   const home = process.env.GUGU_HOME?.trim(), machine = process.env.GUGU_MACHINE_HOME?.trim();
   // Only a desktop's account process has the computer's home beside its own; its data folder is `accounts/<id>`.
   if (!home || !machine) return [];
@@ -20,26 +20,30 @@ function movedFolders(): { from: string; to: string }[] {
   return [
     { from: dataPath(path.resolve(data, '..', '..'), 'app-sources'), to: dataPath(data, 'app-sources') },
     { from: homePath(machine, 'skill-library'), to: homePath(home, 'skill-library') },
-  ].map(({ from, to }) => ({ from: canonicalPath(from), to: canonicalPath(to) }));
+  ].map(({ from, to }) => ({ from: [path.resolve(from), canonicalPath(from)], to }));
 }
 
-/** Where a path of before is now; itself when it is none of them, or its copy is not there. */
+/** Where a path of before is now; itself when it is none of them, or its copy is not there. A home reached through a link
+ * has two spellings, and both are known here; the answer is spelled as the account's folder is given to its process. */
 export function newPlaceOf(value: string): string {
   for (const { from, to } of movedFolders()) {
-    const inside = path.relative(from, value);
-    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) continue;
-    const now = path.join(to, inside);
-    if (existsSync(now)) return now;
+    for (const inside of from.map(folder => path.relative(folder, value))) {
+      if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) continue;
+      const now = path.join(to, inside);
+      if (existsSync(now)) return now;
+    }
   }
   return value;
 }
 
 type Row = { dir: string };
-/** The skill library's switches and lists (core/skill-library/service.ts): what is said of the copy itself wins. */
+/** The skill library's switches, by a skill's real folder, and its lists, by the folder as it is spelled
+ * (core/skill-library/service.ts): what is said of the copy itself wins. */
 export async function moveSkillSettings(): Promise<void> {
   const store = new KV<{ enabled: Record<string, boolean>; folders: string[]; imported: Row[]; market: Row[] }>('skill-library');
   const enabled = (await store.get('enabled')) ?? {};
-  const switches = Object.entries(enabled).map(([dir, on]) => [newPlaceOf(dir), on] as const).filter(([dir]) => !(dir in enabled));
+  const switches = Object.entries(enabled).filter(([dir]) => newPlaceOf(dir) !== dir)
+    .map(([dir, on]) => [canonicalPath(newPlaceOf(dir)), on] as const).filter(([dir]) => !(dir in enabled));
   // The old switch stays: a copy an earlier version made can still be a link to the old folder, which it is named by.
   if (switches.length) await store.setOrThrow('enabled', { ...enabled, ...Object.fromEntries(switches) });
   const folders = (await store.get('folders')) ?? [];

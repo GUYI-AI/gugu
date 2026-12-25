@@ -1,5 +1,5 @@
 // @@@moved-paths Full paths an account's data names in the folders the window used, once the account has its own copy.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -79,4 +79,22 @@ it('skills keep their switches and where they came from; what was said of the co
   ]);
   await moveSkillSettings();
   expect(await after()).toEqual(first);
+});
+
+it.each(['the computer\'s home', 'the account\'s folder', 'both'])('with %s reached through a link: the switches by the real folder, the lists as it is spelled', async (which) => {
+  const link = (folder: string) => { symlinkSync(folder, `${folder}-link`, 'junction'); return `${folder}-link`; };
+  mkdirSync(machine);
+  const oldHome = which === 'the account\'s folder' ? machine : link(machine);
+  const newHome = which === 'the computer\'s home' ? home : join(link(account), 'home');
+  if (newHome !== home) mocks.userData = `${account}-link`;
+  vi.stubEnv('GUGU_HOME', newHome); vi.stubEnv('GUGU_MACHINE_HOME', oldHome);
+  for (const root of [machine, home]) for (const dir of ['market/pdf', 'imported/x']) mkdirSync(join(root, 'skill-library', dir), { recursive: true });
+  const at = (root: string, dir: string) => join(root, 'skill-library', dir);
+  await skills.setOrThrow('enabled', { [at(machine, 'market/pdf')]: false });
+  await skills.setOrThrow('market', [{ dir: at(oldHome, 'market/pdf'), id: 'pdf' }]);
+  await skills.setOrThrow('imported', [{ dir: at(oldHome, 'imported/x'), from: 'grok' }]);
+  await moveSkillSettings();
+  expect(await skills.get('enabled')).toMatchObject({ [at(home, 'market/pdf')]: false });
+  expect(await skills.get('market')).toEqual([{ dir: at(newHome, 'market/pdf'), id: 'pdf' }]);
+  expect(await skills.get('imported')).toEqual([{ dir: at(newHome, 'imported/x'), from: 'grok' }]);
 });
