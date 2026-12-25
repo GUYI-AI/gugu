@@ -5,7 +5,7 @@ import type { GuguMcpRequestTracker } from '../gugu-mcp-host'
 import { passwordBetaAgentPort } from '../password-vault/beta-runtime-port'
 import { fillEntrySchema } from '../password-vault/fill-plan'
 import { passwordSaveFailure } from '../password-vault/save-error'
-import { PasswordToldError } from '../password-vault/server-delivery'
+import { PasswordToldError, runArguments } from '../password-vault/server-delivery'
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 
 const fillArguments = z.discriminatedUnion('action', [
@@ -23,9 +23,6 @@ const saveArguments = z.discriminatedUnion('action', [
     hint: hintSchema.optional(), help: helpSchema.optional() }).strict(),
   z.object({ action: z.literal('status'), requestId: z.string().uuid() }).strict(),
 ])
-
-const runArguments = z.object({ name: z.string().trim().min(1).max(40), description: z.string().trim().min(1).max(120), command: z.string().trim().min(1).max(4000), cwd: z.string().min(1).max(4096),
-  secrets: z.array(z.object({ env: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/), credentialId: z.string().uuid(), field: z.string().trim().max(200).optional() }).strict()).min(1).max(8) }).strict()
 
 /** Why a password tool could not run, as the Agent reads it: in words when the person can do something about it. */
 function passwordToolFailure(error: unknown) {
