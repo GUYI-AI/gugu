@@ -58,12 +58,10 @@ export interface JsonOverlay {
    */
   concatArraysUnder?: readonly string[];
   /**
-   * Entries under `table` whose first argument is `program` are Gugu's own deliveries into a file many sessions share.
-   * Writing this overlay removes those that no session of this app run has written: an older version or a removed App
-   * left them there, and the harness lists each as a server with no tools. One written in this run stays, since a
-   * session running beside this one may still read it.
+   * Entries an earlier version wrote into a file every session shares and no version writes any more: those under `table`
+   * that run `program` and carry one of `names` are removed, unless this patch writes them.
    */
-  retireUnused?: { table: string; program: string };
+  retire?: { table: string; program: string; names: readonly string[] };
   mode: 0o600;
 }
 
