@@ -4,7 +4,6 @@ export default {
     "reload": "重新加载"
   },
   "firstInstallImport": {
-    "descriptionWithoutModels": "从这台电脑导入规则、技能和 MCP 服务器",
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
     "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
@@ -296,7 +295,7 @@ export default {
       "other": "其他"
     },
     "otherPlaceholder": "简要描述你的职业",
-    "helpImprove": "帮助改进咕咕：出错时自动发送错误摘要，不含对话和文件内容",
+    "helpImprove": "帮助改进咕咕：自动发送错误摘要和使用步骤，不含对话和文件内容",
     "helpImproveFailed": "设置保存失败，请重试。",
     "installLocalOutdated": "本机 {{command}} {{version}} 版本过低，正在另行安装…",
     "installLocalBroken": "本机 {{command}} 不可用，正在另行安装…",
@@ -559,22 +558,6 @@ export default {
       "consentRequired": "请升级到新版咕咕后再注册。",
       "notRegistered": "此邮箱尚未注册。请点击「换邮箱」返回，再点击「新用户注册」。"
     },
-    "phone": {
-      "subtitle": "用手机号登录，没注册过的会自动注册",
-      "label": "手机号",
-      "placeholder": "请输入手机号",
-      "agreeFirst": "请先勾选同意协议",
-      "sendCode": "获取验证码",
-      "sentTo": "验证码已发送至 +86 {{phone}}",
-      "change": "换个手机号",
-      "invalid": "请输入 11 位中国大陆手机号",
-      "codeRejected": "验证码不对或已过期",
-      "tooSoon": "发送太频繁，{{seconds}} 秒后再试",
-      "limitMinutes": "发送次数太多，请 {{minutes}} 分钟后再试",
-      "limitHours": "发送次数太多，请 {{hours}} 小时后再试",
-      "smsUnavailable": "短信暂时发不出，请稍后再试",
-      "banned": "这个账号已被封禁，无法登录"
-    },
     "otpLabel": "验证码",
     "or": "或",
     "invalidEmail": "邮箱地址格式不正确",
@@ -582,13 +565,6 @@ export default {
     "emailNotAuthorized": "这台服务器还不能给这个邮箱发信，请让管理员配置发信服务（SMTP）。",
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
-    "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
-    "cnConsent": {
-      "title": "服务条款与隐私政策",
-      "agree": "同意并继续",
-      "signOut": "退出登录",
-      "failed": "没保存成功，请重试。"
-    },
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
@@ -770,7 +746,7 @@ export default {
       "terminal": "允许以终端（TUI）模式启动智能体",
       "terminalDescription": "开启后，新建智能体时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
       "helpImprove": "帮助改进咕咕",
-      "helpImproveDescription": "出错时自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间），不含对话和文件内容。",
+      "helpImproveDescription": "自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间）和使用步骤（如在首页点了什么、引擎是否装好、智能体是否建成、用时），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
       "trayBadge": "托盘角标",
       "trayBadgeAria": "在托盘图标上显示未读数",

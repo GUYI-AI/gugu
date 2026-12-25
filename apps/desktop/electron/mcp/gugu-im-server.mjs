@@ -53,7 +53,7 @@ import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIden
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
-import { FACE_HINT, GENERATE_IMAGE_TOOL, facePlacement, imageContentType, imageGenerationArgs } from './gugu-image-generation'
+import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -3103,7 +3103,7 @@ async function folderItemAs(deps, itemId, as) {
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
 // A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
 const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
-async function generateImage({ prompt, size = '1024x1024', image_path, model, options, for_avatar }, deps) {
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
   const home = String(deps.context.guguHome ?? '').trim()
@@ -3115,9 +3115,8 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
     if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
     image = { bytes: original, contentType: type }
   }
-  const fields = for_avatar ? facePlacement(options) : options
   const { bytes, contentType, model: used, price_cny } = await adapter.run(
-    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(fields === undefined ? {} : { options: fields }) },
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
     deps.signal ?? new AbortController().signal,
   )
   const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -3686,7 +3685,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.' + FACE_HINT,
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.',
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },

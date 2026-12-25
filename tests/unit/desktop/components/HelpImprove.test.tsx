@@ -47,7 +47,7 @@ describe('help improve Gugu on the sign-in page', () => {
       await waitForCondition(() => !!byTestId(harness.container, 'login-help-improve'), 'help improve line rendered')
       const box = byTestId<HTMLInputElement>(harness.container, 'login-help-improve')!
       expect(box.checked).toBe(true)
-      expect(box.closest('label')!.textContent).toBe('帮助改进咕咕：出错时自动发送错误摘要，不含对话和文件内容')
+      expect(box.closest('label')!.textContent).toBe('帮助改进咕咕：自动发送错误摘要和使用步骤，不含对话和文件内容')
       await clickElement(box)
       await waitForCondition(() => !box.checked, 'unchecked after saving')
       expect(invoke).toHaveBeenCalledWith('error-summary:consent-write', 'denied', 'anonymous')

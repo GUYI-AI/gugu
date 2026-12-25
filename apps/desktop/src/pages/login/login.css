@@ -20,9 +20,6 @@
 .gugu-auth-label { margin-bottom: 8px; font-size: var(--font-body); line-height: var(--lh-body); font-weight: 500; }
 .gugu-auth-input { width: 100%; height: var(--control-h-xl); box-sizing: border-box; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--input-bg); color: var(--fg); font: inherit; font-size: var(--font-body); }
 .gugu-auth-input::placeholder { color: var(--text-secondary); }
-.gugu-auth-phone { position: relative; display: flex; }
-.gugu-auth-phone > span { position: absolute; left: 12px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--text-secondary); font-size: var(--font-body); font-variant-numeric: tabular-nums; }
-.gugu-auth-phone .gugu-auth-input { padding-left: 52px; }
 .gugu-auth-page .gugu-auth-google { position: relative; width: 100%; border-color: transparent; background: var(--muted); }
 .gugu-auth-google svg { position: absolute; left: 12px; }
 .gugu-auth-divider { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--text-secondary); font-size: var(--font-caption); line-height: var(--lh-caption); }
@@ -87,8 +84,6 @@
 }
 .gugu-auth-page[data-mobile] :is(.gugu-auth-google, .gugu-auth-submit) { border-radius: var(--radius-xl); font-size: var(--font-size-md); line-height: var(--lh-title); }
 .gugu-auth-page[data-mobile] .gugu-auth-input[type='email'] { font-size: var(--font-size-md); border-inline-width: 0; line-height: var(--lh-title); }
-.gugu-auth-page[data-mobile] .gugu-auth-phone > span { left: 16px; font-size: var(--font-size-md); }
-.gugu-auth-page[data-mobile] .gugu-auth-phone .gugu-auth-input { padding-left: 62px; font-size: var(--font-size-md); border-inline-width: 0; line-height: var(--lh-title); }
 .gugu-auth-page[data-mobile] [data-slot='button']:not(.gugu-auth-account-link) { min-height: var(--control-h-touch); }
 
 .gugu-auth-error a{color:inherit;text-decoration:underline;text-underline-offset:3px}
