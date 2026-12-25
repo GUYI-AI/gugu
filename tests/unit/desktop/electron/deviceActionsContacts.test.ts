@@ -9,7 +9,6 @@ import type { FamilyDeps } from '../../../../apps/desktop/electron/device-action
 import { createContactsFamily } from '../../../../apps/desktop/electron/device-actions/families/contacts'
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
-import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
@@ -20,7 +19,6 @@ let dir: string
 let stores = 0
 
 beforeEach(() => {
-  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-dac-'))
 })
 
