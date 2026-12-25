@@ -1,5 +1,6 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { Settlement } from '@gugu/session-core/session-record/contract'
+import { link } from '@/lib/connection/link'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { createHeldTurnReader } from './folded-pages'
@@ -129,6 +130,7 @@ function createFollow(first: FollowParams): SessionFollow {
     dispose: () => {
       follow.dispatch({ kind: 'close' })
       stopLink()
+      stopBack()
       document.removeEventListener('visibilitychange', onVisible)
       // Its link, phase and error were this follow's (❌ the next open's first frame).
       forgetSessionStream(key)
@@ -193,6 +195,8 @@ function createFollow(first: FollowParams): SessionFollow {
 
   // 窗口断了:标断开;又通了:那台机器已经拆了这条订阅(订阅跟着窗口生灭),整个重来 —— 手里有游标就只重订 + 补差量。
   const stopLink = first.client.onLinkChange(deviceId, (open) => follow.dispatch({ kind: 'link', open }))
+  // The network is back: a subscription the host dropped meanwhile is taken again, and a read that failed is asked again.
+  const stopBack = link.onReadAgain(() => { if (state.dropped || state.catchUpFailed) void follow.catchUp() })
   const onVisible = () => { if (document.visibilityState === 'visible') void follow.catchUp() }
   document.addEventListener('visibilitychange', onVisible)
   return follow
