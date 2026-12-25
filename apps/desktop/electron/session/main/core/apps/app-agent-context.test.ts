@@ -7,13 +7,14 @@ import { setWindowWorkspaceRequest } from './app-workspace-account';
 import { selectWindowApps, windowAppSelection } from './apps-root';
 import { localRootOf } from './app-workspace-location';
 import { sessionMachine } from './app-programs-elsewhere';
+import { projectionSessionProject } from './projection-session';
 
 const host = vi.hoisted(() => ({
-  record: vi.fn(), folder: vi.fn(), model: vi.fn(), name: vi.fn(), roster: vi.fn(),
+  record: vi.fn(), folder: vi.fn(), model: vi.fn(), name: vi.fn(), roster: vi.fn(), project: vi.fn(),
 }));
 vi.mock('../session-extension-services', () => ({
   agentRecord: host.record, persistedWorkspacePath: host.folder, agentModel: host.model,
-  agentName: host.name, appAgentRoster: host.roster,
+  agentName: host.name, appAgentRoster: host.roster, sessionProject: host.project,
 }));
 vi.mock('electron', () => ({ app: { getPath: () => '/window' } }));
 vi.mock('./apps-service', () => ({ AppsService: class {} }));
@@ -63,6 +64,17 @@ describe('App session workspaces in the account window', () => {
     await expect(sessionMachine('task')).resolves.toBeNull();
     expect(resolve).toHaveBeenCalledWith({ kind: 'session', accountId: 'a', sessionId: 'task', includeAgent: false });
     expect(host.record).not.toHaveBeenCalled();
+  });
+
+  it('asks the account which project a task is in, for an App that uses its web page, and refuses one that ended', async () => {
+    selectWindowApps('a');
+    const resolve = vi.fn().mockResolvedValueOnce({ projectId: 'p', archivedAt: null }).mockResolvedValueOnce({ projectId: 'p', archivedAt: '2026-12-25' }).mockResolvedValueOnce(null);
+    setWindowWorkspaceRequest(resolve);
+    await expect(projectionSessionProject('task')).resolves.toBe('p');
+    expect(resolve).toHaveBeenCalledWith({ kind: 'sessionProject', accountId: 'a', sessionId: 'task' });
+    await expect(projectionSessionProject('task')).rejects.toThrow('task has ended');
+    await expect(projectionSessionProject('gone')).rejects.toThrow('task has ended');
+    expect(host.project).not.toHaveBeenCalled();
   });
 
   it('rejects an old answer even after switching back to the original account', async () => {

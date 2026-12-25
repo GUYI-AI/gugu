@@ -47,6 +47,12 @@ describe('a password request waits as an Ask of its session', () => {
     answer({ optionId: 'reject', by: 'phone' })
     await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
   })
+  it('turns the request down when its session is archived or deleted while it waits', async () => {
+    const reject = vi.fn()
+    await openPasswordRequest({ ...view, requestId: '99999999-9999-4999-8999-999999999999' }, reject)
+    asked.at(-1)!.answer('withdrawn')
+    await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
+  })
   it('a session that is gone fails loudly, so the request is dropped', async () => {
     sessionExists = false
     await expect(openPasswordRequest({ ...view, requestId: '66666666-6666-4666-8666-666666666666' }, () => {})).rejects.toThrow('password_notification_unavailable')

@@ -116,6 +116,11 @@ describe('the js tool’s session', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('says that web pages still work when this computer’s software cannot be listed', async () => {
+    const { js } = session()
+    expect(said(await js('(await cua.getState()).apps'))).toMatch(/No Computer Use here \(Only this computer's own software needs that\. Web tabs/)
+  })
+
   it('works this computer’s software with the same words, numbered by its last read', async () => {
     const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's7' }
       : { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping', layer: 0, is_on_screen: true }, { window_id: 9, pid: 44, title: 'A menu', layer: 101 }] } }))

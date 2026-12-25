@@ -25,6 +25,10 @@ export async function accountAppWorkspace(input: AppAccountRequest) {
     const { agentSessionContext } = await import('../apps/app-agent-context');
     return agentSessionContext(input.sessionId, input.includeAgent === true);
   }
+  if (input.kind === 'sessionProject' && typeof input.sessionId === 'string' && input.sessionId) {
+    const { sessionProject } = await import('../session-extension-services');
+    return await sessionProject(input.sessionId) ?? null;
+  }
   if (input.kind !== 'draft') throw new Error('Invalid App workspace request');
   const ref = fileRefOf({ workspace: input.workspace, id: input.id });
   if (!isWorkspace(ref) || !('id' in ref) || typeof ref.id !== 'string') throw new Error('Expected a workspace file');

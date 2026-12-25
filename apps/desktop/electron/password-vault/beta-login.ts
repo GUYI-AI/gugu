@@ -132,8 +132,7 @@ export class BetaPasswordLogin {
       const signal = anySignal([grant, this.host.signal])
       const assertCurrent = () => { signal.throwIfAborted(); this.host.assertCurrent(); if (this.host.denied()) throw unavailable() }
       assertCurrent()
-      // The Agent's browser tools do not name their tabs, so without an id this is the task's tab showing the website
-      // (most recently viewed first).
+      // Without a tab named by the Agent: the task's tab showing the website (most recently viewed first).
       const pages = browsers.browsersOfSession(identity.sessionId)
       const browserId = input.browserId ?? pages.find(page => { try { return new URL(page.webContents.getURL()).origin === origin } catch { return false } })?.browserId
       const source = pages.find(page => page.browserId === browserId)?.webContents
