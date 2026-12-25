@@ -126,6 +126,7 @@ export function TerminalModelMenu({
       return resolveComposerTargetEfforts({
         state: harnessCatalog.state,
         effortCapability: capabilities?.effort,
+        agent: capabilities ? { id: providerId, capabilities } : undefined,
         staticModelsCapability:
           capabilities?.models.kind === 'selectable' ? capabilities.models : undefined,
         model: platformId === null ? (optionId ?? null) : null,

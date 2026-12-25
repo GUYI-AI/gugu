@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, installedEffortCapability, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
@@ -576,6 +576,19 @@ async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, 
   };
 }
 
+/** `entries` as the launching harness gets them: without Persistent behind the converter or on a CLI older than it. */
+async function launchEntries(providerId: string, entries: CustomModelEntry[], converted: boolean): Promise<CustomModelEntry[]> {
+  if (!entries.some(({ persistent }) => persistent)) return entries;
+  const effort = pluginRegistry.get(providerId)?.capabilities.effort;
+  if (!converted && effort?.kind === 'selectable' && effort.declaredOnlyOptions) {
+    const { installedAgentVersion } = await import('./agent-payload-builder');
+    const { localDependencyManager } = await import('@main/core/dependencies/dependency-managers');
+    const installed = installedEffortCapability(effort, await installedAgentVersion(providerId, localDependencyManager));
+    if (installed.declaredOnlyOptions?.persistent) return entries;
+  }
+  return entries.map((entry) => ({ ...entry, persistent: undefined }));
+}
+
 /** Credential resolution runs only on the machine that will run this session. */
 export async function validateCustomModelSelection(providerId: string, ref: CustomModelRef) {
   migrateCustomModelConnections();
@@ -591,8 +604,10 @@ export async function selectedCustomModelEndpoint(providerId: string, ref: Custo
 export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string) {
   if (!ref.modelId) return undefined;
   const row = await registry.getAccount(namespace, ref.connectionId);
-  const entry = row?.meta?.customModel?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
-  const [entryWithCatalog] = await enrichModelEntries([entry]);
+  const meta = row?.meta?.customModel;
+  const entry = meta?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
+  const converted = Boolean(meta && matchForHarness(providerId, { ...meta, keySaved: true }, ref.modelId).matched.converted);
+  const [entryWithCatalog] = await launchEntries(providerId, await enrichModelEntries([entry]), converted);
   return customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(effort) ? effort : undefined;
 }
 
@@ -639,7 +654,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   const supportsToolSearch = routeSupportsToolSearch(meta, upstream);
   const window = config?.contextChoice?.model === config?.model ? config?.contextChoice?.window : undefined;
   // The context tier chosen in the composer is the window this model runs with, everywhere its window is read.
-  const entries = (await routedCustomModelEntries(providerId, ref.modelId, selected)).map((entry) =>
+  const entries = (await launchEntries(providerId, await routedCustomModelEntries(providerId, ref.modelId, selected), Boolean(selected.harnessProtocol))).map((entry) =>
     entry.id === ref.modelId && window && (!entry.contextWindow || window < entry.contextWindow) ? { ...entry, contextWindow: window } : entry);
   const selectedEntry = entries.find(({ id }) => id === ref.modelId);
   const models = ref.modelId ? [ref.modelId, ...entries.map(({ id }) => id).filter((id) => id !== ref.modelId)] : [];

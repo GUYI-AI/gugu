@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { CONVERTED_CONNECTION_ENV, PLATFORM_MODELS_ENV, writeCodexModelCatalog } from './codex-model-catalog.mjs';
+import { CONVERTED_CONNECTION_ENV, PLATFORM_MODELS_ENV, codexModelCatalog, writeCodexModelCatalog } from './codex-model-catalog.mjs';
 
 const bundled = [
   { slug: 'gpt-6-luna', tool_mode: 'code_mode_only', use_responses_lite: true, apply_patch_tool_type: 'freeform' },
@@ -39,5 +39,22 @@ describe('a connection through the format converter', () => {
 
   it('writes nothing for a connection Codex reaches directly that declares no model facts', async () => {
     expect(await written({})).toBeNull();
+  });
+});
+
+describe('Persistent on a model codex already knows', () => {
+  const ladder = [{ effort: 'low', description: 'low' }, { effort: 'high', description: 'high' }];
+  const listed = (efforts: string[]) =>
+    codexModelCatalog([{ id: 'gpt-5.5-relay', displayName: 'relay', contextWindow: null, efforts }],
+      [{ slug: 'gpt-5.5', supported_reasoning_levels: ladder }])
+      .models[0]!.supported_reasoning_levels.map((level: { effort: string }) => level.effort);
+
+  it('is added when declared, so codex accepts the change to it', () => {
+    expect(listed(['high', 'persistent'])).toEqual(['low', 'high', 'persistent']);
+  });
+
+  it('is the only level added: codex 0.136.0 does not start on a ladder naming `max`', () => {
+    expect(listed(['high', 'max'])).toEqual(['low', 'high']);
+    expect(listed([])).toEqual(['low', 'high']);
   });
 });

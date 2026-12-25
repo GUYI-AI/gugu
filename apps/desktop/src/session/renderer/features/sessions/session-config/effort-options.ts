@@ -1,4 +1,4 @@
-import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelServedEntry, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import { platformEffortFacts, resolveCreateEfforts, type CreateEffortsInput } from '@shared/core/agents/create-efforts';
 import { platformOptionId } from '@shared/platform-model-id';
 import { metadataSeparator } from '@/i18n/format'
@@ -21,12 +21,14 @@ export function resolveComposerTargetEfforts(
     platformModel: string | null;
     platformModels: Parameters<typeof platformEffortFacts>[1];
     customModels?: readonly CustomModelConnection[];
+    /** The engine the levels are for: how it reaches a custom connection decides what that connection's model has. */
+    agent: Parameters<typeof customModelServedEntry>[2];
   }
 ) {
-  const { model, platformModel, platformModels, customModels, ...harness } = input;
+  const { model, platformModel, platformModels, customModels, agent, ...harness } = input;
   const custom = customModelRefFromOption(model);
-  const entry = custom ? customModels?.find(connection => connection.id === custom.connectionId)
-    ?.models.find(choice => choice.id === custom.modelId) : undefined;
+  const connection = custom ? customModels?.find(({ id }) => id === custom.connectionId) : undefined;
+  const entry = customModelServedEntry(connection?.models.find(({ id }) => id === custom?.modelId), connection, agent);
   const customEfforts = customModelEfforts(entry, harness.effortCapability);
   if (custom && !customEfforts) return null;
   return resolveCreateEfforts({

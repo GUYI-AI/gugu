@@ -32,7 +32,7 @@ import { lookupPathSource } from '@main/utils/userEnv';
 import { providerOverrideSettings } from '../settings/provider-settings-service';
 import { getPlugin, listPlugins } from './plugin-registry';
 import { forkRuntimes } from './fork-legs';
-import { customModelHarnessCapabilities } from '@gugu/session-core/models/custom-model';
+import { customModelHarnessCapabilities, installedEffortCapability } from '@gugu/session-core/models/custom-model';
 
 /**
  * Optional callback injected by the controller so the builder can enrich the
@@ -106,6 +106,18 @@ function selectedInstallation(hostDep: HostDependency | undefined) {
   return { used, usedInst, latestVersion, updateAvailable };
 }
 
+function installedVersion(selected: ReturnType<typeof selectedInstallation>, state: DependencyState | undefined): string | null {
+  return selected.usedInst?.version ?? state?.version ?? null;
+}
+
+/** The version of the CLI this computer runs for `id`, read as its payload reads it; probes one not looked at yet. */
+export async function installedAgentVersion(id: string, dependencyManager: HostDependencyManager): Promise<string | null> {
+  if (!dependencyManager.getHostDependency(id as DependencyId)) {
+    await dependencyManager.probe(id as DependencyId, { waitForInstallations: true });
+  }
+  return installedVersion(selectedInstallation(dependencyManager.getHostDependency(id as DependencyId)), dependencyManager.get(id as DependencyId));
+}
+
 function projectAgentPayload(
   id: AgentProviderId,
   provider: CLIAgentPluginProvider,
@@ -120,12 +132,16 @@ function projectAgentPayload(
   },
 ): AgentPayload {
   const { used, usedInst, latestVersion, updateAvailable } = selected;
+  const version = installedVersion(selected, state);
+  const metadata = buildMetadata(provider);
   return {
-    ...buildMetadata(provider),
+    ...metadata,
+    // The pages offer only the levels this computer's CLI knows.
+    capabilities: { ...metadata.capabilities, effort: installedEffortCapability(metadata.capabilities.effort, version) },
     status: hostDep ? deriveHostDependencyStatus(hostDep) : (state?.status ?? 'missing'),
     reading,
     lookup: lookupOf(id, state, reading),
-    version: usedInst?.version ?? state?.version ?? null,
+    version,
     latestVersion,
     updateAvailable,
     command: usedInst?.pathEntry ?? state?.path ?? null,
@@ -134,7 +150,7 @@ function projectAgentPayload(
     installations: hostDep?.installations ?? [],
     used,
     usedId: sourceKey(used),
-    versionSupported: versionSupported(id, usedInst?.version ?? state?.version ?? null),
+    versionSupported: versionSupported(id, version),
   };
 }
 

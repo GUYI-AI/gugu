@@ -6,7 +6,7 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import { useContextThresholds } from '../session-config/use-context-thresholds';
 import { usePermissionMenu } from '@renderer/features/sessions/session-config/use-permission-menu';
 import { withAutoReviewHint } from './auto-review-permission-hint';
-import { customModelAcceptsImages, customModelEffortCapability, customModelEfforts, customModelOptionId, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelEffortCapability, customModelEfforts, customModelOptionId, customModelRefFromOption, customModelServedEntry, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { AnnotationTray } from '../annotations/annotation-tray';
@@ -517,6 +517,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     return resolveComposerTargetEfforts({
       state: harnessCatalog.state,
       effortCapability: providerCapabilities?.effort,
+      agent: providerId && providerCapabilities ? { id: providerId, capabilities: providerCapabilities } : undefined,
       staticModelsCapability: providerCapabilities?.models,
       model: selection?.source === 'own' ? selection.modelId : null,
       platformModel: selection?.source === 'platform' ? selection.modelId : null,
@@ -524,7 +525,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       customModels: customReading.state === 'value' ? customReading.value : undefined,
       leg: 'acp',
     });
-  }, [harnessCatalog.state, providerCapabilities, platformCatalog.models, customReading]);
+  }, [harnessCatalog.state, providerId, providerCapabilities, platformCatalog.models, customReading]);
   // @@@effort-before-start - Before its agent starts (stopped, or still starting) a chat has no live levels: it offers the
   // create page's for its model, and the start arms the pick. Once the live session reports its own, those take over.
   const detached = store.session === null;
@@ -1029,7 +1030,10 @@ export const ComposerForStore = observer(function ComposerForStore({
    * disabled until a reload supplies it.
    */
   const sessionEffortOptions = useMemo(() => {
-    const customEfforts = runningCustomModel ? customModelEfforts(customFeatures, providerCapabilities?.effort) : null;
+    const connection = customReading.state === 'value' ? customReading.value.find(({ id }) => id === runningCustomModel?.connectionId) : undefined;
+    const served = customModelServedEntry(customFeatures, connection,
+      providerId && providerCapabilities ? { id: providerId, capabilities: providerCapabilities } : undefined);
+    const customEfforts = runningCustomModel ? customModelEfforts(served, providerCapabilities?.effort) : null;
     if (runningCustomModel && !customEfforts) return null;
     const capability = customModelEffortCapability(providerCapabilities?.effort, customEfforts);
     const declaredOptions = capability?.kind === 'selectable' ? capability.effortOptions : null;
@@ -1055,7 +1059,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       ])
     );
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
-  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
+  }, [runningCustomModel, customFeatures, customReading, providerId, store.effort, store.effortOptions, beforeStartEfforts, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
 
   const submitCommandOrPrompt = (value: string, insert: boolean, fromMenu = false) => {
     const command = planOffered && !store.queuedPromptEdit && value.trim() === '/plan' ? 'plan' : clientSlashCommand(value);

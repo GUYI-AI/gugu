@@ -13,8 +13,8 @@ import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/c
 // directory). The launcher renders them into a `model_catalog_json` file it owns for the
 // lifetime of the app-server. That file REPLACES codex's bundled catalog, so:
 //  · a platform model codex already knows (same longest-prefix lookup codex does, e.g. `gpt-5.5`)
-//    keeps codex's own entry — prompt, tools, effort ladder — with any declared level the ladder
-//    lacks added; its slug is the platform id. The launcher asks the installed codex for that catalog
+//    keeps codex's own entry — prompt, tools, effort ladder — plus Persistent when it was declared;
+//    its slug is the platform id. The launcher asks the installed codex for that catalog
 //    (`codex debug models --bundled`, codex ≥ 0.122), so the entry always matches the binary.
 //  · a model codex has no metadata for gets the gateway's facts over codex's own fallback
 //    descriptor (`model_info_from_slug`, rust-v0.147.0…v0.153.4): the only behaviour that
@@ -108,11 +108,12 @@ export function codexAutoCompactLimits(model, configuredWindow) {
   return { defaultTokens: Math.min(model.auto_compact_token_limit ?? ceiling, ceiling), ceiling }
 }
 
-// Codex refuses a level change to one the entry does not list, so a declared level its own ladder lacks is added to it.
+// Codex refuses a level change to one the entry does not list, and its own ladders may lack Persistent. Only that word is
+// added: an older codex does not start on a ladder naming a level it does not know (0.136.0 on `max`).
 function knownModelEntry(known, model) {
   const listed = known.supported_reasoning_levels ?? []
-  const missing = model.efforts.filter((effort) => !listed.some((level) => level.effort === effort))
-  return missing.length ? { ...known, supported_reasoning_levels: [...listed, ...missing.map(reasoningLevel)] } : known
+  if (!model.efforts.includes('persistent') || listed.some((level) => level.effort === 'persistent')) return known
+  return { ...known, supported_reasoning_levels: [...listed, reasoningLevel('persistent')] }
 }
 
 function reasoningLevel(effort) {

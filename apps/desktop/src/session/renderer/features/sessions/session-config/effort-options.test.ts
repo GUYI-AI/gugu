@@ -84,16 +84,19 @@ it('projects only an advertised Persistent level and keeps the choice literal', 
     .toBeUndefined();
 });
 
-it('offers Persistent for a custom model that declares it on Codex, and nowhere else', () => {
+it('offers Persistent for a custom model that checks it on Codex, over an address Codex speaks itself', () => {
   const connectionId = '3f2b8c1e-7d4a-4e5f-9a1b-2c3d4e5f6a7b';
-  const resolve = (efforts: string[], effortCapability: Parameters<typeof resolveComposerTargetEfforts>[0]['effortCapability']) =>
-    resolveComposerTargetEfforts({
-      state: { kind: 'unsupported' as const }, effortCapability, staticModelsCapability: undefined, leg: 'acp' as const,
-      model: `custom:${connectionId}:relay`, platformModel: null, platformModels: [],
-      customModels: [{ id: connectionId, models: [{ id: 'relay', efforts }] }] as never,
-    });
   const codex = { kind: 'selectable' as const, effortOptions: CODEX_EFFORT_OPTIONS, declaredOnlyOptions: CODEX_DECLARED_EFFORT_OPTIONS };
-  expect(Object.keys(resolve(['high', 'persistent'], codex)!.options)).toEqual(['high', 'persistent']);
-  expect(Object.keys(resolve(['high'], codex)!.options)).toEqual(['high']);
-  expect(Object.keys(resolve(['high', 'persistent'], { kind: 'selectable', effortOptions: CODEX_EFFORT_OPTIONS })!.options)).toEqual(['high']);
+  const offered = (protocol: string, persistent: boolean, effortCapability: Parameters<typeof resolveComposerTargetEfforts>[0]['effortCapability'] = codex) =>
+    Object.keys(resolveComposerTargetEfforts({
+      state: { kind: 'unsupported' as const }, effortCapability, staticModelsCapability: undefined, leg: 'acp' as const,
+      agent: { id: 'codex', capabilities: { modelProtocols: ['openai-responses'], customModel: { convertFrom: ['openai-chat-completions'] } } },
+      model: `custom:${connectionId}:relay`, platformModel: null, platformModels: [],
+      customModels: [{ id: connectionId, keySaved: true, endpoints: [{ protocol, baseUrl: 'https://relay.test/v1' }],
+        models: [{ id: 'relay', efforts: ['high'], persistent }] }] as never,
+    })!.options);
+  expect(offered('openai-responses', true)).toEqual(['high', 'persistent']);
+  expect(offered('openai-responses', false)).toEqual(['high']);
+  expect(offered('openai-chat-completions', true)).toEqual(['high']);
+  expect(offered('openai-responses', true, { kind: 'selectable', effortOptions: CODEX_EFFORT_OPTIONS })).toEqual(['high']);
 });
