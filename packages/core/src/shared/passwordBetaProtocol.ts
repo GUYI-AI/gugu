@@ -56,15 +56,14 @@ function codeShown(char: string): boolean {
   const point = char.codePointAt(0)!
   if (point === 0x0a || point >= 0x20 && point <= 0x7e) return true
   if (/^\p{M}$/u.test(char)) return false
-  // Ideographs, hiragana and full-width katakana (not the half-width forms, U+FF66 to U+FF9D).
-  if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(char)) return /^[\p{L}\p{Nl}]$/u.test(char) && (point < 0xff66 || point > 0xff9d)
-  return CODE_RANGES.some(([from, to]) => point >= from && point <= to)
+  // Letters: ideographs, hiragana, full-width katakana (not the half-width forms, U+FF66 to U+FF9D) and Hangul syllables
+  // (each one glyph, not the conjoining letters they are built from).
+  return CODE_MARKS.includes(char) || point >= 0xac00 && point <= 0xd7a3
+    || /^(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])\p{Lo}$/u.test(char) && (point < 0xff66 || point > 0xff9d)
 }
-/** The rest drawn as it is in a command: the kana marks ・ ー, Hangul syllables (each one glyph, not the conjoining
- * letters they are built from), CJK punctuation (not the space, nor the tone marks U+302A–U+302F) and the full-width
- * punctuation. */
-const CODE_RANGES: readonly (readonly [number, number])[] = [[0x30fb, 0x30fc], [0xac00, 0xd7a3], [0x3001, 0x3029], [0x3030, 0x303f],
-  [0xff01, 0xff0f], [0xff1a, 0xff20], [0xff3b, 0xff40], [0xff5b, 0xff5e]]
+/** The marks and punctuation drawn as they are in a command: the ones CJK text is written with every day. Not the others,
+ * which pass for what a shell reads (＂ ＇ ＃ ＼ ｀ 〝 〟 ヽ 〡) and are none of it. */
+const CODE_MARKS = '々〇ー・！（），：；？、。《》「」『』【】'
 const WORDS_SHOWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} \u3000]$/u
 const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}\u2800\ufffc]$/u
 /** Combining marks drawn on one character, at most: more stack up or down over the rest of the card. */

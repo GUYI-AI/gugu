@@ -222,14 +222,15 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
         <div data-run-folder style={{ ...wraps, ...readingOrder }}><For each={more().where}>{line => <div style={{ position: 'relative' }}><BrokenLine line={line} /></div>}</For></div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
-      <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
-        'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>
+      {/* Not a <pre>: the app draws those in a font of its own, not the one measured here. */}
+      <div data-run-command style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
+        'overflow-y': 'auto', font: CODE_FONT, 'font-variant-ligatures': 'none', 'line-height': `${LINE}px` }}>
         <For each={more().code.rows}>{(row, at) => <div data-code-line={at() + 1} style={{ display: 'flex' }}>
           <span aria-hidden="true" style={{ ...aside, flex: 'none', width: `${GUTTER}px` }}>{at() + 1}</span>
           <span style={{ 'min-width': 0 }}><For each={row}>{(part, index) => <div data-code-wrap={index() > 0 || undefined} style={{ ...codeLine, position: 'relative' }}>
             <Show when={index() > 0}><span aria-hidden="true" style={aside}>↪ </span></Show><BrokenLine line={part} /></div>}</For></span>
         </div>}</For>
-      </pre>
+      </div>
     </div>}</Show>
     <div class="gg-ask-foot" style={{ height: `calc(${FOOT_PAD}px + ${LINE}px * var(--text-scale, 1))`, 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<span class="gg-ask-state" role="status" title={status()} style={line}>{status()}</span>}>

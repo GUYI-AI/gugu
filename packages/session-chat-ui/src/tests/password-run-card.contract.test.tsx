@@ -9,8 +9,11 @@ import { DEFAULT_CONFIG } from '@session-chat/core/config'
 import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
 import { messageUnitDef, normalizeMessage } from '@session-chat/components/rows/message/message.def'
 import type { ChatMessage } from '@session-chat/model'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
+import '../../../../apps/desktop/src/session/renderer/index.css'
+import '../../../../apps/desktop/src/styles/sarasa-mono.css'
+import sessionFrame from '../../../../apps/desktop/src/components/sessionpage/EmdashSessionFrame.tsx?raw'
 import { makeContractCtx, renderAndMeasureUnit } from './contract'
 
 const request: PasswordRunResult['request'] = { kind: 'run', agentName: 'Agent', name: 'Check that the saved demo key works', cwd: '/work/some/rather/long/folder/name/that/wraps/on/a/phone',
@@ -24,13 +27,25 @@ const row = (changed: Partial<typeof request> = {}) => {
 /** How far each text runs past its own box; 0 when all of it is drawn. The command scrolls down, never sideways. */
 const cut = (host: HTMLElement) => {
   const past = (node: Element) => ({ x: Math.max(0, node.scrollWidth - node.clientWidth), y: Math.max(0, node.scrollHeight - node.clientHeight) })
-  const title = past(host.querySelector('h3')!), say = past(host.querySelector('.gg-ask-say')!), pre = host.querySelector('pre')
+  const title = past(host.querySelector('h3')!), say = past(host.querySelector('.gg-ask-say')!), pre = host.querySelector('[data-run-command]')
   const where = host.querySelector('[data-run-folder]')
-  return { titleX: title.x, titleY: title.y, sayX: say.x, sayY: say.y, codeX: pre ? past(pre).x : 0, whereX: where ? past(where).x : 0, whereY: where ? past(where).y : 0 }
+  return { titleX: title.x, titleY: title.y, sayX: say.x, sayY: say.y, codeX: pre ? past(pre).x : 0, whereX: where ? past(where).x : 0, whereY: where ? past(where).y : 0,
+    // Lines the browser broke again, where the card did not: no ↪ there, and no mark of a space.
+    brokenAgain: [...pre?.querySelectorAll('[data-code-line] > span:last-child > div') ?? []].filter(line => (line as HTMLElement).offsetHeight !== 20).length + [...where?.children ?? []].filter(line => (line as HTMLElement).offsetHeight !== 18).length }
 }
-const whole = { titleX: 0, titleY: 0, sayX: 0, sayY: 0, codeX: 0, whereX: 0, whereY: 0 }
+const whole = { titleX: 0, titleY: 0, sayX: 0, sayY: 0, codeX: 0, whereX: 0, whereY: 0, brokenAgain: 0 }
 
 describe('password_run card at every text size', () => {
+  // The app's own rules for a session page, which set fonts with !important: what is measured here has to survive them.
+  beforeAll(async () => {
+    const style = document.createElement('style')
+    style.textContent = sessionFrame.split('const GUGU_SKIN_BRIDGE_CSS = `')[1]!.split('`')[0]!
+    expect(style.textContent).toContain('.gugu-skin pre')
+    document.head.append(style)
+    document.body.classList.add('gugu-skin', 'emlight')
+    document.body.setAttribute('data-chat-root', '')
+    await document.fonts.load("12px 'Sarasa Mono SC'", 'ア、')
+  })
   afterEach(() => { document.documentElement.style.removeProperty('--text-scale') })
   for (const scale of [1, 1.25, 2]) for (const width of [340, 640]) for (const open of [false, true])
     it(`${scale}x, ${width}px wide, command ${open ? 'shown' : 'folded'}`, async () => {
@@ -49,7 +64,7 @@ describe('password_run card at every text size', () => {
   it.each([340, 640])('shows what follows a tab, a long run of spaces or a blank character in a command (%spx)', async (width) => {
     for (const gap of ['\t'.repeat(60), ' '.repeat(400), '\u2800'.repeat(60)]) {
       const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: `echo a${gap}; echo tail` }), makeContractCtx({ width, isCollapsed: () => true }), host => {
-        const pre = host.querySelector('pre')!, lines = pre.querySelectorAll('[data-code-line] > span:last-child > div'), last = lines[lines.length - 1]!
+        const pre = host.querySelector('[data-run-command]')!, lines = pre.querySelectorAll('[data-code-line] > span:last-child > div'), last = lines[lines.length - 1]!
         const box = last.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(last.lastChild!)
         const ink = range.getBoundingClientRect()
         return { ...cut(host), tail: last.textContent!.endsWith('; echo tail') || last.textContent!.endsWith('tail') ? 1 : 0, outside: Math.max(0, Math.round(ink.right - pre.getBoundingClientRect().right)), drawn: box.height > 0 ? 1 : 0 }
@@ -64,7 +79,7 @@ describe('password_run card at every text size', () => {
     let copy!: HTMLElement
     const reading = await renderAndMeasureUnit(messageUnitDef, row(changed), makeContractCtx({ width, isCollapsed: () => open }), host => {
       copy = host.cloneNode(true) as HTMLElement
-      const box = host.querySelector('pre')?.parentElement, selection = getSelection()!
+      const box = host.querySelector('[data-run-command]')?.parentElement, selection = getSelection()!
       if (box) selection.selectAllChildren(box)
       const copied = selection.toString(); selection.removeAllRanges()
       const marks = [...host.querySelectorAll('[data-hung-space]')]
@@ -120,14 +135,22 @@ describe('password_run card at every text size', () => {
     }
     expect(off).toEqual([])
   })
+  it('breaks kana and CJK punctuation where it measured them, in the font the app gives it', async () => {
+    const name = 'アプリの設定とログのバックアップデータをまとめてテストサーバーのフォルダへコピーするためのスクリプト'
+    for (let width = 184; width <= 896; width += 8) {
+      const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: `echo ${name}/new-old_builds\necho ${name}、（${name}）/new- old_builds`, cwd: `/work/${name}` }), makeContractCtx({ width, isCollapsed: () => true }), cut)
+      expect(reading.inspected, `${width}px`).toEqual(whole)
+      expect(reading.dom, `${width}px`).toBe(Math.round(reading.computed))
+    }
+  })
   it('marks a space only where a line broke at it', async () => {
     const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: 'echo one two three', cwd: '/work/my notes' }), makeContractCtx({ width: 640, isCollapsed: () => true }), host => ({ marks: host.querySelectorAll('[data-hung-space]').length }))
     expect(reading.inspected).toEqual({ marks: 0 })
   })
   it('draws every code in the command red, also one that wraps', async () => {
     const reading = await renderAndMeasureUnit(messageUnitDef, row(), makeContractCtx({ width: 340, isCollapsed: () => true }), host => {
-      const plain = [...host.querySelectorAll('pre [data-code-line] > span:last-child > div')].flatMap(line => [...line.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent!))
-      return { plainCodes: plain.filter(text => /[‹›]|FF9E/.test(text)).length, red: host.querySelectorAll('pre [data-code-escape]').length > 42 ? 1 : 0 }
+      const plain = [...host.querySelectorAll('[data-run-command] [data-code-line] > span:last-child > div')].flatMap(line => [...line.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent!))
+      return { plainCodes: plain.filter(text => /[‹›]|FF9E/.test(text)).length, red: host.querySelectorAll('[data-run-command] [data-code-escape]').length > 42 ? 1 : 0 }
     })
     expect(reading.inspected).toEqual({ plainCodes: 0, red: 1 })
   })
