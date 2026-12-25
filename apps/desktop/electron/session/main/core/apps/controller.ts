@@ -4,7 +4,8 @@ import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-cor
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from 'electron';
-import { APP_WINDOW_ABSENT, notifyAppWatchers, onAppWindow, refreshAppLists } from './app-window-link';
+import { configureAppPages, notifyAppWatchers, refreshAppLists, releaseAppPages } from './app-window';
+import { appSessionBytes, clearAppSessionData, clearAppStorage } from './app-session';
 import {
   bindAppSurface,
   captureWidgetSurface,
@@ -227,7 +228,7 @@ export const appsController = createRPCController({
         throw new Error(`Extension is switched off: ${installed.manifest.id}`);
       }
       // Configure the real partition first. Only a successful open ends a previous Quit.
-      await onAppWindow({ kind: 'activate', appId: installed.manifest.id });
+      configureAppPages(installed.manifest.id, 'activate');
       if (appOpened(installed.manifest.id)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       return {
         success: true,
@@ -906,7 +907,7 @@ export const appsController = createRPCController({
       )) {
         void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after permission change:', error));
       }
-      await onAppWindow({ kind: 'permissions', appId: installed.manifest.id });
+      configureAppPages(installed.manifest.id, 'permissions');
       if (args.permission === 'chat:unread') events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       refreshAppLists();
       return { success: true, data: { revoked: service.revokedPermissions(args.extensionId) } };
@@ -946,10 +947,8 @@ export const appsController = createRPCController({
   appData: async (args: { extensionId: string }) => {
     try {
       appsService().get(args.extensionId);
-      const [folder, storage] = await Promise.all([folderBytes(appDataRoot(args.extensionId)), onAppWindow({ kind: 'bytes', appId: args.extensionId })]);
-      if (storage !== APP_WINDOW_ABSENT && typeof storage !== 'number') throw new Error('Missing App storage size');
-      const data = storage === APP_WINDOW_ABSENT ? { bytes: folder, storageUnavailable: true } : { bytes: folder + storage };
-      return { success: true as const, data };
+      const [folder, storage] = await Promise.all([folderBytes(appDataRoot(args.extensionId)), appSessionBytes(args.extensionId)]);
+      return { success: true as const, data: { bytes: folder + storage } };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }
@@ -966,7 +965,8 @@ export const appsController = createRPCController({
       refuseBuiltIn(args.extensionId);
       quitApp(installed.manifest.id);
       events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      await onAppWindow({ kind: 'clear', appId: args.extensionId }, () => retireAppPrograms(args.extensionId));
+      await retireAppPrograms(args.extensionId);
+      await clearAppStorage(args.extensionId);
       await removeAppData(appDataRoot(args.extensionId));
       return { success: true as const, data: { bytes: 0 } };
     } catch (error) {
@@ -1004,7 +1004,7 @@ export const appsController = createRPCController({
       // Switched back on, it is brought up to date at once, as VS Code checks on an enablement change
       // (https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts#L1157-L1161 ).
       if (args.enabled) void autoUpdateApps();
-      else await onAppWindow({ kind: 'disable', appId: args.extensionId });
+      else releaseAppPages(args.extensionId);
       if (service.get(args.extensionId).manifest.permissions?.capabilities?.includes('chat:unread')) {
         events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       }
@@ -1177,20 +1177,19 @@ export const appsController = createRPCController({
       if (forgetQuit(appId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       syncAppBackgrounds();
       events.emit(appsInventoryChangedChannel, { extensionId: appId });
-      const removal = await onAppWindow({ kind: 'remove', appId }, async () => {
-        try {
-          await onAppWindow({ kind: 'unbind', appId });
-        } finally {
-          // Programs can still be writing. A concurrent reinstall owns its new account files.
-          await stopped;
-          const grants = identity ? await import('@main/core/apps/app-given') : null;
-          if (!appsService().isInstalled(appId)) {
-            if (identity) void grants!.forgetAccountGrants(identity);
-            await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
-          }
+      try {
+        releaseAppPages(appId);
+      } finally {
+        // Programs can still be writing. A concurrent reinstall owns its new files.
+        await stopped;
+        const grants = identity ? await import('@main/core/apps/app-given') : null;
+        if (!appsService().isInstalled(appId)) {
+          if (identity) void grants!.forgetAccountGrants(identity);
+          await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
         }
-      });
-      return { success: true, ...(removal === APP_WINDOW_ABSENT ? { storagePending: true } : {}) };
+      }
+      if (!appsService().isInstalled(appId)) await clearAppSessionData(appId);
+      return { success: true };
     } catch (error) {
       log.error('Failed to uninstall extension:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };

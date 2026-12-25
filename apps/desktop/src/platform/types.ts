@@ -246,25 +246,18 @@ export interface AppPlatform {
   readChatNotifications?: (accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>
   /** Android's message card at a cold start: the conversations new since the app last ran take over the push service's card. */
   listChatNotifications?: (accountId: string, conversations: CardListed[]) => Promise<void>
-  /**
-   * 主进程先定下这个账号登出(只在账号各跑自己的进程时有此口):记下登出、账号进程退场;定下之后窗口的登录镜像还没删掉的,
-   * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。
-   */
-  commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
-  /** Accounts kept signed in (accounts in their own processes; the phone): every one on this device, the one shown included. */
-  listPageSignIns?: () => Promise<import('../../shared/account-process-mode').ListedPageSignIn[]>
+  /** Accounts kept signed in (desktop and phone): every one on this device, the one shown included. */
+  listPageSignIns?: () => Promise<import('../../shared/page-sign-ins').ListedPageSignIn[]>
   /** Accounts kept signed in: the page says what the account it shows is (the switcher's row for it). */
-  describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
+  describePageSignIn?: (accountId: string, space: import('../../shared/page-sign-ins').PageSpace) => Promise<void>
   /** Accounts kept signed in: the sign-in kept for that account, for a switch to it; null when there is none. */
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
-  /** Accounts kept signed in: a fresh sign-in for one whose kept one no longer renews, granted by its process; a phone has none and rejects. */
-  renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
   /** The phone keeps its sign-ins itself (the desktop's are kept by main as the mirror is written): each sign-in taken. */
   keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
   /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */
   forgetPageSignIn?: (accountId: string) => Promise<void>
-  /** The phone: the account shown is about to be left for another and stays signed in. */
-  leavePageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
+  /** The account shown is about to be left for `next` and stays signed in; false when the person would rather not (desktop: tasks are running). */
+  leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

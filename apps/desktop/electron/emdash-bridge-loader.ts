@@ -5,7 +5,6 @@
 // ❌ No value import of ./sessionpage/emdash-main-bridge here: the module is still loaded only by main.ts's dynamic
 // import in app.whenReady; this file only names its type.
 import { app, type BrowserWindow } from 'electron'
-import { accountProcessModeOn } from '../shared/account-process-mode'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import {
   invokeRendererApps,
@@ -14,9 +13,6 @@ import {
   onHostWindowFocusChange,
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
-import { createLogger } from './lib/logger'
-import { deviceKind } from '../shared/device-kind'
-import { callWindow, onWindowAttached } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
@@ -43,7 +39,6 @@ interface EmdashBridgeLoaderDeps {
   emdashBridgeModule: () => EmdashBridgeModule | null
   /** main.ts `let emdashBridge`: written the moment the preloaded module is adopted, before any hook is injected. */
   setEmdashBridge: (bridge: EmdashBridgeModule) => void
-  callAccountApp: NonNullable<Parameters<EmdashBridgeModule['setWindowWorkspaceRequest']>[0]>
   publishSessionHostLocale: () => void
   /** main.ts `const notificationGate`. */
   notificationGate: ReturnType<typeof createNotificationGate>
@@ -87,26 +82,8 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // @@@5301 同理,加载即注入:会话页 agent 通知的正文。不注入的后果是所有人收到英文兜底,
     // 而且不报错 —— 与上面那条 webview 策略同一类「失败时静默退化」的坑。
     publishSessionHostLocale()
-    // Electron in Node mode still advertises its version, but only the window owns nativeImage.
-    emdashBridge.setAppIconHost(deviceKind() === 'server' ? 'server'
-      : process.env.GUGU_SERVER_MODE === '1' ? request => callWindow('appIcon', request) : 'window')
-    const desktopAccount = deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1'
-    if (desktopAccount) {
-      emdashBridge.setNotificationWindow(input => callWindow('appNotification', input))
-      emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
-      emdashBridge.setPageLink(request => callWindow('appBridge', request))
-      emdashBridge.setAppLinkWindow(input => callWindow('appLink', input))
-      // The window holds the browser tabs and their pages (computer-tabs.ts @@@computer-tabs-window).
-      emdashBridge.setComputerPageWindow(request => callWindow('computerPage', request))
-      emdashBridge.setTaskPageWindow(request => callWindow('taskPage', request))
-      onWindowAttached(() => {
-        emdashBridge.resumePageLinks()
-        emdashBridge.syncAppBackgrounds()
-        void emdashBridge.flushPendingAppStorage().catch((error: unknown) => {
-          createLogger('apps').error({ err: error }, 'Failed to clear pending App storage')
-        })
-      })
-    }
+    // Only the window has nativeImage: Electron in Node mode still advertises its version.
+    emdashBridge.setAppIconHost(process.env.GUGU_SERVER_MODE === '1' ? 'server' : 'window')
     emdashBridge.setSystemNotificationsUsable(() => notificationGate.usable())
     // @@@2374 — 同理,加载即注入:扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)
     // 全要走宿主这个 renderer 通道,而通道的实现住在 main.js。传函数不传值,所以此刻窗口还没建
@@ -118,9 +95,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         if (!crossMachineRequester()) return Promise.reject(new Error('device RPC requester is not ready'))
         return crossMachineRequester()!.call(deviceId, type, payload, options)
       },
-      invokeRendererExtensions: desktopAccount
-        ? (method, params, embedderId) => callWindow('appRenderer', { method, params, embedderId })
-        : invokeRendererApps,
+      invokeRendererExtensions: invokeRendererApps,
       requestExtensionInstallConsent: (request, options) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) {
           return Promise.reject(new Error('Renderer not ready'))
@@ -153,10 +128,6 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         await invokeRendererApps(APP_INSTALL_CONSENT_CLOSE_METHOD, { requestId }, mainWindow()!.webContents.id)
       },
       notifyInstalledExtensionsChanged: async () => {
-        if (desktopAccount) {
-          await callWindow('appListChanged', null)
-          return
-        }
         if (!mainWindow() || mainWindow()!.isDestroyed()) return
         await invokeRendererApps(
           APP_INSTALLED_CHANGED_METHOD,
@@ -165,19 +136,14 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         )
       },
       drawMemberFaces: (people) => {
-        if (desktopAccount) return callWindow('appMemberFaces', people) as Promise<Record<string, string>>
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_MEMBER_FACES_METHOD, { people }, mainWindow()!.webContents.id) as Promise<Record<string, string>>
       },
-      // A process with no window of its own (an account process, design §16.3) asks the window of this computer over its
-      // link; with none connected that fails as window_absent (server/window-calls.ts).
       listedSession: (sessionId, hint) => {
-        if (process.env.GUGU_SERVER_MODE === '1') return callWindow('listedSession', { sessionId, hint }) as Promise<string | null>
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow()!.webContents.id) as Promise<string | null>
       },
       act: async (command) => {
-        if (process.env.GUGU_SERVER_MODE === '1') return await callWindow('act', command) as import('../src/session/shared/extensions/host-actions').AppHostActionResult
         if (!mainWindow() || mainWindow()!.isDestroyed()) throw new Error('Renderer not ready')
         const result = await invokeRendererApps(APP_HOST_ACTION_METHOD, command, mainWindow()!.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').AppHostActionResult }
         return result.opened
@@ -195,7 +161,6 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         return () => hostPresentationListeners.delete(listener)
       },
     })
-    if (accountProcessModeOn()) emdashBridge.setWindowWorkspaceRequest(deps.callAccountApp)
     // 同理注入:用户当前 PATH 的重读住在宿主这边(shellPath.ts 有模块级状态 lastLoginShellPath,
     // 报错时要靠它说明「当时 PATH 补没补上」;会话页 import 只会拿到读不到的复制品)。
     // 每次检测前都重读:咕咕开着时用户在别处装了 CLI / 改了 rc 或用户 PATH,启动时那份已经过期。

@@ -26,10 +26,6 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   const span = feedbackWindow(context, now)
   const { journal, record } = 'unavailable' in session ? { journal: null, record: null } : session
   const logs = await readLogs(span)
-  // The account's own process writes files of the same names in its own directory.
-  if (!('unavailable' in session) && session.pid !== process.pid) {
-    for (const [name, lines] of Object.entries(session.logs)) logs[`account-process/${name}`] = lines
-  }
   const summary = context.summary === undefined ? {} : { summary: redactAll(context.summary) }
   const content = { context: { ...context, ...summary }, collectedAt: now, window: span, journal, record, logs, ...('unavailable' in session ? { sessionUnavailable: session.unavailable } : {}) }
   const hasBundle = Boolean(journal?.turns.length || record?.lines.length || Object.values(logs).some((lines) => lines.length > 0))
@@ -43,14 +39,12 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   return { screenshot, bundle, items }
 }
 
-/** The part of a report the process that holds the sessions has: the window itself, or the account's own process. */
+/** The part of a report read from the reported session. */
 export async function collectSessionFeedback(context: FeedbackContext): Promise<SessionFeedback> {
   const span = feedbackWindow(context, Date.now())
   return {
-    pid: process.pid,
     journal: context.sessionId ? await readJournal(context.sessionId, context.turn) : null,
     record: context.sessionId ? await readRecordLines(context.sessionId, span) : null,
-    logs: await readLogs(span),
   }
 }
 

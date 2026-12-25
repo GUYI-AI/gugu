@@ -210,10 +210,10 @@ export function SpaceMark({ space }: { space: Space }) {
 }
 
 /**
- * @@@me-spaces - the other accounts signed in on this computer, in my menu (accounts in their own processes; shuxue
+ * @@@me-spaces - the other accounts signed in on this computer, in my menu (shuxue
  * msg:7735419f, the plain switcher): the ones a click switches to, as the menu's last group, next to my avatar
  * (msg:1dd21c22); one row each, personal first. ❌ A row for the account shown (msg:a8284c0e): 「个人」 is there only
- * while an organization is shown, to go back. One whose own process counts unread messages has the dot; one this computer can no
+ * while an organization is shown, to go back. One this computer can no
  * longer sign in is faded and says so — a click signs it in again. Then the create-or-join row.
  */
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
@@ -230,7 +230,6 @@ export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: {
           <span className="truncate">{title}</span>
           {subtitle && <span className="gg-me-credits truncate">{subtitle}</span>}
         </span>
-        {space.unread && !space.signedOut && <span className="gg-sidebar-badge gg-me-row-badge" aria-hidden="true" />}
       </ButtonPrimitive>
     })}
     {joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} keyHint={<ChevronRight size={14} />} testId="me-space-create-or-join" onClick={onCreateOrJoin} />}
@@ -302,9 +301,8 @@ function MeUsage({ signedIn, balance, managed, onClick }: {
  * My spaces, and what my menu shows of them. shuxue msg:1dd21c22: with no other account the menu is today's, plus
  * the create-or-join row as one more place to go; with one, the others are a group at the menu's foot, next to my avatar.
  */
-function useSpaceRows(shownId: string | null) {
-  const others = useSpaces(shownId).filter(space => space.accountId !== shownId)
-  return { unread: others.some(space => space.unread && !space.signedOut), others: others.length > 0 }
+function useHasOtherSpaces(shownId: string | null, open: boolean): boolean {
+  return useSpaces(shownId && `${shownId} ${open}`).some(space => space.accountId !== shownId)
 }
 
 /** My avatar at the foot of the sidebar (my name beside it unless on the rail), with a dot when something waits. */
@@ -374,12 +372,12 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const name = user?.nickname ?? ''
   const close = () => setMenuOpen(false)
   const face = (size: number) => <Avatar name={name} avatarUrl={user?.avatarUrl} seed={user?.id} size={size} />
-  // The plain switcher (accounts in their own processes only): my spaces, and the create-or-join row's second level in place.
+  // The plain switcher (where several accounts are kept signed in): my spaces, and the create-or-join row's second level in place.
   const switcher = spaces.available()
   const [level, setLevel] = useState<'menu' | 'create-or-join'>('menu')
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
   const shownId = switcher ? user?.id ?? null : null
-  const { unread, others } = useSpaceRows(shownId)
+  const others = useHasOtherSpaces(shownId, open)
   const createOrJoin = () => setLevel('create-or-join')
   useDescribeShownSpace(shownId)
   const setMenuOpen = (next: boolean) => { setOpen(next); if (!next) setLevel('menu') }
@@ -388,7 +386,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   return (<>
     {switcher && primary && <MeSpaceCommandsBinding open={() => setOpen(true)} switchTo={switchTo} />}
     <Popover.Root open={open} onOpenChange={setMenuOpen}>
-      <MeTrigger rail={rail} open={open} face={face(40)} name={name} dot={pendingContactsCount > 0 || unread} />
+      <MeTrigger rail={rail} open={open} face={face(40)} name={name} dot={pendingContactsCount > 0} />
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
         {/* @@@me-menu-flat - my menu is a menu (shuxue 12-18, plan A): the menu surface and rows, three groups split by
             the menu's line — my credits / where to go / feedback and settings. ❌ cards on a grey frame. */}

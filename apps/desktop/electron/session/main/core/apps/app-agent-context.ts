@@ -2,10 +2,9 @@ import fs from 'node:fs/promises';
 import type { CanonicalPath } from '@gugu/session-core/files';
 import * as sessionServices from '../session-extension-services';
 import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
-import { windowWorkspaceRequest } from './app-workspace-account';
 
 /** #6615: Each App call reads the session's current record. `workspaceRoot` is null when absent here. */
-export interface AgentSessionContext {
+interface AgentSessionContext {
   birthChatId?: string;
   agentId?: string;
   sessionId: string;
@@ -30,8 +29,6 @@ const isFolder = (path: string) => fs.stat(path).then((found) => found.isDirecto
  * for an App tool call's `_meta` and for every `gugu.files` call naming `{ session }` (真源原则 13). Null: no such session here.
  */
 export async function agentSessionContext(agentId: string, includeAgent = false): Promise<AgentSessionContext | null> {
-  const window = windowWorkspaceRequest();
-  if (window) return window.session(agentId, includeAgent);
   const session = await sessionServices.agentRecord(agentId);
   if (!session) return null;
   const recorded = session.workspaceId ? await sessionServices.persistedWorkspacePath(session.workspaceId) : null;

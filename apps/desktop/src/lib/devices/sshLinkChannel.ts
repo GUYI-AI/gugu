@@ -7,7 +7,6 @@
 // 手机与网页里没有主进程 ⇒ 清单恒为空、没有设备连接:远程 SSH 的机器在那里经咕咕云用(owner 2026-10-08 选 B)。
 
 import { sshMachineAddresses, sshMachineIdsOf, watchSshMachineAddresses } from '../sshMachineAddresses'
-import { isAccountProcessHome } from './accountProcessHome'
 import { createSelectStore, patch, type Readable } from '../selectStore'
 import { onAccountChange, replica } from '../replica'
 import { REMOTE_PROTOCOL_VERSION, serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
@@ -148,9 +147,9 @@ function isTunnelLinked(deviceId: string): boolean {
   return state !== null && state.ready.includes(deviceId)
 }
 
-/** 设备连接(SSH、远程隧道,或这台电脑上账号自己的进程)走不走得通:设备 RPC 据此挑管道。 */
+/** 设备连接(SSH 或远程隧道)走不走得通:设备 RPC 据此挑管道。 */
 export function usesDeviceLink(deviceId: string): boolean {
-  return isSshMachine(deviceId) || isTunnelLinked(deviceId) || isAccountProcessHome(deviceId)
+  return isSshMachine(deviceId) || isTunnelLinked(deviceId)
 }
 
 /** Wait only for a requested tunnel's ready/failure event, before starting the task-host RPC budget. */

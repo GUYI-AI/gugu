@@ -11,8 +11,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
-import { isAccountSessionDir } from '../../../shared/session-layout'
-import { deviceKind } from '../../../shared/device-kind'
 import { launcherFact } from '../../../shared/launcher-facts'
 
 let cachedUserData: string | null = null
@@ -46,14 +44,7 @@ function userDataDir(): string {
         userDataOrigin = 'standalone-default'
       }
     }
-    // A process serving a desktop account writes only in that account's directory, and only once the window made it
-    // (session-data-dir.ts makeAccountDirectory); it never makes it, nor writes in another account's. Kept only once
-    // judged, so no later caller gets a directory that was refused.
-    const served = process.env.GUGU_SERVER_ACCOUNT
-    if (served && deviceKind() === 'desktop') {
-      if (!isAccountSessionDir(path.resolve(dir), served)) throw new Error(`A process serving ${served} runs in that account's directory, not ${dir}`)
-      if (!fs.existsSync(dir)) throw new Error(`The account's directory ${dir} was not made by the window; a process serving it never makes it`)
-    } else fs.mkdirSync(dir, { recursive: true })
+    fs.mkdirSync(dir, { recursive: true })
     cachedUserData = dir
   }
   return cachedUserData
@@ -120,7 +111,7 @@ export const app = new HeadlessApp()
 let cachedKey: Buffer | null = null
 
 /**
- * @@@host-secret-key - Every account process, a server's and the desktop's, keeps the key its credentials are encrypted
+ * @@@host-secret-key - A host without a window keeps the key its credentials are encrypted
  * with in its own directory (`task-host-secret.key`, 0600), as the human sign-in and the agents' tokens beside it are
  * kept: no system keychain is asked, so an account runs on any computer, a Linux one without a keyring included.
  */

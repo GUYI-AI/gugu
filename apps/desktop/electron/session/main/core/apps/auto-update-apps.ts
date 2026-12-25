@@ -1,7 +1,6 @@
 import { autoUpdatesFrom } from '@shared/extensions/market-entries';
 import { appsAutoUpdatedChannel, type AppsAutoUpdated } from '@shared/extensions/marketEvents';
 import { events, log } from '../session-extension-services';
-import { appPageOpen } from './app-window-link';
 import { appsService } from './apps-root';
 import { installAppFromMarket, type MarketInstallDependencies } from './app-market-install';
 import { installPlan } from './install-plan';
@@ -36,8 +35,7 @@ const waitingForClose = new Set<string>();
 
 /** One pass: what is updated here now. Each App on its own — one that fails is logged and the rest go on. */
 export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = {}): Promise<AppsAutoUpdated> {
-  const hasOpenPage = dependencies.hasOpenPage ?? ((id: string) =>
-    appPageOpen(id, pageClosed, (error) => log.warn('auto-update: lost the page close notification', { id, error })));
+  const hasOpenPage = dependencies.hasOpenPage ?? (await import('./app-bridge')).hasOpenPage;
   const market = dependencies.market ?? (await import('./market-catalog-root')).cloudAppMarket();
   const service = appsService();
   const origins = service.origins();
@@ -60,9 +58,8 @@ export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = 
         pass.asks.push(update);
         continue;
       }
-      // Subscribe before asking: the last page can close while the answer is in flight.
-      waitingForClose.add(update.id);
-      if (await hasOpenPage(update.id)) {
+      if (hasOpenPage(update.id)) {
+        waitingForClose.add(update.id);
         log.info('auto-update: waits for its page to close', update);
         continue;
       }

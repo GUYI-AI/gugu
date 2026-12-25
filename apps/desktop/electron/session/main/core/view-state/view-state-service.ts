@@ -21,31 +21,9 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let clock = 0;
 const stamp = () => (clock = Math.max(clock + 1, Date.now()));
 
-const stagedListeners = new Set<(key: string) => void>();
-/** Every view-state write here, as it is staged (the account process recounts its badge on a hide, account-unread.ts). */
-export function onViewStateStaged(listener: (key: string) => void): () => void {
-  stagedListeners.add(listener);
-  return () => { stagedListeners.delete(listener); };
-}
-
-/**
- * This device's hides of the account's list rows (`view:<account>/<chat>/hidden` = `{ mark }`, written by the page,
- * useLocalConversationHiding): chat id → mark.
- */
-export function listHidesOf(accountId: string): Record<string, string> {
-  const prefix = `view:${accountId}/`, suffix = '/hidden', hides: Record<string, string> = {};
-  for (const [key, value] of Object.entries(viewStateSnapshot())) {
-    if (!key.startsWith(prefix) || !key.endsWith(suffix)) continue;
-    const mark = (value as { mark?: unknown } | null)?.mark;
-    if (typeof mark === 'string') hides[key.slice(prefix.length, -suffix.length)] = mark;
-  }
-  return hides;
-}
-
 function stage(key: string, value: string | null): void {
   pending.delete(key);
   pending.set(key, { value, at: stamp() });
-  for (const listener of stagedListeners) listener(key);
   flushTimer ??= setTimeout(() => {
     try {
       flushViewState();

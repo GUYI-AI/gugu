@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readAccountRuntime } from '../../../../apps/desktop/electron/server/server-account-runtime'
 import { accountLockDataDirs, accountLockHolder } from '../../../../apps/desktop/electron/server/server-account-lock'
 import { migrateAccountLayout } from '../../../../apps/desktop/electron/server/server-boot.cjs'
-import { AccountInstanceLock } from '../../../../apps/desktop/electron/server/server-account-instance-lock'
+import { AccountInstanceLock, holdDirectory } from '../../../../apps/desktop/electron/server/server-account-instance-lock'
 import { createAccountLockProbe, type AccountLockInspector } from '../../../../apps/desktop/electron/server/server-account-lock-probe.cjs'
 
 const inspectFixture = vi.hoisted(() => vi.fn<AccountLockInspector>())
@@ -131,13 +131,13 @@ it('takes over a stale account lock without touching another live account or its
   fs.writeFileSync(path.join(accountB, 'server.lock'), String(process.pid))
   vi.stubEnv('GUGU_TASK_HOST_USER_DATA', accountB)
   vi.resetModules()
-  const { app, holdAccountLock } = await import('../../../../apps/desktop/electron/server/server-electron-shim')
+  const { app } = await import('../../../../apps/desktop/electron/server/server-electron-shim')
   release = () => app.releaseSingleInstanceLock()
   expect(app.requestSingleInstanceLock()).toBe(true)
-  // Held: its own directory claims the same lock again (the desktop account process holds it before its server starts);
+  // Held: its own directory claims the same lock again (session data asks for it after the server took it);
   // account A is refused because its lock is already held outside this process's lock table.
   expect(app.requestSingleInstanceLock()).toBe(true)
-  expect(holdAccountLock(accountA)).toBe(false)
+  expect(holdDirectory(accountA)).toBe(false)
   expect(fs.readFileSync(lockA, 'utf8')).toBe(String(process.pid))
   expect(fs.readFileSync(path.join(accountA, 'engine-ledger.json'), 'utf8')).toBe('preserve')
 })

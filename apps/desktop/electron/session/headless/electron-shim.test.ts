@@ -31,7 +31,7 @@ describe('headless electron shim: app logs path', () => {
   })
 })
 
-// The shim does not guess where the app is: a cwd guess sent an account process's agent installs to a directory
+// The shim does not guess where the app is: a cwd guess sent agent installs to a directory
 // without the bundled resources. The launcher says the app path, version and whether it is a packaged desktop.
 describe('headless electron shim: launcher facts', () => {
   afterEach(() => { vi.unstubAllEnvs() })

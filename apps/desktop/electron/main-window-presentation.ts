@@ -1,6 +1,5 @@
 import { BrowserWindow, dialog } from 'electron'
 import { hostText } from '../shared/host-localization'
-import { windowAppearance } from './foundation/window-appearance'
 import { hostCopy } from './host-locale-store'
 import type { CrashDialogChoice } from './renderer-crash-recovery'
 
@@ -20,8 +19,7 @@ interface MainWindowPresentationDeps {
 export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
   const { IS_TEST_MODE, readAppState, writeAppState, tellHostPresentationChanged, state } = deps
 
-  // An account's process of the desktop is told its window's (foundation/window-appearance.ts); the window keeps its own.
-  const readWindowTone = (): WindowTone => (windowAppearance()?.dark ?? readAppState().windowTone === 'dark') ? 'dark' : 'light'
+  const readWindowTone = (): WindowTone => readAppState().windowTone === 'dark' ? 'dark' : 'light'
 
   // Theme CSS can supply a background Electron cannot use; keep the saved tone as the fallback.
   // A pack's own dark background can differ from the default, for example #0d1117.

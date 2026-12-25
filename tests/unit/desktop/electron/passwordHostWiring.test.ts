@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function install(serverMode: boolean, closureReady = true, kind: 'server' | 'desktop' = 'server') {
+function install(serverMode: boolean, closureReady = true) {
   const emdash = {
     createServerPasswordAgent: vi.fn((_host: {
       desktops: () => Promise<string[]>
@@ -28,8 +28,6 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
   const crossMachine = vi.fn(() => ({ listDeviceRows }))
   const rpc = vi.fn(async () => ({ data: 'round-trip', error: null }))
   const call = vi.fn()
-  const callWindow = vi.fn(async (): Promise<unknown> => ({ result: [] }))
-  class PasswordAccountNotShownError extends Error {}
   const getSystemIdleState = vi.fn(() => 'unknown')
   const unsubscribePresence = vi.fn()
   const powerMonitor = { getSystemIdleState, on: vi.fn(), removeListener: vi.fn() }
@@ -40,7 +38,6 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
     notifyPasswordVault: vi.fn(),
     emdash, getSessionpageAuth, localDeviceId, bindPasswordBetaAgent, crossMachine,
     crossMachineRequester: { call }, PASSWORD_AGENT_RPC: 'password-agent',
-    deviceKind: () => kind, callWindow, PASSWORD_WINDOW_CALL: 'password-window', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
     process: { env: serverMode ? { GUGU_SERVER_MODE: '1' } : {} },
     mainWindow: null, SERVER_MODE: serverMode, desktopClosureBootReady: closureReady,
     desktopClosureHost: () => ({ isSealed }),
@@ -64,7 +61,7 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
     process: globals.process, exports: {}, require: () => globals,
   })
   runInNewContext(outputText, { ...globals, state: globals, installDesktopPasswordVaultHost })
-  return { ...globals, rpc, call, callWindow, isSealed, unsubscribePresence }
+  return { ...globals, rpc, call, isSealed, unsubscribePresence }
 }
 
 describe('password vault host wiring', () => {
@@ -83,21 +80,6 @@ describe('password vault host wiring', () => {
     const signal = new AbortController().signal
     await host.call('online', { kind: 'mock' }, signal)
     expect(f.call).toHaveBeenCalledExactlyOnceWith('online', 'password-agent', { kind: 'mock' }, { timeoutMs: 20_000, signal })
-  })
-
-  // The desktop's own account process (accounts in their own processes): only the window of this computer keeps the
-  // vault, asked over its link with this account named; its refusal for another account reaches the Agent as itself.
-  it('asks the window of this computer over its own link (the window knows the account by it) when it is the desktop\'s account process', async () => {
-    const f = install(true, true, 'desktop')
-    const host = f.emdash.createServerPasswordAgent.mock.calls[0][0]
-    expect(f.emdash.installPasswordBetaHost).not.toHaveBeenCalled()
-    expect(await host.desktops()).toEqual(['this-device'])
-    expect(f.crossMachine).not.toHaveBeenCalled()
-    expect(await host.call('this-device', { op: 'list' }, new AbortController().signal)).toEqual({ result: [] })
-    expect(f.callWindow).toHaveBeenCalledExactlyOnceWith('password-window', { op: 'list' })
-    expect(f.call).not.toHaveBeenCalled()
-    f.callWindow.mockRejectedValueOnce(Object.assign(new Error('window said no'), { code: 'not-shown' }))
-    await expect(host.call('this-device', { op: 'list' }, new AbortController().signal)).rejects.toBeInstanceOf(f.PasswordAccountNotShownError)
   })
 
   it('keeps a sealed account out of the desktop vault and subscribes and unsubscribes native presence', async () => {

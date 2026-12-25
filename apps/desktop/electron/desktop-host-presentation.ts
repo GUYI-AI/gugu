@@ -1,8 +1,7 @@
 import { nativeTheme, type BrowserWindow } from 'electron'
 import type { DevicePreferences } from '../shared/device-preferences'
 import type { createDesktopTrayHost } from './desktop-tray-host'
-import { onWindowAppearance } from './foundation/window-appearance'
-import { hostCopy, hostLocaleInstalled, hostLocaleStore } from './host-locale-store'
+import { hostCopy, hostLocaleStore } from './host-locale-store'
 import { applyNativeThemePreference } from './native-appearance'
 interface DesktopHostPresentationDeps {
   state: Readonly<{
@@ -47,10 +46,5 @@ export function createDesktopHostPresentation(deps: DesktopHostPresentationDeps)
       for (const listener of hostPresentationListeners) listener()
     },
   }
-  // An account's process of the desktop: its window is drawn differently now. Before startup installed the language, the
-  // install itself reads what the window said.
-  onWindowAppearance(() => {
-    if (hostLocaleInstalled() && !host.applyHostLocale()) host.tellHostPresentationChanged()
-  })
   return host
 }

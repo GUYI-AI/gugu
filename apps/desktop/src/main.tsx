@@ -52,12 +52,9 @@ import { followConnection } from './lib/connection'
 import { installStorageUnreachableNotice } from './lib/storageUnreachableNotice'
 import { installSelectionEnd } from './lib/platform/selectionEnd'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
-import { installAccountProcessHostBridge } from './lib/session/installAccountProcessHostBridge'
 
 // The shell supplies its previews and the phone's on-demand App host before rendering.
 wireMainRendererViews()
-// Before the first render: with accounts in their own processes, every session-host reader reaches the account's process.
-installAccountProcessHostBridge()
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()

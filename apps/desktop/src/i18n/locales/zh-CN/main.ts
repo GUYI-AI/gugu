@@ -956,6 +956,7 @@ export default {
     "spaceSignInAgain": "需要重新登录",
     "spaceSignInClose": "关闭",
     "spaceSwitchFailed": "没能切换账号",
+    "spaceKept": "还在原来的账号。刚登录的账号已放进账号菜单，任务结束后可以从那里切换。",
     "spaceList": "这台电脑上登录的账号",
     "back": "返回",
     "chats": "对话",

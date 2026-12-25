@@ -68,10 +68,9 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
-import { createDesktopAccountProcessHost } from './account-process/account-process-host'
-import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountAuth } from './account-ready'
-import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
+import { createPageSignIns } from './page-sign-ins'
+import { confirmInterrupt } from './confirm-interrupt'
+import { interruptCopy } from '../shared/host-localization'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -240,7 +239,6 @@ import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-link-ipc' // load order only: used by ./ssh-machines-host
-import { callAccountApp } from './server/account-app-calls'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
@@ -332,8 +330,8 @@ import { logMainEventLoopStalls } from './main-event-loop-log'
 import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
 import { holdDirectory, releaseDirectory } from './server/server-account-instance-lock'
 
-// Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window, or an
-// account process that already holds its directory; the kernel lets it go when this process ends.
+// Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window's, or a
+// server's that already holds its directory; the kernel lets it go when this process ends.
 setAccountDirectoryLock(holdDirectory, releaseDirectory)
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -478,40 +476,10 @@ const projectionDeviceRuntime = createDesktopProjectionHost({
 if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
-  serveAccountAuth(readAuth)
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
-// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
-// process of its own (account-process/account-processes.ts). That process is the account's device; the window then
-// starts no device runtime of its own, so no two processes write one device row.
-/** account id → its unread badge, as its process last reported it (an account whose process runs and has counted). */
-const accountUnread = new Map<string, number>()
-const accountProcessHost = createDesktopAccountProcessHost({
-  accountId,
-  // Resolving it announces the device the account process just reported to whoever waits (local-device-identity.ts).
-  deviceReported: () => { void localDeviceId() },
-  getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
-  window: () => state.mainWindow,
-  copy: () => hostCopy().accountProcess,
-  homeChanged: (home) => {
-    state.emdashBridgeModule?.setWindowAppAccount(home?.accountId ?? null)
-    const window = state.mainWindow
-    if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
-  },
-  unreadReported: (account, count) => {
-    createLogger('account-unread').info({ account, count }, 'unread badge from the account process')
-    if (count === null) accountUnread.delete(account)
-    else accountUnread.set(account, count)
-    const window = state.mainWindow
-    if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_UNREAD_CHANNEL, Object.fromEntries(accountUnread))
-  },
-  appearance: () => ({ locale: currentHostLocale(), dark: readWindowTone() === 'dark' }),
-})
-ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
-// Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
-ipcMain.handle(ACCOUNT_UNREAD_CHANNEL, () => Object.fromEntries(accountUnread))
-// Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
-const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'))
+// Every signed-in account's page sign-in, kept for a switch (page-sign-ins.ts).
+const pageSignIns = SERVER_MODE ? null : createPageSignIns(app.getPath('userData'))
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
@@ -586,7 +554,6 @@ const {
   trayHost,
   refreshApplicationMenu,
 })
-if (accountProcessHost) hostPresentationListeners.add(() => accountProcessHost.appearanceChanged())
 
 const selfGuguNumber = createSelfGuguNumber({
   userId: accountId,
@@ -680,7 +647,6 @@ provideBrowserKeychainHelper(() => deviceActionsRuntime().macHelper())
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
-  accountProcessesOwnDevice: accountProcessHost !== null,
   mainWindow: () => state.mainWindow,
   desktopAuthProvider,
   primaryGuguMcpHost: () => state.primaryGuguMcpHost,
@@ -712,15 +678,13 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
 }))
 
 const { localCapabilities, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
-  // With accounts in their own processes, the device runtime is the account process's; its reported id is the verified one.
-  runtimeReady: () => accountProcessHost !== null || !!state.deviceRuntimeHost,
+  runtimeReady: () => !!state.deviceRuntimeHost,
   localDeviceId: () => localDeviceId(),
   loadEmdashBridge,
 })
 
 const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHeartbeatHost({
   serverMode: SERVER_MODE,
-  accountProcessDevice: accountProcessHost && ((options) => accountProcessHost.deviceId(options?.owner)),
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   loadEmdashBridge,
   deviceActionsRuntime,
@@ -769,7 +733,6 @@ const {
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
-  accountProcessDevice: accountProcessHost?.deviceId,
   links: () => state.sshLinks,
   linkReaches,
   hasEmdashBridge: () => !!state.emdashBridge,
@@ -840,8 +803,6 @@ const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentials
 // awaited before they are replaced or cleared (contract v3.1 #10); a renewal of the same account changes nothing.
 const desktopClosureReady = Promise.withResolvers<void>()
 void desktopClosureReady.promise.catch(() => undefined)
-// No session host boots here when the accounts run in their own processes: closing an account from here fails, said.
-if (accountProcessHost) desktopClosureReady.reject(new Error('Account closure is not available while accounts run in their own processes'))
 function desktopClosureHost() {
   return getDesktopClosureHost({
     serverMode: SERVER_MODE,
@@ -895,9 +856,6 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     state.pushedHumanAuth = auth
     state.humanAuthRevision += 1
     errorSummaryConsent.identityChanged()
-    // The account processes follow the window's identity the moment it changes, not once it is written to disk. Never
-    // rejects: a start that fails is shown on the window by the host itself.
-    void accountProcessHost?.accountChanged()
   },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
@@ -905,20 +863,17 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
-  // Accounts in their own processes: signing out is recorded for the account leaving, and its process stops and its
-  // sign-in goes after (account-process-host.ts); nothing waits for it. The window runs no sessions of its own to drain.
-  leaveIfChanging: accountProcessHost ? (next) => accountProcessHost.leave(next) : sessionLifeLeaveIfChanging,
+  leaveIfChanging: sessionLifeLeaveIfChanging,
   enter: sessionLifeEnter,
   changed: onHumanAuthSessionChanged,
-  // Account closure guards the sessions this process runs: none when they run in the accounts' own processes.
-  prepareChange: SERVER_MODE || accountProcessHost ? undefined : createClosureAuthChange({
+  prepareChange: SERVER_MODE ? undefined : createClosureAuthChange({
     ready: () => desktopClosureReady.promise,
     fence: desktopClosureHost,
     source: () => ({ ownerId: accountId(), generation: state.humanAuthRevision }),
     leave: (source, next, qualify) => state.sessionLifeBooted
       ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
   }),
-  mutate: accountProcessHost ? undefined : createDesktopClosureAuthMutation({
+  mutate: createDesktopClosureAuthMutation({
     serverMode: SERVER_MODE,
     ready: () => desktopClosureReady.promise,
     desktopClosureHost,
@@ -928,11 +883,14 @@ registerAccountSessionIpcHandlers({
   state,
   accountId,
   humanAuthSessionIpc,
-  accountProcesses: accountProcessHost,
   pageSignIns,
+  // Taking another account restarts the app into its data (device-runtime-start.ts onOwnerEstablished), which ends running tasks.
+  mayLeaveAccount: async () => {
+    const count = runningTasks()
+    return count === 0 || confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))
+  },
   desktopFiles,
   getLocalDeviceSelfSnapshot,
-  serverMode: SERVER_MODE,
   handleShellChannel,
 })
 
@@ -955,8 +913,6 @@ installSshMachines({
   requireAuth,
   deviceActionsRuntime,
   crossMachine,
-  localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
-  localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
 })
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
@@ -1069,6 +1025,15 @@ const exitOnSignal = signalExit.exitOnSignal
 signalExit.listen((signal, handler) => { process.on(signal, handler) })
 provideAccountStop(signalExit.stop)
 const serverVersionSwitchActivity = () => loadEmdashBridge()?.sessionpageVersionSwitchActivity?.()
+/** The sessions a restart would interrupt; null when they cannot be counted. */
+function runningTasks(): number | null {
+  try {
+    return serverVersionSwitchActivity()?.busyAgents ?? null
+  } catch (error) {
+    createLogger('sessionpage').warn({ error: String(error) }, 'running tasks could not be counted; asking without a number')
+    return null
+  }
+}
 if (isSingleServerRun()) singleServerUpdater()?.bindRuntime({
   // A5 includes work pending hydration and authorization; do not sample activity.json.
   isBusy: () => serverVersionSwitchActivity()?.busy ?? true,
@@ -1116,8 +1081,6 @@ function deviceActionCaller(): DeviceActionCaller {
 setScriptDeviceTarget((deviceId) => sshTargetOfDevice(deviceId, { requireAuth, findSshMachine, sshTargetOf, sshMachineStore: () => sshMachineStore, state }))
 
 function linkReaches(deviceId: string): Promise<boolean> {
-  // This computer's own account process: reached over the local link, as an SSH machine is over its link.
-  if (accountProcessHost?.localSocket(deviceId)) return Promise.resolve(true)
   return linkReachesDevice(deviceId, {
     requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, state,
   })
@@ -1200,11 +1163,6 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   if (state.emdashBridge) return state.emdashBridge
   return adoptEmdashBridge({
     emdashBridgeModule: () => state.emdashBridgeModule,
-    callAccountApp: request => {
-      const home = accountProcessHost?.home()
-      if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
-      return callAccountApp(state.sshLinks, home, request)
-    },
     setEmdashBridge: (bridge) => {
       state.emdashBridge = bridge
       // Beats before the agents were looked up kept the row's list; write the found one now, not at the next beat.
@@ -1226,24 +1184,18 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
 }
 
 function stopDesktopOwnedResources(): Promise<void> {
-  // Every stop runs to its end before the quit goes on (the account processes are stopped even when another part
-  // fails); then what failed is reported.
-  return Promise.allSettled([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
+  return runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
-  })]).then((results) => {
-    const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
-    if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'desktop resources did not stop cleanly')
   })
 }
 
 const startDesktop = createDesktopReadyStages({
   hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
-  sessionsInAccountProcesses: accountProcessHost !== null,
   state,
   mcpHosts: {
     stableMcpPersistence,
@@ -1292,7 +1244,7 @@ const sessionpageReady = createSessionpageReadyStages({
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => state.tunnelMachines, flushPendingGuguLinks,
     GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
-    sessionpageActivityLogger, localDeviceId: () => localDeviceId(),
+    sessionpageActivityLogger,
   },
 })
 

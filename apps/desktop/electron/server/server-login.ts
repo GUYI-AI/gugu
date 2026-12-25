@@ -35,10 +35,8 @@ import { adoptDeviceName, renameDevice, type DeviceLabelClient, type DeviceRpcCl
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession, type ServerSessionTokens } from './server-auth'
-import { cloudMintGrant } from './ssh-install/system'
-import type { RuntimeAuth } from '@gugu/core'
 import { storedPathPresent } from './stored-path'
-import { changeSignInUnderLock, ServerSignInBusyError, withServerSignInLock } from './desktop-account-control'
+import { changeSignInUnderLock, ServerSignInBusyError, withServerSignInLock } from './server-sign-in-lock'
 import { AccountInstanceLock } from './server-account-instance-lock'
 import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
 import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
@@ -135,43 +133,6 @@ async function readFirstStdinLine(): Promise<string> {
     if (buffered.length > 4096) break
   }
   return buffered.trim()
-}
-
-/**
- * The desktop window's account process (`desktop-account`): the window asked server-login/grant for an approved request
- * as the signed-in person; this process redeems it for a session chain of its own (never the window's refresh token,
- * which rotates). The account it names must be the one the window started this process for. The signed-out mark it clears
- * is in its own directory (`dataDir`, the window's accounts/<id>): each process clears only its own, and a deployed server's
- * account data is never touched from here.
- */
-export async function redeemDesktopGrant(deviceCode: string, accountId: string, dataDir: string): Promise<void> {
-  if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error('The desktop handed no valid sign-in grant')
-  const polled = await postJson(functionsUrl('/poll'), { device_code: deviceCode })
-  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
-    throw new Error(`The sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
-  }
-  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
-  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
-  if (userId !== accountId) throw new Error('The sign-in grant is for another account')
-  writeStoredServerSession(tokens)
-  clearSignedOutMark(dataDir)
-}
-
-/**
- * A fresh sign-in for the window's page of this account (accounts in their own processes, design §2), when the one the
- * window kept no longer renews: approved by this process's own sign-in (server-login/grant, as the window grants a
- * process) and redeemed for a session chain of the page's own — never this process's, which renews on its own.
- */
-export async function mintPageSignIn(getAuth: () => Promise<RuntimeAuth | null>, accountId: string): Promise<ServerSessionTokens> {
-  const minted = await cloudMintGrant(getAuth)({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
-  if ('error' in minted) throw new Error(`No sign-in grant for the page: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
-  const polled = await postJson(functionsUrl('/poll'), { device_code: minted.deviceCode })
-  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
-    throw new Error(`The page's sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
-  }
-  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
-  if (userIdFromSupabaseAccessToken(tokens.accessToken) !== accountId) throw new Error('The page\'s sign-in grant is for another account')
-  return tokens
 }
 
 /**

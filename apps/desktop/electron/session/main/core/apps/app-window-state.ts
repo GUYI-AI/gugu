@@ -33,8 +33,7 @@ export function sameAppView(a: ReportedAppView, b: ReportedAppView): boolean {
   });
 }
 
-// A fresh set on every account transition, even A → B → A. Pending reads and their
-// cleanup keep the old maps, so neither can touch a later visit to the same chat.
+/** What this window's App pages share. */
 class AppWindowState {
   readonly chatsDrawnIn = new Map<string, NonNullable<BridgeCaller['drawnIn']>>();
   readonly chatsBeingRead = new Map<string, Promise<void>>();
@@ -51,15 +50,6 @@ class AppWindowState {
   readonly groupReads = coalescedReads((key, error) =>
     log.error(`Reading the files a revision named (${key}) failed twice; they go with its next read:`, error),
   );
-
-  check(): void {
-    if (this !== windowApps) throw new Error('The account showing this App changed');
-  }
 }
 
-export let windowApps = new AppWindowState();
-
-export function resetWindowApps(): void {
-  if (windowApps.agentChangeFlush) clearTimeout(windowApps.agentChangeFlush);
-  windowApps = new AppWindowState();
-}
+export const windowApps = new AppWindowState();

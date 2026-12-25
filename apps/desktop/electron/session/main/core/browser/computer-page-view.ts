@@ -335,7 +335,7 @@ export function computerPageView(page: WebContents, options: {
   /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale (@@@css-pixel-picture). */
   async function picture(cdp: (method: string, params?: Record<string, unknown>) => Promise<unknown>): Promise<string> {
     const png = (await cssPixelScreenshot(cdp, { format: 'png' })).data
-    // A large view full of photos makes a PNG no link to an account's process takes; the JPEG has the same pixels.
+    // A large view full of photos makes a PNG many megabytes big; the JPEG has the same pixels.
     return png.length <= LARGEST_PNG ? png : (await cssPixelScreenshot(cdp, { format: 'jpeg', quality: 80 })).data
   }
 

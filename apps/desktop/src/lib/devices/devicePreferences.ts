@@ -19,8 +19,7 @@ import { FIRST_FRAME_GLOBAL, type FirstFrameGlobal } from '../../../shared/first
  * @@@device-preferences — this device's preferences for the renderer (shared/device-preferences.ts), the shell's store
  * chosen once here, ❌ "read one, else the other":
  * - desktop (preload handed over the first frame): the window's file, whose first value is main's first-frame answer.
- *   Only this page writes it, over the window's own channels: ❌ through the app settings, which are the account's and may be
- *   answered by the account's own process;
+ *   Only this page writes it, over the window's own channels: ❌ through the app settings, which are the account's;
  * - web / phone: localStorage.
  * Not imported by the language runtime (an import cycle back through ipc): it reads its first value dependency-free.
  */

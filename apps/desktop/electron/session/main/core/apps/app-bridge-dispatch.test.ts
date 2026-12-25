@@ -239,7 +239,7 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, answerBoundPage, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
+  answerCall, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
   unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
@@ -294,65 +294,6 @@ afterEach(() => {
   for (const id of [PAGE, AGENT_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
   setAppBridgeHost(null);
   contents.clear();
-});
-
-describe('the account drawing a group page', () => {
-  // Use the real selection transition while the App bundle stays in memory.
-  const select = async (id: string | null) => {
-    const { selectWindowApps } = await vi.importActual<typeof import('./apps-root')>('./apps-root');
-    if (selectWindowApps(id)) unbindAppSurface(PAGE);
-  };
-  const group = { id: CHAT, groupId: CHAT, name: 'Shared', kind: 'group' as const };
-  const folder = { workspace: folderWorkspace('this-device', '/workspace/first'), machine: 'First', path: '/workspace/first', online: true };
-  const open = () => bind(PAGE, { conversation: CHAT, resourceChat: CHAT });
-
-  afterEach(() => select(null));
-
-  it('keeps a read on refresh but reads the same group again after switching accounts', async () => {
-    await select('A');
-    hooks.capabilities.add('files:read');
-    hooks.isThisDevice.mockResolvedValue(true);
-    hooks.surfaceChat.mockResolvedValueOnce({ ...group, folders: [folder] }).mockResolvedValue(group);
-    await open();
-    expect(await call(PAGE, 'getContext')).toMatchObject({ value: { chat: { folders: [{ machine: 'First' }] } } });
-    await select('A');
-    expect(await call(PAGE, 'getContext')).toHaveProperty('value.chat.folders');
-    await select('B');
-    await open();
-    const next = await call(PAGE, 'getContext');
-    expect(next).toMatchObject({ ok: true, value: { chat: group } });
-    expect(next).not.toHaveProperty('value.chat.folders');
-    expect(hooks.surfaceChat).toHaveBeenCalledTimes(2);
-  });
-
-  it('neither joins an earlier visit’s read nor lets it finish into the next one', async () => {
-    await select('A');
-    await open();
-    const started = Promise.withResolvers<void>();
-    const late = Promise.withResolvers<typeof group>();
-    hooks.surfaceChat.mockImplementationOnce(() => { started.resolve(); return late.promise; });
-    const first = call(PAGE, 'getContext');
-    await started.promise;
-    await select('B');
-    await select('A');
-    await open();
-    const again = call(PAGE, 'getContext');
-    await vi.waitFor(() => expect(hooks.surfaceChat).toHaveBeenCalledTimes(2));
-    late.resolve(group);
-    expect(await first).toMatchObject({ ok: false });
-    expect(await again).toMatchObject({ ok: true, value: { chat: { name: 'Notes' } } });
-    expect(await call(PAGE, 'getContext')).toMatchObject({ value: { chat: { name: 'Notes' } } });
-  });
-
-  it('tells the background the chat sent by the window without exposing mount paths', async () => {
-    await open();
-    const page = appSurfaceBindingForTests(PAGE)!;
-    const result = await answerBoundPage(page, false, 'sendToBackground', { message: 42 }, vi.fn(), { chat: { ...group, folders: [folder] } });
-    expect(result).toEqual(ok());
-    expect(contents.get(BACKGROUND)!.send).toHaveBeenCalledWith(expect.any(String), {
-      type: 'from-view', message: 42, from: expect.objectContaining({ chat: group }),
-    });
-  });
 });
 
 describe('binding an App surface', () => {
@@ -716,18 +657,6 @@ describe('dispatch at the App host boundary', () => {
     expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, ask);
   });
 
-  it('keeps the group and members supplied by the drawing window for account-side dispatch', async () => {
-    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT });
-    const chat = { id: CHAT, name: 'On screen', kind: 'group' as const, groupId: CHAT };
-    const members = [{ ...member, kind: 'agent' as const, avatar: 'data:image/png;base64,YQ==' }];
-    const input = { text: 'Notes', chat: 'untrusted-chat' };
-    const reply = await answerBoundPage(appSurfaceBindingForTests(PAGE)!, true, 'dispatch', input, vi.fn(), { chat, members });
-    expect(reply).toEqual(ok({ cancelled: true }));
-    expect(hooks.send).toHaveBeenCalledExactlyOnceWith(APP, input, expect.objectContaining({
-      chat: { id: CHAT, name: 'On screen', members }, conversation: { chat: TOPIC, files: CHAT },
-    }), expect.anything());
-  });
-
   it('reads members for a newer App as the agent working its page when the effect is used', async () => {
     hooks.apiVersion = 27;
     hooks.capabilities.add('agents:control');
@@ -1009,21 +938,6 @@ describe('extension host method routing', () => {
     expect(hooks.agents.readHistory).toHaveBeenCalledExactlyOnceWith({ ...args, visibleAgents });
     expect(await answerCall(program, 'readAgentHistory', { ...args, before: '0' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
-  });
-
-  it('answers a bound desktop page in the account, retaining permissions and delegating native operations', async () => {
-    await bind();
-    const page = appSurfaceBindingForTests(PAGE)!;
-    const ask = (method: string) => answerBoundPage(page, false, method, {}, vi.fn());
-    expect(await ask('listAgents')).toMatchObject({ ok: false, code: 'denied' });
-    expect(hooks.agents.list).not.toHaveBeenCalled();
-    hooks.capabilities.add('agents:read');
-    const agents = [{ agentId: 'local-agent', deviceId: null }];
-    hooks.agents.list.mockResolvedValue({ agents, unreached: [] });
-    expect(await ask('listAgents')).toEqual(ok(agents));
-    expect(await ask('getContext')).toMatchObject({ ok: false, code: 'denied' });
-    hooks.enabled = false;
-    expect(await ask('getContext')).toMatchObject({ ok: false, code: 'denied' });
   });
 
   it('returns agent rows or the observation report requested by the caller', async () => {

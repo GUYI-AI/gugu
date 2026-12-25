@@ -4,13 +4,9 @@ import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { SESSION_HOST_RPC, toPieces } from '@shared/lib/ipc/session-host-device-frames';
 import { encodeHostWsMessage } from '@shared/lib/ipc/host-ws-protocol';
 import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS } from '@shared/lib/ipc/shell-port';
-import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
-import { OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
+import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/local-channels';
 import { createSessionHostDeviceRpcHandlers, installDeviceSessionHost, REMOTE_MACHINE_FACTS, setDeviceSessionHostShellHandlers } from './device-session-host';
 import { FrameSessionHost } from './frame-host';
-
-const synced = vi.hoisted(() => vi.fn());
-vi.mock('../core/apps/app-background', () => ({ syncAppBackgrounds: synced }));
 
 const client = 'fixture-client';
 const echoChannel = 'sessionTimeline.sessionOlder';
@@ -45,18 +41,6 @@ function frame(seq: number) {
 }
 
 describe('session host windows over device RPC', () => {
-  it('names the App background pages again when this computer\'s window opens, and never for another computer', async () => {
-    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => new FrameSessionHost() });
-    const open = { client, protocol: REMOTE_PROTOCOL_VERSION };
-    try {
-      await handlers[SESSION_HOST_RPC.open]!(open, requestContext());
-      await handlers[SESSION_HOST_RPC.open]!(open, { ...requestContext(), window: true });
-      await vi.waitFor(() => expect(synced).toHaveBeenCalledTimes(1));
-    } finally {
-      dispose();
-    }
-  });
-
   it('keeps a replacement window open when the old asker detaches, then closes it with its own asker', async () => {
     const host = new FrameSessionHost();
     const reads: unknown[] = [];
@@ -104,7 +88,7 @@ describe('session host windows over device RPC', () => {
     }
   });
 
-  // What the window answers (account-process-routes.ts) belongs to the computer showing the page: another computer is
+  // What the window answers (local-channels.ts) belongs to the computer showing the page: another computer is
   // refused every such row, now and when a row is added, but the facts of this machine its pages read. A link opened
   // with no App page asking lands on this machine's screen, so it is refused too. The account's own requests stay open.
   it('refuses another computer every request the window answers, and still answers the facts of this machine and the account\'s requests', async () => {
@@ -133,41 +117,8 @@ describe('session host windows over device RPC', () => {
     }
   });
 
-  // With accounts in their own processes the window of this computer reaches its account process over a device link
-  // (server/device-link-host.ts marks it `window`). What the page routes to the account (account-process-routes.ts) and
-  // another computer is refused, it is answered: opening a link, the sessions on screen, a model's key, what a feedback
-  // report carries of a session, the layout memory. Over a window
-  // and over a single call alike; another computer asking the same is still refused.
-  it('answers the window of this computer what the page sends its account process, and still refuses another computer', async () => {
-    const host = new FrameSessionHost();
-    const reached: string[] = [];
-    const accountOnly = ['app.openInMenu', 'app.rememberOpenIn', 'extensions.openLink', 'extensions.activate', 'sessions.reportSessionsOnScreen', ...OWN_WINDOW_CHANNELS, ...Object.keys(NAMESPACE_ROUTES.viewState).map((name) => `viewState.${name}`)];
-    for (const channel of accountOnly) host.ipcMain.handle(channel, () => { reached.push(channel); return 'answered'; });
-    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
-    const fromWindow: DeviceRpcHandlerContext = { ...requestContext(), window: true };
-    try {
-      const call = handlers[SESSION_HOST_RPC.call]!;
-      for (const channel of accountOnly) {
-        expect(await call({ channel, args: [] }, requestContext()), channel).toMatchObject({ error: { code: 'forbidden' } });
-      }
-      expect(reached).toEqual([]);
-      for (const channel of accountOnly) {
-        expect(await call({ channel, args: [] }, fromWindow), channel).toMatchObject({ result: { value: 'answered' } });
-      }
-      expect(reached).toEqual(accountOnly);
-
-      const replies: unknown[] = [];
-      await handlers[SESSION_HOST_RPC.open]!({ client, protocol: REMOTE_PROTOCOL_VERSION }, { ...fromWindow, publishEvent: (event) => { replies.push(event); } });
-      const opened = encodeHostWsMessage({ t: 'invoke', id: 7, channel: 'extensions.openLink', args: [] });
-      await handlers[SESSION_HOST_RPC.frame]!({ client, seq: 0, frames: toPieces([opened])[0] }, fromWindow);
-      await vi.waitFor(() => expect(reached).toEqual([...accountOnly, 'extensions.openLink']));
-    } finally {
-      dispose();
-    }
-  });
-
   // The machine holding an agent's session answers which session it maps to, whether it is held, and opens its file in
-  // that session's pane: asked by this computer's window of its account process, and by another of the owner's
+  // that session's pane, asked by another of the owner's
   // computers showing a session page of this machine. What only the computer showing the page answers stays closed.
   it('serves the agent questions of the machine holding the sessions to an asking device, and no window-only shell port', async () => {
     const host = installDeviceSessionHost({ appVersion: () => '0.0.0-test' });

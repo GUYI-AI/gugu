@@ -24,7 +24,7 @@ import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
 import { BetaPasswordRuns, type BetaRunHost, type RunInput } from './beta-run'
-import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, type RemoteCaller, type RemoteOp } from './server-delivery'
+import { PASSWORD_AGENT_RPC, remoteOpSchema, type RemoteCaller, type RemoteOp } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
 import { PasswordAccountLifetime } from './account-lifetime'
@@ -300,20 +300,6 @@ export const passwordBetaAgent = Object.freeze({
   saveStatus: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
     value.saves.status(requestId, identity.sessionId)),
 })
-
-/**
- * The account process of this computer asks the vault for one of its Agents (`password` over the window's own link,
- * server/window-calls.ts; `account` is that link's): answered as the device RPC above, and only for the account this
- * window shows. Another account's request is refused before any vault is opened: never answered from the shown
- * account's vault.
- */
-export async function answerPasswordWindowCall(payload: unknown, account: string): Promise<{ result?: unknown; error?: unknown }> {
-  if (!native) throw unavailable()
-  const shown = await native.account()
-  if (!shown) throw unavailable()
-  if (account !== shown) throw new PasswordAccountNotShownError()
-  return passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](payload, { request: { user_id: account } })
-}
 
 /**
  * The window's account changed (a switch, a sign-out): the open vault of the account that left drops its keys and

@@ -24,8 +24,7 @@ export function findSessionHostBridge(): SessionHostBridge | null {
 
 /**
  * The link to this computer's own host going down (false) and coming back (true). Back, that host may be another process
- * than before (an account's process started again, account-process-host.ts @@@account-process-again) that knows nothing
- * this page subscribed or read. Never called for a host inside the window (preload): it has no link and lives as long as
+ * than before that knows nothing this page subscribed or read. Never called for a host inside the window (preload): it has no link and lives as long as
  * the page.
  */
 export function onLocalHostLinkChange(changed: (open: boolean) => void): () => void {

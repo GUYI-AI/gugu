@@ -218,9 +218,7 @@ const MAX_PREVIEW_BYTES = 256 * 1024 * 1024;
  *
  * 每次打开都发一个新 id:上一次预览存下的东西不该被下一次读到,而 id 即 origin,换 id 就是换源。
  *
- * The registry and its reads belong to the process that draws the page, which holds no workspaces when accounts run in
- * their own processes: the page asks whoever holds the workspace for its root (local-workspace-backend.ts) and passes it
- * here. The fence is against the previewed page, which has no say in it.
+ * The page asks for the workspace's root (local-workspace-backend.ts) and passes it here. The fence is against the previewed page, which has no say in it.
  */
 export function createLocalPreview(
   workspaceRoot: string,

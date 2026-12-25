@@ -8,24 +8,17 @@ import { normalizeSessionRosterCache } from '../migrations/session-naming';
 import { CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME } from './default-path';
 import { copyAccountDatabase, mergeAccountSessions, messageAccounts } from './copy-account-database';
 import { app } from 'electron';
-import { accountProcessModeOn } from '../../../../shared/account-process-mode';
-import { deviceKind } from '../../../../shared/device-kind';
-import { isAccountSessionDir, refuseAccountDirAsUserData, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
+import { refuseAccountDirAsUserData, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
 
 // @@@session-data-dir - Opens this process's session directory, where shared/session-layout.ts says it is, and runs
 // every move into it; nothing else opens one or moves one. Everything else under userData belongs to the machine.
 // - The window serves the account that signed in last (device-runtime-owner.json); signing in as another one relaunches
 //   into that account's directory (device-runtime-start.ts). Whatever the desktop kept shared goes through the per-account
-//   upgrade (@@@session-upgrade) before an account's directory is first made: by the window here, and by the window
-//   before it starts an account's process (`makeAccountDirectory`).
-// - The window makes an account's directory (`makeAccountDirectory`, under its root's lock) before anything serves it.
-//   The desktop's account process opens the directory the window made and handed it (its userData) as is; no process
-//   serving an account makes its own directory (electron-shim.ts, server-entry.ts `runDesktopAccount`). Nothing relies
-//   on being its only maker: other processes may make folders in it (a home, a host's userData).
-// - A window whose accounts run in their own processes (shared/account-process-mode.ts) opens no account's session data.
+//   upgrade (@@@session-upgrade) before an account's directory is first made (`makeAccountDirectory`, under its root's
+//   lock). Nothing relies on being its only maker: other processes may make folders in it (a home, a host's userData).
 // - Every process opens its directory under the directory's account lock, held for as long as the process runs: a
-//   window, a web host, an account process (which finds the lock it took at its start). One database is never open in
-//   two processes, and no process picks between two candidate directories.
+//   window, a web host, a server's account process. One database is never open in two processes, and no process picks
+//   between two candidate directories.
 // - Session data moves only under the locks of both its ends: the root it leaves (userData) and the account directory
 //   it goes to. The upgrade makes and takes each account's directory before it moves anything, and moves files into
 //   the directory it holds; whatever another process made there meanwhile (a log folder, a home) is left beside them.
@@ -40,7 +33,7 @@ let releaseAccountDirectory: ((dir: string) => void) | undefined;
 
 /** How this process takes a directory's account lock for as long as it runs, or finds it held here already
  * (`holdDirectory`, server-account-instance-lock.ts), so only one process ever opens it; and how it lets go of one it
- * took only to move sessions into (`releaseDirectory`), so the process that opens it can take it. */
+ * took only to move sessions into (`releaseDirectory`), so a process that serves that account can take it. */
 export function setAccountDirectoryLock(take: (dir: string) => boolean, release: (dir: string) => void): void {
   takeAccountDirectory = take;
   releaseAccountDirectory = release;
@@ -48,7 +41,7 @@ export function setAccountDirectoryLock(take: (dir: string) => boolean, release:
 
 /** Where the window makes an account's session directory: under its root's lock, after whatever the root kept shared
  * was split per account (or that split resumed). Returns the directory. */
-export function makeAccountDirectory(root: string, accountId: string | null): string {
+function makeAccountDirectory(root: string, accountId: string | null): string {
   holdRoot(root);
   if (accountId) upgradeSharedSessions(root, accountId);
   mkdirSync(sessionDataDirFor(root, accountId), { recursive: true, mode: 0o700 });
@@ -76,12 +69,12 @@ function open(): { accountId: string | null; dir: string } {
 // lock, taken or found held in this process (@@@process-locks); nothing inherited from outside the process counts.
 function hold(dir: string): void {
   if (!takeAccountDirectory) throw new Error('Session data was opened before this process could take the directory\'s lock');
-  if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (an account process or another window); they open in one process at a time');
+  if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (another window, or a server); they open in one process at a time');
 }
 
 /** A root of session data, held. No root is an account's own directory: taking one as a root would split that
  * account's sessions into a directory nested in it (session-layout.ts refuseAccountDirAsUserData). Every path that takes
- * a root comes here: the window opening its sessions, the window making an account's directory for its process, a server. */
+ * a root comes here: the window opening its sessions, a server. */
 function holdRoot(root: string): void {
   refuseAccountDirAsUserData(root);
   hold(root);
@@ -99,16 +92,8 @@ function accountDirectory(root: string, accountId: string | null): string {
 function locate(userData: string): { accountId: string | null; dir: string } {
   const served = process.env.GUGU_SERVER_ACCOUNT;
   if (served) {
-    if (deviceKind() === 'desktop') {
-      if (!isAccountSessionDir(userData, served)) throw new Error(`A desktop account process runs in its account's directory, not ${userData}`);
-      if (!existsSync(userData)) throw new Error(`The account's directory ${userData} was not made by the window; a process serving it never makes it`);
-      // An upgrade left unfinished still moves files into it: the window resumes it before it starts this account.
-      if (existsSync(join(dirname(dirname(userData)), '.session-upgrade'))) throw new Error(`The sessions of ${userData} are still being split; the window finishes that first`);
-      return { accountId: served, dir: userData };
-    }
     return { accountId: served, dir: returnRootSessions(userData, served) };
   }
-  if (accountProcessModeOn()) throw new Error('This window runs its accounts in their own processes and opens no session data of its own');
   const accountId = readDeviceRuntimeOwner();
   return { accountId, dir: makeAccountDirectory(userData, accountId) };
 }
@@ -221,7 +206,7 @@ function moveOnce(from: string, to: string) {
 // then moved one by one into the directory this process holds. Until the plan is written the originals are intact;
 // afterwards the on-disk plan owns every move, even if the next boot is for a different account. Whether a split is
 // under way is the plan alone, never whether a directory exists. The targets are held only while the split moves into
-// them: the process that opens one (this window, or an account's own process) takes it then.
+// them: opening one takes it then.
 function upgradeSharedSessions(root: string, current: string) {
   holdRoot(root);
   try { split(root, current); } finally { for (const target of upgradeTargets.splice(0)) releaseAccountDirectory!(target); }

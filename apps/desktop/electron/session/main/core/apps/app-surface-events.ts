@@ -2,7 +2,6 @@ import { webContents, type WebContents } from 'electron';
 import { EXTENSION_BRIDGE_EVENT_CHANNEL, type ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { placeKey, sessionWorkspace, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import { appBackgroundWebContentsId, postAppBackground } from './app-background-registry';
-import { windowAppSelection } from './apps-root';
 import { bindings, type SurfaceBinding } from '../app-pages/bindings';
 
 export function sendEvent(contents: WebContents, event: ExtensionHostEvent): void {
@@ -40,7 +39,6 @@ function isAt(binding: SurfaceBinding, where: string): boolean {
  * nothing. Bounded in time: a page that never came is not a debt to pay much later.
  */
 interface QueuedSurfaceEvent {
-  selection: ReturnType<typeof windowAppSelection>;
   extensionId: string;
   where: string;
   /**
@@ -66,15 +64,14 @@ export function flushQueuedSurfaceEvents(webContentsId: number, binding: Surface
   if (!queuedSurfaceEvents.length) return;
   const now = Date.now();
   const due: ExtensionHostEvent[] = [];
-  const selection = windowAppSelection();
   for (let i = 0; i < queuedSurfaceEvents.length; ) {
     const queued = queuedSurfaceEvents[i]!;
     const mine = queued.extensionId === binding.extensionId && isAt(binding, queued.where)
       && (queued.event.type !== 'link' || queued.event.tab === binding.tabName)
       && (queued.item === null ? !itemsOnly && (queued.event.type !== 'link' || queued.event.file !== null || fileOf(binding) === null) : queued.item === fileOf(binding));
-    if (queued.selection !== selection || queued.expiresAt < now || mine) {
+    if (queued.expiresAt < now || mine) {
       queuedSurfaceEvents.splice(i, 1);
-      if (queued.selection === selection && queued.expiresAt >= now) due.push(queued.event);
+      if (queued.expiresAt >= now) due.push(queued.event);
     } else {
       i += 1;
     }
@@ -101,7 +98,7 @@ export function deliverToApp(
   return { background, views: opened ? deliverToAppPages(appId, event, opened) : 0 };
 }
 
-export function deliverToAppPages(appId: string, event: ExtensionHostEvent, opened: OpenedPlace): number {
+function deliverToAppPages(appId: string, event: ExtensionHostEvent, opened: OpenedPlace): number {
   let views = 0;
   const where = whereKey(opened);
   for (const [webContentsId, binding] of bindings) {
@@ -114,7 +111,6 @@ export function deliverToAppPages(appId: string, event: ExtensionHostEvent, open
   }
   if (views === 0) {
     queuedSurfaceEvents.push({
-      selection: windowAppSelection(),
       extensionId: appId,
       where,
       item: null,
@@ -132,7 +128,7 @@ export function deliverToAppPages(appId: string, event: ExtensionHostEvent, open
  * page of that file binds there (or is moved to it).
  */
 export function deliverToOpeningPage(appId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
-  queuedSurfaceEvents.push({ selection: windowAppSelection(), extensionId: appId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
+  queuedSurfaceEvents.push({ extensionId: appId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
 }
 
 /**

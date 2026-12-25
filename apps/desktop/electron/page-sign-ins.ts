@@ -1,13 +1,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createLogger } from '../lib/logger'
-import { ifPresent, removeStoredFile } from '../server/stored-path'
-import { checkedAccountId } from './account-processes'
-import type { ListedPageSignIn, PageSpace } from '../../shared/account-process-mode'
+import { createLogger } from './lib/logger'
+import { ifPresent, removeStoredFile } from './server/stored-path'
+import type { ListedPageSignIn, PageSpace } from '../shared/page-sign-ins'
 import { displayPhone } from '@gugu/core/shared/displayPhone'
 
 /** One signed-in account's page sign-in, as the window keeps it. */
 export type PageSignIn = { accountId: string; email: string | null; accessToken: string; refreshToken: string }
+
+function checkedAccountId(accountId: string): string {
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(accountId)) throw new Error('Not an account id')
+  return accountId
+}
 
 export function readPageSpace(value: unknown): PageSpace {
   const raw = value as { kind?: unknown; name?: unknown } | null
@@ -26,18 +30,18 @@ function phoneClaim(accessToken: string): string | null {
 }
 
 /**
- * @@@page-sign-ins - accounts in their own processes (design §1): the page shows one account and holds one sign-in
- * (`sb-main`). The window keeps every signed-in account's page sign-in in `<userData>/page-sign-ins/<id>.sign-in` (0600, as
- * the sign-in the page itself keeps is plain): a switch hands the next one to the page (sessionCoordinator.switchAccount)
- * and signs no one out. Kept on every sign-in the page pushes (each renewal too); forgotten when that account signs out
- * or its sign-in is lost. ❌ Renewed here in the background: a refresh token does not expire with time, and the page
- * renews it once it shows that account again (design §2).
+ * @@@page-sign-ins - the app runs one account at a time: the page holds one sign-in (`sb-main`). The window keeps every
+ * signed-in account's in `<userData>/page-sign-ins/<id>.sign-in` (0600, as the sign-in the page itself keeps is plain): a
+ * switch hands the next one to the page (sessionCoordinator.switchAccount) and signs no one out; the app then restarts into
+ * that account's data (device-runtime-start.ts). Kept on every sign-in the page pushes (each renewal too); forgotten when
+ * that account signs out or its sign-in is lost. ❌ Renewed here in the background: a refresh token does not expire with
+ * time, and the page renews it once it shows that account again.
  * The switcher's rows come from plain files beside it (`<id>.json`: the email; `<id>.space.json`: what its page said it
  * is), so listing never reads a token, and a sign-in file that does not read fails that one switch alone: it is
- * forgotten and the account's process grants the page a fresh sign-in (or the person signs in again).
+ * forgotten and the person signs in again.
  */
 export function createPageSignIns(userData: string) {
-  const log = createLogger('account-process/page-sign-ins')
+  const log = createLogger('accounts/page-sign-ins')
   const directory = path.join(userData, 'page-sign-ins')
   const fileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.sign-in`)
   const rowFileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.json`)
@@ -90,7 +94,7 @@ export function createPageSignIns(userData: string) {
         tokens = JSON.parse(kept) as typeof tokens
         if (typeof tokens.accessToken !== 'string' || typeof tokens.refreshToken !== 'string') throw new Error('it holds no sign-in')
       } catch (error) {
-        // A torn write: this one sign-in is gone, its row stays (the switch asks its process for a fresh one).
+        // A torn write: this one sign-in is gone, its row stays (the switch asks the person to sign in again).
         log.error({ accountId, error: String(error) }, 'A kept sign-in does not open: forgotten')
         removeStoredFile(fileOf(accountId))
         return null

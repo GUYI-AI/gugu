@@ -26,7 +26,7 @@ const meta = (value: unknown) => ({ value, defaults: value, overrides: {} })
 beforeEach(() => { vi.unstubAllGlobals() })
 
 it('the account\'s settings read at startup leave this computer\'s preferences as they are; a change goes to the window', async () => {
-  // An account process of an earlier build still answers the key, with the factory values.
+  // A host of an earlier build still answers the key, with the factory values.
   const { of, calls } = desktop({ 'appSettings.getAll': () => ({ devicePreferences: meta(DEVICE_PREFERENCES_FACTORY) }), 'device-preferences:write': (next) => next })
   const { readDevicePreferences, writeDevicePreferences } = await import('../../../apps/desktop/src/lib/devicePreferences')
   const { prefetchAllAppSettings } = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')

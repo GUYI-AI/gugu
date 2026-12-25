@@ -27,9 +27,9 @@ const HOST_CATALOG = {
         key: '已按键', navigate: '已打开网页', reload: '已刷新网页', view: '已查看网页',
       },
     },
-    /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
-    accountProcess: {
-      title: '这个账号的任务没能启动',
+    lostKeys: {
+      title: '有几项登录或密钥需要重新填写',
+      detail: '这台电脑打不开之前保存的这些内容：{names}。请在用到它们的地方重新登录或填写。',
     },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
@@ -224,6 +224,8 @@ const HOST_CATALOG = {
       restart: '现在重启',
       later: '稍后',
     },
+    /** 换账号会重启咕咕,有任务在跑时先问:正文与重启更新同一句。 */
+    accountSwitch: { title: '切换账号？', restart: '切换', later: '取消' },
     sessionPlatform: {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
@@ -252,8 +254,9 @@ const HOST_CATALOG = {
         key: 'Pressed a key', navigate: 'Opened the page', reload: 'Reloaded the page', view: 'Read the page',
       },
     },
-    accountProcess: {
-      title: "This account's tasks could not start",
+    lostKeys: {
+      title: 'Some sign-ins or keys need to be entered again',
+      detail: 'This computer cannot open what was saved for: {names}. Sign in or enter the key again where you use them.',
     },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
@@ -425,6 +428,7 @@ const HOST_CATALOG = {
       restart: 'Restart now',
       later: 'Later',
     },
+    accountSwitch: { title: 'Switch account?', restart: 'Switch', later: 'Cancel' },
     sessionPlatform: {
       credentialUnavailable: {
         signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
@@ -456,7 +460,8 @@ export function hostText(template: string, values: Readonly<Record<string, strin
   })
 }
 
-export function updateRestartCopy(catalog: HostCatalog, count: number | null) {
-  const copy = catalog.updateRestart
-  return { ...copy, detail: count === null ? copy.unknown : (count === 1 ? copy.one : copy.other).replace('{count}', String(count)) }
+/** What a restart that interrupts running tasks asks first: to update, or to switch accounts. `count` null: not known. */
+export function interruptCopy(catalog: HostCatalog, why: 'updateRestart' | 'accountSwitch', count: number | null) {
+  const { title, restart, later } = catalog[why], { unknown, one, other } = catalog.updateRestart
+  return { title, restart, later, detail: count === null ? unknown : (count === 1 ? one : other).replace('{count}', String(count)) }
 }

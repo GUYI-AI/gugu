@@ -139,8 +139,7 @@ describe('a machine client replaced under the session-life mirror', () => {
   });
 });
 
-// With accounts in their own processes this computer's host is one, and it is started again after a crash
-// (account-process-host.ts @@@account-process-again). Before: its views were kept, so a session that had started once
+// This computer's host can start again under the page. Before: its views were kept, so a session that had started once
 // drew "opening session" for good: every version of the new process was below the kept one.
 describe('this computer\'s own host started again under the session-life mirror', () => {
   let state = 'open';

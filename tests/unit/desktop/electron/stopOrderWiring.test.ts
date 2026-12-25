@@ -18,26 +18,6 @@ function sliceFunction<T>(file: string, name: string, globals: Record<string, un
 }
 
 describe('stop order', () => {
-  // Review (round 4): quitting goes on only once every stop has settled — the account processes are stopped even when
-  // another part of the shutdown fails at once — and then reports what failed.
-  it('waits for the account processes to stop before reporting a failed desktop shutdown', async () => {
-    const accountsStopped = Promise.withResolvers<void>()
-    const failed = new Error('desktop shutdown failed')
-    const stopDesktopOwnedResources = sliceFunction<() => Promise<void>>('main.ts', 'stopDesktopOwnedResources', {
-      accountProcessHost: { stopAll: () => accountsStopped.promise },
-      runDesktopOwnedShutdown: () => Promise.reject(failed),
-      projectionDeviceRuntime: {}, reportShutdownPhase: {}, setLocalSessionActionDispatcher: {}, state: {},
-      deviceActionsRuntimeInstance: {}, serverTunnelHost: { currentEndpoint: {} }, AggregateError,
-    })
-    let settled = false
-    const stopping = stopDesktopOwnedResources().finally(() => { settled = true })
-    stopping.catch(() => undefined)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(settled).toBe(false)
-    accountsStopped.resolve()
-    await expect(stopping).rejects.toBe(failed)
-  })
-
   // Review (round 4): `gugu-server logout` stops the account's server first, then removes its sign-in: a server still
   // running cannot write a renewed sign-in back. Review (round 7): removed holding the account's lock. Review (round 9):
   // and the server's sign-in lock, which a login choosing the account's directory and publishing holds too.
@@ -56,7 +36,7 @@ describe('stop order', () => {
       require: (module: string) => module.endsWith('server-revoke-login')
         ? { storedLogin: () => 'login-1' }
         : { AccountInstanceLock: class { acquire() { order.push('lock'); return true } release() { order.push('unlock') } } },
-      changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).changeSignInUnderLock,
+      changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/server-sign-in-lock')).changeSignInUnderLock,
       serverHome: dataDir, withServerSignInLock: async (_home: string, _lock: unknown, run: () => unknown) => { order.push('sign-in lock'); try { return await run() } finally { order.push('sign-in unlock') } },
     })
     try {
@@ -81,7 +61,7 @@ describe('stop order', () => {
       require: (module: string) => module.endsWith('server-revoke-login')
         ? { storedLogin: () => logins.shift() }
         : { AccountInstanceLock: class { acquire() { return true } release() {} } },
-      changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).changeSignInUnderLock,
+      changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/server-sign-in-lock')).changeSignInUnderLock,
       serverHome: dataDir, withServerSignInLock: async (_home: string, _lock: unknown, run: () => unknown) => { order.push('sign-in lock'); try { return await run() } finally { order.push('sign-in unlock') } },
     })
     try {

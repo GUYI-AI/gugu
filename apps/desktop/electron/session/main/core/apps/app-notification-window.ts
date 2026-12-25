@@ -1,47 +1,35 @@
-import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
-import { extensionTabKind, isValidExtensionId } from '@shared/extensions/manifest';
-import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
+import { extensionTabKind } from '@shared/extensions/manifest';
 import { appSessionPane, log, notificationFocus } from '../session-extension-services';
 import { systemNotificationsUsable } from '../agent-hooks/system-notifications';
-import { windowAppSelection } from './apps-root';
 import { showAppBanner } from './app-notifications';
 import type { deliverToApp } from './app-surface-events';
 
-const id = z.string().min(1);
-const target = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('own') }),
-  z.object({ kind: z.literal('chat'), chatId: id }),
-  z.object({ kind: z.literal('chatFile'), chatId: id, itemId: id }),
-  z.object({ kind: z.literal('tab'), sessionId: id, projectId: id, tab: id }),
-  z.object({ kind: z.literal('sessionFile'), sessionId: id, projectId: id, path: id }),
-]);
-export type NotificationTarget = z.infer<typeof target>;
-const banner = z.object({
-  appId: id.refine(isValidExtensionId), title: id, body: z.string(), silent: z.boolean(), target,
-  event: z.object({ type: z.literal('notificationClicked'), tag: id.optional(), data: z.unknown().optional() }),
-});
-type Banner = z.infer<typeof banner>;
+export type NotificationTarget =
+  | { kind: 'own' }
+  | { kind: 'chat'; chatId: string }
+  | { kind: 'chatFile'; chatId: string; itemId: string }
+  | { kind: 'tab'; sessionId: string; projectId: string; tab: string }
+  | { kind: 'sessionFile'; sessionId: string; projectId: string; path: string };
+type Banner = {
+  appId: string;
+  title: string;
+  body: string;
+  silent: boolean;
+  target: NotificationTarget;
+  event: { type: 'notificationClicked'; tag?: string; data?: unknown };
+};
 type Deliver = (...args: Parameters<typeof deliverToApp>) => void;
-type Selection = ReturnType<typeof windowAppSelection>;
-type Call = (input: unknown) => Promise<unknown>;
-let remote: Call | null = null;
-
-export function setNotificationWindow(call: Call): void {
-  remote = call;
-}
 
 const byTag = new Map<string, ReturnType<typeof showAppBanner>>();
 
-/** A click and the end of a navigation must both belong to this visit to the account, including A → B → A. */
-async function show(input: Banner, selection: Selection, deliver: Deliver): Promise<{ clicked: Promise<boolean> }> {
+/** Shows an App's banner; `clicked` answers whether the person pressed it, once what it names is open and the App told. */
+export async function notifyInWindow(input: Banner, deliver: Deliver): Promise<{ clicked: Promise<boolean> }> {
+  if (process.env.GUGU_SERVER_MODE === '1') throw new Error('No window is serving App notifications');
   const { appId, event, target } = input;
-  const current = () => windowAppSelection() === selection;
   if (!(await systemNotificationsUsable())) throw new Error('this computer has no system notification service running');
   const focus = await notificationFocus();
-  if (!current()) throw new Error('Account changed before showing the notification');
-  const key = event.tag && JSON.stringify([selection?.accountId, appId, event.tag]);
-  const native = showAppBanner(input, selection?.accountId);
+  const key = event.tag && JSON.stringify([appId, event.tag]);
+  const native = showAppBanner(input);
   if (key) {
     byTag.get(key)?.close();
     byTag.set(key, native);
@@ -49,27 +37,20 @@ async function show(input: Banner, selection: Selection, deliver: Deliver): Prom
   const forget = () => { if (key && byTag.get(key) === native) byTag.delete(key); };
   try {
     await native.shown;
-    if (!current()) {
-      native.close();
-      throw new Error('Account changed while showing the notification');
-    }
   } catch (error) {
     forget();
     throw error;
   }
   const clicked = native.clicked.then(async (pressed) => {
     forget();
-    if (!pressed || !current()) return false;
+    if (!pressed) return false;
     focus();
-    if (target.kind === 'sessionFile') return current();
+    if (target.kind === 'sessionFile') return true;
     try {
       if (target.kind === 'tab') {
-        const pane = await appSessionPane();
-        if (!current()) return false;
-        await pane.revealAppTabInSession({ projectId: target.projectId, sessionId: target.sessionId, tabKind: extensionTabKind(appId, target.tab) });
+        await (await appSessionPane()).revealAppTabInSession({ projectId: target.projectId, sessionId: target.sessionId, tabKind: extensionTabKind(appId, target.tab) });
       } else {
         const { actInWindow } = await import('./app-bridge-relay');
-        if (!current()) return false;
         await actInWindow(target.kind === 'chatFile'
           ? { kind: 'openChatFile', chatId: target.chatId, itemId: target.itemId }
           : { kind: 'openApp', extensionId: appId, ...(target.kind === 'chat' ? { chatId: target.chatId } : {}) });
@@ -77,52 +58,10 @@ async function show(input: Banner, selection: Selection, deliver: Deliver): Prom
     } catch (error) {
       log.warn('extension banner: could not open what a banner click names', { error: String(error) });
     }
-    if (!current()) return false;
     // A click is still useful to the App when navigation failed.
     deliver(appId, event, target.kind === 'own' ? 'own' : target.kind === 'tab' ? { session: target.sessionId }
       : target.kind === 'chat' ? { chat: target.chatId } : null);
     return true;
   });
   return { clicked };
-}
-
-// The window answers show immediately upon OS acknowledgement. The account separately awaits the one click or close,
-// as it does for the last page closing. A fast click cannot get lost between the two calls.
-const receipts = new WeakMap<NonNullable<Selection>, Map<string, Promise<boolean>>>();
-const receipt = z.object({ shown: z.literal(true), id });
-const request = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('show'), banner }),
-  z.object({ kind: z.literal('clicked'), id }),
-]);
-
-export async function answerNotificationWindow(input: unknown, account: string): Promise<unknown> {
-  const selection = windowAppSelection();
-  if (!selection || !account || selection.accountId !== account) throw new Error('This window is not showing that account');
-  const action = request.parse(input);
-  if (action.kind === 'clicked') {
-    const pending = receipts.get(selection);
-    const clicked = pending?.get(action.id);
-    if (!pending || !clicked) throw new Error('Unknown notification');
-    pending.delete(action.id);
-    return clicked;
-  }
-  const { deliverToApp } = await import('./app-surface-events');
-  if (windowAppSelection() !== selection) throw new Error('Account changed before showing the notification');
-  const { clicked } = await show(action.banner, selection, deliverToApp);
-  const pending = receipts.get(selection) ?? new Map<string, Promise<boolean>>();
-  receipts.set(selection, pending);
-  const key = randomUUID();
-  pending.set(key, clicked);
-  return { shown: true, id: key };
-}
-
-export async function notifyInWindow(input: Banner, deliver: Deliver) {
-  const call = remote;
-  if (!call) {
-    if (process.env.GUGU_SERVER_MODE === '1' || accountProcessModeOn()) throw new Error('No window is serving App notifications');
-    return { ...await show(input, windowAppSelection(), deliver), remote: false };
-  }
-  const result = receipt.parse(await call({ kind: 'show', banner: input }));
-  const clicked = call({ kind: 'clicked', id: result.id }).then((answer) => z.boolean().parse(answer));
-  return { clicked, remote: true };
 }

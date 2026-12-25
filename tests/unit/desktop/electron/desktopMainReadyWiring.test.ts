@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean; accountProcesses?: boolean } = {}) {
+function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
@@ -13,7 +13,6 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     setSessionNameOwner: (owner: string) => { record('task-owner:' + owner); return sessionOwner.promise },
     connectionLocal: { setOwnerConnectionControl: () => record('owner-connections') },
     bootEmdashModule: () => { record('boot-session'); return boot.promise },
-    bootWindowHost: () => record('boot-window-host'),
     startSessionpageSearchBackfill: () => record('backfill'),
   }
   const noop = () => undefined
@@ -50,7 +49,6 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     HostLocaleStore: class {},
     isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
-    accountProcessHost: options.accountProcesses ? {} : null,
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
     onElectronCloudResponse: noop, notifyRendererCloudAnswered: noop,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
@@ -63,6 +61,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
       reconcileSessionpagePlatformOnResume: null, sessionpageArchival: undefined, watchOwnerConnections: null,
       sessionpageLocalSessionSource: null,
     },
+    resolveGuguHome: () => '/home', returnAccountData: async () => { record('return-accounts'); return null },
     loadFixtureBridge: async () => { record('import-bridge'); return importedBridge },
     loadEmdashBridge: () => options.bridge ? new Proxy(bridge, {
       get: (target, name) => Reflect.has(target, name) ? Reflect.get(target, name) : noop,
@@ -77,7 +76,6 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
     createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
     crossMachine: noop, deviceActionCaller: noop, deviceActionsRuntime: noop, localSessionPeers: [],
-    installOtherMachines: () => record('other-machines'),
     installCrossMachineSessionHost: () => record('session-host-actions'), ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
     kickInboxForAgent: noop, installSessionLifeSourceHost: noop, settleSessionLifeSources: noop,
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
@@ -163,12 +161,11 @@ describe('desktop main ready lifecycle', () => {
     expectOrder(f.calls, [
       'installHostEgress', 'startPersistedMcpHosts', 'reapDesktopStartupEngines', 'installHostLocaleStore',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
-      'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
+      'refreshApplicationMenu', 'create-window:false', 'return-accounts', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
       'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
       'archival-sync', 'native-inbox', 'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
-    expect(f.calls).not.toContain('boot-window-host')
     f.context.state.notifyNativePublicationIdentityChanged?.()
     expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
     f.context.state.notifyNativePublicationAuthRefreshed?.()
@@ -199,21 +196,11 @@ describe('desktop main ready lifecycle', () => {
     await f.run()
     expectOrder(f.calls, ['import-bridge', 'hydrateLoginShellPath', 'server-locale', 'startDeviceRuntimeWhenRendererReady',
       'resumeDeclaredUploads', 'sweepDesktopStartupSettings', 'startDesktopServerRuntime'])
+    expect(f.calls).not.toContain('return-accounts')
     expect(f.calls).not.toContain('create-window:false')
     expect(f.calls).not.toContain('loadMainWindowContents')
     expect(f.calls).not.toContain('auto-update')
     expect(f.calls).not.toContain('start-tray')
-  })
-
-  // The account's sessions run in its own process (one database is never open in two): the window boots none of its own,
-  // and answers only what is its own (its dialogs, App views, previews) before the page loads.
-  it('boots no session host of its own when the accounts run in their own processes', async () => {
-    const f = setup({ bridge: true, accountProcesses: true })
-    await f.run()
-    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'other-machines', 'loadMainWindowContents', 'start-tray'])
-    for (const step of ['message-router', 'session-host-actions', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
-      expect(f.calls).not.toContain(step)
-    }
   })
 
   it('reports a bridge load failure before starting either runtime', async () => {

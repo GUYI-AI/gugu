@@ -8,7 +8,7 @@ const CURRENT_SCHEMA_VERSION = 6
 const CURRENT_STORES = ['account_epochs', 'account_reclaim', 'chat', 'identity', 'migration', 'outbox', 'profile', 'retired_accounts', 'roster']
 // Same Vite origin and real IndexedDB/modules, without booting the unrelated renderer for every row shape.
 const FIXTURE_PAGE = '/@fs/' + resolve('tests/fixtures/local-im-repository.html').replaceAll('\\', '/').replace(/^\//, '')
-// The list's conversation model is in the core package (shared with the account processes): served from outside the app's src.
+// The list's conversation model is in the core package (shared with the main process): served from outside the app's src.
 const CONVERSATION_MODULE = '/@fs/' + resolve('packages/core/src/shared/chat-list/conversation.ts').replaceAll('\\', '/').replace(/^\//, '')
 
 function messageValue(overrides: Record<string, unknown> = {}) {

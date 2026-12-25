@@ -1,6 +1,6 @@
-// Accounts in their own processes (design §1): the window keeps every signed-in account's page sign-in in a file only
-// this user reads (account-process/page-sign-ins.ts), kept on each sign-in the page pushes and forgotten when that account leaves, and
-// hands one to the page for a switch.
+// The window keeps every signed-in account's page sign-in in a file only this user reads (electron/page-sign-ins.ts), kept
+// on each sign-in the page pushes and forgotten when that account leaves, and hands one to the page for a switch. The
+// account shown is left only when the person lets its running tasks be interrupted.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,17 +21,17 @@ let userData = ''
 beforeEach(() => { handlers.clear(); userData = fs.mkdtempSync(path.join(os.tmpdir(), 'page-sign-ins-')) })
 afterEach(() => fs.rmSync(userData, { recursive: true, force: true }))
 
-async function register(signedIn: () => string | null) {
-  const { createPageSignIns } = await import('../../../../apps/desktop/electron/account-process/page-sign-ins')
+async function register(signedIn: () => string | null, mayLeaveAccount = async () => true) {
+  const { createPageSignIns } = await import('../../../../apps/desktop/electron/page-sign-ins')
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const pageSignIns = createPageSignIns(userData)
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, deviceRuntimeHost: null },
     accountId: signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns,
-    accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
+    mayLeaveAccount,
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
-    serverMode: false, handleShellChannel: () => {},
+    handleShellChannel: () => {},
   })
   const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(own, ...args)
   return { pageSignIns, call }
@@ -49,8 +49,6 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(list.map(entry => entry.accountId).sort()).toEqual([A, B].sort())
     expect(await call('page-sign-ins:open', A)).toEqual({ access_token: `access-${A}-1`, refresh_token: `refresh-${A}-1` })
     expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-2`, refresh_token: `refresh-${B}-2` })
-    // The kept one no longer renews (design §2): the account's process grants a fresh one.
-    expect(await call('page-sign-ins:renew', A)).toEqual({ access_token: `fresh-access-${A}`, refresh_token: `fresh-refresh-${A}` })
     for (const name of fs.readdirSync(path.join(userData, 'page-sign-ins'))) {
       const file = path.join(userData, 'page-sign-ins', name)
       // Only the sign-in file holds a token, and only this user reads it; the switcher's rows beside it hold none.
@@ -100,9 +98,23 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(fs.readdirSync(path.join(userData, 'page-sign-ins')).filter(name => name.startsWith(B))).toEqual([])
   })
 
+  it('leaves the account shown when nothing keeps it; kept instead, the sign-in just made stays in the menu', async () => {
+    let may = true
+    const { call } = await register(() => A, async () => may)
+    await call('human-auth-session:write', mirror(A, 1))
+    await expect(call('page-sign-ins:leave', mirror(B, 1))).resolves.toBe(true)
+    // Left: the page takes B and pushes it itself.
+    expect(await call('page-sign-ins:open', B)).toBeNull()
+    may = false
+    await expect(call('page-sign-ins:leave', mirror(B, 1))).resolves.toBe(false)
+    expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-1`, refresh_token: `refresh-${B}-1` })
+    expect(await call('page-sign-ins:open', A)).toEqual({ access_token: `access-${A}-1`, refresh_token: `refresh-${A}-1` })
+  })
+
   it('answers only this computer\'s own window', async () => {
     const { call } = await register(() => A)
     await expect(handlers.get('page-sign-ins:open')!({ sender: {}, senderFrame: {} }, A)).rejects.toThrow()
+    await expect(handlers.get('page-sign-ins:leave')!({ sender: {}, senderFrame: {} }, mirror(B, 1))).rejects.toThrow()
     await expect(handlers.get('page-sign-ins:list')!({ sender: {}, senderFrame: {} })).rejects.toThrow()
     expect(await call('page-sign-ins:list')).toEqual([])
   })
@@ -123,7 +135,7 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
       { accountId: A, email: `${A.slice(0, 4)}@example.com`, space: { kind: 'personal', name: null } },
       { accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null },
     ]))
-    // A's switch finds no kept sign-in (the page then asks A's process for a fresh one); A's row stays.
+    // A's switch finds no kept sign-in (the page asks the person to sign in again); A's row stays.
     expect(await call('page-sign-ins:open', A)).toBeNull()
     expect(fs.existsSync(path.join(directory, `${A}.sign-in`))).toBe(false)
     expect((await call('page-sign-ins:list') as { accountId: string }[]).map(entry => entry.accountId).sort()).toEqual([A, B].sort())

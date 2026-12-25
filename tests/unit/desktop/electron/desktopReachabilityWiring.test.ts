@@ -3,15 +3,13 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(hasStore = true, accountSocket: Record<string, string> = {}) {
+function setup(hasStore = true) {
   const entries = [{ id: 'mapped' }]
   const sshMachineStore = hasStore ? { list: vi.fn(() => entries) } : undefined
   const requireAuth = vi.fn(async () => ({ userId: 'owner' }))
   const findSshMachine = vi.fn<(_rows: unknown, _device: string, _owner: string) => object | null>(() => null)
   const linkMachine = vi.fn<(_id: string) => object | null>(() => null)
-  // With the switch off there is no account process host (null); with it on, its own device has a socket.
-  const accountProcessHost = Object.keys(accountSocket).length ? { localSocket: (device: string) => accountSocket[device] ?? null } : null
-  const globals = { sshMachineStore, requireAuth, findSshMachine, accountProcessHost, state: { tunnelMachines: { linkMachine } } }
+  const globals = { sshMachineStore, requireAuth, findSshMachine, state: { tunnelMachines: { linkMachine } } }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('function linkReaches(')
   const end = source.indexOf('// The cross-machine requester', start)
@@ -49,14 +47,5 @@ describe('desktop device link routing', () => {
     await expect(withoutSsh.linkReaches('other')).resolves.toBe(false)
     expect(withoutSsh.requireAuth).not.toHaveBeenCalled()
     expect(withoutSsh.linkMachine).toHaveBeenCalledExactlyOnceWith('other')
-  })
-
-  it('reaches the signed-in account\'s own process over its local link, without an SSH or tunnel lookup', async () => {
-    const f = setup(true, { 'account-device': '/run/acct.sock' })
-    await expect(f.linkReaches('account-device')).resolves.toBe(true)
-    expect(f.requireAuth).not.toHaveBeenCalled()
-    expect(f.linkMachine).not.toHaveBeenCalled()
-    await expect(f.linkReaches('remote')).resolves.toBe(false)
-    expect(f.linkMachine).toHaveBeenCalledExactlyOnceWith('remote')
   })
 })

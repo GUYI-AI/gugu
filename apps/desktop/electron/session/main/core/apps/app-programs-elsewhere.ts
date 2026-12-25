@@ -22,22 +22,17 @@ export type SessionMachine = { deviceId: string; deviceLabel: string | null; pro
  * `not-found`, naming the machines that could not be asked.
  */
 export async function sessionMachine(sessionId: string): Promise<SessionMachine | null> {
-  const owner = windowApps;
   const { agentSessionContext } = await import('@main/core/apps/app-agent-context');
-  owner.check();
   const local = await agentSessionContext(sessionId);
-  owner.check();
   if (local) return null;
-  const known = owner.machines.get(sessionId);
+  const known = windowApps.machines.get(sessionId);
   if (known) return known;
   const otherMachines = await sessionServices.remoteMachines();
-  owner.check();
   const { found, unreached } = await otherMachines().sessionHome(sessionId);
-  owner.check();
   if (found?.listsAgents) {
     const { deviceId, label, session } = found;
     const machine = { deviceId, deviceLabel: label, projectId: session.projectId || null, chatId: session.bornInChatId ?? null, agentId: session.agent ? `user:${session.agent.userId}` : null };
-    owner.machines.set(sessionId, machine);
+    windowApps.machines.set(sessionId, machine);
     return machine;
   }
   if (found) unreached.push({ deviceId: found.deviceId, label: found.label, detail: `"${found.label}" (device:${found.deviceId}) runs a gugu too old to list its agents; it updates itself when idle` });

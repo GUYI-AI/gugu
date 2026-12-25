@@ -2,7 +2,7 @@
 // it loads, as it does for the host's system languages, host-localization.ts): this device's preferences
 // (shared/device-preferences.ts). The request carries what the old localStorage keys still hold (the one-time move); the
 // answer names the keys main settled, and preload deletes exactly those.
-// ❌ Nothing of an account: the window may hold no account's data (accounts in their own processes). What an account keeps
+// ❌ Nothing of an account: which account is shown is not known yet. What an account keeps
 // here is read over the session host's RPC before the account is drawn (view-state-cache.ts).
 import type { DevicePreferences, StoredPreferenceName, StoredPreferenceStrings } from './device-preferences'
 

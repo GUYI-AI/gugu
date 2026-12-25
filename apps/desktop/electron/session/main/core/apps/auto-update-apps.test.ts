@@ -100,39 +100,6 @@ describe('autoUpdateAppsOnce', () => {
     await vi.waitFor(() => expect(h.emitted.at(-1)).toEqual({ updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [] }));
   });
 
-  it.each(['window_absent', 'account_not_shown'])('updates a background account with no visible page (%s)', async (code) => {
-    const { setAppWindowCall } = await import('./app-window-link');
-    setAppWindowCall(async () => { throw Object.assign(new Error('not visible'), { code }); });
-    try {
-      const pass = await autoUpdateAppsOnce();
-      expect(pass.updated.map(({ id }) => id)).toEqual(['kanban', 'radar']);
-    } finally { setAppWindowCall(null); }
-  });
-
-  it('waits once for the last page in the desktop window before updating from the account', async () => {
-    const { setAppWindowCall } = await import('./app-window-link');
-    let open = true;
-    const lastPage = Promise.withResolvers<void>();
-    const waits: string[] = [];
-    setAppWindowCall(async (request) => {
-      if (request.kind === 'isOpen') return open && request.appId === 'kanban';
-      if (request.kind !== 'untilClosed') throw new Error(request.kind);
-      waits.push(request.appId);
-      await lastPage.promise;
-    });
-    try {
-      await autoUpdateApps();
-      await autoUpdateApps();
-      expect(h.installs).toEqual(['radar@0.4.0']);
-      expect(waits).toEqual(['kanban']);
-      open = false;
-      lastPage.resolve();
-      await vi.waitFor(() => expect(h.installs).toEqual(['radar@0.4.0', 'kanban@2.1.0']));
-    } finally {
-      setAppWindowCall(null);
-    }
-  });
-
   it('a page closing for an App that waits for nothing runs no pass', async () => {
     h.installed = [];
     pageClosed('radar');

@@ -81,8 +81,8 @@ export async function runShutdownPhase(
   settle?.(settlement)
 }
 
-/** How long each quit phase may take before the app exits anyway (account processes stop within it: account-processes.ts). */
-export const DEFAULT_RUNTIME_STOP_TIMEOUT_MS = 5_000
+/** How long each quit phase may take before the app exits anyway. */
+const DEFAULT_RUNTIME_STOP_TIMEOUT_MS = 5_000
 
 export function createRuntimeBeforeQuitHandler(options: RuntimeQuitHandlerOptions) {
   let stopInProgress = false

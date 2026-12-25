@@ -550,7 +550,7 @@ export const COMMANDS = defineCommands({
     category: 'Navigation',
     defaultHotkey: 'Mod+9',
   },
-  // Accounts in their own processes: the account switcher in my menu (features/accounts/spaces.ts), personal first.
+  // The account switcher in my menu (features/accounts/spaces.ts), personal first.
   'account.openMenu': {
     label: 'Open My Menu',
     description: 'Open my menu, with the accounts signed in on this computer',

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { sweepStalePlatformSettingsFiles } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
 
-// The window and every account process share one temporary directory, and each has its own relay ledger.
+// Every host of this computer shares one temporary directory, and each has its own relay ledger.
 let temp: string
 let profile: string
 beforeEach(async () => {

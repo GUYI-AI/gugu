@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import type { PageSpace } from '../../shared/account-process-mode'
+import type { PageSpace } from '../../shared/page-sign-ins'
 import type { AuthUser } from '@/store/auth'
 
 /** What my menu shows for a managed account, above its own rows. */

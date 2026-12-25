@@ -24,19 +24,14 @@ async function desktop(answer: () => Promise<unknown>) {
     calls.push([channel, ...args])
     return channel === 'viewState.getAll' ? answer() : Promise.resolve({ success: true })
   })
-  let home: unknown = { accountId: 'acc', deviceId: null, down: false }
-  let homeChanged: (next: unknown) => void = () => {}
   vi.stubGlobal('guguFirstFrame', { devicePreferences: DEVICE_PREFERENCES_FACTORY })
-  vi.stubGlobal('electronAPI', {
-    invoke: (channel: string) => channel === 'account-process:home' ? Promise.resolve(home) : Promise.reject(new Error(channel)),
-    eventOn: (channel: string, listener: (data: unknown) => void) => { if (channel === 'account-process:home') homeChanged = listener; return () => {} },
-  })
+  vi.stubGlobal('electronAPI', { invoke: (channel: string) => Promise.reject(new Error(channel)), eventOn: () => () => {} })
   vi.stubGlobal('__GUGU_TASK_HOST_BRIDGE__', { invoke, eventOn: () => () => {}, eventSend: () => {},
     connection: { state: () => linkState, onStateChange: (listener: Link) => { links.add(listener); return () => links.delete(listener) } } })
   const workspace = await import('../../../apps/desktop/src/lib/workspace/workspace')
   const { viewStateCache } = await import('../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache')
   return { ...workspace, viewStateCache, saves: () => calls.filter(([channel]) => channel === 'viewState.save'), reads: () => calls.filter(([channel]) => channel === 'viewState.getAll').length,
-    link: (state: string) => { linkState = state; for (const listener of [...links]) listener(state) }, setHome: (next: unknown) => { home = next; homeChanged(next) } }
+    link: (state: string) => { linkState = state; for (const listener of [...links]) listener(state) } }
 }
 
 beforeEach(() => { vi.unstubAllGlobals(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true) })
@@ -126,7 +121,7 @@ async function gate(started: Awaited<ReturnType<typeof desktop>>) {
   await act(async () => { root.render(<ViewStateGate account="acc"><p>the product {String(started.readWorkspace('ui', 'left'))}</p></ViewStateGate>) })
   return { box, act, unmount: () => act(() => root.unmount()) }
 }
-it('the account is drawn only once its entries are here, however long the process takes', async () => {
+it('the account is drawn only once its entries are here, however long that takes', async () => {
   let answer!: (entries: unknown) => void
   const started = await desktop(() => new Promise((resolve) => { answer = resolve }))
   const { box, act, unmount } = await gate(started)
@@ -144,20 +139,6 @@ it('a link that dropped keeps loading and asks again when it is back', async () 
   const { box, act, unmount } = await gate(started)
   expect(box.querySelector('[data-testid=full-screen-loader]')).not.toBeNull()
   await act(async () => { started.link('open') })
-  expect(box.textContent).toContain('the product')
-  unmount()
-})
-
-it('a process that will not serve shows the failure, never the page; one that serves after all is read', async () => {
-  const answers = [() => Promise.reject(unreachable()), () => Promise.resolve(ui)]
-  const started = await desktop(() => answers.shift()!())
-  const { accountProcessHome } = await import('../../../apps/desktop/src/lib/devices/accountProcessHome')
-  accountProcessHome.home()
-  started.setHome({ accountId: 'acc', deviceId: null, down: true })
-  const { box, act, unmount } = await gate(started)
-  expect(box.querySelector('[data-testid=view-state-failed]')).not.toBeNull()
-  expect(box.textContent).not.toContain('the product')
-  await act(async () => { started.setHome({ accountId: 'acc', deviceId: 'd', down: false }); started.link('open') })
   expect(box.textContent).toContain('the product')
   unmount()
 })

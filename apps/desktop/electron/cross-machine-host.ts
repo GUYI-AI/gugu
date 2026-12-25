@@ -196,7 +196,7 @@ interface CrossMachineSessionHostDeps {
 }
 
 // App pages need to identify this computer's mounted folders even when another process hosts the sessions.
-export function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<CrossMachineSessionHostDeps, 'emdash' | 'readAuth' | 'crossMachine'>): void {
+function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<CrossMachineSessionHostDeps, 'emdash' | 'readAuth' | 'crossMachine'>): void {
   // Owner 2026-10-01「一起收」: a person and an agent use the same cross-machine action when archiving with children.
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),

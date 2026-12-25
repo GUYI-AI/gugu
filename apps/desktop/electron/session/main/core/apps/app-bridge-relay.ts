@@ -5,7 +5,6 @@ import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatc
 import {
   APP_HOST_ACTION_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
-  APP_CHOOSE_CREDENTIAL_METHOD,
   INSTALLED_NOT_SHOWN_NOTE,
   type AppInstallConsentRequest,
   type AppInstallConsentResult,
@@ -201,31 +200,6 @@ function notifyInstalledAppsChanged(): Promise<void> {
 /** What a link's or a banner's click opens in the window: the App in a chat's panel or on its own page, a chat's file. */
 export function actInWindow(action: AppHostAction): Promise<AppHostActionResult> {
   return Promise.resolve().then(() => requireHostWindow().act({ origin: null, action }));
-}
-
-/**
- * What this window answers its own account process (server/window-calls.ts, design §16.3): the same channel's verbs the
- * account process would call here if the sessions ran in this window.
- */
-export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
-  return Promise.resolve().then((): Promise<unknown> => {
-    const window = requireHostWindow();
-    if (method === 'appMemberFaces') return window.drawMemberFaces(params as Parameters<typeof window.drawMemberFaces>[0]);
-    if (method === 'appListChanged') return window.notifyInstalledExtensionsChanged();
-    if (method === 'appRenderer') {
-      const request = params as { embedderId: number; method: string; params: unknown };
-      if (![APP_PICK_DISPATCH_TARGET_METHOD, APP_CHOOSE_CREDENTIAL_METHOD, APP_HOST_ACTION_METHOD].includes(request.method)) {
-        throw new Error('Unknown App renderer command');
-      }
-      return window.invokeRendererExtensions(request.method, request.params, request.embedderId);
-    }
-    if (method === 'act') return window.act(params as AppHostActionCommand);
-    if (method === 'listedSession') {
-      const { sessionId, hint } = params as { sessionId: string; hint?: { deviceId?: string; projectId?: string } };
-      return window.listedSession(sessionId, hint);
-    }
-    throw Object.assign(new Error(`This window answers no ${method}`), { code: 'unknown_method' });
-  });
 }
 
 /** Members' faces, asked of the window (`lib/memberFaces.ts`). */

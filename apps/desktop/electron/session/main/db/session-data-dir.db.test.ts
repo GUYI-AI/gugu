@@ -146,10 +146,10 @@ it('keeps unbound sessions on a single-account machine', async () => {
   expect(await boot(await open('A'))).toEqual(['bound', 'unbound']);
 });
 
-async function served(account: string, kind = 'server') {
+async function served(account: string) {
   windowLock?.release();
   vi.stubEnv('GUGU_SERVER_ACCOUNT', account);
-  vi.stubEnv('GUGU_DEVICE_KIND', kind);
+  vi.stubEnv('GUGU_DEVICE_KIND', 'server');
   vi.resetModules();
   state.owner = 'B';
   const host = await import('./session-data-dir');
@@ -259,31 +259,6 @@ it('stops loudly and leaves both databases as they were when the merge fails mid
   expect(existsSync(join(state.root, 'root-session-data'))).toBe(false);
 });
 
-// One database is never open in two processes: a window whose accounts run in their own processes opens none, while
-// the account process it starts (GUGU_SERVER_ACCOUNT) keeps its own.
-it('opens no session data in a window whose accounts run in their own processes', async () => {
-  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
-  vi.resetModules();
-  state.owner = 'A';
-  const host = await import('./session-data-dir');
-  expect(() => host.sessionDataDir()).toThrow('opens no session data of its own');
-  expect(existsSync(join(state.root, 'accounts'))).toBe(false);
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
-  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
-  state.userData = join(state.root, 'accounts', 'A');
-  vi.resetModules();
-  const own = await import('./session-data-dir');
-  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
-  mkdirSync(state.userData, { recursive: true });
-  expect(holdDirectory(state.userData)).toBe(true);
-  try {
-    const take = vi.fn(holdDirectory);
-    own.setAccountDirectoryLock(take, releaseDirectory);
-    expect(own.sessionDataDir()).toBe(state.userData);
-    expect(take).toHaveBeenCalledWith(state.userData);
-  } finally { releaseHeldDirectories(); }
-});
-
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
   legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
   state.fail = join(state.root, 'accounts', 'B', 'gugu4.db');
@@ -370,31 +345,6 @@ it.each(rosterCases)('partitions the $spelling roster before the naming migratio
   }
 });
 
-// Review (round 10): one session directory per account, whichever process opens it. The desktop's account process
-// (userData `<desktop userData>/accounts/<id>`) and the window without account processes open the same directory, so
-// turning the mode on and off again and again never makes a second database.
-it('opens one directory for an account in its own process and in the window, however often the mode turns', async () => {
-  const account = join(state.root, 'accounts', 'A');
-  const sessions = async () => { const dir = await open('A'); return dir; };
-  expect(await sessions()).toBe(account);
-  const first = new Database(join(account, 'gugu4.db'));
-  await initializeDatabase(first);
-  first.exec("INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo'); INSERT INTO sessions (id, project_id, provider) VALUES ('x', 'p', 'claude')");
-  first.close();
-  for (const round of [1, 2, 3]) {
-    state.userData = account;
-    const own = await served('A', 'desktop');
-    expect(own).toBe(account);
-    expect(await boot(own)).toEqual(round === 1 ? ['x'] : ['x', 'y']);
-    if (round === 1) { const db = new Database(join(own, 'gugu4.db')); db.exec("INSERT INTO sessions (id, project_id, provider) VALUES ('y', 'p', 'claude')"); db.close(); }
-    state.userData = '';
-    vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
-    expect(await sessions()).toBe(account);
-    expect(await boot(account)).toEqual(['x', 'y']);
-  }
-  expect(readdirSync(account).filter(name => name === 'accounts' || name === 'root-session-data' || name === 'legacy-session-data')).toEqual([]);
-});
-
 // Review (round 10): a first move interrupted after its files went to the plan and before it published resumes the plan
 // at the next start; it never opens an empty directory instead.
 it('resumes an interrupted move of a server account\'s sessions instead of opening an empty directory', async () => {
@@ -420,9 +370,9 @@ it('finishes an interrupted upgrade after publishing an account and before archi
   expect(await boot(await served('B'))).toEqual(['b']);
 });
 
-// Review (round 11): the window without account processes and an account's own process never open one directory
-// together: both take the account's lock on it and keep it while open, so whichever comes second is refused.
-it('refuses to open an account\'s sessions in the window while its own process holds them', async () => {
+// Review (round 11): two processes never open one directory together: both take the account's lock on it and keep it
+// while open, so whichever comes second is refused.
+it('refuses to open an account\'s sessions while another process holds them', async () => {
   const dir = join(state.root, 'accounts', 'A');
   mkdirSync(dir, { recursive: true });
   const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
@@ -441,14 +391,12 @@ it('refuses to open an account\'s sessions in the window while its own process h
 
 // What reads the session database at boot (a machine record's adoption among them) reads an account's directory in every
 // shape a process starts in; one build (#5730) opened a server's at its root (@@@machine-record-account-dir).
-it('opens an account\'s directory on a new desktop, an upgraded one, a server and a desktop account process', async () => {
+it('opens an account\'s directory on a new desktop, an upgraded one and a server', async () => {
   expect(await open(null)).toBe(join(state.root, 'accounts', 'signed-out'));
   rmSync(state.root, { recursive: true }); mkdirSync(state.root);
   legacy(['a'], [['a', 'A']]);
   expect(await open('A')).toBe(join(state.root, 'accounts', 'A'));
   expect(await served('A')).toBe(join(state.root, 'accounts', 'A'));
-  state.userData = join(state.root, 'accounts', 'A');
-  expect(await served('A', 'desktop')).toBe(join(state.root, 'accounts', 'A'));
 });
 
 // Review (round 12): the signed-out directory opens under the same lock as an account's: a second process opening it
@@ -464,53 +412,6 @@ it('takes the lock on the signed-out directory too', async () => {
   try {
     await expect(open(null)).rejects.toThrow(/open in another process/);
   } finally { other.release(); }
-});
-
-it('refuses a directly launched web host with an inherited account while its directory is locked', async () => {
-  const dir = join(state.root, 'accounts', 'A');
-  mkdirSync(dir, { recursive: true });
-  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
-  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
-  vi.resetModules();
-  const { app } = await import('../../headless/electron-shim');
-  state.userData = app.getPath('userData');
-  expect(state.userData).toBe(dir);
-  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
-  const account = new AccountInstanceLock();
-  expect(account.acquire(dir)).toBe(true);
-  try {
-    await expect(served('A', 'desktop')).rejects.toThrow(/open in another process/);
-  } finally { account.release(); }
-  expect(await served('A', 'desktop')).toBe(dir);
-  expect(account.acquire(dir)).toBe(false);
-});
-
-// Review (round 14, P2-6): a host serving the desktop account never makes its directory, and never opens it while the
-// window's split of the shared sessions still moves files into it: it would open an empty database there.
-it('opens no account directory the window has not made or is still moving sessions into', async () => {
-  const dir = join(state.root, 'accounts', 'A');
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
-  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
-  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
-  vi.resetModules();
-  const shim = await import('../../headless/electron-shim');
-  expect(() => shim.resolvedUserData()).toThrow('was not made by the window');
-  expect(existsSync(dir)).toBe(false);
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
-  legacy(['a'], [['a', 'A']]);
-  state.fail = join(dir, 'gugu4.db');
-  await expect(open('A')).rejects.toThrow('interrupted');
-  state.fail = '';
-  state.userData = dir;
-  await expect(served('A', 'desktop')).rejects.toThrow('still being split');
-  expect(existsSync(join(dir, 'gugu4.db'))).toBe(false);
-  state.userData = '';
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
-  expect(await boot(await open('A'))).toEqual(['a']);
-  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
-  state.userData = dir;
-  expect(await served('A', 'desktop')).toBe(dir);
 });
 
 // Review (round 14, P2-6 rounds 2-3): while the window splits the shared sessions, other processes make or write in an
@@ -543,23 +444,14 @@ it('splits the shared sessions into an account directory a GUGU_HOME inside it m
   expect(existsSync(join(dir, 'accounts'))).toBe(false);
 });
 
-// Review (round 14, P2-6 round 4): the window splits the shared sessions in its own process before it starts an
-// account's process, which then takes the account's directory. The split holds a target only while it moves into it.
-it('lets go of the account directories it split into, so the account\'s own process can take them', async () => {
+// The split holds another account's directory only while it moves into it.
+it('lets go of the other accounts\' directories it split into', async () => {
   legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
-  vi.resetModules();
-  const host = await import('./session-data-dir');
-  const { holdDirectory, releaseDirectory, releaseHeldDirectories, AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
-  windowLock = { release: releaseHeldDirectories };
-  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
-  expect(host.makeAccountDirectory(state.root, 'A')).toBe(join(state.root, 'accounts', 'A'));
-  for (const account of ['A', 'B']) {
-    const own = new AccountInstanceLock();
-    expect(own.acquire(join(state.root, 'accounts', account))).toBe(true);
-    own.release();
-  }
-  expect(new AccountInstanceLock().acquire(state.root)).toBe(false);
-  expect(await boot(join(state.root, 'accounts', 'A'))).toEqual(['a']);
+  expect(await boot(await open('A'))).toEqual(['a']);
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const other = new AccountInstanceLock();
+  expect(other.acquire(join(state.root, 'accounts', 'B'))).toBe(true);
+  other.release();
 });
 
 // Review (round 14, P2-6 round 4): a split interrupted after it made the account directories and before it wrote its
@@ -593,26 +485,6 @@ for (const [moved, next] of [[1, 'gugu4.db.session-search.sqlite'], [2, 'session
   });
 }
 
-// Review (round 14, P2-6 round 4): the window whose accounts run in their own processes makes an account's directory
-// without opening session data of its own. Started on an account's directory as its userData, it splits nothing into
-// that directory: the root check is the one every path that takes a root goes through.
-it('makes no account directory for an account process inside another account\'s directory', async () => {
-  const dir = join(state.root, 'accounts', 'A');
-  mkdirSync(dir, { recursive: true });
-  const live = new Database(join(dir, 'gugu4.db'));
-  await initializeDatabase(live);
-  live.exec("INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo'); INSERT INTO sessions (id, project_id, provider) VALUES ('x', 'p', 'claude')");
-  live.close();
-  vi.resetModules();
-  const host = await import('./session-data-dir');
-  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
-  windowLock = { release: releaseHeldDirectories };
-  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
-  expect(() => host.makeAccountDirectory(dir, 'A')).toThrow('is an account\'s session directory');
-  expect(readdirSync(dir).filter(name => name === 'accounts' || name.startsWith('.session-upgrade') || name.startsWith('.preparing-sessions-'))).toEqual([]);
-  expect(await boot(dir)).toEqual(['x']);
-});
-
 // Review (round 14, P2-6 round 4): an account's directory that is a link (to another account's directory, or to
 // nothing) is refused before anything is held or moved; the shared sessions stay where they were.
 it('moves no sessions through an account directory that is a link', async () => {
@@ -630,20 +502,6 @@ it('moves no sessions through an account directory that is a link', async () => 
   expect(existsSync(join(state.root, 'nowhere'))).toBe(false);
   rmSync(join(state.root, 'accounts', 'A'));
   expect(await boot(await open('A'))).toEqual(['a']);
-});
-
-// Review (round 14, P2-6 round 3): a host serving one account never writes in another account's directory.
-it('refuses a host serving one account in another account\'s directory before it writes anything there', async () => {
-  const dir = join(state.root, 'accounts', 'A');
-  mkdirSync(dir, { recursive: true });
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'B');
-  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
-  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
-  vi.resetModules();
-  const shim = await import('../../headless/electron-shim');
-  expect(() => shim.resolvedUserData()).toThrow('runs in that account\'s directory');
-  expect(() => shim.app.setAppLogsPath()).toThrow('runs in that account\'s directory');
-  expect(readdirSync(dir)).toEqual([]);
 });
 
 // Review (round 14): a move runs only under the locks of both its ends. A server that holds its root merges nothing into

@@ -29,11 +29,10 @@ import { platformVideoGeneration } from './sessionpage-platform-video'
 import { platformImageGeneration } from './sessionpage-platform-image'
 
 export function installDesktopFileHost({
-  readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
+  readAuth, requireAuth, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
 }: {
   readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
-  accountProcessDevice?: (owner: string) => Promise<string | null>
   links: () => HeldFileSshLinks | null
   linkReaches: (deviceId: string) => Promise<boolean>
   hasEmdashBridge: () => boolean
@@ -44,7 +43,7 @@ export function installDesktopFileHost({
   // @@@offline-now: main's file reads ask the system whether it is offline, and spend no retries then.
   setFileReadsOffline(() => !systemOnline())
   const downloads = join(app.getPath('downloads'), '咕咕')
-  const desktopFiles = createDesktopFileAccess({ auth: readAuth, accountProcessDevice, tempRoot: remoteFileTempRoot, downloads,
+  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
     deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),

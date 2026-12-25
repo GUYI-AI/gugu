@@ -7,7 +7,7 @@ import { invokeRendererAuth } from './ipc-bridge'
 import { createBootOwnerReader } from './sessionpage/boot-owner'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
-import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
+import { installCrossMachineSessionHost } from './cross-machine-host'
 import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
@@ -132,10 +132,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
-  /**
-   * The password vault of the person at this computer: with a session host here, as part of it; with accounts in their
-   * own processes, the window keeps it for the account it shows and each account's process asks it over its link.
-   */
   function installPasswordVault(emdash: EmdashBridgeModule) {
     installDesktopPasswordVaultHost({
       emdash,
@@ -151,11 +147,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       appPresence,
       notify: notifyPasswordVault,
     })
-  }
-
-  function installWindowServices(emdash: EmdashBridgeModule) {
-    installOtherMachines({ emdash, readAuth, crossMachine })
-    installPasswordVault(emdash)
   }
 
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
@@ -411,5 +402,5 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     return { boot: emdashBoot, ready }
   }
 
-  return { installWindowServices, installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
+  return { installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
 }

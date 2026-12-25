@@ -19,24 +19,7 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPass
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
-import { answerPasswordWindowCall } from '../password-vault/beta-host'
-import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
-import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
-import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
-import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
-export { setNotificationWindow } from '@main/core/apps/app-notification-window'
-import { answerAppLink } from '@main/core/apps/app-link-events'
-export { setAppLinkWindow } from '@main/core/apps/app-link-events'
-import { answerPageLink } from '@main/core/apps/app-page-link'
-export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
-export { syncAppBackgrounds } from '@main/core/apps/app-background'
-import { answerAppWindow } from '@main/core/apps/app-window'
-export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
-export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
-export { setTaskPageWindow } from '@main/core/apps/task-page-window'
-import { answerAppIconCall } from '@main/core/apps/app-icon'
 export { setAppIconHost } from '@main/core/apps/app-icon'
-import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { events } from '@main/lib/events'
@@ -242,24 +225,6 @@ export {
 // @@@2374 — <webview> 准入策略。单独导出是为了让宿主在**加载到本模块时**就能装上,
 // 不必等 bootEmdashModule 成功(它可失败,失败后宿主继续跑)。注册幂等。
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
-// @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
-export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
-export { accountAppWorkspace } from '@main/core/session-timeline/app-workspace'
-export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
-// @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
-export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
-// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
-export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
-  if (method === 'appNotification') return answerNotificationWindow(params, account)
-  if (method === 'appLink') return answerAppLink(params, account)
-  if (method === 'appBridge') return answerPageLink(params, account)
-  if (method === 'appPage') return answerAppWindow(params, account)
-  if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
-  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest)
-  if (method === 'appIcon') return answerAppIconCall(params)
-  return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
-}
-export { giveBackAccountPages } from '@main/core/browser/computer-tabs'
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。

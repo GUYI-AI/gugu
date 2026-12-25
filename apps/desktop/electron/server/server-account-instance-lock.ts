@@ -97,7 +97,7 @@ export class AccountInstanceLock {
   private held: { fd: number; file: string; pending: string; guard: DatabaseSync } | null = null
   get acquired(): boolean { return this.held !== null }
 
-  /** Held already: true for its own directory (the desktop account process takes it before its server starts), false for another. */
+  /** Held already: true for its own directory, false for another. */
   acquire(dataDir: string): boolean {
     if (this.held) return this.held.file === path.join(dataDir, 'server.lock')
     // Status/link commands never acquire this lock. Load the built-in only for
@@ -163,7 +163,7 @@ export class AccountInstanceLock {
 }
 
 // @@@process-locks - The account locks this process holds, one per directory, kept in this process only. Every opener of
-// a directory in this process (the server's single-instance lock, the desktop account process, session data) asks here:
+// a directory in this process (the server's single-instance lock, session data) asks here:
 // a directory this process already holds answers true, any other is taken with its own lock. Nothing outside the process
 // (an inherited environment variable, a file) ever counts as holding one.
 const processLocks = new Map<string, AccountInstanceLock>()

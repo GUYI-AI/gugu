@@ -150,13 +150,9 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
-/** The homes an adapter writes its session files under: this process's, and in an account's process the machine's, whose
- * `agent-homes` it uses (config-root.ts @@@agent-homes-shared). */
+/** The home an adapter writes its session files under: this process's. */
 export function guguHomeEnv(source: NodeJS.ProcessEnv): Record<string, string> {
-  return {
-    GUGU_HOME: resolveGuguHome(source),
-    ...(source.GUGU_MACHINE_HOME ? { GUGU_MACHINE_HOME: source.GUGU_MACHINE_HOME } : {}),
-  }
+  return { GUGU_HOME: resolveGuguHome(source) }
 }
 
 type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {

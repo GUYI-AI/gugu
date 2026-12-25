@@ -6,7 +6,6 @@ import { readLiveWindowSources } from './live-window-sources';
 import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
 import { admitRemoteProjection } from './projection-remote-admit';
 import { sessionAppPageForScreen, sessionTaskPage } from './session-app-page-host';
-import { watchTaskPageInWindow } from './task-page-window';
 import { failedProjectionInput } from '../app-pages/projection-input';
 
 type Viewer = { receive(packet: unknown): Promise<void>; close(): void };
@@ -59,8 +58,6 @@ export const liveWindowController = {
       const close = () => unwatch(args.watchId);
       lease.signal.addEventListener('abort', close, { once: true });
       entry.off = () => lease.signal.removeEventListener('abort', close);
-      const inWindow = await watchTaskPageInWindow(args.watchId, args.sessionId);
-      if (inWindow) return inWindow;
       const connect = await nativeSessionScreen();
       lease.signal.throwIfAborted();
       return connect(args.sessionId, () => sessionAppPageForScreen(args.sessionId), packet, state, true);

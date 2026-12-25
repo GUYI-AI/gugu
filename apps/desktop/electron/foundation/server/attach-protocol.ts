@@ -166,18 +166,7 @@ export function parseCall(payload: Buffer): AttachCall | AttachError {
 
 // ── 设备连接(link)─────────────────────────────────────────────────────────────
 
-/**
- * `window`: the link is from the window of this computer that started the account process (design §16.3): the account
- * process asks it what only the screen in front of the person answers (`window.call`, server/window-calls.ts). A link a
- * desktop opens from another computer (`gugu-server link` over SSH) never says it.
- */
-export type LinkHello = { v: number; window?: true };
-
-/** On the window's link, the account process asks (`{ type: WINDOW_CALL, request_id, method, params }`) and the window answers. */
-export const WINDOW_CALL = 'window.call';
-export const WINDOW_REPLY = 'window.reply';
-/** The window's answer to a call from an account it does not show (any method): refused at once, never queued. */
-export const WINDOW_ACCOUNT_NOT_SHOWN = 'account_not_shown';
+export type LinkHello = { v: number };
 
 export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
   const value = parseJson<Partial<LinkHello>>(payload);
@@ -192,7 +181,7 @@ export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
       protocol: { server: ATTACH_PROTOCOL_VERSION, client: value.v },
     };
   }
-  return value.window === true ? { v: value.v, window: true } : { v: value.v };
+  return { v: value.v };
 }
 
 /**

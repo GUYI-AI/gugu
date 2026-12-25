@@ -5,10 +5,8 @@
  * SSH keepalive detects closure. The renderer decides whether listeners still need a new connection.
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import net from 'node:net'
 import { spawn } from '@gugu/core/local/childProcess'
 import {
-  ATTACH_PROTOCOL_VERSION,
   encodeFrame,
   encodeJsonFrame, frameFits,
   FRAME,
@@ -20,14 +18,13 @@ import {
   parseDataFrame,
   parseJson,
 } from '../foundation/server/attach-protocol'
-import { REMOTE_PROTOCOL_VERSION, SERVER_UPDATE_CONTROL_RPCS, serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
+import { SERVER_UPDATE_CONTROL_RPCS, serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
 import type { SshLinkFailure } from '../../shared/ssh-link'
 import { classifySshFailure, unknownCommandLine, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
 import { remoteServerPaths } from './server-names'
 import { desktopServerChannel } from '../foundation/server-channel'
-import { linkRefusal, readLinkAck } from './link-cli'
 
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -96,12 +93,6 @@ export function linkProtocolFromPreamble(preamble: Buffer): number | null {
 /** via = tunnel:经远程隧道的中转连过去的(tunnel-machines.ts),不是这台电脑用远程 SSH 添加的。 */
 type SshLinkMachine = { target: SshTarget; accountUserId: string; via?: 'ssh' | 'tunnel'; deviceLinkPaused?: true }
 
-/**
- * One of this computer's own account processes (design §16.2): the window connects to its attach socket directly, with
- * the same frames the `link` command relays over SSH.
- */
-type LocalLinkMachine = { via: 'local'; socket: string }
-
 type SpawnLinkSsh = (args: string[]) => ChildProcessWithoutNullStreams
 
 const systemSpawn: SpawnLinkSsh = (args) => spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -110,7 +101,7 @@ type LinkReady = { ok: true } | { ok: false; reason: SshLinkFailure; detail: str
 
 type LinkFailure = { reason: SshLinkFailure; detail: string }
 
-/** What a link runs over: an `ssh … link` process, or a local account process's socket. */
+/** What a link runs over: an `ssh … link` process. */
 type LinkPipe = {
   write(bytes: Buffer): void
   /** Ends it from this side. */
@@ -119,12 +110,6 @@ type LinkPipe = {
   /** It ended, and why. */
   onEnd(listener: (failure: LinkFailure) => void): void
 }
-
-/**
- * The bytes before the link carries frames: the `link` command's ready mark over SSH, the account process's link ack on a
- * local socket. Null: not enough yet; otherwise how it opened and the frames after.
- */
-type LinkOpening = (buffer: Buffer) => { ready: LinkReady; protocol: number | null; rest: Buffer } | null
 
 type Link = {
   pipe: LinkPipe
@@ -149,7 +134,7 @@ export type SshLinkManager = {
 
 type SshLinkManagerOptions = {
   /** 这台设备怎么连(桌面此刻登着的账号装上的那条映射);没有 = unmapped。 */
-  machineFor(deviceId: string): Promise<SshLinkMachine | LocalLinkMachine | null>
+  machineFor(deviceId: string): Promise<SshLinkMachine | null>
   controlPath(): string | null
   onMessage(deviceId: string, message: unknown): void
   /** A stream's raw piece (`D` frame, `file.stream`): main's own readers take these; the window never sees them. */
@@ -158,8 +143,6 @@ type SshLinkManagerOptions = {
   onClosed(deviceId: string, failure: { reason: SshLinkFailure; detail: string }): void
   log?: (message: string, fields?: Record<string, unknown>) => void
   spawnSsh?: SpawnLinkSsh
-  /** Test seam: how a local account process's socket is connected (default `net.connect`). */
-  connectLocal?: (socketPath: string) => net.Socket
   openTimeoutMs?: number
 }
 
@@ -168,7 +151,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
   /** 主动收掉的:断开时 ❌ 报「断了」。 */
   const closing = new WeakSet<Link>()
   const log = options.log ?? (() => undefined)
-  function start(deviceId: string, pipe: LinkPipe, opening: LinkOpening): Link {
+  function start(deviceId: string, pipe: LinkPipe): Link {
     const { promise: ready, resolve: settleReady } = Promise.withResolvers<LinkReady>()
     const link: Link = { pipe, ready, open: false, protocol: null }
     let readySettled = false
@@ -184,7 +167,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
       pipe.close()
     }, options.openTimeoutMs ?? LINK_OPEN_TIMEOUT_MS)
 
-    pipe.onBytes(readLinkOutput(deviceId, link, options, log, finishReady, opening))
+    pipe.onBytes(readLinkOutput(deviceId, link, options, log, finishReady))
     pipe.onEnd((failure) => {
       const wasOpen = link.open
       link.open = false
@@ -222,29 +205,6 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
     }
   }
 
-  /** The link to a local account process: its attach socket, greeted with a link frame as the `link` command does, as the window. */
-  function localPipe(socketPath: string): LinkPipe {
-    const socket = (options.connectLocal ?? ((at: string) => net.connect(at)))(socketPath)
-    // It is this window's own account process: the hello says so, and the account process asks it back (window-calls.ts).
-    socket.write(encodeJsonFrame(FRAME.link, { v: ATTACH_PROTOCOL_VERSION, window: true }))
-    return {
-      write: (bytes) => { socket.write(bytes) },
-      close: () => { socket.destroy() },
-      onBytes: (listener) => { socket.on('data', listener) },
-      onEnd: (listener) => {
-        // It closed because that process ended. Never `disconnected`: that is the person's own pause of a link, which the
-        // page keeps closed, and this one opens again once the process is back (account-process-host.ts @@@account-process-again).
-        let failure: LinkFailure = { reason: 'notRunning', detail: 'the account process closed the link' }
-        socket.on('error', (error: NodeJS.ErrnoException) => {
-          failure = error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
-            ? { reason: 'notRunning', detail: `the account process is not listening (${error.code})` }
-            : { reason: 'unreachable', detail: error.message }
-        })
-        socket.on('close', () => listener(failure))
-      },
-    }
-  }
-
   async function settleOpen(deviceId: string, link: Link): Promise<LinkReady> {
     links.set(deviceId, link)
     const result = await link.ready
@@ -259,11 +219,6 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
     async open(deviceId) {
       const machine = await options.machineFor(deviceId)
       if (!machine) return { ok: false, reason: 'unmapped', detail: 'no ssh mapping for this device' }
-      if (machine.via === 'local') {
-        const raced = links.get(deviceId)
-        if (raced) return raced.ready
-        return settleOpen(deviceId, start(deviceId, localPipe(machine.socket), localOpening))
-      }
       if (machine.deviceLinkPaused) return { ok: false, reason: 'disconnected', detail: 'device link paused on this computer' }
       // 等 machineFor 的时候别处可能已经开了一条。
       const raced = links.get(deviceId)
@@ -278,7 +233,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
       } catch (error) {
         return { ok: false, reason: 'unreachable', detail: (error as Error).message }
       }
-      return settleOpen(deviceId, start(deviceId, sshPipe(args), sshOpening))
+      return settleOpen(deviceId, start(deviceId, sshPipe(args)))
     },
     send(deviceId, message) {
       const link = links.get(deviceId)
@@ -315,8 +270,8 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
   }
 }
 
-/** Over SSH: the `link` command's ready mark, after whatever the login shell's rc printed, and the protocol it said. */
-const sshOpening: LinkOpening = (buffer) => {
+/** The `link` command's ready mark, after whatever the login shell's rc printed, and the protocol it said; null: not enough yet. */
+function sshOpening(buffer: Buffer): { ready: LinkReady; protocol: number | null; rest: Buffer } | null {
   const rest = afterReadyMark(buffer)
   if (!rest) {
     if (buffer.length > MAX_PREAMBLE_BYTES) return { ready: { ok: false, reason: 'unreachable', detail: 'no ready mark' }, protocol: null, rest: Buffer.alloc(0) }
@@ -333,25 +288,12 @@ const sshOpening: LinkOpening = (buffer) => {
   }
 }
 
-/**
- * On a local account process's socket: its link ack (the same build as this window, so the same protocol); a refusal
- * reads as the `link` command would report it.
- */
-const localOpening: LinkOpening = (buffer) => {
-  const ack = readLinkAck(buffer)
-  if (!ack) return null
-  if (ack.ok) return { ready: { ok: true }, protocol: REMOTE_PROTOCOL_VERSION, rest: ack.rest }
-  const refusal = linkRefusal(ack.error)
-  return { ready: { ok: false, ...classifyLinkExit({ code: refusal.code, stderr: refusal.stderr }) }, protocol: null, rest: Buffer.alloc(0) }
-}
-
 function readLinkOutput(
   deviceId: string,
   link: Link,
   options: Pick<SshLinkManagerOptions, 'onMessage' | 'onData'>,
   log: NonNullable<SshLinkManagerOptions['log']>,
   finishReady: (value: LinkReady) => void,
-  opening: LinkOpening,
 ): (chunk: Buffer) => void {
   let before: Buffer | null = Buffer.alloc(0)
   const decoder = new FrameDecoder()
@@ -378,7 +320,7 @@ function readLinkOutput(
   return (chunk: Buffer) => {
     if (before === null) return takeFrames(chunk)
     before = Buffer.concat([before, chunk])
-    const opened = opening(before)
+    const opened = sshOpening(before)
     if (!opened) return
     before = null
     link.protocol = opened.protocol

@@ -46,7 +46,7 @@ export function settingsRpcOn(host: string): SettingsRpc['appSettings'] {
 }
 
 let startupRead: Promise<void> | null = null;
-// The settings are the account's, and its own process may keep them: another account shown reads its own.
+// The settings are the account's: another account shown reads its own.
 onAccountChange(() => { startupRead = null; });
 
 /** Once per account shown; a failed read is tried again by the next caller. */

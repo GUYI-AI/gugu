@@ -192,7 +192,6 @@ function createDesktopFileDownload(
 
 type DesktopFileAccessDependencies = {
   auth(): Promise<RuntimeAuth | null>
-  accountProcessDevice?: (owner: string) => Promise<string | null>
   links(): HeldFileSshLinks | null; tempRoot: string; fetch: typeof globalThis.fetch; env?: NodeJS.ProcessEnv
   /** Where a chat file opened in its system app is kept as the person's own copy: `<Downloads>/咕咕`. */
   downloads: string
@@ -282,16 +281,9 @@ function createHeldFileUploader(deps: {
 
 export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const store = async () => { await mkdir(deps.deviceStore, { recursive: true, mode: 0o700 }); return deps.deviceStore }
-  // The account process owns the device row. Its window has no device cache of its own, even if an old file remains.
-  const deviceFor = async (owner: string) => {
-    if (!deps.accountProcessDevice) return readCachedDeviceId(deps.env, owner)
-    const id = await deps.accountProcessDevice(owner)
-    if (!id) throw new Error('Account device unavailable')
-    return id
-  }
   const identity = async () => {
     const auth = await deps.auth(); if (!auth) throw new Error('File reader is not signed in')
-    return { accountId: auth.userId, deviceId: await deviceFor(auth.userId) }
+    return { accountId: auth.userId, deviceId: await readCachedDeviceId(deps.env, auth.userId) }
   }
   const endpoint = async (context?: FileContext) => {
     const auth = await deps.auth()
@@ -372,7 +364,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     // (connect-via.json in its account directory); a desktop has none and uploads by default.
     async uploads() {
       const auth = await deps.auth(); if (!auth) throw new Error('File publisher is not signed in')
-      const [config, deviceId] = await Promise.all([readUserSettingsConfig(deps.settings(auth.accessToken), auth.userId, 'user'), deviceFor(auth.userId)])
+      const [config, deviceId] = await Promise.all([readUserSettingsConfig(deps.settings(auth.accessToken), auth.userId, 'user'), readCachedDeviceId(deps.env, auth.userId)])
       return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
     },
   })

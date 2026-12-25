@@ -12,7 +12,7 @@ vi.mock('electron', () => ({
   safeStorage: { encryptString: (text: string) => Buffer.from(text), decryptString: (buffer: Buffer) => buffer.toString() },
 }))
 const { publishLogin } = await import('../../../../apps/desktop/electron/server/server-login')
-const { changeSignInUnderLock, withServerSignInLock } = await import('../../../../apps/desktop/electron/server/desktop-account-control')
+const { changeSignInUnderLock, withServerSignInLock } = await import('../../../../apps/desktop/electron/server/server-sign-in-lock')
 const { AccountInstanceLock } = await import('../../../../apps/desktop/electron/server/server-account-instance-lock')
 const { removeStoredSession } = await import('../../../../apps/desktop/electron/server/server-layout')
 

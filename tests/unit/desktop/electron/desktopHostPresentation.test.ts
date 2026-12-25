@@ -10,10 +10,8 @@ function setup() {
   const refreshTrayChrome = vi.fn()
   const setTrayBadgeEnabled = vi.fn()
   const send = vi.fn()
-  let windowTold = () => {}
   const globals = {
     hostLocaleInstalled: () => true,
-    onWindowAppearance: (listener: () => void) => { windowTold = listener },
     hostLocaleStore: () => ({ apply, current }),
     state: { emdashBridge, mainWindow: { webContents: { send } } },
     hostCopy: () => ({ sessionHost: 'session-copy', windowChrome: 'chrome-copy' }),
@@ -43,7 +41,7 @@ function setup() {
     currentHostLocale: () => string
     follow: (listener: () => void) => () => void
   }
-  return { ...globals, windowTold: () => windowTold(), emdashBridge, presentation, apply, current, refreshTrayChrome, setTrayBadgeEnabled, send }
+  return { ...globals, emdashBridge, presentation, apply, current, refreshTrayChrome, setTrayBadgeEnabled, send }
 }
 
 describe('desktop host presentation', () => {
@@ -66,21 +64,6 @@ describe('desktop host presentation', () => {
     stop()
     f.presentation.applyHostLocale('en-US')
     expect(listener).toHaveBeenCalledTimes(1)
-  })
-
-  // An account's process of the desktop: the window said it is drawn differently.
-  it('follows the window: a language change once for all who follow it, a tone change alone too', () => {
-    const f = setup()
-    const listener = vi.fn()
-    f.presentation.follow(listener)
-    f.windowTold()
-    expect(f.apply).toHaveBeenLastCalledWith(undefined)
-    expect(f.emdashBridge.setSessionHostLocale).toHaveBeenCalledOnce()
-    expect(listener).toHaveBeenCalledTimes(1)
-    f.apply.mockReturnValue(false)
-    f.windowTold()
-    expect(f.emdashBridge.setSessionHostLocale).toHaveBeenCalledOnce()
-    expect(listener).toHaveBeenCalledTimes(2)
   })
 
   it('sets theme first and tray badge preference last even if locale is unchanged', () => {

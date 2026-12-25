@@ -1347,28 +1347,6 @@ describe('what the window reads over the network is kept in this machine\'s file
 })
 
 describe('local read fence and verified snapshot', () => {
-  it('uses the active account process for reads and upload choices, never the window’s device cache', async () => {
-    const { client } = settingsRow(() => ({ device_file_upload: { 'host-device': false, 'other-device': true } }))
-    const network = vi.fn(async () => { throw new Error('Unexpected network request') })
-    const accountProcessDevice = vi.fn(async (owner: string) => owner === 'owner' ? 'host-device' : null)
-    const files = createDesktopFileAccess({
-      auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), accountProcessDevice,
-      links: () => null, tempRoot, fetch: network, rpc: network, env, home,
-      deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads'), settings: client,
-    })
-    const opened = await files.resolveAccount({ id: 'item' }, null, { localOnly: true })
-    expect(opened?.status).toBe('ready')
-    if (opened?.status === 'ready') await opened.dispose()
-    await writeDeviceIdCache(deviceFile(env, 'owner'), 'other-device')
-    await expect(files.publish.local()).resolves.toBe(true)
-    accountId = 'other'
-    await writeDeviceIdCache(deviceFile(env, 'other'), 'host-device')
-    await expect(files.resolveAccount({ id: 'item' }, null, { localOnly: true })).rejects.toThrow('Account device unavailable')
-    await expect(files.publish.local()).rejects.toThrow('Account device unavailable')
-    expect(accountProcessDevice).toHaveBeenLastCalledWith('other')
-    expect(network).not.toHaveBeenCalled()
-  })
-
   it('the production composition root opens a local probe by item or folder path from this device\'s records alone: no network, auth refresh or SSH dial', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     await rememberProjectFile({ ...revision, workspace: { path: 'file.bin', parent_id: null, created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [] } }, 'owner', env)

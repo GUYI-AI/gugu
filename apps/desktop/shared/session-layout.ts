@@ -5,8 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path'
  * @@@session-layout - Where an account's session data lives: `<session root>/accounts/<account id>/`, its journals and
  * timeline archive under the names here. This is the one rule: every process takes its directory from these functions
  * and none composes one itself; session-data-dir.ts opens the directory and runs every move into it.
- * - The desktop window and the desktop's account processes: the root is the desktop's userData. The window hands each
- *   account process `sessionDataDirFor(<desktop userData>, account)` as its directory (its userData), which it opens as is.
+ * - The desktop window: the root is the desktop's userData.
  * - A deployed server's account process: the root is that account's own data directory.
  */
 export const SESSION_JOURNAL_DIR = 'session-journal'
@@ -24,12 +23,12 @@ export function sessionDataDirFor(root: string, accountId: string | null): strin
  */
 export function refuseAccountDirAsUserData(directory: string): void {
   const real = existsSync(directory) ? realpathSync(directory) : resolve(directory)
-  if (basename(dirname(real)).toLowerCase() === 'accounts') throw new Error(`${directory} is an account's session directory; only that account's own process opens it, and it is no root`)
+  if (basename(dirname(real)).toLowerCase() === 'accounts') throw new Error(`${directory} is an account's session directory; it is no root`)
 }
 
 /**
- * Whether `directory` is the session directory of `accountId` (null: signed out) under some root: what the window hands
- * an account process, and the only directory a machine record adopts rows from.
+ * Whether `directory` is the session directory of `accountId` (null: signed out) under some root: the only directory a
+ * machine record adopts rows from.
  */
 export function isAccountSessionDir(directory: string, accountId: string | null): boolean {
   return directory === sessionDataDirFor(dirname(dirname(directory)), accountId)

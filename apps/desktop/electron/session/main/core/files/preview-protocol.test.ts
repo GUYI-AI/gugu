@@ -64,7 +64,7 @@ vi.mock('@main/lib/events', () => ({
 import { remotePreviewReadChannel, remotePreviewReadResultChannel } from '@shared/events/appEvents';
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract';
 import { REMOTE_CHUNK_TIMEOUT_MS, previewRequestRefused, createBytesPreview, createDocumentPreview, createLocalPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles } from './preview-protocol';
-import { channelSide } from '@shared/lib/ipc/account-process-routes';
+import { CHANNEL_ROUTES } from '@shared/lib/ipc/local-channels';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
 import { createRPCNamespace } from '@shared/lib/ipc/rpc';
 import { createWorkspaceFileSystemController } from './file-system/controller';
@@ -106,13 +106,12 @@ function register() {
 beforeEach(() => bus.reset());
 afterEach(() => vi.useRealTimers());
 
-// gugu-dev#3028: with accounts in their own processes a preview registered anywhere but in the window is a page the window
-// cannot serve. Every preview procedure of the workspace files router needs a `window` row in the routing table.
-describe('preview procedures and the account-process routing table', () => {
+// A preview registered anywhere but on the computer showing the page is one its window cannot serve. Every preview procedure of the workspace files router needs a `window` row in the routing table.
+describe('preview procedures and the routing table', () => {
   it('has every preview procedure answered by the window, which serves gugu-preview://', () => {
     const procedures = Object.keys(createWorkspaceFileSystemController(async () => chatFiles)).filter((name) => /preview/i.test(name));
     expect(procedures).toContain('createLocalPreview');
-    expect(procedures.filter((name) => channelSide(`workspace.files.${name}`) !== 'window')).toEqual([]);
+    expect(procedures.filter((name) => CHANNEL_ROUTES[`workspace.files.${name}`] !== 'window')).toEqual([]);
   });
 });
 

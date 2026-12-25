@@ -8,10 +8,7 @@ import { subscribeDesktopOwnerBroadcast } from '../owned-agent-changes'
 import { makeIdentityClient, supabase } from '../supabase'
 import { createPasswordBetaPolicyReader } from './beta-policy-reader'
 import { bindPasswordBetaAgent } from './beta-runtime-port'
-import { callWindow } from '../server/window-calls'
-import { deviceKind } from '../../shared/device-kind'
-import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from './server-delivery'
-import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
+import { PASSWORD_AGENT_RPC } from './server-delivery'
 
 type EmdashBridge = typeof import('../sessionpage/emdash-main-bridge')
 type NativeHost = Parameters<EmdashBridge['installPasswordBetaHost']>[0]
@@ -40,29 +37,17 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     // 「本机送」: no vault on a server; each password step asks the account's desktop (password-vault/server-agent.ts).
     const ownerId = async () => (await getSessionpageAuth())?.userId ?? null
     const thisDevice = async () => { const id = await localDeviceId(); if (!id) throw new Error('not registered'); return id }
-    // The desktop's own account process (accounts in their own processes): the vault is the window's of this computer,
-    // asked over its own link and for this account only (server-delivery.ts PASSWORD_WINDOW_CALL), never another desktop.
-    const thisWindow = deviceKind() === 'desktop'
     bindPasswordBetaAgent(emdash.createServerPasswordAgent({
       ownerId,
       thisDevice,
-      desktops: thisWindow ? async () => [await thisDevice()] : async () => (await crossMachine().listDeviceRows())
+      desktops: async () => (await crossMachine().listDeviceRows())
         .filter(row => row.kind === 'desktop' && !row.this_machine).sort((a, b) => Number(b.online) - Number(a.online)).map(row => row.device_id),
-      call: thisWindow
-        ? async (_deviceId, payload) => {
-          try {
-            return await callWindow(PASSWORD_WINDOW_CALL, payload) as { result?: unknown; error?: unknown }
-          } catch (error) {
-            if ((error as { code?: unknown })?.code === WINDOW_ACCOUNT_NOT_SHOWN) throw new PasswordAccountNotShownError()
-            throw error
-          }
-        }
-        : async (deviceId, payload, signal) => {
-          crossMachine()
-          const requester = crossMachineRequester()
-          if (!requester) throw new Error('device RPC requester is not ready')
-          return requester.call(deviceId, PASSWORD_AGENT_RPC, payload, { timeoutMs: 20_000, signal })
-        },
+      call: async (deviceId, payload, signal) => {
+        crossMachine()
+        const requester = crossMachineRequester()
+        if (!requester) throw new Error('device RPC requester is not ready')
+        return requester.call(deviceId, PASSWORD_AGENT_RPC, payload, { timeoutMs: 20_000, signal })
+      },
       describe: (ownerId, agentId, sessionId) => emdash.passwordRequestPresentation(ownerId, agentId, sessionId),
       deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
       deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),

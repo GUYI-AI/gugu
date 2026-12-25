@@ -21,19 +21,23 @@ import {
   type SessionHostFrameBatch,
   type SessionHostPiece,
 } from '@shared/lib/ipc/session-host-device-frames';
-import type { DeviceRpcAskerContext, DeviceRpcHandlerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
+import type { DeviceRpcAskerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { MACHINE_SHELL_CHANNELS, OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
-import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
+import { NAMESPACE_ROUTES, windowChannels, type ChannelSide, type RoutedNamespace } from '@shared/lib/ipc/local-channels';
+import type { rpcRouter } from '../rpc';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
 import { FrameSessionHost, type FrameInvokePolicy, type FrameSocket } from './frame-host';
 import { createRemotePtyPacer } from './remote-pty-pacer';
 import { ptySessionRegistry } from '../core/pty/pty-session-registry';
 
+// A procedure of these namespaces with no row in the table does not compile.
+const routesOfRouter: { readonly [Namespace in RoutedNamespace]: { readonly [Procedure in keyof (typeof rpcRouter)[Namespace]]: ChannelSide } } = NAMESPACE_ROUTES;
+
 /**
- * What another computer is refused here. Every request the window answers (account-process-routes.ts) belongs to the
+ * What another computer is refused here. Every request the window answers (local-channels.ts) belongs to the
  * computer showing the page: its windows, dialogs, clipboard, web views, port forwards, the App views it draws and the
  * previews it serves. The page never sends those to another machine (machine-routing.ts reads the same table), so a
  * remote call to one is refused on the spot, never run on this machine's screen. Two of them are this machine's, read by
@@ -43,7 +47,7 @@ import { ptySessionRegistry } from '../core/pty/pty-session-registry';
  */
 export const REMOTE_MACHINE_FACTS: ReadonlySet<string> = new Set(['app.getHomeDirectory', 'app.readUserImageDataUrl']);
 const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
-  ...windowChannels(NAMESPACE_ROUTES).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
+  ...windowChannels(routesOfRouter).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
   // Opens an App or a link's target on this machine's screen when nobody asked from an App page (gugu-links.ts).
   'extensions.openLink', 'extensions.activate',
   // This computer's Open in preferences are for its own window.
@@ -57,15 +61,6 @@ const REMOTE_DENIED_NAMESPACES = new Set(['viewState']);
 
 const remoteInvokePolicy: FrameInvokePolicy = (channel) =>
   !REMOTE_DENIED_NAMESPACES.has(channel.split('.', 1)[0] ?? '') && !REMOTE_DENIED_CHANNELS.has(channel);
-
-/**
- * Who asks decides what is refused: another computer gets `remoteInvokePolicy`; the window of this computer, over its own
- * account process's local link (`ctx.window`), is the screen showing the page and asks what the page sends this
- * computer's session host (account-process-routes.ts), as the window's in-process host does with no policy.
- */
-function askerPolicy(ctx: DeviceRpcHandlerContext): FrameInvokePolicy | undefined {
-  return ctx.window ? undefined : remoteInvokePolicy;
-}
 
 /**
  * What is packed for a reader that asked (`taskhost.open {pack}`): any frame (toPieces packs only the long ones), but a
@@ -240,17 +235,11 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       }
       // The reader says what it can read packed; one that says nothing is sent every frame as it is.
       const pack = (payload as { pack?: unknown }).pack;
-      openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK), askerPolicy(ctx));
-      // The window of this computer turned to this account, perhaps over a link open all along: it is told again which
-      // App background pages to run, having taken none while it showed another account.
-      if (ctx.window) {
-        void import('../core/apps/app-background').then(({ syncAppBackgrounds }) => syncAppBackgrounds())
-          .catch((error: unknown) => log.warn('[session-host-device] App backgrounds were not told', { error: String(error) }));
-      }
+      openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK), remoteInvokePolicy);
       return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
     },
     [SESSION_HOST_RPC.frame]: (payload) => forwardDeviceWindowFrames(clients, payload),
-    [SESSION_HOST_RPC.call]: (payload, ctx) => callDeviceSessionHost(host, payload, askerPolicy(ctx)),
+    [SESSION_HOST_RPC.call]: (payload) => callDeviceSessionHost(host, payload, remoteInvokePolicy),
     [SESSION_HOST_RPC.close]: (payload) => {
       const client = readDeviceWindowClient(payload);
       if (client) clients.get(client)?.close();

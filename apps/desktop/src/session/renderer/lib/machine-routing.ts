@@ -10,7 +10,7 @@
 
 import { action, makeObservable, observable } from 'mobx';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
-import { CHANNEL_ROUTES, NAMESPACE_ROUTES } from '@shared/lib/ipc/account-process-routes';
+import { CHANNEL_ROUTES, NAMESPACE_ROUTES } from '@shared/lib/ipc/local-channels';
 
 /** 一次调用里认出的机器:null = 本机。 */
 type RoutedMachine = string | null;
@@ -27,7 +27,7 @@ class MachineRoutingConflictError extends Error {
 
 /**
  * 属于看界面的这台电脑、永不外发的命名空间与通道(宿主那一侧也挡着,见 device-session-host.ts)。名单只有一份:
- * account-process-routes.ts 那张表 —— 它同时说了这台电脑上由窗口还是账号进程答。
+ * local-channels.ts 那张表。
  */
 const LOCAL_ONLY_NAMESPACES: ReadonlySet<string> = new Set(Object.keys(NAMESPACE_ROUTES));
 const LOCAL_ONLY_CHANNELS: ReadonlySet<string> = new Set(Object.keys(CHANNEL_ROUTES));

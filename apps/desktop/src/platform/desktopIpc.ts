@@ -7,11 +7,6 @@ import { electronApi } from '@/session/renderer/lib/electron-api'
  * 网页与手机没有这条路,返回 null —— 调用方据此不显示这些入口,❌ 假装能做。
  *
  * 产品代码经这里拿,❌ 直接摸 window.electronAPI(im-architecture 闸门的 product-direct-electron-api 一项)。
- *
- * Every request and event goes through the session host bridge, which says which side answers a channel
- * (account-process-routes.ts): with accounts in their own processes the session host's procedures (messages, usage, the
- * machine's agent questions…) go to the signed-in account's process and what belongs to the screen stays with the window;
- * otherwise the bridge is the window's own API. One route, so the caller never picks a side.
  */
 export type DesktopIpc = NonNullable<ReturnType<typeof desktopIpc>>
 

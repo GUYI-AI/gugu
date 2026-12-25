@@ -1,4 +1,4 @@
-import { onAppWindow, refreshAppLists } from './app-window-link';
+import { configureAppPages, refreshAppLists } from './app-window';
 import {
   stopAppBackground,
   syncAppBackgrounds,
@@ -17,10 +17,9 @@ import { log } from '@main/lib/logger';
  */
 export async function applyInstalledApp(installed: { manifest: { id: string } }): Promise<boolean> {
   const id = installed.manifest.id;
-  // The bundle is already on disk. An absent window has no pages to refresh.
-  // Its next activation reads the new files and grants.
+  // The bundle is already on disk: a page that could not refresh reads the new files and grants when it next opens.
   try {
-    await onAppWindow({ kind: 'installed', appId: id });
+    configureAppPages(id, 'installed');
     return true;
   } catch (error) {
     log.warn('App installed but its open pages could not refresh', { extensionId: id, error });

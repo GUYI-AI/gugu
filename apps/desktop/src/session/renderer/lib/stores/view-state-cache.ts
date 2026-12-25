@@ -9,9 +9,8 @@ import { isLegacyLayoutKey } from '@/lib/workspace/workspace-migration';
 
 /**
  * Where the view state (③ in the client state model: drafts, reading positions, tabs, what is folded) is kept:
- * - desktop: the account's session database, read (`load`, once per account shown) and written over the same RPC, so
- *   whichever process holds that database answers both: the window, or the account's own (account-process-routes.ts).
- *   That process writes behind and flushes on every way out;
+ * - desktop: the account's session database, read (`load`, once per account shown) and written over the same RPC, whose
+ *   process writes behind and flushes on every way out;
  * - the web page and the phone have no such process: localStorage, one key per entry, stamped for the order, all here at once.
  */
 interface ViewStateStorage {

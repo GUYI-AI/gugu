@@ -28,7 +28,7 @@ describe('the server keeps no more than the reader\'s window on the line', () =>
   const host = (streams: Parameters<typeof createDeviceLinkHost>[0]['streams']) => {
     const messages: unknown[] = [], frames: Buffer[] = []
     const session = createDeviceLinkHost({ userId: () => 'owner', createHandlers: () => ({ handlers: {}, dispose: () => undefined }), streams })(
-      message => messages.push(message), async frame => { frames.push(frame) }, { v: 1 })
+      message => messages.push(message), async frame => { frames.push(frame) })
     const ask = (type: string, payload: unknown, id = type) => session.handle({ type: 'broadcast', event: 'broadcast', payload: { type, request_id: id, payload } })
     return { session, messages, frames, ask }
   }

@@ -3,7 +3,6 @@ import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@g
 import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import { announceLocalDeviceIdentity } from './local-device-identity'
-import { reportAccountDevice } from './account-ready'
 import { correctIpLikeDeviceLabel } from './device-label-correction'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import { makeIdentityClient } from './supabase'
@@ -14,11 +13,6 @@ type DeviceDigestBridge = Pick<typeof import('./sessionpage/emdash-main-bridge')
 
 interface DeviceHeartbeatHostDeps {
   serverMode: boolean
-  /**
-   * A window whose accounts run in their own processes: each account process is the only writer of its device row
-   * (design §12), and resolving the id here would register the row. The id is the one the account's process reported.
-   */
-  accountProcessDevice: ((options?: { owner?: string }) => Promise<string | null>) | null
   getAuth: ResolveDeviceInputs['getAuth']
   loadEmdashBridge: () => DeviceDigestBridge | null
   deviceActionsRuntime: () => Pick<DeviceActionsRuntime, 'capability'>
@@ -59,13 +53,8 @@ export function createDeviceHeartbeatHost(deps: DeviceHeartbeatHostDeps) {
     warn: deps.warn,
   })
   // 认出来的那一刻告诉各个窗口(device:self-identified):登录交过来之前读的设备表分不出哪行是本机,要重读。
-  // A window whose accounts run in their own processes reads the id its account process reported; it never resolves one.
-  const localDeviceId = announceLocalDeviceIdentity(deps.accountProcessDevice ?? resolveLocalDeviceId, (deviceId) => {
-    // A desktop account process tells its window (account-ready.ts); elsewhere nobody listens there.
-    reportAccountDevice(deviceId)
-    // The row's writer (a desktop that resolves its own device, or a desktop account process) fixes an IP-like name; a
-    // window whose accounts run in their own processes writes no device row.
-    if (deviceKind() === 'desktop' && !deps.accountProcessDevice) void correctIpLikeDeviceLabel(deps.getAuth, deviceId, machineDisplayName())
+  const localDeviceId = announceLocalDeviceIdentity(resolveLocalDeviceId, (deviceId) => {
+    if (deviceKind() === 'desktop') void correctIpLikeDeviceLabel(deps.getAuth, deviceId, machineDisplayName())
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('device:self-identified', deviceId)
     }

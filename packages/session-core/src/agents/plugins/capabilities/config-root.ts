@@ -24,15 +24,9 @@ import type { AgentConfigRoot, AgentFirstRunState, AgentHomeImportGroup } from '
  */
 export const AGENT_HOMES_DIRNAME = 'agent-homes';
 
-/**
- * @@@agent-homes-shared - The Gugu home whose `agent-homes` this process uses: its own (GUGU_HOME), except in the desktop's
- * account process, whose own home is `accounts/<id>/home` but whose harnesses stay in the machine's (GUGU_MACHINE_HOME,
- * account-processes.ts). They are one per harness, not per account: they hold every account's transcripts (gigabytes) and
- * sign-ins, and macOS files Claude's sign-in under the folder's full path, so they are neither copied nor moved.
- * Every reader and writer of `agent-homes` takes the home from here.
- */
+/** The Gugu home whose `agent-homes` this process uses. Every reader and writer of `agent-homes` takes it from here. */
 export function agentHomesHome(env: Record<string, string | undefined>): string {
-  return env.GUGU_MACHINE_HOME?.trim() || env.GUGU_HOME?.trim() || '';
+  return env.GUGU_HOME?.trim() || '';
 }
 
 /**

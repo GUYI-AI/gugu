@@ -130,7 +130,7 @@ describe('desktop startup delegates', () => {
     const desktopAuthProvider = vi.fn(noop)
     const globals = {
       startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, desktopAuthProvider,
-      SERVER_MODE: false, accountProcessHost: null, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
+      SERVER_MODE: false, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
       loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
       createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilities: noop, localDeviceId: noop,
       createDeviceSessionpageBridge: noop, onLocalAgentRosterRemoved: noop, claimFreeCreditsForOwner: noop,
@@ -147,7 +147,6 @@ describe('desktop startup delegates', () => {
     expect(deps.mainWindow()).toBe(window)
     expect(deps.desktopAuthProvider).toBe(desktopAuthProvider)
     expect(desktopAuthProvider).not.toHaveBeenCalled()
-    expect(startDeviceRuntime.mock.calls[0][0]).toMatchObject({ accountProcessesOwnDevice: false })
   })
 
   it('builds the device bridge only on demand and passes the live auth and device sources', async () => {

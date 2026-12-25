@@ -136,8 +136,8 @@ function showSystemBanner(
 }
 
 /** The one native outlet, shared with device notifications. Only the window calls this for Apps. */
-export function showAppBanner(banner: { appId: string; title: string; body: string; silent: boolean }, account?: string) {
-  admitBanner(JSON.stringify([account, banner.appId]), Date.now());
+export function showAppBanner(banner: { appId: string; title: string; body: string; silent: boolean }) {
+  admitBanner(banner.appId, Date.now());
   return showSystemBanner(Notification, 'extension', banner);
 }
 
@@ -165,7 +165,7 @@ async function projectOf(sessionId: string) {
   return projectId;
 }
 
-/** The account authorizes the App and resolves its destination before asking the window to show anything. */
+/** The App is authorized and its destination resolved before anything is shown. */
 export async function showAppNotification(
   { extensionId, request }: { extensionId: string; request: Record<string, unknown> },
   deliver: (...args: Parameters<typeof deliverToApp>) => void,
@@ -193,14 +193,12 @@ export async function showAppNotification(
   }, deliver);
   // Session file opens also record the output in the account's database. Only the background hears file clicks.
   void click.clicked.then(async (clicked) => {
-    if (!clicked) return;
+    if (!clicked || target.kind !== 'sessionFile') return;
     try {
-      if (target.kind === 'sessionFile') {
-        const { projectId, sessionId, path } = target;
-        await (await sessionActions()).openSessionFileForApp({ projectId, sessionId, path, ask: false });
-      }
+      const { projectId, sessionId, path } = target;
+      await (await sessionActions()).openSessionFileForApp({ projectId, sessionId, path, ask: false });
     } finally {
-      if (click.remote || target.kind === 'sessionFile') deliver(extensionId, event, null);
+      deliver(extensionId, event, null);
     }
   }).catch((error: unknown) => log.warn('extension banner: click failed', { error: String(error) }));
   return { shown: true };

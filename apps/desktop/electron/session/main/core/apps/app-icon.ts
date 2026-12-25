@@ -2,11 +2,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { nativeImage } from 'electron';
 import { resolvesInside } from '@shared/extensions/path-containment';
-import { APP_ICON_PIXELS, ICON_PIXELS, MAX_ICON_BYTES, iconSizeRefusal, iconTypeRefusal } from '@shared/extensions/app-icon';
+import { ICON_PIXELS, iconSizeRefusal, iconTypeRefusal } from '@shared/extensions/app-icon';
 
-// The account owns the bundle and checks the path. Only the window has nativeImage
-// on desktop. The privileged renderer only ever sees the host's re-encoded PNG.
-type AppIconHost = 'server' | 'window' | ((request: { base64: string; pixels: number }) => Promise<unknown>);
+// The privileged renderer only ever sees the host's re-encoded PNG. Only a window has nativeImage.
+type AppIconHost = 'server' | 'window';
 type AppIconResult = { dataUrl: string } | { reason: string; transient?: true };
 
 let host: AppIconHost = 'server';
@@ -48,25 +47,10 @@ export async function renderAppIcon(
   const tooLarge = iconSizeRefusal(bytes.length);
   if (tooLarge) return { reason: tooLarge };
   try {
-    if (typeof host !== 'function') return await encodeIcon(bytes, pixels, host);
-    const reply = await host({ base64: bytes.toString('base64'), pixels }) as Partial<{ dataUrl: string; reason: string }> | null;
-    if (typeof reply?.dataUrl === 'string' && reply.dataUrl.startsWith('data:image/png;base64,')) return { dataUrl: reply.dataUrl };
-    if (typeof reply?.reason === 'string') return { reason: reply.reason };
-    throw new Error('invalid window reply');
+    return await encodeIcon(bytes, pixels, host);
   } catch (error) {
     return { reason: `icon encoder unavailable: ${error instanceof Error ? error.message : String(error)}`, transient: true };
   }
-}
-
-/** Only the local account link can ask. No path or renderer operation is accepted. */
-export async function answerAppIconCall(params: unknown): Promise<AppIconResult> {
-  const { base64, pixels } = (params ?? {}) as { base64?: unknown; pixels?: unknown };
-  if (typeof base64 !== 'string' || !base64 || base64.length > 4 * Math.ceil(MAX_ICON_BYTES / 3)
-    || (pixels !== ICON_PIXELS && pixels !== APP_ICON_PIXELS)) return { reason: 'invalid icon request' };
-  const bytes = Buffer.from(base64, 'base64');
-  const tooLarge = iconSizeRefusal(bytes.length);
-  if (tooLarge) return { reason: tooLarge };
-  return encodeIcon(bytes, pixels, 'window');
 }
 
 async function encodeIcon(bytes: Buffer, pixels: number, local: 'window' | 'server'): Promise<AppIconResult> {

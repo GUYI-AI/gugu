@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EventEmitter } from 'node:events';
 
 const f = vi.hoisted(() => ({
-  selection: null as { accountId: string } | null,
   banners: [] as (EventEmitter & { options: unknown })[],
   settings: vi.fn(), gate: vi.fn(), focus: vi.fn(), act: vi.fn(), reveal: vi.fn(), file: vi.fn(),
   page: vi.fn(), background: vi.fn(), context: vi.fn(), lookup: vi.fn(), warn: vi.fn(),
@@ -16,7 +15,7 @@ vi.mock('electron', async () => {
     close() { this.emit('close'); }
   } };
 });
-vi.mock('./apps-root', () => ({ windowAppSelection: () => f.selection, appsService: () => f.service }));
+vi.mock('./apps-root', () => ({ appsService: () => f.service }));
 vi.mock('./app-surface-events', () => ({ deliverToApp: f.page }));
 vi.mock('./app-bridge-relay', () => ({ actInWindow: f.act }));
 vi.mock('./app-agent-context', () => ({ agentSessionContext: f.context }));
@@ -34,8 +33,7 @@ const app = 'reminders';
 const event = { type: 'notificationClicked', tag: 'due', data: { number: 3 } };
 beforeEach(() => {
   vi.resetModules();
-  vi.stubEnv('GUGU_SERVER_MODE', '1');
-  f.selection = { accountId: 'a' };
+  vi.stubEnv('GUGU_SERVER_MODE', '');
   f.banners.length = 0;
   f.service.get.mockReturnValue({ manifest: { name: '提醒', defaultLocale: 'zh', localized: { en: { name: 'Reminders' } }, contributes: { tabs: [{ name: 'main' }] } } });
   f.service.isEnabled.mockReturnValue(true);
@@ -47,11 +45,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
-async function setup(remote = true) {
+async function setup() {
   const { showAppNotification } = await import('./app-notifications');
-  const { answerNotificationWindow, setNotificationWindow } = await import('./app-notification-window');
-  const call = vi.fn((input: unknown) => answerNotificationWindow(JSON.parse(JSON.stringify(input)), 'a'));
-  if (remote) setNotificationWindow(call);
   const notify = (open?: unknown) => showAppNotification({ extensionId: app, request: { title: ' Due ', body: 'Now', tag: 'due', data: event.data, open } }, f.background);
   async function shown(open?: unknown) {
     const index = f.banners.length;
@@ -62,36 +57,24 @@ async function setup(remote = true) {
     await expect(result).resolves.toEqual({ shown: true });
     return native;
   }
-  return { notify, shown, call, answerNotificationWindow, setNotificationWindow };
+  return { notify, shown };
 }
 
-it('waits for the OS, then focuses and delivers one click to the opened page and the account background', async () => {
-  const { notify, call } = await setup();
+it('waits for the OS, then focuses and delivers one click to the App where it opened', async () => {
+  const { notify } = await setup();
   const result = notify({ chat });
   await vi.waitFor(() => expect(f.banners).toHaveLength(1));
   expect(f.banners[0]!.options).toEqual({ title: 'Reminders: Due', body: 'Now', silent: true });
-  expect(call).toHaveBeenCalledTimes(1);
   f.banners[0]!.emit('show');
   f.banners[0]!.emit('click');
   await expect(result).resolves.toEqual({ shown: true });
-  await vi.waitFor(() => expect(f.background).toHaveBeenCalledExactlyOnceWith(app, event, null));
+  await vi.waitFor(() => expect(f.background).toHaveBeenCalledExactlyOnceWith(app, event, { chat }));
   expect(f.act).toHaveBeenCalledExactlyOnceWith({ kind: 'openApp', chatId: chat, extensionId: app });
-  expect(f.page).toHaveBeenCalledExactlyOnceWith(app, event, { chat });
   expect(f.focus).toHaveBeenCalledOnce();
 });
 
-it('refuses a missing link, unknown replies and the wrong account', async () => {
-  const { notify, answerNotificationWindow, setNotificationWindow } = await setup(false);
-  await expect(notify()).rejects.toThrow(/No window/);
-  await expect(answerNotificationWindow({}, 'b')).rejects.toThrow(/not showing/);
-  await expect(answerNotificationWindow({ kind: 'clicked', id: 'unknown' }, 'a')).rejects.toThrow(/Unknown/);
-  setNotificationWindow(async () => ({}));
-  await expect(notify()).rejects.toThrow();
-  expect(f.banners).toHaveLength(0);
-});
-
-it('refuses disabled, ungranted or invalid calls before asking the window, and respects the window gate', async () => {
-  const { notify, call } = await setup();
+it('refuses disabled, ungranted or invalid calls before showing anything, and needs a system notification service', async () => {
+  const { notify } = await setup();
   f.settings.mockResolvedValueOnce({ enabled: false, sound: false });
   await expect(notify()).rejects.toThrow(/turned off/);
   f.service.hasCapability.mockReturnValueOnce(false);
@@ -100,9 +83,16 @@ it('refuses disabled, ungranted or invalid calls before asking the window, and r
   f.context.mockResolvedValueOnce(null);
   await expect(notify({ session: 's' })).rejects.toThrow(/No session/);
   await expect(notify({ file: { id: 'f', chat: '12345678-1234-4321-8123-123456789abd' } })).rejects.toThrow(/does not belong/);
-  expect(call).not.toHaveBeenCalled();
+  expect(f.gate).not.toHaveBeenCalled();
   f.gate.mockResolvedValueOnce(false);
   await expect(notify()).rejects.toThrow(/no system notification service/);
+  expect(f.banners).toHaveLength(0);
+});
+
+it('refuses on a server, which has no window', async () => {
+  vi.stubEnv('GUGU_SERVER_MODE', '1');
+  const { notify } = await setup();
+  await expect(notify()).rejects.toThrow(/No window/);
   expect(f.banners).toHaveLength(0);
 });
 
@@ -114,32 +104,6 @@ it('reports an OS refusal instead of returning a show receipt', async () => {
   await refused;
 });
 
-it('discards a late click even after returning to the same account', async () => {
-  const { shown } = await setup();
-  const old = await shown();
-  f.selection = { accountId: 'b' };
-  f.selection = { accountId: 'a' };
-  old.emit('click');
-  await new Promise(resolve => setImmediate(resolve));
-  expect(f.focus).not.toHaveBeenCalled();
-  expect(f.act).not.toHaveBeenCalled();
-  expect(f.page).not.toHaveBeenCalled();
-  expect(f.background).not.toHaveBeenCalled();
-});
-
-it('drops delivery when the account changes during navigation', async () => {
-  const { shown } = await setup();
-  const opening = Promise.withResolvers<void>();
-  f.reveal.mockReturnValueOnce(opening.promise);
-  (await shown({ session: 's' })).emit('click');
-  await vi.waitFor(() => expect(f.reveal).toHaveBeenCalledWith({ sessionId: 's', projectId: 'p', tabKind: 'reminders.main' }));
-  f.selection = { accountId: 'b' };
-  opening.resolve();
-  await new Promise(resolve => setImmediate(resolve));
-  expect(f.background).not.toHaveBeenCalled();
-  expect(f.page).not.toHaveBeenCalled();
-});
-
 it('opens the session file and sends the click to the background alone', async () => {
   const { shown } = await setup();
   (await shown({ file: { workspace: 'session:s', id: 'report.md' } })).emit('click');
@@ -148,11 +112,8 @@ it('opens the session file and sends the click to the background alone', async (
   expect(f.page).not.toHaveBeenCalled();
 });
 
-it('keeps a single process local, replaces a tag and ignores a click on the old banner', async () => {
-  vi.stubEnv('GUGU_SERVER_MODE', '0');
-  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '0');
-  f.selection = null;
-  const { shown, call } = await setup(false);
+it('replaces a tag and ignores a click on the old banner', async () => {
+  const { shown } = await setup();
   const old = await shown();
   const fresh = await shown();
   old.emit('click');
@@ -160,5 +121,4 @@ it('keeps a single process local, replaces a tag and ignores a click on the old 
   await vi.waitFor(() => expect(f.background).toHaveBeenCalledExactlyOnceWith(app, event, 'own'));
   expect(f.act).toHaveBeenCalledExactlyOnceWith({ kind: 'openApp', extensionId: app });
   expect(f.focus).toHaveBeenCalledOnce();
-  expect(call).not.toHaveBeenCalled();
 });

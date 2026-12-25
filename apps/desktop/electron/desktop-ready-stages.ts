@@ -1,4 +1,6 @@
-import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
+import { app, BrowserWindow, dialog, powerMonitor, protocol, safeStorage } from 'electron'
+import { resolveGuguHome } from '@gugu/core'
+import { returnAccountData } from './sessionpage/account-data-return'
 import { installHostEgress } from './egress/install'
 import { startPersistedMcpHosts } from './mcp-startup-host'
 import { installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
@@ -7,7 +9,7 @@ import { registerHostResumeTestSignal } from './sessionpage/host-resume-test-sig
 import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
 import { createLogger } from './lib/logger'
 import { reapDesktopStartupEngines, removeRetiredDesktopCodexRuns, sweepDesktopStartupSettings } from './desktop-startup-maintenance'
-import { HostLocaleStore, installHostLocaleStore } from './host-locale-store'
+import { HostLocaleStore, hostCopy, installHostLocaleStore } from './host-locale-store'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { registerDefaultDesktopProtocol } from './deep-link-host'
@@ -25,14 +27,12 @@ type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 
 interface DesktopReadyDeps {
-  /** The window's accounts run their sessions in their own processes (shared/account-process-mode.ts): none boot here. */
-  sessionsInAccountProcesses: boolean
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
   IS_TEST_MODE: boolean
   GUGU_LINK_SCHEME: string
   mainEntryPath: string
-  state: PersistedMcpHosts['state'] & { emdashBridgeModule: EmdashBridgeModule | null }
+  state: PersistedMcpHosts['state'] & { emdashBridgeModule: EmdashBridgeModule | null; mainWindow: BrowserWindow | null }
   mcpHosts: Omit<PersistedMcpHosts, 'state'>
   recordDeviceSleep: Parameters<typeof installNativeSleepActivity>[1]
   resumeAccountMessaging: Parameters<typeof installNativeResumeSource>[2]
@@ -72,16 +72,12 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     // Install egress before any service can open a connection.
     installHostEgress()
     if (!hasSingleInstanceLock) return false
-    // The MCP endpoints handed to agents belong to the sessions: with accounts in their own processes, the window runs
-    // none, so it binds none back (each account's process does, as any session host).
-    if (!deps.sessionsInAccountProcesses) {
-      startPersistedMcpHosts({
-        state,
-        stableMcpPersistence: mcpHosts.stableMcpPersistence,
-        ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
-        getAppGatewayHost: mcpHosts.getAppGatewayHost,
-      })
-    }
+    startPersistedMcpHosts({
+      state,
+      stableMcpPersistence: mcpHosts.stableMcpPersistence,
+      ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
+      getAppGatewayHost: mcpHosts.getAppGatewayHost,
+    })
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
     installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
     onElectronCloudResponse(notifyRendererCloudAnswered)
@@ -184,6 +180,19 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     })
   }
 
+  /** Before the session module, Apps or agents are read (account-data-return.ts @@@account-data-return). */
+  async function returnAccounts(): Promise<void> {
+    const returned = await returnAccountData({ userData: app.getPath('userData'), home: resolveGuguHome(), storage: safeStorage })
+    if (!returned) return
+    createLogger('main').info({ ...returned }, 'brought the data of the accounts\' own processes back')
+    const window = state.mainWindow
+    if (!returned.lostKeys.length || !window) return
+    const { title, detail } = hostCopy().lostKeys
+    window.once('show', () => void dialog.showMessageBox(window, {
+      type: 'warning', message: title, detail: detail.replace('{names}', () => returned.lostKeys.join(', ')),
+    }).catch(() => undefined))
+  }
+
   async function startDesktop(
     sessionpageReady: ReturnType<typeof createSessionpageReadyStages>,
   ): Promise<void> {
@@ -194,6 +203,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     prepareRenderer()
     let sessionModule: EmdashBridgeModule
     try {
+      if (!SERVER_MODE) await returnAccounts()
       // @@@4865 The session chunk reads userData at load time. Import after paths and the hidden window are ready.
       sessionModule = await import('./sessionpage/emdash-main-bridge')
     } catch (error) {
@@ -204,12 +214,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     state.emdashBridgeModule = sessionModule
     const emdash = configureSessionEnvironment(sessionModule)
     let sessionHostBoot: Promise<void> | undefined
-    // The account's process is this computer's session host: the window answers only what is its own.
-    if (emdash && deps.sessionsInAccountProcesses) {
-      emdash.bootWindowHost(ipcMain)
-      sessionpageReady.installWindowServices(emdash)
-    }
-    if (emdash && !deps.sessionsInAccountProcesses) {
+    if (emdash) {
       const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
       await sessionpageReady.publishSessionOwner(emdash)
       const actions = sessionpageReady.installSessionActions(emdash, identity)

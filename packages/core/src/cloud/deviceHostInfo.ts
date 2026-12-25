@@ -168,7 +168,7 @@ function osNameOnce(platform: string, release: string, readText: (path: string) 
 /**
  * @@@device-kind - What device a process is: a Gugu server's (`server`: an installation id, supervisor state) or a desktop's
  * (`desktop`: the hardware machine id). The process's entry declares it and passes it in; nothing here infers it from the
- * environment. The desktop's account process runs on the server entry and is still `desktop`.
+ * environment.
  */
 export type DeviceKind = 'server' | 'desktop'
 

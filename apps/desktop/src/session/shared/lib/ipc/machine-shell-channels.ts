@@ -13,8 +13,7 @@ export const OWN_WINDOW_CHANNELS: readonly string[] = [CUSTOM_MODEL_KEY_CHANNEL,
 /**
  * The shell's handlers that speak for the machine holding the sessions (platform model catalog, session reload, the
  * session identity port): they look at that machine's sessions and sign-in. Another computer asks them over its device
- * link (device-session-host.ts), and a window whose accounts run in their own processes asks its account's process
- * (account-process-host-bridge.ts). Share card, feedback and boot failure stay with the computer showing the page.
+ * link (device-session-host.ts). Share card, feedback and boot failure stay with the computer showing the page.
  */
 export const MACHINE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
   ...OWN_WINDOW_CHANNELS,

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../apps/desktop/electron/acp-engine-utils'
 import { BetaRemoteLogins } from '../../../apps/desktop/electron/password-vault/beta-remote'
 import { createServerPasswordAgent, type ServerPasswordHost } from '../../../apps/desktop/electron/password-vault/server-agent'
-import { PasswordAccountNotShownError, remoteOpSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import { remoteOpSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { sealTo } from '../../../apps/desktop/electron/password-vault/sync-crypto'
 import type { PasswordItem } from '../../../packages/core/src/shared/passwordBetaProtocol'
 
@@ -84,21 +84,6 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
   }
   const fill = { form: '#login', submit: '#go', fill: [{ field: '账号', into: '#user' }, { field: '密码', into: '#pass' }] }
 const selection = { form: '#login', account: '#user', password: '#pass', submitter: '#go' }
-
-  // The desktop's own account process asks the window of this computer, which shows another account: the Agent is told
-  // that, as it is (never `unavailable`), no further desktop is asked, and nothing is posted to its session.
-  it('says the account is not the one shown when the window refuses, and asks no other desktop', async () => {
-    const calls: string[] = []
-    const { agent, context, posted } = server(() => { throw new Error('never answered') }, {
-      desktops: async () => ['this-computer', 'mac-1'],
-      call: async (device, payload) => { calls.push(`${device}:${payload.op}`); throw new PasswordAccountNotShownError() },
-    })
-    await expect(agent.list(context)).rejects.toBeInstanceOf(PasswordAccountNotShownError)
-    await expect(agent.request(context, new AbortController().signal, { credentialId: item.reference.id, url: 'https://site.example/login', ...fill }))
-      .rejects.toBeInstanceOf(PasswordAccountNotShownError)
-    expect(calls).toEqual(['this-computer:list', 'this-computer:request'])
-    expect(posted).toEqual([])
-  })
 
   it('finds the desktop that keeps the vault, posts the card from its own session, and tells the session the answer', async () => {
     home = await mkdtemp(path.join(tmpdir(), 'server-home-'))

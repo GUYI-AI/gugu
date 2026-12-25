@@ -51,12 +51,10 @@ interface Window {
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
     showNotification: (payload: { title: string; body?: string; chatId?: string | null }) => Promise<unknown>
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
-    accountProcessMode?: boolean
-    commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
-    listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>
-    describePageSignIn?: (accountId: string, space: import('../shared/account-process-mode').PageSpace) => Promise<void>
+    listPageSignIns?: () => Promise<import('../shared/page-sign-ins').ListedPageSignIn[]>
+    describePageSignIn?: (accountId: string, space: import('../shared/page-sign-ins').PageSpace) => Promise<void>
     openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
-    renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+    leavePageSignIn?: (next: unknown) => Promise<boolean>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

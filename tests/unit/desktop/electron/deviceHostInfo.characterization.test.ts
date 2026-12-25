@@ -129,8 +129,7 @@ describe('server capability projection', () => {
     expect(statfs).not.toHaveBeenCalled()
   })
 
-  // The kind is what the entry declared, not read from the environment: the desktop's account process runs on the server
-  // entry (GUGU_SERVER_MODE=1) and is a desktop.
+  // The kind is what the entry declared, not read from the environment.
   it('takes the device kind as declared, whatever the environment says', () => {
     const { info, statfs } = resolveFixture(new Map(), {}, 'desktop')
     expect(info.host_kind).toBe('desktop')
