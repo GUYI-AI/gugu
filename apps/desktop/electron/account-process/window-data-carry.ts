@@ -341,7 +341,7 @@ async function bringApps(by: Carrier): Promise<void> {
   }
   // An account that had its own source under the same id keeps it, and older agents go on in the window's. Written down as
   // each comes: afterwards one brought before a carry was cut short looks like the account's own.
-  const list = by.inAccount('app-sources', BROUGHT_APP_SOURCES), brought = new Set(recordAt<string[]>(list))
+  const list = by.inAccount('app-sources', BROUGHT_APP_SOURCES), known = recordAt<string[]>(list), brought = new Set(Array.isArray(known) ? known : [])
   for (const id of await by.listed('app-sources', () => namesIn(by.inWindow('app-sources')))) {
     await by.attempt(`app-sources/${id}`, async () => {
       const came = await by.whole(by.inWindow('app-sources', id), by.inAccount('app-sources', id), { durable: false }, () => writeWhole(list, JSON.stringify([...brought.add(id)])))

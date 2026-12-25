@@ -1,5 +1,5 @@
 import { writeProjectMigrationRecord as writeRecord } from './write-project-migration-record';
-import { copyFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { and, eq, ne } from 'drizzle-orm';
@@ -68,14 +68,19 @@ function allMoves(): Move[] {
   return [...projectMoves, ...workspaceMoves];
 }
 
-/** Another row holds the folder already. */
-const isTaken = (on: AppDb | DrizzleTx, { table, id, to }: Move): boolean => (table === 'projects'
+/** A row of the table, other than `id`, holds the folder. */
+const isTaken = (on: AppDb | DrizzleTx, { table, id, to }: Pick<Move, 'table' | 'id' | 'to'>): boolean => (table === 'projects'
   ? on.select({ id: projects.id }).from(projects).where(and(eq(projects.path, to), ne(projects.id, id))).get()
   : on.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.key, computeWorkspaceKey(to)), ne(workspaces.id, id))).get()) !== undefined;
 
-/** What `migrateCanonicalPaths` will move. What goes by a folder's path follows first (the two below): once the rows are
- * moved, a start that was cut short there would not come back to it. */
-export const canonicalPathMoves = (): Move[] => allMoves().filter(move => !isTaken(db, move));
+/** What `migrateCanonicalPaths` will move: of two rows of one folder, the first. What goes by a folder's path follows
+ * first (the two below): once the rows are moved, a start that was cut short there would not come back to it.
+ * `unused`: no row names the new folder yet, so what is there by its path is an earlier start's copy, and the old one goes on. */
+export function canonicalPathMoves(): (Move & { unused: boolean })[] {
+  const moves = allMoves();
+  return moves.filter((move, at) => !isTaken(db, move) && moves.findIndex(({ table, to }) => table === move.table && to === move.to) === at)
+    .map(move => ({ ...move, unused: !(['projects', 'workspaces'] as const).some(table => isTaken(db, { table, id: '', to: move.to })) }));
+}
 
 export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
   const conflicts: CanonicalPathMigration['conflicts'] = [], moves = allMoves();
@@ -135,15 +140,25 @@ async function countEntries(dir: string): Promise<number> {
   return (await readdir(dir).catch(() => [])).length;
 }
 
-async function copyMissing(from: string, to: string): Promise<number> {
+/** Each file whole or not at all, and on the disk before the rows say it is there. `renew`: one written to since it was
+ * copied comes again. */
+async function copyMissing(from: string, to: string, renew: boolean): Promise<number> {
   let copied = 0;
   await mkdir(to, { recursive: true });
   for (const entry of await readdir(from, { withFileTypes: true })) {
     const source = path.join(from, entry.name);
     const target = path.join(to, entry.name);
-    if (entry.isDirectory()) copied += await copyMissing(source, target);
-    else if (entry.isFile() && !(await stat(target).catch(() => null))) {
-      await copyFile(source, target);
+    if (entry.isDirectory()) copied += await copyMissing(source, target, renew);
+    else if (entry.isFile()) {
+      const now = await stat(source), there = await stat(target).catch(() => null);
+      if (there && !(renew && now.mtimeMs > there.mtimeMs)) continue;
+      const partial = `${target}.copying`;
+      await rm(partial, { force: true });
+      await copyFile(source, partial);
+      // Windows flushes only what is open for writing.
+      const file = await open(partial, process.platform === 'win32' ? 'r+' : 'r');
+      try { await file.sync(); } finally { await file.close(); }
+      await rename(partial, target);
       copied += 1;
     }
   }
@@ -152,19 +167,19 @@ async function copyMissing(from: string, to: string): Promise<number> {
 
 /**
  * A folder's Claude history, under its new spelling too: a session started in it before can still be resumed there. Copied,
- * preserving the original and any copy already present. Reports each root's folder counts and copies.
+ * preserving the original, and what is there already once a row names the new folder. Reports each root's folder counts and copies.
  */
-export async function copyClaudeHistoryForMovedFolders(roots: readonly string[], moved: readonly { from: string; to: string }[]): Promise<{ root: string; before: number; after: number; copied: number }[]> {
+export async function copyClaudeHistoryForMovedFolders(roots: readonly string[], moved: readonly { from: string; to: string; unused?: boolean }[]): Promise<{ root: string; before: number; after: number; copied: number }[]> {
   const report: { root: string; before: number; after: number; copied: number }[] = [];
   for (const root of new Set(roots)) {
     const projectsDir = path.join(root, 'projects');
     if (!(await stat(projectsDir).catch(() => null))?.isDirectory()) continue;
     const before = await countEntries(projectsDir);
     let copied = 0;
-    for (const { from, to } of moved) {
+    for (const { from, to, unused = false } of moved) {
       const source = path.join(projectsDir, claudeProjectKey(from));
       if (!(await stat(source).catch(() => null))?.isDirectory()) continue;
-      copied += await copyMissing(source, path.join(projectsDir, claudeProjectKey(to)));
+      copied += await copyMissing(source, path.join(projectsDir, claudeProjectKey(to)), unused);
     }
     report.push({ root, before, after: await countEntries(projectsDir), copied });
   }

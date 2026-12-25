@@ -340,6 +340,12 @@ describe('bringing what the window kept into an account', () => {
       expect([list(), warned, left()]).toEqual([['other'], ['mine'], []])
     })
 
+    it.each(['["no', '5'])('comes where the list is damaged (%s), and is on it again', async (damaged) => {
+      write(damaged, account(A), 'app-sources', '.brought.json')
+      await start()
+      expect([list(), left()]).toEqual([['mine', 'other'], []])
+    })
+
     it('is one that came, when it is there from a carry cut short', async () => {
       const there = path.join(account(A), 'app-sources', 'mine')
       await expect(start(A, { stopped: () => existsSync(there) })).rejects.toThrow(CarryStoppedError)

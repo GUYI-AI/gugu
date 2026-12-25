@@ -4,7 +4,21 @@ import { app } from 'electron';
 import { dataPath, homePath } from '@gugu/core/local/state/localData';
 import { canonicalPath } from '@gugu/session-core/files';
 import { KV } from '@main/db/kv';
+import { log } from '@main/lib/logger';
 import { BROUGHT_APP_SOURCES } from '../../../../../../shared/session-layout';
+
+let listTold = false;
+/** A list that cannot be read names none: older agents stay in the old sources, and the rest goes on. */
+function broughtSources(data: string): string[] {
+  const file = dataPath(data, 'app-sources', BROUGHT_APP_SOURCES);
+  if (!existsSync(file)) return [];
+  let list: unknown;
+  try { list = JSON.parse(readFileSync(file, 'utf8')); } catch (error) { list = String(error); }
+  if (Array.isArray(list)) return list as string[];
+  if (!listTold) log.warn('App sources: the list of those that were brought cannot be read; sessions stay in the old ones', { file, list });
+  listTold = true;
+  return [];
+}
 
 /**
  * @@@moved-paths - What an account's data still names in the folders the window used, before each account had its own: the
@@ -18,9 +32,9 @@ function movedFolders(): { from: string[]; to: string; only?: string[] }[] {
   const home = process.env.GUGU_HOME?.trim(), machine = process.env.GUGU_MACHINE_HOME?.trim();
   // Only a desktop's account process has the computer's home beside its own; its data folder is `accounts/<id>`.
   if (!home || !machine) return [];
-  const data = app.getPath('userData'), brought = dataPath(data, 'app-sources', BROUGHT_APP_SOURCES);
+  const data = app.getPath('userData');
   return [
-    { from: dataPath(path.resolve(data, '..', '..'), 'app-sources'), to: dataPath(data, 'app-sources'), only: existsSync(brought) ? JSON.parse(readFileSync(brought, 'utf8')) as string[] : [] },
+    { from: dataPath(path.resolve(data, '..', '..'), 'app-sources'), to: dataPath(data, 'app-sources'), only: broughtSources(data) },
     { from: homePath(machine, 'skill-library'), to: homePath(home, 'skill-library') },
   ].map(({ from, ...rest }) => ({ from: [path.resolve(from), canonicalPath(from)], ...rest }));
 }

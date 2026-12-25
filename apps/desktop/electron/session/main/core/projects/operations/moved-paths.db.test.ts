@@ -12,6 +12,7 @@ vi.mock('@main/db/client', () => ({ get db() { return mocks.db; } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import { KV } from '@main/db/kv';
+import { log } from '@main/lib/logger';
 import { canonicalPathMoves, migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
 import { moveSkillSettings, newPlaceOf } from './moved-paths';
 
@@ -66,6 +67,17 @@ it('where the account had its own source of the App, an old session stays in the
   expect(readFileSync(join(path('workspaces', 'ws'), 'a.ts'), 'utf8')).toBe('the old agent\'s');
   expect(path('projects', 'notes')).toBe(join(shared, 'app-sources', 'notes'));
   expect(path('projects', 'left')).toBe(join(account, 'app-sources', 'left'));
+});
+
+it.each(['["no', '5', 'null'])('a list that cannot be read (%s) names none, is said once, and the rest goes on', async (damaged) => {
+  vi.mocked(log.warn).mockClear(); vi.resetModules();
+  const fresh = await import('./moved-paths');
+  writeFileSync(join(account, 'app-sources', '.brought.json'), damaged);
+  const [old, now] = [machine, home].map(root => join(root, 'skill-library', 'market', 'pdf')) as [string, string];
+  for (const dir of [old, now]) mkdirSync(dir, { recursive: true });
+  const source = join(shared, 'app-sources', 'notes');
+  expect([source, source, old].map(fresh.newPlaceOf)).toEqual([source, source, now]);
+  expect(log.warn).toHaveBeenCalledOnce();
 });
 
 it('a window that runs its accounts itself, or a server, rewrites nothing', () => {
