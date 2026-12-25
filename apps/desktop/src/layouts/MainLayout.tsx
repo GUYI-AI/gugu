@@ -200,7 +200,8 @@ function composeFromApp(
     files: detail.images?.map(image => new File([image.bytes], image.name, { type: image.type })), append: true,
   })) { setDraftQuote(detail.chatId, null); return }
   const placed = (chatId: string) => {
-    if (detail.whisperTo) setDraftWhisper(chatId, detail.whisperTo)
+    // A whisper goes to its own other side: a reply left in this draft would take it to that reply's instead.
+    if (detail.whisperTo) { setDraftQuote(chatId, null); setDraftWhisper(chatId, detail.whisperTo) }
     if (text) writeDraft(chatId, { at: 'end', text })
     if (detail.images?.length) {
       const images = detail.images.map((image) => ({
