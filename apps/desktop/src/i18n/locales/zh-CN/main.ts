@@ -4,6 +4,7 @@ export default {
     "reload": "重新加载"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "从这台电脑导入规则、技能和 MCP 服务器",
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
     "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
@@ -209,7 +210,7 @@ export default {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
     "guguChanged": "咕咕已修改",
-    "bothChanged": "两处均已修改 · 勾选以本机版本覆盖",
+    "bothChanged": "两处均已修改，勾选以本机版本覆盖",
     "userAdded": "本机新增",
     "userDeleted": "本机已删除 · 咕咕中保留"
   }
@@ -582,6 +583,12 @@ export default {
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
     "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
+    "cnConsent": {
+      "title": "服务条款与隐私政策",
+      "agree": "同意并继续",
+      "signOut": "退出登录",
+      "failed": "没保存成功，请重试。"
+    },
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
@@ -860,7 +867,7 @@ export default {
       "importAll": "全部导入",
       "syncTitle": "同步设置",
       "autoSync": "自动同步",
-      "syncDescription": "启用后自动导入新增内容，已有内容的更新由你确认。",
+      "syncDescription": "启用后自动导入新增内容；只在本机改过的终端配置直接更新，其他已有内容的更新由你确认。",
       "syncPrerequisite": "导入任意应用的数据后可开启",
       "syncScope": "同步范围",
       "customize": "自定义",

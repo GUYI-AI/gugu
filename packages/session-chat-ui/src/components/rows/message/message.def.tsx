@@ -14,6 +14,7 @@ import { blocksPlainText } from '@session-chat/core/markdown/plain-text';
 import { defineUnit } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
 import { For, Show, createMemo } from 'solid-js';
+import { BranchNotice, branchNoticeHeight, isBranchNotice } from './BranchNotice';
 import { ScheduledPrompt, isScheduledPrompt, scheduledPromptHeight, scheduledPromptParts } from './ScheduledPrompt';
 import type { ChatMessage } from '@session-chat/model';
 
@@ -53,6 +54,7 @@ function usesUserMessageMeasurement(item: ChatMessage): boolean {
 }
 
 export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageVars): number {
+  if (ctx.theme.layout.agentConversation && isBranchNotice(item)) return branchNoticeHeight(item, ctx);
   const scheduled = ctx.theme.layout.agentConversation ? scheduledPromptParts(item) : [];
   if (scheduled.length) return scheduled.reduce((height, part) => height + (isScheduledPrompt(part)
     ? scheduledPromptHeight([part], ctx) : measureMessage(part, ctx, baseVars)), 0);
@@ -143,7 +145,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
       <Show when={props.data.publicationFailed}><InputSendStatus item={props.data} right={0} top={0} /></Show>
       <Show when={showFooter()}>
         <div class={footerRow} style={{ height: `${props.vars.footerH}px` }}>
-          <CopyButton text={props.data.text} />
+          <CopyButton text={props.data.text} agent />
         </div>
       </Show>
     </div>
@@ -181,8 +183,10 @@ function MessageContent(props: { data: ChatMessage; ctx: RenderCtx; vars: Messag
       fallback={<LegacyMessageUnitRender {...props} />}>
       <ConversationMessage {...props} />
     </Show>
-    }><For each={scheduled()}>{part => <Show when={isScheduledPrompt(part)} fallback={<MessageContent {...props} data={part} />}>
-      <ScheduledPrompt data={part} anchorId={props.data.id} ctx={props.ctx} />
+    }><For each={scheduled()}>{part => <Show when={!isBranchNotice(part)} fallback={<BranchNotice data={part} ctx={props.ctx} />}>
+      <Show when={isScheduledPrompt(part)} fallback={<MessageContent {...props} data={part} />}>
+        <ScheduledPrompt data={part} anchorId={props.data.id} ctx={props.ctx} />
+      </Show>
     </Show>}</For></Show>
   );
 }

@@ -211,16 +211,24 @@ describe('「App」 on the phone: an App’s settings page', () => {
     expect(store.disabled).toEqual([])
   })
 
-  it('「打开」 asks the common opener for its own page; switched off it switches on instead', async () => {
+  // The App's page is a full screen of its own, under the settings page: left up, 「打开」 changed nothing on screen.
+  it('「打开」 asks the common opener for its own page and closes the settings page; switched off it switches on instead', async () => {
     await harness.render(createElement(Apps))
     await marketAnswered(1)
     await open('notes')
+    followLink.mockReturnValueOnce(false)
+    await act(async () => { page('[data-testid="app-manage-action"]')!.click() })
+    expect(page('[data-testid="app-manage-action"]')).not.toBeNull()
+    followLink.mockClear()
     await act(async () => { page('[data-testid="app-manage-action"]')!.click() })
     expect(followLink).toHaveBeenCalledExactlyOnceWith({ kind: 'app', extensionId: 'notes', tab: 'main', path: '', query: {}, place: null })
+    await until('the settings page closed', () => page('[data-testid="app-manage-action"]') === null)
     store.disabled = ['notes']
     await act(async () => { tell() })
+    await open('notes')
     await act(async () => { page('[data-testid="app-manage-action"]')!.click() })
     expect(phone.setEnabled).toHaveBeenLastCalledWith('notes', true)
+    expect(page('[data-testid="app-manage-action"]')).not.toBeNull()
   })
 
   it('closes the manage layer only when a successful inventory omits its App', async () => {

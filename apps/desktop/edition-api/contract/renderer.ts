@@ -12,8 +12,24 @@ export interface ManagedMenu {
   balance: string | null | undefined
   note: string | null
   openUsage: () => void
-  /** The organization's own entry in the menu. */
+  /** The organization's own entry: an icon at the foot of the sidebar, open or collapsed to the rail. */
   entry: { label: string; open: () => void }
+}
+
+/** The organization as a tab of its own on the phone, between 伙伴 and 我的. */
+export interface PhoneTeamTab {
+  /**
+   * null only for an account without an organization: while the organization is still loading, return the entry — null
+   * takes the tab away and sends a shown page of it back to 消息. `pending` is how many things wait for me there.
+   * `shown`: the phone's shell is the one drawn. Elsewhere nothing shows the count, so it need not be fetched.
+   */
+  useEntry: (shown: boolean) => { label: string; pending: number } | null
+  /**
+   * The tab's page, kept mounted beside the other tabs. `active`: this tab is the one in view; a page left goes back to
+   * its first page. `onPushedChange`: another of its pages covers the first one, and the shell puts the tab bar away.
+   * The status bar's strip above the page takes `--phone-team-bg`, if the edition sets it on the phone shell.
+   */
+  Page: ComponentType<{ active: boolean; onPushedChange: (pushed: boolean) => void }>
 }
 
 /** What 「my menu」 can open besides signing an account in again. */
@@ -54,7 +70,8 @@ export interface RendererEdition {
      * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
      */
     accountFrame: (user: AuthUser) => ComponentType<{ user: AuthUser; aside: ReactNode; children: ReactNode }> | null
-    useNavigation: (input: { mobile: boolean; openSettings: (section: ActiveSection) => void }) => void
+    useNavigation: (input: { mobile: boolean; openSettings: (section: ActiveSection) => void; openPhoneTab: () => void }) => void
+    phoneTab?: PhoneTeamTab
   }
   login: {
     /**
@@ -72,8 +89,6 @@ export interface RendererEdition {
     Membership: ComponentType
     /** Replaces the personal sign-in methods of a managed account. */
     SignInMethods: ComponentType
-    /** Moving an account into or out of an organization. */
-    Migration: ComponentType<{ user: AuthUser }>
   }
   settings: {
     /** Translation key of the `organization` settings section, shown to managed accounts on the phone. */

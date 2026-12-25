@@ -56,8 +56,6 @@ export interface ClaimInput {
   prior: TicketPayer | undefined
   keepFromAccessSessionId: string | null
   sessionId: string | undefined
-  /** `sessionId` as the funding task id of this identity. */
-  sessionTaskId: string | null
   /** The issue request as the person paying would send it. */
   request: Record<string, unknown>
   slot: { agentUserId: string; engineId: string; modelId: string; protocol: string; providerSessionId: string | null }

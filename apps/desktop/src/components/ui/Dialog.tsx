@@ -8,6 +8,7 @@ import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 import { X } from '@/lib/icons'
+import './ask.css'
 
 type ClassNameProp = { className?: string }
 
@@ -118,8 +119,8 @@ function DialogClose({
 function DialogHeader({ children, closeLabel, showCloseButton = true, className, contentClassName, ...props }:
   ComponentProps<'div'> & { closeLabel: string; showCloseButton?: boolean; contentClassName?: string }) {
   return (
-    <div data-slot="dialog-header" className={cn('flex shrink-0 items-center justify-between gap-2 p-6', className)} {...props}>
-      <div className={cn('flex items-center gap-2', contentClassName)}>{children}</div>
+    <div data-slot="dialog-header" className={cn('flex shrink-0 items-start justify-between gap-2 px-5 pt-(--dialog-pad-top,20px)', className)} {...props}>
+      <div className={cn('flex min-w-0 flex-1 items-center gap-2', contentClassName)}>{children}</div>
       {showCloseButton && <DialogClose aria-label={closeLabel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]">
         <X size={16} aria-hidden />
       </DialogClose>}

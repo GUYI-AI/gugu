@@ -38,14 +38,14 @@ export function RealtimePromptButton({ mode }: { mode: 'single' | 'dual' }) {
             : <Textarea ref={editor} aria-label={label} value={draft} maxLength={realtimeVoicePromptMaxLength}
               className="min-h-44 max-h-[45dvh] resize-y overflow-y-auto" onChange={event => setDraft(event.currentTarget.value)} />}
         </DialogContentArea>
-        <DialogFooter className="flex-row flex-wrap items-center justify-end">
-          <Button type="button" size="sm" variant="ghost" className="mr-auto" disabled={(draft ?? prompt) === defaultPrompt}
+        <DialogFooter>
+          <Button type="button" variant="ghost" className="mr-auto sm:-ms-3" disabled={(draft ?? prompt) === defaultPrompt}
             onClick={() => edit(defaultPrompt)}>{translate('voice.call.resetPrompt')}</Button>
           {draft === null
-            ? <Button type="button" size="sm" variant="secondary" onClick={() => edit(prompt)}>{translate('voice.call.editPrompt')}</Button>
+            ? <Button type="button" variant="secondary" onClick={() => edit(prompt)}>{translate('voice.call.editPrompt')}</Button>
             : <>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>{translate('common.cancel')}</Button>
-              <Button type="button" size="sm" variant="primary" disabled={!draft.trim()} onClick={() => {
+              <Button type="button" variant="secondary" onClick={() => setDraft(null)}>{translate('common.cancel')}</Button>
+              <Button type="button" variant="primary" disabled={!draft.trim()} onClick={() => {
                 updateCallSettings({ [key]: draft.trim() })
                 setOpen(false)
               }}>{translate('common.save')}</Button>

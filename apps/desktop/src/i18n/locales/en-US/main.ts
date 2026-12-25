@@ -4,6 +4,7 @@ export default {
     "reload": "Reload"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "Import rules, skills, and MCP servers from this computer",
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
     "description": "Import rules, skills, MCP servers, and model configurations from this computer"
@@ -220,7 +221,7 @@ export default {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",
     "guguChanged": "Changed in Gugu",
-    "bothChanged": "Both changed · select to replace with the terminal copy",
+    "bothChanged": "Both changed, select to replace with the terminal copy",
     "userAdded": "Added in terminal",
     "userDeleted": "Deleted in terminal · kept in Gugu"
   }
@@ -599,6 +600,12 @@ export default {
     "emailMissingAt": "An email address needs an @.",
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
     "cnAgree": "I am 18 or older and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
+    "cnConsent": {
+      "title": "Terms and privacy",
+      "agree": "Agree and continue",
+      "signOut": "Sign out",
+      "failed": "Could not save. Try again."
+    },
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
@@ -879,7 +886,7 @@ export default {
       "importAll": "Import all",
       "syncTitle": "Sync settings",
       "autoSync": "Automatic sync",
-      "syncDescription": "Automatically import new content. Review updates to existing content before importing.",
+      "syncDescription": "Automatically import new content. Terminal configuration changed only on this computer updates by itself; review other updates to existing content.",
       "syncPrerequisite": "Import data from an app to enable sync",
       "syncScope": "Sync scope",
       "customize": "Customize",

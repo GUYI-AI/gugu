@@ -1,6 +1,5 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
-import { IdentityMigrationPause } from './account-identity-migration-pause'
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
@@ -163,8 +162,6 @@ import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
-import { settleResidualPlatformModelAccess } from './model-access'
-import { heldPlatformSessionsThatOutliveHost } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
@@ -929,20 +926,8 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
-const identityMigrationPause = new IdentityMigrationPause({
-  owner: accountId,
-  pause: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
-  settle: async () => {
-    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider())
-    if (settled.failed.length || heldPlatformSessionsThatOutliveHost().length) {
-      throw new Error('Account identity migration still has unsettled model sessions')
-    }
-  },
-  resume: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
-})
 registerAccountSessionIpcHandlers({
   state,
-  identityMigrationPause,
   accountId,
   humanAuthSessionIpc,
   accountProcesses: accountProcessHost,

@@ -6,7 +6,7 @@ import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
 import { log } from '@main/lib/logger';
-import { offersLocalSessions, getLocalSessionSource } from '@main/core/session-import/host-source';
+import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import {
@@ -195,7 +195,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   const [guguJoined, localProjects, localPage] = await Promise.all([
     readGuguRows(),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
-    offersLocalSessions()
+    hasLocalSessionSource()
       ? getLocalSessionSource().list({
           // 全量:排序要在合并之后做,切页之前的任何截断都会把「最早」截没。
           limit: Number.MAX_SAFE_INTEGER,
