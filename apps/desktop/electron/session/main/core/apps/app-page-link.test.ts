@@ -4,12 +4,13 @@ import { answerPageLink, handBackgroundCall, handPageCall, releasePageDocument, 
 
 const h = vi.hoisted(() => ({
   bindings: new Map<number, SurfaceBinding>(), owner: { accountId: 'A' }, request: vi.fn(), answer: vi.fn(),
-  stop: vi.fn(), hear: vi.fn(), broadcast: vi.fn(), refresh: vi.fn(),
+  stop: vi.fn(), closePictures: vi.fn(), hear: vi.fn(), broadcast: vi.fn(), refresh: vi.fn(),
   partitions: new Map<string, { bundle: { networkHosts: string[] } }>(),
   installed: vi.fn(), enabled: vi.fn(), hosts: vi.fn(), background: vi.fn(), backgroundId: vi.fn(),
 }));
 vi.mock('../app-pages/bindings', () => ({ bindings: h.bindings }));
 vi.mock('./app-bridge', () => ({ answerBoundPage: h.answer, answerBackgroundCall: h.background, stopPageWatches: h.stop, deliverWindowEvent: h.broadcast }));
+vi.mock('./app-projection-bridge', () => ({ appProjections: { closePage: h.closePictures } }));
 vi.mock('./app-workspace-account', () => ({ windowWorkspaceRequest: () => ({ page: h.request }) }));
 vi.mock('../app-pages/partitions', () => ({ configuredAppSessions: h.partitions }));
 vi.mock('./app-window', () => ({ answerAppWindow: h.refresh }));
@@ -61,6 +62,7 @@ it('stops account watches on navigation and never sends a late update to the new
   expect(h.hear).toHaveBeenCalledOnce();
   releasePageDocument(page.pageId);
   await vi.waitFor(() => expect(h.stop).toHaveBeenCalledExactlyOnceWith(page.pageId));
+  expect(h.closePictures).toHaveBeenCalledExactlyOnceWith(page.pageId);
   emit({ type: 'cloudHeard' });
   expect(h.hear).toHaveBeenCalledOnce();
 });
