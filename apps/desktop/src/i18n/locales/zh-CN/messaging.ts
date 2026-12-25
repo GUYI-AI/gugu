@@ -15,7 +15,7 @@ export default {
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
-    "pigeonPack": "鸽子表情包",
+    "pigeonPack": "咕咕表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
@@ -240,6 +240,7 @@ export default {
     "modelSwitchFailed": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelOriginal": "原配置",
     "modelListFailed": "读不到 {{names}} 的模型列表",
     "modelSignedOut": "{{names}} 的引擎还没登录",
     "modelNoneShared": "这几个没有都能用的模型",

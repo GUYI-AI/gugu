@@ -436,7 +436,6 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
         platforms: ['darwin'],
         iconApp: '/System/Applications/Utilities/Terminal.app',
         settingsUrl: MAC_PRIVACY('Privacy_Automation'),
-        osPermission: '系统设置 → 隐私与安全性 → 自动化 → 咕咕 → 打开脚本要控制的 App',
       },
     ],
     actions: [

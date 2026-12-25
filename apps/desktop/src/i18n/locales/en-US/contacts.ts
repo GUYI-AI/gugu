@@ -44,7 +44,7 @@ export default {
     "retry": "Retry",
     "save": "Save",
     "sendMessage": "Message",
-    "settings": "Settings",
+    "details": "Details",
     "share": "Share",
     "unassigned": "Not assigned",
     "unknown": "Unknown"
@@ -52,6 +52,7 @@ export default {
   "commonGroups": {
     "empty": "No groups in common",
     "open": "Open group",
+    "ownTitle": "Groups",
     "title": "Groups in common"
   },
   "confirmations": {
@@ -307,7 +308,7 @@ export default {
     "myAgentLabel": "My agent",
     "agentOwnerUnavailable": "Owner unavailable",
     "agentOwnerLabel": "{{owner}}'s agent",
-    "agentProfile": "Agent profile",
+    "agentProfile": "Agent",
     "personProfile": "Contact profile",
     "alias": "Alias",
     "bio": "Bio",

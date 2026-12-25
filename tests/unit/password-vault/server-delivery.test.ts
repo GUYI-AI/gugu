@@ -1,8 +1,13 @@
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../apps/desktop/electron/acp-engine-utils'
+import { registerPasswordBetaTools } from '../../../apps/desktop/electron/mcp/password-beta-tools'
+import { bindPasswordBetaAgent } from '../../../apps/desktop/electron/password-vault/beta-runtime-port'
 import { BetaRemoteLogins } from '../../../apps/desktop/electron/password-vault/beta-remote'
 import { createServerPasswordAgent, type ServerPasswordHost } from '../../../apps/desktop/electron/password-vault/server-agent'
 import { PasswordAccountNotShownError, remoteOpSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from '../../../apps/desktop/electron/password-vault/server-delivery'
@@ -77,13 +82,13 @@ describe('「本机送」 on the server: the password tools ask the desktop', ()
       deliver: async (_session, requestId, status) => { delivered.push(`${requestId}:${status}`) },
       deliverSave: async () => {},
       home: () => home!,
-      privateLogin: vi.fn(async () => ({ status: 'submitted_unconfirmed', cookies: 2 })),
+      privateLogin: vi.fn(async () => ({ status: 'submitted_unconfirmed' })),
       ...extra,
     }
     return { agent: createServerPasswordAgent(host), context, posted, delivered, calls, host }
   }
-  const fill = { form: '#login', submit: '#go', fill: [{ field: '账号', into: '#user' }, { field: '密码', into: '#pass' }] }
-const selection = { form: '#login', account: '#user', password: '#pass', submitter: '#go' }
+  const fill = { fill: [{ field: '账号', into: '#user' }, { field: '密码', into: '#pass' }] }
+  const selection = { account: '#user', password: '#pass' }
 
   // The desktop's own account process asks the window of this computer, which shows another account: the Agent is told
   // that, as it is (never `unavailable`), no further desktop is asked, and nothing is posted to its session.
@@ -154,8 +159,69 @@ const selection = { form: '#login', account: '#user', password: '#pass', submitt
     await agent.request(context, new AbortController().signal, { credentialId: item.reference.id, url: 'https://site.example/login', ...fill })
     // A server's browser takes logins only for now: anything else is refused before the desktop is asked.
     expect(await agent.request(context, new AbortController().signal, { credentialId: item.reference.id, url: 'https://site.example/settings',
-      fill: [{ field: 'API Key', into: '#key' }], submit: '#save' })).toMatchObject({ status: 'invalid_request' })
+      fill: [{ field: 'API Key', into: '#key' }] })).toMatchObject({ status: 'invalid_request' })
     const other = { ...context, nativeSessionId: '66666666-6666-4666-8666-666666666662' } as GuguMcpContext
     await expect(agent.start(other, '55555555-5555-4555-8555-555555555555')).rejects.toThrow()
+  })
+
+  // Bound once per process: every test's Agent answers through this one.
+  let current: ReturnType<typeof createServerPasswordAgent>
+  type Port = Parameters<typeof bindPasswordBetaAgent>[0]
+  const names = ['list', 'request', 'start', 'status', 'save', 'saveStatus', 'run'] as const
+  bindPasswordBetaAgent(Object.fromEntries(names.map(name => [name, (...args: unknown[]) => (current[name] as (...args: unknown[]) => unknown)(...args)])) as unknown as Port)
+  /** The Agent's own way in: the tools over MCP, with their parameter lists. */
+  async function tools(agent: typeof current, context: GuguMcpContext) {
+    current = agent
+    const mcp = new McpServer({ name: 'password', version: '1' }), client = new Client({ name: 'agent', version: '1' })
+    registerPasswordBetaTools(mcp, () => context, work => work, new AbortController().signal)
+    const [near, far] = InMemoryTransport.createLinkedPair()
+    await mcp.connect(far); await client.connect(near)
+    return async (name: string, args: Record<string, unknown>) => {
+      const text = ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text
+      try { return JSON.parse(text) as unknown } catch { return text }
+    }
+  }
+
+  it('an Agent fills in a login through the tools: request, then start', async () => {
+    home = await mkdtemp(path.join(tmpdir(), 'server-home-'))
+    const requestId = '44444444-4444-4444-8444-444444444445'
+    const { agent, context, host } = server(async op => op.op === 'request' ? { requestId, status: 'approved', view: {} }
+      : { sealed: await sealTo((op as { serverKey: string }).serverKey, Buffer.from(JSON.stringify({ account: 'tomsmith', password: 'canary-pass' }))) })
+    const call = await tools(agent, context)
+    const request = { action: 'request', credentialId: item.reference.id, url: 'https://site.example/login', ...fill }
+    expect(await call('password_fill', request)).toEqual({ requestId, status: 'approved' })
+    expect(await call('password_fill', { action: 'start', requestId })).toEqual({ status: 'submitted_unconfirmed' })
+    expect(host.privateLogin).toHaveBeenCalledWith(caller.sessionId, expect.objectContaining({ selection, password: 'canary-pass' }))
+    // Why nothing was filled in reaches the Agent.
+    vi.mocked(host.privateLogin!).mockResolvedValueOnce({ status: 'not_filled', error: 'not in a form' })
+    await call('password_fill', request)
+    expect(await call('password_fill', { action: 'start', requestId })).toEqual({ status: 'not_filled', error: 'not in a form' })
+  })
+
+  it('takes as many values to save as the tool does', async () => {
+    const { agent, context } = server(() => ({ status: 'saved', credentialId: item.reference.id }))
+    const call = await tools(agent, context)
+    const fields = Array.from({ length: 64 }, (_, index) => ({ name: `value ${index}`, value: 'x', secret: false }))
+    expect(await call('password_save', { action: 'request', origin: 'https://site.example', fields })).toEqual({ status: 'saved', credentialId: item.reference.id })
+  })
+
+  it('on a personal computer it cannot sign in for yet, says so at once and asks nobody', async () => {
+    const { agent, context, posted, calls } = server(() => ({ requestId: '44444444-4444-4444-8444-444444444446', status: 'pending', view: {} }), { privateLogin: null })
+    const call = await tools(agent, context)
+    for (const values of [fill, { fill: [{ field: 'API Key', into: '#key' }] }]) {
+      expect(await call('password_fill', { action: 'request', credentialId: item.reference.id, url: 'https://site.example/login', ...values }))
+        .toEqual({ status: 'not_available', retry: false, error: expect.stringContaining('themselves in the tab') })
+    }
+    expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
+      .toEqual({ status: 'not_available', retry: false, error: expect.not.stringContaining('Gugu server') })
+    expect(calls).toEqual([])
+    expect(posted).toEqual([])
+  })
+
+  it('says that running a command is for a desktop computer', async () => {
+    const { agent, context } = server(() => ({}))
+    const call = await tools(agent, context)
+    expect(await call('password_run', { name: 'n', description: 'd', command: 'true', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }))
+      .toMatchObject({ status: 'not_available' })
   })
 })
