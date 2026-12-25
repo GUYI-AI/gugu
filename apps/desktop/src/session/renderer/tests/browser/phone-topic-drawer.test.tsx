@@ -114,7 +114,14 @@ async function mountPhone(active: string, { listed = true, enabled = true, rows 
 
 async function pull(by: number[], { pauseMs = 0 } = {}) {
   const head = find('[data-phone-topic-header]')!, box = head.getBoundingClientRect()
-  const say = (type: string, dy: number) => head.dispatchEvent(new PointerEvent(type, { pointerId: 5, clientX: box.left + 60, clientY: box.top + 8 + dy, bubbles: true }))
+  // The release speed is read off the events' own times: `pauseMs` apart, however late a busy machine delivers them.
+  let at = performance.now()
+  const say = (type: string, dy: number) => {
+    const event = new PointerEvent(type, { pointerId: 5, clientX: box.left + 60, clientY: box.top + 8 + dy, bubbles: true })
+    Object.defineProperty(event, 'timeStamp', { value: at })
+    head.dispatchEvent(event)
+    at += pauseMs
+  }
   say('pointerdown', 0)
   for (const dy of by) { if (pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs)); say('pointermove', dy) }
   return Object.assign(() => say('pointerup', by.at(-1)!), { on: (dy: number) => say('pointermove', dy) })
