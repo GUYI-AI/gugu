@@ -52,7 +52,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const onBase = workspace.gitRepository?.defaultBranch?.branch === sessionBranch;
   const showConnectGitHub = useShowModal('githubConnectModal');
   const changesView = sessionView.diffView?.changesView;
-  const composer = changesView?.prComposer;
+  const composer = sessionBranch ? changesView?.prComposerFor(sessionBranch) : undefined;
   const { toast } = useToast();
   const prSyncStore = getPrSyncStore(projectId);
 
@@ -83,7 +83,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const openComposer =
     changesView && composer && from
       ? (asDraft: boolean) => {
-          composer.openComposer(from.branch);
+          composer.openComposer();
           composer.setAsDraft(asDraft);
           changesView.showPrComposer();
         }
@@ -118,7 +118,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const createPrTooltip = translate(onBase ? 'git.createBranchFirst' : hasOpenPr ? 'pr.alreadyOpen' : 'pr.createHint');
 
   const composing = composer && from
-    && composer.showsOn(from.branch, { hasPr: Boolean(currentPr), ownCommits: target.ownCommits ?? 0 })
+    && composer.shows({ hasPr: Boolean(currentPr), ownCommits: target.ownCommits ?? 0 })
     ? { composer, branch: from.branch }
     : null;
 
@@ -169,7 +169,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
       />
       <div className={cn('flex min-h-0 flex-1 flex-col', composing ? 'overflow-y-auto' : 'overflow-hidden')}>
         {composing ? (
-          <PrComposer composer={composing.composer} target={target} branchName={composing.branch} />
+          <PrComposer key={composing.branch} composer={composing.composer} target={target} branchName={composing.branch} />
         ) : currentPr ? (
           <PullRequestEntry key={currentPr.url} pr={currentPr} />
         ) : pullRequests.length === 0 ? (

@@ -21,15 +21,13 @@ export const pullRequestDraftable = replica({
 });
 
 /**
- * What the pull request composer holds. It outlives the composer: a folded section or another tab keeps the typed
- * text, and a draft that is still being written lands here.
+ * What the pull request composer holds for one branch. It outlives the composer: a folded section, another tab or
+ * another branch keeps the typed text, and a draft that is still being written lands here.
  */
 export class PrComposerStore {
-  /** The branch the fields are for; another branch starts over. */
-  branch: string | null = null;
-  /** Opened by a button, or given a target by hand: it stays until it is closed. */
+  /** Opened by a button: it stays until it is closed. */
   open = false;
-  /** Closed by the person: it no longer shows by itself for this branch. */
+  /** Closed by the person: it no longer shows by itself. */
   closed = false;
   /** A button opened it and it has not taken focus yet. */
   focusWanted = false;
@@ -50,24 +48,17 @@ export class PrComposerStore {
   /** Asked from outside the composer (commit and create PR): it drafts as soon as it can. */
   draftRequested = false;
   creating = false;
-  /** Moves with every create attempt and reset, so an outcome knows whether its fields are still here. */
-  private attempt = 0;
   createError: string | null = null;
   /** The pull request just created, until the synced one takes the composer's place. */
   created: { url: string; number: number } | null = null;
 
   constructor() {
-    // `showsOn` is read while rendering, so it is not an action: an action's reads are not followed.
-    makeAutoObservable(this, { baseOverride: observable.ref, showsOn: false });
+    // `shows` is read while rendering, so it is not an action: an action's reads are not followed.
+    makeAutoObservable(this, { baseOverride: observable.ref, shows: false });
   }
 
-  follow(branch: string): void {
-    if (this.branch === branch) return;
-    this.reset();
-    this.branch = branch;
-  }
-
-  reset(): void {
+  /** Empty again, once what it held has become a pull request. */
+  private reset(): void {
     this.requestId = null;
     this.open = false;
     this.closed = false;
@@ -83,13 +74,11 @@ export class PrComposerStore {
     this.draftStopped = false;
     this.draftRequested = false;
     this.creating = false;
-    this.attempt += 1;
     this.createError = null;
     this.created = null;
   }
 
-  openComposer(branch: string): void {
-    this.follow(branch);
+  openComposer(): void {
     this.open = true;
     this.closed = false;
     this.focusWanted = true;
@@ -109,16 +98,18 @@ export class PrComposerStore {
     this.focusWanted = false;
   }
 
-  /** Opened by hand it stays; by itself it shows for a branch with commits of its own and no pull request. */
-  showsOn(branch: string, { hasPr, ownCommits }: { hasPr: boolean; ownCommits: number }): boolean {
-    const here = this.branch === branch;
-    if (here && this.open) return true;
-    if (hasPr || (here && this.closed)) return false;
-    return ownCommits > 0 || (here && this.created !== null);
+  /**
+   * Opened by a button it stays. By itself it shows while there is no pull request and the branch has commits of its
+   * own, or a target picked by hand is being looked at.
+   */
+  shows({ hasPr, ownCommits }: { hasPr: boolean; ownCommits: number }): boolean {
+    if (this.open) return true;
+    const picked = this.baseOverride !== null || this.targetRemoteName !== null;
+    return !hasPr && !this.closed && (ownCommits > 0 || picked || this.created !== null);
   }
 
-  requestDraft(branch: string): void {
-    this.openComposer(branch);
+  requestDraft(): void {
+    this.openComposer();
     this.draftRequested = !this.edited;
   }
 
@@ -133,12 +124,10 @@ export class PrComposerStore {
   }
 
   setBase(branch: GitBranchRef): void {
-    this.open = true;
     this.baseOverride = branch;
   }
 
   setTargetRemote(name: string): void {
-    this.open = true;
     this.targetRemoteName = name;
     this.baseOverride = null;
   }
@@ -147,19 +136,13 @@ export class PrComposerStore {
     this.asDraft = asDraft;
   }
 
-  /**
-   * Returns where this attempt's outcome goes. After another branch took over the fields it goes nowhere, so one
-   * branch's pull request never lands in another's composer.
-   */
-  startCreating(): (outcome: { error: string } | { created: { url: string; number: number } } | null) => void {
-    const attempt = ++this.attempt;
+  startCreating(): void {
     this.creating = true;
     this.createError = null;
-    return (outcome) => this.finishCreating(attempt, outcome);
   }
 
-  private finishCreating(attempt: number, outcome: { error: string } | { created: { url: string; number: number } } | null): void {
-    if (this.attempt !== attempt) return;
+  /** `null`: the request itself failed, and is reported where it was made. */
+  finishCreating(outcome: { error: string } | { created: { url: string; number: number } } | null): void {
     this.creating = false;
     if (!outcome) return;
     if ('error' in outcome) this.createError = outcome.error;
@@ -169,7 +152,7 @@ export class PrComposerStore {
     }
   }
 
-  /** The written draft, or why there is none; null when it was stopped or the branch changed meanwhile. */
+  /** The written draft, or why there is none; null when it was stopped meanwhile. */
   async draft({ projectId, workspaceId, sessionId, base }: DraftTarget): Promise<PullRequestDraft | PullRequestDraftError | null> {
     const requestId = crypto.randomUUID();
     this.requestId = requestId;

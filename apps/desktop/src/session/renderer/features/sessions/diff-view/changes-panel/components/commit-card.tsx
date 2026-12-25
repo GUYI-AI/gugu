@@ -116,7 +116,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
   /** What was just committed is what a pull request would carry: where the form shows, its section opens on it. */
   const showPullRequestForm = () => {
     const hasPr = Boolean(sessionView.prStore?.currentPr);
-    if (openable && changesView.prComposer.showsOn(openable.branch, { hasPr, ownCommits: 1 })) changesView.showPrComposer();
+    if (openable && changesView.prComposerFor(openable.branch).shows({ hasPr, ownCommits: 1 })) changesView.showPrComposer();
   };
 
   const doCommit = async () => {
@@ -189,7 +189,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
     }
     setPhase('idle');
-    changesView.prComposer.requestDraft(branchName ?? '');
+    changesView.prComposerFor(branchName ?? '').requestDraft();
     changesView.showPrComposer();
   };
 

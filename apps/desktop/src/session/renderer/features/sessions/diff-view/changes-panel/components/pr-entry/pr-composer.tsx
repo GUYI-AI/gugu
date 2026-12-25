@@ -31,7 +31,7 @@ import { parseRepositoryRef } from '@shared/repository-ref';
 import { formatPushErrorDetail } from '../../../../utils';
 import type { PrTarget } from './use-pr-target';
 
-type CreateOutcome = Parameters<ReturnType<PrComposerStore['startCreating']>>[0];
+type CreateOutcome = Parameters<PrComposerStore['finishCreating']>[0];
 
 /** Pushes first when asked, then opens the pull request. */
 async function openPullRequest(input: {
@@ -108,8 +108,6 @@ export const PrComposer = observer(function PrComposer({
   const nothingToDraft = !base || sameBase || target.ownCommits === 0;
   const blocked = blockedReason(target, branchName, title, translate);
 
-  useEffect(() => composer.follow(branchName), [composer, branchName]);
-
   // Once, when a button opened it: focus goes in, so Escape closes it. The whole form takes it, not a field: a draft
   // may be taking the fields' place.
   const form = useRef<HTMLDivElement>(null);
@@ -149,13 +147,15 @@ export const PrComposer = observer(function PrComposer({
 
   const create = async (push: boolean) => {
     if (blocked || !base || !target.targetRepositoryUrl) return;
+    // The button goes disabled for what follows and would drop the focus Escape needs.
+    form.current?.focus();
     // Nothing typed and nothing drafted yet: this press writes them and ends there, so model-written text is on screen
     // before it goes out. After a failed or stopped draft the next press creates with what the fields hold.
     if (draftable && composer.title === null && !composer.body && !composer.draftError && !composer.draftStopped) {
       await draft();
       return;
     }
-    const finish = composer.startCreating();
+    composer.startCreating();
     let outcome: CreateOutcome = null;
     try {
       outcome = await openPullRequest({
@@ -172,7 +172,7 @@ export const PrComposer = observer(function PrComposer({
         translate,
       });
     } finally {
-      finish(outcome);
+      composer.finishCreating(outcome);
     }
   };
 

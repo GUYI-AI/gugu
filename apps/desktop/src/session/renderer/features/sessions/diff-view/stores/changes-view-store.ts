@@ -27,7 +27,8 @@ export class ChangesViewStore {
   /** While 提交 stages everything by itself, the page keeps showing what was there: the list, and what is open. */
   held: { changes: GitWorktreeStore['unstagedFileChanges']; sections: ExpandedSections } | null = null;
 
-  readonly prComposer = new PrComposerStore();
+  /** One composer for each branch: what was typed, picked or closed on a branch stays its own. */
+  private readonly prComposers = new Map<string, PrComposerStore>();
 
   private _disposeReactions: Array<() => void> = [];
   private initialized = false;
@@ -280,6 +281,13 @@ export class ChangesViewStore {
 
   suppressNextAutoExpand(section: keyof ExpandedSections): void {
     this._suppressAutoExpand.add(section);
+  }
+
+  /** Made on first use, also while rendering: the map itself is not observed. */
+  prComposerFor(branch: string): PrComposerStore {
+    let composer = this.prComposers.get(branch);
+    if (!composer) this.prComposers.set(branch, (composer = new PrComposerStore()));
+    return composer;
   }
 
   dispose(): void {
