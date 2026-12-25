@@ -47,18 +47,19 @@ export async function missingNotification(silent: boolean): Promise<'ask' | 'blo
   return problem === 'app-disabled' ? 'blocked' : problem ? 'banner' : null
 }
 
-/** Android only: iPhones have no such thing. */
-export async function missingBackground(maker: PhoneMaker): Promise<boolean> {
+/** Android only: iPhones have no such thing. `askUnread`: also where only the person can say. */
+export async function missingBackground(maker: PhoneMaker, askUnread = true): Promise<boolean> {
   if (!platform.systemPermissions.includes('batteryOptimization')) return false
-  return !maker.tellsBackground || await platform.checkSystemPermission('batteryOptimization') !== 'granted'
+  return askUnread && !maker.tellsBackground || await platform.checkSystemPermission('batteryOptimization') !== 'granted'
 }
 
 /** The background row as it starts: Android's own box, or the way to the maker's page. */
 export const backgroundStart = (maker: PhoneMaker): 'ask' | 'go' => maker.opens === 'box' ? 'ask' : 'go'
 
-/** The rows to open the page with; null: everything was given, and there is nothing to show. */
-export async function firstNotificationRows(silent: boolean, maker: PhoneMaker): Promise<NotificationRows | null> {
-  const notify = await missingNotification(silent) ?? (maker.tellsBanner ? undefined : 'seen')
-  const bg = await missingBackground(maker) ? backgroundStart(maker) : undefined
+/** The rows to open the page with by itself; null: nothing to show. Someone who had gugu before this page (`updated`) is only
+ * stopped for what the phone says is off; what it cannot tell they look at from My → Notifications. */
+export async function firstNotificationRows(silent: boolean, maker: PhoneMaker, updated = false): Promise<NotificationRows | null> {
+  const notify = await missingNotification(silent) ?? (maker.tellsBanner || updated ? undefined : 'seen')
+  const bg = await missingBackground(maker, !updated) ? backgroundStart(maker) : undefined
   return notify || bg ? { ...(notify && { notify }), ...(bg && { bg }) } : null
 }

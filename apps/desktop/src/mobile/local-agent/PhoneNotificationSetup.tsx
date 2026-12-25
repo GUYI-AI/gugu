@@ -1,6 +1,7 @@
 import '@/i18n/registerSettingsCatalog'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { Button } from '@/components/ui/Button'
 import { useDevicePreferences } from '@/lib/devices/devicePreferences'
 import { openAndroidNotificationSettings, sendTestNotification } from '@/lib/diagnostics/notificationDiagnostics'
@@ -26,6 +27,7 @@ function useNotificationRows(start: NotificationRows, maker: PhoneMaker) {
   const silent = !useDevicePreferences().chatSound
   const [rows, setRows] = useState(start), [busy, setBusy] = useState(false)
   const away = useRef<Id | null>(null)
+  const [unopened, setUnopened] = useState<Id | null>(null)
   const put = (next: NotificationRows) => setRows(current => ({ ...current, ...next }))
 
   async function run(action: () => Promise<unknown>) {
@@ -49,20 +51,24 @@ function useNotificationRows(start: NotificationRows, maker: PhoneMaker) {
     await askAlertPermissionNow()
     await look()
   })
-  const openNotificationSettings = () => run(async () => {
-    away.current = 'notify'
-    if (platform.androidNotificationSettings) await openAndroidNotificationSettings(silent, rows.notify === 'blocked' ? 'app-disabled' : null)
-    else await platform.openSystemPermissionSettings('notifications')
+  /** A settings page that does not open is said on the page: nothing else on screen would change. */
+  const goTo = (id: Id, open: () => Promise<unknown>) => run(async () => {
+    setUnopened(null)
+    away.current = id
+    let opened = false
+    try { opened = await open() !== false } finally { if (!opened) { away.current = null; setUnopened(id) } }
   })
+  const openNotificationSettings = () => goTo('notify', () => platform.androidNotificationSettings
+    ? openAndroidNotificationSettings(silent, rows.notify === 'blocked' ? 'app-disabled' : null)
+    : platform.openSystemPermissionSettings('notifications'))
   const allowBackground = () => run(async () => {
     await changeSystemPermission('batteryOptimization', 'prompt')
     if (!await missingBackground(maker)) put({ bg: 'on' })
   })
-  const openMakerPage = () => run(async () => {
-    if (maker.opens === 'box') return
-    away.current = 'bg'
-    await nativePhoneActions.openSettings({ target: maker.opens })
-  })
+  const openMakerPage = async () => {
+    const target = maker.opens
+    if (target !== 'box') await goTo('bg', () => nativePhoneActions.openSettings({ target }))
+  }
   /** The maker's switch cannot be read, so the person's word ticks the row; Android's exemption is asked for with it. */
   const sayDone = () => run(async () => {
     if (await platform.checkSystemPermission('batteryOptimization') !== 'granted') await changeSystemPermission('batteryOptimization', 'prompt')
@@ -94,14 +100,14 @@ function useNotificationRows(start: NotificationRows, maker: PhoneMaker) {
     ]
     return [{ id: 'open', label: 'open', run: () => void openNotificationSettings() }]
   }
-  return { rows, busy, buttons }
+  return { rows, busy, buttons, unopened }
 }
 
 /** "Set up this phone", what a message needs to arrive: one page, one row for each thing still missing when it opened. A row
  * is ticked where it stands, and the page leaves once all are. The system's own box opens only from a row's button. */
 export function PhoneNotificationSetup({ start, maker, onDone }: { start: NotificationRows; maker: PhoneMaker; onDone: () => void }) {
   const { t } = useTranslation('settings'), k = (key: string) => t(`devices.phoneActions.notify.${key}`)
-  const { rows, busy, buttons } = useNotificationRows(start, maker)
+  const { rows, busy, buttons, unopened } = useNotificationRows(start, maker)
   const listed = ids.filter(id => rows[id])
   const next = listed.find(id => rows[id] !== 'on')
   const finish = useRef(onDone)
@@ -141,6 +147,8 @@ export function PhoneNotificationSetup({ start, maker, onDone }: { start: Notifi
             </div>
           )
         })}</div>
+        {unopened && <SettingsNote role="alert" tone="danger">{t('settings.permissions.settingsUnreachable', { ns: 'main',
+          name: unopened === 'bg' ? k('backgroundRow') : t('settings.permissions.notifications', { ns: 'main' }) })}</SettingsNote>}
       </div>
     </div>
   )

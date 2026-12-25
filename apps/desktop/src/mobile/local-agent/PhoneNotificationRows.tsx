@@ -50,11 +50,11 @@ function useRowActions(silent: boolean, maker: PhoneMaker | null, states: States
   }
   const allow = () => run(async () => {
     if (states.notifications === 'prompt' || !platform.androidNotificationSettings) return changeSystemPermission('notifications', states.notifications ?? 'unreadable')
-    await openAndroidNotificationSettings(silent, 'app-disabled')
+    return openAndroidNotificationSettings(silent, 'app-disabled')
   })
   const openStyle = () => run(async () => {
     if (!platform.androidNotificationSettings) return platform.openSystemPermissionSettings('notifications')
-    await openAndroidNotificationSettings(silent)
+    return openAndroidNotificationSettings(silent)
   })
   const openBackground = () => run(async () => {
     if (maker && maker.opens !== 'box') await nativePhoneActions.openSettings({ target: maker.opens })

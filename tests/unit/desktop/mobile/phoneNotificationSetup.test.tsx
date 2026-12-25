@@ -5,17 +5,18 @@ import { clickElement, createNode, createReactHarness, waitForCondition } from '
 import { freshReplicaAccount } from '../../../support/replicaAccount'
 
 const phone = vi.hoisted(() => ({
-  brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4,
+  brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4, freshInstall: true,
   request: vi.fn(), openChannel: vi.fn(), openPage: vi.fn(), show: vi.fn(), foreground: [] as Array<() => void>,
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   kind: 'capacitor', systemPermissions: ['notifications', 'batteryOptimization'],
-  capabilities: { notifications: true, phoneDevice: true, phoneAgentHost: true },
+  capabilities: { notifications: true, phoneDevice: true, phoneAgentHost: true, mobileApps: true },
   checkSystemPermission: async (permission: string) => permission === 'notifications' ? phone.notifications : phone.battery,
   requestSystemPermission: phone.request, showNotification: phone.show,
   androidNotificationSettings: { read: async () => ({ enabled: phone.notifications === 'granted', importance: phone.importance }), open: phone.openChannel },
   subscribeAppForeground: (listener: () => void) => { phone.foreground.push(listener); return () => { phone.foreground = phone.foreground.filter(value => value !== listener) } },
 } }))
+vi.mock('../../../../apps/desktop/src/components/appSlot/phoneApps', () => ({ phoneApps: { freshInstall: async () => phone.freshInstall } }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({
   nativePhoneActions: { deviceInfo: async () => ({ brand: phone.brand, manufacturer: phone.brand, install_key: phone.installKey, registration_id: `registration-${phone.installKey}` }), openSettings: phone.openPage },
 }))
@@ -46,7 +47,7 @@ async function open() {
 }
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); phone.foreground = []
-  Object.assign(phone, { brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4 })
+  Object.assign(phone, { brand: 'OPPO', installKey: 'install-a', notifications: 'granted', battery: 'granted', importance: 4, freshInstall: true })
   phone.request.mockImplementation(async () => { phone.notifications = 'granted'; return 'granted' })
   phone.show.mockResolvedValue({ success: true, displayed: true })
 })
@@ -137,6 +138,37 @@ describe('the first-run notification page', () => {
     await tap('phone-notify-notify-open'); await comeBack(); await rowIs('notify', 'seen')
     await tap('phone-notify-notify-yes'); await rowIs('notify', 'on')
     expect(rows()).toEqual(['notify:on', 'bg:go'])
+  })
+  it.each([
+    // Everything the phone can tell is given: the maker's switch and banner, which it cannot, do not stop anyone.
+    ['Xiaomi', {}, []],
+    ['OPPO', {}, []],
+    ['Xiaomi', { battery: 'prompt' }, ['bg:go']],
+    ['Xiaomi', { notifications: 'blocked' }, ['notify:blocked']],
+    ['OPPO', { importance: 3 }, ['notify:banner']],
+  ] as const)('stops someone who updated gugu only for what %s says is off: %o', async (brand, state, listed) => {
+    Object.assign(phone, { brand, freshInstall: false }, state)
+    await open()
+    await until(listed.length ? 'phone-notification-setup' : 'agent-guide')
+    expect(rows()).toEqual(listed)
+    expect(phone.show).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['notify', 'the channel page', { brand: 'google', importance: 3 }, '通知'],
+    ['bg', 'the maker\'s page', { brand: 'OPPO' }, '后台运行'],
+  ] as const)('says so on the %s row when %s does not open, and keeps the row', async (row, _what, state, name) => {
+    Object.assign(phone, state)
+    ;(row === 'bg' ? phone.openPage : phone.openChannel).mockRejectedValueOnce(new Error('no page'))
+    await open(); await until(`phone-notify-${row}-open`)
+    const before = rows()
+    await tap(`phone-notify-${row}-open`)
+    await waitForCondition(() => !!document.querySelector('[role="alert"]'), 'the hint')
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain(name)
+    await comeBack()
+    expect(rows()).toEqual(before)
+    // Opening it again takes the hint away.
+    await tap(`phone-notify-${row}-open`)
+    await waitForCondition(() => !document.querySelector('[role="alert"]'), 'no hint')
   })
   it('can be put off as a whole, and does not return', async () => {
     phone.notifications = 'blocked'

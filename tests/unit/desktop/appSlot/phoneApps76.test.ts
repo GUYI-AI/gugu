@@ -481,6 +481,15 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     expect(lastList().disabled).toEqual([])
   })
 
+  it.each([
+    ['no index: gugu is new on this phone', null, true],
+    ['an index already there: gugu was updated', JSON.stringify({ version: 1, installed: {}, serve: {} }), false],
+  ])('remembers across restarts whether it was a new install (%s)', async (_case, stored, fresh) => {
+    shell.index = stored
+    expect(await (await start()).freshInstall()).toBe(fresh)
+    expect(await (await start()).freshInstall()).toBe(fresh)
+  })
+
   it.each(['beforeDiscard', 'beforeDataRemoval'] as const)('keeps a failed cleanup retryable (%s)', async (fault) => {
     const apps = await start()
     const messageId = await publish('vote', '1.0.0')

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
 import { platform } from '@/platform'
+import { phoneApps } from '@/components/appSlot/phoneApps'
 import { phoneInstallation } from '../phone-device/phoneInstallation'
 import { openPhonePermissions } from '../phone-device/phonePermissionsNavigation'
 import { useReplica } from '@/lib/replica'
@@ -167,7 +168,9 @@ function useNotificationPage(installation: string | null, unreadable: boolean) {
     if (!installId || !maker || done) return
     let current = true
     const decide = async () => {
-      const rows = await firstNotificationRows(silent, maker)
+      // The Android App store remembers this; an iPhone has no row it cannot read, so there it changes nothing.
+      const updated = !!platform.capabilities.mobileApps && !await phoneApps.freshInstall()
+      const rows = await firstNotificationRows(silent, maker, updated)
       if (!current) return
       if (!rows) finishNotificationSetup(installId)
       setDecided({ installId, rows })
