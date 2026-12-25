@@ -237,6 +237,14 @@ describe('the window shows another account', () => {
     expect(JSON.parse(readFileSync(join(home, 'device-action-grants.json'), 'utf8')).groups).toEqual({ clipboard: true })
   }, TIMEOUT)
 
+  it('does not begin an action asked for right before the window left the account', async () => {
+    await window.connect('slow')
+    void window.accounts.answer({ op: 'run', run: 'r-3', action: 'slow.do', args: {}, callId: 'c' }, ACCOUNT)
+    window.accounts.shown('account-b')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(slow).toBeNull()
+  }, TIMEOUT)
+
   it('stops what was running and does not hand its result to the account left', async () => {
     await window.connect('slow')
     await attach()
