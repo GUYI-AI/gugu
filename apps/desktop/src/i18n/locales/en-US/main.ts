@@ -4,7 +4,6 @@ export default {
     "reload": "Reload"
   },
   "firstInstallImport": {
-    "descriptionWithoutModels": "Import rules, skills, and MCP servers from this computer",
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
     "description": "Import rules, skills, MCP servers, and model configurations from this computer"
@@ -307,7 +306,7 @@ export default {
       "other": "Other"
     },
     "otherPlaceholder": "Briefly describe your occupation",
-    "helpImprove": "Help improve Gugu: send an error summary automatically when something goes wrong. Your chats and files are never included.",
+    "helpImprove": "Help improve Gugu: automatically send error summaries and usage steps. Your chats and files are never included.",
     "helpImproveFailed": "Could not save this setting. Try again.",
     "installLocalOutdated": "Your {{command}} {{version}} is too old. Installing another copy…",
     "installLocalBroken": "Your {{command}} won't run. Installing another copy…",
@@ -576,22 +575,6 @@ export default {
       "consentRequired": "Update Gugu before creating an account.",
       "notRegistered": "This email is not registered yet. Choose Change email, then Create an account."
     },
-    "phone": {
-      "subtitle": "Sign in with your phone number. A new number gets an account.",
-      "label": "Phone number",
-      "placeholder": "Phone number",
-      "agreeFirst": "Tick the box to agree first",
-      "sendCode": "Send code",
-      "sentTo": "Code sent to +86 {{phone}}",
-      "change": "Change number",
-      "invalid": "Enter an 11-digit mainland China mobile number",
-      "codeRejected": "The code is wrong or has expired",
-      "tooSoon": "Too soon. Try again in {{seconds}} seconds",
-      "limitMinutes": "Too many codes. Try again in {{minutes}} minutes",
-      "limitHours": "Too many codes. Try again in {{hours}} hours",
-      "smsUnavailable": "We cannot send text messages right now. Try again later",
-      "banned": "This account is banned and cannot sign in"
-    },
     "otpLabel": "Verification code",
     "or": "or",
     "invalidEmail": "Enter a valid email address.",
@@ -599,13 +582,6 @@ export default {
     "emailNotAuthorized": "This server cannot send email to this address yet. Ask its administrator to set up email sending (SMTP).",
     "emailMissingAt": "An email address needs an @.",
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
-    "cnAgree": "I am 18 or older and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
-    "cnConsent": {
-      "title": "Terms and privacy",
-      "agree": "Agree and continue",
-      "signOut": "Sign out",
-      "failed": "Could not save. Try again."
-    },
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
@@ -787,7 +763,7 @@ export default {
       "terminal": "Allow starting agents in terminal (TUI) mode",
       "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
-      "helpImproveDescription": "When something goes wrong, automatically send an error summary (error type, code location, version, system, time of the error). Your chats and files are never included.",
+      "helpImproveDescription": "Automatically send error summaries (error type, code location, version, system, time of the error) and usage steps (such as what was pressed on the home page, whether an agent engine installed, whether an agent was created, and how long it took). Your chats and files are never included.",
       "helpImproveFailed": "Could not save. Try again.",
       "trayBadge": "Tray badge",
       "trayBadgeAria": "Show the unread count on the tray icon",

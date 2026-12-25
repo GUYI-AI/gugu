@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { appState } from '@renderer/lib/stores/app-state';
 
 export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills' | 'experts';
@@ -31,25 +30,8 @@ export type AppsLocation = {
 
 const APPS_HOME: AppsLocation = { tab: 'agents' };
 
-/** The China build has no App market and no skill market: those two tabs are their Installed page only. */
-export const hasMarket = (tab: AppsTab): boolean => !CN_BUILD || (tab !== 'market' && tab !== 'skills');
-
 export function appsLocation(params: { location?: AppsLocation } | undefined): AppsLocation {
   return params?.location ?? APPS_HOME;
-}
-
-// Kept per location, so a location read twice gives the same object.
-const unchosen = new WeakMap<AppsLocation, NonNullable<AppsLocation['installed']>>();
-
-/**
- * The Installed page this location shows. Read, ❌ written into the location: a tab without a market shows it unasked,
- * and the tabs that do have one must not inherit that. A page asked for by link stays itself.
- */
-export function installedShown(location: AppsLocation): AppsLocation['installed'] {
-  if (location.installed || hasMarket(location.tab) || location.detail) return location.installed;
-  let shown = unchosen.get(location);
-  if (!shown) unchosen.set(location, (shown = { deviceId: location.deviceId }));
-  return shown;
 }
 
 /** The location you are at now on the Apps page (the remembered one when you are elsewhere). */

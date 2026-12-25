@@ -88,8 +88,9 @@ describe('submitted annotation language', () => {
       source: { kind: 'chat', chatId: 'source-room', messageId: 'fixture-message' },
       audience: { is_whisper: true, sender_user_id: 'author', to_user_ids: ['other'] } });
     const send = (chatId: string, whisperId?: string) =>
-      annotatedSend('', draft.items, 'en-US', { chatId, senderUserId: 'author', whisperId }).annotations![0]!;
-    expect(send('source-room', 'other').source?.excerpt).toBe('Private fixture words');
+      annotatedSend('', draft.items, 'en-US', { chatId, whisperId }).annotations![0]!;
+    // Either end already has the words: the owner of one answers it outside the pair.
+    for (const end of ['other', 'author']) expect(send('source-room', end).source?.excerpt).toBe('Private fixture words');
     for (const a of [send('source-room'), send('source-room', 'other-person'), send('other-room', 'other')]) {
       expect(a.source).toBeUndefined();
       expect(a.promptText).not.toContain('Private fixture words');

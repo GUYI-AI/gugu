@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import { passwordRunVisible, type PasswordGrantCandidate, type PasswordRequestView, type PasswordSaveDraft, type PasswordSnapshot, type PasswordUiCommand, type PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordErrorText } from '../passwordErrorText'
-import { followLink } from '../guguLinks'
 import { replica, useReplica, type Retry } from '../replica'
 import { rpc } from '@/session/renderer/lib/ipc'
 
@@ -69,14 +68,3 @@ export function openPasswordDevicePrompt(deviceId: string): void { for (const li
 export function useOpenPasswordDevicePrompt(listener: (deviceId: string) => void): void {
   useEffect(() => { promptListeners.add(listener); return () => { promptListeners.delete(listener) } }, [listener])
 }
-
-const listeners = new Set<() => void>()
-let reveal: { sessionId: string; requestId: string } | undefined
-export function openPasswordRequest(request: PasswordRequestView): void {
-  reveal = { sessionId: request.sessionId, requestId: request.requestId }
-  followLink({ kind: 'session', sessionId: request.sessionId, deviceId: request.deviceId })
-  for (const listener of listeners) listener()
-}
-export function watchPasswordReveal(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener) }
-export function pendingPasswordReveal() { return reveal }
-export function passwordRevealCompleted(requestId: string): void { if (reveal?.requestId === requestId) reveal = undefined }
