@@ -16,6 +16,8 @@ export type Space = {
   /** The organization's name; null for a personal account (and for one whose page has not said yet: its email shows). */
   name: string | null
   email: string | null
+  /** The masked number of an account that has no email. */
+  phone: string | null
   unread: boolean
   /** A switch to it found it signed out here: it needs signing in again. */
   signedOut: boolean
@@ -37,12 +39,12 @@ function bridge(): Bridge | null {
 }
 
 const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'personal' ? -1 : 1)
-  || (a.name ?? a.email ?? a.accountId).localeCompare(b.name ?? b.email ?? b.accountId)
+  || (a.name ?? a.email ?? a.phone ?? a.accountId).localeCompare(b.name ?? b.email ?? b.phone ?? b.accountId)
 
 function publish(): void {
   snapshot = listed.map(row => ({
     accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
-    email: row.email, unread: (unread[row.accountId] ?? 0) > 0, signedOut: signedOut.has(row.accountId),
+    email: row.email, phone: row.phone ?? null, unread: (unread[row.accountId] ?? 0) > 0, signedOut: signedOut.has(row.accountId),
   })).sort(ordered)
   for (const listener of [...listeners]) listener()
 }

@@ -1,14 +1,15 @@
 import type { IpcMain, IpcMainInvokeEvent, BrowserWindow } from 'electron'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { externalImportChannels as channels } from '../../../../../src/session/shared/core/session-import/external-conversation-import'
-const deps = vi.hoisted(() => ({ run: vi.fn(), has: vi.fn(() => false), importRow: vi.fn(), list: vi.fn(() => []) }))
+const deps = vi.hoisted(() => ({ cn: false, run: vi.fn(), has: vi.fn(() => false), importRow: vi.fn(), list: vi.fn(() => []) }))
+vi.mock('@gugu/core/shared/region', () => ({ get CN_BUILD() { return deps.cn } }))
 vi.mock('electron', () => ({ app: { getPath: () => '/isolated-profile', on: vi.fn() }, dialog: {} }))
 vi.mock('../../../../external-import/cursor-process', () => ({ runCursorProcess: deps.run }))
 vi.mock('../../../../external-import/store', () => ({ ExternalHistoryStore: class { has = deps.has; import = deps.importRow; list = deps.list } }))
 vi.mock('../../worker-manifest', () => ({ desktopWorkerPath: () => '/cursor-worker.js' }))
 import { registerExternalImportIpc } from '../../../../external-import/ipc'
 
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => { vi.clearAllMocks(); deps.cn = false })
 function setup() {
   const handlers = new Map<string, (...args: any[]) => any>()
   const sender = { mainFrame: {} }
@@ -72,4 +73,16 @@ it('keeps ChatGPT export history from the retired import listable without scanni
   host.call(channels.list, 'chatgpt')
   expect(deps.list).toHaveBeenCalledWith('owner-a', 'chatgpt')
   expect(deps.run).not.toHaveBeenCalled()
+})
+
+it('refuses to read another app’s history in the China edition, and still lists what Gugu already stored', async () => {
+  deps.cn = true
+  const host = setup()
+  const refused = 'This edition does not import from other apps'
+  await expect(host.call(channels.scan)).rejects.toThrow(refused)
+  expect(() => host.call(channels.start)).toThrow(refused)
+  await expect(host.call(channels.next, 'run')).rejects.toThrow(refused)
+  expect(deps.run).not.toHaveBeenCalled()
+  host.call(channels.list, 'cursor')
+  expect(deps.list).toHaveBeenCalledWith('owner-a', 'cursor')
 })

@@ -12,18 +12,54 @@ type RedactionReplacement = string | ((substring: string, ...args: string[]) => 
 const SECRET_KEY_NAMES =
   'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|(?:set-)?cookie';
 
-const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
-  // JSON-quoted key/value: handles both "key":"value" and escaped \"key\":\"value\"
-  [
-    new RegExp(`(\\\\?")(${SECRET_KEY_NAMES})(\\\\?")(\\s*:\\s*)\\\\?"[^"\\\\]*\\\\?"`, 'gi'),
+/**
+ * A longer name that ends in a secret word: `DB_PASSWORD`, `github_token`, `openai_api_key`.
+ * Both repeats are bounded: a hyphen starts a new match, so an unbounded one reads a long hyphenated
+ * line once per hyphen, and every log line passes through here.
+ */
+const PREFIXED_SECRET_NAMES =
+  '(?:[a-z0-9]{1,32}[_-]){1,8}(?:api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|token|password|passphrase|secret)';
+
+/** `_KEY` alone marks a secret only in an environment variable: `primary_key` and `cache_key` are not. */
+const ENV_KEY_NAMES = '(?:[A-Z0-9]+_)+KEY';
+
+/**
+ * What may stand before a name. `\b` is not enough: inside a JSON line the text of a file arrives with
+ * its line breaks written as `\n`, and there is no word boundary between that `n` and the name.
+ */
+const NAME_START = '(^|\\\\[nrt]|[^A-Za-z0-9_])';
+
+/** A quote with JSON structure right after it closes a string that ends in `name=`; it does not open a value. */
+const NOT_A_CLOSING_QUOTE = '(?!\\s*(?:,\\s*\\\\*["{\\[]|[}\\]]\\s*(?:[,}\\]]|$)))';
+
+/** JSON-quoted key/value: handles both "key":"value" and escaped \"key\":\"value\" */
+function jsonPattern(names: string, flags: string): [RegExp, RedactionReplacement] {
+  return [
+    new RegExp(`(\\\\?")(${names})(\\\\?")(\\s*:\\s*)\\\\?"[^"\\\\]*\\\\?"`, flags),
     (_match, openQuote: string, keyName: string, closeQuote: string, separator: string) =>
       `${openQuote}${keyName}${closeQuote}${separator}${openQuote}[REDACTED]${openQuote}`,
-  ],
-  // Unquoted: key=value or key: bearer value
-  [
-    new RegExp(`\\b(${SECRET_KEY_NAMES})(\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,"'}]+`, 'gi'),
-    '$1$2[REDACTED]',
-  ],
+  ];
+}
+
+function assignmentPatterns(names: string, flags: string): Array<[RegExp, RedactionReplacement]> {
+  return [
+    jsonPattern(names, flags),
+    // Quoted value, as .env and TOML files write it: key = "value"
+    [
+      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(\\\\*["'])${NOT_A_CLOSING_QUOTE}[^\\r\\n]*?\\4`, flags),
+      '$1$2$3$4[REDACTED]$4',
+    ],
+    // Unquoted: key=value or key: bearer value. A backslash before a quote is the quoted form inside a
+    // JSON line, handled above; taking it as the value would leave the line unparsable.
+    [
+      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(?:bearer\\s+)?(?!\\\\+["'])[^\\s,"'}]+`, flags),
+      '$1$2$3[REDACTED]',
+    ],
+  ];
+}
+
+/** Secrets that are recognisable wherever they stand. */
+const TOKEN_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   // A cookie header carries several `name=value;` pairs: the whole rest of the line.
   [/\b((?:set-)?cookie)(\s*:\s*)[^\r\n"\\]+/gi, '$1$2[REDACTED]'],
   // PEM blocks (private keys)
@@ -38,6 +74,24 @@ const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   [/\bsk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_OPENAI_KEY]'],
   [/\bxox[baprs]-[A-Za-z0-9-]{20,}\b/g, '[REDACTED_SLACK_TOKEN]'],
   [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]'],
+];
+
+const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
+  ...assignmentPatterns(`${SECRET_KEY_NAMES}|${PREFIXED_SECRET_NAMES}`, 'gi'),
+  ...assignmentPatterns(ENV_KEY_NAMES, 'g'),
+  // A query parameter named just `key` carries a credential.
+  [/([?&]key=)[^&#\s"'\\]+/gi, '$1[REDACTED]'],
+  ...TOKEN_PATTERNS,
+];
+
+/**
+ * For text a person keeps, such as an imported skill: it is not a log line, so a longer name or a quoted
+ * value does not mean a secret there (`DB_PASSWORD = os.environ[...]` is code to keep as written).
+ */
+const CONTENT_SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
+  jsonPattern(SECRET_KEY_NAMES, 'gi'),
+  [new RegExp(`\\b(${SECRET_KEY_NAMES})(\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,"'}]+`, 'gi'), '$1$2[REDACTED]'],
+  ...TOKEN_PATTERNS,
 ];
 
 const PII_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
@@ -62,6 +116,10 @@ function applyRedactions(value: string, patterns: Array<[RegExp, RedactionReplac
 
 export function redactSecrets(value: string): string {
   return applyRedactions(value, SECRET_PATTERNS);
+}
+
+export function redactContentSecrets(value: string): string {
+  return applyRedactions(value, CONTENT_SECRET_PATTERNS);
 }
 
 export function redactPii(value: string): string {

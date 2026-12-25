@@ -288,7 +288,7 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
 const sessionPageViewRequests = { openChat: vi.fn(), openSession: vi.fn() }
 const notificationClicks = vi.hoisted(() => ({
-  listener: null as ((click: { chatId: string | null; unread?: true }) => void) | null,
+  listener: null as ((click: { chatId: string | null; messageId?: string }) => void) | null,
   unsubscribe: vi.fn(),
 }))
 const initialDraftAttachments = vi.hoisted((): Record<string, DraftAttachment[]> => ({}))
@@ -297,7 +297,7 @@ const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted
     kind: 'electron',
     capabilities: { notifications: false, appUpdates: false, sessionHost: true },
     showNotification: vi.fn(),
-    subscribeNotificationClicks: vi.fn((listener: (click: { chatId: string | null; unread?: true }) => void) => {
+    subscribeNotificationClicks: vi.fn((listener: (click: { chatId: string | null; messageId?: string }) => void) => {
       let active = true
       notificationClicks.listener = (click) => { if (active) listener(click) }
       return () => { active = false; notificationClicks.unsubscribe() }
@@ -1587,19 +1587,22 @@ describe('MainLayout: opening a topic on the desktop', () => {
     expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
   })
-  it('opens the unread list for the message card holding several conversations', async () => {
+  it('a tap on a message notification opens its conversation at that message, and leaves the list as it was filtered', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
+    chatStoreMock.chats = [{ id: SRC, kind: 'group', name: '咕咕内测群' }, { id: TOPIC, kind: 'topic', name: '登录页白屏', source_chat_id: SRC }] as never
     await renderMainLayoutWithToast()
     chatStoreMock.setActiveChatId.mockClear()
-    sessionPageViewRequests.openChat.mockClear()
+    chatServiceMock.getMessageById.mockClear()
+    revealRoute.asked.mockClear()
     const filters = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
-    // The notification replaces this global with ['unread']. Restore it with the other stubs after the case.
     vi.stubGlobal(filters, ['group'])
-    await act(async () => { notificationClicks.listener!({ chatId: null, unread: true }) })
-    expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['unread'])
-    expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
-    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    await act(async () => { notificationClicks.listener!({ chatId: TOPIC, messageId: '0b1e7c1a-0000-4000-8000-000000000003' }) })
+    expect(chatStoreMock.setActiveChatId).toHaveBeenCalledExactlyOnceWith(TOPIC)
+    expect(revealRoute.asked).toHaveBeenCalledExactlyOnceWith(TOPIC, '0b1e7c1a-0000-4000-8000-000000000003', 'chats')
+    // Nothing is read before the conversation opens: a tap on a slow or lost line still moves at once.
+    expect(chatServiceMock.getMessageById).not.toHaveBeenCalled()
+    expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['group'])
   })
 })
 

@@ -112,6 +112,19 @@ describe('the message card is told of reads', () => {
     expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['a'], false)
   })
 
+  // A conversation that left my list has no row to be read in; left on the card it stays the one a tap opens.
+  it('takes off a conversation that is no longer in my list, whether it left now or while the app was not running', () => {
+    const reads = createCardReads('me', ['gone-while-away', 'a'])
+    reads([row('a', true), row('b', true)])
+    expect(readChatNotifications).toHaveBeenLastCalledWith('me', ['gone-while-away'], false)
+    readChatNotifications.mockClear()
+    reads([row('a', true)])
+    expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['b'], false)
+    readChatNotifications.mockClear()
+    reads([row('a', true)])
+    expect(readChatNotifications).not.toHaveBeenCalled()
+  })
+
   // Rule 4 (and no stored list): with nothing of mine unread, the card goes, the push service's too; said once each time.
   it('says when nothing is unread, once each time it becomes so, muted conversations aside', () => {
     const reads = createCardReads('me')
