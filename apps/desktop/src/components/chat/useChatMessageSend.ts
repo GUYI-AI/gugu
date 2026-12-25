@@ -8,11 +8,11 @@ import { scheduleComposerFocus } from '@/lib/focusComposer'
 import { rendererLogger } from '@/lib/log'
 import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
-import { revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
+import { mergeIntoDraft, revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
 import { contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
 import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
-import { useChatStore, type DraftAudience } from '../../store/chatContext'
+import { useChatStore, useChatStoreReader, type DraftAudience } from '../../store/chatContext'
 import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -34,6 +34,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
   const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, groupMembers } = props
   const { attachments, mentionTargets } = draft
   const { writeDraft, takeDraftAudience, returnDraftAudience } = useChatStore('writeDraft', 'takeDraftAudience', 'returnDraftAudience')
+  const readStore = useChatStoreReader()
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const { toast } = useToast()
@@ -147,12 +148,20 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
         revokeAttachmentPreviewUrls(attachments)
         if (back && unchanged) submission.revision = draft.revisionOf(draftChatId)
         if (back || (!typed && !files.length)) return attempt.failed(chatSendFailureNotice(files, error, t))
-        // What could not go back is kept in the notice until the person puts it back or closes it.
-        attempt.failed({ ...chatSendFailureNotice(files, error, t, typed), duration: Infinity, action: { label: t('composer.putBack'),
-          onClick: (event?: { preventDefault: () => void }) => {
-            if (putBack()) return
-            event?.preventDefault()
-            toast(t('composer.putBackBlocked'), 'info')
+        // What could not go back is kept in the notice until the person puts it back or closes it. It belongs to
+        // the account that wrote it, and is put back through the store as it is at that click.
+        const account = currentUserId!, chat = chatId!, key = `unsent:${submission.id}`
+        submission.failure.discard()
+        readStore().holdNotice(account, key, { ...chatSendFailureNotice(files, error, t, typed), duration: Infinity,
+          action: { label: t('composer.putBack'), onClick: (event?: { preventDefault: () => void }) => {
+            const store = readStore()
+            if (!store.returnDraftAudience(chat, audience, isWhisper)) {
+              event?.preventDefault()
+              toast(t('composer.putBackBlocked'), 'info')
+              return
+            }
+            mergeIntoDraft(store, chat, { text: typed, mentions, attachments: unsent })
+            store.dropNotice(account, key)
           } } })
       }
 
@@ -187,7 +196,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, writeDraft, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, writeDraft, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale, readStore])
 
   return { sending, handleSend, planFor }
 }

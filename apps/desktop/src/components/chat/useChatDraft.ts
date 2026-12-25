@@ -46,6 +46,14 @@ export function makePendingAttachment(file: File, id: string = crypto.randomUUID
   return withPreviewUrl({ id, file, kind: inferAttachmentKind(file) })
 }
 
+/** Puts unsent words, @s and files in front of what a chat's draft now holds, mounted composer or not. */
+export function mergeIntoDraft(store: Pick<ReturnType<typeof useChatStore>, 'writeDraft' | 'setDraftMentions' | 'setDraftAttachments'>,
+  chatId: string, snapshot: { text: string; mentions: MentionTarget[]; attachments: PendingAttachment[] }): void {
+  store.writeDraft(chatId, { at: 'start', text: snapshot.text })
+  store.setDraftMentions(chatId, (existing) => [...snapshot.mentions, ...existing.filter((m) => !snapshot.mentions.some((r) => r.userId === m.userId))])
+  store.setDraftAttachments(chatId, (existing) => [...toDraftAttachments(snapshot.attachments), ...existing])
+}
+
 const applyUpdate = <T>(u: SetStateAction<T>, prev: T): T => (typeof u === 'function' ? (u as (p: T) => T)(prev) : u)
 
 interface ChatDraft {
@@ -180,9 +188,7 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
   // 合并用的是**写入那一刻**的槽位(函数式更新):persistTo 被发送时的闭包捕获,调用它时这个输入框可能早已卸掉。
   const persistTo = useCallback<ChatDraft['persistTo']>((targetChatId, snapshot) => {
     edited(targetChatId)
-    writeDraft(targetChatId, { at: 'start', text: snapshot.text })
-    setDraftMentions(targetChatId, (existing) => [...snapshot.mentions, ...existing.filter((m) => !snapshot.mentions.some((r) => r.userId === m.userId))])
-    setDraftAttachments(targetChatId, (existing) => [...toDraftAttachments(snapshot.attachments), ...existing])
+    mergeIntoDraft({ writeDraft, setDraftMentions, setDraftAttachments }, targetChatId, snapshot)
   }, [writeDraft, setDraftMentions, setDraftAttachments, edited])
   // 读的是**结算那一刻**的槽位(ref),不是发起发送那次渲染里的值。
   const storedRef = useRef({ draftMentions, draftAttachments })

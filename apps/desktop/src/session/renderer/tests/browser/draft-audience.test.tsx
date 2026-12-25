@@ -5,8 +5,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
-import { Toaster, toast } from 'sonner'
+import { toast } from 'sonner'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { NoticeHost } from '@/components/NoticeHost'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
@@ -28,21 +29,25 @@ import '@/mobile/phone-look.css'
 vi.mock('@/platform', async () => ({ ...(await import('../../../../../../../tests/support/capacitorPlatformTestDouble')), platform: { ...(await import('../../../../../../../tests/support/capacitorPlatformTestDouble')).platform, kind: 'web' } }))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
-vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
+// Members to @, only for the case that names one.
+const roster = vi.hoisted(() => ({ snapshot: null as null | { humans: object[]; agents: object[] } }))
+vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: roster.snapshot, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
 
 const identitiesById = { peer: displayIdentity('peer', { display_name: 'Bo' }), cy: displayIdentity('cy', { display_name: 'Cy' }) }
 const sendMessage = vi.fn(async (): Promise<string | undefined> => undefined)
 const sendAttachments = vi.fn(async (): Promise<string | undefined> => undefined)
-let cases = 0, open: (chatId: string) => void
+let cases = 0, open: (chatId: string) => void, signIn: (accountId: string) => void
 const retracted = new Set<string>()
-// The app's toasts sit over a phone's controls here, so only the case that reads one draws them.
+// Only the cases that read a notice draw the app's notice strip.
 let toasts = false
 
 /** The panel over the draft stores a signed-in account has: what they keep outlives the panel. */
 function Panel({ mobile, main }: { mobile: boolean; main: string }) {
   const [chatId, setChatId] = useState(main)
   open = setChatId
-  const drafts = { ...useDraftStore('user-1'), ...useDraftAttachmentsStore() }
+  const [account, setAccount] = useState('user-1')
+  signIn = setAccount
+  const drafts = { ...useDraftStore(account), ...useDraftAttachmentsStore() }
   const messages = chatId === main ? [message({ id: `${main}-from-bo`, chat_id: main, sender_user_id: 'peer', content: 'for you only', is_whisper: true, to_user_ids: ['user-1'] }),
     message({ id: `${main}-from-cy`, chat_id: main, seq: 2, sender_user_id: 'cy', content: 'for everyone' })]
     .map(one => retracted.has(one.id) ? { ...one, content: '', retracted_at: '2026-12-25T00:00:00Z' } : one) : []
@@ -54,15 +59,15 @@ function Panel({ mobile, main }: { mobile: boolean; main: string }) {
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 const unmount = () => { harness?.cleanup(); harness = undefined }
-afterEach(() => { unmount(); toast.dismiss(); toasts = false; sendMessage.mockReset(); sendAttachments.mockReset(); document.documentElement.removeAttribute('data-phone-shell') })
+afterEach(() => { unmount(); toast.dismiss(); toasts = false; roster.snapshot = null; sendMessage.mockReset(); sendAttachments.mockReset(); document.documentElement.removeAttribute('data-phone-shell') })
 
 async function mount(mobile: boolean, main: string) {
-  await page.viewport(mobile ? 390 : 1200, mobile ? 844 : 790)
+  await page.viewport(mobile ? 390 : 1280, mobile ? 844 : 790)
   setLocalePreference('zh-CN')
   if (mobile) document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
-  await renderWithAppProviders(harness, <LocalizationProvider><Panel mobile={mobile} main={main} />{toasts ? <Toaster position="top-center" /> : null}</LocalizationProvider>)
+  await renderWithAppProviders(harness, <LocalizationProvider><Panel mobile={mobile} main={main} />{toasts ? <NoticeHost /> : null}</LocalizationProvider>)
   await until('the chat is shown', () => !!editor() && document.body.textContent!.includes('for you only'))
 }
 
@@ -329,6 +334,12 @@ it.each([false, true])('files that fail after the box was given another audience
   await write('给另一个人')
   await act(async () => fail(new Error('upload refused')))
   await until('the failed words are shown', () => !!failureNotice()?.textContent!.includes('留着'))
+  // It stands above the line that says whom the next words go to, and that line's way out stays clickable.
+  const exit = () => page.getByRole('button', { name: '改为公开发送' }).element() as HTMLElement
+  await until('the notice leaves the recipient in sight', () => failureNotice()!.getBoundingClientRect().bottom
+    <= document.querySelector('[data-testid="composer-whisper"]')!.getBoundingClientRect().top)
+  const at = exit().getBoundingClientRect()
+  expect(exit().contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2))).toBe(true)
   // It does not go away by itself, and cannot be put into a box that is for someone else.
   await new Promise(done => setTimeout(done, 7_000))
   await putBack()
@@ -351,6 +362,51 @@ it.each([false, true])('files that fail after the box was given another audience
   await send(mobile)
   await until('the files are sent again', () => sendAttachments.mock.calls.length === 2)
   expect(sendAttachments.mock.calls[1]).toEqual([[expect.objectContaining({ name: 'numbers.txt' })], expect.objectContaining({ isWhisper: true, toUserIds: ['peer'], replyToMessageId: `${main}-from-bo` })])
+}, 30_000)
+
+it.each([false, true])('what could not be put back is shown only to the account that wrote it (phone: %s)', async (mobile) => {
+  const main = `account-${++cases}`
+  let fail!: (error: Error) => void
+  sendAttachments.mockImplementationOnce(() => new Promise<string | undefined>((_, reject) => { fail = reject }))
+  toasts = true
+  roster.snapshot = { humans: ['user-1', 'peer', 'cy'].map(id => ({ id, role: 'member', type: 'human', account_status: null })), agents: [] }
+  await mount(mobile, main)
+  await userEvent.click(editor()!)
+  await userEvent.keyboard('@')
+  await until('the member can be named', () => page.getByRole('option', { name: /Bo/ }).elements().length === 1)
+  await page.getByRole('option', { name: /Bo/ }).click()
+  await replyToTheWhisper()
+  await userEvent.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, new File(['numbers'], 'numbers.txt', { type: 'text/plain' }))
+  // The space is typed: a click back into the box can put the caret right against the name.
+  await write(' 留着')
+  await send(mobile)
+  await until('the files are on their way', () => sendAttachments.mock.calls.length === 1)
+  const shown = () => [...document.querySelectorAll('[data-sonner-toast]')].map(one => one.textContent).join()
+  // It fails under another account: nothing of it is shown there.
+  await act(async () => signIn('user-2'))
+  await act(async () => fail(new Error('upload refused')))
+  await new Promise(done => setTimeout(done, 400))
+  expect(shown()).not.toMatch(/留着|numbers/)
+  await act(async () => signIn('user-1'))
+  await until('its account is told', () => !!failureNotice()?.textContent!.includes('留着'))
+  await act(async () => signIn('user-2'))
+  await until('it leaves with the account', () => !/留着|numbers/.test(shown()))
+  await act(async () => signIn('user-1'))
+  await until('it is back with the account', () => !!failureNotice()?.textContent!.includes('留着'))
+  await putBack()
+  await until('the words are back', () => editor()?.textContent?.includes('留着') === true)
+  expect(editor()!.textContent).toContain('@Bo')
+  await until('the @ pick is back in the draft', () => onDisk(main).includes('"mentions":[{"userId":"peer"'))
+  expect(whisperBar()).toContain('悄悄话给 Bo')
+  expect(quoteBar()).toContain('for you only')
+  await send(mobile)
+  await until('the files are sent again', () => sendAttachments.mock.calls.length === 2)
+  expect(sendAttachments.mock.calls[1]).toEqual([[expect.objectContaining({ name: 'numbers.txt' })], expect.objectContaining({ isWhisper: true, toUserIds: ['peer'], replyToMessageId: `${main}-from-bo` })])
+  // Put back once: switching accounts does not raise it again.
+  await act(async () => signIn('user-2'))
+  await act(async () => signIn('user-1'))
+  await new Promise(done => setTimeout(done, 400))
+  expect(failureNotice()).toBeUndefined()
 }, 30_000)
 
 it.each([false, true])('a failed send gives the quote back without taking focus (phone: %s)', async (mobile) => {
