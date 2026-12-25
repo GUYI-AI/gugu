@@ -887,7 +887,7 @@ export default {
       "signInNoAccount": "Open Gugu and sign in with this account; the device will appear above.",
       "steps": {
         "mac1": "Open the downloaded .dmg and drag 咕咕 into Applications.",
-        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Devices → What this computer can do in its Gugu and connect.",
+        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Device control in its Gugu and connect.",
         "windows1": "Run the downloaded installer.",
         "desktop3": "Agents can run on this computer; calendar, files and other actions for the assistant are Mac-only for now.",
         "linux1": "Make it executable: right-click the file → Properties → turn on \"Allow executing file as program\", or run the command below in a terminal.",
