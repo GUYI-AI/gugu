@@ -49,7 +49,7 @@ export function PromptModal({ initialPrompt, onSuccess, onClose }: Props) {
           {initialPrompt ? translate('prompts.edit') : translate('prompts.new')}
         </DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="gap-4 pt-0">
+      <DialogContentArea>
         <FieldGroup>
           <Field>
             <FieldLabel>{translate('prompts.titleLabel')}</FieldLabel>

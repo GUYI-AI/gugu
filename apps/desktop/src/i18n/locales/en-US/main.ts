@@ -220,7 +220,7 @@ export default {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",
     "guguChanged": "Changed in Gugu",
-    "bothChanged": "Both changed · select to replace with the terminal copy",
+    "bothChanged": "Both changed, select to replace with the terminal copy",
     "userAdded": "Added in terminal",
     "userDeleted": "Deleted in terminal · kept in Gugu"
   }
@@ -599,6 +599,12 @@ export default {
     "emailMissingAt": "An email address needs an @.",
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
     "cnAgree": "I am 18 or older and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
+    "cnConsent": {
+      "title": "Terms and privacy",
+      "agree": "Agree and continue",
+      "signOut": "Sign out",
+      "failed": "Could not save. Try again."
+    },
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",

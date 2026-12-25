@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Plus } from '@/lib/icons'
 import { isImeComposing } from '@/lib/ime'
@@ -6,7 +6,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
-import { Dialog as SessionDialog, DialogContent, DialogContentArea, DialogDescription, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
+import { Dialog as SessionDialog, DialogContent, DialogContentArea, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
 import { Field } from '../ui/Field'
 import { useBackLayer } from '../ui/sheetStack'
 import { useToast } from '../toastContext'
@@ -258,22 +258,6 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
   )
 }
 
-/** Whether a scrolling box holds more of itself below what it shows. */
-function useMoreBelow(box: HTMLElement | null) {
-  const [more, setMore] = useState(false)
-  useEffect(() => {
-    if (!box) return
-    const read = () => setMore(box.scrollHeight - box.clientHeight - box.scrollTop > 1)
-    const observer = new ResizeObserver(read)
-    observer.observe(box)
-    for (const child of box.children) observer.observe(child)
-    box.addEventListener('scroll', read, { passive: true })
-    read()
-    return () => { observer.disconnect(); box.removeEventListener('scroll', read) }
-  }, [box])
-  return more
-}
-
 /** The settings pages' dialog: its header and actions stay in view, the middle scrolls (webhooks, bots). */
 export function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   testId: string
@@ -284,20 +268,17 @@ export function WebhookDialog({ testId, title, description, body, actions, onClo
   onClose: () => void
 }) {
   useBackLayer(onClose, true)
-  const [middle, setMiddle] = useState<HTMLDivElement | null>(null)
-  const moreBelow = useMoreBelow(middle)
   // The shared dialog keeps its header and actions in view and scrolls the middle when the keyboard shrinks the screen;
   // a hairline over the actions says there is more of it below (designer 12-12), and goes once it is all read.
   return (
     <SessionDialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent data-testid={testId} className="sm:max-w-[440px]">
-        <DialogHeader className="items-start"><DialogTitle>{title}</DialogTitle></DialogHeader>
-        <DialogContentArea ref={setMiddle} className="gap-3 pb-3">
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <DialogContentArea>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
           {body}
         </DialogContentArea>
-        <div data-slot="dialog-footer" data-more-below={moreBelow || undefined}
-          className={`flex shrink-0 justify-end gap-2 border-t px-6 pt-3 pb-6 ${moreBelow ? 'border-border' : 'border-transparent'}`}>{actions}</div>
+        <DialogFooter>{actions}</DialogFooter>
       </DialogContent>
     </SessionDialog>
   )

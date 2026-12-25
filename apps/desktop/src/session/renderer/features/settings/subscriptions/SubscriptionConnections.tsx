@@ -18,6 +18,7 @@ import {
   Dialog,
   DialogContent,
   DialogContentArea,
+  DialogFooter,
   DialogHeader,
   DialogTitle
 } from '@renderer/lib/ui/dialog'
@@ -585,7 +586,7 @@ export function SubscriptionConnections({
               {translate('subscriptions.connections.addTitle', { provider: agent.name })}
             </DialogTitle>
           </DialogHeader>
-          <DialogContentArea>{connectionForm}</DialogContentArea>
+          <DialogContentArea className="pb-5">{connectionForm}</DialogContentArea>
         </DialogContent>
       </Dialog>
     </>
@@ -816,12 +817,12 @@ function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSi
       <p className="subscription-connection-description">{translate('subscriptions.connections.private')}</p>
     </>}
     {create.error && <p className="subscription-error" role="alert">{errorText(create.error)}</p>}
-    <div className="subscription-connection-form-actions">
-      <Button type="submit" size="sm" disabled={create.isPending}>{create.isPending
+    <DialogFooter className="p-0">
+      {vendorKey && account === 'cli' && <Button type="button" variant="outline" disabled={create.isPending} onClick={onCliSignIn}>{translate('subscriptions.connections.signIn')}</Button>}
+      <Button type="submit" disabled={create.isPending}>{create.isPending
         ? translate('subscriptions.connections.saving') : vendorKey
           ? translate('subscriptions.connections.save') : cliAccount
             ? translate('subscriptions.connections.signIn') : translate('subscriptions.connections.addAndSignIn')}</Button>
-      {vendorKey && account === 'cli' && <Button type="button" size="sm" variant="outline" disabled={create.isPending} onClick={onCliSignIn}>{translate('subscriptions.connections.signIn')}</Button>}
-    </div>
+    </DialogFooter>
   </form>
 }
