@@ -19,7 +19,7 @@ import { Textarea } from '@renderer/lib/ui/textarea';
 import { formatPushErrorDetail } from '../../../utils';
 import { vcsFailureText } from '../../../vcs-failure';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { useNeedsGitHubAccount } from '../hooks/use-github-account';
+import { useOpenablePullRequest } from '../hooks/use-openable-pull-request';
 import { isImeComposing } from '@/lib/ime';
 
 type CommitPhase =
@@ -53,18 +53,14 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
   const backend = workspaceBackend(projectId);
   const [identity, setIdentity] = useState<IdentityDraft | null>(null);
 
-  const needsAccount = useNeedsGitHubAccount();
-  const repositoryUrl = workspace.gitRepository?.pullRequestRepositoryUrl ?? null;
+  const canCreatePr = useOpenablePullRequest() !== null;
 
   if (!diffView || !changesView) return null;
 
   const branchName = workspace.gitWorktree.branchName;
-  const hasOpenPr = sessionView.prStore?.pullRequests.some((p) => p.status === 'open') ?? false;
   const repository = workspace.gitRepository;
   // A machine that reports no repository pushes by its own upstream; a folder without a remote only commits.
   const canPush = repository ? repository.remotes.length > 0 : true;
-  const onBase = repository?.defaultBranch?.branch === branchName;
-  const canCreatePr = Boolean(repositoryUrl) && !needsAccount && Boolean(branchName) && !onBase && !hasOpenPr;
 
   const stageAllIfNeeded = async (): Promise<boolean> => {
     if (!autoStage) return true;

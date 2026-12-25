@@ -1,15 +1,12 @@
 // The pull request composer in the changes panel. Layout and interaction follow Orca's "New PR" composer
 // (stablyai/orca, MIT; rewritten with Gugu's components): inline fields, Draft / Stop beside the heading, one wide
 // primary button, and "Create" drafts first when nothing was written.
-import type { GitBranchRef } from '@gugu/session-core/git';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useMemo, type ReactNode } from 'react';
-import { ChevronDown, GitBranch, GitPullRequest, Sparkles, Square, TriangleAlert } from '@/lib/icons';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { ChevronDown, GitBranch, GitPullRequest, Sparkles, Square, TriangleAlert, X } from '@/lib/icons';
 import { useReplica, valueOf } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
-import { getGitRepositoryStore } from '@renderer/features/projects/stores/project-selectors';
 import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
-import { useLocalBranches } from '@renderer/features/sessions/diff-view/changes-panel/local-branch';
 import { pullRequestDraftable, type PrComposerStore } from '@renderer/features/sessions/diff-view/stores/pr-composer-store';
 import { composerOwnTierAgentName } from '@renderer/features/sessions/session-config/use-composer-model-options';
 import { useSessionViewContext, useWorkspaceId, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
@@ -32,58 +29,10 @@ import { log } from '@renderer/utils/logger';
 import type { PullRequestDraft, PullRequestDraftError } from '@shared/core/pull-requests/pull-request-draft';
 import { parseRepositoryRef } from '@shared/repository-ref';
 import { formatPushErrorDetail } from '../../../../utils';
-import { resolveInitialBaseBranch } from './base-branch';
-import { getTargetRemotes, resolveCreatePrTargetRemote } from './target-remote';
-
-/** `feat/add-pr-composer` → `Add pr composer`. */
-function titleFromBranch(branch: string): string {
-  const words = (branch.split('/').pop() ?? branch).replace(/[-_]+/g, ' ').trim();
-  return words ? words[0]!.toUpperCase() + words.slice(1) : branch;
-}
-
-/** What the title field shows while nothing was typed: the last commit says more about the change than the branch name. */
-function useSuggestedTitle(branchName: string): string {
-  return useLocalBranches()?.lastCommit?.subject || titleFromBranch(branchName);
-}
+import type { PrTarget } from './use-pr-target';
 
 /** AI is not available to this session: creating goes on with what the fields hold. */
 const NOTHING_TO_DRAFT_WITH: ReadonlySet<string> = new Set(['unsupported_harness', 'platform_no_model']);
-
-/** Where the pull request goes: the target repository and base branch, and whether the branch has to be pushed. */
-function usePrTarget(composer: PrComposerStore, projectId: string, repositoryUrl: string, branchName: string) {
-  const repo = getGitRepositoryStore(projectId);
-  const isOnRemote = repo?.isBranchOnRemote(branchName) ?? false;
-  const aheadCount = repo?.getBranchDivergence(branchName)?.ahead ?? 0;
-  const projectRemoteName = repo?.baseRemote.name ?? 'origin';
-  const fallbackRepository = useMemo(() => parseRepositoryRef(repositoryUrl), [repositoryUrl]);
-  const targetRemotes = useMemo(
-    () => (fallbackRepository ? getTargetRemotes(repo?.remotes ?? [], { host: fallbackRepository.host }) : []),
-    [fallbackRepository, repo?.remotes]
-  );
-  const targetRemote = resolveCreatePrTargetRemote({
-    options: targetRemotes,
-    projectRemoteName,
-    selectedRemoteName: composer.targetRemoteName ?? undefined,
-    fallbackRepositoryUrl: repositoryUrl,
-  });
-  const base: GitBranchRef | undefined =
-    composer.baseOverride ??
-    resolveInitialBaseBranch(
-      repo?.remoteBranches ?? [],
-      undefined,
-      repo?.defaultBranch,
-      targetRemote?.remote.name ?? projectRemoteName
-    );
-  return {
-    isOnRemote,
-    needsPush: !isOnRemote || aheadCount > 0,
-    pushRemote: repo?.pushRemote,
-    targetRemotes,
-    targetRemote,
-    targetRepositoryUrl: targetRemote?.repository.repositoryUrl ?? fallbackRepository?.repositoryUrl ?? null,
-    base,
-  };
-}
 
 type CreateOutcome = Parameters<ReturnType<PrComposerStore['startCreating']>>[0];
 
@@ -129,7 +78,7 @@ async function openPullRequest(input: {
 
 /** Why "Create" cannot be pressed, in the order a person would fix it. */
 function blockedReason(
-  { targetRepositoryUrl, base }: { targetRepositoryUrl: string | null; base: GitBranchRef | undefined },
+  { targetRepositoryUrl, base, ownCommits }: PrTarget,
   branchName: string,
   title: string,
   translate: Translate
@@ -137,32 +86,49 @@ function blockedReason(
   if (!targetRepositoryUrl) return translate('pr.noGitHubRemote');
   if (!base) return translate('pr.selectBaseFirst');
   if (base.branch === branchName) return translate('pr.composer.sameBase');
+  if (ownCommits === 0) return translate('pr.composer.noCommits');
   return title.trim() ? null : translate('pr.composer.needTitle');
 }
 
 export const PrComposer = observer(function PrComposer({
   composer,
-  repositoryUrl,
+  target,
   branchName,
 }: {
   composer: PrComposerStore;
-  repositoryUrl: string;
+  target: PrTarget;
   branchName: string;
 }) {
   const { translate } = useSessionMessages();
   const { projectId, sessionId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
   const { diffView } = useWorkspaceSurface();
-  const target = usePrTarget(composer, projectId, repositoryUrl, branchName);
   const { base } = target;
 
   const drafting = composer.requestId !== null;
-  const suggestedTitle = useSuggestedTitle(branchName);
-  const title = composer.title ?? suggestedTitle;
+  const title = composer.title ?? target.suggestedTitle;
   const sameBase = base?.branch === branchName;
+  const nothingToDraft = !base || sameBase || target.ownCommits === 0;
   const blocked = blockedReason(target, branchName, title, translate);
 
   useEffect(() => composer.follow(branchName), [composer, branchName]);
+
+  // Once, when a button opened it: focus goes in, so Escape closes it. The whole form takes it, not a field: a draft
+  // may be taking the fields' place.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!composer.focusWanted || !form.current) return;
+    form.current.focus();
+    composer.focused();
+  }, [composer.focusWanted]);
+
+  const closeOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+    // A list opened from a field is outside this element, and its Escape is its own.
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || composer.creating) return;
+    if (!event.currentTarget.contains(event.target as Node)) return;
+    event.stopPropagation();
+    composer.close(projectId);
+  };
 
   // Some harnesses cannot answer without tools; their sessions get no "Generate".
   const session = getSessionPageStore(projectId, sessionId)?.data;
@@ -178,7 +144,7 @@ export const PrComposer = observer(function PrComposer({
     return composer.draft({ projectId, workspaceId, sessionId, base });
   };
 
-  const requested = draftable && composer.draftRequested && Boolean(base) && !sameBase;
+  const requested = draftable && composer.draftRequested && !nothingToDraft;
   useEffect(() => {
     // Once per request: `draft` is new on every render.
     if (requested) void draft();
@@ -231,23 +197,29 @@ export const PrComposer = observer(function PrComposer({
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2" data-testid="pr-composer" data-confirm-scope>
+    <div ref={form} tabIndex={-1} className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2 outline-none"
+      data-testid="pr-composer" data-confirm-scope onKeyDown={closeOnEscape}>
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1 text-xs font-medium">
           <GitPullRequest className="size-3.5 shrink-0 text-foreground-muted" />
           {translate('pr.composer.heading')}
         </span>
-        {drafting ? (
-          <Button variant="ghost" size="xs" onClick={() => composer.stopDraft(projectId)}>
-            <Square className="size-3" />
-            {translate('pr.composer.stop')}
+        <span className="flex shrink-0 items-center gap-1">
+          {drafting ? (
+            <Button variant="ghost" size="xs" onClick={() => composer.stopDraft(projectId)}>
+              <Square className="size-3" />
+              {translate('pr.composer.stop')}
+            </Button>
+          ) : draftable && (
+            <Button variant="outline" size="xs" disabled={nothingToDraft || composer.creating} onClick={() => void draft()}>
+              <Sparkles className="size-3" />
+              {translate('pr.composer.draft')}
+            </Button>
+          )}
+          <Button variant="ghost" size="icon-xs" aria-label={translate('common.cancel')} disabled={composer.creating} onClick={() => composer.close(projectId)}>
+            <X className="size-3" />
           </Button>
-        ) : draftable && (
-          <Button variant="outline" size="xs" disabled={!base || sameBase || composer.creating} onClick={() => void draft()}>
-            <Sparkles className="size-3" />
-            {translate('pr.composer.draft')}
-          </Button>
-        )}
+        </span>
       </div>
 
       {drafting ? (
@@ -325,7 +297,7 @@ const TargetFields = observer(function TargetFields({
   branchName,
 }: {
   composer: PrComposerStore;
-  target: ReturnType<typeof usePrTarget>;
+  target: PrTarget;
   projectId: string;
   branchName: string;
 }) {
@@ -340,6 +312,7 @@ const TargetFields = observer(function TargetFields({
         remoteOnly
         remoteName={targetRemote?.remote.name}
         branchLabelRemote="short"
+        finalFocus
         trigger={
           <ComboboxTrigger className="hover:bg-row-hover flex w-full items-center gap-1 rounded-sm px-1 py-1 text-left outline-none">
             <span className="shrink-0 text-foreground-passive">{translate('pr.baseBranch')}</span>

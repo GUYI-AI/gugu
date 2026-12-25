@@ -27,8 +27,12 @@ export const pullRequestDraftable = replica({
 export class PrComposerStore {
   /** The branch the fields are for; another branch starts over. */
   branch: string | null = null;
-  /** Opened from the section header or a commit, where the branch alone would not show it. */
+  /** Opened by a button, or given a target by hand: it stays until it is closed. */
   open = false;
+  /** Closed by the person: it no longer shows by itself for this branch. */
+  closed = false;
+  /** A button opened it and it has not taken focus yet. */
+  focusWanted = false;
   /** null = nothing typed or drafted: the field shows the branch name read as words. */
   title: string | null = null;
   body = '';
@@ -53,7 +57,8 @@ export class PrComposerStore {
   created: { url: string; number: number } | null = null;
 
   constructor() {
-    makeAutoObservable(this, { baseOverride: observable.ref });
+    // `showsOn` is read while rendering, so it is not an action: an action's reads are not followed.
+    makeAutoObservable(this, { baseOverride: observable.ref, showsOn: false });
   }
 
   follow(branch: string): void {
@@ -65,6 +70,8 @@ export class PrComposerStore {
   reset(): void {
     this.requestId = null;
     this.open = false;
+    this.closed = false;
+    this.focusWanted = false;
     this.title = null;
     this.body = '';
     this.edited = false;
@@ -84,7 +91,30 @@ export class PrComposerStore {
   openComposer(branch: string): void {
     this.follow(branch);
     this.open = true;
+    this.closed = false;
+    this.focusWanted = true;
     this.created = null;
+  }
+
+  focused(): void {
+    this.focusWanted = false;
+  }
+
+  /** The typed text stays for the next time it is opened. */
+  close(projectId: string): void {
+    this.stopDraft(projectId);
+    this.open = false;
+    this.closed = true;
+    this.draftRequested = false;
+    this.focusWanted = false;
+  }
+
+  /** Opened by hand it stays; by itself it shows for a branch with commits of its own and no pull request. */
+  showsOn(branch: string, { hasPr, ownCommits }: { hasPr: boolean; ownCommits: number }): boolean {
+    const here = this.branch === branch;
+    if (here && this.open) return true;
+    if (hasPr || (here && this.closed)) return false;
+    return ownCommits > 0 || (here && this.created !== null);
   }
 
   requestDraft(branch: string): void {
@@ -103,10 +133,12 @@ export class PrComposerStore {
   }
 
   setBase(branch: GitBranchRef): void {
+    this.open = true;
     this.baseOverride = branch;
   }
 
   setTargetRemote(name: string): void {
+    this.open = true;
     this.targetRemoteName = name;
     this.baseOverride = null;
   }

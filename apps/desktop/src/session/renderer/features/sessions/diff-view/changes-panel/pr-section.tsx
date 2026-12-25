@@ -24,11 +24,12 @@ import {
 } from '../../session-view-context';
 import { ChangesViewModeToggle } from './components/changes-view-mode-toggle';
 import { PrComposer } from './components/pr-entry/pr-composer';
+import { usePrTarget } from './components/pr-entry/use-pr-target';
 import { PullRequestEntry } from './components/pr-entry/pr-entry';
-import { useLocalBranches } from './local-branch';
 import { SectionHeader } from './components/section-header';
 import { useChangesViewMode } from './hooks/use-changes-view-mode';
 import { useNeedsGitHubAccount, useProjectLibraryHost } from './hooks/use-github-account';
+import { useOpenablePullRequest } from './hooks/use-openable-pull-request';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 
@@ -49,7 +50,6 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const pullRequests = prStore?.pullRequests ?? [];
   const currentPr = prStore?.currentPr;
   const onBase = workspace.gitRepository?.defaultBranch?.branch === sessionBranch;
-  const branches = useLocalBranches();
   const showConnectGitHub = useShowModal('githubConnectModal');
   const changesView = sessionView.diffView?.changesView;
   const composer = changesView?.prComposer;
@@ -78,10 +78,12 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   }, [connected, projectId]);
   const noAccount = (syncState?.status === 'error' && syncState.noAccount) || (needsAccount && !syncError);
 
+  const from = useOpenablePullRequest();
+  const target = usePrTarget(composer, repositoryUrl, sessionBranch);
   const openComposer =
-    changesView && composer && sessionBranch && repositoryUrl
+    changesView && composer && from
       ? (asDraft: boolean) => {
-          composer.openComposer(sessionBranch);
+          composer.openComposer(from.branch);
           composer.setAsDraft(asDraft);
           changesView.showPrComposer();
         }
@@ -115,11 +117,10 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   // Read before the page can say there is none.
   const createPrTooltip = translate(onBase ? 'git.createBranchFirst' : hasOpenPr ? 'pr.alreadyOpen' : 'pr.createHint');
 
-  // Shown by itself once the branch has commits of its own and no pull request; the header button opens it otherwise.
-  const asked = composer !== undefined && composer.branch === sessionBranch && (composer.open || composer.created !== null);
-  const composing = composer && sessionBranch && repositoryUrl && !onBase && !needsAccount && !hasOpenPr
-    && (asked || branches?.ahead)
-    && (!currentPr || (composer.open && composer.branch === sessionBranch));
+  const composing = composer && from
+    && composer.showsOn(from.branch, { hasPr: Boolean(currentPr), ownCommits: target.ownCommits ?? 0 })
+    ? { composer, branch: from.branch }
+    : null;
 
   return (
     <>
@@ -144,7 +145,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
                   variant="outline"
                   size="xs"
                   actions={prActions}
-                  disabled={hasOpenPr || onBase || needsAccount || !openComposer}
+                  disabled={!openComposer}
                   icon={<Plus className="size-3" />}
                 />
               </TooltipTrigger>
@@ -168,7 +169,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
       />
       <div className={cn('flex min-h-0 flex-1 flex-col', composing ? 'overflow-y-auto' : 'overflow-hidden')}>
         {composing ? (
-          <PrComposer composer={composer} repositoryUrl={repositoryUrl} branchName={sessionBranch} />
+          <PrComposer composer={composing.composer} target={target} branchName={composing.branch} />
         ) : currentPr ? (
           <PullRequestEntry key={currentPr.url} pr={currentPr} />
         ) : pullRequests.length === 0 ? (
