@@ -1,6 +1,5 @@
 // Server and desktop share main. Dynamically load it after the Electron shim and account paths
 // are installed; a static import runs before the CommonJS loader hook.
-import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import fs from 'node:fs'
 import Module from 'node:module'
 import readline from 'node:readline'
@@ -32,6 +31,8 @@ import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopA
 import { accountAuth, accountServing, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 import { takeWindowAppearance } from './foundation/window-appearance'
+import { cliText } from './server/cli-text'
+import { EXIT_UNKNOWN_COMMAND } from './server/server-exit'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -71,43 +72,12 @@ process.env.GUGU_SERVER_HOME = serverHome
 try {
   ensurePrivateDir(serverHome)
 } catch (error) {
-  stderr(`[server] 数据目录 ${serverHome} 不能用:${error instanceof Error ? error.message : String(error)}`)
+  stderr(`[server] ${cliText().dataDirectoryUnusable(serverHome, error instanceof Error ? error.message : String(error))}`)
   process.exit(1)
 }
 // The first shim lookup caches userData, so each command selects its own directory before it runs.
 
 // Leave this unset here: the supervisor, signed-in account and login commands use different data directories. The shim's first lookup would permanently pin the wrong one.
-const USAGE = `用法:
-  gugu-server                    运行咕咕 server(常驻;一般由系统服务拉起)
-  gugu-server login              ${REMOTE_TUNNEL_OPEN ? '在这台服务器上登录一个咕咕账号(链接 + 短码,不需要浏览器)' : '远程隧道暂未开放:在咕咕桌面用远程 SSH 添加这台机器'}
-                                 一个系统用户只能登录一个咕咕账号;另一个账号请使用另一个系统用户
-  gugu-server login --grant-stdin 用咕咕桌面经 SSH 递来的一次性凭证登录(桌面自动调用,不用手敲)
-  gugu-server login --name 名字   设置这台机器在设备列表里的名称
-  gugu-server logout [邮箱]      退出登录(登录了好几个人时写上是谁)
-  gugu-server status [--json]    看看版本、登录了谁、在不在跑、数据放在哪;登录失效 / 被移除的账号也列出来
-  gugu-server --version          只打出这份咕咕 server 的版本号
-  gugu-server service install    注册常驻服务:SSH 断开不停、重启自己起来(不要 root)
-  gugu-server start              启动已安装的 server 或重新登录后恢复运行
-  gugu-server service uninstall  移除常驻服务
-  gugu-server stop               停掉正在运行的 server(连同各账号的进程)
-  gugu-server selftest           检查这份咕咕 server 在这台机器上能不能跑(原生模块、自带的 tmux)
-  gugu-server prepare-install    安装器核对包与既有安装的环境(不读取账号凭据)
-  gugu-server unregister
-                                 把这台机器从这个账号里移除并注销登录(卸载时自动调用)
-  gugu-server revoke-login <owner> --session-id | --confirmed-session <id>
-                                卸载时报告账号会话，或在桌面确认撤销后清理本地凭据
-  gugu-server link [--adopt-ssh]
-                                 把标准输入输出接到这个账号的咕咕 server 上(远程 SSH:桌面经 SSH 自动调用)
-  gugu-server agent-home status
-  gugu-server agent-home import <provider> [--groups settings,mcp,...]
-  gugu-server agent-home skip <provider>
-  gugu-server open-url <网址或文件>
-                                 在正看着这条会话的咕咕桌面上打开网页(会话进程的 $BROWSER 就是它)
-  gugu-server resume
-                                 通知保留的账号进程恢复连接并立即补收消息
-  gugu-server match-version (--desktop <桌面 id> --version <版本> | --apply <版本>)
-                                 旧桌面兼容入口:查看 current/已准备目标，或确认重启到已准备目标`
-
 function fail(error: unknown): never {
   stderr(`[server] ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
   process.exit(1)
@@ -161,7 +131,7 @@ async function stopServerProcess(pid: number, graceMs: number): Promise<void> {
   const { readRunningServer, stopSystemdService } = await import('./server/server-service')
   if (readRunningServer()?.supervisedBy === 'systemd') {
     stopSystemdService()
-    if (!(await waitForPidExit(pid, graceMs))) throw new Error(`systemd 未能停止 server 进程 ${pid}`)
+    if (!(await waitForPidExit(pid, graceMs))) throw new Error(cliText().stop.systemdDidNotStop(pid))
     return
   }
   const { signalProcessDescendantsSync } = await import('@gugu/session-core/acp/node')
@@ -268,7 +238,7 @@ async function runDeployedAccount(args: string[]): Promise<void> {
   // Compatibility for already deployed supervisors: no home lock, the same main and account lock.
   const userId = args.at(0)
   if (!userId || !/^[a-zA-Z0-9_-]{1,128}$/.test(userId) || !fs.existsSync(path.join(serverHome, 'accounts', userId))) {
-    stderr(`没有这个账号:${userId ?? '(未指定)'}`)
+    stderr(cliText().noSuchAccount(userId))
     process.exit(2)
   }
   await runAccount(userId, path.join(serverHome, 'accounts', userId))
@@ -346,7 +316,7 @@ async function logoutServerAccount(args: string[]): Promise<void> {
   const target = readServerAccount()
   const who = args[0]
   if (!target?.signedIn || (who && target.email !== who && target.userId !== who)) {
-    out(target?.signedIn ? `This server is signed in as ${target.email ?? target.userId}.` : '这台机器上没有登录的账号。')
+    out(target?.signedIn ? `This server is signed in as ${target.email ?? target.userId}.` : cliText().notSignedInHere)
     return process.exit(1)
   }
   // 退的是此刻存着的这一次登录(它的 server 会话;续期不换,重新登录就是另一次)。
@@ -360,7 +330,7 @@ async function logoutServerAccount(args: string[]): Promise<void> {
   else if (pid) {
     try { process.kill(pid, 'SIGTERM') }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
-    if (!(await waitForPidExit(pid, 45_000))) throw new Error(`server 进程 ${pid} 尚未退出，退出登录未完成。`)
+    if (!(await waitForPidExit(pid, 45_000))) throw new Error(cliText().signOutUnfinished(pid))
   }
   // 拿着 server 的登录锁(登录换目录、发布也拿它)和账号锁再看一眼:期间又登录过(另一次会话、另一个账号)就不删。
   const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
@@ -368,10 +338,10 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     () => readServerAccount()?.userId === target.userId && storedLogin(target.userId) === decided,
     () => { removeStoredSession(target.dataDir); writeSignedOutMark(target.dataDir, 'logout') }))
   if (!removed) {
-    out('退出期间这台机器又登录过,新的登录留着,没有删除。')
+    out(cliText().signedInMeanwhile)
     return process.exit(1)
   }
-  return printAndExit(`已退出 ${target.email ?? target.userId}。server 已停止;账号数据保留。`)
+  return printAndExit(cliText().signedOut(target.email ?? target.userId))
 }
 
 function accountStatusOverview(
@@ -392,22 +362,23 @@ function accountStatusOverview(
 async function reportServerStatus(args: string[]): Promise<void> {
   const { describeService, readRunningServer } = await import('./server/server-service')
   const running = readRunningServer()
-  out(`版本:${launcherFact('GUGU_TASK_HOST_VERSION')}`)
-  out(`数据目录:${serverHome}`)
+  const text = cliText().status
+  out(text.version(launcherFact('GUGU_TASK_HOST_VERSION')))
+  out(text.dataDirectory(serverHome))
   // 在跑的那个可能还是旧版本(等空闲才切):版本以它自己的为准,❌ 拿这条命令自己的版本冒充。
-  out(`运行状态:${running ? `在运行(进程 ${running.pid}${running.version ? `,版本 ${running.version}` : ''})` : '没在运行'}`)
-  out(`常驻服务:${describeService()}`)
+  out(text.server(running))
+  out(text.service(describeService()))
   const { formatAccountLines, formatStatusJson } = await import('./server/server-status')
   const { readAccountRuntime, installedPackageVersion } = await import('./server/server-account-runtime')
   // Diagnostic only: an interrupted migration must not look like an empty installation.
   const inventory = inspectAccountLayout(serverHome)
   const migrationRequired = inventory.some(account => account.dir !== path.join(serverHome, 'account'))
-  if (migrationRequired) out(`需要先执行 gugu-server start 迁移账号目录：${inventory.map(account => account.email ?? account.id).join(', ')}`)
+  if (migrationRequired) out(text.needsMigration(inventory.map(account => account.email ?? account.id).join(', ')))
   const { accounts, pidOf } = accountStatusOverview(inventory, migrationRequired, readAccountRuntime)
   for (const line of formatAccountLines(accounts, pidOf)) out(line)
   // 咕咕桌面经 SSH 读的那一份(机器显示离线时,问清是没开机还是登录没了)。
   if (args.includes('--json')) {
-    process.stdout.write(formatStatusJson({ version: launcherFact('GUGU_TASK_HOST_VERSION'), installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
+    process.stdout.write(formatStatusJson({ home: serverHome, version: launcherFact('GUGU_TASK_HOST_VERSION'), installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
   }
   return process.exit(0)
 }
@@ -420,7 +391,7 @@ async function runServiceCommand(args: string[]): Promise<void> {
   }
   if (args[0] === 'uninstall') await uninstallService(out)
   else {
-    stderr(`用法:gugu-server service install | uninstall`)
+    stderr(cliText().usageOf('service install | uninstall'))
     process.exit(2)
   }
   return process.exit(0)
@@ -441,9 +412,9 @@ async function stopServerCommand(): Promise<void> {
   const pid = lockHolder(supervisorDataDir())
   if (pid) await stopServerProcess(pid, 45_000)
   const strays = await stopAccountProcesses()
-  if (!pid && strays.length === 0) return printAndExit('server 没在运行。')
-  out('已停止。')
-  return printAndExit('再次启动请执行 gugu-server start;移除开机自启请执行 gugu-server service uninstall。')
+  if (!pid && strays.length === 0) return printAndExit(cliText().stop.notRunning)
+  out(cliText().stop.stopped)
+  return printAndExit(cliText().stop.next)
 }
 
 async function runRevokeLogin(args: string[]): Promise<void> {
@@ -462,7 +433,7 @@ async function unregisterServerAccount(args: string[]): Promise<void> {
   const i = args.indexOf('--account')
   const requested = i >= 0 ? args[i + 1] : undefined
   if (!account || (i >= 0 && requested !== account.userId)) {
-    stderr(account ? `当前账号是 ${account.email ?? account.userId}，与请求的账号不符。` : '这台机器上尚未配置账号。')
+    stderr(account ? cliText().otherAccount(account.email ?? account.userId) : cliText().noAccountConfigured)
     return process.exit(78)
   }
   const userId = account.userId
@@ -512,7 +483,7 @@ async function matchServerVersion(args: string[]): Promise<void> {
   }))
 }
 
-const printUsage = () => printAndExit(USAGE)
+const printUsage = () => printAndExit(cliText().usage)
 // This prints the invoked binary's version. Status reports the live one, which may wait for idle before changing.
 const printServerVersion = () => printAndExit(launcherFact('GUGU_TASK_HOST_VERSION'))
 
@@ -559,8 +530,8 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
   }
   const handler = commands.get(command ?? 'run')
   if (handler) return handler(args)
-  stderr(`不认识的命令:${command}\n${USAGE}`)
-  return process.exit(2)
+  stderr(`${cliText().unknownCommand(command ?? '')}\n${cliText().usage}`)
+  return process.exit(EXIT_UNKNOWN_COMMAND)
 }
 
 void runCommand(process.argv[2], process.argv.slice(3)).catch(fail)
