@@ -55,7 +55,8 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   get surface(): WebContents { return this.page; }
 
   async startScreen(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
-    await this.stopScreen();
+    // Not awaited: a stop that came in between would be undone by the generation taken after it.
+    void this.stopScreen();
     const generation = ++this.generation;
     const lease = acquireBrowserPage(this.page);
     this.lease = lease;

@@ -96,6 +96,48 @@ describe('local vault ↔ sync engine', () => {
     }
   })
 
+  it('pulls every password again once the local vault was emptied behind it, and only then', async () => {
+    // The account's vault in the cloud, as its functions keep it for one device.
+    let device: Record<string, unknown> | undefined, revision = 0
+    const log: unknown[] = [], shares: unknown[] = [], items = new Map<string, Record<string, unknown>>(), since: unknown[] = []
+    const rpc: SyncRpc = async (name, args) => {
+      if (name === 'password_vault_initialize') {
+        device = { deviceId: args.p_device_id, publicKey: args.p_public_key, status: 'approved', scope: 'full', label: null, platform: null, hostKind: null, commitment: null, approverDeviceId: null, approverNonce: null, deviceNonce: null }
+        log.push(args.p_entry); shares.push({ itemId: null, epoch: 1, sealed: args.p_sealed_key }); return {}
+      }
+      if (name === 'password_vault_save') {
+        items.set(String(args.p_item_id), { itemId: args.p_item_id, version: String(Number(args.p_expected_version) + 1), epoch: 1, wrappedKey: args.p_wrapped_key, ciphertext: args.p_ciphertext, deleted: false, revision: String(++revision) })
+        return { version: items.get(String(args.p_item_id))!.version, revision: String(revision) }
+      }
+      if (!device) return { initialized: false }
+      since.push(args.p_since)
+      return { initialized: true, epoch: 1, revision: String(revision), rotationRequired: false, recovery: false, recoveryPublicKey: null, devices: [device],
+        log: log.slice(Number(args.p_log_since)), shares, items: [...items.values()].filter(item => Number(item.revision) > Number(args.p_since)) }
+    }
+    const { vault, keys, root } = await fixture(async () => {}), deviceId = randomUUID(), unwrap = keys.unwrap
+    /** The App starts: the vault's files as they are, and the sync that remembers what it pulled. */
+    const start = async (open = vault) => {
+      const sync = new VaultSync({ root: syncDirectory(root, owner), ownerId: owner, deviceId, keys, changed() {}, rpc,
+        vault: { syncExport: () => open.syncExport(person), syncApply: changes => open.syncApply(person, changes) } })
+      since.length = 0
+      expect((await sync.refresh()).state).toBe('ready'); await sync.refresh(); await sync.close()
+      return [...since]
+    }
+    await vault.save(person, randomUUID(), input('kept'))
+    await start()
+    expect(await start()).toEqual([1, 1])
+    // A vault that cannot be opened for a while is not an empty one, and does not stop the sync.
+    const closed = vi.spyOn(keys, 'unwrap').mockImplementation(async (wrapped, binding) => { if (binding.includes('gugu-password-vault')) throw new VaultError('CANNOT_UNLOCK'); return unwrap(wrapped, binding) })
+    await vault.lock()
+    expect(await start()).toEqual([1, 1])
+    closed.mockRestore()
+    await vault.dispose(); await rm(join(root, owner), { recursive: true })
+    const { vault: anew } = await fixture(async () => {}, root)
+    expect(await start(anew)).toEqual([0, 1])
+    expect((await anew.syncExport(person)).map(item => item.password)).toEqual(['kept'])
+    expect(await start(anew)).toEqual([1, 1])
+  })
+
   it('requests membership once and reflects a later refusal from the account vault', async () => {
     const remote = {
       initialized: true, epoch: 1, revision: '0', rotationRequired: false, recovery: true,

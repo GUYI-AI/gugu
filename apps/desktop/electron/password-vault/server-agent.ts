@@ -4,10 +4,12 @@ import type { PasswordApproval, PasswordSaveRequest } from '@gugu/core/shared/pa
 import { openPasswordRequest } from './beta-messages'
 import type { SaveProposal } from './beta-save'
 import { httpsOrigin } from './schema'
-import { PASSWORD_DESKTOP_AWAY, PasswordAccountNotShownError, PasswordDesktopAwayError, releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp, type WindowFill } from './server-delivery'
+import { PASSWORD_DESKTOP_AWAY, PasswordAccountNotShownError, PasswordDesktopAwayError, releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp, type WindowFill, type WindowRun } from './server-delivery'
 import { openSealed } from './sync-crypto'
 import { searchCredentials, type AgentCredential, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
+import type { RunInput } from './beta-run'
+import { createAccountPasswordRuns, type AccountRunHost } from './account-runs'
 
 /** Polled while the person may still answer the card on their desktop. */
 const POLL_MS = 3_000
@@ -18,10 +20,12 @@ export interface ServerPasswordHost {
   thisDevice(): Promise<string>
   /** The account's desktops that may keep the vault, likeliest first. */
   desktops(): Promise<string[]>
-  call(deviceId: string, payload: RemoteOp | WindowFill, signal?: AbortSignal): Promise<{ result?: unknown; error?: { code?: unknown } }>
+  call(deviceId: string, payload: RemoteOp | WindowFill | WindowRun, signal?: AbortSignal): Promise<{ result?: unknown; error?: { code?: unknown } }>
   describe(ownerId: string, agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
   deliver(sessionId: string, requestId: string, status: string): Promise<void>
   deliverSave(sessionId: string, requestId: string, status: string, credentialId?: string): Promise<void>
+  /** What a password_run needs here (account-runs.ts); null on a server, which runs none. */
+  runs: Omit<AccountRunHost, 'ask'> | null
   /** This server's private home: the delivery key lives there. */
   home(): string
   /** Signs in in a browser of this server's own; null on a personal computer: its window fills in the Agent's own tab. */
@@ -32,7 +36,7 @@ const unavailable = () => new Error('password_server_unavailable')
 
 /**
  * The password tools on a Gugu server (「本机送」, server-delivery.ts), and in a computer's account process, whose window
- * keeps the vault and the Agent's tabs (it runs nothing yet): the same Agent surface as on a desktop, each step
+ * keeps the vault and the Agent's tabs, and runs its commands (account-runs.ts): the same Agent surface as on a desktop, each step
  * answered by the account's desktop that keeps the vault. The request is opened in the Agent's own session here; the
  * outcome is polled from the desktop and told to that session like a local one.
  */
@@ -49,7 +53,7 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
     const { agentName, sessionTitle } = host.describe(owner, identity.subjectId, identity.sessionId)
     return { deviceId: await host.thisDevice(), sessionId: identity.sessionId, agentId: identity.subjectId, agentName, sessionTitle }
   }
-  async function ask<T>(device: string, payload: RemoteOp | WindowFill, signal?: AbortSignal): Promise<T> {
+  async function ask<T>(device: string, payload: RemoteOp | WindowFill | WindowRun, signal?: AbortSignal): Promise<T> {
     const reply = await host.call(device, payload, signal).catch((error: unknown) => { throw error instanceof PasswordAccountNotShownError ? error : new PasswordDesktopAwayError() })
     if (reply.error?.code === PASSWORD_DESKTOP_AWAY) throw new PasswordDesktopAwayError()
     if (reply.error || reply.result === undefined) throw unavailable()
@@ -108,10 +112,12 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
     return { status: (await ask<{ status: string }>(login.desktop, { op: 'status', caller: who, requestId })).status }
   }
 
+  const runs = host.runs && createAccountPasswordRuns({ ...host.runs, ask: async payload => ask(await host.thisDevice(), payload) })
+
   return Object.freeze({
-    async run() {
-      return { status: 'not_available', retry: false, error: host.privateLogin ? 'password_run works only for agents on a desktop computer, not on a Gugu server.'
-        : 'Gugu cannot run commands with saved secrets on this computer yet. Tell the person; do not retry.' }
+    async run(context: GuguMcpContext, input: RunInput) {
+      if (!runs) return { status: 'not_available', retry: false, error: 'password_run works only for agents on a desktop computer, not on a Gugu server.' }
+      return runs.request(await caller(context), passwordNativeMcpIdentity(context)!.toolScope, input)
     },
     async list(context: GuguMcpContext, search: CredentialSearch = {}) {
       // The desktop answers with this Agent's view of every credential; the search runs here, the same as on a desktop.

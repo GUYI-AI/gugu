@@ -72,7 +72,7 @@ const agent = () => createServerPasswordAgent({
   describe: () => ({ agentName: '研究助理', sessionTitle: '登录' }),
   deliver: async (session, requestId, status) => { expect(session).toBe(sessionId); told.push(`${requestId}:${status}`) },
   deliverSave: async (_session, requestId, status) => { told.push(`${requestId}:${status}`) },
-  home: () => h.root, privateLogin: null,
+  home: () => h.root, privateLogin: null, runs: null,
 })
 const ask = (process: ReturnType<typeof agent>, input: { browserId?: string } = {}) =>
   process.request(context, new AbortController().signal, { url, fill, ...input }) as Promise<{ requestId: string; status: string }>
@@ -211,7 +211,7 @@ describe('a Gugu server and a phone of the account ask a computer whose account 
     ownerId: async () => a, thisDevice: async () => elsewhere, desktops: async () => [device],
     call: (_device, payload) => asked(PASSWORD_AGENT_RPC, payload), describe: () => ({ agentName: '服务器上的助理', sessionTitle: '登录' }),
     deliver: async (_session, requestId, status) => { told.push(`${requestId}:${status}`) }, deliverSave: async (_session, requestId, status) => { told.push(`${requestId}:${status}`) },
-    home: () => h.root, privateLogin: async (_session, { account, password }) => { typed.push({ account, password }); return { status: 'submitted_unconfirmed' } },
+    home: () => h.root, runs: null, privateLogin: async (_session, { account, password }) => { typed.push({ account, password }); return { status: 'submitted_unconfirmed' } },
   })
   const signIn = async (agentThere: ReturnType<typeof server>) => {
     const { items } = await agentThere.list(context) as { items: { credentialId: string }[] }
