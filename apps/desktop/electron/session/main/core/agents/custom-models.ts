@@ -11,7 +11,7 @@ import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contrac
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import type { ConnectionModelList, CustomModelProtocolProbe, DetectCustomModelProtocols, SaveCustomModel, TestCustomModel } from '@gugu/session-core/workspace-server/agent-config';
 import { providerAccountRegistry as registry } from '@main/core/provider-accounts/provider-account-registry-instance';
-import { SecretUnreadableError } from '@main/core/secrets/secret-unreadable';
+import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unreadable';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';

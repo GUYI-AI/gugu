@@ -94,6 +94,8 @@ export function computerPageView(page: WebContents, options: {
   ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown>; allows?(url: string): boolean
   /** A phone's page: a click is a finger's tap. */
   touch?: boolean
+  /** Who holds the page's "leave this page?" when the browser does not wait for an answer (browser-page-dialogs.ts). */
+  leaving?: { leaving(): boolean; answerLeaving(leave: boolean): void }
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
   let counter = 0
@@ -110,6 +112,7 @@ export function computerPageView(page: WebContents, options: {
   const apart = new Map<string, string>()
   /** A dialog the page waits on: nothing else of the page answers until it is answered. */
   let dialog: string | undefined
+  let leave: typeof options.leaving
   let interrupt: ((error: Error) => void) | undefined
   const asks = () => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
   let prepared: Promise<unknown> | undefined
@@ -123,10 +126,11 @@ export function computerPageView(page: WebContents, options: {
         void reach(session).catch(() => { /* It went away again. */ })
       } else if (method === 'Target.detachedFromTarget') {
         for (const [frame, session] of apart) if (session === params.sessionId) apart.delete(frame)
-      } else if (method === 'Page.javascriptDialogClosed') dialog = undefined
+      } else if (method === 'Page.javascriptDialogClosed') { if (!leave) dialog = undefined }
       // A prompt is cancelled by the browser itself.
       else if (method === 'Page.javascriptDialogOpening' && params.type !== 'prompt') {
         dialog = `${String(params.type)} ${JSON.stringify(params.message)}`
+        leave = params.type === 'beforeunload' ? options.leaving : undefined
         interrupt?.(asks())
       }
     })
@@ -140,11 +144,16 @@ export function computerPageView(page: WebContents, options: {
     // so it goes out behind the preparation without waiting for its answers, and waits for them before it says it opened.
     if (action.kind !== 'navigate') await until(prepared, signal)
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
+    const answered = () => { if (leave && !leave.leaving()) dialog = leave = undefined }
+    answered()
     if (action.kind === 'dialog') {
       if (!dialog) throw new Error('The page shows no dialog')
-      await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
-      dialog = undefined
+      if (leave) leave.answerLeaving(action.accept)
+      else await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
+      dialog = leave = undefined
       await settle(signal)
+      // Leaving is the same step again, and the page asks again on the way out.
+      answered()
     }
     if (dialog) throw asks()
     if (action.kind === 'dialog') return undefined
