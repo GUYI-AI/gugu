@@ -1,6 +1,6 @@
 import { makeAutoObservable } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import { CircleAlert } from '@/lib/icons';
 import { onAccountChange } from '@/lib/replica';
@@ -68,7 +68,8 @@ export type MarketListing<Row> = {
 
 /** Keeps the list where it was left, and asks for the next page when `end` scrolls into view. `paused`: something else scrolls. */
 export function useMarketScroll(place: MarketPlace, { key, ready, rest, rows }: MarketListing<unknown>, root: RefObject<HTMLElement | null>, paused = false) {
-  const end = useRef<HTMLDivElement>(null);
+  // The element itself, not a ref to it: a failure takes its place below the rows, and it comes back as another one.
+  const [end, setEnd] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const scroller = ready && !paused ? scrollingAncestor(root.current) : null;
     if (!scroller) return;
@@ -81,14 +82,14 @@ export function useMarketScroll(place: MarketPlace, { key, ready, rest, rows }: 
   const listed = rows?.length;
   // `listed`: a page that does not fill the screen leaves the end in view, and it must be seen again.
   useEffect(() => {
-    if (!more || !end.current) return;
+    if (!more || !end) return;
     const seen = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) place.more(key);
     }, { rootMargin: '120px' });
-    seen.observe(end.current);
+    seen.observe(end);
     return () => seen.disconnect();
-  }, [place, key, more, listed]);
-  return end;
+  }, [place, key, more, listed, end]);
+  return setEnd;
 }
 
 /** The desktop's drawing of a listing, with its categories in the rail. */

@@ -101,6 +101,22 @@ it.each(['desktop', 'phone'] as const)('%s: a page that is refused leaves the li
   expect(document.querySelector('[role="alert"]')).toBeNull()
 })
 
+it.each(['desktop', 'phone'] as const)('%s: a refresh that failed and then worked leaves the end of the list asking for more', async (name) => {
+  const { row, view } = surfaces[name]
+  await renderWithAppProviders(harness, view)
+  await until('the first page is listed', () => rows(row) === 48)
+  busy.add(0)
+  await act(async () => { await queryClient.refetchQueries() })
+  await until('the failure is said', () => !!document.querySelector('[role="alert"]'))
+  await toEnd(); await settle()
+  expect(asked.filter((one) => one !== '0+48')).toEqual([])
+  busy.clear()
+  await act(async () => document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+  await until('the failure is gone', () => !document.querySelector('[role="alert"]'))
+  await toEnd()
+  await until('the next page is listed', () => rows(row) === 96)
+})
+
 it('says so when the desktop page cannot uninstall a skill', async () => {
   await renderWithAppProviders(harness, <SkillPage id="o/r/skill-0" hostKey="local" onBack={() => {}} />)
   await until('the skill is installed', () => !!document.querySelector('[data-testid="skill-uninstall"]'))
