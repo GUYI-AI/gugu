@@ -352,6 +352,20 @@ describe('bringing what the window kept into an account', () => {
       }
     })
 
+    it('take along a picture that only a message still queued names, unless that message stays behind', async () => {
+      const QUEUED = 'aaaaaaaa-0000-4000-8000-000000000003', LATE = 'aaaaaaaa-0000-4000-8000-000000000004'
+      const index = json(root, 'acp-attachments', 'index.json') as unknown[]
+      write([...index, ...[QUEUED, LATE].map(id => ({ ref: { id }, source: { kind: 'copy', storedPath: path.join(root, 'acp-attachments', 'objects', id) } }))], root, 'acp-attachments', 'index.json')
+      for (const id of [QUEUED, LATE]) write(id, root, 'acp-attachments', 'objects', id)
+      for (const [session, id] of [['mine', QUEUED], ['theirs', LATE]] as const) write([{ text: 'look', attachments: [{ id }] }], root, 'acp-attachments', 'prompt-queues', `${session}.json`)
+      await carryMachineHome(machine, path.join(account(B), 'home'), B)
+      write(new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(), account(B), 'home', '.machine-home-carried')
+      await start(A); await start(B)
+      const brought = (id: string) => (json(account(id), 'acp-attachments', 'index.json') as { ref: { id: string } }[]).map(one => one.ref.id)
+      expect([brought(A), brought(B)]).toEqual([[PICTURE, QUEUED], [THEIR_PICTURE]])
+      expect(text(account(A), 'acp-attachments', 'objects', QUEUED)).toBe(QUEUED)
+    })
+
     it('are added to what the account has', async () => {
       write([{ ref: { id: 'new' }, source: { kind: 'copy', storedPath: 'x' } }], account(A), 'acp-attachments', 'index.json')
       await start()

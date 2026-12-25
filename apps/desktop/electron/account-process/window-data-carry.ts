@@ -300,7 +300,8 @@ async function bringAttachments(by: Carrier): Promise<boolean> {
   if (!await present(root)) return false
   const indexOf = (folder: string) => existsSync(path.join(folder, 'index.json')) ? readJson(path.join(folder, 'index.json')) as Attachment[] : []
   const has = indexOf(target), known = new Set(has.map(one => one.ref.id))
-  const named = (await accountsIn(by.windowData)).length === 1 ? null : await idsNamedIn(by.accountData)
+  const queues = queuesOf(by, root)
+  const named = (await accountsIn(by.windowData)).length === 1 ? null : await idsNamedIn(by.accountData, queues.map(file => path.join(root, file)))
   const added: Attachment[] = []
   await mkdir(path.join(target, 'objects'), { recursive: true, mode: 0o700 })
   for (const one of indexOf(root).filter(({ ref, source }) => source.kind === 'copy' && !known.has(ref.id) && (!named || named.has(ref.id)))) {
@@ -309,21 +310,19 @@ async function bringAttachments(by: Carrier): Promise<boolean> {
     if (await present(storedPath)) added.push({ ...one, source: { ...one.source, storedPath } })
   }
   if (added.length) writeWhole(path.join(target, 'index.json'), JSON.stringify([...has, ...added], null, 2))
-  return await bringQueues(by, root, target) || added.length > 0
+  // After what they name.
+  if (queues.length) await mkdir(path.join(target, 'prompt-queues'), { recursive: true, mode: 0o700 })
+  for (const file of queues) await carry(by.copy, path.join(root, file), path.join(target, file))
+  return queues.length + added.length > 0
 }
 
 /** What was queued waits in its session and goes out ahead of the next message: right after the upgrade, not days after it. */
-async function bringQueues(by: Carrier, root: string, target: string): Promise<boolean> {
+function queuesOf(by: Carrier, root: string): string[] {
   const sessions = readDatabase(by.accountData, (db, has) => has('sessions') ? db.prepare('SELECT id FROM sessions').pluck().all() as string[] : []) ?? []
   const queues = sessions.map(id => path.join('prompt-queues', `${encodeURIComponent(id)}.json`)).filter(name => existsSync(path.join(root, name)))
-  if (!queues.length) return false
-  if (Date.now() - carriedAt(by.accountHome) > 24 * 60 * 60_000) {
-    by.warn('left what was queued days ago where it was', { name: 'prompt-queues', count: queues.length })
-    return false
-  }
-  await mkdir(path.join(target, 'prompt-queues'), { recursive: true, mode: 0o700 })
-  for (const file of queues) await carry(by.copy, path.join(root, file), path.join(target, file))
-  return true
+  if (!queues.length || Date.now() - carriedAt(by.accountHome) <= 24 * 60 * 60_000) return queues
+  by.warn('left what was queued days ago where it was', { name: 'prompt-queues', count: queues.length })
+  return []
 }
 
 async function bringFiles(by: Carrier): Promise<boolean> {
@@ -352,10 +351,11 @@ async function dropOthersVaultSync({ accountHome, machineHome, accountId, warn }
   return dropped
 }
 
-/** Every id the account's own records name: its journals, and the turns an earlier build kept in the database. */
-async function idsNamedIn(accountData: string): Promise<Set<string>> {
+/** Every id the account's own records name: its journals, the turns an earlier build kept in the database, and its queues. */
+async function idsNamedIn(accountData: string, queues: string[]): Promise<Set<string>> {
   const ids = new Set<string>()
   const take = (text: string) => { for (const [id] of text.matchAll(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi)) ids.add(id) }
+  for (const file of queues) take(readFileSync(file, 'utf8'))
   for (const folder of [SESSION_JOURNAL_DIR, SESSION_ARCHIVE_DIR]) {
     if (!existsSync(path.join(accountData, folder))) continue
     for (const file of await readdir(path.join(accountData, folder), { recursive: true, withFileTypes: true })) {
