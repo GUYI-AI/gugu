@@ -511,7 +511,7 @@ it('shows a chat that is not running the level its start will send', async () =>
     const effortCapability = names ? codex.capabilities.effort : { ...codex.capabilities.effort, declaredOnlyOptions: {} };
     for (const modelId of ['relay', 'shallow']) for (const recorded of ['persistent', 'xhigh', 'medium']) {
       const ref = { kind: 'custom' as const, connectionId: saved.id, modelId };
-      expect(shownCustomEffort({ customModels, ref, agent: codex, effortCapability, recorded }))
+      expect(shownCustomEffort({ customModels, ref, agent: { id: 'codex', capabilities: codex.capabilities }, effortCapability, recorded }))
         .toBe(await customModelArmedEffort('codex', ref, recorded) ?? undefined);
     }
   }
