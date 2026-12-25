@@ -131,6 +131,11 @@ function supportsVoiceCapture() {
   return typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function' && typeof globalThis.AudioWorkletNode === 'function'
 }
 
+/** Availability only decides whether a call can start: a live call keeps its bar and hang-up, and an ended one its error. */
+function entryShown(canStart: boolean, held: { desktopCall: WindowCall | null; mobileCall: boolean; error: object | null }) {
+  return canStart || held.desktopCall !== null || held.mobileCall || held.error !== null
+}
+
 function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, deviceId, agentId, agentName, panel, panelRef, send, store, turns, mobileState }: VoiceCallEntryProps & { account: string; callerName?: string | null }) {
   const { translate } = useSessionMessages()
   const confirm = useConfirm()
@@ -163,7 +168,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
   useMobileCallLifecycle(call, setAppActive)
 
   useEffect(() => {
-    if (windowOwned || !canProbe || !available) return
+    if (windowOwned || !canProbe) return
     const stop = store && reaction(() => [store.transcriptRevision, desktopIdle(store)], () => {
       const state = store.chatState.transcript.state
       call.current?.observeTranscript(state.committedTurns, state.activeTurnSnapshot ?? undefined, desktopIdle(store))
@@ -172,7 +177,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
       stop?.()
       call.current?.close()
     }
-  }, [windowOwned, canProbe, available, sessionId, store, transport])
+  }, [windowOwned, canProbe, sessionId, store, transport])
 
   const mobileIdle = mobileState?.idle && !mobileState.waiting
   useEffect(() => {
@@ -186,7 +191,9 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
     return windowCall.showEntry(sessionId)
   }, [windowOwned, eligible, sessionId, portalTarget])
 
-  if (!canProbe || !transport || !available || realtime.state === 'unknown') return null
+  const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
+  const mobileCall = !windowOwned && phase !== 'idle'
+  if (!canProbe || !transport || !entryShown(available && realtime.state !== 'unknown', { desktopCall, mobileCall, error })) return null
 
   const start = (mode: 'dual' | 'single') => {
     const defaults = readCallDefaults(account)
@@ -349,8 +356,6 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
   }
 
   const label = translate('voice.call.start')
-  const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
-  const mobileCall = !windowOwned && phase !== 'idle'
   return <>
     <CallNotice {...{ notice, setNotice, account, canUseRealtime, start }} />
     <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, error,

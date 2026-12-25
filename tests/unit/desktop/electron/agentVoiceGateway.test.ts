@@ -90,6 +90,8 @@ it('offers the ordinary call only when the service says so', async () => {
   invoke.mockResolvedValueOnce({ ordinary: { available: false, reason: 'credits_exhausted' } })
   expect(await createVoiceCallGateway(() => ({}) as never).ordinaryAvailable()).toBe(false)
   expect(await createVoiceCallGateway(() => null).ordinaryAvailable()).toBe(false)
+  invoke.mockRejectedValueOnce(new Error('offline'))
+  expect(await createVoiceCallGateway(() => ({}) as never).ordinaryAvailable()).toBe(false)
 })
 
 it('transcribes one WAV on the ticket ingress with the ticket and a request id', async () => {
