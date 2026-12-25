@@ -13,7 +13,7 @@ import {
   githubApiTokenMissing,
   type GitHubApiAuthError,
 } from './github-api-auth-errors';
-import { unreadableAsNone } from '@main/core/secrets/secret-unreadable';
+import { unreadableAsNone } from '../../../../../foundation/secrets/secret-unreadable';
 
 export type GitHubApiAuthContext = {
   accountId?: string;
