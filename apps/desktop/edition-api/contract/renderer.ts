@@ -69,8 +69,6 @@ export interface RendererEdition {
     Membership: ComponentType
     /** Replaces the personal sign-in methods of a managed account. */
     SignInMethods: ComponentType
-    /** Moving an account into or out of an organization. */
-    Migration: ComponentType<{ user: AuthUser }>
   }
   settings: {
     /** Translation key of the `organization` settings section, shown to managed accounts on the phone. */

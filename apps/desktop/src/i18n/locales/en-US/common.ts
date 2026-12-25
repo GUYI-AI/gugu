@@ -72,7 +72,7 @@ export default {
     }
   },
   "connection": {
-    "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
+    "checkDevice": "Open Gugu and check the network on “{{device}}”.",
     "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
     "signInSsh": "“{{device}}” needs you to sign in to SSH again. Choose “Sign-in needed” at the top, and the original agents continue.",
     "online": "Online",

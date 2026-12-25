@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
-import { identityFundingTaskId } from './identity-task-id'
 import { createTaskPayerStore } from './task-payer-store'
 import { hostCopy } from './host-locale-store'
 import { hostText } from '../shared/host-localization'
@@ -367,7 +366,6 @@ export async function issuePlatformModelAccess(input: {
   const prior = input.keepFromAccessSessionId ? await readAccessLedgerEntry(accessLedgerPath(input.keepFromAccessSessionId)) : null
   const home = resolveGuguHome(process.env)
   const payers = createTaskPayerStore(home)
-  const sessionTaskId = input.sessionId ? identityFundingTaskId(auth, input.sessionId) : null
   const body = {
     action: 'issue',
     agent_user_id: input.agentUserId,
@@ -379,12 +377,12 @@ export async function issuePlatformModelAccess(input: {
   }
   const claim = await edition.funding.claim({
     auth, prior: edition.funding.stored(prior), keepFromAccessSessionId: input.keepFromAccessSessionId ?? null,
-    sessionId: input.sessionId, sessionTaskId, request: body,
+    sessionId: input.sessionId, request: body,
     slot: { agentUserId: input.agentUserId, engineId: input.engineId, modelId: input.modelId, protocol: input.protocol,
       providerSessionId: input.providerSessionId ?? null },
     payers, fetch: modelAccessFetch, home,
   })
-  const taskId = claim?.taskId ?? sessionTaskId ?? randomUUID()
+  const taskId = claim?.taskId ?? input.sessionId ?? randomUUID()
   const existing = await payers.read(taskId)
   if (existing && existing.actorUserId !== auth.userId) throw new Error('The task belongs to another account')
   await payers.reserve(claim?.payer ?? { version: 1, taskId, actorUserId: auth.userId, kind: 'personal' })
