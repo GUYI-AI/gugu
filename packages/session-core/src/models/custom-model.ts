@@ -123,8 +123,6 @@ export const customModelMetaSchema = z.object({
   disabledModels: modelEntriesSchema.optional(),
   /** Last nonempty provider list, for editing the connection. It does not enable any models. */
   catalogModels: z.array(z.string()).min(1).optional(),
-  /** What the address's own list said each model is served as (model id → protocols). A model it said nothing about is absent. */
-  modelProtocols: z.record(z.string(), z.array(modelProtocolSchema).min(1)).optional(),
   routes: z.array(customModelRouteSchema).max(100)
     .refine((routes) => new Set(routes.map(({ id }) => id)).size === routes.length, 'Route IDs must be unique').optional(),
   /** The protocol the person picked for a harness (harness id → protocol); a harness not named here takes `matchCustomModel`'s order. */
@@ -208,16 +206,7 @@ export function proposedDefaultEffort(levels: readonly CustomModelEffortLevel[])
 }
 
 const NON_CHAT_MODEL = /embed|rerank|moderation|whisper|tts|speech|transcri|audio|realtime|dall-e|image|seedream|seedance|video|sora|veo|kling|hailuo/i;
-const ENDPOINT_TYPE_PROTOCOLS = new Map<unknown, ModelProtocol>([
-  ['openai', 'openai-chat-completions'], ['openai-response', 'openai-responses'],
-  ['anthropic', 'anthropic-messages'], ['gemini', 'gemini-generate-content'],
-]);
-
-/** The protocols a relay's list says it serves this model as (`supported_endpoint_types`); empty when it does not say. */
-export function listedModelProtocols(entry: { supported_endpoint_types?: unknown }): ModelProtocol[] {
-  const types = entry.supported_endpoint_types;
-  return Array.isArray(types) ? [...new Set(types.flatMap((type) => ENDPOINT_TYPE_PROTOCOLS.get(type) ?? []))] : [];
-}
+const CHAT_ENDPOINT_TYPES = new Set(['openai', 'openai-response', 'anthropic', 'gemini']);
 
 /**
  * Whether a relay's model is one a harness can chat with. Metadata the entry carries wins (Gemini's
@@ -227,7 +216,7 @@ export function chatModel(entry: { id: string; supportedGenerationMethods?: unkn
   const methods = entry.supportedGenerationMethods;
   if (Array.isArray(methods) && !methods.includes('generateContent')) return false;
   const types = entry.supported_endpoint_types;
-  if (Array.isArray(types) && types.length > 0 && !types.some((type) => ENDPOINT_TYPE_PROTOCOLS.has(type))) return false;
+  if (Array.isArray(types) && types.length > 0 && !types.some((type) => CHAT_ENDPOINT_TYPES.has(type))) return false;
   return !NON_CHAT_MODEL.test(entry.id);
 }
 
@@ -336,7 +325,7 @@ export function matchCustomModel(input: {
   allowDefaultModel?: boolean;
   hasModel?: boolean;
   modelId?: string;
-  connection: Pick<CustomModelConnection, 'endpoints' | 'keySaved' | 'harnessProtocols' | 'routes' | 'modelProtocols'>;
+  connection: Pick<CustomModelConnection, 'endpoints' | 'keySaved' | 'harnessProtocols' | 'routes'>;
 }): { endpoint: CustomModelMeta['endpoints'][number]; routeId?: string; converted?: true; reason?: never } | { endpoint?: never; routeId?: never; converted?: never; reason: CustomModelUnavailableReason } {
   if (!input.nativeProtocol) return { reason: 'unsupported' };
   const direct = [input.nativeProtocol, ...(input.protocols ?? [])];
@@ -369,14 +358,7 @@ function selectCustomEndpoint(
     return route.baseUrl ? { protocol: route.outgoing, baseUrl: route.baseUrl } : find([route.outgoing]);
   }
   const chosen = input.harness ? input.connection.harnessProtocols?.[input.harness] : undefined;
-  // An address can serve one model on its Anthropic path and another only on its OpenAI path. The list's own word on this
-  // model picks the path; without it, or when the harness can use none of what it names, the harness's order decides.
-  const served = input.modelId === undefined ? undefined : input.connection.modelProtocols?.[input.modelId];
-  // Relays say `openai` for a channel that answers Responses too (new-api does so for every OpenAI channel), so it never
-  // moves a harness off a Responses path it speaks itself.
-  const responsesToo = served?.includes('openai-chat-completions') && direct.includes('openai-responses');
-  const named = supported.filter((protocol) => served?.includes(protocol) || (responsesToo && protocol === 'openai-responses'));
-  return (chosen && supported.includes(chosen) ? find([chosen]) : undefined) ?? find(named) ?? find(supported);
+  return (chosen && supported.includes(chosen) ? find([chosen]) : undefined) ?? find(supported);
 }
 
 /** Resolve only within the provider addressing reported by this running custom session. */

@@ -1,7 +1,6 @@
 import { CN_BUILD } from '@gugu/core/shared/region';
 import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
@@ -267,9 +266,6 @@ async function readCustomModelForSave(id: string, apiUrl: string): Promise<Store
   return existing;
 }
 
-/** The address's last list and what it said about each model travel together. */
-const rememberedCatalog = ({ catalogModels, modelProtocols }: Pick<CustomModelMeta, 'catalogModels' | 'modelProtocols'>) => ({ catalogModels, modelProtocols });
-
 function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prior: CustomModelMeta | undefined): CustomModelMeta {
   const unverified = input.unverified ?? prior?.unverified;
   return customModelMetaSchema.parse({
@@ -280,7 +276,9 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
     // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
     unverifiedReason: unverified ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
     disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)),
-    ...rememberedCatalog(prior?.catalogModels && !input.apiKey && customModelApiUrl(prior) === apiUrl ? prior : input),
+    catalogModels: prior && !input.apiKey && customModelApiUrl(prior) === apiUrl
+      ? prior.catalogModels ?? input.catalogModels
+      : input.catalogModels,
   });
 }
 
@@ -364,7 +362,7 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
   const target = { endpoint: endpoint.baseUrl, apiKey: key, protocol: endpoint.protocol, env: connectionProbeEnv() };
   const result = await listEndpointModels(target);
   if (result.kind === 'listed' && input.connectionId && !input.apiKey) {
-    await rememberModelCatalog(input.connectionId, key, result, meta =>
+    await rememberModelCatalog(input.connectionId, key, result.models, meta =>
       meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
   }
   // A list says nothing about the named model: Volcengine Ark's coding plan lists models the plan then refuses.
@@ -385,21 +383,21 @@ export async function detectCustomModelProtocols(input: DetectCustomModelProtoco
     baseUrl, apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
   });
   if (probe.models.length && input.connectionId && !input.apiKey) {
-    await rememberModelCatalog(input.connectionId, apiKey, probe, meta => customModelApiUrl(meta) === baseUrl);
+    await rememberModelCatalog(input.connectionId, apiKey, probe.models, meta => customModelApiUrl(meta) === baseUrl);
   }
   const normalized = (endpoints: CustomModelMeta['endpoints']) => endpoints.map((endpoint) => ({ ...endpoint, baseUrl: normalizeModelBaseUrl(endpoint.baseUrl) }));
   return { ...probe, endpoints: normalized(probe.endpoints), ...(probe.refused ? { refused: normalized(probe.refused) } : {}) };
 }
 
-async function rememberModelCatalog(connectionId: string, key: string, { models, modelProtocols }: { models: string[]; modelProtocols?: CustomModelMeta['modelProtocols'] }, sameAddress: (meta: CustomModelMeta) => boolean) {
+async function rememberModelCatalog(connectionId: string, key: string, models: string[], sameAddress: (meta: CustomModelMeta) => boolean) {
   // A request that finished after removal or a credential/address change cannot update the saved catalog.
   await serializeCustomModelWrite(async () => {
     const row = await registry.getAccount(namespace, connectionId);
     const meta = row?.meta?.customModel;
     if (!row || !meta || !isActive(row) || !sameAddress(meta)) return;
-    if (isDeepStrictEqual([meta.catalogModels, meta.modelProtocols], [models, modelProtocols])) return;
+    if (meta.catalogModels?.length === models.length && models.every((model, index) => model === meta.catalogModels?.[index])) return;
     if (await registry.resolveSecret(namespace, connectionId) !== key) return;
-    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models, modelProtocols } } });
+    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models } } });
   }).catch(() => log.warn('[custom-models] could not remember the model list', { connectionId }));
 }
 
@@ -619,8 +617,8 @@ function routeSupportsToolSearch(meta: CustomModelMeta, upstream: CustomModelMet
     && endpoint.protocol === upstream.protocol && normalizeModelBaseUrl(endpoint.baseUrl) === upstream.baseUrl) ?? false;
 }
 
-// @@@launched-path - an engine process keeps the path it was started on, while the record's can change under it (Settings
-// rereads the address's list). A live model change is therefore compared with what this session was launched on.
+// @@@launched-path - an engine process keeps the path it was started on, while a route can put another model on another
+// one (and Settings can change the routes under it). A live model change is compared with what this session was launched on.
 const launchedPaths = new Map<string, { connectionId: string; path: string }>();
 const pathKey = ({ endpoint, routeId }: { endpoint: CustomModelMeta['endpoints'][number]; routeId?: string }) => JSON.stringify([endpoint.protocol, endpoint.baseUrl, routeId]);
 

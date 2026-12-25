@@ -318,27 +318,21 @@ it('remembers nonempty catalogs without enabling them, and clears them when the 
   expect(edited.catalogModels).toBeUndefined();
 });
 
-it('remembers what the list says each model is served as, for a connection saved before it was read', async () => {
-  const { id } = await saveCustomModel({ name: 'Relay', preset: null, endpoints, models: [{ id: 'chat-only' }], apiKey: 'fixture-secret', catalogModels: ['chat-only', 'unsaid'] });
-  stubTransport(async () => Response.json({ data: [{ id: 'chat-only', supported_endpoint_types: ['openai', 'openai-video'] }, { id: 'unsaid' }] }));
-  await detectCustomModelProtocols({ baseUrl: 'https://provider.test/v1', connectionId: id, listOnly: true });
-  expect(await storedCustomModel(id)).toMatchObject({ catalogModels: ['chat-only', 'unsaid'], modelProtocols: { 'chat-only': ['openai-chat-completions'] } });
-});
-
-it('restarts for a model on another path than the session was launched on, also after the list changed under it', async () => {
+it('restarts for a model that a route puts on another path than the session was launched on', async () => {
   const chat = { protocol: 'openai-chat-completions' as const, baseUrl: 'https://relay.test/v1' };
   const anthropic = { protocol: 'anthropic-messages' as const, baseUrl: 'https://relay.test' };
   const relay = { name: 'Relay', preset: null, endpoints: [chat, anthropic], models: [{ id: 'a' }, { id: 'b' }], apiUrl: chat.baseUrl };
-  const { id } = await saveCustomModel({ ...relay, apiKey: 'fixture-secret', catalogModels: ['a', 'b'] });
-  session('live', 'claude', customModelOptionId({ connectionId: id, modelId: 'b' }));
-  expect(await customModelNeedsRestart('live', 'a')).toBe(false);
+  const route = { id: randomUUID(), incoming: 'anthropic-messages' as const, outgoing: 'anthropic-messages' as const };
+  const { id } = await saveCustomModel({ ...relay, apiKey: 'fixture-secret', routes: [route] });
+  session('live', 'claude', customModelOptionId({ connectionId: id, modelId: 'a' }));
+  expect(await customModelNeedsRestart('live', 'b')).toBe(false);
   await resolveCustomModel('claude', 'live');
   for (const model of ['a', 'b', 'relay/a', 'not-saved']) expect(await customModelNeedsRestart('live', model)).toBe(false);
 
-  stubTransport(async () => Response.json({ data: [{ id: 'a' }, { id: 'b', supported_endpoint_types: ['openai'] }] }));
-  await detectCustomModelProtocols({ baseUrl: chat.baseUrl, connectionId: id, listOnly: true });
-  // The process still runs on the Anthropic path: the model it was started with now needs a restart too.
+  // Edited in Settings while the engine runs.
+  await saveCustomModel({ ...relay, id, routes: [{ id: randomUUID(), incoming: 'anthropic-messages', outgoing: 'openai-chat-completions', modelId: 'b' }, route] });
   expect(await customModelNeedsRestart('live', 'b')).toBe(true);
+  expect(await customModelNeedsRestart('live', 'relay/b')).toBe(true);
   expect(await customModelNeedsRestart('live', 'a')).toBe(false);
 });
 

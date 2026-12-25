@@ -90,30 +90,6 @@ describe('custom model protocol matching', () => {
     expect(matchCustomModel({ ...claude, connection: { endpoints: [anthropic], keySaved: true, harnessProtocols: { claude: 'openai-chat-completions' } } })).toEqual({ endpoint: anthropic });
     expect(matchCustomModel({ ...claude, connection: { endpoints: [anthropic, chat], keySaved: true, harnessProtocols: { claude: 'gemini-generate-content' } } })).toEqual({ endpoint: anthropic });
   });
-  it('takes the path the address\'s own list names for this model', () => {
-    const chat = { protocol: 'openai-chat-completions' as const, baseUrl: 'https://relay.test/v1' };
-    const anthropic = { protocol: 'anthropic-messages' as const, baseUrl: 'https://relay.test' };
-    const claude = { harness: 'claude', nativeProtocol: 'anthropic-messages' as const, convertFrom: ['openai-chat-completions' as const] };
-    const connection = { endpoints: [chat, anthropic], keySaved: true, modelProtocols: {
-      'chat-only': ['openai-chat-completions' as const], both: ['openai-chat-completions' as const, 'anthropic-messages' as const],
-      unusable: ['gemini-generate-content' as const],
-    } };
-    expect(matchCustomModel({ ...claude, connection, modelId: 'chat-only' })).toEqual({ endpoint: chat, converted: true });
-    for (const modelId of ['both', 'unusable', 'not-listed']) expect(matchCustomModel({ ...claude, connection, modelId })).toEqual({ endpoint: anthropic });
-    expect(matchCustomModel({ ...claude, connection: { ...connection, harnessProtocols: { claude: 'anthropic-messages' } }, modelId: 'chat-only' })).toEqual({ endpoint: anthropic });
-    const route = { id: connectionId, incoming: 'any' as const, outgoing: 'anthropic-messages' as const };
-    expect(matchCustomModel({ ...claude, connection: { ...connection, routes: [route] }, modelId: 'chat-only' })).toEqual({ endpoint: anthropic, routeId: route.id });
-  });
-  it('keeps a harness on its own Responses path when the list only says `openai`', () => {
-    const chat = { protocol: 'openai-chat-completions' as const, baseUrl: 'https://relay.test/v1' };
-    const responses = { protocol: 'openai-responses' as const, baseUrl: 'https://relay.test/v1' };
-    const anthropic = { protocol: 'anthropic-messages' as const, baseUrl: 'https://relay.test' };
-    const connection = { endpoints: [anthropic, chat, responses], keySaved: true, modelProtocols: { m: ['openai-chat-completions' as const] } };
-    const codex = { harness: 'codex', nativeProtocol: 'openai-responses' as const, convertFrom: ['openai-chat-completions' as const] };
-    const pi = { harness: 'pi', nativeProtocol: 'openai-responses' as const, protocols: ['openai-responses' as const, 'openai-chat-completions' as const] };
-    for (const harness of [codex, pi]) expect(matchCustomModel({ ...harness, connection, modelId: 'm' })).toEqual({ endpoint: responses });
-    expect(matchCustomModel({ ...codex, connection: { ...connection, endpoints: [anthropic, chat] }, modelId: 'm' })).toEqual({ endpoint: chat, converted: true });
-  });
   it.each([
     ['https://open.bigmodel.cn/api/anthropic', 'anthropic-messages'],
     ['https://api.deepseek.com/anthropic/v1', 'anthropic-messages'],

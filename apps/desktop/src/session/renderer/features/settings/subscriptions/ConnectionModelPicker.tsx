@@ -26,17 +26,17 @@ export type ConnectionModelSource =
  */
 export type ModelList =
   | { kind: 'waiting' }
-  | { kind: 'reading'; models?: string[]; modelProtocols?: CustomModelMeta['modelProtocols'] }
-  | { kind: 'listed'; models: string[]; modelProtocols?: CustomModelMeta['modelProtocols']; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
+  | { kind: 'reading'; models?: string[] }
+  | { kind: 'listed'; models: string[]; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'unlisted'; reason: Extract<ConnectionModelList, { kind: 'unlisted' }>['reason']; endpoints?: CustomModelMeta['endpoints']; refused?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'failed'; message: string }
 
 /** The background check's answer as the model list a typed address gives. */
 export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
-  const { models, modelProtocols, failures, endpoints } = probe
+  const { models, failures, endpoints } = probe
   const undecided = failures.flatMap(({ step, reason }) => step !== 'models' && reason !== 'refused' && reason !== 'unauthorized' && reason !== 'model-not-found' ? [step] : [])
   const undecidedField = undecided.length ? { undecided } : {}
-  if (models.length) return { kind: 'listed', models, modelProtocols, endpoints, ...undecidedField }
+  if (models.length) return { kind: 'listed', models, endpoints, ...undecidedField }
   if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...undecidedField }
   // The address answered, just without a list (or only that it does not offer the model it was asked about): the person
   // names the model and the check reruns with it on save.
@@ -50,16 +50,11 @@ export function listedModels(list: ModelList): string[] {
   return list.kind === 'listed' || list.kind === 'reading' ? list.models ?? [] : []
 }
 
-/** What that list said each model is served as. */
-export function listedProtocols(list: ModelList): CustomModelMeta['modelProtocols'] {
-  return list.kind === 'listed' || list.kind === 'reading' ? list.modelProtocols : undefined
-}
-
 // Typed credentials debounce; saved connections read immediately. An address lists models before its slower probe finishes.
 export function useConnectionModelList(machine: string | null, source: ConnectionModelSource | null, listOnly: boolean) {
   const sourceKey = source ? JSON.stringify(source) : ''
   const key = JSON.stringify([machine, sourceKey, listOnly])
-  const [read, setRead] = useState<{ key: string; list: ModelList; models: string[]; modelProtocols?: CustomModelMeta['modelProtocols'] }>()
+  const [read, setRead] = useState<{ key: string; list: ModelList; models: string[] }>()
   useEffect(() => {
     if (!sourceKey) return
     const input = JSON.parse(sourceKey) as ConnectionModelSource
@@ -67,8 +62,7 @@ export function useConnectionModelList(machine: string | null, source: Connectio
     const publish = (list: ModelList) => {
       if (cancelled) return
       const models = listedModels(list)
-      setRead(prior => ({ key, list, ...(models.length ? { models, modelProtocols: listedProtocols(list) }
-        : prior?.key === key ? { models: prior.models, modelProtocols: prior.modelProtocols } : { models: [] }) }))
+      setRead(prior => ({ key, list, models: models.length ? models : prior?.key === key ? prior.models : [] }))
     }
     const delay = 'connectionId' in input && !('baseUrl' in input) ? 0 : 400
     const timer = setTimeout(async () => {
@@ -80,9 +74,9 @@ export function useConnectionModelList(machine: string | null, source: Connectio
             void client.detectCustomModelProtocols({ ...input, listOnly: true }).then((listing) => {
               // Keep a successful early list even if the full check finishes without any names.
               if (cancelled || !listing.success || !listing.data.models.length) return
-              const { models, modelProtocols } = listing.data
-              if (!checked) publish({ kind: 'reading', models, modelProtocols })
-              else setRead(prior => prior?.key === key && !prior.models.length ? { ...prior, models, modelProtocols } : prior)
+              const { models } = listing.data
+              if (!checked) publish({ kind: 'reading', models })
+              else setRead(prior => prior?.key === key && !prior.models.length ? { ...prior, models } : prior)
             }, () => {})
           }
           const result = await client.detectCustomModelProtocols(listOnly ? { ...input, listOnly: true } : input)
@@ -93,7 +87,7 @@ export function useConnectionModelList(machine: string | null, source: Connectio
         const result = await client.testCustomModel(input)
         if (cancelled) return
         const list: ModelList = !result.success ? { kind: 'failed', message: errorText(result.error) }
-          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models, modelProtocols: result.data.modelProtocols }
+          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models }
           : { kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' }
         publish(list)
       } catch (error) {
@@ -108,7 +102,7 @@ export function useConnectionModelList(machine: string | null, source: Connectio
   // Switching source must show reading immediately. Never display models fetched for the previous source.
   if (sourceKey && read?.key === key) return read
   const list: ModelList = { kind: sourceKey ? 'reading' : 'waiting' }
-  return { list, models: [], modelProtocols: undefined }
+  return { list, models: [] }
 }
 
 // #1866 Suggestions may be absent or incomplete. Keep the last list for the same address/key while the user types,
