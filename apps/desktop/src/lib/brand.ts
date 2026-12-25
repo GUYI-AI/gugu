@@ -53,11 +53,17 @@ export interface OrganizationBrand {
 const ICON = publicAssetPath("/assets/app/gugu-icon-512.png")
 const SMALL_ICON = publicAssetPath("/assets/app/gugu-icon-small.png")
 
+/** The second line beside the slogan speaks of whoever the brand names. */
+const offer = (name: Localized): Localized => ({
+  "zh-CN": `你想做的，${name["zh-CN"]}帮你做到。`, "en-US": `What you want to do, ${name["en-US"]} helps you get done.`,
+})
+const NAME: Localized = { "zh-CN": "咕咕", "en-US": "Gugu" }
+
 export const DEFAULT_BRAND: Brand = {
-  name: { "zh-CN": "咕咕", "en-US": "Gugu" },
+  name: NAME,
   wordmark: "咕咕",
   slogan: { "zh-CN": "别自己做，\n让 AI 来。", "en-US": "Don't do it yourself.\nLet AI." },
-  subtitle: { "zh-CN": "你想做的，咕咕帮你做到。", "en-US": "What you want to do, Gugu helps you get done." },
+  subtitle: offer(NAME),
   word: "gugu",
   icon: { light: ICON, dark: ICON },
   iconSmall: { light: SMALL_ICON, dark: SMALL_ICON },
@@ -89,17 +95,19 @@ export function spell({ word, name }: Pick<OrganizationBrand, "word" | "name">):
 
 const everywhere = (text: string): Localized => ({ "zh-CN": text, "en-US": text })
 
-function dress(own: OrganizationBrand | null): Brand {
+/** The whole brand an organization's choices make, stored or still a draft: what is left empty stays the app's own. */
+export function dressBrand(own: OrganizationBrand | null): Brand {
   if (!own) return DEFAULT_BRAND
   const base = DEFAULT_BRAND
+  const name = own.name ? everywhere(own.name) : base.name
   // One uploaded mark serves both themes.
   const light = own.logo ?? own.logoDark, dark = own.logoDark ?? own.logo
   const mark = light && dark ? { light, dark } : null
   return {
-    name: own.name ? everywhere(own.name) : base.name,
+    name,
     wordmark: own.name || base.wordmark,
     slogan: own.slogan ? everywhere(own.slogan) : base.slogan,
-    subtitle: own.slogan ? everywhere("") : base.subtitle,
+    subtitle: own.slogan ? everywhere("") : offer(name),
     word: spell(own) || base.word,
     icon: mark ?? base.icon,
     iconSmall: mark ?? base.iconSmall,
@@ -124,7 +132,7 @@ let current: Brand | undefined
 const listeners = new Set<() => void>()
 
 export function brand(): Brand {
-  return current ??= dress(organizationBrand())
+  return current ??= dressBrand(organizationBrand())
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -134,7 +142,7 @@ const usable = (colors: BrandColors): boolean => HEX.test(colors.fill) && HEX.te
 export function setBrand(given: OrganizationBrand | null): void {
   // Any other spelling of a colour keeps the app own, instead of breaking what builds on the six digits.
   const next = given?.accent && !(usable(given.accent.light) && usable(given.accent.dark)) ? { ...given, accent: null } : given
-  current = dress(next)
+  current = dressBrand(next)
   if (next) localStorage.setItem(BRAND_KEY, JSON.stringify(next))
   else {
     localStorage.removeItem(BRAND_KEY)

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BRAND_KEY, BRAND_POSTER_KEY, DEFAULT_BRAND, brand, inLanguage, inTheme, organizationBrand, setBrand, spell, subscribeBrand, type OrganizationBrand } from '../../../apps/desktop/src/lib/brand'
+import { BRAND_KEY, BRAND_POSTER_KEY, DEFAULT_BRAND, brand, dressBrand, inLanguage, inTheme, organizationBrand, setBrand, spell, subscribeBrand, type OrganizationBrand } from '../../../apps/desktop/src/lib/brand'
 
 const own: OrganizationBrand = { name: '青澜工作台', slogan: '', word: '', logo: 'data:light', logoDark: null, accent: null, emptyBare: false }
 
@@ -36,7 +36,8 @@ describe('organization brand', () => {
   it('lays what was set over the app own brand, field by field', () => {
     setBrand({ ...own, logo: null })
     expect(brand()).toEqual({ ...DEFAULT_BRAND, name: { 'zh-CN': '青澜工作台', 'en-US': '青澜工作台' }, wordmark: '青澜工作台', word: '青澜',
-      posterDot: false, repo: null })
+      posterDot: false, repo: null,
+      subtitle: { 'zh-CN': '你想做的，青澜工作台帮你做到。', 'en-US': 'What you want to do, 青澜工作台 helps you get done.' } })
     setBrand({ ...own, name: '', slogan: '一起交付' })
     expect(inLanguage(brand().name, 'zh-CN')).toBe('咕咕')
     expect(inLanguage(brand().name, 'en-US')).toBe('Gugu')
@@ -62,5 +63,14 @@ describe('organization brand', () => {
     [{ word: '', name: 'Northwind Traders' }, 'Northwin'],
   ])('spells %o as %s', (input, word) => {
     expect(spell(input)).toBe(word)
+  })
+
+  it('speaks of the organization in the second line, and dresses a draft without storing it', () => {
+    const draft = dressBrand({ ...own, name: 'Acme', slogan: '' })
+    expect(inLanguage(draft.subtitle, 'zh-CN')).toBe('你想做的，Acme帮你做到。')
+    expect(inLanguage(draft.subtitle, 'en-US')).toBe('What you want to do, Acme helps you get done.')
+    expect(organizationBrand()).toBeNull()
+    expect(brand()).toBe(DEFAULT_BRAND)
+    expect(inLanguage(DEFAULT_BRAND.subtitle, 'zh-CN')).toBe('你想做的，咕咕帮你做到。')
   })
 })
