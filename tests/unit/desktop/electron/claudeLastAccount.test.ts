@@ -47,3 +47,21 @@ it('starts all the same when it cannot be kept', async () => {
   expect(await start()).toBe(true)
   expect(existsSync(kept())).toBe(false)
 })
+
+// Which accounts get what the window kept (window-data-carry.ts) is settled at the same moment.
+it('keeps the accounts this computer has at the first start with account processes, and no later ones', async () => {
+  const [A, B, C] = ['a', 'b', 'c'].map(letter => `${letter.repeat(8)}-0000-4000-8000-000000000000`) as [string, string, string]
+  const before = path.join(home, 'userData', 'accounts-before.json')
+  for (const id of [A, B]) {
+    mkdirSync(path.join(home, 'userData', 'accounts', id), { recursive: true })
+    writeFileSync(path.join(home, 'userData', 'accounts', id, 'gugu4.db'), '')
+  }
+  signedIn(B)
+  await start()
+  expect(existsSync(before)).toBe(false)
+  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1')
+  await start()
+  signedIn(C)
+  await start()
+  expect(JSON.parse(readFileSync(before, 'utf8'))).toEqual({ accounts: [A, B], since: null })
+})
