@@ -440,6 +440,7 @@ describe('useAgentInstallationStatuses invalidate', () => {
     const keys = [
       agentInstallationStatus.key(null),
       agentsMetadata.key(null),
+      agentReplicas.offeredAgents.key(null),
       managementAgents.key(null),
       managementAgent.key(null, 'claude'),
       agentIcons.key(null),

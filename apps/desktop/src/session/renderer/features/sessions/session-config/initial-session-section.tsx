@@ -1348,6 +1348,7 @@ function initialSessionEffortOptions({
     state: (targetPlatform || customModelRefFromOption(targetModel)) && capabilities?.effort?.kind === 'model-catalog' ? targetCatalog ?? { kind: 'unknown' }
       : targetCatalog?.kind === 'ready' && targetModel && targetCatalog.selected === runtimeModelId(targetModel) ? targetCatalog : harnessCatalogState,
     effortCapability: capabilities?.effort,
+    agent: providerId && capabilities ? { id: providerId, capabilities } : undefined,
     staticModelsCapability,
     model: targetModel,
     platformModel: targetPlatform,
