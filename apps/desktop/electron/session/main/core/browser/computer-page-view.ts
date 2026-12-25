@@ -131,13 +131,16 @@ export function computerPageView(page: WebContents, options: {
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
     await (prepared ??= prepare(signal))
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
-    if (leave && !leave.leaving()) dialog = leave = undefined
+    const answered = () => { if (leave && !leave.leaving()) dialog = leave = undefined }
+    answered()
     if (action.kind === 'dialog') {
       if (!dialog) throw new Error('The page shows no dialog')
       if (leave) leave.answerLeaving(action.accept)
       else await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
       dialog = leave = undefined
       await settle(signal)
+      // Leaving is the same step again, and the page asks again on the way out.
+      answered()
     }
     if (dialog) throw asks()
     if (action.kind === 'dialog') return undefined

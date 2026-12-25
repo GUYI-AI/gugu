@@ -79,11 +79,13 @@ describe('working a page', () => {
   })
 
   it('answers "leave this page?" where it is kept when the browser did not wait for an answer', async () => {
-    const leaving = { open: true, leaving: () => leaving.open, answerLeaving: vi.fn(() => { leaving.open = false }) }
-    const view = open({ 'Page.navigate': () => new Promise(() => setTimeout(() => {
+    const asks = (result: boolean) => {
       heard.tell('Page.javascriptDialogOpening', { type: 'beforeunload', message: '' })
-      heard.tell('Page.javascriptDialogClosed', { result: false })
-    })) }, leaving)
+      heard.tell('Page.javascriptDialogClosed', { result })
+    }
+    // Leaving is the step done again: the page asks a second time, and is let go.
+    const leaving = { open: true, leaving: () => leaving.open, answerLeaving: vi.fn(() => { leaving.open = false; asks(true) }) }
+    const view = open({ 'Page.navigate': () => new Promise(() => setTimeout(() => asks(false))) }, leaving)
     await expect(view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)).rejects.toThrow('beforeunload')
     await view.act({ kind: 'dialog', accept: true }, signal)
     expect(leaving.answerLeaving).toHaveBeenCalledWith(true)
