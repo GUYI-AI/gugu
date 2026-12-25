@@ -52,9 +52,8 @@ let host: HTMLDivElement;
 const used: { expert: string; prompt?: string }[] = [];
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // What jsdom has not: the beads are drawn by the browser alone.
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  // Reduced motion: jsdom has no `Element.animate`.
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
   queryClient.clear();
   used.length = 0;
   db.experts = [
@@ -230,10 +229,12 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   await click(copy);
   expect(clipboard.write).toHaveBeenCalledWith(prompt());
   expect(copy.textContent).toBe(t('forge.copied'));
-  // Taking a material off its bead changes the prompt, so what was copied is no longer what is shown.
-  await click(host.querySelector('[data-bead="skill:s1"] button'));
+  expect(host.querySelectorAll('[data-testid=expert-forge-collage] > *')).toHaveLength(3);
+  // One face of all three; taking a material away changes the prompt, so what was copied is no longer what is shown.
+  await click(host.querySelector('[data-material="skill:s1"] button'));
   expect(prompt()).not.toContain('release-notes');
   expect(copy.textContent).toBe(t('forge.copy'));
+  expect(host.querySelector('[data-testid=expert-forge-collage]')).toBeNull();
 });
 
 it('the forge leads to the skill market, also with no skill yet, and a search looks through every shelf', async () => {
