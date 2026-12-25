@@ -22,6 +22,5 @@ export const CODEX_EFFORT_OPTIONS = {
  * `reasoning.effort: "disabled"` and keeps going on long tasks, measured with 0.180.0), so it is never listed for every model.
  */
 export const CODEX_DECLARED_EFFORT_OPTIONS = {
-  // 0.153.0 is the first tested to send it as `reasoning.effort: "disabled"`; 0.147.0 sends the word itself, 0.136.0 does not start on it.
-  persistent: { name: '持续', description: '长时间持续工作，适合长任务。', minimumCliVersion: '0.153.0' },
+  persistent: { name: '持续', description: '长时间持续工作，适合长任务。' },
 } as const;

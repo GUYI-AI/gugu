@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { CONVERSION_PREFERENCE, chatModel, customModelAcceptsImages, customModelCatalogLevels, customModelDefaultEffort, customModelEfforts, customModelEntrySchema, customModelMetaSchema, proposedDefaultEffort, customModelOptionId, customModelRefFromOption, customModelRuntimeOption, customModelServedEntry, detectModelProtocol, installedEffortCapability, matchCustomModel, modelEndpointSchema, normalizeModelBaseUrl, runtimeModelId, sessionModelSelectionSchema } from './custom-model';
+import { CONVERSION_PREFERENCE, chatModel, customModelAcceptsImages, customModelCatalogLevels, customModelDefaultEffort, customModelEfforts, customModelEntrySchema, customModelMetaSchema, proposedDefaultEffort, customModelOptionId, customModelRefFromOption, customModelRuntimeOption, customModelServedEntry, detectModelProtocol, matchCustomModel, modelEndpointSchema, normalizeModelBaseUrl, runtimeModelId, sessionModelSelectionSchema } from './custom-model';
 import { officialEndpointsAt, providerPresets } from './provider-presets';
 
 const connectionId = '481825a8-60b9-4c83-8d1b-f104e3db0269';
@@ -174,7 +174,7 @@ describe('custom model thinking levels', () => {
     expect(customModelEfforts({ effortCatalog, thinking: false }, harness)).toBeNull();
     expect(customModelEfforts({ efforts: ['high'], thinking: false }, harness)).toBeNull();
   });
-  const persisting = { ...harness, declaredOnlyOptions: { persistent: { minimumCliVersion: '0.153.0' } } };
+  const persisting = { ...harness, declaredOnlyOptions: { persistent: {} } };
   it('offers Persistent only where it is checked and the engine declares it', () => {
     expect(customModelEfforts({ efforts: ['high'], persistent: true }, persisting)).toEqual(['high', 'persistent']);
     expect(customModelEfforts({ efforts: [], persistent: true }, persisting)).toEqual(['persistent']);
@@ -183,13 +183,6 @@ describe('custom model thinking levels', () => {
     expect(customModelEfforts({ efforts: ['high'], persistent: true }, harness)).toEqual(['high']);
     expect(customModelEfforts({ efforts: ['high'], persistent: true }, { kind: 'model-catalog' })).toEqual(['high']);
     expect(customModelEfforts({ efforts: [], persistent: true }, { kind: 'model-catalog' })).toBeNull();
-  });
-  it('drops Persistent for a CLI older than the first that sends it', () => {
-    const offered = (version: string | null) => customModelEfforts({ efforts: ['high'], persistent: true }, installedEffortCapability(persisting, version));
-    expect(offered('0.153.0')).toEqual(['high', 'persistent']);
-    expect(offered('0.147.0')).toEqual(['high']);
-    expect(offered('0.136.0')).toEqual(['high']);
-    expect(offered(null)).toEqual(['high']);
   });
   it('drops Persistent for a connection the engine only reaches through the converter', () => {
     const codex = { id: 'codex', capabilities: { modelProtocols: ['openai-responses' as const], customModel: { convertFrom: ['openai-chat-completions' as const] } } };

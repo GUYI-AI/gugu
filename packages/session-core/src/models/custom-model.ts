@@ -1,4 +1,3 @@
-import semver from 'semver';
 import { z } from 'zod';
 import type { HarnessWireProtocol } from '../agents/plugins/capabilities/platform';
 import type { SessionBundleDescriptor } from '../agents/plugins/capabilities/session-bundle-descriptor';
@@ -171,15 +170,7 @@ export function customModelThinks(entry: Pick<CustomModelEntry, 'thinking'> | un
   return entry?.thinking ?? CUSTOM_MODEL_THINKING_DEFAULT;
 }
 
-type HarnessEffort = { kind: string; effortOptions?: Record<string, unknown>; declaredOnlyOptions?: Record<string, { minimumCliVersion?: string }> };
-
-/** The capability with only the declared-only levels the installed CLI knows: an older one rejects the word, or does not start. */
-export function installedEffortCapability<T extends HarnessEffort | undefined>(harnessEffort: T, version: string | null | undefined): T {
-  if (!harnessEffort?.declaredOnlyOptions) return harnessEffort;
-  const known = Object.entries(harnessEffort.declaredOnlyOptions).filter(([, { minimumCliVersion }]) =>
-    !minimumCliVersion || Boolean(version && semver.valid(version) && semver.gte(version, minimumCliVersion)));
-  return { ...harnessEffort, declaredOnlyOptions: Object.fromEntries(known) } as T;
-}
+type HarnessEffort = { kind: string; effortOptions?: Record<string, unknown>; declaredOnlyOptions?: Record<string, unknown> };
 
 /** The capability a custom model's levels are read in: the engine's list, plus its declared-only levels this model has. */
 export function customModelEffortCapability<T extends HarnessEffort | undefined>(

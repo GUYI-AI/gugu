@@ -21,7 +21,8 @@ export async function platformCreationFastGroup(provider: string, model: string,
   }
 }
 
-async function readCodexModelMetadata(): Promise<string> {
+/** This computer's codex, asked for its own model table (`codex debug models --bundled`). */
+export async function readCodexModelMetadata(): Promise<string> {
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
   const { cli, agentEnv } = await resolveLocalAcpSpawnContext('codex');
   const launch = planDirectSpawn(cli, ['debug', 'models', '--bundled'], { env: agentEnv });
