@@ -3420,6 +3420,21 @@ describe('the permission picked in the box is the one the agent starts with', ()
       expect(mocks.archiveSession).not.toHaveBeenCalled();
     });
 
+    it('makes another agent after 5 s when its machine does not answer', async () => {
+      const draft = await failOnce();
+      mocks.sessionSnapshot.mockReturnValue(new Promise(() => {}));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await send();
+        await act(() => vi.advanceTimersByTimeAsync(4_900));
+        expect(mocks.createSession).toHaveBeenCalledOnce();
+        await act(() => vi.advanceTimersByTimeAsync(5_200));
+        expect(mocks.createSession).toHaveBeenCalledTimes(2);
+        expect([draft.creating, draft.prompt]).toEqual([false, '']);
+        expect(mocks.archiveSession).not.toHaveBeenCalled();
+      } finally { vi.useRealTimers(); }
+    });
+
     it('opens the first agent when the message reached it after all, and sends nothing', async () => {
       const draft = await failOnce({ meanwhile: 'the second' });
       const { id } = madeAs()[0]!;

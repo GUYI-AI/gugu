@@ -29,6 +29,7 @@ import { firstTurnTransportOf } from './first-turn-transport';
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { creationMessageId } from '@shared/core/sessions/session-life';
 import { inputShown } from '@session-chat/state/pending-prompt';
+import { withTimeout } from '@gugu/session-shared';
 import { leaveSessionView } from '../leave-session-view';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type SubmittedComposerDraft, type UnsentAgent } from '../composer-drafts';
@@ -133,10 +134,10 @@ async function sendFirstMessage(message: { projectId: string; sessionId: string;
   taken();
 }
 
-/** What its machine holds of an agent whose first message never went; null: that cannot be read. */
+/** What its machine holds of an agent whose first message never went; null: that cannot be read, or not within 5 s (the send waits for it). */
 async function recordOf({ projectId, sessionId }: UnsentAgent) {
   try {
-    const read = await rpcOn(machineRegistry.machineOf(projectId) ?? null).sessionTimeline.sessionSnapshot({ conversationId: sessionId });
+    const read = await withTimeout(rpcOn(machineRegistry.machineOf(projectId) ?? null).sessionTimeline.sessionSnapshot({ conversationId: sessionId }), 5_000);
     return read.ok ? read.value : null;
   } catch { return null; }
 }
