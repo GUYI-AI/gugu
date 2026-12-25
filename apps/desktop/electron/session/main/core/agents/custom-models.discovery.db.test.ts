@@ -18,7 +18,7 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 // The host injects the login-shell snapshot; the user's own shell must not decide what these tests find.
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
-const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys } = await import('./custom-models');
+const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, resolveCustomModelLaunch } = await import('./custom-models');
 
 const KEY = 'sk-live-0123456789abcdefWXYZ';
 const ROTATED = 'sk-live-ffffffffffffffffQRST';
@@ -464,4 +464,17 @@ it('refuses to start on a key that cannot be decrypted, by its reason, until the
   expect((await resolveCustomModel('codex', 's'))?.models[0]).toBe('m');
   reading.mockRejectedValue(new Error('LOCKED'));
   await expect(resolveCustomModel('codex', 's')).rejects.toThrow(/^LOCKED$/);
+});
+
+it('starts Pi with the readable models while another saved key cannot be read', async () => {
+  const locked = await saveCustomModel({ name: 'Locked', apiKey: KEY, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [{ id: 'm' }] });
+  const open = await saveCustomModel({ name: 'Open', apiKey: ROTATED, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://open.example.test/v1' }], models: [{ id: 'n' }] });
+  session('pi-s', 'pi', customModelOptionId({ connectionId: open.id, modelId: 'n' }));
+  const offered = async () => {
+    const launch = await resolveCustomModelLaunch('pi', 'pi-s');
+    return launch && 'piProviders' in launch ? launch.piProviders.flatMap((provider) => provider.models.map((model) => model.id)).sort() : null;
+  };
+  expect(await offered()).toEqual(['m', 'n']);
+  refuseKeyOf(locked.credentialRef);
+  expect(await offered()).toEqual(['n']);
 });
