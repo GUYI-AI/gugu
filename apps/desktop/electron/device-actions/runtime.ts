@@ -98,7 +98,7 @@ function deviceActionCalls(actions: ComputerActions, input: { deviceId(): Promis
   return {
     capability: actions.capability,
     ungrantedGroup: actions.ungrantedGroup,
-    connect: actions.connect,
+    connect: (group) => actions.connect(group),
     rpcHandlers: () => ({
       // Another device of this account may run crossDeviceAction ones (decided here, whatever the caller checked);
       // every other remote request never reaches the provider, confirmation or action-result cache.
@@ -274,12 +274,12 @@ export function createDeviceActionsRuntime(input: {
     }
   }
 
-  const connect = async (group: string): Promise<DeviceActionsConnectResult> => {
-    const result = await actions.connect(group)
+  const connect = async (group: string, stopped?: AbortSignal): Promise<DeviceActionsConnectResult> => {
+    const result = await actions.connect(group, stopped)
     input.log.info({ group, ok: result.ok, ...(result.ok ? {} : { code: result.code }) }, 'device action group connect')
     // spec system-permissions: macOS no longer asks → go straight to 咕咕's page in System Settings, ❌ leave a button
     // for the person to find it. (Where it can still ask, its own box is already up; this page is behind it.)
-    if (!result.ok && result.code === 'os_permission' && result.settingsUrl) {
+    if (!result.ok && result.code === 'os_permission' && result.settingsUrl && !stopped?.aborted) {
       const opened = await input.openSystemSettings(result.settingsUrl).then(() => true, (error: unknown) => {
         input.log.warn({ group, err: String(error) }, 'device action group connect: could not open System Settings')
         return false

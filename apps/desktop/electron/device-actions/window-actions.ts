@@ -25,7 +25,8 @@ export interface ComputerActions {
   /** A read failure: what it can do is not known, which is never "nothing". */
   capability(): DeviceActionsCapability | DeviceActionsReadFailure | null
   ungrantedGroup(action: string): Promise<UngrantedGroup | null> | UngrantedGroup | null
-  connect(group: string): Promise<DeviceActionsConnectResult>
+  /** `stopped`: whoever asked is gone; what the person answers after that connects nothing. */
+  connect(group: string, stopped?: AbortSignal): Promise<DeviceActionsConnectResult>
 }
 
 type Ask =
@@ -59,14 +60,25 @@ export function createWindowActionsAnswer(actions: ComputerActions) {
     const run: Run = { account, controller: new AbortController() }
     runs.set(ask.run, run)
     const started = Date.now()
-    void actions.provider.run(ask.action, ask.args, {
+    // The grants are kept here, so they are read here too, whatever the account process asked before.
+    void Promise.resolve(actions.provider.permit(ask.action)).then((permit): Promise<Outcome> | Outcome => !permit.ok ? permit : actions.provider.run(ask.action, ask.args, {
       callId: ask.callId,
       ...(ask.caller ? { caller: ask.caller } : {}),
       signal: run.controller.signal,
       ...(ask.remainingMs === undefined ? {} : { remainingMs: () => Math.max(0, started + ask.remainingMs! - Date.now()) }),
       note: (text) => { run.note = text; run.tell?.() },
-    }).catch((error: unknown): Outcome => ({ ok: false, code: 'execution_failed', message: error instanceof Error ? error.message : String(error) }))
+    })).catch((error: unknown): Outcome => ({ ok: false, code: 'execution_failed', message: error instanceof Error ? error.message : String(error) }))
       .then((outcome) => { run.outcome = outcome; run.tell?.() })
+  }
+  /** Waits for the person as long as they take; the account going, or the window leaving it, ends it as it ends an action. */
+  const connect = async (group: string, account: string): Promise<DeviceActionsConnectResult> => {
+    const id = randomUUID(), controller = new AbortController()
+    runs.set(id, { account, controller })
+    try {
+      return await actions.connect(group, controller.signal)
+    } finally {
+      runs.delete(id)
+    }
   }
   const next = (id: string, run: Run): Promise<Said> => new Promise((resolve) => {
     const tell = () => {
@@ -112,7 +124,7 @@ export function createWindowActionsAnswer(actions: ComputerActions) {
         case 'cancel': return runs.get(ask.run)?.account === account ? runs.get(ask.run)!.controller.abort(new Error('cancelled')) : undefined
         case 'record': return actions.provider.record?.(ask.entry)
         case 'ungrantedGroup': return actions.ungrantedGroup(ask.action)
-        case 'connect': return actions.connect(ask.group)
+        case 'connect': return connect(ask.group, account)
         default: throw new Error(`unknown device action question: ${String((ask as { op?: unknown }).op)}`)
       }
     },

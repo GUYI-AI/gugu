@@ -2,7 +2,7 @@
  * Accounts in their own processes: an Agent in the account process uses this computer (clipboard, notifications, links,
  * the screen) through the window, with the grants the person gave there. Both ends are the real ones, over a real socket.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,8 @@ let window: WindowDeviceActionsRuntime
 let account: DeviceActionsRuntime
 let events: Array<{ type: string; result?: DeviceActionResult }>
 const changed = vi.fn()
+/** The window heard that the link to this account is gone. */
+const gone = vi.fn()
 
 /** An action that takes as long as the test says, and asks the system on connecting. */
 const slowFamily = (probe: () => Promise<Outcome>): ActionFamily => ({
@@ -40,7 +42,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'gugu-account-actions-'))
   clipboard = 'copied by the person'; shown = true; slow = null; events = []
   probe = async () => ({ ok: true, data: null })
-  changed.mockClear(); log.warn.mockClear()
+  changed.mockClear(); gone.mockClear(); log.warn.mockClear()
   window = createDeviceActionsRuntime({
     userData: home, deviceId: async () => DEVICE, platform: 'linux', serverMode: false, isPackaged: false, nativeDir: null,
     families: [createClipboardFamily(), createPerfFamily(), slowFamily(() => probe())],
@@ -63,7 +65,7 @@ afterEach(() => {
 
 async function attach() {
   const { socketPath, dropLinks } = await accountProcess()
-  const { links } = windowOf(socketPath, (_method, params, of) => window.accounts.answer(params, of), () => shown, undefined, (of) => window.accounts.accountGone(of))
+  const { links } = windowOf(socketPath, (_method, params, of) => window.accounts.answer(params, of), () => shown, undefined, (of) => { window.accounts.accountGone(of); gone(of) })
   expect(await links.open(DEVICE)).toEqual({ ok: true })
   await vi.waitFor(() => expect(changed).toHaveBeenCalled())
   return { dropLinks }
@@ -180,7 +182,9 @@ describe('an action still running and a window that does not answer are not the 
     expect(await running).toEqual({ ok: true, data: 1 })
     actions.dispose()
 
+    slow = null
     await window.accounts.answer({ op: 'run', run: 'r-1', action: 'slow.do', args: {}, callId: 'c' }, ACCOUNT)
+    await vi.waitFor(() => expect(slow).not.toBeNull())
     await expect(window.accounts.answer({ op: 'next', run: 'r-1' }, 'account-b')).rejects.toThrow('No such device action')
     slow!.finish({ ok: true, data: 2 })
     await expect(window.accounts.answer({ op: 'next', run: 'r-1' }, ACCOUNT)).resolves.toEqual({ outcome: { ok: true, data: 2 } })
@@ -217,6 +221,12 @@ describe('an action still running and a window that does not answer are not the 
   }, TIMEOUT)
 })
 
+it('the window runs nothing the person has not allowed, whatever was asked before', async () => {
+  await window.accounts.answer({ op: 'run', run: 'r-2', action: 'slow.do', args: {}, callId: 'c' }, ACCOUNT)
+  await expect(window.accounts.answer({ op: 'next', run: 'r-2' }, ACCOUNT)).resolves.toMatchObject({ outcome: { ok: false, code: 'not_granted' } })
+  expect(slow).toBeNull()
+})
+
 describe('the window shows another account', () => {
   it('refuses the account it left, whatever the person granted', async () => {
     await window.connect('clipboard')
@@ -239,6 +249,38 @@ describe('the window shows another account', () => {
     const result = await asked
     expect(result).toMatchObject({ ok: false, code: 'revoked', message: expect.stringContaining('another account') })
     expect(JSON.stringify(result)).not.toContain('screen')
+  }, TIMEOUT)
+
+  const groups = () => existsSync(join(home, 'device-action-grants.json')) ? JSON.parse(readFileSync(join(home, 'device-action-grants.json'), 'utf8')).groups : {}
+  it.each([
+    ['the window leaves the account', async () => { shown = false; window.accounts.shown('account-b') }],
+    ['the link to the account is gone', async (dropLinks: () => void) => { dropLinks(); await vi.waitFor(() => expect(gone).toHaveBeenCalledWith(ACCOUNT)) }],
+  ])('connects nothing when the system\'s prompt is answered after %s', async (_when, leave) => {
+    const { dropLinks } = await attach()
+    const person = Promise.withResolvers<Outcome>()
+    const asked = Promise.withResolvers<void>()
+    probe = () => { asked.resolve(); return person.promise }
+    const connecting = account.connect('slow')
+    await asked.promise
+    await leave(dropLinks)
+    person.resolve({ ok: true, data: null })
+    expect(await connecting).toMatchObject({ ok: false })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(groups()).toEqual({})
+    // It stays free to be connected by the account now shown, and by the person.
+    probe = async () => ({ ok: true, data: null })
+    expect(await window.connect('slow')).toEqual({ ok: true })
+    expect(groups()).toEqual({ slow: true })
+  }, TIMEOUT)
+
+  it('leaves alone what the person connects in Settings', async () => {
+    const person = Promise.withResolvers<Outcome>()
+    probe = () => person.promise
+    const connecting = window.connect('slow')
+    window.accounts.shown('account-b')
+    person.resolve({ ok: true, data: null })
+    expect(await connecting).toEqual({ ok: true })
+    expect(groups()).toEqual({ slow: true })
   }, TIMEOUT)
 
   it('keeps running what the shown account asked for', async () => {
