@@ -19,7 +19,7 @@ import { getLocaleSnapshot } from '@/i18n/runtime'
 import type { AppPlatform, SystemPermission, SystemPermissionState } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
-import { openInApps, saveStreamToDevice, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
+import { copyImage, openInApps, saveStreamToDevice, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
 import { nativeMediaPermissions } from './capacitorMediaPermissions'
 import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
@@ -176,7 +176,7 @@ function setBackgroundWatch(label: string | null, text?: string): Promise<void> 
 const ALERT_CHANNEL_ID = 'gugu-alerts'
 const notificationChannels = registerPlugin<{
   ensureQuietChannel(options: { name: string }): Promise<{ id: string }>
-  readStatus(options: { alertChannelId: string; silent: boolean }): Promise<{ enabled: boolean; importance?: number }>
+  readStatus(options: { alertChannelId: string; silent: boolean }): Promise<{ enabled: boolean; importance?: number; vibrates?: boolean; sounds?: boolean }>
   openSettings(options: { alertChannelId: string; silent: boolean; appWide: boolean }): Promise<void>
   tidy(options: { channels: Array<{ id: string; name: string; description?: string }>; retired: string[] }): Promise<void>
 }>('GuguNotificationChannels')
@@ -237,6 +237,7 @@ export const capacitorPlatform: AppPlatform = {
   async writeClipboardText(value) {
     await Clipboard.write({ string: value })
   },
+  writeClipboardImage: copyImage,
   // @@@android-app-update 应用内更新:与桌面同一套接口、同一个状态形状,界面不分宿主(见 capacitorAppUpdate.ts)。
   checkForUpdates,
   updateState,
@@ -330,7 +331,11 @@ export const capacitorPlatform: AppPlatform = {
     await listConversationNotifications(accountId, conversations, ALERT_CHANNEL_ID, hostCatalog(resolvedLocale()).chatCard)
   },
   androidNotificationSettings: {
-    read: (silent) => notificationChannels.readStatus({ alertChannelId: ALERT_CHANNEL_ID, silent }),
+    // The channel is made first: a phone that has not had a message yet still says how one would show.
+    read: async (silent) => {
+      await ensureNotificationChannels()
+      return notificationChannels.readStatus({ alertChannelId: ALERT_CHANNEL_ID, silent })
+    },
     open: (silent, appWide) => notificationChannels.openSettings({ alertChannelId: ALERT_CHANNEL_ID, silent, appWide }),
     tidy: tidyNotificationChannels,
   },

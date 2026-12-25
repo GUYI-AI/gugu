@@ -8,7 +8,7 @@ import { sessions } from '@main/db/schema'
 import { eq } from 'drizzle-orm'
 import { announceSessionModel, recordLiveModelSwitch } from '@main/core/sessions/live-model-switch'
 import { armSwitchedModelMemory } from '@main/core/sessions/switched-model-memory'
-import { readSessionOptions } from '@main/core/session-timeline/live-options'
+import { readSessionOptions, SessionOptionsError } from '@main/core/session-timeline/live-options'
 import { platformModelIdFromRuntimeOption } from '@shared/platform-model-id'
 import { resolveWorkspace } from '@main/core/projects/utils'
 import { getSessions } from '@main/core/sessions/getSessions'
@@ -563,7 +563,12 @@ async function recordReportedDefaultModel(
   sessionId: string,
   platformBefore: SessionPlatformModel | null,
 ): Promise<void> {
-  const reported = (await readSessionOptions(sessionId)).model?.selected ?? null
+  // A session that was not running is not up yet: it has reported nothing, and the record stays 「default」.
+  const options = await readSessionOptions(sessionId).catch((error: unknown) => {
+    if (error instanceof SessionOptionsError && error.code === 'session_not_live') return null
+    throw error
+  })
+  const reported = options?.model?.selected ?? null
   if (!reported) return
   const left = platformBefore?.modelId
   // 只认平台寻址形式(`gugu-platform/<id>`):裸 id 相等说明不了什么 —— 用户自己的默认完全可能与平台同名

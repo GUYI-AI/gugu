@@ -52,7 +52,7 @@ const read = async (from: Parameters<typeof openFold>[0]) => {
     for await (const page of fold.pages()) turns.push(...page);
     await write();
     return turns;
-  } finally { fold.dispose(); }
+  } finally { await fold.dispose(); }
 };
 
 /**

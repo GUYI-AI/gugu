@@ -5,7 +5,7 @@
  * 交给 `wake` 唤醒它 —— 起会话的路会对同一个 key 再 grant 一次,同一张卡面拿回的正是盘上那张卡。
  * 不属于会话页会话的卡(聊天里的智能体)不唤醒:那些 agent 是宿主的子进程,宿主一退它们就没了,不会有人来敲门。
  */
-import { join } from 'node:path'
+import { dataPath } from '@gugu/core/local/state/localData'
 import type { GuguMcpHostPersistence, PersistedGuguMcpGrant } from './gugu-mcp-host'
 import { EndpointPorts, PersistedRecords, type EndpointLog } from './foundation/stable-endpoint'
 
@@ -14,8 +14,11 @@ export function sessionpageSessionOfGrantKey(key: string): string | null {
   return key.match(/^taskpage:([^:]+)(?::|$)/)?.[1] ?? null
 }
 
+/** The hosts whose grants outlive this process, each in its own `<name>-grants.json`. */
+export type StableMcpHost = 'gugu-mcp' | 'integration-mcp' | 'extension-gateway'
+
 export function createStableMcpPersistence(input: {
-  name: string
+  name: StableMcpHost
   dataDir: string
   /**
    * 会话页后端就绪(开机重注册落定)。端口在开机第一步就绑回来了,卡可能在会话页起好之前就来敲门:
@@ -30,7 +33,7 @@ export function createStableMcpPersistence(input: {
   return {
     name: input.name,
     ports: new EndpointPorts(input.dataDir),
-    grants: new PersistedRecords<PersistedGuguMcpGrant>(join(input.dataDir, `${input.name}-grants.json`)),
+    grants: new PersistedRecords<PersistedGuguMcpGrant>(dataPath(input.dataDir, `${input.name}-grants.json`)),
     restore: async (key) => {
       const sessionId = sessionpageSessionOfGrantKey(key)
       if (!sessionId) throw new Error(`grant ${key} does not belong to a session-page session`)
@@ -44,6 +47,6 @@ export function createStableMcpPersistence(input: {
 }
 
 /** 盘上还有几张重启前发出去的卡(有就要在启动时提前绑回端口)。 */
-export function persistedMcpGrantCount(dataDir: string, name: string): number {
-  return new PersistedRecords<PersistedGuguMcpGrant>(join(dataDir, `${name}-grants.json`)).list().length
+export function persistedMcpGrantCount(dataDir: string, name: StableMcpHost): number {
+  return new PersistedRecords<PersistedGuguMcpGrant>(dataPath(dataDir, `${name}-grants.json`)).list().length
 }

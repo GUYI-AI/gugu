@@ -6,14 +6,14 @@ const STAR_KEY = 'githubStarPrompt'
 const ASKS_KEY = 'asks'
 
 /** Absent = never shown. A malformed value throws: ❌ read as never shown and ask a second time. */
-export function parseStar(value: unknown): StarRecord | null {
+function parseStar(value: unknown): StarRecord | null {
   if (value === undefined) return null
   const record = value as Partial<StarRecord> | null
   if (!record || typeof record.shownAt !== 'number') throw new Error('Invalid GitHub star prompt state')
   return record as StarRecord
 }
 
-export function parseDeliveryDays(value: unknown): readonly string[] {
+function parseDeliveryDays(value: unknown): readonly string[] {
   if (value === undefined) return []
   const days = (value as { deliveryDays?: unknown } | null)?.deliveryDays
   if (!Array.isArray(days) || !days.every((day) => typeof day === 'string')) throw new Error('Invalid asks state')

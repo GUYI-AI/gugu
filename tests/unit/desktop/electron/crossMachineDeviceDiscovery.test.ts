@@ -21,8 +21,8 @@ it('describes no devices when the discovery query returns a null JSON body', asy
   vi.mocked(makeIdentityClient).mockReturnValue(client)
   const runtime: DeviceActionsRuntime = {
     capability: vi.fn(), rpcHandlers: vi.fn(), callLocal: vi.fn(), setLocalEventSink: vi.fn(),
-    readLocal: vi.fn(), ungrantedGroup: vi.fn(), connect: vi.fn(), registerIpc: vi.fn(),
-    macHelper: vi.fn(), onGrantsChanged: vi.fn(), dispose: vi.fn(),
+    readLocal: vi.fn(), ungrantedGroup: vi.fn(), connect: vi.fn(),
+    macHelper: vi.fn(), onCapabilityChanged: vi.fn(), dispose: vi.fn(),
   }
   const caller = sharedDeviceActionCaller({
     crossMachine: vi.fn(),

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { chmod, link, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {
   DirectorySymlinkOverlay,
@@ -15,6 +15,7 @@ import { AGENT_HOMES_DIRNAME, agentHomesHome } from '@gugu/session-core/agents/p
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { createLogger } from './lib/logger'
 import { directoryLinkType, parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
+import { homePath } from '@gugu/core/local/state/localData'
 
 interface ApplicableSessionMaterialization {
   artifacts?: readonly GeneratedArtifact[]
@@ -31,7 +32,7 @@ interface ApplicableSessionMaterialization {
  * account's process takes from the machine's home (config-root.ts @@@agent-homes-shared).
  */
 function guguRootOf(guguHome: string, candidate: string): string {
-  const agentHomes = join(resolve(agentHomesHome(process.env) || guguHome), AGENT_HOMES_DIRNAME)
+  const agentHomes = homePath(resolve(agentHomesHome(process.env) || guguHome), AGENT_HOMES_DIRNAME)
   return resolve(candidate).startsWith(`${agentHomes}${sep}`) ? agentHomes : guguHome
 }
 
@@ -397,7 +398,7 @@ export async function applySessionMaterialization(input: {
       ? 'Session workspace artifact'
       : 'Session artifact')
     const terminal = artifact.terminalOwned ? input.terminal : undefined
-    if (terminal) within(resolve(guguHome, 'runtime-sessions'), file, 'Terminal artifact')
+    if (terminal) within(resolve(homePath(guguHome, 'runtime-sessions')), file, 'Terminal artifact')
     if (terminal?.start !== 'reattach') await atomicWrite(file, artifact.content, artifact.mode)
     if (terminal) await terminal.record(file)
   }

@@ -76,6 +76,7 @@ import { setEmbedVisible, setPortalContainer } from './lib/portal-container';
 import { setEmbedView, type EmbedView } from './lib/stores/embed-view';
 import { installSessionStartupFailureBridge } from './features/sessions/stores/session-startup-failures';
 import { installSessionViewRequestBridge } from './features/sessions/stores/session-view-requests';
+import { openSessionDetailsWhenReady } from './features/sessions/open-session-details';
 import { openChatResource } from './features/sessions/open-chat-resource';
 import { openChatOnScreen, returnToChatOnScreen } from './features/chats/open-chat';
 import { showGroupParticipant } from './features/chats/group-participant-actions';
@@ -180,6 +181,7 @@ function wireProcess(): void {
     returnToChat: returnToChatOnScreen,
     focusedChat,
     openChatResource,
+    openDetails: openSessionDetailsWhenReady,
     openChatInWindow: (chatId, fromWindowId) => openInWindow({ kind: 'chat', chatId }, undefined, fromWindowId),
     openChatWithinWindow: (windowId, chatId) => showInWindow(windowId, { kind: 'chat', chatId }),
     windowChatId: (windowId) => {

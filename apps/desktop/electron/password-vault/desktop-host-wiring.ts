@@ -41,7 +41,8 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     const ownerId = async () => (await getSessionpageAuth())?.userId ?? null
     const thisDevice = async () => { const id = await localDeviceId(); if (!id) throw new Error('not registered'); return id }
     // The desktop's own account process (accounts in their own processes): the vault is the window's of this computer,
-    // asked over its own link and for this account only (server-delivery.ts PASSWORD_WINDOW_CALL), never another desktop.
+    // asked over its own link and for this account only (server-delivery.ts PASSWORD_WINDOW_CALL), never another desktop;
+    // it also fills in the Agent's tabs, which are that window's.
     const thisWindow = deviceKind() === 'desktop'
     bindPasswordBetaAgent(emdash.createServerPasswordAgent({
       ownerId,
@@ -51,7 +52,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       call: thisWindow
         ? async (_deviceId, payload) => {
           try {
-            return await callWindow(PASSWORD_WINDOW_CALL, payload) as { result?: unknown; error?: unknown }
+            return await callWindow(PASSWORD_WINDOW_CALL, payload) as { result?: unknown; error?: { code?: unknown } }
           } catch (error) {
             if ((error as { code?: unknown })?.code === WINDOW_ACCOUNT_NOT_SHOWN) throw new PasswordAccountNotShownError()
             throw error
@@ -67,7 +68,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
       deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
       home: () => app.getPath('userData'),
-      privateLogin: (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
+      privateLogin: thisWindow ? null : (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
     }))
     return
   }

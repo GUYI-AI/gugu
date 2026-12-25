@@ -42,6 +42,37 @@
   inline-size: 100%;
 }
 
+/* The popover keeps one height, so its top edge stays where it is from tab to tab, while the stickers load and when they
+   cannot. A cell, the search box and a tab end 8 from its edge; what is drawn in them starts at 16. */
+.gg-expression-panel:not([hidden], [data-ending-style]) {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  block-size: min(21rem, 44dvh, calc(var(--available-height, 100dvh) - 49px));
+  padding: 8px 4px 0 8px;
+}
+.gg-expression-panel > .gg-sticker-grid-viewport,
+.gg-expression-scroll {
+  flex: 1;
+  min-block-size: 0;
+}
+.gg-expression-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.gg-composer-emoji-cell { block-size: 40px; }
+.gg-sticker-empty { padding: 8px; }
+.gg-expression-panel > .gg-sticker-failed { padding: 4px 8px 12px; }
+
+.gg-sticker-grid-tile[data-sticker-add] {
+  border: 0;
+  background: var(--muted);
+}
+@media (hover: hover) {
+  .gg-sticker-grid-tile[data-sticker-add]:hover { background: var(--selected); }
+}
+
 .gg-composer-expression-tab[aria-selected="true"] {
   background: var(--muted);
   color: var(--fg);
