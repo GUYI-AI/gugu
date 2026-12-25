@@ -990,7 +990,7 @@ export default {
     },
     "settings": "Settings",
     "accountDataFailed": "Couldn't read this account's data on this computer.",
-    "accountDataRetry": "Retry",
+    "accountDataRetry": "Try again",
     "accountDataSignOut": "Back to sign-in",
     "accountSwitching": "Switching accounts…",
     "accountSwitchingHint": "Gugu will restart automatically.",
