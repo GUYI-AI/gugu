@@ -31,6 +31,12 @@ export const SESSIONPAGE_PLATFORM_RETRY_CHANNEL = 'sessionpage-platform:retry';
 export const PLATFORM_MODELS_CHANGED_EVENT = 'gugu:platform-models-changed';
 
 /**
+ * Host → renderer: a ticket was refused because its model is not available, so the catalog the pickers hold is older
+ * than what the service offers now. Nothing else tells an open window that a model was taken away.
+ */
+export const platformCatalogStaleChannel = defineEvent<void>('platform-catalog:stale');
+
+/**
  * 协议就是 core 那一份,**不在这里另写一个联合类型**。
  *
  * 从前这里抄了一份字面量联合,于是同一件事有三个真相:core 的 `ModelAccessProtocol`、

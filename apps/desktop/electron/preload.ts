@@ -2,6 +2,7 @@ import type { AttachmentUploadIpc } from './attachmentUploadHost'
 import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
 import { webUtils as electronWebUtils } from 'electron'
 import { installProcessMetricsResponder } from './process-metrics-responder'
@@ -124,8 +125,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
-  prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
-  finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
   // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
   // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
   // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).
@@ -229,11 +228,14 @@ function readHostSystemLanguages(): readonly string[] {
 
 // @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
-contextBridge.exposeInMainWorld('guguOwnServerHost', {
-  probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
-  connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
-  leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
-} satisfies OwnServerHost)
+// No host = the sign-in screen draws no way to type a server.
+if (!CN_BUILD) {
+  contextBridge.exposeInMainWorld('guguOwnServerHost', {
+    probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
+    connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
+    leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
+  } satisfies OwnServerHost)
+}
 
 contextBridge.exposeInMainWorld('guguHostLocale', {
   // 首帧种子:preload 加载时已同步取好,renderer 启动时零 IPC 等待。

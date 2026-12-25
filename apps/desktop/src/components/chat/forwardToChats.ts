@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
 import { useChatStore, type ChatContextValue } from '../../store/chatContext'
 import { markdownPlainText } from '../../lib/markdownPlainText'
+import { withAiNote } from '../../lib/aiNote'
 import { unknownMemberName } from '../../lib/memberFallbackName'
 import type { AppForwardFilesDetail } from '../../session/shared/extensions/app-runtime-protocol'
 
@@ -18,7 +19,7 @@ import type { AppForwardFilesDetail } from '../../session/shared/extensions/app-
  */
 export type ForwardPiece =
   | { kind: 'message'; message: MessageItem; sender?: string }
-  | { kind: 'text'; sender: string | null; text: string; senderId?: string | null }
+  | { kind: 'text'; sender: string | null; text: string; senderId?: string | null; ai?: boolean }
   | { kind: 'files'; files: () => Promise<File[]> }
   | { kind: 'folder'; file: Extract<AppForwardFilesDetail, { files: unknown }>['files'][number] }
 
@@ -48,6 +49,9 @@ type Names = {
   knownName: (userId: string | null) => string | undefined
   /** Said for a speaker no name is known for (the chat's own 「未知成员」). */
   unknownName: string
+  /** Whether this account knows that user as an agent: its words keep their label inside a forwarded quote. */
+  isAgent: (userId: string | null | undefined) => boolean
+  aiNote: string
 }
 
 const nameOf = (userId: string | null, names: Names) => names.knownName(userId) ?? names.unknownName
@@ -64,7 +68,7 @@ function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
   for (const piece of pieces) {
     if (piece.kind === 'files' || piece.kind === 'folder') continue
     if (piece.kind === 'text') {
-      if (piece.text.trim()) words.push({ sender: pieceSender(piece, names), text: piece.text })
+      if (piece.text.trim()) words.push({ sender: pieceSender(piece, names), text: withAiNote(piece.text, piece.ai || names.isAgent(piece.senderId), names.aiNote) })
       continue
     }
     const { message } = piece
@@ -73,7 +77,7 @@ function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
     source ??= message
     words.push({
       sender: piece.sender ?? nameOf(message.sender_user_id, names),
-      text: message.content,
+      text: withAiNote(message.content, message.sent_by_agent || names.isAgent(message.sender_user_id), names.aiNote),
       replyTo: message.reply_to_content ? { sender: message.reply_to_sender_user_id ? nameOf(message.reply_to_sender_user_id, names) : names.unknownName, text: markdownPlainText(message.reply_to_content) } : null,
     })
   }
@@ -123,13 +127,16 @@ export function useForwardToChats() {
 export function useForwardNames(): Names {
   const { identitiesById }: { identitiesById: Partial<ChatContextValue['identitiesById']> } = useChatStore('identitiesById')
   const { user } = useAuth()
-  useTranslation('messaging') // re-renders on a language change, so the label below is read again
+  const { t } = useTranslation('messaging') // re-renders on a language change, so the label below is read again
   const unknownName = unknownMemberName()
+  const aiNote = t('message.aiNote')
   return useMemo(() => ({
     knownName: (userId: string | null) => {
       const id = userId ?? user?.id
       return (id ? identitiesById[id]?.display_name : undefined) || undefined
     },
+    isAgent: (userId: string | null | undefined) => !!userId && identitiesById[userId]?.type === 'agent',
     unknownName,
-  }), [identitiesById, user, unknownName])
+    aiNote,
+  }), [identitiesById, user, unknownName, aiNote])
 }

@@ -218,3 +218,17 @@ export function useContactSummaries(): readonly ContactSummary[] {
     () => (window as unknown as Record<string, unknown>)[CONTACT_KEY] as readonly ContactSummary[] ?? NO_CONTACTS,
     () => NO_CONTACTS)
 }
+
+type ContactAliases = Readonly<Record<string, string | null>>
+const ALIAS_KEY = '__GUGU_CONTACT_ALIASES__'
+const NO_ALIASES: ContactAliases = {}
+export function publishContactAliases(aliases: ContactAliases): void {
+  (window as unknown as Record<string, unknown>)[ALIAS_KEY] = aliases
+  window.dispatchEvent(new Event(EVENT))
+}
+/** My aliases for people, by their id; none until read. Contacts or not: a sender in a search hit may be neither. */
+export function useContactAliasMap(): ContactAliases {
+  return useSyncExternalStore(subscribeChatSummaries,
+    () => (window as unknown as Record<string, unknown>)[ALIAS_KEY] as ContactAliases ?? NO_ALIASES,
+    () => NO_ALIASES)
+}

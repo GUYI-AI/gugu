@@ -54,6 +54,19 @@ describe('group invitation owner consent', () => {
     expect(order).toEqual(['requests'])
     expect(accept.disabled).toBe(false)
   })
+  it('names the inviter and my Agent as I call them', async () => {
+    await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
+      contacts: { groupInvitations: [invitation], contacts: [
+        { id: 'agent-a', type: 'agent', display_name: '研究助手', avatar: null, alias: '小研' },
+        { id: 'agent-b', type: 'agent', display_name: '审稿助手', avatar: null, alias: '我的审稿' },
+      ] },
+    })
+    const text = harness.container.querySelector('[data-testid="group-invitation"]')!.textContent
+    expect(text).toContain('小研')
+    expect(text).toContain('我的审稿')
+    expect(text).not.toContain('研究助手')
+    expect(text).not.toContain('审稿助手')
+  })
   it('shows the inviter\'s own note, not the one written for them when they gave none', async () => {
     await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
       contacts: { groupInvitations: [invitation, { ...invitation, id: 'invite-2', message: '邀请你加入群聊「论文评审」。' }] },

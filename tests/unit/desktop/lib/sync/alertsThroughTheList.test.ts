@@ -14,6 +14,9 @@ const app = vi.hoisted(() => ({ active: false }))
 vi.mock('../../../../../apps/desktop/src/lib/onScreenChat', async (original) => ({
   ...await original<typeof import('../../../../../apps/desktop/src/lib/onScreenChat')>(), isAppActive: () => app.active,
 }))
+vi.mock('../../../../../apps/desktop/src/lib/messages/chatNotificationFaces', async (original) => ({
+  ...await original<typeof import('../../../../../apps/desktop/src/lib/messages/chatNotificationFaces')>(), readMyAliases: async () => ({ ann: 'Boss' }),
+}))
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { createMemoryLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
@@ -99,13 +102,14 @@ describe('a banner per message, an App package per message', () => {
     await wait(1_000)
     backend.server.message('g1', 'ann', true)
     backend.server.message('g2', 'bob', true)
-    backend.server.message('g1', 'ann', true)
+    const newest = backend.server.message('g1', 'ann', true)
     expect(banners).toHaveBeenCalledTimes(0)
     goOnline()
     await wait(60_000)
     expect(at!.row('g1')?.calls).toBe(2)
     expect(banners).toHaveBeenCalledTimes(1)
-    expect(banners.mock.calls[0]![0]).toMatchObject({ chatId: 'g1' })
+    // A tap on it opens that message (the banner carries which one it rang for).
+    expect(banners.mock.calls[0]![0]).toMatchObject({ chatId: 'g1', messageId: newest[0]!.payload.message_id })
     // Another read of the same list says nothing again.
     await at!.account.refresh()
     await wait()
@@ -140,5 +144,21 @@ describe('a banner per message, an App package per message', () => {
     for (const sent of order === 'head-first' ? [head, [call]] : [[call], head]) { push(sent); await wait() }
     expect(banners).toHaveBeenCalledTimes(1)
     expect(packages).toEqual([head[0]!.payload.message_id])
+  })
+})
+
+describe('the message card taken over at the first answer', () => {
+  it('names a room\'s caller as I call them', async () => {
+    const listed = vi.fn(async (..._args: unknown[]) => undefined)
+    const before = platform.listChatNotifications
+    platform.listChatNotifications = listed
+    try {
+      await at!.repository.putIdentities([{ id: 'ann', type: 'human', display_name: 'Ann' } as never])
+      await at!.stop()
+      backend.server.message('g1', 'ann', true)
+      at = await startAccount(disk, { alerts: true })
+      await wait(60_000)
+      expect(listed.mock.calls.at(-1)?.[1]).toEqual([expect.objectContaining({ id: 'g1', author: 'Boss' })])
+    } finally { platform.listChatNotifications = before }
   })
 })

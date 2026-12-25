@@ -13,6 +13,8 @@ import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../store/chatContext'
+import { useContactAliases } from '../hooks/useContactAliases'
+import { shownAs } from '../lib/contactDisplayName'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
 import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
@@ -48,6 +50,7 @@ function FriendRequestItem({
   const [open, setOpen] = useState(false)
   const { request: req, direction } = entry
   const peer = direction === 'received' ? req.sender : req.receiver
+  const aliases = useContactAliases()
   const statusKey = friendRequestStatusKey(entry)
   const status = statusKey ? t(statusKey) : null
 
@@ -62,7 +65,7 @@ function FriendRequestItem({
   const context = direction === 'sent'
     ? t('friendRequests.sentByMe')
     : req.receiver?.type === 'agent'
-      ? t('friendRequests.addAgent', { name: req.receiver.display_name })
+      ? t('friendRequests.addAgent', { name: shownAs(req.receiver.display_name, aliases[req.receiver.id]) })
       : req.sender?.type === 'agent'
         ? t('friendRequests.agentJoin')
         : t('friendRequests.wantsContact')
@@ -72,9 +75,9 @@ function FriendRequestItem({
   return (
     <>
       <RequestRow
-        person={peer ? { name: peer.display_name, avatarUrl: peer.avatar, seed: peer.id, isAgent: peer.type === 'agent' } : null}
+        person={peer ? { name: shownAs(peer.display_name, aliases[peer.id]), avatarUrl: peer.avatar, seed: peer.id, isAgent: peer.type === 'agent' } : null}
         phone={phone}
-        name={resolveOrLoud(peer?.display_name, `friend-request ${direction} peer ${req.id}`)}
+        name={shownAs(resolveOrLoud(peer?.display_name, `friend-request ${direction} peer ${req.id}`), aliases[peer?.id ?? ''])}
         sub={note ? (direction === 'sent' ? t('friendRequests.myNote', { message: note }) : note) : context}
         createdAt={req.created_at}
         status={status}
@@ -119,10 +122,11 @@ function GroupJoinRequestItem({ request, phone, onDecided }: { request: ManagedG
   const [error, setError] = useState<string | null>(null)
   const identityFor = (id: string) => Object.hasOwn(identitiesById, id) ? identitiesById[id] : undefined
   const requester = identityFor(request.requester_user_id)
+  const aliases = useContactAliases()
   const groupName = useGroupDisplayName(request.group)
   const agentRequest = request.requester_type === 'agent' && request.requested_by_user_id
   const joinLine = agentRequest
-    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(identityFor(agentRequest)?.display_name, `agent join requested by ${agentRequest}`), group: groupName })
+    ? t('groupJoinRequests.agentRequestedBy', { owner: shownAs(resolveOrLoud(identityFor(agentRequest)?.display_name, `agent join requested by ${agentRequest}`), aliases[agentRequest]), group: groupName })
     : t('groupJoinRequests.wantsToJoin', { group: groupName })
   const note = request.message?.trim() || null
   const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
@@ -145,9 +149,9 @@ function GroupJoinRequestItem({ request, phone, onDecided }: { request: ManagedG
 
   return <div data-testid="group-join-request" data-join-request-id={request.id}>
     <RequestRow
-      person={{ name: requester?.display_name ?? '', avatarUrl: requester?.avatar ?? null, seed: request.requester_user_id, isAgent: request.requester_type === 'agent' }}
+      person={{ name: shownAs(requester?.display_name ?? '', aliases[request.requester_user_id]), avatarUrl: requester?.avatar ?? null, seed: request.requester_user_id, isAgent: request.requester_type === 'agent' }}
       phone={phone}
-      name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
+      name={shownAs(resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`), aliases[request.requester_user_id])}
       sub={note ? `${joinLine}: ${note}` : joinLine}
       createdAt={request.created_at}
       status={status}

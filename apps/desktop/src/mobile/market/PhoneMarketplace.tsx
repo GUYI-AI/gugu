@@ -23,10 +23,13 @@ import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine
 import { usePanelScroll } from '@/hooks/usePanelScroll'
 import { PhoneSkillInstalled, PhoneSkillMarket } from './PhoneSkillMarket'
 import { lastSkillComputer } from '@renderer/features/apps/skill-market/skill-market'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import './phone-market.css'
 
 const AREAS = ['agents', 'apps', 'connectors', 'skills'] as const
 type Area = typeof AREAS[number]
+// The China build has no App market and no skill market; what is installed stays reachable through 已安装.
+const MARKET_AREAS: readonly Area[] = CN_BUILD ? ['agents', 'connectors'] : AREAS
 
 interface Props {
   initialArea: Area
@@ -52,7 +55,7 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
   const catalogHost = desktopDevices.find(device => device.is_online) ?? desktopDevices[0] ?? null
   return <QueryClientProvider client={queryClient}>
     <div className="phone-market" data-testid="phone-market">
-      <MarketAreas area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
+      <MarketAreas areas={MARKET_AREAS} area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
         {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
         {(area === 'apps' || requestedApp) && <MobileAppsSection mode={area === 'apps' ? 'market' : 'detail'} devices={desktopDevices}
           appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
@@ -66,7 +69,8 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
   </QueryClientProvider>
 }
 
-function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
+function MarketAreas({ areas = AREAS, area, onAreaChange, showTabs = true, children }: {
+  areas?: readonly Area[]
   area: Area
   onAreaChange(area: Area): void
   showTabs?: boolean
@@ -74,7 +78,7 @@ function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
 }) {
   const { t } = useTranslation('main')
   const id = useId()
-  const items = AREAS.map(value => ({ value, label: t(`phoneMarket.${value}`), panelId: `${id}-${value}` }))
+  const items = areas.map(value => ({ value, label: t(`phoneMarket.${value}`), panelId: `${id}-${value}` }))
   return <>
     {showTabs && <div className="phone-market-tabs">
       <SegmentedTabs items={items} value={area} onChange={onAreaChange} ariaLabel={t('settings.nav.apps')} />

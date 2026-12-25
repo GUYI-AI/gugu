@@ -33,6 +33,10 @@ import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { useIsBlocked } from '@/lib/safety'
+import { ContactSafetyActions } from '../safety/SafetyActions'
+import { useIpRegionField } from '../safety/useSafety'
 import { useGroupMemberships, requestStateForAgent, type AgentRequestState } from './agentContactRequest'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
@@ -104,6 +108,8 @@ function HumanDetail({
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
   const hasFields = Boolean(contact.email || bio)
+  const blocked = useIsBlocked(contact.id)
+  const ip = useIpRegionField(contact.id)
 
   return (
     <>
@@ -131,12 +137,13 @@ function HumanDetail({
       </div>}
 
       <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
-        <ActionButton
+        {blocked ? null : <ActionButton
           primary
           icon={phoneDirectory ? null : <MessageCircle size={15} />}
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
-        />
+        />}
+        {CN_BUILD ? <ContactSafetyActions person={{ id: contact.id, name }} isAgent={false} phone={phoneDirectory} /> : null}
       </div>
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
@@ -150,6 +157,7 @@ function HumanDetail({
             )
           }
         />
+        {ip ? <FieldRow label={ip.label} value={ip.value} /> : null}
         {phoneDirectory ? <PersonAliasField contact={contact} /> : null}
         {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
@@ -293,7 +301,7 @@ function AgentDetailPage({
         </div>
       </div>}
 
-      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (!commonGroup && requestState) ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
+      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (!commonGroup && requestState) || (CN_BUILD && !isOwned) ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         {allowsLiveActions && isOwned ? <ActionButton
           primary
           icon={primaryIcon(<MessageCircle size={15} />)}
@@ -318,6 +326,7 @@ function AgentDetailPage({
           />
         ) : null}
         {phoneDirectory && secondary ? <div className="grid w-full auto-cols-fr grid-flow-col gap-2">{secondary}</div> : secondary}
+        {CN_BUILD && !isOwned ? <ContactSafetyActions person={{ id: contact.id, name: shownName }} isAgent phone={phoneDirectory} /> : null}
       </div> : null}
 
       {desiredStatusFailed && <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>

@@ -1,7 +1,7 @@
 import { activityPreviewLabel } from '@gugu/session-chat-ui/activity-preview'
 import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
-import { readChatSummary, resolveChatId, useChatSummaries } from '@/lib/chatSummariesBridge'
+import { readChatSummary, resolveChatId, useChatSummaries, useContactAliasMap } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
 import { refreshFailure, replica, replicaAccount, useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useEffect, useState, useSyncExternalStore } from 'react'
@@ -13,6 +13,7 @@ import { rpc } from '@renderer/lib/ipc'
 import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
+import { useHiddenSenders } from '@/lib/safety'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { relevance, type RankFacts } from './search-rank'
@@ -139,7 +140,8 @@ export function useIdentities() {
 }
 
 function resolveSearchText(text: string, chips: readonly SearchChip[],
-  summaries: ReturnType<typeof useChatSummaries>, identities: ReturnType<typeof useIdentities>) {
+  summaries: ReturnType<typeof useChatSummaries>, identities: ReturnType<typeof useIdentities>,
+  aliases: ReturnType<typeof useContactAliasMap>) {
   const scopes: SearchChip[] = [...chips]
   let unresolved: string | null = null
   const words: string[] = []
@@ -154,7 +156,7 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
       if (chat) scopes.push({ kind: 'in', chatId: chat[0] })
       else unresolved = word
     } else {
-      const person = rankPickMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
+      const person = rankPickMatches(Object.entries(identities), value, ([id, identity]) => [identity.display_name, aliases[id]]).at(0)
       if (person) scopes.push({ kind: 'from', userId: person[0], name: person[1].display_name })
       else unresolved = word
     }
@@ -197,7 +199,8 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const summaries = useChatSummaries()
   const identities = useIdentities()
   const me = useSelfId()
-  const { query, scopes, unresolved, inChat, inSession, from, kinds, runnable } = resolveSearchText(text, chips, summaries, identities)
+  const aliases = useContactAliasMap()
+  const { query, scopes, unresolved, inChat, inSession, from, kinds, runnable } = resolveSearchText(text, chips, summaries, identities, aliases)
   const messagesApply = runnable && !inSession
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
@@ -209,7 +212,8 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
   const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query] : null, options)
-  const shownRow = (row: MessageRow) => row.content_type !== 'system'
+  const hidden = useHiddenSenders()
+  const shownRow = (row: MessageRow) => row.content_type !== 'system' && !(row.sender_user_id && hidden.has(row.sender_user_id))
   const shownTurn = (hit: SessionTurnHit) => !inSession || hit.sessionId === inSession.taskId
   const hiddenHits = () => {
     if (!runnable || !query || !inChat) return null

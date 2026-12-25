@@ -48,7 +48,10 @@ export function UpdateBanner({ placement = 'floating' }: { placement?: UpdatePla
   const labels = updateBannerLabels(model, t)
 
   // 手机上是横幅位上的一条常驻提示(桌面在栏底,见下);关闭钮与「稍后」都只收起这一次。
-  useNotice('app-update', placement === 'floating' && visible ? renderUpdateNotice(model, labels, t) : null)
+  // Each offered version is its own matter, so the key names it: a closed card does not keep the next release away.
+  // ❌ Never `null` here: idle is also「not checked yet」and a failed check, neither of which ends the matter.
+  const noticeKey = `app-update:${model.version ?? ''}`
+  useNotice(noticeKey, placement === 'floating' && visible ? renderUpdateNotice(noticeKey, model, labels, t) : undefined)
 
   return visible && placement === 'rail' ? renderUpdateRail(model, labels, t) : null
 }
@@ -74,6 +77,8 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     // @@@5837 Separate push and query transitions once lost “download ready” on one path.
     const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
       if (!receiveStatus.current(detail)) return
+      const offered = detail?.updateInfo?.version
+      if (typeof offered === 'string') setVersion(offered)
       switch (detail?.status) {
         case 'not-available':
         case 'error': {
@@ -106,7 +111,6 @@ function useUpdateBannerState(placement: UpdatePlacement) {
           setPhase('manual-install')
           break
         case 'available':
-          setVersion(typeof detail.updateInfo?.version === 'string' ? detail.updateInfo.version : null)
           setPhase(previous => updateAvailablePhase(previous, placement))
           break
       }
@@ -199,6 +203,7 @@ function updatePercent(percent: number): number {
 }
 
 function renderUpdateNotice(
+  noticeKey: string,
   { phase, percent, installing, startDownload, install }: UpdateBannerState,
   { failed, ready, manualInstall, downloading, title, sub }: UpdateBannerLabels,
   t: TFunction<'main'>,
@@ -244,7 +249,7 @@ function renderUpdateNotice(
           >
             {ready ? updateInstallLabel(installing, t) : failed ? t('shell.update.retry') : t('shell.update.download')}
           </button>
-          <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
+          <button type="button" onClick={() => persistentNotices.defer(noticeKey)} style={laterBtnStyle}>
             {t('shell.update.later')}
           </button>
         </div>

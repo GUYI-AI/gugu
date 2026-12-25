@@ -6,7 +6,7 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-request';
 import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkills';
 import { SkillMarket } from '@renderer/features/apps/skill-market/SkillMarket';
-import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
+import { hasMarket, installedShown, closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
@@ -162,7 +162,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     if (next === tab) return;
     moveAppsLocation((place) => {
       // The Installed place the tabs share.
-      const carried = installedPlaceOf(place);
+      const carried = hasMarket(place.tab) ? installedPlaceOf(place) : undefined;
       return {
         ...place, tab: next, detail: undefined, scroll: undefined,
         installed: carried && { ...carried, scroll: undefined, query: undefined, focusId: undefined },
@@ -833,6 +833,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     page, deviceId: location.deviceId, ready: installed.state === 'value', host, rootRef,
     hasSubject: (appId) => subjectOf(appId) !== undefined,
     onSubject: keepSubject,
+    // Dropped from the location, so the tab shows Installed and reopening the page does not ask again.
+    onNoMarket: () => moveAppsLocation((here) => ({ ...here, detail: undefined })),
     onPage: (settled) => moveAppsLocation((here) => here.detail
       ? { ...here, tab: settled === 'market' ? 'market' : here.tab, detail: { ...here.detail, page: settled } }
       : here),
@@ -987,9 +989,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // Market and Installed are the rail's first rows.
   const scope = (
     <MarketRailList label={translate('apps.tabMarket')}>
-      <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
+      {hasMarket(tab) && <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
         {translate('apps.tabMarket')}
-      </MarketRailRow>
+      </MarketRailRow>}
       <MarketRailRow selected={!!installedPlace} onSelect={() => selectScope('installed')} icon={Download} testId="apps-open-installed">
         {translate('apps.tabInstalled')}
       </MarketRailRow>
@@ -1157,7 +1159,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     );
   }
 
-  const listing = tab !== 'experts' && !!location.installed;
+  const listing = tab !== 'experts' && !!installedShown(location);
   const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>
