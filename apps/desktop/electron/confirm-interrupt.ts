@@ -12,8 +12,8 @@ export async function confirmInterrupt(window: BrowserWindow | null, copy: Retur
   return response === 0
 }
 
-/** The account is not left: this session's Claude goes on in its terminal. */
-export function showTerminalStillRunning(window: BrowserWindow | null, copy: HostCatalog, name: string): void {
-  const { title, detail } = copy.terminalStillRunning
-  void show(window, { type: 'warning', message: title, detail: hostText(detail, { name }) }).catch(() => undefined)
+/** The account is not left: this session's Claude goes on in its terminal, or (no name) stopping the terminals failed. */
+export function showTerminalStillRunning(window: BrowserWindow | null, copy: HostCatalog, name: string | null): void {
+  const { title, detail, failed } = copy.terminalStillRunning
+  void show(window, { type: 'warning', message: title, detail: name === null ? failed : hostText(detail, { name }) }).catch(() => undefined)
 }

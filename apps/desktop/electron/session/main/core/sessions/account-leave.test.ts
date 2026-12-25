@@ -43,12 +43,12 @@ it('stops the Claude terminals and leaves the sessions that end with the process
   expect(mocks.calls).toEqual(['stop:terminal', 'reclaimed:terminal', 'stop:idle', 'reclaimed:idle']);
 });
 
-it('names the terminal that would not stop, by its id when it has no name', async () => {
+it('names the first terminal that would not stop, by its id when it has no name, and stops the others', async () => {
   live('named');
   live('after');
   vi.mocked(stopForSwitch).mockRejectedValueOnce(new Error('still there'));
   await expect(stopTerminalsBeforeLeaving()).resolves.toBe('Deploy');
-  expect(mocks.calls).toEqual([]);
+  expect(mocks.calls).toEqual(['stop:after', 'reclaimed:after']);
   mocks.live.shift();
   vi.mocked(stopForSwitch).mockRejectedValueOnce(new Error('still there'));
   await expect(stopTerminalsBeforeLeaving()).resolves.toBe('after');

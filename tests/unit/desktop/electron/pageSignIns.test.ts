@@ -28,7 +28,7 @@ async function register(signedIn: () => string | null, mayLeaveAccount = async (
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, deviceRuntimeHost: null },
     accountId: signedIn,
-    humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns, mayLeaveAccount, terminalsStopped: async () => true,
+    humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns, mayLeaveAccount, terminalsStopped: async () => true, terminalsGivenTimeToStop: async () => {},
     accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
     serverMode: false, handleShellChannel: () => {},

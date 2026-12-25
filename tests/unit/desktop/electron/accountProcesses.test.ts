@@ -1,3 +1,4 @@
+import type { SpawnOptions } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,6 +11,7 @@ import {
   createAccountProcesses,
   type AccountProcessesDeps,
 } from '../../../../apps/desktop/electron/account-process/account-processes'
+import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
 import type { MintGrant } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electron/runtime-quit'
 
@@ -640,6 +642,41 @@ describe('the window following its sign-in', () => {
     expect(failures).toEqual([])
   })
 
+  // The account before could not be killed at first: it runs still, so nothing else starts; the person is told once.
+  it('starts the next account only once the one before has ended, however long that takes, and says so', async () => {
+    const { createAccountProcessHost, PreviousAccountRunningError } = await hostModule()
+    let signedIn: string | null = A
+    let killable = false
+    const spawn = ((command: string, args: string[], options: SpawnOptions) => {
+      const child = coreSpawn(command, args, options)
+      const kill = child.kill.bind(child)
+      child.kill = (signal) => killable ? kill(signal) : !child.emit('error', Object.assign(new Error('kill EPERM'), { code: 'EPERM' }))
+      return child
+    }) as NonNullable<AccountProcessesDeps['spawn']>
+    const stubborn = createAccountProcesses({ ...deps, env: { ...deps.env, FAKE_IGNORE_EOF: '1' }, stopTimeoutMs: 40, spawn })
+    const failures: [string, unknown][] = []
+    const host = createAccountProcessHost(stubborn, () => signedIn, () => mint, (account, error) => failures.push([account, error]), undefined, undefined, undefined, 150)
+    try {
+      await host.accountChanged()
+      signedIn = B
+      const switching = host.accountChanged()
+      await vi.waitFor(() => expect(failures).toHaveLength(1))
+      await new Promise(resolve => setTimeout(resolve, 200))
+      expect(failures).toEqual([[B, expect.any(PreviousAccountRunningError)]])
+      expect(stubborn.running()).toEqual([A])
+      expect(starts(B)).toHaveLength(0)
+      // Still coming, not given up: the page waits.
+      expect(host.home()).toEqual({ accountId: B, deviceId: null, down: false })
+      killable = true
+      await switching
+      expect(stubborn.running()).toEqual([B])
+      expect(failures).toHaveLength(1)
+    } finally {
+      killable = true
+      await stubborn.stopAll()
+    }
+  })
+
   // Review (round 2, P1-2): signing out is one way. A sign-out that fails is told to the person; the window stays signed
   // out and the account is not brought back; the account's next run finishes the sign-out first, or does not start.
   it('signs out one way: a failed sign-out is shown, nothing comes back, and the account\'s next run finishes it first', async () => {
@@ -899,7 +936,7 @@ describe('the window following its sign-in', () => {
   })
 
   it('shows on the window why an account cannot run', async () => {
-    const { createAccountProcessHost, showAccountProcessFailure } = await hostModule()
+    const { createAccountProcessHost, PreviousAccountRunningError, showAccountProcessFailure } = await hostModule()
     deps.makeDirectory = () => { throw new Error('the directory is not made') }
     const failures: unknown[] = []
     await createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, (_account, error) => failures.push(error)).accountChanged()
@@ -910,9 +947,11 @@ describe('the window following its sign-in', () => {
     const dialog = { showMessageBox: async (_win: unknown, options: object) => { shown.push(options); return { response: 0, checkboxChecked: false } } }
     showAccountProcessFailure(failures[0], { window: () => window as never, copy: () => copy, dialog: dialog as never })
     showAccountProcessFailure(new Error('no report within 60000 ms'), { window: () => window as never, copy: () => copy, dialog: dialog as never })
+    showAccountProcessFailure(new PreviousAccountRunningError(), { window: () => window as never, copy: () => copy, dialog: dialog as never })
     expect(shown).toEqual([
       { type: 'error', message: copy.title, detail: 'the directory is not made' },
       { type: 'error', message: copy.title, detail: 'no report within 60000 ms' },
+      { type: 'warning', message: copy.previousRunning.title, detail: copy.previousRunning.detail },
     ])
   })
 })

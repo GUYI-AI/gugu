@@ -22,8 +22,10 @@ interface AccountSessionIpcDeps {
   }
   /** Accounts run in their own processes (account-process-host.ts): a sign-out is decided here first (`account-sign-out:commit`). */
   accountProcesses: { leave(next: null): Promise<void>; pageSignIn(accountId: string): Promise<{ accessToken: string; refreshToken: string }> } | null
-  /** Stops the Claude terminals of the account on screen before it is left; false when one would not (the person is told). */
+  /** Stops the Claude terminals of the account on screen before it is left; false when that did not work (the person is told). */
   terminalsStopped: () => Promise<boolean>
+  /** The same for an account that is left either way: a few seconds at most, and nothing is asked or said. */
+  terminalsGivenTimeToStop: () => Promise<void>
   /** Whether another account may be taken over the one on screen: asked when tasks are running. */
   mayLeaveAccount: () => Promise<boolean>
   /** With accounts in their own processes: every signed-in account's page sign-in, kept for a switch. */
@@ -65,7 +67,7 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   const clear = async (reason: unknown) => {
     const leaving = deps.accountId()
     // The sign-in is lost whether or not its terminals stop.
-    if (reason === 'lost' && deps.accountProcesses) await deps.terminalsStopped().catch((error: unknown) => createLogger('auth/sign-out').error({ error: String(error) }, 'Terminals of the account not stopped'))
+    if (reason === 'lost' && deps.accountProcesses) await deps.terminalsGivenTimeToStop()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
     // Signed out or lost: no switch brings it back.
     if (leaving) deps.pageSignIns?.forget(leaving)

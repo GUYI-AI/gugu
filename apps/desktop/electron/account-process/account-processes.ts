@@ -183,7 +183,11 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     const ended = new Promise<Ended>((resolve) => {
       child.once('exit', (code, signal) => resolve({ code, signal }))
-      child.once('error', (error) => resolve({ spawnError: error }))
+      // Also said of a process that runs and could not be killed: that one has not ended.
+      child.on('error', (error) => {
+        if (child.pid === undefined) resolve({ spawnError: error })
+        else deps.log.error('account process could not be killed', { accountId, pid: child.pid, error: error.message })
+      })
     })
     void ended.then((outcome) => deps.log.info('account process ended', { accountId, pid: child.pid, ...('spawnError' in outcome ? { spawnError: outcome.spawnError.message } : outcome) }))
     child.stdin!.on('error', noop)
@@ -191,13 +195,15 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     return { child, ended, logFile }
   }
 
-  /** Waits for `ended` within `ms`, killing the child if it outstays. */
+  /** Waits for `ended` within `ms`, killing the child if it outstays: again every `ms` until it has ended. */
   async function endWithin(accountId: string, child: ChildProcess, ended: Promise<Ended>, ms: number, why: string): Promise<{ outcome: Ended; killed: boolean }> {
     const outcome = await Promise.race([ended, delay(ms).then(() => null)])
     if (outcome) return { outcome, killed: false }
     deps.log.error(`account process ${why}; killing it`, { accountId, pid: child.pid })
     child.kill('SIGKILL')
-    return { outcome: await ended, killed: true }
+    const again = setInterval(() => child.kill('SIGKILL'), ms)
+    again.unref()
+    return { outcome: await ended.finally(() => clearInterval(again)), killed: true }
   }
 
   /**

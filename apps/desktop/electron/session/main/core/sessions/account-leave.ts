@@ -20,8 +20,12 @@ export async function sessionsLeavingInterrupts(): Promise<string[]> {
   return [...new Set([...interruptibleSessions(), ...claude])];
 }
 
-/** The name of the session whose Claude could not be stopped, or null: with one still running the account is not left. */
+/**
+ * Stops every Claude terminal; one that would not holds up none of the others. The name of the first that would not, or
+ * null: with one still running the account is not left.
+ */
 export async function stopTerminalsBeforeLeaving(): Promise<string | null> {
+  let running: string | null = null;
   for (const session of await liveSessions('claude')) {
     if (session.acp) continue;
     try {
@@ -29,9 +33,10 @@ export async function stopTerminalsBeforeLeaving(): Promise<string | null> {
     } catch (error) {
       log.warn('A Claude terminal could not be stopped before leaving the account', { sessionId: session.sessionId, error: String(error) });
       const row = db.select().from(sessions).where(eq(sessions.id, session.sessionId)).get();
-      return (row && knownSessionName(row)) ?? session.sessionId;
+      running ??= (row && knownSessionName(row)) ?? session.sessionId;
+      continue;
     }
     events.emit(sessionReclaimedChannel, { projectId: session.projectId, sessionId: session.sessionId });
   }
-  return null;
+  return running;
 }

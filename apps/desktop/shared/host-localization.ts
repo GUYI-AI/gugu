@@ -29,6 +29,7 @@ const HOST_CATALOG = {
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
+      previousRunning: { title: '上一个账号还没停下来', detail: '它一停，这个账号就会自动打开。如果一直没好，请重启电脑。' },
     },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
@@ -262,7 +263,11 @@ const HOST_CATALOG = {
     },
     /** 换账号会停下正在跑的任务,先问:正文与重启更新同一句。 */
     accountSwitch: { title: '切换账号？', restart: '切换', later: '取消' },
-    terminalStillRunning: { title: '账号没有切换', detail: '“{name}”里的 Claude 停不下来。请在它的终端里结束 Claude，再试一次。' },
+    terminalStillRunning: {
+      title: '还在原来的账号',
+      detail: '“{name}”里的 Claude 停不下来。请在它的终端里结束 Claude，再试一次。',
+      failed: '没能停下这个账号终端里的 Claude。请再试一次；还是不行，就重启咕咕。',
+    },
     sessionPlatform: {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
@@ -293,6 +298,7 @@ const HOST_CATALOG = {
     },
     accountProcess: {
       title: "This account's tasks could not start",
+      previousRunning: { title: 'The previous account is still stopping', detail: 'This account opens by itself once it has stopped. If that never happens, restart the computer.' },
     },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
@@ -498,7 +504,11 @@ const HOST_CATALOG = {
       modelNoAnswer: 'The model request got no answer. See the task log for details.',
     },
     accountSwitch: { title: 'Switch account?', restart: 'Switch', later: 'Cancel' },
-    terminalStillRunning: { title: 'The account was not switched', detail: 'Claude in “{name}” could not be stopped. End it in its terminal, then try again.' },
+    terminalStillRunning: {
+      title: 'Still on the same account',
+      detail: 'Claude in “{name}” could not be stopped. End it in its terminal, then try again.',
+      failed: "Claude in this account's terminals could not be stopped. Try again; if that does not help, restart Gugu.",
+    },
     sessionPlatform: {
       credentialUnavailable: {
         signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
