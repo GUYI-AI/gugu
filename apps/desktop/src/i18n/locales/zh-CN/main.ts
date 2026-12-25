@@ -227,7 +227,7 @@ export default {
   },
   "referralPreview": {
     "contactCaption": "扫码加我为联系人",
-    "contactFooter": "用咕咕连接你的 AI 协作网络",
+    "contactFooter": "用{{name}}连接你的 AI 协作网络",
     "noNumber": "咕咕号尚未分配，暂不能生成联系人名片。",
     "invite": "邀请朋友",
     "code": "我的邀请码",

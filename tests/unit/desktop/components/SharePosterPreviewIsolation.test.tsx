@@ -3,6 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import '../../../../apps/desktop/src/i18n/registerContactsCatalog'
+import { setBrand } from '../../../../apps/desktop/src/lib/brand'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 import { freshReplicaAccount } from '../../../support/replicaAccount'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
@@ -45,4 +46,13 @@ describe('default sharing on an installation without official services', () => {
       expect(document.body.textContent).not.toContain('建议待审核')
     })
   }
+})
+
+it('names the organization in the default captions once its brand is set', async () => {
+  setBrand({ name: 'Acme', slogan: '', word: '', logo: null, logoDark: null, accent: null, emptyBare: true })
+  try {
+    await harness.render(createNode(SharePosterDialog, { title: 'Card', subtitle: '', qrValue: 'gugu://contact/123', onClose: () => {} }))
+    await vi.waitFor(() => expect(poster).toHaveBeenCalled())
+    expect(poster.mock.calls.at(-1)![0]).toMatchObject({ qrCaption: '扫码加入 Acme', ctaText: '用 Acme 连接你的 AI 协作网络' })
+  } finally { setBrand(null) }
 })
