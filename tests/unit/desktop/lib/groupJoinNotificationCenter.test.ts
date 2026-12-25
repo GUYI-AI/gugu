@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { RequestNotification } from '../../../../apps/desktop/src/lib/notification-center'
-import { entryOf, markAllEntriesRead, markEntryRead, readEntries, setRequestNotifications, setNotificationAccount,
-  subscribeEntries, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
+import { entryOf, markAllEntriesRead, markEntryRead, readEntries, setOrganizationRequestNotifications, setRequestNotifications,
+  setNotificationAccount, subscribeEntries, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
 
 const at = () => Date.now() - 60_000
 const key = 'group-join-request:join-1'
@@ -85,4 +85,22 @@ it('includes recent server decisions as read history without reviving expired on
   ], time)
   expect(readEntries().map(entry => entry.key)).toEqual(['group-join-request:join-1'])
   expect(unreadCount()).toBe(0)
+})
+
+it('keeps the organization rows and 「新的请求」 apart: neither removes the other’s rows or read marks', () => {
+  const joining = notice()
+  const asked = notice({ key: 'organization-request:ask-1', title: 'Test member', detail: 'Asks for credits', section: 'approvals' })
+  setRequestNotifications('approver', [joining])
+  setOrganizationRequestNotifications('approver', [asked])
+  expect(unreadCount()).toBe(2)
+  markAllEntriesRead()
+  setRequestNotifications('approver', null)
+  expect(readEntries().map(entry => entry.key)).toEqual([asked.key])
+  setRequestNotifications('approver', [])
+  setRequestNotifications('approver', [joining])
+  setOrganizationRequestNotifications('approver', null)
+  expect(readEntries().map(entry => entry.key)).toEqual([joining.key])
+  setOrganizationRequestNotifications('approver', [asked])
+  expect(entryOf(asked.key)).toMatchObject({ section: 'approvals', read: true })
+  expect(localStorage.getItem('gugu.notifications.v2:approver')).not.toMatch(/Test member|Asks for credits/)
 })
