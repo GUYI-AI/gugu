@@ -18,6 +18,9 @@ const replyAudioAheadSeconds = 5
 
 type PlaybackChunk = { buffer: AudioBuffer; offset: number }
 
+/** What the person on the call is told the other side is doing. */
+export type CallDoing = 'listening' | 'thinking' | 'speaking'
+
 interface CallOptions {
   sessionId: string
   prepare: (signal: AbortSignal) => Promise<{ kind: CallSessionFailure; detail?: string } | null>
@@ -29,7 +32,7 @@ interface CallOptions {
   send: (text: string, id: string) => Promise<unknown>
   error: (message: 'mic' | 'micDenied' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
-  activity: (level: number) => void
+  activity: (level: number, doing: CallDoing) => void
   realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
 }
 
@@ -84,7 +87,6 @@ export class AgentVoiceCall {
   private registered = false
   private preferences: VoiceCallPreferences = { speaker: 'default', rate: 0 }
   private lastMeterAt = 0
-  private previewing = false
 
   constructor(private readonly options: CallOptions) {
     this.detector = new UtteranceDetector(16_000, () => this.interrupt(),
@@ -120,14 +122,14 @@ export class AgentVoiceCall {
       const resume = this.context.resume()
       void resume.catch(() => {}) // awaited below after capture initialization
       this.mic = await captureMicrophone(this.lifetime.signal, (pcm, level) => {
-        if (!listening || this.closed || this.muted || this.previewing || pcm.length !== 640) return
+        if (!listening || this.closed || this.muted || pcm.length !== 640) return
         if (this.task && this.realtimeStarted) {
           this.queueRealtimeMicrophone(pcm)
           this.flushMic()
         } else if (!this.task) this.detector.push(pcm)
         if (performance.now() - this.lastMeterAt >= 80 && !this.playing.size) {
           this.lastMeterAt = performance.now()
-          this.options.activity(Math.min(1, level * 2))
+          this.showActivity(Math.min(1, level * 2))
         }
       }, () => this.connectionLost('microphone-ended'), this.context)
       await resume
@@ -301,8 +303,17 @@ export class AgentVoiceCall {
     }, retrying ? 750 : 4_000)
   }
 
+  private answering(): boolean {
+    return Boolean(this.task?.inFlight || this.inputs.size || this.currentTurn || this.synthesis)
+  }
+
+  private showActivity(level: number): void {
+    const thinking = !this.recording && (this.answering() || this.queuedUtterances > 0 || this.queue.length > 0)
+    this.options.activity(level, this.playing.size ? 'speaking' : thinking ? 'thinking' : 'listening')
+  }
+
   private setActive(active: boolean): Promise<boolean> {
-    const busy = this.task?.inFlight || this.inputs.size > 0 || this.currentTurn || this.synthesis || this.playing.size > 0
+    const busy = this.answering() || this.playing.size > 0
     return this.options.transport.request<boolean | 'idleLimit' | 'durationLimit'>({
       ...(active && busy ? { busy: true } : {}),
       type: 'state', id: this.id, sessionId: this.options.sessionId, active,
@@ -468,7 +479,7 @@ export class AgentVoiceCall {
       if (nextOffset < buffer.duration) this.pausedAudio.push({ buffer, offset: nextOffset })
     }
     this.stopPlayback()
-    this.options.activity(0)
+    this.showActivity(0)
   }
 
   private resumeAudio(): void {
@@ -493,7 +504,6 @@ export class AgentVoiceCall {
     this.queue.length = 0
     this.pausedAudio = undefined
     this.stopSynthesis()
-    this.previewing = false
     this.stopPlayback()
   }
 
@@ -619,12 +629,13 @@ export class AgentVoiceCall {
 
   observeTranscript(committed: readonly TranscriptTurn[], active: TranscriptTurn | undefined, idle = false): void {
     if (this.closed) return
-    if (this.task) {
-      this.task.observeTranscript(committed, active, idle)
-      return
+    if (this.task) this.task.observeTranscript(committed, active, idle)
+    else {
+      for (const turn of committed) this.observe(turn, Boolean(turn.outcome || turn.endedAt))
+      this.observe(active, false)
     }
-    for (const turn of committed) this.observe(turn, Boolean(turn.outcome || turn.endedAt))
-    this.observe(active, false)
+    // A muted microphone reports nothing, so a turn that ends without a word is told here.
+    if (!this.playing.size) this.showActivity(0)
   }
 
   observe(turn: TranscriptTurn | undefined, ended: boolean): void {
@@ -678,16 +689,8 @@ export class AgentVoiceCall {
     }
   }
 
-  preview(text: string, preferences: VoiceCallPreferences): boolean {
-    if (this.closed || this.pausedAudio || this.synthesis || this.playing.size || this.recording || this.queuedUtterances > 0) return false
-    this.detector.reset()
-    this.previewing = true
-    this.synthesize(text, preferences)
-    return true
-  }
-
   private pump(): void {
-    if (this.closed || this.pausedAudio || this.previewing || this.synthesis || !this.queue.length) return
+    if (this.closed || this.pausedAudio || this.synthesis || !this.queue.length) return
     // Fetch the next batch while audio plays, with only one synthesis request in flight.
     if (this.nextAudio - this.context.currentTime > replyAudioAheadSeconds) return
     let text = this.queue.shift()!
@@ -723,7 +726,6 @@ export class AgentVoiceCall {
       this.synthesis = undefined
       this.synthesisLifetime = undefined
       this.synthesizingPrompt = false
-      if (!this.playing.size) this.previewing = false
       this.pump()
       this.reportPlaybackDrained()
     })
@@ -751,14 +753,11 @@ export class AgentVoiceCall {
     source.buffer = buffer
     source.connect(this.context.destination)
     this.playing.set(source, { buffer, offset, start })
-    this.options.activity(0.7)
+    this.showActivity(0.7)
     source.onended = () => {
       this.playing.delete(source)
       source.disconnect()
-      if (!this.playing.size) {
-        if (!this.synthesis) this.previewing = false
-        this.options.activity(0)
-      }
+      if (!this.playing.size) this.showActivity(0)
       this.pump()
       this.reportPlaybackDrained()
     }

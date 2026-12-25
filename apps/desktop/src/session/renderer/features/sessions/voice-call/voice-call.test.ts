@@ -535,3 +535,26 @@ it.each([['NotAllowedError', 'micDenied'], ['NotFoundError', 'mic']])('ends a ca
     expect(request).not.toHaveBeenCalled()
   } finally { vi.unstubAllGlobals() }
 })
+
+it('tells what the other side is doing: listening, thinking until the answer sounds, speaking', () => {
+  vi.stubGlobal('AudioContext', class { currentTime = 0; close = async () => {} })
+  const activity = vi.fn()
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { async request<T>() { return undefined as T }, subscribeAudio: () => () => {} },
+    prepare: async () => null, greeting: () => '', send: vi.fn(), error: vi.fn(), closed: vi.fn(), activity,
+  })
+  const doing = () => { call['showActivity'](0); return activity.mock.lastCall![1] }
+  try {
+    expect(doing()).toBe('listening')
+    call['inputs'].add('asked')
+    expect(doing()).toBe('thinking')
+    call['playing'].set({ stop() {}, disconnect() {} } as unknown as AudioBufferSourceNode, {} as never)
+    expect(doing()).toBe('speaking')
+    call['playing'].clear()
+    call['recording'] = true
+    expect(doing()).toBe('listening')
+  } finally {
+    call.close()
+    vi.unstubAllGlobals()
+  }
+})
