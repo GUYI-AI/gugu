@@ -239,7 +239,7 @@ describe('account processes', () => {
     const accessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret-part'
     deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', id: 7, accessToken, refreshToken: 'refresh-secret' }) }
     const malformed = await createAccountProcesses(deps).ensure(A, mint).then(() => null, (error: Error) => error.message)
-    expect(malformed).toContain('page sign-in for no request')
+    expect(malformed).toContain('page-sign-in for no request')
     deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', accessToken }).slice(0, -5) }
     const torn = await createAccountProcesses(deps).ensure(B, mint).then(() => null, (error: Error) => error.message)
     expect(torn).toContain('unreadable report')

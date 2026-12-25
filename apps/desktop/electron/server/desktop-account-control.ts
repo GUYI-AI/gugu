@@ -17,24 +17,30 @@ export async function* takingAppearance(lines: AsyncIterator<string>, take: (app
   }
 }
 
+/** What the window asks of its account process, and how this process answers each. */
+export type DesktopControlAnswers = {
+  /** A fresh sign-in for the window's page of this account (design §2). */
+  'page-sign-in': () => Promise<{ accessToken: string; refreshToken: string }>
+}
+
 /**
- * The desktop account process's control channel after its first line (and its grant). One command:
- * `{ op: 'page-sign-in', id }` — a fresh sign-in for the window's page of this account (`pageSignIn`, design §2),
- * answered on the report channel as `{ event: 'page-sign-in', id, accessToken, refreshToken }` or `{ …, id, error }`.
- * Any other line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the
+ * The desktop account process's control channel after its first line (and its grant). Its commands are `{ op, id }`, the
+ * `op`s of DesktopControlAnswers, each answered on the report channel as `{ event: op, id, …answer }` or
+ * `{ event: op, id, error }`. Any other line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the
  * process's own stop (account-stop.ts), never a signal to itself.
  */
 export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void,
-  pageSignIn: () => Promise<{ accessToken: string; refreshToken: string }>, write: (line: string) => void): Promise<void> {
+  answers: DesktopControlAnswers, write: (line: string) => void): Promise<void> {
   for (;;) {
     const next = await lines.next()
     if (next.done) return stop()
     const command = JSON.parse(next.value) as { op?: unknown; id?: unknown }
-    if (command.op !== 'page-sign-in' || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(command.op)}`)
+    const op = command.op
+    if (op !== 'page-sign-in' || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(op)}`)
     const id = command.id
-    void pageSignIn().then(
-      ({ accessToken, refreshToken }) => write(`${JSON.stringify({ event: 'page-sign-in', id, accessToken, refreshToken })}\n`),
-      (error: unknown) => write(`${JSON.stringify({ event: 'page-sign-in', id, error: error instanceof Error ? error.message : String(error) })}\n`))
+    void answers[op]().then(
+      (answer) => write(`${JSON.stringify({ event: op, id, ...answer })}\n`),
+      (error: unknown) => write(`${JSON.stringify({ event: op, id, error: error instanceof Error ? error.message : String(error) })}\n`))
   }
 }
 
