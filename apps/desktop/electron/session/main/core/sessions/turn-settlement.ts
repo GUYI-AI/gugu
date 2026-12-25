@@ -3,7 +3,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import type { TurnSettlement, TurnSummary } from '@shared/core/sessions/sessionEvents';
 
-export function turnSummary(turn: TranscriptTurn, outcome: NonNullable<TranscriptTurn['outcome']>): TurnSummary {
+function turnSummary(turn: TranscriptTurn, outcome: NonNullable<TranscriptTurn['outcome']>): TurnSummary {
   const from = ranFrom(turn);
   const reply = turn.items.find(item => item.kind === 'message' && item.role === 'assistant');
   const repliedAt = reply?.kind === 'message' ? reply.at : undefined;

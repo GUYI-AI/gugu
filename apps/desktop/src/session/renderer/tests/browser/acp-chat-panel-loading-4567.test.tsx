@@ -41,7 +41,6 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   projectDisplayName: () => undefined,
   projectViewKind: () => 'unknown',
   getGitRepositoryStore: () => undefined,
-  getProjectSettingsStore: () => undefined,
   getPrSyncStore: () => undefined,
 }));
 

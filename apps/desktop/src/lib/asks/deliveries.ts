@@ -11,7 +11,7 @@ import { readRecord, saveDeliveryDays, saveStarOpened, saveStarShown } from './s
 const log = rendererLogger('asks')
 
 /** Time to look at what was opened before anything else asks for attention. */
-export const PAUSE_MS = 20_000
+const PAUSE_MS = 20_000
 let pending: ReturnType<typeof setTimeout> | undefined
 
 export async function countDelivery(chatId: string): Promise<void> {

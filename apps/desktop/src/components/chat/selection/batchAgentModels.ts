@@ -17,7 +17,7 @@ export type BatchModelAgent = { id: string; name: string; deviceId: string; loca
 export type BatchModelChoice = { id: string; name: string; tag?: string; selection: AgentModelSelection }
 type AgentChoices = { agent: BatchModelAgent; agentType: AgentType; choices: BatchModelChoice[]; signedOut: boolean }
 /** `signedOut`: the agents whose harness is not signed in on their machine, said when the group has nothing to pick. */
-export type BatchModelGroup = { agentType: AgentType; agents: BatchModelAgent[]; choices: BatchModelChoice[]; signedOut: BatchModelAgent[] }
+type BatchModelGroup = { agentType: AgentType; agents: BatchModelAgent[]; choices: BatchModelChoice[]; signedOut: BatchModelAgent[] }
 export type BatchModelMenuData = { groups: BatchModelGroup[]; unread: BatchModelAgent[] }
 
 /** One opening's reads: a machine's list once per harness, the platform catalog once, however many agents ask. */

@@ -1,4 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError';
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { createSharePosterCanvas, copyPosterToClipboard, downloadPoster } from './sharePosterCanvas'
 import { Sheet } from './ui/Sheet'
@@ -87,7 +88,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
     try {
       await copyPosterToClipboard(canvas)
       setCopyState('copied')
-      setTimeout(() => setCopyState(null), 2000)
+      setTimeout(() => setCopyState(null), COPY_CONFIRMATION_MS)
     } catch (error) {
       const reason = String((error as Error)?.message ?? error)
       rendererLogger('clipboard').error({ error: reason }, 'copy poster failed')

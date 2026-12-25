@@ -97,8 +97,9 @@ type Definition<A extends unknown[], V> = {
    * `kept`: the part of a value the snapshot holds, when the first frame needs less than a read brings (a value whose size
    * grows with what the account has would otherwise outgrow `maxBytes` and leave the first frame empty). What it leaves
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.
+   * `of`: which entries are kept (a paged list: what its first frame shows, ❌ later pages pushing it out). Default: all.
    */
-  persist?: { maxBytes: number; maxEntries: number; kept?: (value: V) => V }
+  persist?: { maxBytes: number; maxEntries: number; kept?: (value: V) => V; of?: (...args: Later<A>) => boolean }
   /** What tells that its entries changed (@@@told-again), where it differs, per entry. Left out: nothing tells. */
   toldBy?: Teller | ((...args: Later<A>) => Teller | undefined)
   /** `refresh` shares a read already on its way instead of cancelling it (for reads that are retried and polled). */
@@ -313,7 +314,7 @@ queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   }
   if (event.type === 'added') seedFromLocal(event.query.queryKey)
   const persist = definitions.get(name)?.persist
-  if (event.type === 'updated' && event.action.type === 'success' && persist && !restoring) {
+  if (event.type === 'updated' && event.action.type === 'success' && persist && !restoring && (persist.of?.(...event.query.queryKey.slice(2)) ?? true)) {
     writeSnapshotEntry(event.query.queryKey, event.query.state.data, event.query.state.dataUpdatedAt, persist)
   }
   if (event.type === 'observerAdded' || event.type === 'observerRemoved') followWatch(event.query, event.type === 'observerAdded' ? 1 : -1)

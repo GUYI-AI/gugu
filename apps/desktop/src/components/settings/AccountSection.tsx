@@ -79,7 +79,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const [logoutError, setLogoutError] = useState('')
 
   // Occupation uses the same private settings row as onboarding. A failed read cannot open the editor.
-  const settingsRow = useReplica(ownSettings, user?.id && !managed ? ['user'] : null)
+  const settingsRow = useReplica(ownSettings, user?.id ? ['user'] : null)
   const occupationReading = settingsRow.state === 'value' ? { ...settingsRow, value: parseOccupation(settingsRow.value) } : settingsRow
   const updateDraft = (patch: AccountEdit) => { setEdit(patch); setSaved(false) }
   const savedOccupation = occupationReading.state === 'value' ? JSON.stringify(occupationReading.value) : null
@@ -97,7 +97,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     if (occupationReading.state === 'error') return { kind: 'error' as const, message: t('account.occupationReadFailed') }
     return { kind: 'unknown' as const }
   })()
-  const occupationDirty = !managed && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
+  const occupationDirty = occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
   const occupationInvalid = occupationDirty && !occupationComplete(occupation.draft)
 
   const dirty = nickname.trim() !== savedName || bio !== savedBio || occupationDirty
@@ -258,7 +258,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           />
         )}
       />
-      {!managed && occupationField()}
+      {occupationField()}
       <SettingsRow
         stack
         layout="field"

@@ -159,7 +159,7 @@ export type DeviceSessionDigestEntry = {
 /** 摘要由宿主提供（会话在它手里）：最近动过的至多 `limit` 条，新的在前。缺省 = 这台机器不报摘要，列写 `[]`。 */
 export type DeviceSessionDigestSource = (limit: number) => DeviceSessionDigestEntry[]
 /** #7199 这台设备能被调用的动作清单(`capabilities.actions`);缺省 = 不登记(老设备 / 不支持)。 */
-export type DeviceActionsSource = () => DeviceActionsCapability | null
+export type DeviceActionsSource = () => DeviceActionsCapability | DeviceActionsReadFailure | null
 
 /** 一行写不下整台机器的历史：只带最近动过的这么多条。 */
 export const DEVICE_SESSION_DIGEST_LIMIT = 50

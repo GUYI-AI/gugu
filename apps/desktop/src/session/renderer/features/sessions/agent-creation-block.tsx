@@ -21,7 +21,7 @@ import { machineComposerProps, useMachineCreateContext } from './use-machine-cre
 import { agentHasFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { MemoryReadFailed, useAgentPlaces } from './agent-place';
 import { openFolderProject } from './open-folder-project';
-import { rememberGroupFolder } from './group-agent-folder';
+import { noteGroupAgentFolder, rememberGroupFolder } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { isInstalled, type Expert } from '@/lib/experts';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
@@ -109,6 +109,9 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   const connecting = Boolean(path && remote && remoteHostsStore.connectionState(remote) === 'connecting');
   // Opening can create the workspace. Execute that command once for the chosen host/path.
   const opening = useMutation({
+    // This computer answers for its own folder with the backend link down too. Another one waits for the link: asked
+    // without it, the open fails and the folder is passed over as one that cannot be opened.
+    networkMode: remote ? 'online' : 'always',
     mutationFn: async (place: ComposerFolderPlace & { machine: string | null }) => ({
       ...await openFolder(place.machine, place.path), deviceId: place.deviceId, path: place.path,
     }),
@@ -123,6 +126,9 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   }, [deviceId, path, remote, connecting, openDefault]);
   const opened = opening.data;
   const choice = selection ? selection.folder : path && sameFolder(opened, defaultPlace) ? opened : null;
+  // The trigger names the default as soon as it is known; the send alone waits for it to open (`pending`), which on
+  // another computer is several round trips.
+  const named = selection ? selection.folder : path ? defaultPlace : null;
   const target = choice?.projectId;
   useEnsureMounted(target ? [target] : []);
   const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target, draftKey } : null);
@@ -161,7 +167,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     folderPicker: (lastUsedLabel?: string) => (
       <ComposerFolderPicker
         folders={usableFirst(places, available)}
-        choice={choice}
+        choice={named}
         machine={selection && !selection.folder ? selection.deviceId : null}
         lastUsed={remembered?.path ? { deviceId: remembered.deviceId, path: remembered.path } : undefined}
         available={available}
@@ -171,7 +177,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
         onAddMachine={addingMachine}
         open={menuOpen}
         needsFolder={!choice && !pending && !menuOpen && composerDrafts.hasInput(draftKey)}
-        unread={waiting || Boolean(path && !choice)}
+        unread={waiting}
         // Runs after the closing animation, when the next menu may already be open and own the focus.
         finalFocus={() => { if (composerRef.current && document.activeElement === document.body) focusSessionComposer(composerRef.current); return false; }}
         onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
@@ -192,9 +198,11 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
       ...(!choice && !pending && { askFolder }),
     },
     remember: () => {
-      if (required || !userId) return;
       if (!choice) return;
       const saved = { deviceId: choice.deviceId, path: choice.path };
+      // In a group the host saves it (`birthFolder`); elsewhere this page does.
+      if (required) { noteGroupAgentFolder(memoryKey, saved); return; }
+      if (!userId) return;
       void rememberGroupFolder(userId, memoryKey, saved).catch((error: unknown) => {
         log.warn('[agent-creation] could not remember the folder', { error });
         toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
