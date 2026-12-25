@@ -89,6 +89,8 @@ function worker(load: (id: string) => unknown) {
     const { result, exceptionDetails: thrown } = await post('Runtime.evaluate', { expression: code, replMode: true, awaitPromise: true })
     if (thrown) {
       const said = thrown.exception?.description ?? `${thrown.text} ${String(thrown.exception?.value ?? '')}`
+      // Agents often write `return`, and the bare message does not say what to write instead. It is refused at parsing.
+      if (said.startsWith('SyntaxError: Illegal return statement')) return `SyntaxError: Illegal return statement. The code is not a function body: leave out \`return\`, the value of the last expression is the result (\`await cua.getState()\`). Nothing ran.`
       // The whole message, then of the stack only the script's own lines: the others are this file's.
       const lines = said.split('\n'), stack = lines.findIndex(line => /^\s+at /.test(line))
       return stack < 0 ? said : [...lines.slice(0, stack), ...lines.slice(stack).filter(line => line.includes('<anonymous>:'))].join('\n')

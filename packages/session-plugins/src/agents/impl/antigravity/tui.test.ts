@@ -76,6 +76,7 @@ describe.skipIf(!ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 终端腿(agy,#63
         // 补丁只落在咕咕那几个名字下,用户从自己那份带过来的 server 由深合并原样保留
         conflict: 'gugu-owns',
         mode: 0o600,
+        retireUnused: { table: 'mcpServers', program: 'gugu-mcp-stdio-relay.mjs' },
       },
       {
         sourcePath: `${MANAGED}/antigravity-cli/cache/onboarding.json`,

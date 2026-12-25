@@ -57,6 +57,13 @@ export interface JsonOverlay {
    * 管理员自己的同名事件 hooks 与咕咕的并存,❌ 不因为「同一个事件也有人装了 hook」就拒绝起会话。
    */
   concatArraysUnder?: readonly string[];
+  /**
+   * Entries under `table` whose first argument is `program` are Gugu's own deliveries into a file many sessions share.
+   * Writing this overlay removes those that no session of this app run has written: an older version or a removed App
+   * left them there, and the harness lists each as a server with no tools. One written in this run stays, since a
+   * session running beside this one may still read it.
+   */
+  retireUnused?: { table: string; program: string };
   mode: 0o600;
 }
 

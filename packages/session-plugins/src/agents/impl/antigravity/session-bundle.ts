@@ -537,6 +537,9 @@ function sessionMcpBearerEnv(name: string): string {
   return `GUGU_SESSION_MCP_BEARER_${sessionMcpEnvSuffix(name)}`;
 }
 
+/** The relay's file name, by which a delivery entry written by any installed version of Gugu is known. */
+const RELAY_PROGRAM = 'gugu-mcp-stdio-relay.mjs';
+
 type RelayMcpDelivery = { overlay: JsonOverlay; env: Record<string, string> };
 type SessionServer = SessionCapabilityBundle['mcpServers'][number];
 
@@ -590,6 +593,9 @@ export function antigravityServerName(called: string): string {
  * ⚠️ 中继用宿主自己那份 node(Electron 配 `ELECTRON_RUN_AS_NODE=1`,与 codex / claude 适配器同一个起法),
  *    用户机器上不要求装 node。
  * ⚠️ **key 级合并**(`conflict: 'gugu-owns'`):文件首次是从用户 `~/.gemini` 整份带过来的,只改咕咕那几个名字。
+ * 合并只增不减,旧版本或已移除的 App 写下的中继条目会一直留着,被列给模型时是一台没有工具的 server(Computer Use
+ * 改走 `js` 之后的 `computer-use-gugu`,模型据此说「电脑控制没接上」)⇒ 本次运行没有会话写过的中继条目随写撤掉
+ * (`retireUnused`)。
  * ⚠️ stdio server 不接:它要每会话的环境值,写进共用文件就串了 ⇒ 响亮失败。终端腿由宿主按 `transports: ['http']`
  *    把资源库里的 stdio 那几台留在外面,聊天面板腿只递咕咕托管的那几台(`hostedByGugu`)。
  * `deliveredName`:条目、中继参数与环境变量用同一个名字;同一份文件里别的名字的条目(终端腿写下的 `gugu`)
@@ -629,7 +635,10 @@ function relayMcpDelivery(
   }
   const path = managedRootPath(bundle, ...ANTIGRAVITY_MCP_CONFIG_REL);
   return {
-    overlay: { sourcePath: path, path, patch: { mcpServers: servers }, conflict: 'gugu-owns', mode: 0o600 },
+    overlay: {
+      sourcePath: path, path, patch: { mcpServers: servers }, conflict: 'gugu-owns', mode: 0o600,
+      retireUnused: { table: 'mcpServers', program: RELAY_PROGRAM },
+    },
     env,
   };
 }
