@@ -583,7 +583,6 @@ export default {
     "emailNotAuthorized": "This server cannot send email to this address yet. Ask its administrator to set up email sending (SMTP).",
     "emailMissingAt": "An email address needs an @.",
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
-    "cnAgree": "I am 18 or older and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
