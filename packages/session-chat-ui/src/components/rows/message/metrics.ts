@@ -37,8 +37,9 @@ export function messageAttachmentGap(vars: Pick<MessageVars, 'attachGap'>, layou
 }
 
 export const conversationGutter = (width: number): number => Math.max(32, Math.round(width * .14));
-export function conversationColumnWidth(width: number): number {
-  return userAvailableWidth(width, { preset: 'double', userGutter: conversationGutter(width) });
+/** What the agent says and hands over. On a phone it takes the whole column, so its right edge is the composer's: the gutter there only cut tables and code. */
+export function conversationColumnWidth(width: number, phone?: boolean): number {
+  return phone ? width : userAvailableWidth(width, { preset: 'double', userGutter: conversationGutter(width) });
 }
 
 /**

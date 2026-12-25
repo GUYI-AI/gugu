@@ -59,7 +59,7 @@ async function probeInstallSources<T extends SourceFact>(registries: readonly st
 }
 
 /** One bounded sample of the exact artifact in the selected release recipe, not its metadata. */
-async function sampleInstallArchive(url: string, fetcher: InstallFetch, signal: AbortSignal, now = () => performance.now()) {
+export async function sampleInstallArchive(url: string, fetcher: InstallFetch, signal: AbortSignal, now = () => performance.now()) {
   const started = now();
   const stop = new AbortController();
   let timedOut = false;

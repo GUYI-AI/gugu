@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { refreshFailure, retryOf, type Reading } from '../../lib/replica'
-import { Button } from './Button'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 /**
  * A reading that still shows its last value while its latest read failed (lib/replica: `value` with `error`): says so
@@ -14,9 +14,6 @@ export function RefreshFailed(props: { reading: Reading<unknown> } | { error: Er
   const retry = 'reading' in props ? retryOf(props.reading) : props.onRetry
   if (!error) return null
   return (
-    <p role="alert" data-refresh-failed="" className="!m-0 flex items-center gap-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">
-      <span>{t('staleRead.failed')}</span>
-      {retry ? <Button variant="ghost" size="sm" onClick={() => retry()}>{t('staleRead.retry')}</Button> : null}
-    </p>
+    <ReadFailed kind="stale" data-refresh-failed="" message={t('staleRead.failed')} phoneMessage={t('staleRead.notLatest')} onRetry={retry} />
   )
 }

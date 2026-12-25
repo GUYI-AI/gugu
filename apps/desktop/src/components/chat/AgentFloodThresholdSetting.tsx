@@ -4,28 +4,12 @@ import { messageForUser } from '@/lib/userFacingError';
 // Owner 2026-09-19 made the passive threshold configurable per group, with a topic override. An inherited setting must still see the group's later changes.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { CSSProperties } from 'react'
 import { useReplica } from '../../lib/replica'
 import { groupSettings, writeGroupSettings } from './useGroupChatSettings'
 import { Unknown } from '../ui/Unknown'
 import { useToast } from '../toastContext'
+import { settingsInputStyle, settingsMutedTextStyle, settingsRowStyle, settingsRowSubtitleStyle, settingsRowLabelStyle } from './groupSettingsStyles'
 import { parseAgentFloodThresholdDraft } from './agentFloodThresholdModels'
-
-const ROW_STYLE: CSSProperties = {
-  display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16,
-  // 2026-09-22 design.md:行靠 padding 分隔、线只留在分区标题上 —— 这一行原来自带底线,在群管理里会和下一个分区标题叠成双线(#6418)。
-  padding: '15px 0',
-}
-const TITLE_STYLE: CSSProperties = { fontSize: 'var(--font-body)', fontWeight: 500, color: 'var(--fg)' }
-const HINT_STYLE: CSSProperties = {
-  fontSize: 'var(--font-body)', color: 'var(--text-secondary)', marginTop: 3, lineHeight: 1.5,
-}
-const VALUE_STYLE: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--text-secondary)', flexShrink: 0 }
-const INPUT_STYLE: CSSProperties = {
-  width: 64, textAlign: 'right', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)',
-  padding: '4px 8px', fontSize: 'var(--font-body)', color: 'var(--fg)',
-  background: 'var(--card)', outline: 'none', fontFamily: 'inherit', flexShrink: 0,
-}
 
 export function AgentFloodThresholdSetting({
   chatId,
@@ -80,16 +64,16 @@ export function AgentFloodThresholdSetting({
 
   if (failed) return <p role="alert">{failed}</p>
   // Not read yet: the row's place is kept (❌ inserted later, pushing the rows below down).
-  if (!settings) return <div style={ROW_STYLE} data-testid="agent-flood-threshold-row"><div><div style={TITLE_STYLE}>{t('group.settings.agentFloodThreshold')}</div><div style={HINT_STYLE}><Unknown className="w-40" /></div></div></div>
+  if (!settings) return <div style={settingsRowStyle} data-testid="agent-flood-threshold-row"><div><div style={settingsRowLabelStyle}>{t('group.settings.agentFloodThreshold')}</div><div style={settingsRowSubtitleStyle}><Unknown className="w-40" /></div></div></div>
   const effective = settings.agent_flood_threshold_effective
   // Read, and the server has no effective value: no row, ❌ a default number that looks normal.
   if (effective === null) return null
 
   return (
-    <div style={ROW_STYLE} data-testid="agent-flood-threshold-row" data-agent-flood-effective={effective}>
+    <div style={settingsRowStyle} data-testid="agent-flood-threshold-row" data-agent-flood-effective={effective}>
       <div>
-        <div style={TITLE_STYLE}>{t('group.settings.agentFloodThreshold')}</div>
-        <div style={HINT_STYLE}>
+        <div style={settingsRowLabelStyle}>{t('group.settings.agentFloodThreshold')}</div>
+        <div style={settingsRowSubtitleStyle}>
           {inherits
             ? t('group.settings.agentFloodThresholdInheritHint', { count: effective })
             : t('group.settings.agentFloodThresholdDefaultHint', { count: effective })}
@@ -108,10 +92,11 @@ export function AgentFloodThresholdSetting({
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
-          style={INPUT_STYLE}
+          className="gg-room-number"
+          style={settingsInputStyle}
         />
       ) : (
-        <span style={VALUE_STYLE}>{effective}</span>
+        <span style={settingsMutedTextStyle}>{effective}</span>
       )}
     </div>
   )

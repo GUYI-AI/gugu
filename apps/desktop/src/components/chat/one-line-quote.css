@@ -34,13 +34,15 @@ button.gg-one-line-quote-open { cursor: pointer; }
 .gg-one-line-quote-sender { display: flex; flex: none; max-width: 40%; min-width: 0; color: var(--text-on-bubble-muted); white-space: pre; }
 .gg-one-line-quote-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gg-one-line-quote-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The message a draft replies to: an outlined line, a 2px bar before the sender, the sender in bold. */
+/* The message a draft replies to: an outlined line, a 2px bar before the sender, the sender in bold. The bar stands on the
+   edge of the input's files (13px) and the sender on the edge of its words (23px). */
 .gg-one-line-quote[data-variant='bar'] {
-  padding-inline: 10px 0;
+  padding-inline: 12px 0;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: transparent;
 }
+.gg-one-line-quote[data-variant='bar'] > .gg-one-line-quote-open { gap: 8px; }
 .gg-one-line-quote-bar { flex: none; width: 2px; height: 14px; border-radius: 1px; background: var(--fg); }
 .gg-one-line-quote[data-variant='bar'] .gg-one-line-quote-sender { color: var(--fg); font-weight: 600; }
 /* The message a bubble replies to, at the top of that bubble: the quote bar the length of the line, a tint over the bubble.
@@ -77,9 +79,15 @@ button.gg-one-line-quote-open { cursor: pointer; }
 /* @@@composer-context-row - the lines above a composer (ComposerContextRow). On desktop each is as wide as its words,
    up to 560 and never wider than the input, so the name's 40% is of that widest line, not of a short one; they float
    over the message list, which has no background of its own there (owner 10-25), so each line carries its own. */
-.gg-composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 6px; container-type: inline-size; }
+.gg-composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 8px; container-type: inline-size; }
 .gg-composer-context > .gg-one-line-quote { max-width: min(560px, 100%); background: var(--card); box-shadow: var(--shadow-lift); }
 .gg-composer-context > .gg-one-line-quote .gg-one-line-quote-sender { max-width: calc(0.4 * min(560px, 100cqw)); }
 .gg-composer-context[data-phone] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-block-end: 4px; }
-.gg-composer-context[data-phone] > .gg-one-line-quote { max-width: none; background: transparent; box-shadow: none; }
+.gg-composer-context[data-phone] > .gg-one-line-quote { padding-inline-start: 7px; max-width: none; background: transparent; box-shadow: none; }
+.gg-composer-context[data-phone] > .gg-one-line-quote > .gg-one-line-quote-open { gap: 6px; }
 .gg-composer-context[data-phone] > .gg-one-line-quote .gg-one-line-quote-sender { max-width: 40%; }
+/* The whisper's line with its exit in words: whom it is for is not capped, the words after it give way. Above a quote,
+   the exit stays clear of the column the quote's × is in. */
+.gg-composer-context[data-phone] > .gg-composer-whisper .gg-one-line-quote-sender { flex: 0 1 auto; max-width: calc(100% - 2em); }
+.gg-composer-exit-whisper { flex: none; font-size: var(--font-caption); }
+.gg-composer-context[data-phone] > .gg-one-line-quote:not(:last-child) > .gg-composer-exit-whisper { margin-inline-end: 36px; }

@@ -1,4 +1,4 @@
-// The attachments function (gugu-supabase supabase/functions/attachments), one client for every host: the renderer, main,
+// The attachments function (gugu-backend supabase/functions/attachments), one client for every host: the renderer, main,
 // the agent inbox and the session MCP server all call these (#7290 gugu-3; 统筹 10-17: one copy, in core). Where the
 // server is and whose token comes in, every time: the MCP server has its own (its context), the others read this
 // build's config (`configuredEndpoint`).

@@ -2,7 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { queryClient } from '@/lib/replica';
+import { followRendererSession, queryClient } from '@/lib/replica';
 import { setLocalePreference } from '@/i18n';
 import { AuxiliaryModelsGroup } from '@/components/settings/AuxiliaryModelsGroup';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
@@ -37,7 +37,7 @@ vi.mock('@renderer/lib/ipc', async importOriginal => ({
     },
   } },
 }));
-// The account's catalog, read on this device (no signed-in account in this card's fixture).
+// The account's catalog, given by this fixture.
 vi.mock('@/lib/agentModelReplicas', async () => {
   const { replica } = await import('@/lib/replica');
   return { platformModels: replica({ name: 'auxiliary-models-catalog', scope: 'device', read: async () => state.catalog }) };
@@ -54,6 +54,7 @@ function record(id: string, label: string): CustomModelConnection {
   return { id, name: label, credentialRef: 'ref', keySaved: true, preset: null,
     endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://provider.test' }], models: [{ id: 'claude-sonnet-4-6', label }] };
 }
+followRendererSession('SIGNED_IN', 'reader');
 beforeEach(() => {
   queryClient.clear(); setLocalePreference('en-US'); state.selection = null; state.writes = []; state.failSave = false; state.holdModels = null; state.catalog = [];
   state.rows = [record(idA, 'Reviewer A'), record(idB, 'Reviewer B'),
@@ -94,7 +95,7 @@ it('shows a failed write and restores the stored default', async () => {
   renderCard();
   state.failSave = true;
   await choose('Reviewer A Reviewer A');
-  await expect.element(page.getByRole('alert')).toHaveTextContent('Settings write refused');
+  await expect.element(page.getByRole('alert').filter({ hasText: 'Settings write refused' })).toHaveTextContent('Settings write refused');
   expect(state.selection).toBeNull();
   await expect.element(page.getByTestId('auto-review-model')).toHaveTextContent('Default (recommended)');
 });

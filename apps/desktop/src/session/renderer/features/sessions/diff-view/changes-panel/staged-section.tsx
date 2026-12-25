@@ -33,7 +33,7 @@ export const StagedSection = observer(function StagedSection() {
   const diffView = sessionView.diffView;
   const changesView = diffView?.changesView;
 
-  const changes = git.stagedFileChanges;
+  const changes = changesView?.held ? [] : git.stagedFileChanges;
   const hasChanges = changes.length > 0;
 
   const _activeDiff = activeDiffResource(sessionView.activePane);
@@ -103,7 +103,7 @@ export const StagedSection = observer(function StagedSection() {
         count={changes.length}
         selectionState={changesView.stagedSelectionState}
         onToggleAll={() => changesView.toggleAllStaged()}
-        actions={<ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.staged')} />}
+        actions={hasChanges && <ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.staged')} />}
         collapsed={!changesView.expandedSections.staged}
         onToggleCollapsed={() => changesView.toggleExpanded('staged')}
       />

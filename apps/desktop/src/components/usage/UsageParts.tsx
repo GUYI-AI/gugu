@@ -138,3 +138,18 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize }: {
     </div>
   )
 }
+
+/** The pager of a list read by cursor: there is no total to number the pages from, so previous · this page · next. */
+export function CursorPager({ page, previous, next }: { page: number; previous: (() => void) | null; next: (() => void) | null }) {
+  const { t } = useTranslation('settings')
+  if (page === 1 && !next) return null
+  return (
+    <div className="na-pager" data-testid="cursor-pager">
+      <div className="na-pager-btns">
+        <Button variant="secondary" size="icon" className="na-pager-btn" aria-label={t('usage.na.prevPage')} disabled={!previous} onClick={() => previous?.()}><ChevronLeft /></Button>
+        <span className="na-pager-total" aria-current="page">{formatNumber(page)}</span>
+        <Button variant="secondary" size="icon" className="na-pager-btn" aria-label={t('usage.na.nextPage')} disabled={!next} onClick={() => next?.()}><ChevronRight /></Button>
+      </div>
+    </div>
+  )
+}

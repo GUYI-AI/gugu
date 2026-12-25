@@ -51,18 +51,16 @@ interface Window {
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
     showNotification: (payload: { title: string; body?: string; chatId?: string | null }) => Promise<unknown>
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
-    prepareAccountIdentityMigration: (ownerId: string) => Promise<void>
-    finishAccountIdentityMigration: (ownerId: string) => Promise<void>
     accountProcessMode?: boolean
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>
     describePageSignIn?: (accountId: string, space: import('../shared/account-process-mode').PageSpace) => Promise<void>
     openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+    leavePageSignIn?: (next: unknown) => Promise<boolean>
     renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-    notifyScheduledTasksChanged: () => void
   }
   // @@@host-system-languages — 桌面宿主注入的真实系统语言列表(app.getPreferredSystemLanguages());
   // web/移动端为 undefined,那里 navigator.languages 本身就是系统语言。

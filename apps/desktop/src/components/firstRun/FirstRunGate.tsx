@@ -18,7 +18,6 @@ import { openTourSidebar } from '../productTour/tourTargets'
 import type { TourLaunch } from '@/lib/productTourTask'
 import { FeatureFilms } from '../productTour/FeatureFilms'
 import { GroupTour, type GroupTourRequest } from '../productTour/GroupTour'
-import { afterGithubStar, offerGithubStar } from '../productTour/githubStarNotice'
 import { TOUR_STEPS, type ProductTourRequest, type TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { holdFirstInstallImportNotices, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
@@ -54,7 +53,6 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
   const { t } = useTranslation('main')
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const tourRun = useRef(0)
-  const pendingTourStar = useRef<{ userId: string; offer: Promise<void> } | null>(null)
   const [groupTourRequest, setGroupTourRequest] = useState<GroupTourRequest | null>(null)
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])
 
@@ -83,11 +81,8 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     void agentHomeUpgradeResults.fetch().then((homes) => {
       if (active) showAgentHomeUpgradeNotice(homes)
     }).catch((error: unknown) => log.error({ error: String(error) }, 'read configuration upgrade notices failed'))
-    let stop: (() => void) | undefined
-    const start = () => { stop = watchFirstInstallImportNotices(user.id) }
-    const pending = pendingTourStar.current
-    const cancel = pending?.userId === user.id ? afterGithubStar(pending.offer, start) : (start(), undefined)
-    return () => { active = false; cancel?.(); stop?.() }
+    const stop = watchFirstInstallImportNotices(user.id)
+    return () => { active = false; stop?.() }
   }, [state.kind, user.id])
 
   const startTour = useCallback((from: TourStepId | null, replay = true, chatId?: string, launch?: TourLaunch) => {
@@ -143,11 +138,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     <PhoneAgentSetupGate key={user.id} ownerId={user.id}>
       <div className="contents" inert={!productVisible} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
       {!productVisible && waiting()}
-      {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={TOUR_STEPS} start={state.start} chatId={state.chatId} launch={state.launch} replay={state.replay} onDone={(status, successful) => {
-        pendingTourStar.current = status === 'done' && successful === true
-          ? { userId: user.id, offer: offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed')) } : null
-        done()
-      }} />}
+      {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={TOUR_STEPS} start={state.start} chatId={state.chatId} launch={state.launch} replay={state.replay} onDone={done} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
       {/* Standalone group replay is explicit only. No second auto-start follows the product guide. */}
       {state.kind === 'done' && platform.kind === 'electron' && <GroupTour key={user.id} userId={user.id} request={groupTourRequest} />}

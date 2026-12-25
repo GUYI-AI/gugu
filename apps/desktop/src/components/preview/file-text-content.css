@@ -1,3 +1,9 @@
+/* One left line and one top for a file read here and in the chat folder; long lines of prose stay readable. */
+.gg-file-read { padding: 16px; }
+.gg-file-read[data-kind='markdown'] { box-sizing: border-box; max-width: 752px; margin-inline: auto; }
+/* The head of a file shown beside a conversation: its icon and its ✕ stand on the text's own lines. */
+.gg-pane-header.gg-file-preview-head { padding-inline: 16px 6px; }
+pre.gg-file-source { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .gg-file-source { font-family: var(--font-mono); font-size: var(--font-body); line-height: 1.65; }
 .gg-file-source-row { display: flex; align-items: flex-start; min-height: 1lh; }
 .gg-file-source-row > [data-file-line] { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; flex: 1; }

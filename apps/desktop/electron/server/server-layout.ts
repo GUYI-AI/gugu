@@ -16,6 +16,7 @@ import { SERVER_ACTIVITY_STALE_MS } from '@gugu/core/cloud/serverMachineHealth'
 import type { DeviceConnectVia } from '@gugu/core/shared/types/deviceHost'
 import { readCurrentAccount } from './server-startup'
 import { removeStoredFile } from './stored-path'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export type ServerAccount = {
   userId: string
@@ -146,7 +147,7 @@ export function readAccountActivity(
   expectedProcess?: { pid: number | undefined; startedAt: number },
 ): { busy: unknown; at: number; pid: number; startedAt: number } | null {
   try {
-    const activity = JSON.parse(fs.readFileSync(path.join(dataDir, 'activity.json'), 'utf8')) as {
+    const activity = JSON.parse(fs.readFileSync(dataPath(dataDir, 'activity.json'), 'utf8')) as {
       busy?: unknown; at?: unknown; pid?: unknown; startedAt?: unknown
     }
     if (typeof activity.at !== 'number' || !Number.isFinite(activity.at)

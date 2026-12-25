@@ -16,6 +16,7 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { ComposerDraft, composerDrafts } from '../composer-drafts';
 
 const mocks = vi.hoisted(() => ({
+  leave: vi.fn(),
   createSession: vi.fn(),
   ensureAddress: vi.fn(),
   start: vi.fn(),
@@ -56,7 +57,7 @@ vi.mock('@renderer/lib/ipc', () => ({
     return mocks.stopInstallProgress;
   },
 }));
-vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.localSendMessage, holdTurnFile: mocks.holdTurnFile }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.localSendMessage, holdTurnFile: mocks.holdTurnFile, queuedSessionInputs: () => [], sessionInputOutboxAvailable: () => true }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
   useAgents: () => ({ state: 'value', value: [{ id: 'codex', name: 'Codex', reading: 'not-detected' }], stale: false, error: null }),
 }));
@@ -64,6 +65,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string, params?: Record<string, unknown>) => `${key} ${Object.values(params ?? {}).join(' ')}`.trim() }),
 }));
 vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: mocks.ensureAddress }) }));
+vi.mock('../leave-session-view', () => ({ leaveSessionView: mocks.leave }));
 vi.mock('../expert-agent-face', () => ({ giveExpertFaceAtBirth: () => {} }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: mocks.logError, warn: mocks.logWarn } }));
@@ -576,7 +578,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}`, folderChatId: 'chat-group-1' }));
   });
 
-  it('a first turn the outbox does not take keeps its files; sending again sends it into the same session', async () => {
+  it('a first turn the outbox does not take keeps its files; sending again sends it to a new agent', async () => {
     attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     mocks.localSendMessage.mockRejectedValueOnce(new Error('Session input outbox is not available for this account'));
@@ -587,7 +589,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw' });
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
     expect(mocks.localSendMessage).toHaveBeenCalledTimes(2);
     expect(mocks.localSendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
     expect(initialSession.dropAttachment).toHaveBeenCalledWith('file');
@@ -818,7 +820,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.toast).toHaveBeenCalledWith({ title: 'Could not save defaults', description: 'settings unavailable', tier: 'warning' });
   });
 
-  it('a first message the outbox could not take is sent again into the same created task', async () => {
+  it('a first message the outbox could not take is sent again to a new agent', async () => {
     mocks.localSendMessage
       .mockRejectedValueOnce(new Error('Session input outbox is not available for this account'))
       .mockResolvedValueOnce({ id: 'local-id' });
@@ -829,7 +831,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
     act(() => latest?.handleCreateSession());
     await act(async () => {});
-    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
     expect(mocks.localSendMessage).toHaveBeenCalledTimes(2);
     expect(initialSession.prompt).toBe('');
   });
@@ -931,6 +933,21 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['ready', { result: 'ok' }],
+    ['provision-error', { result: 'failed', reason: 'workspace-not-ready' }],
+  ])('tells an agent as created only once its folder is ready: %s', async (kind, told) => {
+    const eventSend = vi.fn();
+    window.electronAPI = { eventSend } as never;
+    try {
+      mocks.viewKind.mockReturnValue(kind);
+      await act(async () => root.render(React.createElement(Probe)));
+      await act(async () => { await latest!.handleCreateSession(); });
+      await settleInstallEvents();
+      expect(eventSend.mock.calls.map(([, sent]) => sent.event)).toEqual([{ event: 'agent_create', engine: 'codex', ...told, duration_ms: expect.any(Number) }]);
+    } finally { delete (window as { electronAPI?: unknown }).electronAPI; }
+  });
+
   it('a successful PTY attachment delivery consumes the raw caption rather than the expanded prompt', async () => {
     attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
@@ -944,18 +961,18 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(initialSession.prompt).toBe('');
   });
 
-  it('documents that editing after delivery failure still retries the original request', async () => {
+  it('words edited after a first message that did not go are the ones sent, to a new agent', async () => {
     mocks.localSendMessage.mockRejectedValueOnce(new Error('response lost')).mockResolvedValueOnce({ id: 'retried', status: 'queued' });
     await act(async () => latest?.handleCreateSession());
     initialSession.prompt = 'edited after failure';
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
-    expect(mocks.localSendMessage.mock.calls.map(([request]) => request.text)).toEqual(['make one task', 'make one task']);
-    expect(initialSession.prompt).toBe('edited after failure');
-    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.localSendMessage.mock.calls.map(([request]) => request.text)).toEqual(['make one task', 'edited after failure']);
+    expect(initialSession.prompt).toBe('');
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
   });
 
-  it('a created PTY retry consumes the original caption while keeping newer input', async () => {
+  it('a terminal agent whose first message did not go: the next send takes the words and the newer ones to a new agent', async () => {
     attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     initialSession.sessionView = 'code';
@@ -968,8 +985,9 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     initialSession.prompt += '\nnewer draft';
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(initialSession.prompt).toBe('newer draft');
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    expect(mocks.localSendMessage.mock.calls[1]?.[0].text).toContain('make one task\nnewer draft');
+    expect(initialSession.prompt).toBe('');
   });
 
   // #2569 the sample's first message is handed to the project's new-task box with context the person does not see.

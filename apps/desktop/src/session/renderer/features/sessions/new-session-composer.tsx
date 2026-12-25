@@ -177,7 +177,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   useLayoutEffect(() => {
     if (seededTourTask.current === tourTask) return;
     seededTourTask.current = tourTask;
-    if (tourTask && draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) seedTourPrefill(draft, tourTask);
+    if (tourTask && draft && !draft.prompt.trim() && !draft.creating) seedTourPrefill(draft, tourTask);
   }, [tourTask, draft]);
   const initialSession = useInitialSessionState(
     projectId,

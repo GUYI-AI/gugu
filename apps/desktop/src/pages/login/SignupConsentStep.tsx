@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { Button } from '@/components/ui/Button'
+import { useBackLayer } from '@/components/ui/sheetStack'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { validSignupConsent, type SignupConsent, type SignupConsentAdapter, type SignupConsentLanguage } from '@/lib/signupConsent'
 import copy from './signup-consent-copy.json'
@@ -47,10 +49,13 @@ export function SignupConsentStep({ language, adapter, onAccepted, onBack }: {
     }
   }
 
+  const leave = () => { attempt.current++; onBack() }
+  useBackLayer(leave, useMobileShell())
+
   return <section className="gugu-signup-consent" data-signup-consent="" lang={language} aria-labelledby="gugu-signup-consent-title">
     <header className="gugu-signup-consent-header">
       <img src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt={t('brand.name')} />
-      <Button variant="ghost" size="sm" onClick={() => { attempt.current++; onBack() }}>{t('auth.signup.back')}</Button>
+      <Button variant="ghost" size="sm" onClick={leave}>{t('auth.signup.back')}</Button>
     </header>
     <div className="gugu-signup-consent-reading" tabIndex={0}>
       <h1 id="gugu-signup-consent-title">{words[0]}</h1>

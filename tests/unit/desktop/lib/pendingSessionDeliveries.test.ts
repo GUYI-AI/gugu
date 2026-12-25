@@ -84,6 +84,13 @@ describe('a host row the page draws itself (a host that does not draw it in its 
     expect(stillUnknown[0]?.delivery).toMatchObject({ state: 'unknown', retryable: false })
   })
 
+  it('draws none of several rows again when one message of the timeline carries them all', () => {
+    const rows = hostRowPrompts(view([row('a', 1, 'dispatching'), row('b', 2, 'dispatching'), row('c', 3, 'dispatching')]), [])
+    const together = turn('batch', ['a', 'b', 'c'].map(id => envelope(id)).join('\n'))
+    expect(rows).toHaveLength(3)
+    expect(withPageRows({ committed: [together], active: null }, rows).waiting).toEqual([])
+  })
+
   it('gives both views the same delivery state for mixed inputs on a failed start', () => {
     const life = { ...view([row('a', 1), row('b', 2, 'dispatching'),
       { ...row('c', 3, 'failed'), failure: 'rejected' }, row('d', 4, 'unknown')]), hold: 'start-failed' as const }

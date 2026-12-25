@@ -28,7 +28,7 @@ export function openAntigravityStateView(root: string): { dir: string; release: 
   const cli = join(root, 'antigravity-cli');
   // Made in the shared dir first, or agy would make them inside the view: a conversation begun there is not
   // loadable from another process until the view is released.
-  for (const shared of ['conversations', 'brain']) mkdirSync(join(cli, shared), { recursive: true });
+  for (const shared of ['conversations', 'brain', 'log']) mkdirSync(join(cli, shared), { recursive: true });
   const dir = join(views, `${process.pid}-${randomUUID().slice(0, 8)}`);
   mkdirSync(join(dir, 'antigravity-cli', 'mcp'), { recursive: true });
   linkEntries(root, dir, 'antigravity-cli');

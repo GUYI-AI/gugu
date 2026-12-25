@@ -1,17 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { realpath, rename, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, realpath, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { app } from 'electron';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
+import type { SubscriptionPlanReading, SubscriptionUsageReading } from '@gugu/session-core/agents/plugins';
 import type {
   CreateHarnessConnection,
   HarnessConnection,
 } from '@gugu/session-core/workspace-server/agent-config';
 import { providerAccountRegistry as registry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { db } from '@main/db/client';
+import { sessionDataAccountId } from '@main/db/session-data-dir';
+import { isAccountSessionDir } from '../../../../../shared/session-layout';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { SubscriptionSessionsBusyError } from '@main/core/sessions/subscription-sessions-busy';
@@ -20,7 +23,9 @@ import {
   copyClaudeUpgradeSignIn,
   restoreClaudeTerminalForMigration,
   claudeCredentialRoot,
+  claimClaudeSlot,
   claudeSignInSaved,
+  claudeVaultName,
   ensureClaudeVault,
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
@@ -48,9 +53,10 @@ import { nativeConfigRoot } from './native-config-root';
 import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
 import { withCodexNativeAuthLease } from './codex-native-auth-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
-import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
+import { planFromAuthJson, type ReportedCodexPlan } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /** Subscription selection and credential routing for installed harnesses. */
 
@@ -101,12 +107,28 @@ function connectionView(row: { accountId: string; isDefault: boolean; meta?: { d
 }
 
 async function ensureNative(providerId: string): Promise<void> {
-  if (await registry.getAccount(namespace(providerId), 'native')) return;
-  await registry.upsertAccount({
-    providerId: namespace(providerId),
-    accountId: 'native',
-    meta: { harnessConnection: { kind: 'native' } },
+  if (!await registry.getAccount(namespace(providerId), 'native')) {
+    await registry.upsertAccount({
+      providerId: namespace(providerId),
+      accountId: 'native',
+      meta: { harnessConnection: { kind: 'native' } },
+    });
+  }
+  if (providerId === 'claude') await ownClaudeSlot();
+}
+
+let claudeSlotOwned: Promise<void> | undefined;
+/** Once per process, before anything reads or runs on Claude's live sign-in: it is this Gugu account's (@@@claude-slot-claim). */
+function ownClaudeSlot(): Promise<void> {
+  claudeSlotOwned ??= (async () => {
+    if (sessionDataAccountId() === null) return;
+    const selected = await defaultConnectionId('claude'), ids = await accountConnectionIds('claude');
+    await claimClaudeSlot(claudeSlotPaths(), ids, ids.includes(selected) ? selected : 'native');
+  })().catch((error: unknown) => {
+    claudeSlotOwned = undefined;
+    throw error;
   });
+  return claudeSlotOwned;
 }
 
 export async function listHarnessConnections(providerId: string): Promise<HarnessConnection[]> {
@@ -187,7 +209,7 @@ export async function beginCodexAccountLogin(input: CreateHarnessConnection): Pr
 
 async function assertCodexReauthenticationIdle(connectionId: string): Promise<void> {
   const { assertSubscriptionSessionsIdle, liveSessions } = await import('@main/core/sessions/subscription-migration');
-  const live = (await defaultConnectionId('codex')) === connectionId ? liveSessions('codex') : [];
+  const live = (await defaultConnectionId('codex')) === connectionId ? await liveSessions('codex') : [];
   assertSubscriptionSessionsIdle('codex', live, 'reauthenticate');
 }
 
@@ -318,6 +340,51 @@ async function savedCodexIdentity(root: string): Promise<string | null> {
 
 type SignedInCodexAccount = HarnessConnection & { plan: string };
 
+/** The terminal's own sign-in while `native` follows it, else the connection's own. */
+async function codexConnectionAuth(connectionId: string, terminal: string | null) {
+  return (connectionId === 'native' && terminal ? await readNativeCodexOAuth(terminal) : null)
+    ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(connectionId));
+}
+
+async function codexTerminalRoot(): Promise<string | null> {
+  return await codexUsesTerminal() ? nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() }) : null;
+}
+
+type CodexReportedPlanRecord = ReportedCodexPlan & { identity: string };
+
+/** A record left by another account on the same connection says nothing about this one. */
+function recordedPlanFor(identity: string, record: CodexReportedPlanRecord | undefined) {
+  return record && record.identity === codexIdentityDigest(identity) ? record : undefined;
+}
+
+/**
+ * The plan of a signed-in Codex connection, as account rows and model menus name it: the saved token's, unless the
+ * usage service has reported the account's plan since that token was issued.
+ */
+export async function codexPlanAsReported(connectionId: string, saved: SubscriptionPlanReading): Promise<SubscriptionPlanReading> {
+  if (saved.payer !== 'subscription') return saved;
+  const record = (await registry.getAccount(namespace('codex'), connectionId))?.meta?.codexReportedPlan;
+  if (!record) return saved;
+  const auth = await codexConnectionAuth(connectionId, await codexTerminalRoot());
+  const identity = usableCodexIdentity(auth);
+  return identity ? planFromAuthJson(auth, recordedPlanFor(identity, record)) : saved;
+}
+
+/** Remember the plan a usage answer carries, when it changes the one shown. It outlives the reading and a restart. */
+export async function recordCodexReportedPlan(connectionId: string, reading: SubscriptionUsageReading): Promise<void> {
+  if (!reading.currentPlan) return;
+  const row = await registry.getAccount(namespace('codex'), connectionId);
+  if (!row) return;
+  const auth = await codexConnectionAuth(connectionId, await codexTerminalRoot());
+  const identity = usableCodexIdentity(auth);
+  if (!identity) return;
+  const next = { ...reading.currentPlan, identity: codexIdentityDigest(identity), readAt: reading.readAt };
+  const shown = planFromAuthJson(auth, recordedPlanFor(identity, row.meta?.codexReportedPlan));
+  const reported = planFromAuthJson(auth, next);
+  if (shown.plan === reported.plan && shown.tierUnknown === reported.tierUnknown) return;
+  await registry.setCodexReportedPlan(connectionId, next);
+}
+
 export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[]> {
   const scope = namespace('codex');
   await ensureNative('codex');
@@ -327,15 +394,14 @@ export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[
     return (row.accountId === 'native' || connection?.kind === 'account') && !connection?.removed && !connection?.migratedTo;
   });
   const selected = await defaultConnectionId('codex');
-  const terminal = await codexUsesTerminal() ? nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() }) : null;
+  const terminal = await codexTerminalRoot();
   // The saved identity is read only from each connection's own sign-in. A damaged one cannot hide the others.
   const accounts = await Promise.all(rows.map(async row => {
     try {
-      const auth = (row.accountId === 'native' && terminal ? await readNativeCodexOAuth(terminal) : null)
-        ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
+      const auth = await codexConnectionAuth(row.accountId, terminal);
       const identity = usableCodexIdentity(auth);
       if (!identity) return null;
-      const plan = planFromAuthJson(auth);
+      const plan = planFromAuthJson(auth, recordedPlanFor(identity, row.meta?.codexReportedPlan));
       return { identity, connection: { ...connectionView(row), current: row.accountId === selected,
         plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
     } catch {
@@ -475,7 +541,7 @@ export function harnessLoginConnectionId(providerId: string, connectionId: strin
 }
 
 function connectionHome(providerId: Provider, id: string): string {
-  return join(app.getPath('userData'), 'harness-connections', providerId, id === 'native' ? 'managed-native' : id);
+  return dataPath(app.getPath('userData'), 'harness-connections', providerId, claudeVaultName(id));
 }
 
 /** 连接的保管目录:布局与用户根相同(`<连接 home>/.claude` / `.codex`),登录与用量读取以它为配置根。 */
@@ -519,8 +585,8 @@ function codexSlotPaths(_env?: Record<string, string | undefined>): CodexAuthSlo
   return {
     nativeRoot: managedConfigRoot('codex'),
     vaultRoot: (id) => vaultRoot('codex', id),
-    backupDir: join(app.getPath('userData'), 'harness-connections', 'codex', 'unrecognized-sign-ins'),
-    liveStateFile: join(app.getPath('userData'), 'harness-connections', 'codex', 'managed-live-account.json'),
+    backupDir: dataPath(app.getPath('userData'), 'harness-connections', 'codex', 'unrecognized-sign-ins'),
+    liveStateFile: dataPath(app.getPath('userData'), 'harness-connections', 'codex', 'managed-live-account.json'),
   };
 }
 
@@ -532,10 +598,24 @@ function claudeSlotPaths(_env?: Record<string, string | undefined>): ClaudeAuthS
   return {
     nativeRoot, nativeGlobalConfig: join(nativeRoot, '.claude.json'), nativeSuffixed: true,
     vaultRoot: (id) => vaultRoot('claude', id),
-    backupDir: join(app.getPath('userData'), 'harness-connections', 'claude', 'unrecognized-sign-ins'),
-    liveStateFile: join(app.getPath('userData'), 'harness-connections', 'claude', 'managed-live-account.json'),
-    store: claudeStore,
+    backupDir: dataPath(app.getPath('userData'), 'harness-connections', 'claude', 'unrecognized-sign-ins'),
+    liveStateFile: join(dirname(nativeRoot), 'live-account.json'),
+    store: claudeStore, account: sessionDataAccountId() ?? '', homes: claudeSignInHomes(),
   };
+}
+
+/** An account's own process keeps its sign-ins in its own directory; without one, the accounts of this computer share the app's. */
+function claudeSignInHomes(): NonNullable<ClaudeAuthSlotPaths['homes']> {
+  const userData = app.getPath('userData'), account = sessionDataAccountId() ?? '';
+  const signIns = (directory: string) => dataPath(directory, 'harness-connections', 'claude');
+  const accountsIn = (directory: string) => readdir(directory).then((names) => names.filter((name) => name !== 'signed-out'), () => []);
+  if (isAccountSessionDir(userData, account || null)) {
+    const accounts = dirname(userData);
+    return { shared: signIns(dirname(accounts)), mixed: async () => false,
+      list: async () => (await accountsIn(accounts)).map((name) => ({ account: name, root: signIns(join(accounts, name)) })) };
+  }
+  const shared = signIns(userData);
+  return { shared, list: async () => [{ account, root: shared }], mixed: async () => (await accountsIn(dataPath(userData, 'accounts'))).length > 1 };
 }
 
 async function defaultConnectionId(providerId: Provider): Promise<string> {
@@ -557,7 +637,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
     // it must not prevent using an unrelated Gugu account or merge a stale auth.json from that store.
     try { await assertCodexFileCredentialStore(sourceRoot); } catch { return false; }
     return reconcileCodexNativeReference({ sourceRoot, managedRoot: paths.nativeRoot,
-    stateRoot: join(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
+    stateRoot: dataPath(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
     rows: () => registry.listAccounts(namespace('codex')),
     commit: async value => {
       await registry.commitCodexNativeReference(value);
@@ -728,7 +808,7 @@ export async function sessionHarnessConnectionId(sessionId: string | undefined):
 }
 
 function antigravityVaultRoot(id: string): string {
-  return join(app.getPath('userData'), 'harness-connections', 'antigravity', id, '.gemini');
+  return dataPath(app.getPath('userData'), 'harness-connections', 'antigravity', id, '.gemini');
 }
 
 function antigravityManagedRoot(): string {
@@ -785,13 +865,15 @@ export async function migrateOwnedHarnessAccounts(
   const account = await registry.getAccount(namespace(providerId), selected);
   const owned = account?.meta?.harnessConnection?.kind === 'account';
   const formerRoot = nativeConfigRoot(providerId, env);
-  const stateDir = join(app.getPath('userData'), 'harness-connections', providerId);
+  const stateDir = dataPath(app.getPath('userData'), 'harness-connections', providerId);
   const oldNativeVault = join(stateDir, 'native', requireNativeHome(providerId).userPath);
   const previousVaultRoot = (id: string) => id === 'native' ? oldNativeVault : vaultRoot(providerId, id);
   const liveStateFile = join(stateDir, 'live-account.json');
   const finish = async (restore: () => Promise<RestoredTerminal>, activate: () => Promise<unknown>, copy: CopyUpgradeSignIn) => {
     let result: RestoredTerminal = { relogin: null, terminalNeedsSignIn: false };
     try {
+      // This step puts another sign-in in use: whose the present one is comes first (@@@claude-slot-claim).
+      await ensureNative(providerId);
       await prepareMigration(providerId);
       result = await restore();
       if (owned && result.relogin !== selected) {
@@ -813,7 +895,7 @@ export async function migrateOwnedHarnessAccounts(
   {
     const managed = claudeSlotPaths();
     const exported = Boolean(env.CLAUDE_CONFIG_DIR?.trim());
-    const previous = { ...managed, nativeRoot: formerRoot, nativeSuffixed: exported, vaultRoot: previousVaultRoot,
+    const previous = { ...managed, homes: undefined, nativeRoot: formerRoot, nativeSuffixed: exported, vaultRoot: previousVaultRoot,
       nativeGlobalConfig: exported ? join(formerRoot, '.claude.json') : join(homedir(), '.claude.json'),
       liveStateFile };
     return finish(() => restoreClaudeTerminalForMigration(previous, ids),

@@ -2,7 +2,6 @@
 // the device links, the tunnel IPC, and the install and uninstall IPC. main.ts calls installSshMachines exactly where
 // this code used to stand, so every listener, IPC handler and log line still happens at the same point of its load.
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
 import {
   listDevices,
   type DeviceTableClient,
@@ -33,6 +32,7 @@ import {
   sshTargetOf,
   type SshMachineStore,
 } from './server/ssh-machines'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 interface SshMachinesDeps {
   /** main.ts `SERVER_MODE`. */
@@ -46,7 +46,7 @@ interface SshMachinesDeps {
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
     /** The loaded session module: it answers this window's account process (window-calls.ts). */
-    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> } | null
+    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; giveBackAccountPages(account: string): void } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
@@ -105,7 +105,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
           appPath: app.getAppPath(),
         })),
         // known_hosts 与 frpc 配置放共享连接那个目录(短、只有本用户进得去、路径没有空格);Windows 没有就放数据目录。
-        stateDir: () => sshControlDir() ?? join(app.getPath('userData'), 'tunnel'),
+        stateDir: () => sshControlDir() ?? dataPath(app.getPath('userData'), 'tunnel'),
         controlPath: terminalControlPath,
         log: (message, fields) => tunnelLog.info(fields ?? {}, message),
       })
@@ -127,7 +127,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         cloud.closeAll()
       }
     }
-    // #7199 第二步:设置 → 设备 → 这台电脑能做的事。
+    // #7199 第二步:设置 → 本机控制。
     deviceActionsRuntime().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
     const links = registerSshLinkIpc({
       ipcMain,
@@ -161,6 +161,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
           if (!state.emdashBridge) throw new Error('The session module is not loaded')
           return state.emdashBridge.answerWindowCall(method, params, account)
         },
+        accountLinkLost: (account: string) => state.emdashBridge?.giveBackAccountPages(account),
       } : {}),
     })
     state.sshLinks = links

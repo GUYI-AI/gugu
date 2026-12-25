@@ -619,7 +619,7 @@ describe('NewSessionPage', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
     draft.setPrompt('carry these words');
     draft.setPending([{ chip: { id: 'image', name: 'image.png', kind: 'image', previewUrl: 'blob:cancel-task' }, file: new File(['image'], 'image.png') }]);
-    draft.setPendingMessage({ projectId: 'project-1', sessionId: 'old-task', prompt: 'old words', text: 'old words' });
+    draft.unsent.push({ projectId: 'project-1', sessionId: 'old-task' });
     draft.setDeliveryError({ kind: 'raw', detail: 'old failure' });
     setComposerVerb('chat-cancel', 'task');
 
@@ -631,7 +631,7 @@ describe('NewSessionPage', () => {
     expect(reopened).not.toBe(draft);
     expect(reopened.prompt).toBe('');
     expect(reopened.pending).toEqual([]);
-    expect(reopened.pendingMessage).toBeNull();
+    expect(reopened.unsent).toEqual([]);
     expect(reopened.deliveryError).toBeNull();
     expect(revoke.mock.calls.filter(([url]) => url === 'blob:cancel-task')).toHaveLength(1);
     revoke.mockRestore();
@@ -894,7 +894,7 @@ describe('NewSessionPage', () => {
       // Design review 12-06: the ones that can be used, then the offline one, dimmed, at the bottom (`usableFirst`).
       expect(rows).toHaveLength(3);
       expect(rows.map((row) => Array.from(row.children, (line) => line.textContent))).toEqual([
-        ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C · 上次用的'],
+        ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C离线 · 上次用的'],
       ]);
       expect(rows.map((row) => row.getAttribute('aria-disabled') === 'true' || row.disabled)).toEqual([false, false, true]);
       await vi.waitFor(async () => {
@@ -1193,7 +1193,7 @@ describe('NewSessionPage', () => {
     try {
       await renderPage();
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(container.querySelector('[data-testid="place-read-failed"]')?.textContent).toBe('无法读取此对话上次使用的文件夹，请重试。');
+      expect(container.querySelector('[data-testid="place-read-failed"]')?.textContent).toBe('无法读取上次使用的文件夹，请重试。');
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {

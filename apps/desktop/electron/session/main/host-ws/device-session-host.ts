@@ -241,6 +241,12 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       // The reader says what it can read packed; one that says nothing is sent every frame as it is.
       const pack = (payload as { pack?: unknown }).pack;
       openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK), askerPolicy(ctx));
+      // The window of this computer turned to this account, perhaps over a link open all along: it is told again which
+      // App background pages to run, having taken none while it showed another account.
+      if (ctx.window) {
+        void import('../core/apps/app-background').then(({ syncAppBackgrounds }) => syncAppBackgrounds())
+          .catch((error: unknown) => log.warn('[session-host-device] App backgrounds were not told', { error: String(error) }));
+      }
       return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
     },
     [SESSION_HOST_RPC.frame]: (payload) => forwardDeviceWindowFrames(clients, payload),

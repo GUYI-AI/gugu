@@ -17,17 +17,17 @@ import { useLongPress } from '../../hooks/useLongPress'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { MessageMetaRow } from './MessageMetaRow'
-import { messageWords, useMentionRender } from './useMentionRender'
+import { menuCopy, messageWords, useMentionRender } from './useMentionRender'
 import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem, MessageSendState } from '@gugu/core/shared/types/chat'
 import { MemberProfileAvatarButton } from '../MemberProfileAvatarButton'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
-import type { MemberProfileOpener } from '../memberProfileModels'
+import { memberShownName, type MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
 import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
-import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
+import { chatMenuFile, messageFileActions, useMessageFileHandlers, firstPictureCopy } from './messageFileActions'
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { messageExpression } from './messageStickerPresentation'
@@ -37,7 +37,6 @@ import { selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { MessageActionRow } from './MessageActionBar'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import { MsgMoreMenu } from './MsgMoreMenu'
@@ -126,8 +125,7 @@ export const MessageBubble = memo(function MessageBubble({
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const album = useMessageAlbum(msg.id) // #2581 a send of several files is one message
-  const copyText = msg.content_type === 'widget' ? parseWidgetMessage(msg.content)?.text ?? '[Widget]' : msg.content ?? ''
-  const handleCopyText = async (content = copyText) => {
+  const handleCopyText = async (content: string) => {
     try {
       await platform.writeClipboardText(content)
       notifyCopied(t('message.copied'))
@@ -144,7 +142,7 @@ export const MessageBubble = memo(function MessageBubble({
   // @@@menu-target: what the press was on and what was selected before it; the menu that opens is about one of them.
   const press = useRef<{ target: EventTarget | null; before: PressedSelection } | null>(null)
   const [menuTarget, setMenuTarget] = useState<MessageMenuTarget>(ABOUT_MESSAGE)
-  const commentOn = (at: Range | DOMRect, text: string) => {
+  const commentOn = (at: Range | Element | DOMRect, text: string) => {
     const bubble = bubbleRef.current!
     openCommentLine({ kind: 'chat', chatId: msg.chat_id }, at, bubble.closest<HTMLElement>('[data-unread-stream-surface]') ?? bubble, {
       kind: 'message', messageId: msg.id, authorId: msg.sender_user_id ?? null, authorName: avatarName, text,
@@ -169,7 +167,7 @@ export const MessageBubble = memo(function MessageBubble({
     }
   }, [showMenu, showMoreMenu, showEmojiPicker])
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
-  const { addressed, hasWords, quotedReply } = messageWords(msg, album)
+  const { addressed, hasWords, quotedReply, said, stored } = messageWords(msg, album)
   const fileHandlers = useMessageFileHandlers()
   const messageActions = (close: () => void, target: MessageMenuTarget) => {
     const { about: fileAbout, copyAttachment, ...fileActions } = mediaAttachment && target.kind === 'file'
@@ -177,11 +175,13 @@ export const MessageBubble = memo(function MessageBubble({
     const about = menuAbout(target, fileAbout, compactMobile || !hasWords)
     const words = target.kind === 'selection' ? target.text : ''
     return {
-      isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, about, onClose: close,
+      isRetracted: !!msg.retracted_at, content: stored, hasHoverBar: !compactMobile, about, onClose: close,
       onReply: () => { onQuote(msg); close() },
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
       ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
-      onCopy: about === 'image' || about === 'image-only' ? copyAttachment : (content = words || undefined) => { void handleCopyText(content); close() },
+      onCopy: menuCopy(about, said, words, { picture: copyAttachment,
+        ownPicture: () => mediaAttachment ? firstPictureCopy(album ?? [msg], streaming, { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }, t('message.copiedFirstImage')) : undefined,
+        paste: (content) => { void handleCopyText(content); close() } }),
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
       ...messageLinkActions(target.kind === 'link' ? target.link : null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), closingAfter(close)),
       onForward: () => { onForward(msg); close() },
@@ -229,7 +229,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   // @@@whisper (#820) — resolve recipient name for whisper label (my side shows name, their side generic)
   const whisperRecipientName = msg.is_whisper && msg.is_mine && msg.to_user_ids?.[0]
-    ? (memberProfiles?.[msg.to_user_ids[0]]?.displayName ?? null)
+    ? (memberProfiles?.[msg.to_user_ids[0]] ? memberShownName(memberProfiles[msg.to_user_ids[0]]) : null)
     : null
 
   const mentionRender = useMentionRender(addressed, isGroup, memberProfiles, addressed.is_mine ? undefined : user?.id)
@@ -247,7 +247,7 @@ export const MessageBubble = memo(function MessageBubble({
   // A whisper I am neither in nor sent reached me as the owner of an agent in it: it names both sides (only its sender
   // while the recipient's profile is not known).
   const whisperBetween = msg.is_whisper && !msg.is_mine && !!user && !msg.to_user_ids?.includes(user.id)
-    ? { from: avatarName, to: memberProfiles?.[msg.to_user_ids?.[0] ?? '']?.displayName ?? '' }
+    ? { from: memberShownName({ displayName: avatarName, alias: memberProfile?.alias }), to: memberProfiles?.[msg.to_user_ids?.[0] ?? ''] ? memberShownName(memberProfiles[msg.to_user_ids![0]]) : '' }
     : null
   // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={memberProfile?.avatar ?? null} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
@@ -328,7 +328,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* @@@2017 元指示行 — 定向兜底徽标(仅旧数据:路由有、正文缺 @) + 转发指示;抽到 MessageMetaRow。 */}
         <MessageMetaRow
           targetingLabels={failure ? [] : mentionRender.fallbackLabels}
-          sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : avatarName}
+          sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : memberShownName({ displayName: avatarName, alias: memberProfile?.alias })}
         />
         {/* 气泡 + 表情回应这一块(整列宽)。按钮条不长在这一层的边上:短气泡的按钮条会离气泡半屏远(owner 2a)。 */}
         <div style={{ width: '100%', minWidth: 0 }}>
@@ -336,7 +336,7 @@ export const MessageBubble = memo(function MessageBubble({
         <MessageActionRow mine={msg.is_mine} actions={compactMobile ? null : {
           live: !streaming && !isRetracted,
           react: { open: showEmojiPicker, onOpenChange: setEmojiPickerOpen, content: showEmojiPicker && (
-            <DeferredEmojiQuickPicker popover onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
+            <DeferredEmojiQuickPicker onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
           ) },
           more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false), menuTarget)} hasHoverBar={!narrow} /> },
           onReply: () => { onQuote(msg) },
@@ -406,7 +406,7 @@ export const MessageBubble = memo(function MessageBubble({
       {compactMobile
         ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false), menuTarget)} />
         : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false), menuTarget)} />}
-      {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
+      {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!, words) : undefined} />}
 
     </div>
   )

@@ -1,6 +1,12 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "Downloading…",
+    "done": "Saved",
+    "keepOpen": "keep Gugu open",
+    "cancel": "Cancel"
+  },
   "composerExpressions": {
     "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
@@ -9,7 +15,7 @@ export default {
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
-    "pigeonPack": "Pigeon stickers",
+    "pigeonPack": "Gugu stickers",
     "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
     "loading": "Loading…"
@@ -109,9 +115,10 @@ export default {
     },
     "attachment": "[Attachment]",
     "backToList": "Back to chats",
+    "backToListUnread": "Back to chats, {{count}} unread elsewhere",
     "conversationProfile": "View chat details",
     "downloadFailed": "Could not download the file",
-    "filePreview": { "preparing": "Preparing preview…", "retrying": "Trying to read the file again…", "serviceUnavailable": "The file service is temporarily unavailable.", "interrupted": "The connection was interrupted. Check your network and try again.", "offline": "You're offline. The file will continue loading once you're connected.", "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInChatFolder": "Show in Chat Folder", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
+    "filePreview": { "preparing": "Preparing preview…", "retrying": "Trying to read the file again…", "serviceUnavailable": "The file service is temporarily unavailable.", "interrupted": "The connection was interrupted. Check your network and try again.", "offline": "You're offline. The file will continue loading once you're connected.", "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInChatFolder": "Show in Chat Folder", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here", "emptyTable": "This table is empty", "column": "Column {{index}}", "firstRows": "{{shown}} rows", "firstColumns": "{{shown}} columns", "tableCut": "Showing the first {{parts}}", "tableCutJoin": " and ", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
     "empty": {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
@@ -150,6 +157,10 @@ export default {
     "selectedMessages": "{{count}} selected",
     "selectedMessages_one": "{{count}} selected",
     "selectedMessages_other": "{{count}} selected",
+    "deleteSelectedTitle_one": "Delete message",
+    "deleteSelectedTitle_other": "Delete {{count}} messages",
+    "deleteSelectedConfirm_one": "Hide this message on this device? Your other devices and other members will still see it.",
+    "deleteSelectedConfirm_other": "Hide these {{count}} messages on this device? Your other devices and other members will still see them.",
     "settings": {
       "conversation": "Chat settings",
       "members": "Chat members"
@@ -217,6 +228,24 @@ export default {
     }
   },
   "chatList": {
+    "selectMany": "Select",
+    "selectedCount": "{{count}} selected",
+    "selectAll": "Select all",
+    "exitSelection": "Exit selection",
+    "switchModel": "Change model",
+    "archiveAgents": "Archive agents",
+    "nameSeparator": ", ",
+    "modelSwitched": "{{name}} now uses {{model}}",
+    "modelsSwitched": "{{count}} agents now use {{model}}",
+    "modelSwitchFailed": "{{count}} agents were not changed",
+    "modelSwitchFailed_one": "{{count}} agent was not changed",
+    "modelSwitchFailed_other": "{{count}} agents were not changed",
+    "modelOriginal": "Original configuration",
+    "modelListFailed": "Couldn’t read the models for {{names}}",
+    "modelSignedOut": "{{names}}: not signed in on its computer",
+    "modelNoneShared": "No model all of them can use",
+    "modelNone": "No model to switch to",
+    "batchFailed": "{{count}} could not be changed",
     "unpinFromSidebar": "Unpin from sidebar",
     "hide": "Hide from list",
     "createAgent": "Create agent",
@@ -353,7 +382,6 @@ export default {
       "mentions": "Only notify the {{count}} mentioned",
       "directed": "Only notify these {{count}}",
       "everyone": "Notify everyone",
-      "passive": "No agents notified. Mention one to notify them.",
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
@@ -393,9 +421,12 @@ export default {
     "attach": "Add",
     "attachmentsMenu": "Attachments",
     "cancelQuote": "Cancel reply",
+    "putBack": "Put back",
+    "putBackBlocked": "The box is addressed to someone else. Send or cancel that first, then put this back.",
     "disabled": "You cannot send messages in this chat",
     "exitWhisper": "Send publicly",
     "replyUnavailable": "The original message is unavailable. Cancel the reply to send a new message.",
+    "imageOnlyTo": "An image in the box can only go to {{name}}. Remove it, or address the message to {{name}} again.",
     "file": "File",
     "photos": "Photos",
     "recentPhotos": "Recent photos",
@@ -468,6 +499,8 @@ export default {
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "shareFailed": "Could not share. Try again later.",
+    "preparingShare": "Preparing to share…",
+    "preparingOpen": "Preparing to open…",
     "shareToApps": "Share to other apps",
     "title": "Forward"
   },
@@ -816,8 +849,10 @@ export default {
     "directTopicSource": "From direct chat with {{name}}",
     "backToDirect": "Back to direct chat",
     "backToGroup": "Back to group",
+    "search": "Search",
     "searchHistory": "Search",
     "searchChat": "Search",
+    "peopleAndAgents": "{{people}}, {{agents}}",
     "people": "{{count}} people",
     "people_one": "{{count}} person",
     "agents": "{{count}} agents",
@@ -843,6 +878,7 @@ export default {
     "folder": "Files"
   },
   "history": {
+    "otherTopics": "Other topics",
     "searchTopics": "Search topics",
     "createTopic": "New topic",
     "empty": {
@@ -892,6 +928,7 @@ export default {
     },
     "attachment": "[Attachment]",
     "copied": "Copied",
+    "copiedFirstImage": "Copied the first image",
     "selectTextFailed": "Could not open text selection",
     "selectionClose": "Back",
     "forwarded": "↪ Forwarded",
@@ -990,7 +1027,6 @@ export default {
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",
     "deliveryTimeout": "Delivery timed out after {{seconds}}s because the network stopped responding",
-    "notDelivered": "A message in “{{chatName}}” was not delivered",
     "chatById": "Conversation {{id}}",
     "recipientMissing": "The recipient is no longer available. The message was not sent.",
     "sendFailed": "Could not send"

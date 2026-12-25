@@ -96,8 +96,12 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
       emdashBridge.setPageLink(request => callWindow('appBridge', request))
       emdashBridge.setAppLinkWindow(input => callWindow('appLink', input))
+      // The window holds the browser tabs and their pages (computer-tabs.ts @@@computer-tabs-window).
+      emdashBridge.setComputerPageWindow(request => callWindow('computerPage', request))
+      emdashBridge.setTaskPageWindow(request => callWindow('taskPage', request))
       onWindowAttached(() => {
         emdashBridge.resumePageLinks()
+        emdashBridge.syncAppBackgrounds()
         void emdashBridge.flushPendingAppStorage().catch((error: unknown) => {
           createLogger('apps').error({ err: error }, 'Failed to clear pending App storage')
         })

@@ -206,11 +206,27 @@ export type AcpBridgeSource =
   | { kind: 'package'; alias: string; entry: string; pairWith?: 'claude' }
   | { kind: 'app-runtime'; file: string };
 
+/** See `IAcpBehavior.textOnly`. */
+export type AcpTextOnlyRun = {
+  /** The session mode in which this harness asks before it writes or runs anything; set before the prompt. */
+  modeId?: string;
+  /** `_meta` of `session/new`: switches the tools off, or keeps the run out of the harness's own history. */
+  sessionMeta?: Record<string, unknown>;
+  /** Environment the process starts with, for a harness that takes its restriction from there. */
+  env?: Readonly<Record<string, string>>;
+  /** Command-line arguments added after `buildSpawn`'s. */
+  args?: readonly string[];
+  /** Files put in the run's empty directory, its cwd, before it starts: name → content. */
+  files?: Readonly<Record<string, string>>;
+};
+
 export type AcpSpawnResult = {
   command: string;
   args: string[];
   env?: Record<string, string>;
   executable?: string;
+  /** The file `buildSpawn` told this process to log to; handed back to `connect`, which may read it. */
+  harnessLog?: string;
   /** What `buildSpawn` set up for this one process, undone once the process has exited (or was never started). */
   release?: () => void;
 };
@@ -323,6 +339,9 @@ export interface AcpStorageForkContext {
 export type AcpReviewContext = { cliVersion?: string; autoReviewAllowed?: boolean; autoReviewUnavailable?: boolean; autoReviewByHaiku?: boolean;
   autoReviewer?: { label: string; kind: 'platform' | 'connection' }; autoReviewReason?: string };
 
+/** What the host knows about the one process `connect` talks to. */
+type AcpConnectContext = AcpReviewContext & Pick<AcpSpawnResult, 'harnessLog'>;
+
 /** A failure explained in the person's language: a session-catalog key and its parameters. */
 export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
 
@@ -385,9 +404,8 @@ export interface IAcpBehavior {
    * 这一家把**失败的回合报成正常结束**时,认出它的信号。认出来 ⇒ 这一轮按失败结算
    * (界面「回合失败」那一行,原话进详情),❌ 不当成 agent 的一句回复、❌ 不发「干完了」。
    *
-   * 用于 Antigravity ACP 1.2.1:SDK 抛错一律被改写成一条 `agent_message_chunk`
-   * (「Agent execution error: …」「Usage Limit Reached …」等)+ `end_turn`;执行器在回合开头就失败的,
-   * 连这句都没有,只在 stderr 留一行「Agent run failed: …」(2026-09-24 实测)。
+   * ❌ 不认回复正文:模型自己写的字可以和那家的报错逐字相同。协议上没有信号的家,在自己的 `connect` 里
+   * 按那家的记录改结算(Antigravity 见它的 `executor-log.ts`)。
    */
   turnFailure?: {
     /**
@@ -397,8 +415,6 @@ export interface IAcpBehavior {
      * 出过字的回合照它自己的结局(复核 93;cell.ts `providerStderrFailure`)。
      */
     fromStderrLine?(line: string): string | { message: string; signInRequired: true } | null;
-    /** 这一家自己写进回复的一整块文字 ⇒ 失败说明;不是 ⇒ null。 */
-    fromAgentMessage?(text: string): string | null;
     /**
      * 这一家把**自己放弃的回合报成取消**:宿主没发过取消、它回 `stopReason: cancelled`,这一轮按失败结算。
      * CodeBuddy 2.187.0 对空模型流就这样回(`_meta` 也只有 `codebuddy.ai/outcome: CANCELLED`,没有一句话、
@@ -474,6 +490,16 @@ export interface IAcpBehavior {
   catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
 
   /**
+   * @@@text-only-run - How this harness answers one prompt as text, for a job that is not a session (drafting a pull
+   * request's title and description). Declared = started this way it offers its model no tool, whatever the person's
+   * own config allows; measured against an endpoint that records each request's tool list (the version is noted at
+   * each declaration). Absent = it cannot be, and is not used for such a job. The runner (`runAcpTextPrompt`) also
+   * gives no MCP server, refuses every permission request and ends the run at any tool call, but none of that is what
+   * keeps a tool from running.
+   */
+  textOnly?: AcpTextOnlyRun;
+
+  /**
    * This harness answers `session/new` without a model option and publishes it right after in a
    * `config_option_update` (Kiro V3, measured on 3.0.0). The model catalog probe then waits for that update.
    */
@@ -514,7 +540,7 @@ export interface IAcpBehavior {
    * The plugin owns adapter/SDK wiring; the app owns the process lifecycle.
    */
   filterPermissionConfig?(options: readonly SessionConfigOption[], context: AcpReviewContext): SessionConfigOption[];
-  connect(io: AcpProcessIo, toClient: AcpClientFactory, context?: AcpReviewContext): AcpAgentApi;
+  connect(io: AcpProcessIo, toClient: AcpClientFactory, context?: AcpConnectContext): AcpAgentApi;
 
 }
 

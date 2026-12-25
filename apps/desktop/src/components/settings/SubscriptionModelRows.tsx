@@ -1,6 +1,6 @@
 import type { AuthStatusModelState, HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
-import { SettingsNote, SettingsRow } from './SettingsPrimitives';
+import { SettingsRow } from './SettingsPrimitives';
 import { Unknown } from '@/components/ui/Unknown';
 import { Button } from '@renderer/lib/ui/button';
 import { useState, type ReactNode } from 'react';
@@ -14,6 +14,7 @@ import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { refreshFailure } from '@/lib/replica';
 import { SubscriptionModelQuota } from './SubscriptionModelQuota';
 import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
+import { OnComputer, OnPhone, ReadFailed } from '@/components/ui/ReadFailed'
 
 /** One row per account: the maker's mark leads, the product sits in the description, the row's end holds the usage and
  * the one next step (sign in again, use this account); rename and remove are in •••. */
@@ -21,12 +22,12 @@ export function SubscriptionModelRows({ agent, connections, onRetry, error, noti
   agent: AgentPayload; machine: string | null; connections: HarnessConnection[] | undefined; busy: boolean;
   onSignIn: (id: string) => void; onRemove: (connection: HarnessConnection) => void; removable: (connection: HarnessConnection) => boolean; onSelect: (id: string) => void; onRename: (id: string, name: string) => Promise<void>; onRetry: () => void; error?: string | null; notice?: ReactNode;
 }) {
-  const { translate } = useSessionMessages();
   if (connections?.length === 0 && !error) return null;
   return <>
     {notice}
     {error && <SettingsRow leading={<AccountMark agent={agent.id} />} title={signInAccount(agent.id).product}
-      description={<SettingsNote tone="danger" role="alert">{error}</SettingsNote>} control={<Button size="sm" variant="outline" onClick={onRetry}>{translate('common.retry')}</Button>} />}
+      control={<OnPhone><ReadFailed kind="item" message={error} onRetry={onRetry} /></OnPhone>}
+      description={<OnComputer><ReadFailed kind="item" message={error} onRetry={onRetry} /></OnComputer>} />}
     {!error && !connections && <SettingsRow leading={<AccountMark agent={agent.id} />} title={signInAccount(agent.id).product} control={<Unknown className="h-4 w-32" />} />}
     {connections?.map(connection => <SubscriptionModelRow key={connection.id} {...rowProps} agent={agent}
       connection={connection} multiple={connections.length > 1} />)}

@@ -80,6 +80,37 @@ describe('a v2 journal turn drawn from the transcript', () => {
   });
 });
 
+describe('the answer a person gave on an approval card', () => {
+  it('is kept by the journal and stays on the call read back from the transcript', () => {
+    const approval = { title: 'ls', about: 'command', answer: 'reject_once', note: 'wait' };
+    const call = { kind: 'execute-tool-call', id: 'rec-4:tool:c', seq: 1, toolCallId: 'c', title: 'ls', command: 'ls', status: 'error' } as TranscriptItem;
+    const drawn = { ...call, id: 'live:tool:c', approval } as TranscriptItem;
+    const journal = decodeJournalTurn(encodeJournalTurn(record([drawn]), true))!;
+    expect(resolveJournalTurn(journal, [record([call])], true, PLACE).turn.items).toEqual([expect.objectContaining({ id: 'live:tool:c', command: 'ls', approval })]);
+  });
+});
+
+describe('a turn that failed with the harness\u2019s own notice', () => {
+  // As recorded when a request is refused (claude `isApiErrorMessage`): the runtime drew the notice as the agent\u2019s text and
+  // journaled a reference to it; reading the record, the notice is the turn's outcome and no item holds its words.
+  const notice = 'API Error: 400 not enough credits. (request id: 1)';
+  const failed = { kind: 'error', reason: 'prompt_failed', detail: notice, said: notice } as const;
+  const journal = (len: number) => line([{ o: sent('go') }, ref('message:m9', shell('message', `${T}:message:m9`, 1, { role: 'assistant' }), { t: 'text', len })], { outcome: failed });
+  const rec = { ...record([]), outcome: failed } as TranscriptTurn;
+
+  it('draws no not-found line for the notice', () => {
+    const { turn, missing } = resolveJournalTurn(journal(notice.length), [rec], true, PLACE);
+    expect(missing).toEqual([]);
+    expect(words(turn)).toEqual(['go']);
+  });
+
+  it('still says a reply was not found when what is missing is something else', () => {
+    const { turn, missing } = resolveJournalTurn(journal(notice.length + 7), [rec], true, PLACE);
+    expect(missing).toEqual(['message:m9/text']);
+    expect(words(turn)).toEqual(['go', '[transcript file /r/rec.jsonl: message:m9 not found]']);
+  });
+});
+
 describe('background command completion after its launch turn ends', () => {
   const done = { kind: 'background-command-done-tool-call', id: `${T}:tool:command-done:launch`, seq: 2,
     toolCallId: 'command-done:launch', launchToolCallId: 'launch', name: 'run job', title: 'run job', status: 'done',

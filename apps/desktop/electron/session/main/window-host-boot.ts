@@ -9,8 +9,10 @@ import { createElectronHostIpc, setHostIpc } from './lib/host-ipc';
 import { registerAppBridge, unbindAppSurfaces } from './core/apps/app-bridge';
 import { installAppBridgeRelay } from './core/apps/app-bridge-relay';
 import { selectWindowApps } from './core/apps/apps-root';
+import { showWindowBackgrounds, stopAllAppBackgrounds } from './core/apps/app-background';
 import { releaseAppSession } from './core/apps/app-session';
 import { configuredAppIds } from './core/app-pages/partitions';
+import { unshowTaskPages } from './core/apps/task-page-window';
 import { rpcRouter } from './rpc';
 
 type RouterTree = Record<string, Record<string, unknown>>;
@@ -41,6 +43,9 @@ export function setWindowAppAccount(accountId: string | null): void {
     unbindAppSurfaces(id);
     releaseAppSession(id);
   }
+  unshowTaskPages();
+  stopAllAppBackgrounds();
+  if (accountId) showWindowBackgrounds(accountId);
 }
 
 export function bootWindowHost(ipcMain: IpcMain): void {

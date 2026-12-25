@@ -20,6 +20,7 @@ import {
   opencodePermissionReloadTarget,
   OPENCODE_GUGU_EVENT_MODULE_PATH,
   opencodeSessionBundleDescriptor,
+  OPENCODE_TEXT_ONLY,
 } from './session-bundle';
 import {
   effortOptionsFromReasoningVariants,
@@ -247,6 +248,7 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: opencodeCatalogProbeOverlay,
+    textOnly: OPENCODE_TEXT_ONLY,
     permissionReloadTarget: opencodePermissionReloadTarget,
     // OpenCode 1.x refuses a session database that OpenCode 2.x created (2.x on a 1.x database upgrades it in place
     // and 1.x still opens it). Gugu installs 2.x, so this is a person running their own 1.x afterwards. Measured:

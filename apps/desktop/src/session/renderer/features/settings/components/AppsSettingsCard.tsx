@@ -11,8 +11,9 @@ import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import type { Expert } from '@/lib/experts';
+import type { Forging } from '@renderer/features/apps/panel/expert-forge';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
-import { expertChoices } from '@renderer/features/sessions/expert-choice';
+import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-choice';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { action } from 'mobx';
 import { observer } from 'mobx-react-lite';
@@ -153,7 +154,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const location = currentAppsLocation();
   const tab = location.tab;
   const installedPlace = installedPlaceOf(location);
-  const [expertKind, setExpertKind] = useState<Expert['kind']>('expert');
+  // Kept across the tabs: the forge sends people to the skill market and they come back to what they had picked.
+  const [forging, setForging] = useState<Forging | null>(null);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
@@ -761,7 +763,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const takeExpert = (expert: Expert, prompt?: string) => {
     const composer = expertChoices.takeMarketComposer();
     const draftKey = composer?.draftKey ?? NEW_SESSION_DRAFT_KEY;
-    expertChoices.set(draftKey, expert);
+    pickExpert(draftKey, expert);
     if (prompt) composerDrafts.set(draftKey, prompt);
     if (composer) composer.reopen();
     else navigate('new-session');
@@ -883,7 +885,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     setQuery(replacementId);
   };
 
-  const searchPlaceholder = searchPlaceholderOf(tab, translate, expertKind);
+  const searchPlaceholder = forging && tab === 'experts' ? translate('forge.search') : searchPlaceholderOf(tab, translate);
   const pendingPermissionsOf = (appId: string) => pendingPermissionsIn(pendingPermissions, appId);
 
   if (renderInstalledApps) {
@@ -1172,7 +1174,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
 
           {shownTab === 'experts' && (
-            <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
+            <ExpertMarket query={query} installedOnly={!!installedPlace} onUse={takeExpert}
+              forging={forging} onForge={(next) => { if (!next !== !forging) setQuery(''); setForging(next); }} />
           )}
 
           {shownTab === 'agents' && onOpenAgentDetail && (

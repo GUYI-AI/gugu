@@ -155,9 +155,12 @@ export default {
     }
   },
   "account": {
+    "switch": "Switch account",
+    "switchNote": "Sign out and sign in with another account.",
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
+    "occupationUnread": "Could not read your occupation",
     "occupationUnset": "Not set",
     "intro": "Your avatar, name and bio are what others see of you in Gugu.",
     "avatar": "Avatar",
@@ -276,14 +279,14 @@ export default {
       },
       "unreachable": {
         "status": "Reconnecting",
-        "title": "Reconnecting to the workstation",
+        "title": "Reconnecting to the device",
         "body": "Your agent will sync here when the connection returns.",
         "action": "Retry now"
       },
       "signInRequired": {
         "status": "Sign-in needed",
         "title": "Sign in to SSH",
-        "body": "The workstation needs you to sign in again before your agent can reconnect.",
+        "body": "This device needs you to sign in over SSH again before your agent can reconnect.",
         "action": "Sign in"
       },
       "hostKeyChanged": {
@@ -352,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "Unreachable",
-        "title": "Cannot reach the workstation",
+        "title": "Cannot reach the device",
         "body": "Check the network or power on the remote device. Your agent stays here.",
         "action": "Reconnect"
       },
@@ -368,7 +371,7 @@ export default {
       "manual": "Run on the device",
       "verified": "I verified this fingerprint independently",
       "trust": "Update trust and connect",
-      "promptTitle": "SSH sign-in · {{name}}",
+      "promptTitle": "SSH sign-in, {{name}}",
       "backToTask": "Back to agent",
       "heartbeat": "Heartbeat",
       "reportedUpdate": "Last reported update",
@@ -445,6 +448,39 @@ export default {
       "readFailed": "Could not read system permissions",
       "statusUnknown": "Not read",
       "localAgentOnly": "Only agents on this phone can use these tools.",
+      "notify": {
+        "askTitle": "Turn on notifications",
+        "notifyRow": "Notifications",
+        "line": { "blocked": "Off in system settings", "banner": "Banners are off", "seen": "Did it drop down?" },
+        "seenYes": "Yes",
+        "seenNo": "No",
+        "maker": {
+          "oppo": { "how": "Open its battery settings and allow background activity." },
+          "xiaomi": { "how": "Open its battery settings and allow background activity." },
+          "huawei": { "how": "In Settings, search “App launch” and find Gugu. Turn off “Manage automatically” and switch on everything that appears." },
+          "vivo": { "how": "In Settings, search “Background power” and find Gugu. Allow high background power use." }
+        },
+        "changedYes": "Done",
+        "allowMain": "Allow",
+        "backgroundRow": "Run in background",
+        "open": "Open",
+        "later": "Not now",
+        "sampleName": "Weekly report",
+        "sampleText": "Report’s ready for you",
+        "sampleTime": "now",
+        "rows": {
+          "guide": "Turn on notifications",
+          "allow": "Allow notifications",
+          "banner": "Banners",
+          "bannerText": "Drop down from the top of the screen",
+          "background": "Run in background",
+          "backgroundText": "Messages arrive after you leave Gugu",
+          "vibration": "Vibration",
+          "on": "On",
+          "off": "Off",
+          "look": "Check"
+        }
+      },
       "setupTitle": "Set up this phone",
       "setupBack": "Back to Gugu",
       "setupDone": "Done",
@@ -630,7 +666,6 @@ export default {
       "confirmationRequired": "Updating Gugu on {{name}} requires a restart. Choose when to restart.",
       "waitingIdle": "Agents are running on {{name}}. It will update once they are idle.",
       "updateNow": "Restart and update now",
-      "later": "Later",
       "updateNowConfirm": "Restart Gugu on {{name}} now? Agents running there may be interrupted.",
       "confirmRestart": "Restart",
       "reinstall": "Gugu server on {{name}} is too old to update automatically. Run the install command on the device again:",
@@ -707,7 +742,6 @@ export default {
         "waiting": "Waiting for the machine…",
         "appeared": "{{name}} added"
       },
-      "installingOn": "Adding {{target}}",
       "steps": {
         "connect": "Connect",
         "detect": "Check the system",
@@ -884,7 +918,7 @@ export default {
       "signInNoAccount": "Open Gugu and sign in with this account; the device will appear above.",
       "steps": {
         "mac1": "Open the downloaded .dmg and drag 咕咕 into Applications.",
-        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Devices → What this computer can do in its Gugu and connect.",
+        "mac3": "To let the assistant add events or read files on that Mac, open Settings → Device control in its Gugu and connect.",
         "windows1": "Run the downloaded installer.",
         "desktop3": "Agents can run on this computer; calendar, files and other actions for the assistant are Mac-only for now.",
         "linux1": "Make it executable: right-click the file → Properties → turn on \"Allow executing file as program\", or run the command below in a terminal.",
@@ -948,7 +982,7 @@ export default {
       "rolledBack": "Update rolled back",
       "rolledBackHint": "{{version}} failed to run; rolled back to {{restored}}.",
       "serverTooOld": "Needs an update",
-      "serverTooOldHint": "Update Gugu on the device to use these features."
+      "serverTooOldHint": "Update Gugu on the device to use all of its features."
     },
     "offline": "Offline",
     "online": "Online",
@@ -1060,10 +1094,11 @@ export default {
   "feedback": {
     "addScreenshot": "Add screenshot",
     "attachments": {
-      "title": "Sent with your report (uploaded only when you submit)",
+      "title": "Sent with your report only on submit",
+      "contents": "May show screen, chats; common text secrets cut",
       "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
-      "logs": "Local logs (from 10 minutes before, secrets removed)",
+      "logs": "Local logs (from 10 minutes before)",
       "environment": "Version {{version}}",
       "device": "Device and window info, recent errors",
       "notSent": "Not sent",
@@ -1171,6 +1206,7 @@ export default {
     },
     "hours": "{{value}} h",
     "loadError": "Could not load. Try again later.",
+    "unread": "Could not load usage",
     "metric": "Heatmap metric",
     "metrics": {
       "sessions": "Agents",
@@ -1378,9 +1414,10 @@ export default {
     "recoverBody": "After restoring, this device can use your passwords. The current recovery code stops working and a new one is generated.",
     "unlock": "Unlock",
     "recover": "Restore",
-    "notifySave": "Request to save a password",
-    "notifyUse": "Request to use a password",
-    "notifyDevice": "\"{{name}}\" requests access to your passwords",
+    "bellSave": "Asks to save a password for {{site}}",
+    "bellUse": "Asks to use your password for {{site}}",
+    "bellRun": "Asks to run \"{{name}}\" with your secrets",
+    "bellDevice": "Asks to use your passwords",
     "errors": {
       "systemStorage": "The system password storage on this computer is unavailable. Try again later.",
       "cannotUnlock": "Identity verification failed.",

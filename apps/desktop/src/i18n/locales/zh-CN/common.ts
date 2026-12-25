@@ -4,7 +4,10 @@ export default {
   },
   "staleRead": {
     "failed": "无法获取最新内容，当前显示上次读取的结果。",
-    "retry": "重试"
+    "retry": "重试",
+    "refreshing": "正在刷新",
+    "notLatest": "不是最新内容",
+    "pullFailed": "刷新失败"
   },
   "menu": {
     "search": "搜索",
@@ -44,8 +47,13 @@ export default {
     }
   },
   "machineNotice": {
-    "singleOffline": "{{device}} 离线。",
-    "singleUnreachable": "暂时连不上 {{device}}。",
+    "singleOffline": "{{device}}离线。",
+    "pageOffline": "{{names}}离线",
+    "pageOfflineMany": "{{names}}离线",
+    "pageOfflineHint": "这台电脑开机联网后再试",
+    "pageOfflineHintMany": "这些电脑开机联网后再试",
+    "singleUnreachable": "暂时连不上{{device}}。",
+    "phoneDown": "手机没连上网。",
     "manyOffline": "{{count}} 台机器离线：{{names}}。",
     "manyUnreachable": "{{count}} 台机器暂时连不上：{{names}}。",
     "moreNames": "{{names}} 等",
@@ -67,13 +75,14 @@ export default {
     }
   },
   "connection": {
-    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
+    "checkDevice": "请在「{{device}}」打开咕咕并检查网络。",
     "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
     "signInSsh": "「{{device}}」需要重新验证 SSH 身份。在顶部「需要登录」里登录后，原智能体可继续。",
     "online": "在线",
     "connecting": "连接中",
     "unreachable": "暂时连不上",
     "deviceOffline": "设备离线",
+    "computerOffline": "电脑离线",
     "lastSeen": "最后在线 {{time}}",
     "retry": "重新连接"
   },
@@ -97,19 +106,7 @@ export default {
     "none": "状态不可用"
   },
   "agentShare": {
-    "guguNumber": "咕咕号",
-    "close": "关闭",
-    "dialog": "分享 {{name}}",
-    "generatePoster": "生成名片海报",
-    "inviteLink": "邀请链接",
-    "numberUnassigned": "未分配",
     "copied": "已复制",
-    "copyRow": "复制{{label}}",
-    "makePublic": "开启公开",
-    "makingPublic": "正在开启…",
-    "makePublicHint": "开启公开后才有咕咕号和邀请链接",
-    "makePublicFailed": "开启公开失败",
-    "makePrivateFailed": "关闭公开失败"
   },
   "dialog": {
     "close": "关闭对话框",
@@ -134,6 +131,7 @@ export default {
   },
   "link": {
     "down": "未连接",
+    "phoneDown": "手机没连上网",
     "waiting": "等待网络…",
     "waitingHint": "连上后自动读取"
   },

@@ -26,7 +26,7 @@ const floating = () => createElement(Fragment, null, createElement(NoticeHost), 
 let harness: ReturnType<typeof createReactHarness>
 const bannerId = `[data-testid="${AUTOMATION_TEST_IDS.updateBanner}"]`
 const banner = () => harness.container.querySelector(bannerId)?.closest('.gugu-notice-card') ?? null
-const content = () => banner()?.querySelector(bannerId) ?? null
+const content = () => harness.container.querySelector(bannerId)
 const downloadBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateDownloadButton}"]`) as HTMLButtonElement | null
 const installBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateInstallButton}"]`) as HTMLButtonElement | null
 const retryBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateRetryButton}"]`) as HTMLButtonElement | null
@@ -124,6 +124,26 @@ describe('#7496 left rail update entry', () => {
     expect(installUpdate).not.toHaveBeenCalled()
   })
 })
+describe('a closed phone update card', () => {
+  const offer = (version: string) => fire(UI_EVENTS.updateStatus, { status: 'available', updateInfo: { version } })
+  const close = () => act(async () => { (banner()!.querySelector('[data-notice-close]') as HTMLButtonElement).click() })
+
+  it('stays closed for that release and does not keep the next one away, after the app was opened again', async () => {
+    await harness.render(floating())
+    await offer('1.2.0')
+    await close()
+    expect(banner()).toBeNull()
+    for (const [version, shown] of [['1.2.0', false], ['1.3.0', true]] as const) {
+      harness.cleanup()
+      harness = createReactHarness()
+      hostRevision = 0
+      await harness.render(floating())
+      await offer(version)
+      expect(banner() !== null).toBe(shown)
+    }
+  })
+})
+
 describe('#1342 replacement download and installation state', () => {
   const button = () => harness.container.querySelector<HTMLButtonElement>('button.gg-update-rail')
 
@@ -162,7 +182,7 @@ describe('#1342 replacement download and installation state', () => {
       onReady: () => {}, rejectTarget: () => false,
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
-      busyAgents: () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
+      busyAgents: async () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
     })
     await query()
     updateState.mockImplementation(async () => host.current)
@@ -220,7 +240,7 @@ describe('#1342 replacement download and installation state', () => {
       onReady: () => {}, rejectTarget: () => false,
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
-      busyAgents: () => 2, confirmInterrupt,
+      busyAgents: async () => 2, confirmInterrupt,
       logInfo: () => {}, logWarn: () => {},
     })
     const metadata = { version: '9.0.0', files: [{ url: 'ready.zip', sha512: 'ready-digest' }] }

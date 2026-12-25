@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@renderer/lib/ui/dialog';
+import { Field, FieldGroup, FieldLabel } from '@renderer/lib/ui/field';
 import { Input } from '@renderer/lib/ui/input';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { LibraryHostDialogStatus, LibraryHostFieldset, LibraryHostScope } from '@renderer/features/library/library-host-scope';
@@ -70,7 +71,7 @@ function IntegrationSetupModalBody({ integration, editAccount, onSuccess, onClos
   return (
     <>
       <DialogHeader className="flex-col items-start gap-1" showCloseButton={false}>
-        <DialogTitle className="leading-6">
+        <DialogTitle>
           {metadata
             ? translate(editAccount ? 'integrations.editCredentialsTitle' : 'integrations.connectTitleFor', {
                 name: metadata.name,
@@ -158,7 +159,7 @@ function IntegrationBrowserAuthorization({ metadata, onClose, integration, onSuc
   return (
     <>
       <LibraryHostFieldset>
-      <DialogContentArea className="pt-1">
+      <DialogContentArea>
         {metadata.auth.methods.map((method) => method.kind === 'mcp-oauth' && method.help
           ? <p key={method.kind} className="text-sm text-foreground-muted">{method.help}</p> : null)}
         <p className="text-sm text-foreground-muted">
@@ -183,9 +184,9 @@ function IntegrationBrowserAuthorization({ metadata, onClose, integration, onSuc
         <LibraryHostFieldset>
         <ConfirmButton onClick={() => void start()} disabled={waiting}>
           {waiting ? (
-            <LoadingIndicator size="inline" className="mr-2" />
+            <LoadingIndicator size="inline" />
           ) : (
-            <ExternalLink className="mr-2 h-4 w-4" />
+            <ExternalLink />
           )}
           {error
             ? translate('integrations.browserAuthRetry')
@@ -247,12 +248,12 @@ function IntegrationCliLogin(props: AuthorizationDialogProps) {
 
   const renderAction = () => phase === 'waiting' && promptUrl && (prompt?.kind === 'device-link' || method.tool === 'lark-cli') ? (
     <ConfirmButton onClick={() => openUrl(promptUrl)}>
-      <ExternalLink className="mr-2 h-4 w-4" />
+      <ExternalLink />
       {translate('integrations.cliOpenAuthorizePage', { name: metadata.name })}
     </ConfirmButton>
   ) : phase === 'waiting' ? null : (
     <ConfirmButton onClick={() => void start()} disabled={phase === 'starting' || cloudVersion?.status === 'updating'}>
-      {phase === 'starting' ? <LoadingIndicator size="inline" className="mr-2" /> : null}
+      {phase === 'starting' ? <LoadingIndicator size="inline" /> : null}
       {phase === 'starting'
         ? translate('integrations.cliConnecting')
         : error
@@ -264,7 +265,7 @@ function IntegrationCliLogin(props: AuthorizationDialogProps) {
   return (
     <>
       <LibraryHostFieldset>
-      <DialogContentArea className="grid gap-3 pt-1">
+      <DialogContentArea>
         {phase === 'waiting' && prompt
           ? cliPromptContent(prompt, copyLink, metadata.name, translate)
           : renderIntro()}
@@ -459,12 +460,12 @@ function IntegrationSetupForm({
     const saved = editing && field.secret;
     const locked = editing && field.id === 'email';
     return (
-      <div key={field.id} className="grid gap-1.5">
+      <Field key={field.id}>
         {/* @@@raw field copy — provider 自带的 label/placeholder 是集成元数据,主进程已按界面语言挑好。 */}
-        <label htmlFor={`integration-field-${field.id}`} className="text-xs text-foreground-muted">
+        <FieldLabel htmlFor={`integration-field-${field.id}`}>
           {field.label}
           {field.required && !saved ? translate('integrations.requiredFieldSuffix') : ''}
-        </label>
+        </FieldLabel>
         <div className="relative">
           <Input
             id={`integration-field-${field.id}`}
@@ -477,7 +478,7 @@ function IntegrationSetupForm({
               const value = event.target.value;
               setValues((current) => ({ ...current, [field.id]: value }));
             }}
-            className={field.secret ? 'h-9 w-full pr-9' : 'h-9 w-full'}
+            className={field.secret ? 'pr-9' : undefined}
             autoComplete="off"
             readOnly={locked}
             disabled={locked}
@@ -488,7 +489,7 @@ function IntegrationSetupForm({
               type="button"
               variant="ghost"
               size="icon-xs"
-              className="absolute top-1/2 right-1.5 -translate-y-1/2"
+              className="absolute top-1/2 right-1 -translate-y-1/2"
               aria-label={translate(shown ? 'integrations.credentialsHide' : 'integrations.credentialsShow')}
               onClick={() => toggleReveal(field.id)}
             >
@@ -496,7 +497,7 @@ function IntegrationSetupForm({
             </Button>
           ) : null}
         </div>
-      </div>
+      </Field>
     );
   };
 
@@ -510,8 +511,8 @@ function IntegrationSetupForm({
       onSuccess={onSuccess}
       onClose={onClose}
     >
-      <div className="grid gap-3">
-        {method.fields.map(renderField)}
+      <FieldGroup>{method.fields.map(renderField)}</FieldGroup>
+      <div className="grid gap-2">
         {method.help ? <p className="text-xs leading-5 text-foreground-muted">{method.help}</p> : null}
         {method.custody ? (
           <p className="text-xs leading-5 text-foreground-muted">

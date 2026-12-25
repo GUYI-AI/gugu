@@ -35,6 +35,8 @@
 /* The native text keeps its own advance, line height, wrapping and selectable position. */
 .gg-fluent-emoji-inline {
   position: relative;
+  /* One box, on one line: a wrap inside it leaves an empty piece on the line above, and the picture, sized from both, gets no width. */
+  white-space: nowrap;
 }
 
 .gg-fluent-emoji-inline > .gg-fluent-emoji-image {

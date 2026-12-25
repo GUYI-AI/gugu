@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
+import { homePath } from '@gugu/core/local/state/localData'
 
 /** Journal only public request bytes so retries reuse the original metadata. */
 export function createConnectionAuthorizationRequests(input: { guguHome: string; ownerId: string; deviceId: string; assertCurrent(): Promise<void> }) {
@@ -9,7 +9,7 @@ export function createConnectionAuthorizationRequests(input: { guguHome: string;
   return async function request<T>(operationId: string,identity: unknown,build: () => Promise<T>): Promise<T> {
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(operationId)) throw new Error('CONNECTION_OPERATION_INVALID')
     await input.assertCurrent()
-    const path = join(input.guguHome,'connection-operations',key,`authorization-${operationId}.json`)
+    const path = homePath(input.guguHome, 'connection-operations',key,`authorization-${operationId}.json`)
     const identityHash = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
     let stored: string | undefined
     try { stored = await readFile(path,'utf8') }

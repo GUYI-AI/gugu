@@ -19,6 +19,12 @@ export const localWorkspaceBackend: WorkspaceBackend = {
   machine: { kind: 'local' },
   rpc: rpc.workspace,
   browseDirectory: (_workspaceId, path) => rpc.files.browseDirectory({ type: 'local', path }),
+  async createPreview(projectId, workspaceId, filePath, documentHtml) {
+    // Two questions for two sides: whoever holds the workspace names its root, the process drawing the page registers.
+    const root = await rpc.workspace.files.getAbsolutePath(projectId, workspaceId, '.');
+    if (!root.success) return root;
+    return rpc.workspace.files.createLocalPreview(root.data.path, filePath, documentHtml);
+  },
   elsewhere: false,
   browser: { available: true, persistent: true, attach: () => null },
   terminal: {

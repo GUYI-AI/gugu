@@ -15,18 +15,25 @@ export { resolveLocalAcpSpawnContext } from '../session/main/core/acp/transport/
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
-export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
+export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult } from './password-beta-delivery'
+export { runPasswordCommand } from './password-run-exec'
+export { passwordRunRefusal } from './password-run-gate'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
 import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
 export { setNotificationWindow } from '@main/core/apps/app-notification-window'
 import { answerAppLink } from '@main/core/apps/app-link-events'
 export { setAppLinkWindow } from '@main/core/apps/app-link-events'
 import { answerPageLink } from '@main/core/apps/app-page-link'
 export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
+export { syncAppBackgrounds } from '@main/core/apps/app-background'
 import { answerAppWindow } from '@main/core/apps/app-window'
 export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
+export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
+export { setTaskPageWindow } from '@main/core/apps/task-page-window'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
@@ -185,6 +192,7 @@ export {
   // @@@4972 会话发现工具的「咕咕提供的模型」读取口 —— 宿主装的就是 composer 那条 IPC 调的
   // 同一个 sessionpagePlatformCatalog,于是 agent 查到的和用户看到的是同一次计算。
   setPlatformModelCatalogResolver,
+  setPlatformDraftResolver,
   setCustomModelEffortResolver,
   setAccountToolModelsResolver,
   // 那道门本身(composer 从 `agents.modelCatalog` 读它的答案,platform-model-catalog-hook.ts)。
@@ -208,6 +216,9 @@ export {
   sessionpageSessionDigest,
   // server 换版看的忙闲(activity.json)。同上,经桥拿。
   sessionpageVersionSwitchActivity,
+  // 离开这个账号之前:会打断哪些会话,先停下 tmux 里的 Claude。
+  sessionsLeavingInterrupts,
+  stopTerminalsBeforeLeaving,
   sessionpageBootFailures,
   onSessionpageAuthorizationActivityChange,
   recordFailedSessionDirectMessage,
@@ -247,9 +258,12 @@ export function answerWindowCall(method: string, params: unknown, account: strin
   if (method === 'appLink') return answerAppLink(params, account)
   if (method === 'appBridge') return answerPageLink(params, account)
   if (method === 'appPage') return answerAppWindow(params, account)
+  if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
+  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest)
   if (method === 'appIcon') return answerAppIconCall(params)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
+export { giveBackAccountPages } from '@main/core/browser/computer-tabs'
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。

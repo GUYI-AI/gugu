@@ -83,3 +83,22 @@
   -webkit-backdrop-filter: var(--phone-header-blur);
   backdrop-filter: var(--phone-header-blur);
 }
+
+/* Unread elsewhere: the round back button grows into one capsule that holds the arrow and the count. The arrow keeps its
+   place; the count is 6px from the capsule's top, bottom and end. */
+:is([data-phone-shell], :root[data-phone-root]) .gg-pane-header[data-mobile][data-phone-header-row] .gg-icon-btn:has(> .gg-phone-back-count) {
+  grid-auto-flow: column;
+  inline-size: max-content;
+  gap: 0;
+  padding-inline: 12px 10px;
+}
+.gg-chip.gg-phone-back-count[data-shape='count'] {
+  box-sizing: border-box;
+  min-inline-size: 24px;
+  block-size: 24px;
+  padding-inline: 7px;
+  background: color-mix(in oklab, var(--fg) 10%, transparent);
+  color: var(--fg);
+  font-size: .8125rem;
+  font-weight: var(--font-weight-semibold);
+}

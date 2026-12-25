@@ -155,9 +155,12 @@ export default {
     }
   },
   "account": {
+    "switch": "切换账号",
+    "switchNote": "退出当前账号，使用其他账号登录。",
     "occupation": "身份",
     "occupationRequired": "选择「其他」时，请填写你的职业",
     "occupationReadFailed": "无法读取身份信息，请检查网络后重试",
+    "occupationUnread": "无法读取身份信息",
     "occupationUnset": "未选择",
     "intro": "头像、名称和简介是别人在咕咕里看到的你。",
     "avatar": "头像",
@@ -266,7 +269,7 @@ export default {
       "notRunning": {
         "status": "服务已停止",
         "title": "启动咕咕服务",
-        "body": "SSH 已连通。启动工作站上的咕咕服务后，即可继续使用智能体。",
+        "body": "SSH 已连通。启动这台设备上的咕咕服务后，即可继续使用智能体。",
         "action": "启动并重连"
       },
       "connected": {
@@ -276,19 +279,19 @@ export default {
       },
       "unreachable": {
         "status": "正在重连",
-        "title": "正在重新连接工作站",
+        "title": "正在重新连接设备",
         "body": "连接恢复后，智能体会在这里继续同步。",
         "action": "立即重试"
       },
       "signInRequired": {
         "status": "需要登录",
         "title": "重新登录 SSH",
-        "body": "工作站要求重新验证身份。验证成功后会回到当前智能体。",
+        "body": "这台设备要重新验证身份。登录后，智能体会继续同步。",
         "action": "登录 SSH"
       },
       "hostKeyChanged": {
         "status": "待核对指纹",
-        "title": "工作站的身份已变化",
+        "title": "设备的身份已变化",
         "body": "已暂停连接。请找管理员独立核对新指纹。",
         "action": "查看指纹"
       },
@@ -352,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "暂时连不上",
-        "title": "还没有连到工作站",
+        "title": "还没有连到设备",
         "body": "请检查设备的网络或电源。原智能体保留在这里。",
         "action": "重新连接"
       },
@@ -368,7 +371,7 @@ export default {
       "manual": "在设备上手动运行",
       "verified": "我已通过独立渠道核对，指纹一致",
       "trust": "更新信任并连接",
-      "promptTitle": "SSH 登录 · {{name}}",
+      "promptTitle": "SSH 登录，{{name}}",
       "backToTask": "返回智能体",
       "heartbeat": "设备心跳",
       "reportedUpdate": "上次上报的更新",
@@ -445,6 +448,39 @@ export default {
       "readFailed": "读取系统权限失败",
       "statusUnknown": "未读取",
       "localAgentOnly": "仅这台手机上的智能体可使用。",
+      "notify": {
+        "askTitle": "打开消息通知",
+        "notifyRow": "通知",
+        "line": { "blocked": "系统里关着", "banner": "横幅没开", "seen": "弹出来了吗" },
+        "seenYes": "看到了",
+        "seenNo": "没有",
+        "maker": {
+          "oppo": { "how": "点「耗电管理」，\n选「完全允许后台行为」。" },
+          "xiaomi": { "how": "点「省电策略」，选「无限制」。" },
+          "huawei": { "how": "在设置里搜「应用启动管理」，找到咕咕，关掉「自动管理」，把弹出的开关都打开。" },
+          "vivo": { "how": "在设置里搜「后台耗电管理」，找到咕咕，选「允许后台高耗电」。" }
+        },
+        "changedYes": "改好了",
+        "allowMain": "允许",
+        "backgroundRow": "后台运行",
+        "open": "去打开",
+        "later": "以后再说",
+        "sampleName": "周报助手",
+        "sampleText": "本周周报写好了，等你看",
+        "sampleTime": "现在",
+        "rows": {
+          "guide": "打开消息通知",
+          "allow": "允许通知",
+          "banner": "横幅",
+          "bannerText": "从屏幕顶上弹出来",
+          "background": "后台运行",
+          "backgroundText": "离开咕咕后也能收到消息",
+          "vibration": "震动",
+          "on": "已开启",
+          "off": "未开启",
+          "look": "去查看"
+        }
+      },
       "setupTitle": "设置这台手机",
       "setupBack": "返回咕咕",
       "setupDone": "完成",
@@ -630,7 +666,6 @@ export default {
       "confirmationRequired": "更新「{{name}}」上的咕咕需要重启，你可以选择重启时间。",
       "waitingIdle": "「{{name}}」有智能体在运行，空闲后自动更新。",
       "updateNow": "现在重启更新",
-      "later": "稍后",
       "updateNowConfirm": "现在重启「{{name}}」上的咕咕？正在运行的智能体可能被中断。",
       "confirmRestart": "重启",
       "reinstall": "「{{name}}」上的咕咕 server 版本过旧，无法自动更新。请在该设备上重新运行安装命令：",
@@ -707,7 +742,6 @@ export default {
         "waiting": "等待机器上线…",
         "appeared": "{{name}} 已添加"
       },
-      "installingOn": "正在添加 {{target}}",
       "steps": {
         "connect": "连接",
         "detect": "识别系统",
@@ -884,7 +918,7 @@ export default {
       "signInNoAccount": "打开咕咕并以此账号登录，该设备将显示在上方。",
       "steps": {
         "mac1": "打开下载的 .dmg，将「咕咕」拖入「应用程序」。",
-        "mac3": "如需让助理在该 Mac 上创建日程、读取文件，请在其咕咕中打开「设置 → 设备 → 这台电脑能做的事」并连接。",
+        "mac3": "如需让助理在该 Mac 上创建日程、读取文件，请在其咕咕中打开「设置 → 本机控制」并连接。",
         "windows1": "运行下载的安装程序。",
         "desktop3": "智能体可在这台电脑上运行；助理调用日历、文件等功能目前仅支持 Mac。",
         "linux1": "授予运行权限：右键文件 →「属性」→ 打开「允许作为程序执行」，或在终端运行下面的命令。",
@@ -948,7 +982,7 @@ export default {
       "rolledBack": "更新失败，已回退",
       "rolledBackHint": "{{version}} 未能运行，已回退到 {{restored}}。",
       "serverTooOld": "需要更新",
-      "serverTooOldHint": "请更新该设备上的咕咕，以使用这些功能。"
+      "serverTooOldHint": "请更新该设备上的咕咕，才能使用全部功能。"
     },
     "offline": "离线",
     "online": "在线",
@@ -1061,9 +1095,10 @@ export default {
     "addScreenshot": "添加截图",
     "attachments": {
       "title": "会一起发送（只在点「提交」时上传）",
+      "contents": "可能含屏幕和对话；记录和日志里常见密钥已隐去",
       "journal": "这个会话的记录（报告的那一轮或最近 3 轮）",
       "record": "智能体自己的记录（同一时间段）",
-      "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
+      "logs": "本机日志（出事前 10 分钟起）",
       "environment": "版本 {{version}}",
       "device": "设备与窗口信息、最近的报错",
       "notSent": "不发送",
@@ -1171,6 +1206,7 @@ export default {
     },
     "hours": "{{value}} 小时",
     "loadError": "无法加载，请稍后重试。",
+    "unread": "无法加载用量",
     "metric": "热力图显示的量",
     "metrics": {
       "sessions": "智能体",
@@ -1378,9 +1414,10 @@ export default {
     "recoverBody": "恢复后，此设备可使用你的密码。当前恢复码随即失效，并生成新的恢复码。",
     "unlock": "解锁",
     "recover": "恢复",
-    "notifySave": "请求保存密码",
-    "notifyUse": "请求使用密码",
-    "notifyDevice": "「{{name}}」请求使用你的密码",
+    "bellSave": "请求保存 {{site}} 的密码",
+    "bellUse": "请求使用 {{site}} 的密码",
+    "bellRun": "请求用你的密钥运行「{{name}}」",
+    "bellDevice": "请求使用你的密码",
     "errors": {
       "systemStorage": "这台电脑的系统密码存储不可用，请稍后重试。",
       "cannotUnlock": "本人验证未通过。",

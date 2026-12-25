@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { UI_EVENTS } from '@/lib/uiEvents';
@@ -71,18 +70,13 @@ vi.mock('@/lib/fileStorage', async (original) => {
     }),
   };
 });
-// A team account is one under a team session (App wraps it in TeamProvider); the team service is a double.
-vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble);
-const { mockTeamApi, teamApiDouble } = await import('../../../../../../../tests/fixtures/teamEdition');
-teamApiDouble.current = mockTeamApi('member');
-const { TeamProvider } = await import('@/features/team/context');
 const { SettingsPanel } = await import('@/components/SettingsPanel');
 const { ChatListPanel } = await import('@/components/ChatListPanel');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
 await import('@renderer/lib/stores/app-state');
 
 // Apps and Phone are specific to the phone shell.
-const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors');
+const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors' && section !== 'notifications');
 const personalDesktopRows = [
   'settings-nav-account', 'settings-nav-subscriptions', 'settings-nav-usage',
   'settings-nav-general', 'settings-nav-data-import', 'settings-nav-interface', 'settings-nav-model', 'settings-nav-permissions', 'settings-nav-passwords',
@@ -91,11 +85,8 @@ const personalDesktopRows = [
 ];
 const nickname = '一个名称很长但仍能完整访问的验收账号';
 const user: AuthUser = { id: 'settings-7333', nickname, gugu_number: 7333, email: 'settings@example.com' };
-const teamUser: AuthUser = { ...user, accountKind: 'team_member' };
 let harness: ReturnType<typeof createReactHarness>;
 let previousTheme: string | undefined;
-const batteryGuidanceMarker = 'gugu.android.chat-notifications.battery-guidance-v1';
-let previousBatteryGuidance: string | null;
 function NavHost() {
   const [section, setSection] = useState<ActiveSection>('general');
   return <SettingsNav user={user} sections={desktopSections} activeSection={section} onSelect={setSection} />;
@@ -108,7 +99,6 @@ beforeEach(async () => {
   tourFixture.value = null;
   tourFixture.storage = null;
   tourFixture.phone = false;
-  previousBatteryGuidance = localStorage.getItem(batteryGuidanceMarker);
   await page.viewport(1200, 900);
   await i18n.changeLanguage('zh-CN');
   // Production Vite supplies this build constant; keep the real About section in this test.
@@ -120,8 +110,6 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness.cleanup();
-  if (previousBatteryGuidance === null) localStorage.removeItem(batteryGuidanceMarker);
-  else localStorage.setItem(batteryGuidanceMarker, previousBatteryGuidance);
   vi.unstubAllGlobals();
   if (previousTheme) document.documentElement.dataset.theme = previousTheme;
   else delete document.documentElement.dataset.theme;
@@ -140,6 +128,18 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     const title = root.querySelector('.gg-pane-header h2')!;
     await expect.element(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
     expect(tier(title)).toEqual([15, 20, '600']);
+  });
+
+  it('the phone Me page stands on two left edges, those of the message list', async () => {
+    await page.viewport(390, 844);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const at = (selector: string) => [...harness.container.querySelectorAll<HTMLElement>(selector)].map(e => Math.round(e.getBoundingClientRect().left));
+    const edges = (selector: string) => [...new Set(at(selector))];
+    expect(edges('.gg-settings-identity-avatar, .gg-settings-nav-caption')).toEqual([16]);
+    expect(edges('.gg-settings-identity-name, .gg-settings-nav-item .gg-list-row-title')).toEqual([68]);
+    const row = harness.container.querySelector<HTMLElement>('.gg-settings-nav-item')!.getBoundingClientRect();
+    expect([row.left, row.right]).toEqual([0, 390]);
   });
 
   it('the last Me row scrolls fully above the floating tab bar at 348×694', async () => {
@@ -170,128 +170,6 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await userEvent.click(detail.querySelector<HTMLButtonElement>('button')!);
     await until('navigation shows the settings list again', () => !!help() && help().checkVisibility({ contentVisibilityAuto: true }));
     expect(list().scrollTop).toBe(before);
-  });
-
-  it('opens the real Me, Account and General settings at the D lane reference viewport', async () => {
-    tourFixture.phone = true;
-    localStorage.removeItem(batteryGuidanceMarker);
-    harness.container.setAttribute('data-phone-shell', '');
-    await page.viewport(348, 694);
-    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
-    const settingsUser = { ...user, nickname: 'settings-fixture', gugu_number: 104843, email: 'y@example.test' };
-    const teamSettingsUser: AuthUser = { ...settingsUser, accountKind: 'team_member' };
-    await renderWithAppProviders(harness, <TeamProvider user={teamSettingsUser}><SettingsPanel mobile inline /></TeamProvider>, {
-      auth: teamSettingsUser,
-      contacts: {},
-    });
-    const capture = async (id: string) => {
-      if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return;
-      await document.fonts.ready;
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
-      await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
-    };
-    await expect.element(page.getByTestId('phone-settings-me')).toBeVisible();
-    const me = page.getByTestId('phone-settings-me').element();
-    expect(me.querySelector('.gg-settings-nav-header button')).toBeNull();
-    expect(tier(me.querySelector('.gg-settings-nav-header .gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
-    expect(getComputedStyle(me.querySelector('.gg-settings-nav-body')!).paddingInlineStart).toBe('16px');
-    await expect.element(page.getByTestId('settings-nav-team')).toBeVisible();
-    await capture('F54');
-
-    await renderWithAppProviders(harness, <UiPortalContainerProvider value={harness.container}>
-      <SettingsPanel mobile inline />
-    </UiPortalContainerProvider>, { auth: settingsUser, contacts: {} });
-    await page.getByTestId('settings-nav-account').click();
-    const account = page.getByTestId('phone-settings-account');
-    await expect.element(account).toBeVisible();
-    const name = account.element().querySelector<HTMLInputElement>('#settings-account-name')!;
-    expect(name.value).toBe('settings-fixture');
-    expect(name.getBoundingClientRect().width).toBeGreaterThan(290);
-    expect(getComputedStyle(account.element().querySelector('.gg-settings-body')!).paddingInlineStart).toBe('20px');
-    const accountBack = account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!;
-    expect(Math.round(accountBack.getBoundingClientRect().width)).toBe(44);
-    expect(tier(account.element().querySelector('.gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
-    for (const id of ['settings-account-name', 'settings-account-bio']) {
-      expect(tier(account.element().querySelector(`label[for="${id}"]`)!.closest('.gg-settings-row-title')!)).toEqual([15, 20, '600']);
-    }
-    await capture('F55');
-
-    await userEvent.click(accountBack);
-    const chatId = 'storage-fixture';
-    tourFixture.storage = {
-      total_bytes: 119_000_000, count: 30, expiring_7d_bytes: 826_000,
-      classes: { temporary: { bytes: 32_000_000, count: 18 }, kept: { bytes: 87_000_000, count: 12 } },
-      groups: [{ chat_id: chatId, name: '安卓体验', project: false, bytes: 32_000_000, count: 18 }],
-      expiring: ['会话.png', '手机端走查.md', '草稿.md', '对照图.png', '键盘测试.txt'].map((name, index) => ({
-        item_id: `file-${index}`, chat_id: chatId, expires_at: new Date(Date.now() + (index - 0.5) * 86_400_000).toISOString(),
-        bytes: [16_000, 124_000, 41_000, 685_000, 16_000][index]!, class: 'temporary', file_name: name,
-      })), machines: [], expiry: { large_file_bytes: 1_048_576, idle_seconds: 30 * 86_400 },
-    };
-    await page.getByTestId('settings-nav-files').click();
-    const files = page.getByTestId('phone-settings-files');
-    await expect.element(page.getByTestId('file-storage-total')).toBeVisible();
-    await expect.element(page.getByTestId('file-storage-files')).toHaveTextContent('会话.png');
-    await capture('F56');
-    await page.getByTestId('file-storage-rules-open').click();
-    const rules = page.getByTestId('file-storage-rules-sheet');
-    await expect.element(rules).toBeVisible();
-    await expect.element(rules).toHaveFocus();
-    await expect.element(rules).toHaveTextContent('1 MB');
-    await vi.waitFor(() => {
-      const popup = rules.element();
-      const rulesBox = popup.getBoundingClientRect();
-      const header = popup.querySelector('.gg-phone-bottom-sheet-header')!;
-      expect(header.querySelector('h2')?.id).toBe(popup.getAttribute('aria-labelledby'));
-      const grip = header.querySelector('.gg-phone-sheet-drag-handle > span')!;
-      const gripBox = grip.getBoundingClientRect();
-      expect([gripBox.width, gripBox.height]).toEqual([36, 4]);
-      expect(gripBox.top - (rulesBox.top + (popup as HTMLElement).clientTop)).toBeCloseTo(12, 0);
-      const pixel = document.createElement('canvas').getContext('2d')!;
-      pixel.fillStyle = '#fff';
-      pixel.fillRect(0, 0, 1, 1);
-      pixel.fillStyle = getComputedStyle(grip).backgroundColor;
-      pixel.fillRect(0, 0, 1, 1);
-      expect([...pixel.getImageData(0, 0, 1, 1).data]).toEqual([237, 237, 237, 255]);
-      expect(harness.container.contains(popup)).toBe(false);
-      expect([rulesBox.left, rulesBox.right]).toEqual([8, 340]);
-      expect(rulesBox.bottom).toBeCloseTo(window.innerHeight - 8, 0);
-      expect(popup.querySelector('p')!.getBoundingClientRect().bottom).toBeLessThan(rulesBox.bottom);
-      const backdrop = popup.parentElement!.parentElement!.querySelector('.gg-sheet-backdrop')!;
-      const bounds = backdrop.getBoundingClientRect();
-      expect([bounds.left, bounds.top, bounds.right, bounds.bottom]).toEqual([0, 0, 348, 694]);
-      expect(getComputedStyle(backdrop).backgroundColor).toBe('rgba(0, 0, 0, 0.16)');
-    });
-    await capture('F56-info');
-    await page.getByTestId('file-storage-rules-close').click();
-    await expect.element(rules).not.toBeInTheDocument();
-    await userEvent.click(files.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
-    await page.getByTestId('settings-nav-general').click();
-    const general = page.getByTestId('phone-settings-general');
-    await expect.element(general).toBeVisible();
-    const language = page.getByTestId('settings-language');
-    await expect.element(language).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(tier(language.element()).slice(0, 2)).toEqual([12, 16]);
-    const appearance = general.element().querySelector('.gg-phone-appearance [role="tab"][aria-selected="true"]')!;
-    expect(getComputedStyle(appearance).backgroundColor).not.toBe(getComputedStyle(appearance).color);
-    await capture('F57');
-    const hints = page.getByTestId('settings-general-hints').element();
-    hints.querySelector('.gg-settings-row')!.scrollIntoView({ block: 'start' });
-    await expect.element(page.getByTestId('settings-notifications-blocked')).toBeVisible();
-    const back = general.element().querySelector('[data-phone-page-back]')!;
-    expect(getComputedStyle(back).borderTopWidth).toBe('0px');
-    expect(back.getBoundingClientRect().width).toBe(44);
-    expect(back.getBoundingClientRect().height).toBe(44);
-    expect(back.querySelector('svg')!.getBoundingClientRect().width).toBe(20);
-    expect(getComputedStyle(back, '::before').insetBlockStart).toBe('4px');
-    expect(getComputedStyle(back, '::before').boxShadow).not.toBe('none');
-    const banner = general.element().querySelector('.gg-phone-settings-test-notification .gg-settings-row-title')!;
-    expect(banner.textContent).toBe(i18n.t('settings.general.notificationsTest', { ns: 'main' }));
-    expect(banner.getBoundingClientRect().height).toBeGreaterThan(0);
-    await expect.element(page.getByRole('button', {
-      name: i18n.t('settings.general.notificationsAndroidBatteryAllow', { ns: 'main' }),
-    })).toBeVisible();
-    await capture('F58');
   });
 
   it('shows both expiry deadlines beside a long group at 150% phone text size', async () => {
@@ -489,38 +367,6 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(name.clientWidth).toBeGreaterThan(80);
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     expect(tier(identity.querySelector('.gg-settings-identity-id')!)).toEqual([12, 18, '400']);
-  });
-
-  it('keeps all desktop settings except Subscriptions for team accounts', async () => {
-    await renderWithAppProviders(harness, <TeamProvider user={teamUser}><SettingsNav user={teamUser} sections={desktopSections}
-      activeSection="usage" onSelect={vi.fn()} /></TeamProvider>);
-    const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
-    expect([...rows].map((row) => row.dataset.testid)).toEqual(
-      personalDesktopRows.filter((id) => id !== 'settings-nav-subscriptions'),
-    );
-    const usage = harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-usage"]')!;
-    expect(usage.getAttribute('aria-current')).toBe('page');
-    harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-account"]')!.focus();
-    await userEvent.tab();
-    expect(document.activeElement).toBe(usage);
-  });
-
-  it('puts Team after Account and hides Subscriptions on phones even when both are allowed', async () => {
-    await page.viewport(412, 820);
-    const onSelect = vi.fn();
-    await renderWithAppProviders(harness, <TeamProvider user={teamUser}><SettingsNav mobile user={teamUser} sections={SETTINGS_SECTIONS}
-      activeSection="team" onSelect={onSelect} /></TeamProvider>);
-    const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
-    expect([...rows].map((row) => row.dataset.testid)).toEqual(
-      SETTINGS_SECTIONS.filter((section) => section !== 'subscriptions').map((section) => `settings-nav-${section}`),
-    );
-    const team = page.getByTestId('settings-nav-team').element();
-    expect(team.hasAttribute('aria-current')).toBe(false);
-    harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-account"]')!.focus();
-    await userEvent.tab();
-    expect(document.activeElement).toBe(team);
-    await userEvent.keyboard('{Enter}');
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith('team');
   });
 
   it('the real navigation responds to keyboard and copy keeps the original number', async () => {

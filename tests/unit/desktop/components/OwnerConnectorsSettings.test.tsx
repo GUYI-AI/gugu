@@ -22,7 +22,8 @@ vi.mock('@/lib/connectionBridge',() => ({ useOwnerConnectionStore: () => null,co
     if (fixture.snapshotFails) throw new Error('snapshot unreachable')
     return snapshotOf()
   } }) }) }))
-vi.mock('@/session/renderer/features/library/library-host',() => ({ LibraryHostProvider: ({ children }: { children: ReactNode }) => children }))
+vi.mock('@/session/renderer/features/library/library-host',() => ({ LibraryHostProvider: ({ children }: { children: ReactNode }) => children,
+  useLibraryHost: () => ({ key: 'local' }) }))
 vi.mock('@/session/renderer/features/integrations/integrations-provider',() => ({ IntegrationsProvider: ({ children }: { children: ReactNode }) => children,
   useIntegrationsContext: () => fixture.data }))
 vi.mock('@/session/renderer/features/integrations/integration-icon',() => ({ IntegrationIcon: () => null }))

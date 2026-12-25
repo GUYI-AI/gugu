@@ -66,6 +66,7 @@ export const AUTOMATION_TEST_IDS = {
   mobileMessagesNav: 'mobile-messages-nav',
   mobileSessionCreateAction: 'mobile-session-create-action',
   mobileContactsNav: 'mobile-contacts-nav',
+  mobileTeamNav: 'mobile-team-nav',
   mobileExploreNav: 'mobile-explore-nav',
   mobileProfileNav: 'mobile-profile-nav',
   contactsDetailSendMessageButton: 'contacts-detail-send-message-button',

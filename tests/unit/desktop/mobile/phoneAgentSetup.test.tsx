@@ -12,8 +12,6 @@ const mocks = vi.hoisted(() => ({
   runtimeRequest: vi.fn(), dataRequest: vi.fn(), healthRequest: vi.fn(), nativeSettings: vi.fn(),
   check: vi.fn(), request: vi.fn(), settings: vi.fn(), foreground: [] as Array<() => void>, os: null as PhoneOsState | null, osError: null as Error | null, refresh: vi.fn(),
 }))
-// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
-vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', async original => ({
   ...await original<typeof import('../../../../apps/desktop/src/lib/sessionPublication')>(),
@@ -48,6 +46,10 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   subscribeAppForeground: (listener: () => void) => { mocks.foreground.push(listener); return () => { mocks.foreground = mocks.foreground.filter(value => value !== listener) } },
 } }))
 vi.mock('../../../../apps/desktop/src/components/ui/Sheet', () => ({ Sheet: ({ children, testId }: { children: ReactNode; testId?: string }) => createElement('section', { role: 'dialog', 'data-testid': testId }, children) }))
+// The first-run notification page comes ahead of this guide and has its own tests (phoneNotificationSetup.test.tsx).
+vi.mock('../../../../apps/desktop/src/mobile/local-agent/notificationStep', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/mobile/local-agent/notificationStep')>(), notificationSetupDone: () => true,
+}))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: mocks.owner } }) }))
 import { PhoneDeviceActionsPage } from '../../../../apps/desktop/src/mobile/phone-device/PhoneDeviceActionsPage'
 import { PhoneAgentSetupGate } from '../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetupGate'
@@ -121,8 +123,20 @@ describe('single phone permissions destination', () => {
       await render(PhoneDeviceActionsPage)
       expect(byId('phone-permissions-list')).toBeNull()
       await clickElement(byId('phone-device-open-permissions')!)
-      expect(opened).toEqual([{ section: 'permissions' }, { section: 'permissions' }])
+      expect(opened).toEqual([{ section: 'permissions', onReturn: expect.any(Function) }, { section: 'permissions' }])
       expect(mocks.request).not.toHaveBeenCalled(); expect(mocks.runtimeRequest).not.toHaveBeenCalled()
+    } finally { window.removeEventListener(UI_EVENTS.openSettings, listener) }
+  })
+  it('brings the guide back when the person returns from My permissions, without recording a later', async () => {
+    let onReturn: (() => void) | undefined
+    const listener = (e: Event) => { onReturn = (e as CustomEvent<{ onReturn?: () => void }>).detail.onReturn }
+    window.addEventListener(UI_EVENTS.openSettings, listener)
+    try {
+      await renderGate(); await clickElement(byId('phone-setup-open-permissions')!)
+      expect(byId('phone-agent-setup-form')).toBeNull()
+      expect(readPhoneAgentSetup(mocks.owner, phoneInstallId(mocks.installKey, `registration-${mocks.installKey}`))).toMatchObject({ dismissed: false, completed: false })
+      await act(async () => onReturn!())
+      expect(byId('phone-agent-setup-form')).not.toBeNull()
     } finally { window.removeEventListener(UI_EVENTS.openSettings, listener) }
   })
   it('keeps task hosting an independent explicit choice', async () => {
@@ -154,11 +168,13 @@ describe('single phone permissions destination', () => {
 })
 
 describe('phone permission actions and real Android state', () => {
-  it('lists four system permissions and ten distinct phone capability permissions, without changing consent on mount', async () => {
+  it('lists the permissions messages do not need and ten distinct phone capability permissions, without changing consent on mount', async () => {
     await render()
     for (const row of PHONE_PERMISSION_ROWS) expect(byId(`phone-device-group-${row.id}`)?.textContent).toContain(i18n.t(`phonePermissions.rows.${row.id}.purpose`, { ns: 'mobileWorkspace' }))
-    for (const p of mocks.permissions) expect(byId(`phone-device-system-${p}`)).not.toBeNull()
-    expect(byId('phone-permissions-list')?.querySelectorAll('[role="button"]')).toHaveLength(14)
+    for (const p of ['camera', 'microphone']) expect(byId(`phone-device-system-${p}`)).not.toBeNull()
+    // Notifications and running in the background are on the Notifications page.
+    for (const p of ['notifications', 'batteryOptimization']) expect(byId(`phone-device-system-${p}`)).toBeNull()
+    expect(byId('phone-permissions-list')?.querySelectorAll('[role="button"]')).toHaveLength(12)
     expect(byId('phone-permissions-list')?.textContent).toContain('这台手机上的智能体权限')
     expect(readPhoneDeviceSettings(mocks.owner)).toMatchObject({ enabled: false, hostEnabled: false })
     expect(mocks.runtimeRequest).not.toHaveBeenCalled(); expect(mocks.dataRequest).not.toHaveBeenCalled(); expect(mocks.nativeSettings).not.toHaveBeenCalled()

@@ -4,7 +4,6 @@ import { ContactsPageFrame, ContactsPanelHeader } from './contacts/ContactsPageF
 import { Illustration } from './ui/Illustration'
 import { PaneEmptyState } from './ui/PaneEmptyState'
 import { messageForUser } from '../lib/userFacingError'
-import { Button } from './ui/Button'
 import { DetailFooter, RequestRow } from './requests/RequestRow'
 import { Fragment, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -14,6 +13,8 @@ import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../store/chatContext'
+import { useContactAliases } from '../hooks/useContactAliases'
+import { shownAs } from '../lib/contactDisplayName'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
 import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
@@ -21,6 +22,7 @@ import { awaitsMe, friendRequestStatusKey, newestFirst, type FriendRequestEntry 
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const joinRequestLog = rendererLogger('contacts/group-join-requests')
 
@@ -48,6 +50,7 @@ function FriendRequestItem({
   const [open, setOpen] = useState(false)
   const { request: req, direction } = entry
   const peer = direction === 'received' ? req.sender : req.receiver
+  const aliases = useContactAliases()
   const statusKey = friendRequestStatusKey(entry)
   const status = statusKey ? t(statusKey) : null
 
@@ -62,7 +65,7 @@ function FriendRequestItem({
   const context = direction === 'sent'
     ? t('friendRequests.sentByMe')
     : req.receiver?.type === 'agent'
-      ? t('friendRequests.addAgent', { name: req.receiver.display_name })
+      ? t('friendRequests.addAgent', { name: shownAs(req.receiver.display_name, aliases[req.receiver.id]) })
       : req.sender?.type === 'agent'
         ? t('friendRequests.agentJoin')
         : t('friendRequests.wantsContact')
@@ -72,9 +75,9 @@ function FriendRequestItem({
   return (
     <>
       <RequestRow
-        person={peer ? { name: peer.display_name, avatarUrl: peer.avatar, seed: peer.id, isAgent: peer.type === 'agent' } : null}
+        person={peer ? { name: shownAs(peer.display_name, aliases[peer.id]), avatarUrl: peer.avatar, seed: peer.id, isAgent: peer.type === 'agent' } : null}
         phone={phone}
-        name={resolveOrLoud(peer?.display_name, `friend-request ${direction} peer ${req.id}`)}
+        name={shownAs(resolveOrLoud(peer?.display_name, `friend-request ${direction} peer ${req.id}`), aliases[peer?.id ?? ''])}
         sub={note ? (direction === 'sent' ? t('friendRequests.myNote', { message: note }) : note) : context}
         createdAt={req.created_at}
         status={status}
@@ -119,10 +122,11 @@ function GroupJoinRequestItem({ request, phone, onDecided }: { request: ManagedG
   const [error, setError] = useState<string | null>(null)
   const identityFor = (id: string) => Object.hasOwn(identitiesById, id) ? identitiesById[id] : undefined
   const requester = identityFor(request.requester_user_id)
+  const aliases = useContactAliases()
   const groupName = useGroupDisplayName(request.group)
   const agentRequest = request.requester_type === 'agent' && request.requested_by_user_id
   const joinLine = agentRequest
-    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(identityFor(agentRequest)?.display_name, `agent join requested by ${agentRequest}`), group: groupName })
+    ? t('groupJoinRequests.agentRequestedBy', { owner: shownAs(resolveOrLoud(identityFor(agentRequest)?.display_name, `agent join requested by ${agentRequest}`), aliases[agentRequest]), group: groupName })
     : t('groupJoinRequests.wantsToJoin', { group: groupName })
   const note = request.message?.trim() || null
   const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
@@ -145,9 +149,9 @@ function GroupJoinRequestItem({ request, phone, onDecided }: { request: ManagedG
 
   return <div data-testid="group-join-request" data-join-request-id={request.id}>
     <RequestRow
-      person={{ name: requester?.display_name ?? '', avatarUrl: requester?.avatar ?? null, seed: request.requester_user_id, isAgent: request.requester_type === 'agent' }}
+      person={{ name: shownAs(requester?.display_name ?? '', aliases[request.requester_user_id]), avatarUrl: requester?.avatar ?? null, seed: request.requester_user_id, isAgent: request.requester_type === 'agent' }}
       phone={phone}
-      name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
+      name={shownAs(resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`), aliases[request.requester_user_id])}
       sub={note ? `${joinLine}: ${note}` : joinLine}
       createdAt={request.created_at}
       status={status}
@@ -229,20 +233,18 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
     ...groupInvitations.map((invitation) => ({ key: `invitation:${invitation.id}`, created_at: invitation.created_at, node: <GroupInvitationRow invitation={invitation} phone={phone} /> })),
   ].sort(newestFirst)
 
-  const failures = <>
+  const desktopFailures = <>
     {requestsStatus === 'error' ? (
-      <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-        {messageForUser(new Error(requestsError ?? ''))}
-        <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
-      </div>
+      <ReadFailed kind="block" className="mt-4" message={messageForUser(new Error(requestsError ?? ''))} onRetry={() => void refreshRequests()} />
     ) : null}
     {groupJoinRequestsError ? (
-      <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-        {messageForUser(new Error(groupJoinRequestsError))}
-        <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
-      </div>
+      <ReadFailed kind="block" className="mt-4" message={messageForUser(new Error(groupJoinRequestsError))} onRetry={() => void refreshGroupJoinRequests()} />
     ) : null}
   </>
+  const listUnread = requestsStatus === 'error' || Boolean(groupJoinRequestsError)
+  const failures = !phone ? desktopFailures : listUnread ? (
+    <ReadFailed kind={rows.length ? 'block' : 'page'} message={t('friendRequests.unread')} onRetry={() => Promise.all([refreshRequests(), refreshGroupJoinRequests()])} />
+  ) : null
   // Rows take the card's full width (the modal already caps it). The open drawer may float over a row's actions; that
   // row's actions are in the drawer's footer too.
   const body = <>
@@ -260,18 +262,22 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
         ))}
       </div></AwaitingNetwork>
     ) : null}
-    {rows.length === 0 && requestsStatus === 'ready' ? (
+    {rows.length === 0 && requestsStatus === 'ready' && !(phone && listUnread) ? (
       <div className="grid min-h-[60%] place-items-center">
         <PaneEmptyState art={<Illustration name="no-requests" />} caption={t('requestsPane.empty')} hint={t('requestsPane.emptyHint')} />
       </div>
     ) : null}
   </>
 
+  // "None" only once both lists have been read: an unread list may hold some.
+  const allRead = requestsStatus === 'ready' && !groupJoinRequestsError
+  const subtitle = pending > 0 ? t('requestsPane.pending', { count: pending }) : allRead ? t('requestsPane.nonePending') : undefined
+
   // 桌面:与分组页同一副版式(ContactsPageFrame:页头 + 计数、右边抽屉)。请求要逐条处理:单列,行尾直接同意 / 拒绝,
   // 点行在抽屉里看详情。手机整页:同一张列表,页头带返回。
   if (!phone) {
     return (
-      <ContactsPageFrame testId="new-requests" title={t('friendRequests.title')} subtitle={pending > 0 ? t('requestsPane.pending', { count: pending }) : t('requestsPane.nonePending')}>
+      <ContactsPageFrame testId="new-requests" title={t('friendRequests.title')} subtitle={subtitle}>
         {body}
       </ContactsPageFrame>
     )

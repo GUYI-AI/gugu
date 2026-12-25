@@ -2,16 +2,11 @@ import { messageForUser } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { Button } from '@renderer/lib/ui/button';
-import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
-import {
-  DialogContentArea,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@renderer/lib/ui/dialog';
-import { Field, FieldGroup, FieldLabel } from '@renderer/lib/ui/field';
-import { Input } from '@renderer/lib/ui/input';
+import { Ask, AskText } from '@/components/ui/Ask';
+import { Button } from '@/components/ui/Button';
+import { AskConfirmButton } from '@renderer/lib/ui/confirm-button';
+import { DialogTitle } from '@renderer/lib/ui/dialog';
+import { Field } from '@/components/ui/Field';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionRegistry } from './stores/session-registry';
@@ -69,39 +64,32 @@ export const RenameSessionModal = observer(function RenameSessionModal({
   };
 
   return (
-    <>
-      <DialogHeader showCloseButton={false}>
-        <DialogTitle>{labels?.title ?? translate('session.renameTitle')}</DialogTitle>
-      </DialogHeader>
-      <DialogContentArea className="pt-0">
-        <FieldGroup>
-          <Field>
-            <FieldLabel>{labels?.field ?? translate('session.renameNameLabel')}</FieldLabel>
-            <Input
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                setError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isImeComposing(e)) void handleSubmit();
-              }}
-              maxLength={MAX_SESSION_TITLE_LENGTH}
-              data-autofocus
-              autoFocus
-            />
-            {error && <p className="text-foreground-destructive mt-1 text-xs">{error}</p>}
-          </Field>
-        </FieldGroup>
-      </DialogContentArea>
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
-          {translate('common.cancel')}
-        </Button>
-        <ConfirmButton onClick={() => void handleSubmit()} disabled={!isValid || isSubmitting}>
+    <Ask
+      title={<DialogTitle className="gg-askbox-title">{labels?.title ?? translate('session.renameTitle')}</DialogTitle>}
+      actions={<>
+        <Button onClick={onClose}>{translate('common.cancel')}</Button>
+        <AskConfirmButton variant="primary" onClick={() => void handleSubmit()} disabled={!isValid || isSubmitting}>
           {isSubmitting ? translate('session.renaming') : translate('session.rename')}
-        </ConfirmButton>
-      </DialogFooter>
-    </>
+        </AskConfirmButton>
+      </>}
+    >
+      <Field.Root>
+        <Field.Input
+          aria-label={labels?.field ?? translate('session.renameNameLabel')}
+          value={title}
+          onChange={(e: { target: { value: string } }) => {
+            setTitle(e.target.value);
+            setError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !isImeComposing(e)) void handleSubmit();
+          }}
+          maxLength={MAX_SESSION_TITLE_LENGTH}
+          data-autofocus
+          autoFocus
+        />
+      </Field.Root>
+      {error ? <AskText tone="danger">{error}</AskText> : null}
+    </Ask>
   );
 });

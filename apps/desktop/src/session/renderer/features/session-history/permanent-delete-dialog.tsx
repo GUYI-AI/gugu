@@ -1,6 +1,7 @@
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { Button } from '@renderer/lib/ui/button';
-import { DialogContentArea, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
+import { Ask } from '@/components/ui/Ask';
+import { Button } from '@/components/ui/Button';
+import { DialogTitle } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 type PermanentDeleteDialogArgs = {
@@ -21,23 +22,16 @@ type PermanentDeleteDialogArgs = {
 export function PermanentDeleteDialog({ count, title, description, onSuccess, onClose }: PermanentDeleteDialogArgs & BaseModalProps<true>) {
   const { translate } = useSessionMessages();
   return (
-    <>
-      <DialogHeader showCloseButton={false}>
-        <DialogTitle data-autofocus tabIndex={-1} className="outline-none" data-testid="permanent-delete-title">
-          {title ?? translate('sessionHistory.deleteTitle', { count })}
-        </DialogTitle>
-      </DialogHeader>
-      <DialogContentArea className="pt-0">
-        <p className="text-foreground-muted">{description ?? translate('sessionHistory.deleteBody')}</p>
-      </DialogContentArea>
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose} data-testid="permanent-delete-cancel">
-          {translate('common.cancel')}
-        </Button>
-        <Button variant="destructive" onClick={() => onSuccess(true)} data-testid="permanent-delete-confirm">
-          {translate('sessionHistory.deleteConfirm')}
-        </Button>
-      </DialogFooter>
-    </>
+    <Ask
+      title={<DialogTitle data-autofocus tabIndex={-1} className="gg-askbox-title outline-none" data-testid="permanent-delete-title">
+        {title ?? translate('sessionHistory.deleteTitle', { count })}
+      </DialogTitle>}
+      actions={<>
+        <Button onClick={onClose} data-testid="permanent-delete-cancel">{translate('common.cancel')}</Button>
+        <Button variant="danger" onClick={() => onSuccess(true)} data-testid="permanent-delete-confirm">{translate('sessionHistory.deleteConfirm')}</Button>
+      </>}
+    >
+      <p>{description ?? translate('sessionHistory.deleteBody')}</p>
+    </Ask>
   );
 }

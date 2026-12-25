@@ -8,13 +8,13 @@ import { writeDeviceUpload, writeFileStorage } from '../../lib/fileStorage'
 import { ownSettings } from '../../lib/ownSettings'
 import { devicesModel } from '../../store/devicesCache'
 import { useAuth } from '../../store/auth'
-import { Button } from '../ui/Button'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { FileStorageDashboard } from './FileStorageDashboard'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { SettingsChoice } from './SettingsChoice'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 /**
  * 「文件存储与读取」(owner 10-27):上面是仪表盘(FileStorageDashboard,只算自己上传的),下面一组设置。
@@ -38,10 +38,11 @@ export function FileStorageSection({ onBack }: { onBack: () => void }) {
   const saving = (write: Promise<unknown>) => { setSaveFailed(''); write.catch((cause: unknown) => { setSaveFailed(messageForUser(cause)); load() }) }
   const update = (change: Partial<FileStorage>) => { if (userId) saving(writeFileStorage(userId, change)) }
 
-  const description = failure ? messageForUser(failure) : ''
-  if (description) return <SettingsPage><SettingsGroup title={t('fileStorage.settingsTitle')}>
-    <SettingsRow description={description} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
-  </SettingsGroup></SettingsPage>
+  if (failure) {
+    const line = <ReadFailed kind="page" message={messageForUser(failure)} onRetry={load} />
+    // A phone says it in the middle of the page, without a card around it.
+    return <SettingsPage>{mobile ? line : <SettingsGroup title={t('fileStorage.settingsTitle')}><SettingsRow description={line} /></SettingsGroup>}</SettingsPage>
+  }
   if (row.state !== 'value' || devices.state !== 'value') return <SettingsPage><FileStorageDashboard /><SettingsGroup title={t('fileStorage.settingsTitle')}>
     <SettingsRow title={t('fileStorage.kept')} description={t('fileStorage.keptHint')} control={<Unknown className="h-[var(--control-h-md)] w-28" />} />
   </SettingsGroup></SettingsPage>

@@ -18,7 +18,7 @@ import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
 import { codeEditing } from '../renderer/lib/codemirror/code-editor';
 import { loadLanguage } from '../renderer/lib/codemirror/languages';
 import { fileLanguage } from '@gugu/session-shared/file-language';
-import { codeHighlighting } from '../renderer/lib/codemirror/theme';
+import { codeHighlighting, findBox } from '../renderer/lib/codemirror/theme';
 import { diffHunks, mergeThreeWay } from './apply-from';
 import { guguError } from './host';
 import { imeHold, keepCaretAboveKeyboard, sameLineHold } from './ime-hold';
@@ -74,9 +74,11 @@ export const codemirror = Object.freeze({
   diffHunks,
   /**
    * The host's code editing: `languageFor(path)` the language id, `load(id)` its package (a chunk of its own, fetched when a
-   * file in that language opens), `editing({ language, dark, editable })` the look, find, completion and keys, undo apart.
+   * file in that language opens), `editing({ language, dark, editable, phrases })` the look, find, completion and keys, undo apart; `phrases`
+   * the editor's own words in the reader's language, by the English CodeMirror asks for. `findBox` is that find box alone,
+   * for an editor with its own look.
    */
-  code: Object.freeze({ languageFor: (path: string) => fileLanguage(path) ?? 'plaintext', load: loadLanguage, editing: codeEditing, highlighting: codeHighlighting }),
+  code: Object.freeze({ languageFor: (path: string) => fileLanguage(path) ?? 'plaintext', load: loadLanguage, editing: codeEditing, highlighting: codeHighlighting, findBox }),
 });
 
 /** What pasting a picture needs of `gugu` (create-gugu.ts hands its own): the page's upload, and its error report. */

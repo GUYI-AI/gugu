@@ -44,10 +44,6 @@
   text-align: center;
   color: var(--text-secondary);
 }
-.gg-installed-confirm { display: grid; gap: var(--spacing-md); padding: var(--spacing-xl); }
-.gg-installed-confirm .gg-installed-bar { justify-content: space-between; }
-.gg-installed-confirm h3 { font-weight: var(--font-weight-semibold); }
-.gg-installed-confirm p { color: var(--text-secondary); }
 @media (max-width: 780px) {
   .gg-installed-bar { flex-wrap: wrap; }
 }

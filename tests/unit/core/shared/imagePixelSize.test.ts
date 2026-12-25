@@ -74,7 +74,7 @@ describe('svgPixelSize', () => {
     expect(svgPixelSize(svg('width="10" height="-1"'))).toBeNull()
   })
 
-  // The same table as gugu-supabase attachmentsDirect's SVG settle case: the root tag as an XML parser reads it.
+  // The same table as gugu-backend attachmentsDirect's SVG settle case: the root tag as an XML parser reads it.
   it('reads the root tag whole: values over lines or holding a >, none from another value or a sample tag in a comment', () => {
     expect(svgPixelSize(svg('\n  width="120"\n  viewBox="0 0\n    400 200"'))).toEqual({ width: 120, height: 60 })
     expect(svgPixelSize(svg('aria-label="Revenue > Forecast" viewBox="0 0 400 200"'))).toEqual({ width: 400, height: 200 })

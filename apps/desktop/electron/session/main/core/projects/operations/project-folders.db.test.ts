@@ -96,7 +96,7 @@ describe('project folders', () => {
     rootA = path.join(tmp, 'gugu');
     rootB = path.join(tmp, 'other');
     worktree = path.join(tmp, 'gugu-7341');
-    related = path.join(tmp, 'gugu-supabase');
+    related = path.join(tmp, 'gugu-backend');
     for (const dir of [rootA, rootB, worktree, related]) await mkdir(dir);
     fixture.sqlite.exec(`
       INSERT INTO workspaces (id, kind, location, type, path, key) VALUES ('ws-root-a', 'project-root', 'local', 'local', '${rootA}', '${computeWorkspaceKey(rootA as CanonicalPath)}');
@@ -242,7 +242,7 @@ describe('project folders', () => {
     it('根目录在前,挂上的按挂上的先后;会话只数本项目没归档的;分支落在各自的卡上', async () => {
       mocks.branches.set(rootA, 'dev');
       mocks.branches.set(worktree, 'feat/7341-project-folders');
-      // 先挂的 related 排在前面 —— 挂上的先后,不是路径的字母序(gugu-7341 < gugu-supabase),也不是随机 id
+      // 先挂的 related 排在前面 —— 挂上的先后,不是路径的字母序(gugu-7341 < gugu-backend),也不是随机 id
       at('2026-10-16T01:00:00.000Z');
       const relatedFolder = await attachOk('project-a', related);
       at('2026-10-16T02:00:00.000Z');

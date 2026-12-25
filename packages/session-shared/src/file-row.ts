@@ -49,6 +49,12 @@ export function fileRowsHeight(items: readonly FileRowItem[], available: number)
   return height + line;
 }
 
+/** A name on its one line: the stem shortens, the suffix stays (`三季度各门…明细` + `.xlsx`), so what the file is always reads. */
+export function fileNameParts(name: string): { stem: string; suffix: string } {
+  const at = name.search(/\.[^.\s/]{1,8}$/);
+  return at > 0 ? { stem: name.slice(0, at), suffix: name.slice(at) } : { stem: name, suffix: '' };
+}
+
 /** 挂在一串文件行的容器上:`file-row.css` 的尺寸全从这里读(`padX` → `--gg-file-row-pad-x`)。 */
 export function fileRowStyle(): Record<string, string> {
   return Object.fromEntries(Object.entries(FILE_ROW).map(([key, value]) =>

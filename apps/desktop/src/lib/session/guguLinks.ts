@@ -10,20 +10,20 @@ import { loadPhoneHost } from '../phoneHost'
 import { handlesServerLogin } from './inAppLinks'
 import { resolveShareLinkRoute, type QrScanRoute } from './qrScanRoute'
 import { isOwnLink } from '@gugu/core/shared/siteOrigin'
-import { isTeamInvitationLink } from '../../../shared/team-invitation-link'
+import { edition } from '@gugu/edition/shared'
 import { readMobileShell } from '../../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
 export const OPEN_LINK_TARGET = 'gugu:open-link-target'
 export type SenderFile = { path: string; at?: FilePlace }
 /** `beside`: a Ctrl/Cmd-click (a message's avatar): the sender's 1:1 opens beside what the screen view shows, as a row's does. */
-export type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
+type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
 /** A share link (a group invite, a contact): it opens where a scan of its code does. */
-export type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
-/** A team invitation: it goes to the one invitation inbox, as a link the system opens or one pasted in 「加入团队」 does. */
-export type TeamInvitationTarget = { kind: 'team-invitation'; link: string }
+type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
+/** A sign-in link the edition takes (`isAccountLink`), whether the system opens it or a message carries it. */
+type AccountLinkTarget = { kind: 'account-link'; link: string }
 export type LinkNavigation = {
-  target: GuguLinkTarget | SenderChatTarget | ShareLinkTarget | TeamInvitationTarget
+  target: GuguLinkTarget | SenderChatTarget | ShareLinkTarget | AccountLinkTarget
   /** The message it was clicked in: its chat is where a file's tab waits for the host's answer. */
   message?: MessageItem
   restore?: () => void
@@ -88,14 +88,14 @@ export function openLinkTarget(target: LinkNavigation['target'], source: LinkSou
   })
 }
 
-// A malformed App-scheme invitation is still one (`isTeamInvitationLink`): the inbox says it is invalid.
-const ownTeamInvitation = (raw: string) => isTeamInvitationLink(raw) && (!URL.canParse(raw) || isOwnLink(new URL(raw)))
+// A malformed App-scheme one is still taken (`isAccountLink`): the edition says it is invalid.
+const ownAccountLink = (raw: string) => edition.isAccountLink(raw) && (!URL.canParse(raw) || isOwnLink(new URL(raw)))
 
 /** A click is parsed once here; main receives the target, not a URL to parse a second time. */
 export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> | null {
   const route = typeof raw === 'string' ? resolveShareLinkRoute(raw) : null
   if (route) return openLinkTarget({ kind: 'share', route }).then(() => true)
-  if (typeof raw === 'string' && ownTeamInvitation(raw)) return openLinkTarget({ kind: 'team-invitation', link: raw }).then(() => true)
+  if (typeof raw === 'string' && ownAccountLink(raw)) return openLinkTarget({ kind: 'account-link', link: raw }).then(() => true)
   const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: handlesServerLogin(readMobileShell()) ? getSupabaseUrl() : undefined }) : raw
   if (!target) return null
   return groupParticipantRequestId || source ? openTarget(target, groupParticipantRequestId, source) : openTarget(target)

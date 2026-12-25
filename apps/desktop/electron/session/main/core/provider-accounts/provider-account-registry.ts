@@ -120,6 +120,19 @@ export class ProviderAccountRegistry {
     return renamed;
   }
 
+  /** Merged with the latest row in one transaction, as a rename is. */
+  async setCodexReportedPlan(accountId: string, codexReportedPlan: NonNullable<ProviderAccountMeta['codexReportedPlan']>): Promise<void> {
+    this.db.transaction((tx) => {
+      const current = tx.select().from(providerAccounts)
+        .where(and(eq(providerAccounts.providerId, 'harness:codex'), eq(providerAccounts.accountId, accountId))).get();
+      if (!current) throw new Error('Account no longer exists');
+      const meta: ProviderAccountMeta = { ...current.meta, version: '1', codexReportedPlan };
+      const updatedAt = nextProviderAccountUpdate(current.updatedAt, Date.now());
+      tx.update(providerAccounts).set({ meta, updatedAt }).where(eq(providerAccounts.id, current.id)).run();
+    });
+    this.changed();
+  }
+
   async upsertAccount(input: ProviderAccountUpsert): Promise<ProviderAccountUpsertResult> {
     const existing = await this.findRow(input.providerId, input.accountId);
     const credentialRef =

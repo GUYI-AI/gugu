@@ -40,7 +40,7 @@ it.each(['---', '--- # end of metadata'])('keeps the opening instructions and bo
     <MarketShell tabs={null}><InstalledManager section="skills" place={{}} onPlace={vi.fn()} onOpenAgent={vi.fn()} onOpenApp={onOpenApp} /></MarketShell>
   </SessionLocalizationProvider></QueryClientProvider>)
   const entry = () => host.querySelector<HTMLElement>('[data-installed-id="app:suite:office"]')
-  // Every group is folded at first: My skills, then the App skills.
+  // Every group is folded at first: My prompts, then the App skills.
   const groups = () => host.querySelectorAll<HTMLElement>('.gg-installed-fold-toggle')
   await until('both groups listed', () => groups().length === 2)
   await userEvent.click(groups()[1]!)

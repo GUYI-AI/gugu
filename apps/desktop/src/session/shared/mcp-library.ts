@@ -48,6 +48,10 @@ export const libraryMcpServerSchema = z
     url: z.string().optional(),
     /** 只认 `Authorization`:会话能力包送 http server 时只带这一个头(capability-bundle 的转换)。 */
     headers: z.record(z.string(), z.string()).optional(),
+    /**
+     * `oauth`:用网页登录连上的。令牌不在这条记录里(加密另存,过期自动续);检测和会话调用时现取。
+     */
+    auth: z.literal('oauth').optional(),
     /** 新建任务时默认勾上。 */
     enabledByDefault: z.boolean(),
     check: libraryMcpCheckSchema.optional(),
@@ -66,6 +70,27 @@ export const libraryMcpServerSchema = z
   });
 
 export const libraryMcpServersSchema = z.array(libraryMcpServerSchema);
+
+/** Where an install under way is: fetching the program it runs on, or starting it for the first time. */
+export type LibraryMcpInstallProgress =
+  | { step: 'runtime'; receivedBytes?: number; totalBytes?: number }
+  /** Downloaded; it is being unpacked and run for the first time. */
+  | { step: 'setup' }
+  | { step: 'connect' };
+
+/** How installing a connector from the directory ended. Only `ok` adds it to the list. */
+export type LibraryMcpInstall =
+  | { status: 'ok' }
+  | { status: 'rejected' }
+  /** `installed`: Docker is on the computer and only needs opening. */
+  | { status: 'needs-docker'; installed: boolean }
+  | { status: 'runtime-failed'; runtime: 'node' | 'uv'; error: string }
+  | { status: 'failed'; failure?: LibraryMcpFailure };
+
+/** How one web sign-in ended. Only `ok` leaves anything behind; `error` is what the other side or the host said. */
+export type LibraryMcpSignIn =
+  | { status: 'ok' | 'denied' | 'timeout' | 'cancelled' }
+  | { status: 'failed'; error: string };
 
 export type LibraryMcpTool = z.infer<typeof libraryMcpToolSchema>;
 

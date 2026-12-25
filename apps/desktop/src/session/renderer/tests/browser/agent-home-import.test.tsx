@@ -15,8 +15,8 @@ import { persistentNotices } from '@/lib/notices'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
-const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), reimportHome: vi.fn(), notice: vi.fn(), dismiss: vi.fn(), machines: [] as (string | null)[], links: new Map<string, () => void>(), linkState: new Map<string, string>(), each: null as null | ((machine: string) => () => void), remoteIcons: [] as string[], status: null as null | ((change: unknown) => void) }))
-vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss }))
+const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), reimportHome: vi.fn(), notice: vi.fn(), dismiss: vi.fn(), withdraw: vi.fn(), machines: [] as (string | null)[], links: new Map<string, () => void>(), linkState: new Map<string, string>(), each: null as null | ((machine: string) => () => void), remoteIcons: [] as string[], status: null as null | ((change: unknown) => void) }))
+vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss, withdrawNotice: calls.withdraw }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async (machine: string | null = null) => { calls.machines.push(machine); return ({
     listCustomModels: async () => ({ success: true, data: [] }), scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
@@ -101,8 +101,17 @@ it.each([null, 'remote-headless'])('opens Data Import for %s without copying dat
 
 // Whether a card that was acted on or closed comes back is the notification centre's (lib/notification-center); this module only
 // hands the card to it as read when the person acts on it.
+// Codex writes `~/.codex/tmp` on its first start, so a native directory can exist with nothing in any group.
+it.each([null, 'remote-offer'])('offers on %s only a home Data Import would take something from', async machine => {
+  const scratchOnly = { ...home, groups: [{ id: 'settings', count: 0 }, { id: 'skills', count: 0 }] } satisfies AgentHomeScan
+  const hooksOnly = { ...home, providerId: 'claude', name: 'Claude Code', groups: [{ id: 'hooks', count: 1 }] } satisfies AgentHomeScan
+  const configured = { ...home, providerId: 'qwen', name: 'Qwen Code', groups: [{ id: 'skills', count: 1 }] } satisfies AgentHomeScan
+  calls.scanHomes.mockResolvedValue({ success: true, data: [scratchOnly, hooksOnly, configured] })
+  expect(await firstInstallImportHomes.fetch(machine)).toEqual([configured])
+})
+
 it('offers one persistent first-install prompt; acting on it closes the card as read', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
+  calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }] }] })
   const homes = await firstInstallImportHomes.fetch()
   expect(calls.scanHomes).toHaveBeenCalledWith({ firstInstallOnly: true })
   showFirstInstallImportNotice([])
@@ -347,7 +356,9 @@ it('withdraws the account\'s notice when its watch stops, and shows it again on 
   const stop = watchFirstInstallImportNotices('leaving-account')
   await expect.poll(() => calls.notice.mock.calls.filter(([notice]) => notice.key === key).length).toBe(1)
   stop()
-  expect(calls.dismiss).toHaveBeenCalledWith(key)
+  // Withdrawn, not dismissed: a card the person closed stays closed on the next sign-in (lib/notices).
+  expect(calls.withdraw).toHaveBeenCalledWith(key)
+  expect(calls.dismiss).not.toHaveBeenCalledWith(key)
 
   const again = watchFirstInstallImportNotices('leaving-account')
   await expect.poll(() => calls.notice.mock.calls.filter(([notice]) => notice.key === key).length).toBe(2)

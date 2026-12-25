@@ -1,0 +1,9 @@
+"NSCalendarsUsageDescription" = "你的助理要查看、新建你在「日历」里的日程(只在你于 咕咕 → 设置 → 本机控制 里连上「日历」之后)。";
+"NSCalendarsFullAccessUsageDescription" = "你的助理要查看、新建你在「日历」里的日程(只在你于 咕咕 → 设置 → 本机控制 里连上「日历」之后)。";
+"NSRemindersUsageDescription" = "你的助理要查看、新建你在「提醒事项」里的提醒(只在你于 咕咕 → 设置 → 本机控制 里连上「提醒事项」之后)。";
+"NSRemindersFullAccessUsageDescription" = "你的助理要查看、新建你在「提醒事项」里的提醒(只在你于 咕咕 → 设置 → 本机控制 里连上「提醒事项」之后)。";
+"NSContactsUsageDescription" = "你的助理要查找、管理你的联系人(只在你于 咕咕 → 设置 → 本机控制 里连上「通讯录」之后)。";
+"NSLocationUsageDescription" = "你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 本机控制 里连上「位置」之后)。";
+"NSLocationWhenInUseUsageDescription" = "你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 本机控制 里连上「位置」之后)。";
+"NSMicrophoneUsageDescription" = "用于语音输入，把你说的话转成文字；也用于你主动录制的语音笔记。";
+"NSAppleEventsUsageDescription" = "你的助理和已安装的应用要和这台电脑上的其他应用通信(只在你让它们这样做时)。";

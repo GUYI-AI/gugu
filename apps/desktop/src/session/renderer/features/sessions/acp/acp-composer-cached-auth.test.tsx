@@ -407,9 +407,8 @@ it('clears the upload warning when the last failed annotation attachment is remo
     submit.mockClear();
     await act(async () => draft.send());
     expect(submit).not.toHaveBeenCalled();
-    const warning = 'An attachment did not upload. Remove or retry it, then send.';
-    const liveNotice = () => composerSlot.querySelector('[data-composer-top-band="notice"]');
-    expect(liveNotice()?.textContent).toContain(warning);
+    const liveNotice = () => composerSlot.querySelector('[data-slot="composer-attachment-error"]');
+    expect(liveNotice()?.textContent).toContain('fixture.png');
     const clear = composerSlot.querySelector<HTMLButtonElement>('[data-composer-annotations] button[title]')!;
     expect(clear).not.toBeNull();
     await act(async () => clear.click());

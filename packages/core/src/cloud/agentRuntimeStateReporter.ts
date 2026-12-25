@@ -53,7 +53,7 @@ export interface AgentRuntimeStateWrite {
    * 收口前渲染层就是因为「入口把它们当必填」才另起炉灶手写了 RPC。
    *
    * ⚠️ 放宽 ≠ 可以省。SQL 的 ON CONFLICT 对这两列**不做 COALESCE**（`runtime_kind = EXCLUDED.runtime_kind`，
-   * 见 gugu-supabase 的 supabase/migrations/20260926014000_agent_status_reading_on_presence_6448.sql，不同于 runtime_status /
+   * 见 gugu-backend 的 supabase/migrations/20260926014000_agent_status_reading_on_presence_6448.sql，不同于 runtime_status /
    * recent_actions），所以传 null = 把 runtime 进程写好的值抹成 NULL，不是「保持不变」。
    * 不知道现值的调用方必须先读再传。
    */

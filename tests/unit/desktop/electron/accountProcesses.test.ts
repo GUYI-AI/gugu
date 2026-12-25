@@ -1,3 +1,4 @@
+import type { SpawnOptions } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,6 +11,7 @@ import {
   createAccountProcesses,
   type AccountProcessesDeps,
 } from '../../../../apps/desktop/electron/account-process/account-processes'
+import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
 import type { MintGrant } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electron/runtime-quit'
 
@@ -17,7 +19,7 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 // process holds the account's lock (fake.lock, its pid) from its first line, before any grant, while it runs; reports `needs-grant` on file descriptor 3 when no
 // sign-in is stored and takes the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later,
 // and `device` (its own pid in the id: each process is told apart) FAKE_DEVICE_MS after that, and exits by itself
-// FAKE_CRASH_MS after that if set. No command follows; the end of stdin stops it (143), FAKE_STOP_MS later, or never
+// FAKE_CRASH_MS after that if set. Of the commands it takes `appearance` (appended to appearances.log); the end of stdin stops it (143), FAKE_STOP_MS later, or never
 // (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log. FAKE_RAW_REPORT is reported in place of `ready`.
 // A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
 // work whether or not its stdin is still open — unless the account's lock is held by a live process (9): if the
@@ -73,6 +75,16 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   const command = JSON.parse(line)
   if (input.signOut) process.exit(4)
+  if (command.op === 'voice-call' || command.op === 'device-slept' || command.op === 'host-resumed') {
+    fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
+    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'session-a' } : {}) }) + '\\n')
+  }
+  if (command.op === 'busy-sessions' || command.op === 'stop-terminals') {
+    fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
+    const file = path.join(input.directory, command.op + '.json')
+    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { sessions: [], running: null }) }) + '\\n')
+  }
+  if (command.op === 'appearance') return fs.appendFileSync(path.join(input.directory, 'appearances.log'), JSON.stringify(command.appearance) + '\\n')
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
   fs.writeFileSync(session(), command.grant)
@@ -109,6 +121,7 @@ beforeEach(() => {
     execPath: process.execPath,
     app: { path: '/opt/Gugu/resources/app.asar', version: '9.8.7', packaged: true },
     log: { info: () => undefined, error: () => undefined },
+    appearance: () => ({ locale: 'zh-CN', dark: false }),
     makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
     env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '' },
     readyTimeoutMs: 10_000,
@@ -134,7 +147,7 @@ describe('account processes', () => {
     const running = await processes.ensure(A, mint)
     expect(running.socket).toBe(`/run/${A}.sock`)
     // No key is handed over: the process keeps its own beside its credentials (electron-shim.ts @@@host-secret-key).
-    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A) })
+    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A), appearance: { locale: 'zh-CN', dark: false } })
     expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
     expect(existsSync(path.join(deps.userData, 'account-keys'))).toBe(false)
     const launch = JSON.parse(readFileSync(path.join(dir(A), 'launch.json'), 'utf8'))
@@ -148,7 +161,7 @@ describe('account processes', () => {
     expect(processes.running()).toEqual([])
     const again = await processes.ensure(A, mint)
     expect(again.pid).not.toBe(first.pid)
-    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A) })
+    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A), appearance: { locale: 'zh-CN', dark: false } })
     expect(mints).toBe(1)
   })
 
@@ -156,6 +169,28 @@ describe('account processes', () => {
     const [a, b] = await Promise.all([processes.ensure(A, mint), processes.ensure(B, mint)])
     expect(a.pid).not.toBe(b.pid)
     expect(processes.running().sort()).toEqual([A, B])
+  })
+
+  // Only the window knows its language and tone: every running account is told of a change, the ones in the background too;
+  // one started later reads it in its first line.
+  it('tells every running account what the window is drawn in, and a later start in its first line', async () => {
+    let appearance: ReturnType<AccountProcessesDeps['appearance']> = { locale: 'zh-CN', dark: false }
+    const told = (account: string) => existsSync(path.join(dir(account), 'appearances.log')) ? readFileSync(path.join(dir(account), 'appearances.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+    const processes = createAccountProcesses({ ...deps, appearance: () => appearance })
+    try {
+      await Promise.all([processes.ensure(A, mint), processes.ensure(B, mint)])
+      appearance = { locale: 'en-US', dark: true }
+      processes.appearanceChanged()
+      await vi.waitFor(() => expect([told(A), told(B)]).toEqual([[appearance], [appearance]]))
+      await processes.stop(A)
+      processes.appearanceChanged()
+      await vi.waitFor(() => expect(told(B)).toHaveLength(2))
+      expect(told(A), 'a stopped one is told nothing').toHaveLength(1)
+      await processes.ensure(A, mint)
+      expect(firstLine(A).appearance).toEqual(appearance)
+    } finally {
+      await processes.stopAll()
+    }
   })
 
   // The socket can be open before the device row is known: the device comes in its own report, from that very process.
@@ -210,12 +245,37 @@ describe('account processes', () => {
     await expect(createAccountProcesses(deps).ensure(B, mint)).rejects.toThrow('cannot serve: EADDRINUSE')
   })
 
+  // The window hears the computer's power events and holds the voice call; the sessions are in the accounts' processes.
+  const told = (account: string) => existsSync(path.join(dir(account), 'told.log'))
+    ? readFileSync(path.join(dir(account), 'told.log'), 'utf8').trim().split('\n').map(line => ({ ...JSON.parse(line), id: undefined })) : []
+
+  it('tells a voice call to its account\'s process alone, and answers what the session said', async () => {
+    await processes.ensure(A, mint)
+    await processes.ensure(B, mint)
+    await expect(processes.announceVoiceCall(A, { sessionId: 'session-a', active: true, callId: 'call-1' })).resolves.toBe(true)
+    await expect(processes.announceVoiceCall(A, { sessionId: 'elsewhere', active: true, callId: 'call-2' })).resolves.toBe(false)
+    expect(told(A)[0]).toEqual({ op: 'voice-call', sessionId: 'session-a', active: true, callId: 'call-1' })
+    expect(told(B)).toEqual([])
+    await processes.stop(A)
+    await expect(processes.announceVoiceCall(A, { sessionId: 'session-a', active: false, callId: 'call-1' })).rejects.toThrow('No process of acct-a runs')
+  })
+
+  it('tells every account\'s process of the computer\'s sleep and wake, one still coming up too', async () => {
+    await processes.ensure(A, mint)
+    void processes.ensure(B, mint)
+    await vi.waitFor(() => expect(starts(B)).toHaveLength(1))
+    processes.deviceSlept({ since: 1_000, until: 61_000, source: 'native-power' })
+    processes.hostResumed()
+    const both = [{ op: 'device-slept', since: 1_000, until: 61_000, source: 'native-power' }, { op: 'host-resumed' }]
+    await vi.waitFor(() => { expect(told(A)).toEqual(both); expect(told(B)).toEqual(both) })
+  })
+
   // Cold review of #6082: a report is never logged as it came, since a page sign-in carries tokens.
   it('names no part of a report it cannot take, a malformed page sign-in or a torn line', async () => {
     const accessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret-part'
     deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', id: 7, accessToken, refreshToken: 'refresh-secret' }) }
     const malformed = await createAccountProcesses(deps).ensure(A, mint).then(() => null, (error: Error) => error.message)
-    expect(malformed).toContain('page sign-in for no request')
+    expect(malformed).toContain('page-sign-in for no request')
     deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', accessToken }).slice(0, -5) }
     const torn = await createAccountProcesses(deps).ensure(B, mint).then(() => null, (error: Error) => error.message)
     expect(torn).toContain('unreadable report')
@@ -417,7 +477,7 @@ describe('account processes', () => {
       import path from 'node:path'
       import { createAccountProcesses } from ${JSON.stringify(path.resolve('apps/desktop/electron/account-process/account-processes'))}
       const deps = JSON.parse(process.env.PARENT_DEPS!)
-      const processes = createAccountProcesses({ ...deps, env: process.env, log: { info: () => undefined, error: () => undefined }, makeDirectory: () => undefined })
+      const processes = createAccountProcesses({ ...deps, env: process.env, log: { info: () => undefined, error: () => undefined }, appearance: () => ({ locale: 'zh-CN', dark: false }), makeDirectory: () => undefined })
       await processes.ensure('${A}', async () => ({ deviceCode: 'grant-old' }))
       process.env.FAKE_SIGNOUT_DELAY_MS = '1500'
       void processes.signOut('${A}').catch(() => undefined)
@@ -485,6 +545,27 @@ describe('the window following its sign-in', () => {
     return import('../../../../apps/desktop/electron/account-process/account-process-host')
   }
 
+  it('says what leaving the account would interrupt, a session on a call too, and the terminal that would not stop', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let signedIn: string | null = null
+    const host = createAccountProcessHost(processes, () => signedIn, () => mint, () => undefined)
+    await expect(host.busySessions()).resolves.toEqual([])
+    await expect(host.stopTerminals()).resolves.toBeNull()
+    signedIn = A
+    await host.accountChanged()
+    await expect(host.busySessions()).resolves.toEqual([])
+    writeFileSync(path.join(dir(A), 'busy-sessions.json'), JSON.stringify({ sessions: ['session-a', 'other'] }))
+    await host.announceVoiceCall('session-a', true, 'call-1')
+    await host.announceVoiceCall('session-c', true, 'call-2')
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other', 'session-c'])
+    await host.announceVoiceCall('session-c', false, 'call-2')
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other'])
+    writeFileSync(path.join(dir(A), 'stop-terminals.json'), JSON.stringify({ running: 'Deploy' }))
+    await expect(host.stopTerminals()).resolves.toBe('Deploy')
+    writeFileSync(path.join(dir(A), 'busy-sessions.json'), JSON.stringify({ error: 'no database' }))
+    await expect(host.busySessions()).rejects.toThrow('no database')
+  })
+
   // The window's session page reaches the signed-in account's process as a machine, by the device
   // it reported, over the attach socket it reported ready with. Nothing else is a home: not another account's process.
   // While it comes up the home is the account with no device yet, so the page's first requests wait for it (a new
@@ -509,17 +590,15 @@ describe('the window following its sign-in', () => {
       expect(host.localAccount('device-of-someone-else')).toBeNull()
 
       // Switching straight to B (no leave: switching does not sign A out). At once on the change, before B's process
-      // has answered: A's process keeps running but is no longer the window's home.
+      // has answered: A's process is stopping and is no longer the window's home.
       signedIn = B
       const switching = host.accountChanged()
       expect(host.home()).toEqual({ accountId: B, deviceId: null, down: false })
       expect(host.localSocket(homeA.deviceId!)).toBeNull()
-      // Still one of this computer's account processes: its window calls are answered (refused, as not shown).
-      expect(host.localAccount(homeA.deviceId!)).toBe(A)
       await switching
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-b-/))
       expect(host.localSocket(host.home()!.deviceId!)).toBe('/run/acct-b.sock')
-      expect(following.running().sort()).toEqual([A, B])
+      expect(following.running()).toEqual([B])
       expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, homeA, { accountId: B, deviceId: null, down: false }, host.home()])
 
       // Signed out: no home, and nothing coming.
@@ -531,25 +610,71 @@ describe('the window following its sign-in', () => {
     }
   })
 
-  it('starts each account it signs in to, keeps the one before running, and signs out the current one when the window does', async () => {
+  it('runs one account\'s process at a time: the one before has ended when the next starts, signed in still, and the current one signs out when the window does', async () => {
     const { createAccountProcessHost } = await hostModule()
     let signedIn: string | null = A
     const failures: unknown[] = []
     const host = createAccountProcessHost(processes, () => signedIn, () => mint, (_account, error) => failures.push(error))
     await host.accountChanged()
+    deps.env!.FAKE_STOP_MS = '150'
     signedIn = B
     await host.leave(B)
-    await host.accountChanged()
-    expect(processes.running().sort()).toEqual([A, B])
+    const switching = host.accountChanged()
+    expect(processes.running()).toEqual([A])
+    await switching
+    expect(processes.running()).toEqual([B])
+    expect(existsSync(path.join(dir(A), 'instance.lock'))).toBe(false)
+    // Away and back before the first stop is done: only the last account starts.
+    signedIn = A
+    const back = host.accountChanged()
+    signedIn = B
+    await Promise.all([back, host.accountChanged()])
+    expect(processes.running()).toEqual([B])
+    expect(starts(A)).toHaveLength(1)
     await host.leave(null)
     signedIn = null
     await host.accountChanged()
     await vi.waitFor(() => expect(existsSync(path.join(dir(B), 'signed-out.json'))).toBe(true))
     expect(existsSync(session(B))).toBe(false)
     // B's sign-out process is listed until it exits, a moment after its marker is written.
-    await vi.waitFor(() => expect(processes.running()).toEqual([A]))
+    await vi.waitFor(() => expect(processes.running()).toEqual([]))
     expect(existsSync(session(A))).toBe(true)
     expect(failures).toEqual([])
+  })
+
+  // The account before could not be killed at first: it runs still, so nothing else starts; the person is told once.
+  it('starts the next account only once the one before has ended, however long that takes, and says so', async () => {
+    const { createAccountProcessHost, PreviousAccountRunningError } = await hostModule()
+    let signedIn: string | null = A
+    let killable = false
+    const spawn = ((command: string, args: string[], options: SpawnOptions) => {
+      const child = coreSpawn(command, args, options)
+      const kill = child.kill.bind(child)
+      child.kill = (signal) => killable ? kill(signal) : !child.emit('error', Object.assign(new Error('kill EPERM'), { code: 'EPERM' }))
+      return child
+    }) as NonNullable<AccountProcessesDeps['spawn']>
+    const stubborn = createAccountProcesses({ ...deps, env: { ...deps.env, FAKE_IGNORE_EOF: '1' }, stopTimeoutMs: 40, spawn })
+    const failures: [string, unknown][] = []
+    const host = createAccountProcessHost(stubborn, () => signedIn, () => mint, (account, error) => failures.push([account, error]), undefined, undefined, undefined, 150)
+    try {
+      await host.accountChanged()
+      signedIn = B
+      const switching = host.accountChanged()
+      await vi.waitFor(() => expect(failures).toHaveLength(1))
+      await new Promise(resolve => setTimeout(resolve, 200))
+      expect(failures).toEqual([[B, expect.any(PreviousAccountRunningError)]])
+      expect(stubborn.running()).toEqual([A])
+      expect(starts(B)).toHaveLength(0)
+      // Still coming, not given up: the page waits.
+      expect(host.home()).toEqual({ accountId: B, deviceId: null, down: false })
+      killable = true
+      await switching
+      expect(stubborn.running()).toEqual([B])
+      expect(failures).toHaveLength(1)
+    } finally {
+      killable = true
+      await stubborn.stopAll()
+    }
   })
 
   // Review (round 2, P1-2): signing out is one way. A sign-out that fails is told to the person; the window stays signed
@@ -811,7 +936,7 @@ describe('the window following its sign-in', () => {
   })
 
   it('shows on the window why an account cannot run', async () => {
-    const { createAccountProcessHost, showAccountProcessFailure } = await hostModule()
+    const { createAccountProcessHost, PreviousAccountRunningError, showAccountProcessFailure } = await hostModule()
     deps.makeDirectory = () => { throw new Error('the directory is not made') }
     const failures: unknown[] = []
     await createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, (_account, error) => failures.push(error)).accountChanged()
@@ -822,9 +947,11 @@ describe('the window following its sign-in', () => {
     const dialog = { showMessageBox: async (_win: unknown, options: object) => { shown.push(options); return { response: 0, checkboxChecked: false } } }
     showAccountProcessFailure(failures[0], { window: () => window as never, copy: () => copy, dialog: dialog as never })
     showAccountProcessFailure(new Error('no report within 60000 ms'), { window: () => window as never, copy: () => copy, dialog: dialog as never })
+    showAccountProcessFailure(new PreviousAccountRunningError(), { window: () => window as never, copy: () => copy, dialog: dialog as never })
     expect(shown).toEqual([
       { type: 'error', message: copy.title, detail: 'the directory is not made' },
       { type: 'error', message: copy.title, detail: 'no report within 60000 ms' },
+      { type: 'warning', message: copy.previousRunning.title, detail: copy.previousRunning.detail },
     ])
   })
 })

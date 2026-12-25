@@ -7,7 +7,7 @@
  * 只用 node:fs:守护进程(没有数据库)与宿主进程都引它。写在退出路径上,所以同步写、出错不抛。
  */
 import fs from 'node:fs'
-import path from 'node:path'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 type ExitReason = 'update' | 'restart'
 /** 开机时读到的:`unclean` = 上一次没留话。 */
@@ -17,7 +17,7 @@ const FILE = 'last-exit.json'
 
 export function noteExitReason(dataDir: string, reason: ExitReason): void {
   try {
-    const file = path.join(dataDir, FILE)
+    const file = dataPath(dataDir, FILE)
     if (reason === 'restart' && fs.existsSync(file)) return
     fs.writeFileSync(file, JSON.stringify({ reason, at: Date.now() }))
   } catch {
@@ -27,7 +27,7 @@ export function noteExitReason(dataDir: string, reason: ExitReason): void {
 
 /** 读上一次留的话并删掉(一次退出只说一次)。 */
 export function takeLastExit(dataDir: string): LastExit {
-  const file = path.join(dataDir, FILE)
+  const file = dataPath(dataDir, FILE)
   let last: { reason?: unknown; at?: unknown } = {}
   try {
     last = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof last

@@ -17,8 +17,8 @@ registerLocaleNamespace('mobileTaskFlow', {
     machine: '机器',
     noGroupComputer: '没有在线电脑。电脑上线后，可在这里选它的文件夹。',
     noOnlineComputer: '没有在线电脑。可以连接电脑，或设置这台手机来运行智能体。',
+    connectComputer: '没有在线电脑。在电脑上打开咕咕并登录同一账号，就能在这里新建。',
     noMachine: '没有可用的机器',
-    phoneAgentsRetired: '手机已不再运行智能体，这段对话只能查看。',
     draftRecovery: {
       readFailed: '读取上次发送的原稿失败，未重新发送。请保留本机记录后重试。',
       retryFailed: '尚未确认接收，请重试原消息。',
@@ -28,6 +28,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     errors: {
       signInToCreate: '请先登录后创建智能体',
       sendOriginalFirst: '上次创建尚未确认，请先发送原来的任务以继续同一次创建',
+      phoneReadsNoFiles: '这台手机上的智能体还看不了图片和文件，去掉附件再发。',
       sessionRecordIncomplete: '手机尚未返回完整的任务记录，请继续同一次创建',
       createRecordIncomplete: '上次创建记录不完整，请保留记录后重试',
       createPending: '上次创建尚未确认，请先继续同一次创建',
@@ -66,8 +67,8 @@ registerLocaleNamespace('mobileTaskFlow', {
     machine: 'Machine',
     noGroupComputer: 'No computers are online. Once one is online, choose a folder on it here.',
     noOnlineComputer: 'No computers are online. Connect a computer or set up this phone to run agents.',
+    connectComputer: 'No computers are online. Open Gugu on a computer with the same account to start here.',
     noMachine: 'No machine available',
-    phoneAgentsRetired: 'Agents no longer run on phones. This conversation is view-only.',
     draftRecovery: {
       readFailed: 'Could not read the previously sent text, so it was not sent again. Keep the local record and try again.',
       retryFailed: 'Receipt is not confirmed. Retry the original message.',
@@ -77,6 +78,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     errors: {
       signInToCreate: 'Sign in to create an agent.',
       sendOriginalFirst: 'The previous creation is not confirmed. Send the original task to continue the same creation.',
+      phoneReadsNoFiles: "The agent on this phone can't open photos or files yet. Remove them to send.",
       sessionRecordIncomplete: 'The phone has not returned the complete task record. Continue the same creation.',
       createRecordIncomplete: 'The previous creation record is incomplete. Keep the record and try again.',
       createPending: 'The previous creation is not confirmed. Continue the same creation first.',

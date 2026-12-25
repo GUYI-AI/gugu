@@ -29,6 +29,9 @@ import { drawnWithoutWorkspace, machineUnavailableLabel } from './machine-unavai
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { projectPresence } from '@renderer/features/projects/project-presence';
 import { openSessionInSessionWhenReady } from './open-session-in-session';
+import { SessionDetails } from './session-details-tab-view';
+import { sessionAgentBindings } from './stores/session-agent-bindings';
+import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
 
 const spinnerLog = rendererLogger('sessionpage/loading-span');
 
@@ -164,6 +167,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
     void getProjectManagerStore().ensureMounted(projectId).catch(() => {});
   }, [storeKind, projectId]);
   const cloud = useCloudComputerGate(projectId, sessionId, kind);
+  useOwnedAgentEntries();
   // 别的机器上的会话、那台此刻够不着(离线 / 开机恢复时线刚通又断):说它离线,❌ 一直转「正在准备文件」或摆一块
   // 「准备失败」。线通了由 view.tsx 那一处照常准备(准备只有那一个入口)。
   const unreachable = machineUnavailableLabel(projectId);
@@ -217,8 +221,20 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
     const connection = deviceId ? remoteHostsStore.connectionState(deviceId) : null;
     // `sign-in` is SSH asking again; the account on that machine is only gone when it says so itself.
     const accountGone = connection === 'notSignedIn' || (connection === 'offline' && device?.signInExpiredAt !== undefined);
-    return <ColdSessionStrip>{device && (connection === 'offline' || connection === 'sign-in' || accountGone)
-      ? <DeviceOfflineHelp name={device.label} signIn={accountGone ? 'gugu' : connection === 'sign-in' ? 'ssh' : undefined} /> : null}</ColdSessionStrip>;
+    const help = device && (connection === 'offline' || connection === 'sign-in' || accountGone)
+      ? <DeviceOfflineHelp name={device.label} signIn={accountGone ? 'gugu' : connection === 'sign-in' ? 'ssh' : undefined} /> : null;
+    // My own agent's 详情 needs no machine (pause, name and the rest are the account's): it stays beside.
+    if (!isOwnedAgentPeer(sessionAgentBindings.bindingFor(sessionId)?.agentUserId)) return <ColdSessionStrip>{help}</ColdSessionStrip>;
+    return (
+      <ColdSessionStrip>
+        <div className="flex h-full min-h-0">
+          <div className="min-w-0 flex-1">{help}</div>
+          <aside className="flex w-[min(400px,50%)] shrink-0 flex-col border-l border-border" data-slot="cold-session-details">
+            <SessionDetails sessionId={sessionId} />
+          </aside>
+        </div>
+      </ColdSessionStrip>
+    );
   }
 
   if (kind === 'project-mounting' || kind === 'provisioning') {

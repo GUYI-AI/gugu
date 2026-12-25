@@ -120,7 +120,7 @@ describe('initial non-conversation transcript', () => {
   it.each([
     [{ kind: 'done' }, 'Worked for 7s'],
     [{ kind: 'cancelled', reason: 'cancelled' }, 'Interrupted after 7s'],
-    [{ kind: 'cancelled', reason: 'interrupted_for_message' }, 'Interrupted after 7s'],
+    [{ kind: 'cancelled', reason: 'interrupted_for_message' }, 'Worked for 7s'],
     [{ kind: 'error' }, 'Failed after 7s'],
   ] as const)('reports the actual duration and outcome %j', (outcome, expected) => {
     const t = turn('work', [user('u'), tool('call')], outcome, { startedAt: 1, openedAt: 100000, endedAt: 107000 });

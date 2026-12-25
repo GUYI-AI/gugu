@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { MachinesPage } from '@/components/session-watch/MachinesPage'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
 import '@/i18n/registerMainCatalog'
@@ -8,6 +8,7 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/components/session-watch/agent-watch.css'
+import '@/components/session-watch/phone-conversation.css'
 
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [], phones: [], loading: false, error: null }) }))
 
@@ -17,8 +18,8 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-phone-root')
 })
 
-async function phone() {
-  await page.viewport(390, 844)
+async function phone(width = 390) {
+  await page.viewport(width, 844)
   document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
   harness.container.setAttribute('data-phone-shell', '')
@@ -52,4 +53,39 @@ it('gives the session timeline Back the shared phone header glass', async () => 
   const screen = page.getByTestId('agent-watch-timeline-page')
   await expect.element(screen).toBeVisible()
   expectSharedPhoneBack(screen.element())
+})
+
+it('holds what waits elsewhere inside the Back of an agent chat', async () => {
+  await phone()
+  await renderWithAppProviders(harness, <AgentWatchScreen title="Codex" testId="agent-watch-timeline-page" onBack={() => {}} phoneHeaderRow="session" backFrom={{ conversationId: 'codex' }} bodyFill>
+    <div />
+  </AgentWatchScreen>, { chat: { chats: [chat({ id: 'codex', kind: 'dm', calls: 4 }), chat({ id: 'other', kind: 'dm', calls: 2 })] } })
+  const screen = page.getByTestId('agent-watch-timeline-page')
+  await expect.element(screen).toBeVisible()
+  const back = screen.element().querySelector<HTMLElement>('[data-phone-page-back]')!
+  const count = back.querySelector<HTMLElement>('.gg-phone-back-count')!
+  expect(count.textContent).toBe('2')
+  const box = back.getBoundingClientRect()
+  const mark = count.getBoundingClientRect()
+  expect([box.height, box.right - mark.right, mark.width, mark.height]).toEqual([44, 10, 24, 24])
+})
+
+const long = 'Summarise yesterday’s sales for every store each morning at nine'
+it.each([[320, 'Codex'], [320, long], [390, 'Codex'], [390, long]])('at %ipx keeps the agent name %s clear of a Back that shows 99+', async (width, name) => {
+  await phone(width)
+  await renderWithAppProviders(harness, <AgentWatchScreen title={name} testId="agent-watch-timeline-page" onBack={() => {}} phoneHeaderRow="session" centeredHeader backFrom={{ conversationId: 'codex' }} actions={<button type="button" style={{ width: 44, height: 44 }}>…</button>} bodyFill>
+    <div />
+  </AgentWatchScreen>, { chat: { chats: [chat({ id: 'codex', kind: 'dm', calls: 0 }), chat({ id: 'other', kind: 'dm', calls: 120 })] } })
+  const screen = page.getByTestId('agent-watch-timeline-page')
+  await expect.element(screen).toBeVisible()
+  const back = screen.element().querySelector<HTMLElement>('[data-phone-page-back]')!
+  expect(back.querySelector('.gg-phone-back-count')!.textContent).toBe('99+')
+  // The words themselves, not their box: a box as wide as its column says nothing about where the name starts.
+  const title = page.getByText(name).element()
+  const range = document.createRange()
+  range.selectNodeContents(title)
+  const words = range.getBoundingClientRect()
+  expect(words.left).toBeGreaterThanOrEqual(back.getBoundingClientRect().right)
+  expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(screen.element().querySelector('.gg-pane-actions')!.getBoundingClientRect().left)
+  if (name === 'Codex') expect(Math.abs((words.left + words.right) / 2 - width / 2)).toBeLessThan(1)
 })

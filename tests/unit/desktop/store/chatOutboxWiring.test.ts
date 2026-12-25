@@ -163,8 +163,8 @@ afterEach(() => {
 
 const failuresInBell = () => readEntries().filter(entry => entry.key.startsWith('delivery:'))
 
-describe('every send that failed is in the bell, in its own words', () => {
-  it.each(['direct-peer', 'group-agent'])('an off-screen failure is unread there, with the error as raised (%s)', async recipient => {
+describe('every send that failed is in the bell, under its chat', () => {
+  it.each(['direct-peer', 'group-agent'])('an off-screen failure is unread there, and opens its chat (%s)', async recipient => {
     vi.useFakeTimers()
     const row = persistedMessage(`retry-${recipient}`)
     const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
@@ -173,7 +173,8 @@ describe('every send that failed is in the bell, in its own words', () => {
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: row.id, local_send_state: 'failed' })
     expect(notices.visible.size, 'no toast: the bell keeps it').toBe(0)
-    expect(failuresInBell()).toEqual([expect.objectContaining({ detail: 'offline', tone: 'error', read: false })])
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', tone: 'error', read: false })])
+    expect(failuresInBell()[0]).not.toHaveProperty('detail')
     send.mockResolvedValue(row)
     h.wiring.retrySend(row.id)
     await vi.advanceTimersByTimeAsync(100)
@@ -189,7 +190,7 @@ describe('every send that failed is in the bell, in its own words', () => {
     await h.wiring.enqueue(enqueueInput('shown'))
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: 'shown', local_send_state: 'failed' })
-    expect(failuresInBell()).toEqual([expect.objectContaining({ detail: 'offline', read: true })])
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', read: true })])
     h.wiring.dispose()
   })
 })
@@ -380,9 +381,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('offscreen'), beforeDeliver: async () => { throw new Error('private transport error') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect(failuresInBell().map(entry => [entry.title, entry.detail])).toEqual([[locale === 'zh-CN'
-      ? '「论文附件」中的消息未送达'
-      : 'A message in “论文附件” was not delivered', 'private transport error']])
+    expect(failuresInBell().map(entry => [entry.title, entry.chatId, entry.detail])).toEqual([['论文附件', 'chat-1', undefined]])
     harness.wiring.dispose()
   })
 
@@ -401,7 +400,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('target-name'), beforeDeliver: async () => { throw new Error('failed') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect(failuresInBell().map(entry => entry.title)).toEqual([`「${name}」中的消息未送达`])
+    expect(failuresInBell().map(entry => entry.title)).toEqual([name])
     harness.wiring.dispose()
   })
 })
@@ -628,7 +627,7 @@ it('a native publication that keeps failing is shown failed and resent from its 
   f.wiring.dispose()
 })
 
-it('keeps a refused nonfriend DM failed and puts Gugu\'s own refusal in the bell', async () => {
+it('keeps a refused nonfriend DM failed and puts it in the bell', async () => {
   setLocalePreference('zh-CN')
   vi.useFakeTimers()
   vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('dm_friendship_required'))
@@ -636,7 +635,7 @@ it('keeps a refused nonfriend DM failed and puts Gugu\'s own refusal in the bell
   await h.wiring.enqueue({ ...enqueueInput('not-friends'), toUserIds: ['human-peer'] })
   await vi.advanceTimersByTimeAsync(25_000)
   expect(h.messages()[0]).toMatchObject({ id: 'not-friends', local_send_state: 'failed', local_send_error: 'dm_friendship_required', seq: -1 })
-  expect(failuresInBell().map(entry => entry.detail)).toEqual(['当前无法私聊，双方需为好友或同一团队的在职成员'])
+  expect(failuresInBell().map(entry => entry.chatId)).toEqual(['chat-1'])
   h.wiring.dispose()
 })
 

@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { useChatStoreSelect } from '../../store/chatContext'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { GroupFoldersPage } from './GroupFoldersPage'
 import { GroupBotConnect, GroupBotList, GroupBotSettings } from './GroupBotPages'
 import { useGroupBots } from './useGroupBots'
@@ -29,6 +30,7 @@ export function GroupSidePages({ page, chatId, groupName, snapshot, viewer, read
   const { t } = useTranslation('messaging')
   const bots = useGroupBots(chatId)
   const identitiesById = useChatStoreSelect((store) => store.identitiesById)
+  const aliases = useContactAliases()
   if (page === 'folders') {
     return <>
       {head(t('group.folders.title'))}
@@ -42,7 +44,7 @@ export function GroupSidePages({ page, chatId, groupName, snapshot, viewer, read
   const connect = (botId: string) => push(botPage(botId, true))
   if (page === 'bots') {
     return <GroupBotList chatId={chatId} bots={bots} viewer={viewer} head={head} bodyStyle={bodyStyle}
-      nameOf={(userId) => (Object.hasOwn(identitiesById, userId) ? identitiesById[userId]?.display_name ?? null : null)}
+      nameOf={(userId) => (Object.hasOwn(identitiesById, userId) ? aliases[userId] || (identitiesById[userId]?.display_name ?? null) : null)}
       onOpen={(botId) => push(botPage(botId))} onConnect={connect} />
   }
   if (page.startsWith('bot-connect:')) return <GroupBotConnect chatId={chatId} bots={bots} botId={page.slice('bot-connect:'.length)} head={head} bodyStyle={bodyStyle} />

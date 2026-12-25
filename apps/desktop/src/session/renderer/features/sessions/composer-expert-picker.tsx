@@ -5,8 +5,8 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { RowHoverCard } from '@/components/ui/RowHoverCard';
 import { RowHoverCardController, useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
-import { useReplica, valueOf } from '@/lib/replica';
-import { expertCatalog, expertMatches, localizedCatalog, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { expertMatches, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { useExpertCatalog } from '@renderer/features/apps/market-experts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
@@ -17,16 +17,6 @@ const row = 'group';
 /** A row's card beside it: the product's row hover card (its wait, its swap, its turn to the other side where there is no room). */
 const expertPreviewCard = new RowHoverCardController('composer-expert');
 
-export function useExpertCatalog(): ExpertCatalog | undefined {
-  return useLocalizedCatalog(valueOf(useReplica(expertCatalog, [])));
-}
-
-/** The catalog in the reader's UI language (`localizedCatalog`). */
-export function useLocalizedCatalog(catalog: ExpertCatalog | undefined): ExpertCatalog | undefined {
-  const { locale } = useSessionMessages();
-  return useMemo(() => catalog && localizedCatalog(catalog, locale), [catalog, locale]);
-}
-
 /** A team's lead and members, in that order, as the catalog has them. */
 export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
   return [team.teamLeadId, ...team.teamMemberIds].flatMap((id) => {
@@ -36,9 +26,9 @@ export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
 }
 
 /**
- * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (the market page's
- * team head drawn small; `memberSize` overrides that, as in the chip, where a small face would vanish). `ring` is the
- * surface it sits on: each member's face is cut from the one before by it.
+ * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (`memberSize` sets
+ * how small, as in the chip, where a small face would vanish). `ring` is the surface it sits on: each member's face is
+ * cut from the one before by it.
  */
 export function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
   catalog: ExpertCatalog; expert: Expert; size: number; members?: number; memberSize?: number; ring?: string;
@@ -91,14 +81,14 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
 
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) setQuery(''); }}>
-      <DropdownMenu.Trigger className={`${sessionComposerTrayTriggerClassName} max-w-[45%]`} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
+      <DropdownMenu.Trigger className={cn(sessionComposerTrayTriggerClassName, 'max-w-[45%] shrink-0', chosen && 'text-(--em-foreground)')} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
         {chosen && catalog ? <ExpertFace catalog={catalog} expert={chosen} size={14} members={1} memberSize={14} /> : <UserRound className="size-3 shrink-0" aria-hidden />}
         <span className="truncate">{chosen ? chosen.name : translate('expert.none')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className="flex w-[400px] min-w-0 max-w-[min(400px,calc(100vw-2rem))] flex-col !p-0"
         style={{ maxHeight: 'min(var(--available-height), 560px)' }} data-testid="composer-expert-menu">
-        {teams ? (
+        {teams && counts.team ? (
           <div className="flex gap-1 px-2 pt-2" role="tablist">
             {(['expert', 'team'] as const).map((value) => (
               <button key={value} type="button" role="tab" aria-selected={kind === value}

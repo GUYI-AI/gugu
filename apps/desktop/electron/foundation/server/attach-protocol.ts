@@ -16,6 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 export const ATTACH_PROTOCOL_VERSION = 1;
 
@@ -49,6 +50,9 @@ export function encodeFrame(type: FrameType, payload: Buffer | string = Buffer.a
 export function encodeJsonFrame(type: FrameType, value: unknown): Buffer {
   return encodeFrame(type, JSON.stringify(value));
 }
+
+/** The other end ends the link at a frame over its limit, and everything on the link with it: a sender asks first. */
+export const frameFits = (frame: Buffer): boolean => frame.length - HEADER_BYTES <= MAX_FRAME_BYTES;
 
 /** One piece of a stream, no base64: the bytes go on the line as they are. */
 export function encodeDataFrame(stream: string, offset: number, bytes: Uint8Array): Buffer {
@@ -236,7 +240,7 @@ export function ptyAttachSocketPath(dataDir: string, platform = process.platform
     const hash = createHash('sha256').update(path.win32.resolve(dataDir).toLowerCase()).digest('hex');
     return '\\\\.\\pipe\\gugu-pty-' + hash;
   }
-  const preferred = path.join(dataDir, 'run', 'pty-attach.sock');
+  const preferred = dataPath(dataDir, 'run', 'pty-attach.sock');
   if (Buffer.byteLength(preferred, 'utf8') <= SOCKET_PATH_LIMIT) return preferred;
   const hash = createHash('sha256').update(dataDir).digest('hex').slice(0, 16);
   return path.posix.join('/tmp', `gugu-pty-${hash}`, 'pty-attach.sock');

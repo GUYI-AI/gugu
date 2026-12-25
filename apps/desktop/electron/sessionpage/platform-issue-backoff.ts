@@ -1,7 +1,9 @@
 import { RuntimeAuthError } from '@gugu/core'
 import type { HostCatalog } from '../../shared/host-localization'
 import { modelAccessFailureReason, type ModelAccessFailureReason } from '../model-access'
-import { teamModelStopReason } from '../team-model-funding'
+import { platformCatalogStaleChannel } from '../../src/session/shared/core/agents/platform-model'
+import { events } from '../session/main/lib/events'
+import { edition } from '@gugu/edition/main'
 
 /** 按需签发签不出来时,agent 那一侧看到的原因(文案随宿主语言,见 host-localization credentialUnavailable)。 */
 type PlatformCredentialUnavailableKind = keyof HostCatalog['sessionPlatform']['credentialUnavailable']
@@ -13,20 +15,21 @@ const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCred
   'model-unavailable': 'modelUnavailable',
   'unreachable': 'unreachable',
   'service-unavailable': 'serviceUnavailable',
-  'team-monthly-cap-reached': 'teamMonthlyCap',
-  'team-credits-exhausted': 'teamCredits',
+  // The edition that stopped the allowance says why (`funding.stop`); this is only what is left without it.
+  'team-monthly-cap-reached': 'serviceUnavailable',
+  'team-credits-exhausted': 'serviceUnavailable',
 }
 
 export class PlatformCredentialUnavailableError extends Error {
   readonly kind: PlatformCredentialUnavailableKind
   readonly code?: 'credits_exhausted'
-  readonly reason_code?: import('@gugu/session-core/session-record/team-credits').TeamCreditStopReason
+  readonly reason_code?: string
   constructor(readonly reason: ModelAccessFailureReason, cause: unknown) {
     super(`platform runtime credential could not be reissued: ${reason}`, { cause })
     this.name = 'PlatformCredentialUnavailableError'
     this.kind = CREDENTIAL_UNAVAILABLE_COPY[reason]
-    const team = teamModelStopReason(cause)
-    if (team) { this.code = 'credits_exhausted'; this.reason_code = team }
+    const stop = edition.funding.stop(cause)
+    if (stop) { this.code = 'credits_exhausted'; this.reason_code = stop.reasonCode }
   }
 }
 
@@ -87,6 +90,7 @@ export function recordIssueFailure(
   error: unknown,
 ): IssueBackoff {
   const unavailable = new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error)
+  if (unavailable.reason === 'model-unavailable') events.emit(platformCatalogStaleChannel, undefined)
   // 本机还没登录(请求根本没发出去)不记退避:照样失败、照样说原因,但退避护的是控制面,这一下打不到它 ——
   // 记下了,登录后的第一次要票还要白等一个窗口(开机认回之后,登录前来要票是常态)。
   // 控制面回的 401(登录失效)照旧退避:那一下是真打到了。

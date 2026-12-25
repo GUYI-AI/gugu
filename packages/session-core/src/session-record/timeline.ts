@@ -1104,7 +1104,8 @@ class RecordTimeline implements SessionTimeline {
     // Turns that went to the store are published once more as they were written, then let go.
     const shown = new Set(turns.map((turn) => turn.id));
     const leaving = [...this.leaving.values()].filter((turn) => !shown.has(turn.id));
-    this.leaving = new Map();
+    // One the runtime still draws has not left yet: it waits for the publish that no longer shows it.
+    this.leaving = new Map([...this.leaving].filter(([id]) => shown.has(id)));
 
     // 先把要变的都算出来放一边，确认真有变化才提交 —— seq 只在有变化时前进。
     const { staged, alive } = this.stagePublishedTurns([...leaving, ...turns], nextSeq);
@@ -1120,6 +1121,9 @@ class RecordTimeline implements SessionTimeline {
       this.published.delete(id);
       this.knowSeq(id, entry.turn.seq);
     }
+    // @@@remember-left - before the return below: a turn stored as it was published changes nothing here, and a reader
+    // that was away is still sent it only through `leftAt`.
+    for (const turn of leaving) this.leaveTail(turn.id, turn.seq, (staged.get(turn.id) ?? this.published.get(turn.id)!).touchedSeq);
     if (!dirty && staged.size === 0 && stagedSteps.size === 0 && settledSubagents.length === 0 && gone.length === 0) return;
 
     this.seq = nextSeq;
@@ -1127,7 +1131,6 @@ class RecordTimeline implements SessionTimeline {
       this.published.set(id, entry);
       this.removed.delete(id);
     }
-    for (const turn of leaving) this.leaveTail(turn.id, turn.seq, this.published.get(turn.id)?.touchedSeq ?? nextSeq);
     for (const id of gone) {
       // 轮消失只可能来自分叉/回滚：得显式告诉手机把它抹掉，否则它会永远挂在那儿。
       this.published.delete(id);
@@ -1363,7 +1366,12 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     title: request.title,
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(request.detail !== undefined ? { detail: request.detail } : {}),
+    ...(request.description ? { description: request.description } : {}),
     ...(request.tool !== undefined ? { tool: request.tool } : {}),
+    ...(request.about ? { about: request.about } : {}),
+    ...(request.purpose ? { purpose: request.purpose } : {}),
+    ...(request.files ? { files: request.files } : {}),
+    ...(request.readFiles ? { readFiles: request.readFiles } : {}),
     ...(request.options.length > 0 ? { options: request.options } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
     ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'

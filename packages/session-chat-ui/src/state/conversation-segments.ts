@@ -274,6 +274,13 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
       pendingInput = true;
       continue;
     }
+    // An answered approval card stands on its own; the call it answered goes on in the next line of work.
+    if ('toolCallId' in item && item.approval) {
+      // The line above ends where the card was raised: it may hold thinking only, which carries no clock of its own.
+      if (segment && at !== undefined) segment.endedAt = at;
+      close(at, item.id);
+      blocks.push({ kind: 'input', item: { kind: 'approval-receipt', id: `${item.id}:approval`, call: item } });
+    }
     const question = 'toolCallId' in item && isQuestionOrPlanToolName(toolCallName(item));
     // Context and engine boundaries keep their chronological place outside process folds.
     if (question || boundaryItem || (item.kind === 'session-notice' && item.code !== 'provider-notice' && !hookSpeakerOfNotice(item))) {
@@ -301,8 +308,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if (resumed?.segment === segment) segment.toggleId = `${segment.id}~${resumed.at}${active ? '' : ':ended'}`;
     // Message.at is the first streamed chunk; the turn's completion is the authentic final clock.
     if (!active && turn.endedAt !== undefined) segment.endedAt = turn.endedAt;
-  } else if (pendingInput && !active && (turn.outcome?.kind === 'error' || turn.outcome?.kind === 'cancelled') && startedAt !== undefined && turn.endedAt !== undefined) {
+  } else if (pendingInput && !active && (turn.outcome?.kind === 'error' || (turn.outcome?.kind === 'cancelled' && turn.outcome.reason !== 'interrupted_for_message')) && startedAt !== undefined && turn.endedAt !== undefined) {
     // A turn can end before its first step. A startup failure never opened this turn.
+    // A turn stopped to take a new message is not one: that message is the next turn's to answer.
     open().endedAt = turn.endedAt;
   } else if (active && pendingInput && blocks.at(-1)?.kind === 'input') {
     // A real steer has arrived, but no subsequent event yet: one process line, no empty body.

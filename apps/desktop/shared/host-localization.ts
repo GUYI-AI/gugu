@@ -26,10 +26,10 @@ const HOST_CATALOG = {
         key: '已按键', navigate: '已打开网页', reload: '已刷新网页', view: '已查看网页',
       },
     },
-    teamPaymentTitle: '团队积分充值',
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
+      previousRunning: { title: '上一个账号还没停下来', detail: '它一停，这个账号就会自动打开。如果一直没好，请重启电脑。' },
     },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
@@ -44,7 +44,6 @@ const HOST_CATALOG = {
       engineWithoutGuguModels: '这个智能体的引擎不支持咕咕提供的模型。',
       guguModelNotOpen: '这个咕咕模型尚未对当前智能体开放（{model} / {protocol}）。',
       membershipRequired: '咕咕 {model} 需要开通会员。',
-      shareAgentUnavailable: '该任务暂无可分享的智能体身份。',
       sessionRuntimeUnavailable: '任务页运行时不可用。',
       linkedSessionMissing: '映射的任务或会话已不存在。',
       updateFilesMissing: '没有可用的更新文件信息，请先检查更新。',
@@ -104,8 +103,10 @@ const HOST_CATALOG = {
     },
     /** 安卓通知渠道名 —— 用户在系统「设置 → 应用 → 咕咕 → 通知」的类别列表里看到的名字(product spec)。 */
     notificationChannels: {
-      alerts: '提醒',
-      quiet: '静音提醒',
+      alerts: '消息',
+      quiet: '静音消息',
+      backgroundWatch: '后台运行',
+      phoneAgent: '手机智能体',
     },
     /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
     chatCard: {
@@ -138,7 +139,7 @@ const HOST_CATALOG = {
       passwordRequest: {
         filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
         unavailable: '代填没有完成：页面可能已经变了。确认标签页还在那个页面后，需要时重新发起。',
-        approved: '你的代填请求已获本人批准。',
+        approved: '你的代填请求已获本人批准。现在用 password_fill 的 action=start 加 requestId 登录。',
         rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
         expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
         invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
@@ -222,6 +223,51 @@ const HOST_CATALOG = {
       restart: '现在重启',
       later: '稍后',
     },
+    /**
+     * 设置 → 设备控制里点「连接」没成时的原因(electron/device-actions):界面原样显示,智能体申请连接时也会读到。
+     * 权限名、文件夹名照 macOS 系统设置里的写法。
+     */
+    deviceActions: {
+      componentsMissing: '这台电脑上的咕咕缺原生组件（安装包不完整），请重新安装咕咕',
+      openedSettings: '{message}(已打开系统设置里对应的那一页)',
+      permissions: { calendar: '日历', reminders: '提醒事项', contacts: '通讯录' },
+      permissionPending: 'macOS 尚未响应：请在这台电脑的系统弹窗中允许咕咕使用「{permission}」，然后再次点击「连接」',
+      permissionDenied: 'macOS 未允许咕咕使用「{permission}」：请在 系统设置 → 隐私与安全性 → {permission} 中开启咕咕，然后再次点击「连接」',
+      locationOff: '这台 Mac 的「定位服务」总开关是关的：去 系统设置 → 隐私与安全性 → 定位服务 把它打开、并允许咕咕，再点一次「连接」',
+      locationPending: 'macOS 没有给出答复（可能根本没弹出定位授权框）。如果这台电脑上弹了窗，点「允许」后再点一次「连接」；没看到弹窗的话，去 系统设置 → 隐私与安全性 → 定位服务，找到咕咕并打开，再点一次「连接」',
+      locationDenied: 'macOS 没允许咕咕使用定位：去 系统设置 → 隐私与安全性 → 定位服务 里打开咕咕，再点一次「连接」',
+      folders: { 'files.desktop': '桌面', 'files.documents': '文稿', 'files.downloads': '下载', 'files.other': '个人文件夹' },
+      folderDenied: 'macOS 没允许咕咕访问「{folder}」文件夹：去 系统设置 → 隐私与安全性 → 文件与文件夹 → 咕咕，打开「{folder}文件夹」，再点一次「连接」',
+      homeFolderDenied: 'macOS 没让咕咕读个人文件夹（{path}）：去 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里打开咕咕，再点一次「连接」',
+      folderMissing: '这台电脑上没有「{folder}」文件夹（{path}）',
+      folderUnreadable: '读不了「{folder}」文件夹：{detail}',
+      shortcutsUnreadable: '读不到快捷指令：{detail}',
+      testNotification: { title: '咕咕', body: '这台电脑可以收到助理发来的通知了' },
+      helper: {
+        notFound: '{message}(找不到 {path})',
+        failed: '{method} 失败',
+        exited: '咕咕的原生助手意外退出了({reason}),这次没做成',
+        notStarted: '咕咕的原生助手起不来:{detail}',
+        timeout: '{method} 超过 {seconds} 秒没回',
+        cancelled: '已取消',
+        quitting: '咕咕正在退出',
+      },
+    },
+    /** 请求没得到回答时的那一句(electron/foundation/egress):任务里、工具结果里都原样显示,智能体也读它。 */
+    egress: {
+      proxyAuth: '代理要求登录，咕咕暂不支持需要认证的代理。请换一个不需要认证的代理，或在代理软件里放行咕咕后再试。',
+      tls: '咕咕连上了服务器，但证书校验没通过（常见于会解密 HTTPS 的代理或安全软件）。请把它的根证书装进系统信任库，或关掉 HTTPS 解密后再试。',
+      proxy: '咕咕连不上配置的代理。请检查代理软件和系统代理设置后再试。',
+      unreachable: '咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。',
+      modelNoAnswer: '模型请求未获得响应，请查看任务日志。',
+    },
+    /** 换账号会停下正在跑的任务,先问:正文与重启更新同一句。 */
+    accountSwitch: { title: '切换账号？', restart: '切换', later: '取消' },
+    terminalStillRunning: {
+      title: '还在原来的账号',
+      detail: '“{name}”里的 Claude 停不下来。请在它的终端里结束 Claude，再试一次。',
+      failed: '没能停下这个账号终端里的 Claude。请再试一次；还是不行，就重启咕咕。',
+    },
     sessionPlatform: {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
@@ -234,8 +280,6 @@ const HOST_CATALOG = {
         membership: '咕咕:当前使用的咕咕模型需要开通会员。请切换模型或开通会员后重新发送',
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
         serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
-        teamMonthlyCap: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。',
-        teamCredits: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。',
       },
     },
   },
@@ -252,9 +296,9 @@ const HOST_CATALOG = {
         key: 'Pressed a key', navigate: 'Opened the page', reload: 'Reloaded the page', view: 'Read the page',
       },
     },
-    teamPaymentTitle: 'Team credit payment',
     accountProcess: {
       title: "This account's tasks could not start",
+      previousRunning: { title: 'The previous account is still stopping', detail: 'This account opens by itself once it has stopped. If that never happens, restart the computer.' },
     },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
@@ -268,7 +312,6 @@ const HOST_CATALOG = {
       engineWithoutGuguModels: "This agent's engine does not support Gugu models.",
       guguModelNotOpen: 'This Gugu model is not available to this agent ({model} / {protocol}).',
       membershipRequired: 'Gugu {model} requires a membership.',
-      shareAgentUnavailable: 'This task has no agent identity to share yet.',
       sessionRuntimeUnavailable: 'The task runtime is not available.',
       linkedSessionMissing: 'The linked task or session no longer exists.',
       updateFilesMissing: 'No update file information is available. Check for updates first.',
@@ -325,8 +368,10 @@ const HOST_CATALOG = {
       cancel: 'Cancel',
     },
     notificationChannels: {
-      alerts: 'Alerts',
-      quiet: 'Silent alerts',
+      alerts: 'Messages',
+      quiet: 'Silent messages',
+      backgroundWatch: 'Background running',
+      phoneAgent: 'Phone agent',
     },
     chatCard: {
       messagesOne: '{count} new message',
@@ -346,7 +391,7 @@ const HOST_CATALOG = {
       passwordRequest: {
         filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
         unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
-        approved: 'Your fill request was approved.',
+        approved: 'Your fill request was approved. Sign in now: password_fill with action=start and the requestId.',
         rejected: 'Your fill request was declined. It is closed; request again if needed.',
         expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
         invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
@@ -424,6 +469,46 @@ const HOST_CATALOG = {
       restart: 'Restart now',
       later: 'Later',
     },
+    deviceActions: {
+      componentsMissing: 'Gugu on this computer is missing components because the installation is incomplete. Reinstall Gugu.',
+      openedSettings: '{message} System Settings is open at that page.',
+      // macOS lists the app under its own name, 咕咕, in every language.
+      permissions: { calendar: 'Calendars', reminders: 'Reminders', contacts: 'Contacts' },
+      permissionPending: 'macOS is still waiting for an answer. Allow 咕咕 to use {permission} in the dialog on this computer, then click Connect again.',
+      permissionDenied: 'macOS has not allowed Gugu to use {permission}. Turn on 咕咕 in System Settings → Privacy & Security → {permission}, then click Connect again.',
+      locationOff: 'Location Services is off on this Mac. Turn it on in System Settings → Privacy & Security → Location Services, allow 咕咕, then click Connect again.',
+      locationPending: 'macOS gave no answer, and may not have asked at all. If a dialog is open on this computer, click Allow, then click Connect again. Otherwise turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',
+      locationDenied: 'macOS has not allowed Gugu to use your location. Turn on 咕咕 in System Settings → Privacy & Security → Location Services, then click Connect again.',
+      folders: { 'files.desktop': 'Desktop', 'files.documents': 'Documents', 'files.downloads': 'Downloads', 'files.other': 'home' },
+      folderDenied: 'macOS has not allowed Gugu to open the {folder} folder. In System Settings → Privacy & Security → Files & Folders → 咕咕, turn on {folder} Folder, then click Connect again.',
+      homeFolderDenied: 'macOS has not allowed Gugu to read your home folder ({path}). Turn on 咕咕 in System Settings → Privacy & Security → Full Disk Access, then click Connect again.',
+      folderMissing: 'This computer has no {folder} folder ({path}).',
+      folderUnreadable: 'Could not read the {folder} folder: {detail}',
+      shortcutsUnreadable: 'Could not read your shortcuts: {detail}',
+      testNotification: { title: 'Gugu', body: 'This computer can now show notifications from your agents.' },
+      helper: {
+        notFound: '{message} (Not found: {path})',
+        failed: '{method} failed',
+        exited: "Gugu's helper quit unexpectedly ({reason}), so this was not done.",
+        notStarted: "Gugu's helper could not start: {detail}",
+        timeout: '{method} did not answer within {seconds} seconds.',
+        cancelled: 'Cancelled',
+        quitting: 'Gugu is quitting.',
+      },
+    },
+    egress: {
+      proxyAuth: 'Your proxy requires a sign-in, which Gugu does not support. Use a proxy without one, or let Gugu bypass it in your proxy app, then try again.',
+      tls: 'Gugu reached the server, but its certificate could not be verified. A proxy or security app that decrypts HTTPS often causes this. Add its root certificate to the system trust store, or turn off HTTPS decryption, then try again.',
+      proxy: 'Gugu could not connect to your proxy. Check your proxy app and system proxy settings, then try again.',
+      unreachable: 'Gugu could not reach the server, so this request got no answer. Check your network or proxy settings, then try again.',
+      modelNoAnswer: 'The model request got no answer. See the task log for details.',
+    },
+    accountSwitch: { title: 'Switch account?', restart: 'Switch', later: 'Cancel' },
+    terminalStillRunning: {
+      title: 'Still on the same account',
+      detail: 'Claude in “{name}” could not be stopped. End it in its terminal, then try again.',
+      failed: "Claude in this account's terminals could not be stopped. Try again; if that does not help, restart Gugu.",
+    },
     sessionPlatform: {
       credentialUnavailable: {
         signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
@@ -431,8 +516,6 @@ const HOST_CATALOG = {
         membership: 'Gugu: the Gugu model you are using needs a membership. Switch models, or get a membership, then resend',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
         serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
-        teamMonthlyCap: 'You have used your monthly team credit limit. Only your AI use is paused; other members are not affected. Ask an administrator to raise your limit.',
-        teamCredits: 'Team credits have run out. AI use is paused for everyone. Ask an administrator to top up.',
       },
     },
   },
@@ -457,7 +540,8 @@ export function hostText(template: string, values: Readonly<Record<string, strin
   })
 }
 
-export function updateRestartCopy(catalog: HostCatalog, count: number | null) {
-  const copy = catalog.updateRestart
-  return { ...copy, detail: count === null ? copy.unknown : (count === 1 ? copy.one : copy.other).replace('{count}', String(count)) }
+/** What stopping running tasks asks first: to restart into an update, or to switch accounts. `count` null: not known. */
+export function interruptCopy(catalog: HostCatalog, why: 'updateRestart' | 'accountSwitch', count: number | null) {
+  const { title, restart, later } = catalog[why], { unknown, one, other } = catalog.updateRestart
+  return { title, restart, later, detail: count === null ? unknown : (count === 1 ? one : other).replace('{count}', String(count)) }
 }

@@ -2,15 +2,17 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { ChevronLeft, LogOut, MessageSquare, Users } from '@/lib/icons'
+import { ChevronLeft, LogOut, MessageSquare } from '@/lib/icons'
 import { Avatar } from '../Avatar'
 import { groupInviteAccess } from '@/lib/groupMemberPermissions'
 import { SettingsNavRow } from './groupSettingsUi'
+import { Unknown } from '../ui/Unknown'
 import { TopicAddButton } from './RoomCardActions'
 import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { useChatStore } from '@/store/chatContext'
+import { useContactAliases } from '@/hooks/useContactAliases'
 import { useRoomCollab } from '../../hooks/useRoomCollab'
 import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
@@ -105,8 +107,12 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
     </div>
     <div className="gg-phone-topic-roster">
       <div className="gg-phone-topic-members-head">
-        <SettingsNavRow title={t('group.memberList.titleTopic')} icon={<Users size={20} aria-hidden />} testId="group-settings-members" onClick={members.onOpen} />
-        <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} className="gg-phone-topic-member-add" />
+        <SettingsNavRow title={t('group.memberList.titleTopic')} testId="group-settings-members" onClick={members.onOpen} value={<>
+          <span className="me-2 inline-flex" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+            <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} size="sm" />
+          </span>
+          {total ?? <Unknown className="w-[2ch]" />}
+        </>} />
       </div>
       <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
     </div>
@@ -129,11 +135,12 @@ function PhoneTopicMemberPreview({ ids, viewerId, identities }: {
   identities: Record<string, { display_name?: string | null; avatar?: string | null }>
 }) {
   const { t } = useTranslation('messaging')
+  const aliases = useContactAliases()
   if (!ids.length) return null
   return <ul data-testid="phone-topic-member-preview" className="gg-phone-topic-member-preview">
     {ids.slice(0, 9).map((id) => {
       const person = identities[id]
-      const label = id === viewerId ? t('topic.memberSelf') : person?.display_name
+      const label = id === viewerId ? t('topic.memberSelf') : aliases[id] || person?.display_name
       return <li key={id}>
         <Avatar name={person?.display_name ?? ''} avatarUrl={person?.avatar ?? null} seed={id} size={32} />
         {label && <span title={label}>{label}</span>}
@@ -154,7 +161,7 @@ function TopicExitAction({ confirming, leaving, error, canLeave, phone, onConfir
   const { t } = useTranslation('messaging')
   return <>
     {confirming ? (
-      <div className="mt-2 px-1">
+      <div className="mt-2">
         <p className="mb-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('topic.leaveHint')}</p>
         <div className="flex gap-2">
           <Button variant="danger" size="sm" disabled={leaving} className="flex-1" onClick={() => { void onLeave() }}>{t('topic.leave')}</Button>
@@ -163,9 +170,9 @@ function TopicExitAction({ confirming, leaving, error, canLeave, phone, onConfir
       </div>
     ) : canLeave && phone ? (
       <ButtonPrimitive type="button" data-testid="topic-details-leave" className="gg-phone-topic-leave" onClick={() => onConfirm(true)}>
-        <LogOut size={20} aria-hidden /><span>{t('topic.leave')}</span>
+        {t('topic.leave')}
       </ButtonPrimitive>
     ) : canLeave ? <DetailsRow icon={<LogOut />} label={t('topic.leave')} testId="topic-details-leave" danger onClick={() => onConfirm(true)} /> : null}
-    {error ? <div role="alert" className="px-1 pt-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
+    {error ? <div role="alert" className="pt-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
   </>
 }

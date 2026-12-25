@@ -69,6 +69,7 @@ import { ChatAreaEmpty } from './chat/ChatAreaEmpty'
 import { ChatBlockHead } from './chat/ChatBlockHead'
 import { ChatPageHeader } from './chat/ChatPageHeader'
 import { useMessageSelectMode } from './chat/useMessageSelectMode'
+import { MessageSelectBar } from './chat/MessageSelectBar'
 import { ChatTailNotice } from './chat/ChatTailNotice'
 import { useChatSearch } from './chat/useChatSearch'
 import { searchInChat } from '@renderer/features/global-search/search-session'
@@ -117,7 +118,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const surfaceElement = useRef<HTMLDivElement>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, present && !!activeChatId, surfaceElement)
-  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '')
+  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '', messages)
   // @@@message-forward (#899) / @@@multi-select (#988) - messages pending forward; single-forward
   // sets [msg], batch sets the selected list. Opens ForwardMessageDialog when non-empty.
   const [forwardMessages, setForwardMessages] = useState<MessageItem[]>([])
@@ -125,7 +126,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // consumes it (insert "@name " + register the mention target) then clears via onMentionInserted.
   const [mentionToInsert, setMentionToInsert] = useState<{ id: string; name: string; keepSelection?: true } | null>(null)
   // @@@whisper (#820) — 悄悄话目标：设置后 ChatMessageComposer 进入悄悄话模式，发送强制 isWhisper+toUserIds。
-  const [whisperTarget, setWhisperTarget] = useState<{ userId: string; displayName: string } | null>(null)
+  // A whisper chosen from a member's card is part of that chat's draft, like its words: it survives leaving and restarting.
+  const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
+  const whisperTo = (activeChatId && draftWhispers[activeChatId]) || undefined
   const messageProfile = useMessageProfileCard()
   const { identity: peerIdentity, isAgent: isAgentDm, controls } = useConversationPeer(activeChat, identitiesById)
   const isGroupChat = activeChat?.kind === 'group'
@@ -165,7 +168,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     setShowHeaderMenu(false)
     isAtBottomRef.current = true
     messageProfile.card.close()
-    setWhisperTarget(null)
     // @@@chat-open-nonce (#461) - also reset on mobile reopen of the SAME chat (openNonce bump), where
     // activeChatId is unchanged — so isAtBottomRef doesn't stay stale-false from a prior scroll-up.
   }, [activeChatId, isRoomChatSurface, openNonce, messageProfile.card])
@@ -405,7 +407,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       memberProfiles={drawerMemberProfiles}
       currentUserId={user?.id ?? null}
       onOpenUserChat={onOpenUserChat}
-      onWhisper={isRoomChatSurface ? (target) => setWhisperTarget({ userId: target.id, displayName: target.displayName }) : undefined}
+      onWhisper={isRoomChatSurface && activeChatId ? (target) => setDraftWhisper(activeChatId, target.id) : undefined}
       groupCollabSnapshot={groupCollabSnapshot}
       groupSettings={groupSettings}
       groupCollabError={groupCollabError}
@@ -423,7 +425,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   return (
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
-      enabled={isRoomChatSurface && authStatus === 'authenticated' && present && tabs.chatUp && !selectMode && !groupCollabError && !whisperTarget && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
+      enabled={isRoomChatSurface && authStatus === 'authenticated' && present && tabs.chatUp && !selectMode && !groupCollabError && !whisperTo && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
       revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
     <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-room-chat={mobile && isRoomChatSurface || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
       style={{
@@ -546,37 +548,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         />
       </RunningBarSlot>}>
       {/* Input area — white card with rounded border floating in gray.
-          @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
+          @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位）。 */}
       {selectMode && (
-        // Desktop selection and editing use the same ACP slot frame; phone spacing stays local.
-        <div style={{ background: mobile ? 'transparent' : undefined, padding: mobile ? '8px 8px max(8px, env(safe-area-inset-bottom))' : 0, flexShrink: 0 }}>
-          <div
-            data-testid="message-select-bar"
-            style={{ display: 'flex', flexWrap: mobile ? 'wrap' : undefined, alignItems: 'center', gap: 10, padding: '8px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-surface)', background: 'var(--bg-secondary)' }}
-          >
-            <span style={{ flex: mobile ? '1 0 100%' : 1, fontSize: 'var(--font-body)', color: 'var(--text-secondary)', paddingLeft: 4 }}>{t('chatArea.selectedMessages', { count: selectedIds.size })}</span>
-            <button
-              onClick={exitSelectMode}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', cursor: 'pointer' }}
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              onClick={handleBatchForward}
-              disabled={selectedIds.size === 0}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: 'none', borderRadius: 'var(--radius-control)', background: selectedIds.size > 0 ? 'var(--primary)' : 'var(--border-subtle)', color: 'var(--card)', fontSize: 'var(--font-body)', cursor: selectedIds.size > 0 ? 'pointer' : 'default' }}
-            >
-              {t('forward.title')}
-            </button>
-            <button
-              onClick={handleBatchDelete}
-              disabled={selectedIds.size === 0}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: '1px solid var(--danger)', borderRadius: 'var(--radius-control)', background: 'var(--card)', color: 'var(--danger-fg)', fontSize: 'var(--font-body)', cursor: selectedIds.size > 0 ? 'pointer' : 'default', opacity: selectedIds.size > 0 ? 1 : 0.5 }}
-            >
-              {t('message.actions.delete')}
-            </button>
-          </div>
-        </div>
+        <MessageSelectBar mobile={mobile} count={selectedIds.size} onForward={handleBatchForward} onDelete={handleBatchDelete} onExit={exitSelectMode} />
       )}
       {/* 多选态只把输入框藏起来(和切走的面同一个 hidden),不卸载:卸载 = 编辑器拆掉再建,点「多选」/「取消」都卡一下。 */}
         <div data-chat-composer="" hidden={selectMode} style={{ padding: mobile ? '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))' : 0, flexShrink: 0 }}>
@@ -596,8 +570,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           chatId={activeChatId} hidden={!shown || selectMode} entryActive={navigationTarget && shown && tabs.chatUp}
           isGroupChat={isRoomChatSurface}
           groupMembers={composerGroupMembers} groupAgents={groupCollabSnapshot?.agents ?? null} currentUserId={user?.id ?? null} agentStatuses={groupAgentStatuses} messages={messages}
-          whisperTarget={whisperTarget}
-          onExitWhisper={() => setWhisperTarget(null)}
         />
       </div>
       </ChatBottomDock>
@@ -617,7 +589,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         isRoomChat={isRoomChatSurface}
         groupEditControlsFor={messageListenEditControlsFor}
         onOpenUserChat={onOpenUserChat}
-        onWhisper={(target) => setWhisperTarget({ userId: target.id, displayName: target.displayName })}
+        onWhisper={(target) => { if (activeChatId) setDraftWhisper(activeChatId, target.id) }}
       />
       <ReadReceiptPopover handle={readReceiptHandle} receiptOf={receiptOf} testId="message-read-receipt-panel"
         // A reader opens the same card a message avatar does, beside the list (the receipt hangs under my own bubble).

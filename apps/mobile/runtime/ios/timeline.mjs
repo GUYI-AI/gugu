@@ -1,6 +1,6 @@
 import { createSessionTimeline } from '../../../../packages/session-core/src/session-record/timeline.ts'
 import { PHONE_TOOL_NAMES } from '../../../../packages/session-core/src/acp/transport/gugu-tool-identity.ts'
-import { boundaryEntry, messageEvent, toolCallStart, toolCallResult } from '../../../../packages/session-core/src/session-record/sources/shared.ts'
+import { boundaryEntry, failedBoundary, messageEvent, toolCallStart, toolCallResult } from '../../../../packages/session-core/src/session-record/sources/shared.ts'
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '../../../../packages/session-core/src/session-record/transport-trim.ts'
 import { phoneInterruptionRevision, projectPhoneTaskOutcomes } from '../phone-task-outcomes.mjs'
 
@@ -45,8 +45,9 @@ function entriesOf(jobs) {
         const reason = message.stopReason
         const boundary = reason === 'stop' ? { kind: 'turn_end', stopReason: 'end_turn' }
           : reason === 'length' && !content.some(block => block.type === 'toolCall') ? { kind: 'turn_end', stopReason: 'max_tokens' }
-          : reason === 'error' ? { kind: 'turn_failed' }
-          : reason === 'aborted' ? { kind: 'turn_aborted' } : null
+          : reason === 'error' ? failedBoundary(message.errorMessage)
+          // The host stopped a looping turn (phone-tool-loop): Pi records an abort, the job a failure with its reason.
+          : reason === 'aborted' ? job.status === 'failed' ? failedBoundary(job.error) : { kind: 'turn_aborted' } : null
         if (boundary) { entries.push(boundaryEntry(key, at.at, boundary)); ended = true }
       }
     }

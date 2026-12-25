@@ -1,8 +1,6 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
+import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
-import './team-payment-checkout' // load order only: used by ./team-payment-host
-import { IdentityMigrationPause } from './account-identity-migration-pause'
-import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
@@ -35,6 +33,7 @@ import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
 import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
   app,
@@ -42,8 +41,10 @@ import {
   type BrowserWindow,
   ipcMain,
   dialog,
+  powerMonitor,
   protocol,
 } from 'electron'
+import { deviceKind } from '../shared/device-kind'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
@@ -63,6 +64,7 @@ import { collectFeedbackAttachments } from './lib/feedback-bundle'
 import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
+import { registerProductEvents } from './product-events-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
@@ -71,7 +73,7 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountAuth } from './account-ready'
+import { serveAccountAuth, serveAccountWindowCalls } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -89,7 +91,6 @@ import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectron
 import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
-import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
 import './wechat/handoff' // load order only: used by ./wechat/handoff-host
 import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
@@ -117,7 +118,7 @@ import {
   setCoreLoggerFactory
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
-import { registerTeamPaymentHost } from './team-payment-host'
+import { edition as windowEdition } from '@gugu/edition/window'
 import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
@@ -163,8 +164,6 @@ import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
-import { settleResidualPlatformModelAccess } from './model-access'
-import { heldPlatformSessionsThatOutliveHost } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
@@ -327,12 +326,16 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
+import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
+import { interruptCopy } from '../shared/host-localization'
+import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
 import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
 import { holdDirectory, releaseDirectory } from './server/server-account-instance-lock'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 // Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window, or an
 // account process that already holds its directory; the kernel lets it go when this process ends.
@@ -347,7 +350,7 @@ const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPoi
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
 // installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
 // 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
-const logDir = join(app.getPath('userData'), 'logs')
+const logDir = dataPath(app.getPath('userData'), 'logs')
 initLogging({
   dir: logDir,
   // 生产/开发由 app.isPackaged 判(打包后 NODE_ENV 是 undefined,靠它会把生产当成 dev)
@@ -365,6 +368,8 @@ const autonomyDebugLogger = createLogger('autonomy-debug')
 const sessionpageActivityLogger = createLogger('sessionpage/activity')
 // 应用重启(设置 → 设备动作里的「重启」)这条路上的日志必须落盘 —— 进程都没了,stdout 没人接。
 const relaunchLogger = createLogger('relaunch')
+/** An account left either way waits this long for its terminals to stop. */
+const TERMINALS_LEFT_MS = 5_000
 const integrationMcpLogger = createLogger('sessionpage/integration-mcp')
 // @@@devtools-lock — 锁定态本身与它被突破时都要落盘:装机包上出问题时,日志文件是唯一的现场。
 const devtoolsLockLogger = createLogger('devtools-lock')
@@ -481,6 +486,19 @@ if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
   serveAccountAuth(readAuth)
+  serveAccountWindowCalls({
+    announceVoiceCall: ({ sessionId, active, callId, prompt }) => announceVoiceCallHere(sessionId, active, callId, prompt),
+    deviceSlept: sleep => recordDeviceSleep(sleep),
+    // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
+    hostResumed: () => { powerMonitor.emit('resume') },
+    busySessions: () => sessionBridge().sessionsLeavingInterrupts(),
+    stopTerminals: () => sessionBridge().stopTerminalsBeforeLeaving(),
+  })
+}
+function sessionBridge() {
+  const bridge = loadEmdashBridge()
+  if (!bridge) throw new Error('The session host is not up')
+  return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
@@ -507,6 +525,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_UNREAD_CHANNEL, Object.fromEntries(accountUnread))
   },
+  appearance: () => ({ locale: currentHostLocale(), dark: readWindowTone() === 'dark' }),
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
 // Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
@@ -587,6 +606,7 @@ const {
   trayHost,
   refreshApplicationMenu,
 })
+if (accountProcessHost) hostPresentationListeners.add(() => accountProcessHost.appearanceChanged())
 
 const selfGuguNumber = createSelfGuguNumber({
   userId: accountId,
@@ -687,6 +707,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   setPrimaryGuguMcpHost: (host) => { state.primaryGuguMcpHost = host },
   stableMcpPersistence,
   integrationMcpServersFor: integrationMcp.serversFor,
+  signedInMcpServerFor: integrationMcp.signedInServerFor,
   integrationMcpLogger,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
@@ -707,7 +728,11 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   showAuthExpiredNotification,
   serverAuth: () => state.serverAuth,
   serverDeviceRemovedHandler,
-  restartForAccount: () => SERVER_MODE ? exitOnSignal('SIGTERM', EXIT_RESTART) : scheduleDesktopRelaunch(relaunchLogger),
+  restartForAccount: () => {
+    if (SERVER_MODE) return void exitOnSignal('SIGTERM', EXIT_RESTART)
+    // The window has taken the other account already: the restart comes either way.
+    void terminalsGivenTimeToStop().then(() => scheduleDesktopRelaunch(relaunchLogger))
+  },
 }))
 
 const { localCapabilities, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
@@ -743,7 +768,7 @@ const { appPresence } = registerWindowChromeIpcHandlers({
 const betaTypingDiagnosticsEnabled = typingDiagnosticsEnabled(BETA_TYPING_DIAGNOSTICS_BUILD, process.env.GUGU_TYPING_DIAGNOSTICS)
 const typingDiagnostics = createBetaTypingDiagnosticsHandler({
   enabled: betaTypingDiagnosticsEnabled,
-  directory: () => join(app.getPath('userData'), 'diagnostics', 'typing'),
+  directory: () => dataPath(app.getPath('userData'), 'diagnostics', 'typing'),
   mainWindowId: () => state.mainWindow && !state.mainWindow.isDestroyed() ? state.mainWindow.webContents.id : undefined,
   version: app.getVersion(),
   captureTarget: () => state.mainWindow && !state.mainWindow.isDestroyed() ? state.mainWindow.webContents : null,
@@ -761,11 +786,7 @@ registerAppServicesIpcHandlers({
   installUpdate: () => updateHost.installUpdate(),
   updaterLogger: () => updaterLogger,
 })
-const teamPaymentCheckout = registerTeamPaymentHost({
-  auth: readAuth,
-  getWindow: () => state.mainWindow,
-  title: () => hostCopy().teamPaymentTitle,
-})
+const editionHost = windowEdition.register({ auth: readAuth, getWindow: () => state.mainWindow })
 registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
   remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
@@ -780,16 +801,22 @@ const {
   appActionsFor,
 })
 
-const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
+/** A voice call told to a session this process hosts. */
+async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
+  return await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false
+}
+// An account's process of this desktop answers it too: it is the device a phone calls (no window there, so no window IPC).
+const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(
   () => state.mainWindow?.webContents, accountId,
-  async (...args) => await state.emdashBridge?.announceAgentVoiceCall(...args) ?? false,
+  accountProcessHost?.announceVoiceCall ?? announceVoiceCallHere,
+  createVoiceCallGateway(() => state.authProvider),
 )
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
   recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
-    directory: join(app.getPath('userData'), 'recordings'),
+    directory: dataPath(app.getPath('userData'), 'recordings'),
     ownerId: async () => (await readAuth())?.userId ?? null,
     logged: event => recordingLog.info(event, 'phone recording chunk staged'),
   }),
@@ -891,6 +918,7 @@ registerErrorSummaryReporting({
   distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => state.pushedHumanAuth === undefined ? undefined : accountId(),
 })
+registerProductEvents({ serverMode: SERVER_MODE, tier: __GUGU_TIER__, distribution: __GUGU_BUILD_DISTRIBUTION__ })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
   set: (auth) => {
@@ -903,7 +931,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
-    teamPaymentCheckout.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
+    editionHost.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
@@ -926,20 +954,34 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
-const identityMigrationPause = new IdentityMigrationPause({
-  owner: accountId,
-  pause: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
-  settle: async () => {
-    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider())
-    if (settled.failed.length || heldPlatformSessionsThatOutliveHost().length) {
-      throw new Error('Account identity migration still has unsettled model sessions')
-    }
-  },
-  resume: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
-})
+const stopTerminals = async () => accountProcessHost ? accountProcessHost.stopTerminals() : sessionBridge().stopTerminalsBeforeLeaving()
+/** Before an account is left: its Claude terminals stop. When they did not, the window says so and the account is not left. */
+async function terminalsStopped(): Promise<boolean> {
+  try {
+    const running = await stopTerminals()
+    if (running === null) return true
+    showTerminalStillRunning(state.mainWindow, hostCopy(), running)
+  } catch (error) {
+    relaunchLogger.error({ error: String(error) }, 'Terminals of the account could not be stopped')
+    showTerminalStillRunning(state.mainWindow, hostCopy(), null)
+  }
+  return false
+}
+/** An account left either way: its Claude terminals get this long to stop. One that did not is logged, and holds nothing up. */
+async function terminalsGivenTimeToStop(): Promise<void> {
+  const stopped = stopTerminals().then((running) => running === null ? null : `Claude in ${running} would not stop`, String)
+  const left = await Promise.race([stopped, sleep(TERMINALS_LEFT_MS, 'not stopped in time', { ref: false })])
+  if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
+}
 registerAccountSessionIpcHandlers({
+  terminalsStopped,
+  terminalsGivenTimeToStop,
+  mayLeaveAccount: async () => {
+    const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
+    if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+    return terminalsStopped()
+  },
   state,
-  identityMigrationPause,
   accountId,
   humanAuthSessionIpc,
   accountProcesses: accountProcessHost,
@@ -982,7 +1024,9 @@ const updateHost = createUpdateHost({
   focusMainWindow,
   noteQuitIntent,
   sendUiEvent,
-  loadEmdashBridge,
+  // The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
+  busyAgents: async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
+    : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
 
@@ -998,6 +1042,7 @@ const reportShutdownPhase = (event: ShutdownPhaseEvent): void => {
   shutdownLogger.info(event, `[shutdown] phase=${event.phase} state=${event.state} elapsedMs=${event.elapsedMs}${error}`)
 }
 
+app.on('before-quit', () => shutdownLogger.info({ from: quitCaller(new Error().stack) }, 'quit asked'))
 // 正常退出:留一句,下次开机收残据此说「重启打断了这一轮」,❌ 说成没正常退出。
 app.on('before-quit', () => noteExitReason(app.getPath('userData'), 'restart'))
 app.on('before-quit', createRuntimeBeforeQuitHandler({
@@ -1156,7 +1201,11 @@ const resumeAccountMessaging = createAccountResumeHandler({
   notifyCommands: () => state.deviceRuntimeHost?.notifyCommandsChanged(),
 })
 
-const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
+// With accounts in their own processes, the sessions and their activity are there: each is told of a sleep and a wake.
+const recordDeviceSleep = accountProcessHost?.deviceSlept ?? createDesktopSleepRecorder(loadEmdashBridge)
+const resumeFromNativeSleep = accountProcessHost
+  ? (source: string): void => { resumeAccountMessaging(source); accountProcessHost.hostResumed() }
+  : resumeAccountMessaging
 
 // @@@fail-loud(owner 拍板 2026-07-24):会话页起不来(桥缺件/资产损坏/boot 失败)= 应用级
 // 顶级错误,App 直接拒绝启动并显式报错——❌ 半残运行(聊天活着、会话页永远转)。
@@ -1263,7 +1312,7 @@ const startDesktop = createDesktopReadyStages({
     ensureIntegrationMcpHost: () => integrationMcp.ensureHost(),
     getAppGatewayHost,
   },
-  recordDeviceSleep, resumeAccountMessaging,
+  recordDeviceSleep, resumeAccountMessaging: resumeFromNativeSleep,
   reconcileSessionpagePlatformOnResume: () => state.reconcileSessionpagePlatformOnResume,
   remoteFileTempRoot, loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger,
   createWindow, focusMainWindow, applyDevicePreferences, keyboardChanged, loadMainWindowContents,

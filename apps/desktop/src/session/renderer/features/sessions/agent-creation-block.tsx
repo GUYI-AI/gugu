@@ -23,13 +23,14 @@ import { MemoryReadFailed, useAgentPlaces } from './agent-place';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
-import type { Expert } from '@/lib/experts';
+import { isInstalled, type Expert } from '@/lib/experts';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import type { CreatedSession, ExpertCreation } from './create-session-modal/use-create-session-callback';
-import { ComposerExpertPicker, useExpertCatalog } from './composer-expert-picker';
-import { expertChoices } from './expert-choice';
+import { useExpertCatalog } from '@renderer/features/apps/market-experts';
+import { ComposerExpertPicker } from './composer-expert-picker';
+import { expertChoices, pickExpert } from './expert-choice';
 import { handTeamToNewGroup } from './expert-team-handoff';
 
 
@@ -62,7 +63,7 @@ function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: stri
  * can be used (on `initialDeviceId` when a computer was asked for). With none, nothing is asked until send is pressed
  * (design review 12-10): then the same folder menu, including when the list is empty (askFolder).
  */
-function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
+function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId, onAskFolder }: { onAskFolder?: () => void; memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
   const { translate, locale } = useSessionMessages();
   // In the draft, not here: a send that fails comes back to a remounted box, which keeps the folder picked like the words.
   const draft = composerDrafts.forKey(draftKey);
@@ -141,6 +142,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     answer(false);
     asking.current = resolve;
     setMenuOpen(true);
+    onAskFolder?.();
   });
 
   const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
@@ -237,7 +239,7 @@ function useAgentExpert(draftKey: string, chatId: string | null, folder: { devic
     picker: (
       <ComposerExpertPicker
         choice={expert}
-        onPick={(next) => expertChoices.set(draftKey, next)}
+        onPick={(next) => pickExpert(draftKey, next)}
         disabled={handing}
         onOpenMarket={() => {
           expertChoices.openedMarketFrom({ draftKey, reopen: chatId ? () => openChatOnScreen(chatId, false) : () => navigate('new-session') });
@@ -248,8 +250,8 @@ function useAgentExpert(draftKey: string, chatId: string | null, folder: { devic
     composerProps: {
       expert: creation,
       ...(handTeam && { sendWithoutProject: handTeam }),
-      // The catalog is read before an expert's agent can be created: its team's members come from it.
-      ...(expert && !catalog && { isContextPending: true }),
+      // An expert's agent can be created once the account has the expert: one picked in the market is on its way (pickExpert).
+      ...(expert && !(catalog && isInstalled(expert)) && { isContextPending: true }),
     },
   };
 }
@@ -266,6 +268,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   title,
   lastUsedLabel,
   initialDeviceId,
+  onAskFolder,
   onCreated,
   composer,
   intro,
@@ -280,20 +283,23 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   lastUsedLabel: string;
   /** A computer asked for before the block opened: the default folder is one on it. */
   initialDeviceId?: string;
+  /** A send with no folder has just opened the folder menu. */
+  onAskFolder?: () => void;
   onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
   /** Takes the place of the title and the starters (the first screen), unless an expert is picked: it brings its own prompts. */
   intro?: CreationIntro;
   testId: string;
 }) {
-  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId) });
+  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId), onAskFolder });
   const team = useAgentExpert(draftKey, chatId, place.choice);
   return (
     <AgentCreationBody testId={testId} title={title} draftKey={draftKey}
       hasFolder={place.hasFolder} prompts={team.expert?.quickPrompts}
       intro={team.expert ? undefined : intro}
      
-      notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />}
+      // On the line of the words in the box below, as the chips are (sessionComposerChipRowClassName).
+      notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} className="px-[23px] text-start" />}
       controls={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>}>
       <LibraryHostProvider value={place.host}>
         <NewSessionComposer

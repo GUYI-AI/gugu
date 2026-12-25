@@ -9,7 +9,6 @@ import {
 } from '@gugu/core'
 import { createLogger, switchLogFileForOwner } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
-import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
 import { createDesktopDeviceRpcSubscription } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
@@ -19,6 +18,7 @@ import { platformRelaySessionsRestored } from './sessionpage/sessionpage-platfor
 import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-search'
 import {
   setSessionIntegrationBridge,
+  setSessionSignInForwarder,
   setSessionIntegrationSkillBridge,
   setSessionWebSearchBridge,
 } from './capability-bundle'
@@ -26,6 +26,7 @@ import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
 import { deviceKind } from '../shared/device-kind'
+import type { StableMcpHost } from './stable-mcp-persistence'
 
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -44,8 +45,9 @@ interface DeviceRuntimeStartDeps {
   /** main.ts `let primaryGuguMcpHost`: created here when still empty. */
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   setPrimaryGuguMcpHost: (host: DesktopGuguMcpHost) => void
-  stableMcpPersistence: (name: string) => GuguMcpHostPersistence
+  stableMcpPersistence: (name: StableMcpHost) => GuguMcpHostPersistence
   integrationMcpServersFor: (grantKey: string, subjectId: string) => Promise<AcpMcpServer[]>
+  signedInMcpServerFor: (grantKey: string, subjectId: string, name: string) => Promise<{ url: string; headers: Record<string, string> }>
   /** main.ts `const integrationMcpLogger`. */
   integrationMcpLogger: ReturnType<typeof createLogger>
   /** main.ts `let deviceRuntimeHost`: created here when still empty, then started now or when the window has loaded. */
@@ -84,7 +86,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   if (deps.accountProcessesOwnDevice) return
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
-    integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
+    integrationMcpServersFor, signedInMcpServerFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilities, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
@@ -95,6 +97,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   if (primaryGuguMcpHost() == null) setPrimaryGuguMcpHost(createDesktopGuguMcpHost(stableMcpPersistence('gugu-mcp')))
   // 一个收口:任何一家拿得到咕咕自己那台 MCP,就同样拿得到已连接的集成(见 setSessionIntegrationBridge)。
   setSessionIntegrationBridge(integrationMcpServersFor)
+  setSessionSignInForwarder(signedInMcpServerFor)
   setSessionWebSearchBridge(platformWebSearchForSession)
   // #7210 连上的官方命令行带的 skills,同一个收口:会话要能开,读不出来只让它们缺席、在日志里说出来。
   setSessionIntegrationSkillBridge(() =>
@@ -160,7 +163,6 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
         createLogger('logger').warn({ ownerUserId, sessionLog }, '#4277 任务页日志没能切到账号文件,继续写原文件')
       }
     },
-    runScheduledTasks: (ctx) => runDueScheduledTasksForOwner(ctx),
     warn: (message) => console.warn(message),
     onAuthExpired: (message) => { void showAuthExpiredNotification(message) },
     ...(serverAuth() ? { onDeviceRemoved: serverDeviceRemovedHandler(serverAuth()!) } : {}),

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
 import { Menu, MenuItem } from '@/components/ui/Menu'
 import { ArrowUp, Pencil, Trash } from '@/lib/icons'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
@@ -17,6 +16,7 @@ import { AwaitingNetwork } from '../connection/LinkDown'
 import { deleteStickerWithUndo, enqueuePickedStickers } from './sticker-library/stickerShelfMutations'
 import { useStickerLibraryAction } from './sticker-library/useStickerLibraryAction'
 import './sticker-library/stickerLibraryCatalog'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 type Props = { userId: string; query: string; pasteActive?: boolean; onPickSticker: (id: string, signal: AbortSignal) => Promise<boolean>; onSent: () => void }
 type TileMenu = { item: StickerLibraryItem; x: number; y: number }
@@ -76,6 +76,8 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale, add }: Props &
   const action = useStickerLibraryAction()
   const { gallery, initialLoading, failed, items } = useStickerGallery(userId, query)
   const refresh = () => refreshStickerLibrary(userId)
+  // The offline sentence of a change speaks of what was not saved. Nothing was being changed here.
+  const readFault = (fault: ReturnType<typeof stickerLibraryFault>) => t(fault === 'offline' ? 'readFailed' : `faults.${fault}`)
   const send = (item: StickerLibraryItem) => void action.run(async signal => {
     signal.throwIfAborted()
     if (!await onPickSticker(item.id, signal)) return
@@ -97,8 +99,7 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale, add }: Props &
     } else action.setNotice({ result })
   })
   return <>
-    {failed && failed.state !== 'unknown' && <p role="alert">{t('faults.' + stickerLibraryFault(failed.error))}
-      {failed.retry && <Button variant="ghost" size="sm" onClick={failed.retry}>{t('retry')}</Button>}</p>}
+    {failed && failed.state !== 'unknown' && <ReadFailed kind="block" className="gg-sticker-failed" message={readFault(stickerLibraryFault(failed.error))} onRetry={failed.retry} />}
     {action.notice && <p role="alert">{t('fault' in action.notice ? 'faults.' + action.notice.fault : 'mutations.' + action.notice.result)}</p>}
     {initialLoading && !failed ? <AwaitingNetwork><StickerShelfLoading label={t('messaging:composerExpressions.loading')} /></AwaitingNetwork>
       : <StickerWindow items={items} more={!!gallery.more && !failed} loading={gallery.loadingMore}

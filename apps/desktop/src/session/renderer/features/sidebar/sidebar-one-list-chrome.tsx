@@ -1,6 +1,7 @@
+import { OwnServerButton } from '@/pages/login/OwnServer';
 import { Archive, Clock, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useConversationVisibility } from '@/components/chat/useConversationVisibility';
 import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
 import { Button } from '@/components/ui/Button';
@@ -11,10 +12,9 @@ import { Hint } from '@/components/ui/Tooltip';
 import { MeSlot } from '@/components/me/MeSlot';
 import { requestShellChatAction, useTourOnScreen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
-import { navigateBack } from '@renderer/lib/components/nav-buttons';
+import { togglePage } from '@renderer/lib/components/nav-buttons';
 import { SIDEBAR_RAIL_PX, sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
-import { isCurrentView, useNavigate, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
-import { appState } from '@renderer/lib/stores/app-state';
+import { isCurrentView, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
 import { useHotkeyText, useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
@@ -61,11 +61,11 @@ function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, p
 }
 
 const PLUS_PX = 34;
-const ACTION_ROW_END_INSET_PX = 8;
+const ACTION_ROW_END_INSET_PX = 4;
 
 export function followTopRow(row: HTMLElement, progress: number, railLayout: boolean) {
   const railInset = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
-  row.style.paddingInline = railLayout ? `${railInset}px` : `12px ${ACTION_ROW_END_INSET_PX}px`;
+  row.style.paddingInline = railLayout ? `${railInset}px` : `var(--sidebar-line) ${ACTION_ROW_END_INSET_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
   const actions = plus?.previousElementSibling as HTMLElement | null;
   rideOntoRail(plus, actions, progress, railLayout, () => ({
@@ -162,15 +162,7 @@ function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; o
   );
 }
 
-const LIST_GUTTER_OPEN_PX = 14;
 export const ONE_LIST_ROW_SIZE_PX = 52;
-const LIST_GUTTER_RAIL_PX = (SIDEBAR_RAIL_PX - ONE_LIST_ROW_SIZE_PX) / 2;
-
-/** Horizontal motion of the rows before the rail layout takes over. */
-export function followListOffset(element: HTMLElement, progress: number, railLayout: boolean) {
-  const shift = railLayout ? 0 : (LIST_GUTTER_RAIL_PX - LIST_GUTTER_OPEN_PX) * (1 - progress);
-  element.style.transform = shift ? `translateX(${shift}px)` : '';
-}
 
 /**
  * C9, the two tips (sidebar-intro). Whether each is still owed is stored in the app settings (`interface`, the store the
@@ -236,9 +228,11 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
       <SidebarSpace
         ref={headRef}
         controls={0}
-        className="mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
+        className="relative mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
         data-sidebar-head=""
-      />
+      >
+        {!railLayout && <div className="gg-own-lane"><OwnServerButton /></div>}
+      </SidebarSpace>
       {/* C9 beside the tip's button, in the feature tour's card without its shade: it is contextual and blocks nothing,
           so it takes no focus. The collapse tip points to the draggable edge and the history tip opens above its button. */}
       {tip && card && (
@@ -273,8 +267,8 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
 });
 
 /**
- * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 36 face + 4 around it, open and on the rail. Its centre
- * is 12 + 4 + 18 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
+ * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 40 face + 2 around it, open and on the rail. Its centre
+ * is 12 + 2 + 20 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
  * move or resize where the layout flips; ❌ a size per layout (it jumped there).
  */
 const ME_TRIGGER_PX = 44;
@@ -300,8 +294,27 @@ function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
   const controls = bell?.previousElementSibling as HTMLElement | null;
   rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
     x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (foot.clientWidth - 12 - control.offsetWidth),
-    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
+    y: -(FOOT_BOTTOM_PX + railSlotPx(foot) + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
   }));
+}
+
+/** How tall MeSlot stands as the rail's column: what the shell draws into it (my avatar and what sits above it), one gap apart. */
+function railSlotPx(foot: HTMLElement) {
+  const drawn = [...(foot.querySelector('[data-me-slot]')?.children ?? [])].map((child) => (child as HTMLElement).offsetHeight).filter((height) => height > 1);
+  return drawn.length ? drawn.reduce((sum, height) => sum + FOOT_RAIL_GAP_PX + height) : ME_TRIGGER_PX;
+}
+
+/** A page opened over the one you are on: lit while it shows, pressed again it returns to that one (togglePage). */
+function PageToggle({ viewId, label, testId, children }: { viewId: 'automations' | 'session-history'; label: string; testId: string; children: ReactNode }) {
+  const shown = isCurrentView(useWorkspaceSlots().pageView, viewId);
+  return (
+    <Hint label={label} side="top">
+      <IconButton size="md" tone="strong" className="!size-7" aria-label={label} aria-pressed={shown} on={shown}
+        onClick={() => togglePage(viewId)} data-testid={testId}>
+        {children}
+      </IconButton>
+    </Hint>
+  );
 }
 
 /**
@@ -311,56 +324,27 @@ function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
  */
 export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const { translate } = useSessionMessages();
-  const { navigate } = useNavigate();
-  const { pageView: currentView } = useWorkspaceSlots();
   const railLayout = useLeftRailLayout();
   const controlsRef = useSidebarProgressFollow<HTMLDivElement>(followNames);
   const footRef = useSidebarProgressFollow<HTMLDivElement>(followFoot);
-  const scheduledLabel = translate('sidebar.scheduled');
-  const scheduledShown = isCurrentView(currentView, 'automations');
-  const historyLabel = translate('sidebar.sessionHistory');
-  const historyShown = isCurrentView(currentView, 'session-history');
   return (
+    <>
+    {/* @@@own-server - the rail has no room at the head's end, so the mark sits above the bell. */}
+    {railLayout && <div className="gg-own-rail"><OwnServerButton size="md" /></div>}
     <div
       ref={footRef}
-      className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1')}
+      className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1 [&>[data-notification-slot]]:-mr-[6px]')}
       data-sidebar-foot=""
     >
       <MeSlot rail={railLayout} />
       {!railLayout && (
         <div ref={controlsRef} className="flex shrink-0 items-center gap-1">
-          <Hint label={scheduledLabel} side="top">
-            <IconButton
-              size="md"
-              tone="strong"
-              className="!size-7"
-              aria-label={scheduledLabel}
-              aria-current={scheduledShown ? 'page' : undefined}
-              on={scheduledShown}
-              onClick={() => navigate('automations')}
-              data-testid="sidebar-scheduled"
-            >
-              <Clock />
-            </IconButton>
-          </Hint>
-          <Hint label={historyLabel} side="top">
-            {/* The button toggles back through the same navigation as the shell's back button. */}
-            <IconButton
-              size="md"
-              tone="strong"
-              className="!size-7"
-              aria-label={historyLabel}
-              aria-pressed={historyShown}
-              on={historyShown}
-              onClick={() => (historyShown ? navigateBack(appState.history.canGoBack) : navigate('session-history'))}
-              data-testid="sidebar-session-history"
-            >
-              <Archive />
-            </IconButton>
-          </Hint>
+          <PageToggle viewId="automations" label={translate('sidebar.scheduled')} testId="sidebar-scheduled"><Clock /></PageToggle>
+          <PageToggle viewId="session-history" label={translate('sidebar.sessionHistory')} testId="sidebar-session-history"><Archive /></PageToggle>
         </div>
       )}
       <NotificationSlot part="toggle" tone="strong" />
     </div>
+    </>
   );
 });

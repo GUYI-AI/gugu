@@ -64,7 +64,7 @@ import { useSessionSchedules } from '@renderer/features/automations/use-session-
 import { toComposerPermission } from './composer-permission';
 import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
-import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
+import { PasswordRequestDock, SessionPasswordRequest, useRunAwaitingAnswer } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
 import { runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
@@ -289,9 +289,12 @@ export const ComposerForStore = observer(function ComposerForStore({
   const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements,
     note => store.setDraftText(appendToDraft(store.draftText, note)));
   const resolveHostAsk = hostBand?.resolve;
+  const run = useRunAwaitingAnswer(store.runtimeSessionId, store.hostSettlements);
   const permissionRequest =
     hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
+  // A tool approval is answered first; a run's card takes the composer once none is waiting.
+  const heldRun = permissionRequest ? null : run;
   const handleResolvePermission = useCallback(
     (optionId: string, note?: string) => {
       if (resolveHostAsk) return resolveHostAsk(optionId, note);
@@ -1099,6 +1102,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   // 换了模型、新模型还没报读数:记录里那份已用量,分母换成此刻模型的窗口(recordedContextUsage)。
   const usage = store.usageIn(selectedModelOption ? sessionModelOptions?.[selectedModelOption]?.modelFeatures?.contextWindowSize : undefined);
   const a = store.affordances;
+  const attachmentFailed = attachments.some(att => att.state === 'error');
 
   return createPortal(
     <>
@@ -1159,21 +1163,18 @@ export const ComposerForStore = observer(function ComposerForStore({
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
-      <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
-      {promptEditor.preview}
+      <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={heldRun?.requestId} />
+      <VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
+        reachable={callMachine === null || callMachine === thisDeviceId} anchor={composerSlot} />
       <ChatComposer
-        beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient && (callMachine === null || callMachine === thisDeviceId))} anchor={composerSlot} />}
+        above={promptEditor.preview}
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}
-        notice={
-          attachments.some(att => att.state === 'error')
-            ? { variant: 'error', message: translate('composer.attachmentBlocked') }
-            : undefined
-        }
         // Store owns both live sending and pre-session queue admission.
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
-        canSubmit={composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
+        // A failed file holds the message back (send-composer-input.ts): the button says so instead of doing nothing.
+        canSubmit={!attachmentFailed && composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
           membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}
@@ -1183,6 +1184,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         onSubmitWhileWorking={(value, chord) => submitCommandOrPrompt(value, chord === 'enter')}
         onStop={a.canCancel ? handleStop : undefined}
         permissionRequest={permissionRequest}
+        takeover={heldRun ? <PasswordRequestDock key={heldRun.requestId} request={heldRun} /> : undefined}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
         agentName={agents?.find((agent) => agent.id === providerId)?.name ?? undefined}

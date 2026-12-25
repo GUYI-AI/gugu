@@ -8,13 +8,14 @@ import { platform } from '../platform'
 import { FullScreenLoader } from './FullScreenLoader'
 import { prewarmEmdashAssets } from './sessionpage/EmdashSessionFrame'
 import { Button } from './ui/Button'
+import './ViewStateGate.css'
 
 /**
  * @@@view-state-gate - nothing of an account is drawn before its view state is here (@@@view-state-held): drawn over
  * entries not read, the page would write empty ones over what the person left.
  */
 export function ViewStateGate({ account, children }: { account: string; children: ReactNode }) {
-  const { t } = useTranslation(['main', 'team'])
+  const { t } = useTranslation('main')
   const { logout } = useAuth()
   const held = useSelect(viewStateCache.changes, () => viewStateCache.holds(account))
   const failed = useSelect(viewStateFailed, (failedAccount) => failedAccount === account)
@@ -26,11 +27,11 @@ export function ViewStateGate({ account, children }: { account: string; children
   if (held) return children
   if (!failed) return <FullScreenLoader />
   return (
-    <div className="gg-team-access-blocker" role="alert" data-testid="view-state-failed">
+    <div className="gg-view-state-failed" role="alert" data-testid="view-state-failed">
       <p>{t('shell.accountDataFailed')}</p>
       <div>
-        <Button onClick={() => setAttempt((n) => n + 1)}>{t('retry', { ns: 'team' })}</Button>
-        <Button variant="ghost" onClick={() => { void logout() }}>{t('returnLogin', { ns: 'team' })}</Button>
+        <Button onClick={() => setAttempt((n) => n + 1)}>{t('shell.accountDataRetry')}</Button>
+        <Button variant="ghost" onClick={() => { void logout() }}>{t('shell.accountDataSignOut')}</Button>
       </div>
     </div>
   )

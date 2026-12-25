@@ -103,6 +103,15 @@ export class AcpChatResourceManager {
 
 const _registry = new Map<string, AcpChatResourceManager>();
 
+/**
+ * The account's page went away: every chat store goes now, still retained or not. They are keyed by session id and bound
+ * to that account's host, so kept ones are handed back to it on its return (gugu-dev#3014).
+ */
+export function disposeAcpChatResources(): void {
+  for (const manager of _registry.values()) manager.dispose();
+  _registry.clear();
+}
+
 function disposeTransientStoresOnPageTeardown(): void {
   for (const manager of _registry.values()) {
     for (const sessionId of manager.sessionIds()) {

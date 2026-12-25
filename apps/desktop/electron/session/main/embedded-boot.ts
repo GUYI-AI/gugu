@@ -28,6 +28,7 @@ import './core/automations/actions/deliverToAgent' // load order only: used by .
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
+import { deviceKind } from '../../../shared/device-kind'
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
 import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
@@ -230,6 +231,7 @@ export {
   type PlatformModelCatalogResolver,
   type PlatformModelCatalogSnapshot,
 } from '@main/core/agents/platform-model-catalog-hook'
+export { setPlatformDraftResolver } from '@main/core/pull-requests/draft/platform-draft-hook'
 // @@@sessionpage TASKPAGE-FUSION — re-export the MCP-injector setter on the module boundary so the gugu
 // host can give session-page codex sessions the gugu MCP send tool + gugu identity at session start.
 export { sessionLife }
@@ -355,7 +357,8 @@ setTabAppManifestReader((id) => appsService().list().extensions.find(({ manifest
 
 export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
-  if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
+  // 账号各在自己进程里时,本机账号进程也按 server 起,但它有窗口(经本机链路):和桌面走同一条。
+  if (HEADLESS_SERVER && deviceKind() === 'server') setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
   else setRemoteSessionViewers(sharedRemotePaneRoute())
   const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })
@@ -646,6 +649,7 @@ export { captureSessionpageProjectionViewer }
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'
+export { sessionsLeavingInterrupts, stopTerminalsBeforeLeaving } from './core/sessions/account-leave'
 
 /** Refresh the account heartbeat at authorization boundaries, without waiting
  * for the periodic report. The connection service belongs to this bundle. */

@@ -268,3 +268,7 @@
   font-weight: var(--font-weight-regular);
   min-width: var(--gg-phone-tail-min);
 }
+
+/* @@@private-name - a name shown as my alias for someone is for my eyes: it stays out of a selection, so quoting, commenting
+ * on or copying words picked in a message cannot send it. Inside message text itself a person keeps their own name. */
+[data-private-name] { user-select: none; -webkit-user-select: none; }

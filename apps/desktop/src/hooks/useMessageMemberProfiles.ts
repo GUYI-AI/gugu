@@ -4,7 +4,8 @@ import type { AgentDisplayStatus, ChatItem, GroupCollabSnapshot, MessageItem } f
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { Identity } from '../lib/displayIdentity'
 import type { MemberProfileCardModel } from '../components/MemberProfileCard'
-import { buildMemberProfileMap, toIdentityProfile } from '../components/memberProfileModels'
+import { buildMemberProfileMap, toIdentityProfile, withMyAliases } from '../components/memberProfileModels'
+import { useContactAliases } from './useContactAliases'
 import { useStructurallyShared } from './useStructurallyShared'
 
 /**
@@ -21,7 +22,7 @@ export function useMessageMemberProfiles({ chat, userId, roster, agentStatuses, 
   messages: readonly MessageItem[]
 }): Record<string, MemberProfileCardModel> {
   const peer = useConversationPeer(chat, identitiesById)
-  return useStructurallyShared(useMemo((): Record<string, MemberProfileCardModel> => {
+  const profiles = useMemo((): Record<string, MemberProfileCardModel> => {
     if (chat && isRoomChat(chat.kind)) return buildMemberProfileMap(roster, identitiesById, agentStatuses, messages) // 退群成员的消息、@ 过的已退群成员也要有名字 (#5610/#2383)
     if (!chat || !userId) return {}
     const profiles: Record<string, MemberProfileCardModel> = {}
@@ -33,5 +34,7 @@ export function useMessageMemberProfiles({ chat, userId, roster, agentStatuses, 
       profiles[profile.id] = profile
     }
     return profiles
-  }, [agentStatuses, chat, identitiesById, messages, roster, peer, userId]))
+  }, [agentStatuses, chat, identitiesById, messages, roster, peer, userId])
+  const aliases = useContactAliases()
+  return useStructurallyShared(useMemo(() => Object.fromEntries(Object.entries(profiles).map(([id, profile]) => [id, withMyAliases(profile, aliases)])), [profiles, aliases]))
 }

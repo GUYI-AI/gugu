@@ -15,6 +15,8 @@ import { ContactsSectionState } from './contacts/ContactsSectionState'
 import { SearchField } from './ui/SearchField'
 import { Pane, PaneHeader } from './ui/Pane'
 import { IconButton } from './ui/IconButton'
+import { useBackLayer } from './ui/sheetStack'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { CreateGroupChatSheet } from './CreateGroupChatModal'
@@ -28,10 +30,10 @@ import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
 import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
 import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
-import { phoneRunningRows } from '@/mobile/phoneRunningRows'
+import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
-import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -55,6 +57,9 @@ import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { useConversationSelection } from './chat/selection/useConversationSelection'
+import { ConversationSelectionBar, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
+import { PhoneSelectionHeader } from './chat/selection/PhoneSelectionHeader'
 
 
 const chatListLog = rendererLogger('chat/list')
@@ -186,12 +191,6 @@ export function ChatListPanel({
   }
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)
-  // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
-  // the peers of the private chats. A group row draws none, so its agent members are not followed here.
-  const followed = useMemo(() => mobile ? membership.agentIds.concat([...agentHomes.bornIn.keys()]) : membership.agentIds,
-    [mobile, agentHomes.bornIn, membership.agentIds])
-  const agentStatuses = useAgentDisplayStatuses(followed)
-  const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   const [showGroupModal, setShowGroupModal] = useState<boolean | string>(false)
   const [showAddFriendModal, setShowAddFriendModal] = useState(false)
   // gugu-dev#181 会话页的新建群聊、添加联系人(侧栏「对话」页那两行、⌘K 面板)开的是侧栏那一份的这两个弹窗:
@@ -229,6 +228,12 @@ export function ChatListPanel({
   const living = useMemo(() => livingActivity(chats, roomAgentActivity), [chats, roomAgentActivity])
   const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
+  // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
+  // the peers of the private chats. A group row draws none; only the phone's running count follows group members.
+  const groupSeats = useGroupAgentSeats(mobile ? chats : [], activityOf)
+  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat()), [groupSeats, membership.agentIds])
+  const agentStatuses = useAgentDisplayStatuses(followed)
+  const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
   const listQuery = searchQuery
   // 高亮哪一行:侧栏那一份认会话页正看着的那块对话,对话页那一份认它自己打开的那条。
@@ -266,7 +271,7 @@ export function ChatListPanel({
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedMatches = pinnedChats.filter(matchesFilters)
   const normalMatches = normalChats.filter(matchesFilters)
-  const running = mobile ? phoneRunningRows(chats, pinnedMatches.concat(normalMatches), agentStatuses, agentHomes.bornIn) : null
+  const running = mobile ? phoneRunningRows(pinnedMatches.concat(normalMatches), agentStatuses, groupSeats) : null
   const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
   const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
@@ -279,6 +284,11 @@ export function ChatListPanel({
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
+  const selection = useConversationSelection(visibleChatIds)
+  const exitSelection = selection.exit
+  // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
+  const listAway = hidden || (mobile && !chatsShown)
+  useEffect(() => { if (listAway) exitSelection() }, [listAway, exitSelection])
 
   useEffect(() => {
     if (!mobile || inSidebar) return
@@ -320,8 +330,8 @@ export function ChatListPanel({
   const keyDown = useStableHandler((event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => handleChatKeyDown(event, chat))
   // Windows exist in the desktop sidebar only (the row's double-click; its first click already opened the row as usual).
   const windows = inSidebar && !mobile
-  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openInWindow: windows ? openRowInWindow : undefined, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
-    [activate, windows, openRowInWindow, pin, unpinFromSidebar, setLevel, remove, keyDown])
+  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openInWindow: windows ? openRowInWindow : undefined, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, select: selection.enter, toggle: selection.toggle, focus: setFocusedChatId, keyDown }),
+    [activate, windows, openRowInWindow, pin, unpinFromSidebar, setLevel, remove, selection.enter, selection.toggle, keyDown])
   const renderChatRow =(chat: ChatItem, join?: SidebarJoin) => {
     return (
       <ChatRow
@@ -340,6 +350,7 @@ export function ChatListPanel({
         actions={rowActions}
         pinnedHome={pinOf.get(chat.id)?.home?.name}
         pinnedSessionId={pinOf.get(chat.id)?.sessionId}
+        picked={selection.active ? selection.has(chat.id) : undefined}
       />
     )
   }
@@ -549,6 +560,7 @@ export function ChatListPanel({
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
+      if (selection.active) return selection.toggle(chat.id)
       activateChatRow(chat)
       return
     }
@@ -566,7 +578,7 @@ export function ChatListPanel({
     sessionPage.openChat(chatId, false)
   }
   const list = (
-    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
+    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined} data-selecting={mobile && selection.active ? '' : undefined} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
       {loadingChats && (
         <div style={LOADING_STATE_STYLE}>
@@ -574,10 +586,10 @@ export function ChatListPanel({
         </div>
       )}
 
-      {!hasSearchQuery && lead}
+      {!hasSearchQuery && !selection.active && lead}
 
       {listReadFailed && !hasSearchQuery && (
-        <ContactsSectionState status="error" isEmpty align="center" onRetry={() => { void refreshChats() }} />
+        <ContactsSectionState status="error" isEmpty align="center" failed={t('panel.chatsUnread', { ns: 'contacts' })} onRetry={() => refreshChats()} />
       )}
 
       {!inSidebar && !lead && !filtering && !runningOnly && !loadingChats && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
@@ -624,8 +636,12 @@ export function ChatListPanel({
 
     </div>
   )
+  const selectionActions = !selection.active || listAway ? null : mobile
+    ? <PhoneConversationSelectionActions selectedIds={selection.selected} />
+    : <ConversationSelectionBar selectedIds={selection.selected} listRef={listboxRef} onSelectAll={selection.selectAll} onExit={selection.exit} />
   const dialogs = (
     <>
+      {selectionActions}
       <Sheet open={showAddFriendModal} onClose={() => setShowAddFriendModal(false)} desktopWidth="360px" desktopMaxHeight="480px" ariaLabel={t('chatList.addContact')}>
         {showAddFriendModal ? <AddFriendContent onClose={() => setShowAddFriendModal(false)} /> : null}
       </Sheet>
@@ -639,7 +655,7 @@ export function ChatListPanel({
   const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
-      <PaneHeader
+      {mobile && selection.active ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} /> : <PaneHeader
         title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
@@ -698,11 +714,11 @@ export function ChatListPanel({
             </DropdownMenu.Root>
           </>
         }
-      />
+      />}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <NotificationListSwap active={chatsShown && !hidden}>
-          {mobile && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
+          {mobile && !selection.active && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
           {!mobile && (
             <SearchField
               ref={searchInputRef}
@@ -730,6 +746,9 @@ export function ChatListPanel({
  */
 function NotificationListSwap({ active, children }: { active: boolean; children: ReactNode }) {
   const open = useSidebarNotificationsOpen()
+  // The phone's list is a page of its own here, so Android Back leaves it as its own back pill does. `active` is off while a
+  // conversation covers it: Back then belongs to that conversation.
+  useBackLayer(() => setSidebarNotificationsOpen(false), useMobileShell() && open && active)
   return <>
     <div data-notification-original-list="" className="flex min-h-0 flex-1 flex-col" style={open ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
       {children}

@@ -15,6 +15,7 @@
 import { ATTACH_EXIT, OPEN_EXTERNAL_CALL } from '../foundation/server/attach-protocol'
 import { callAccountProcess, accountRequestError } from './account-call'
 import { readServerAccount } from './server-layout'
+import { cliText } from './cli-text'
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -32,11 +33,11 @@ export function parseOpenUrlArgs(
     else if (!literal && arg.startsWith('--account=')) account = arg.slice('--account='.length)
     else rest.push(arg)
   }
-  if (account !== null && !ID.test(account)) return { error: '--account 后面要写账号 id' }
+  if (account !== null && !ID.test(account)) return { error: cliText().accountNeedsId }
   const fromEnv = env.GUGU_SERVER_ACCOUNT?.trim()
   if (account === null && fromEnv && ID.test(fromEnv)) account = fromEnv
   const target = rest[0]?.trim() ?? ''
-  if (!target) return { error: '用法:gugu-server open-url <网址或文件>' }
+  if (!target) return { error: cliText().usageOpenUrl }
   return { account, target }
 }
 

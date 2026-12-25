@@ -248,22 +248,13 @@ export const electronPlatform: AppPlatform = {
   async shareToApps() {
     throw unavailable('Share to other apps')
   },
-  async prepareAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.prepareAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.prepareAccountIdentityMigration(ownerId)
-  },
-  async finishAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.finishAccountIdentityMigration(ownerId)
-  },
   // Present only when main decides sign-outs (accounts in their own processes): the coordinator picks its way by it.
   commitAccountSignOut: globalThis.window?.electronAPI?.commitAccountSignOut,
   listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
   describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
   renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
+  leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')
@@ -273,11 +264,6 @@ export const electronPlatform: AppPlatform = {
     const api = electronApi()
     if (!api?.clearHumanAuthSession) throw unavailable('Local human auth session')
     await api.clearHumanAuthSession(reason)
-  },
-  notifyScheduledTasksChanged() {
-    const api = electronApi()
-    if (!api?.notifyScheduledTasksChanged) throw unavailable('Device runtime notification')
-    api.notifyScheduledTasksChanged()
   },
   getPathForFile(file) {
     return electronApi()?.getPathForFile(file) ?? ''

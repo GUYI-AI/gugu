@@ -142,6 +142,13 @@ final class GuguIOSHostService {
             }
         } catch { completion(.failure(error)) }
     }
+    /// @@@local-exit-host - The sign-in leaves this phone (sign-out, or another login stored over it), and its host can only
+    /// be stopped here. Left configured, the next account had to retire it with the sign-in that is gone, which never
+    /// succeeds: no account's host started again until the app restarted.
+    func abandonForLocalExit() {
+        adapter.sealForLocalExit()
+        backend.abandonForLocalExit()
+    }
     func authSession(_ options: [String: Any], completion: @escaping (Result<[String: Any], Error>) -> Void) {
         do {
             try Self.keys(options, allowed: ["action"])

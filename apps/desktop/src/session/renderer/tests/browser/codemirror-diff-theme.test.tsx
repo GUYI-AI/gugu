@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { CodeMirrorDiffEditor } from '@renderer/lib/codemirror/diff-editor';
 import { loadLanguage } from '@renderer/lib/codemirror/languages';
 import { ThemeContext } from '@renderer/lib/providers/theme-context';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { TextModel } from '@renderer/lib/text-model/text-model';
 import type { DiffViewState } from '@renderer/lib/editor/diff-view-state';
 import { isMacHost } from '@shared/host-os';
@@ -78,6 +79,27 @@ it.each(['split', 'unified'] as const)('%s: switching themes keeps the focused e
   }
   runScopeHandlers(current, new KeyboardEvent('keydown', { key: 'z', [isMacHost() ? 'metaKey' : 'ctrlKey']: true }), 'editor');
   expect(current.state.doc.toString()).toBe('Start\nUpdated text\nEnd');
+});
+
+it('unified: every line starts at one edge, with its number beside it below folded lines too', async () => {
+  const { show, views } = mount();
+  const kept = Array.from({ length: 12 }, (_, line) => `kept ${line + 1}`).join('\n');
+  models.set(original, new TextModel(original, 'plaintext', `${kept}\nbefore\nend`));
+  models.set(modified, new TextModel(modified, 'plaintext', `${kept}\nafter\nend`));
+  show('emlight', 'unified');
+  await expect.poll(() => views()[0]?.dom.querySelector('.cm-collapsedLines')?.textContent).toBe(translateSessionMessage('code.unchangedLines', { count: 9 }));
+  const { dom } = views()[0]!;
+  const start = (node: Element) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
+  const lines = [...dom.querySelectorAll('.cm-line, .cm-deletedLine')];
+  expect(lines.map(line => line.textContent)).toEqual(['kept 10', 'kept 11', 'kept 12', 'before', 'after', 'end']);
+  expect(new Set(lines.map(line => Math.round(start(line).left))).size).toBe(1);
+  const numbers = () => [...dom.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter(node => node.getBoundingClientRect().height > 0);
+  const numberOf = (text: string) => numbers().find(node => node.textContent === text)!.getBoundingClientRect().top;
+  const lineOf = (text: string) => lines.find(node => node.textContent === text)!.getBoundingClientRect().top;
+  // The editor places its numbers a frame after its lines.
+  for (const [number, text] of [['10', 'kept 10'], ['13', 'after'], ['14', 'end']] as const) {
+    await expect.poll(() => Math.round(numberOf(number) - lineOf(text))).toBe(0);
+  }
 });
 
 it('uses the latest theme when the language arrives, rebuilding only for a different layout or file', async () => {

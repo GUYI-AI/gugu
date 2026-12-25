@@ -81,7 +81,7 @@ export function folderRuleDetail(code: string | null | undefined, details: strin
 
 /**
  * What attachments/* said a refusal was, in the codes an App branches on. A folder's own refusal comes through as the
- * database's hint (gugu-supabase: the function passes `workspace_*` on), read as every door's is (`FOLDER_CODES`); the
+ * database's hint (gugu-backend: the function passes `workspace_*` on), read as every door's is (`FOLDER_CODES`); the
  * function's own codes after that. An upload it no longer has is this side's failure, not a file that is not there.
  */
 const ATTACHMENTS_CODES: Readonly<Record<string, AppFileError['code']>> = {

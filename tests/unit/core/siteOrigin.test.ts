@@ -43,6 +43,14 @@ describe('one site origin for every site link', () => {
     expect(releaseNotesPageUrl('darwin')).toBe('https://chat.example.org/help/release-notes/macos/')
   })
 
+  it('hands a sign-in back to the scheme of this build\'s tier, and to no other tier\'s', () => {
+    build(undefined)
+    vi.stubGlobal('__GUGU_TIER__', 'acceptance-local')
+    const own = `gugu-acceptance-local://auth/callback?gugu_oauth_attempt=${ATTEMPT}`
+    expect(isOAuthAttemptRedirect(oauthHandoffRedirect(own), 'gugu-acceptance-local://auth/callback')).toBe(true)
+    expect(() => oauthHandoffRedirect(`gugu-acceptance-other://auth/callback?gugu_oauth_attempt=${ATTEMPT}`)).toThrow()
+  })
+
   it('has no site, and no link to the official one, when the build sets it empty', async () => {
     build('')
     expect(siteOrigin()).toBeNull()

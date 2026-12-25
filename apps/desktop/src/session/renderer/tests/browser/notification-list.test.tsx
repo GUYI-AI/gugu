@@ -11,11 +11,14 @@ import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
 import { addEntry, entryOf, setRequestNotifications } from '@/lib/notification-center'
+import { passwordVault } from '@/lib/passwordBetaNotifications'
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { pressSystemBack } from '../../../../../../../tests/support/systemBack'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
+import '@/i18n/registerSettingsCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/mobile/phone-shell.css'
@@ -110,6 +113,32 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   await until('the original list has its viewport again', () => getComputedStyle(original).contentVisibility !== 'hidden')
   expect(scroller.clientHeight).toBe(height)
   expect(scroller.scrollTop).toBe(87)
+})
+
+it('Android Back leaves the phone\'s notification list, and not while a conversation covers it', async () => {
+  state.mobile = true
+  await page.viewport(360, 844)
+  harness.container.style.cssText = 'width:360px;height:700px;display:flex'
+  harness.container.setAttribute('data-phone-shell', '')
+  let cover!: (hidden: boolean) => void
+  function Shell() {
+    const [hidden, setHidden] = useState(false)
+    cover = setHidden
+    return <><ChatListPanel mobile hidden={hidden} /><NeedsYouHost /></>
+  }
+  await renderWithAppProviders(harness, <Shell />, { chat: { chats: [chat({ id: 'c', kind: 'group', name: 'Group' })] } })
+  const list = () => harness.container.querySelector('[data-testid="notification-list"]')
+  const bell = () => harness.container.querySelector<HTMLButtonElement>('[data-testid="notification-toggle"]')!
+  await until('the bell is up', () => !!bell())
+  expect(await pressSystemBack(), 'nothing open on the root page: the app exits').toBe(false)
+  await userEvent.click(bell())
+  await until('the list is open', () => !!list())
+  await act(async () => cover(true))
+  expect(await pressSystemBack(), 'a conversation over the list: the key is its own').toBe(false)
+  await act(async () => cover(false))
+  await until('the list is back', () => !!list())
+  expect(await pressSystemBack()).toBe(true)
+  await until('the list closed', () => !list() && bell().getAttribute('aria-pressed') === 'false')
 })
 
 // textContent reads 「99+」 even when the chip draws 「9…」: a count is whole when nothing in it is cut.
@@ -259,4 +288,29 @@ it('keeps the desktop notification panel and its first row in place when all ent
   await expect.element(action).not.toBeVisible()
   expect(entryOf(key)?.read).toBe(true)
   expect(layout()).toEqual(before)
+})
+
+it.each([
+  ['a run', { kind: 'run', name: 'Check the key' }, 'Asks to run "Check the key" with your secrets'],
+  ['a save', { kind: 'save' }, 'Asks to save a password for api.example.test'],
+  ['a fill', { id: 'c' }, 'Asks to use your password for api.example.test'],
+  ['a fill for an Agent on another machine', { id: 'c', deviceId: 'vault-computer' }, 'Asks to use your password for api.example.test'],
+])('says on the session\'s own line what %s of a saved password asks, and adds no second one', async (_, asked, words) => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const request = { requestId: 'request-1', origin: 'https://api.example.test', agent: 'user:a', agentName: 'Agent', sessionId: 'task-0', deviceId: 'host', ...asked } as never
+  const kind = (asked as { kind?: string }).kind
+  const snapshot = { items: [], approvals: kind ? [] : [request], saves: kind === 'save' ? [request] : [], runs: kind === 'run' ? [request] : [] }
+  window.passwordVaultBeta = { invoke: async () => ({ ok: true, snapshot }), subscribe: () => () => undefined }
+  try {
+    await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
+    await act(async () => { await passwordVault.refresh() })
+    await userEvent.click(page.getByTestId('notification-toggle'))
+    const line = () => document.querySelector<HTMLElement>('[data-notification="agent:host/task-0"]')
+    await until('the line says what is asked', () => !!line()?.textContent?.includes(words))
+    expect([...document.querySelectorAll('[data-notification]')].filter(row => row.textContent?.includes(words))).toHaveLength(1)
+    expect(document.querySelector('[data-notification^="password:"]')).toBeNull()
+    expect(document.querySelector('[data-notification="agent:host/task-1"]')?.textContent).not.toContain(words)
+  } finally { delete window.passwordVaultBeta }
 })

@@ -1,6 +1,8 @@
 // @@@6357 working 栏悬浮卡 MessagePreview:版式照 assistant-ui SharedConversation,浮层档 tokens,
 // 承载信息的字只用 --fg / --text-secondary(tertiary 过不了 AA)。
 import { metadataSeparator } from '@/i18n/format'
+import { shownAs } from '@/lib/contactDisplayName'
+import { useContactAliases } from '@/hooks/useContactAliases'
 import { useEffect } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +24,9 @@ import { formatRelativeTime } from '../lib/relativeTime'
 import { useAgentMessagePreview } from '../hooks/useAgentMessagePreview'
 import type { RunningToken } from './RunningTokenBar'
 import { useActivityPreviewText } from '../hooks/useActivityPreviewText'
+import { messageFileRefOf, parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels'
+import { quoteLineText } from './chat/quoteLineText'
 import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-activity'
 
 // Base UI supplies the anchor/visual-viewport budget for both phone presses and desktop hover. The surface (face, radius,
@@ -132,15 +137,19 @@ function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) 
   return blocks
 }
 
-/** A card or widget message stores JSON; what it says is its `text`. */
-function promptWords(message: PromptMessage, unknown: string) {
-  if (message.content_type === 'card') return parseComposerCard(message.content)?.text ?? unknown
-  if (message.content_type === 'widget') return parseWidgetMessage(message.content)?.text ?? unknown
-  return message.content
+/** What a prompt says, never how its row is stored: a card or widget's `text`, a voice message's words, the caption
+ *  sent with files, else the one line a quote of the file shows. */
+function promptWords(message: PromptMessage, t: TFunction<'messaging'>) {
+  if (message.content_type === 'card') return parseComposerCard(message.content)?.text ?? t('forward.preview.card')
+  if (message.content_type === 'widget') return parseWidgetMessage(message.content)?.text ?? t('forward.preview.card')
+  if (message.content_type !== 'attachment') return message.content
+  return attachmentWords(message.content, parseAttachmentContent(message.content, messageFileRefOf({ id: message.id }))?.caption)
+    ?? quoteLineText(t, message).text
 }
 
 function BlockView({ block, senderName }: { block: Block; senderName: (id: string | null) => string }) {
   const { t } = useTranslation('agents')
+  const { t: messaging } = useTranslation('messaging')
   if (block.kind === 'activity') return <div className="mp-mono" data-preview-entry="activity">{block.text}</div>
   if (block.kind === 'prompt') {
     const { message } = block
@@ -148,7 +157,7 @@ function BlockView({ block, senderName }: { block: Block; senderName: (id: strin
     return (
       <div className="mp-prompt" data-preview-entry="prompt" data-preview-prompt={failed ? 'failed' : message ? undefined : 'elsewhere'}>
         {message && !failed && <span className="mp-prompt-who">{senderName(message.sender_user_id)}</span>}
-        <div className="mp-prompt-body">{failed ? t('runtime.messagePreview.promptFailed') : message ? promptWords(message, t('messaging:forward.preview.card')) : t('runtime.messagePreview.promptElsewhere')}</div>
+        <div className="mp-prompt-body">{failed ? t('runtime.messagePreview.promptFailed') : message ? promptWords(message, messaging) : t('runtime.messagePreview.promptElsewhere')}</div>
         {!failed && <RefreshFailed error={block.failed} />}
       </div>
     )
@@ -210,7 +219,8 @@ export function MessagePreviewCard({
   const hostLabel = hostDeviceId ? devices.find(device => device.device_id === hostDeviceId)?.label.trim() : undefined
   const { messages, identitiesById } = useChatStore()
   const identity = (id: string): (typeof identitiesById)[string] | undefined => identitiesById[id]
-  const displayName = useShownAgentName({ name: rawDisplayName, createdAt: identity(token.id)?.created_at ?? undefined })
+  const aliases = useContactAliases()
+  const displayName = shownAs(useShownAgentName({ name: rawDisplayName, createdAt: identity(token.id)?.created_at ?? undefined }), aliases[token.id])
   const promptIds = (preview?.entries ?? []).flatMap((entry) =>
     entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
   )
@@ -224,7 +234,7 @@ export function MessagePreviewCard({
     const sender = identity(id)
     return { name: sender?.display_name ?? '', createdAt: sender?.type === 'agent' ? sender.created_at ?? undefined : undefined }
   }))
-  const senderName = (id: string | null) => id ? senderNames[senderIds.indexOf(id)] ?? '' : ''
+  const senderName = (id: string | null) => id ? shownAs(senderNames[senderIds.indexOf(id)] ?? '', aliases[id]) : ''
   const meta = [t(`runtime.stateWord.${token.stateKey}`),
     token.toolCount > 0 ? `${token.toolCount} ${t('runtime.toolCallUnit')}` : null, formatRelativeTime(token.lastActiveAt) ?? t('runtime.justNow'),
   ].filter(Boolean).join(metadataSeparator())

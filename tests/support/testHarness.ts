@@ -7,7 +7,7 @@ import { hasProfile, type ContactUser, type ContactWithProfile } from '@gugu/cor
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
 import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
-import { ChatStoreProvider, useDraftQuotesStore } from '../../apps/desktop/src/store/chatContext'
+import { ChatStoreProvider, useDraftStore } from '../../apps/desktop/src/store/chatContext'
 import { createShellTabStore, ShellTabContext } from '../../apps/desktop/src/lib/shellTab'
 import type { SidebarTab } from '../../packages/core/src/shared/enums/sidebarTabModels'
 import type { ChatContextValue } from '../../apps/desktop/src/store/chatContext'
@@ -67,8 +67,8 @@ function authUser(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 function TestChatStore({ value, children }: { value: ChatContextValue; children?: ReactNode }) {
-  const quotes = useDraftQuotesStore()
-  return createElement(ChatStoreProvider, { value: { ...value, ...quotes } }, children)
+  const { draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } = useDraftStore()
+  return createElement(ChatStoreProvider, { value: { ...value, draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } }, children)
 }
 
 /**
@@ -211,7 +211,7 @@ export function chat(overrides: Partial<ChatItem>): ChatItem {
 export function displayIdentity(id: string, overrides: Partial<DisplayIdentity> = {}): DisplayIdentity {
   return {
     id, type: 'human', display_name: id, avatar: null, gugu_number: null, bio: null,
-    owner_user_id: null, agent_public: null, desired_status: null, device_id: null,
+    owner_user_id: null, desired_status: null, device_id: null,
     category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
     ...overrides,
   }
@@ -288,6 +288,8 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     setDraftQuote: vi.fn(),
     draftWhispers: {},
     setDraftWhisper: vi.fn(),
+    takeDraftAudience: vi.fn(() => ({})),
+    returnDraftAudience: vi.fn(() => true),
     openUnreadChat: vi.fn(async () => {}),
     jumpToUnreadEntry: vi.fn(async () => {}),
     setActiveChatId: vi.fn(),
@@ -339,7 +341,7 @@ export function contact(overrides: Partial<ContactUser>): ContactUser {
 
 /** A contact whose profile was read too (@@@contact-profile). */
 export function contactWithProfile(overrides: Partial<ContactWithProfile>): ContactWithProfile {
-  return { bio: null, agent_public: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
+  return { bio: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
 }
 
 export function contactsStore(overrides: Partial<ContactsContextValue> = {}): ContactsContextValue {
@@ -374,7 +376,6 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     renameGroup: vi.fn(async () => {}),
     deleteGroup: vi.fn(async () => {}),
     updateContactAlias: vi.fn(async () => {}),
-    setAgentPublic: vi.fn(async () => {}),
     setAgentDesiredStatus: vi.fn(async () => {}),
     updateAgentProfile: vi.fn(async () => {}),
     uploadAgentAvatar: vi.fn(async () => {}),
