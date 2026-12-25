@@ -11,7 +11,8 @@ import { DEVICE_ACTION_RESULT_ACK_RPC_TYPE, DEVICE_ACTION_RESULT_EVENT, DEVICE_A
 import type { DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponder'
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 
-installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
+const locale = new HostLocaleStore(() => ['zh-CN'])
+installHostLocaleStore(locale)
 
 let userData: string
 let runtime: ReturnType<typeof createDeviceActionsRuntime>
@@ -28,6 +29,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  locale.apply('zh-CN')
   runtime.dispose()
   rmSync(userData, { recursive: true, force: true })
 })
@@ -63,5 +65,26 @@ it('refuses a remote non-perf action itself, even connected and sent by a caller
 it('answers a remote perf call not_granted, pointing to Device control, when this device has not connected perf', async () => {
   const reply = await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE](call('perf.snapshot', 'c4'), remote())
   // Says where to connect it on that device: Device control, the page with the Connect button.
-  expect(reply).toMatchObject({ result: { ok: false, code: 'not_granted', message: expect.stringMatching(/On that computer, open 咕咕 → Settings → Device control → ".*" → Connect\./) } })
+  expect(reply).toMatchObject({ result: { ok: false, code: 'not_granted', message: expect.stringMatching(/On that computer, open Gugu → Settings → Device control → ".*" → Connect\./) } })
+})
+
+it('says why perf is not allowed in English only when the App is in English, on every path', async () => {
+  locale.apply('en-US')
+  const refused = async (callId: string) => JSON.stringify(await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE](call('perf.snapshot', callId), remote()))
+  const notConnected = await refused('e1')
+  expect(notConnected).toContain('not_granted')
+  expect(notConnected).not.toMatch(/\p{Script=Han}/u)
+
+  await runtime.connect('perf')
+  let release = () => {}
+  capture.mockImplementationOnce((seconds: number) => new Promise((done) => { release = () => done({ seconds, mainThreadBusyMs: 1, longTasks: 0, longTaskMs: 0, sessions: [] }) }))
+  const ctx = remote()
+  await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE](call('perf.capture', 'e2'), ctx)
+  await vi.waitFor(() => expect(capture).toHaveBeenCalled())
+  runtime.disconnect('perf')
+  release()
+  await vi.waitFor(() => expect(ctx.publishEvent).toHaveBeenCalledWith(expect.objectContaining({ type: DEVICE_ACTION_RESULT_EVENT, result: expect.objectContaining({ code: 'revoked' }) })))
+  const withheld = JSON.stringify(ctx.publishEvent.mock.calls)
+  expect(withheld).toContain('the result is withheld')
+  expect(withheld).not.toMatch(/\p{Script=Han}/u)
 })

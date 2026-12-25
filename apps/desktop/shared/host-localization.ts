@@ -322,14 +322,14 @@ const HOST_CATALOG = {
     deviceActionHost: {
       timedOut: '{seconds} 秒内没做完；已请求取消，操作可能部分执行，结果未确认，请先检查结果',
       grantUnknown: '查不到授权',
-      revokedRunning: '执行中授权被撤销:{reason}；已请求取消，操作可能部分执行，结果未确认',
+      revokedRunning: '执行中授权被撤销：{reason}；已请求取消，操作可能部分执行，结果未确认',
       unknownRunning: '{reason}；已请求取消，操作可能部分执行，结果未确认',
       stopped: '已请求取消，操作可能部分执行，结果未确认',
-      revokedDone: '动作已执行,但交结果前授权被撤销,结果不交出:{reason}',
-      unknownDone: '动作已执行,但交结果前查不到授权,结果不交出:{reason}',
-      incomplete: '请求不完整(缺 call_id / action / deadline_at)',
-      callIdTaken: 'call_id 已被这台设备上的另一次调用占用,换一个 call_id 再试',
-      expired: '这次调用到这台设备时已经过了最晚开始时刻,没有执行',
+      revokedDone: '动作已执行，但交结果前授权被撤销，结果不交出：{reason}',
+      unknownDone: '动作已执行，但交结果前查不到授权，结果不交出：{reason}',
+      incomplete: '请求不完整（缺 call_id / action / deadline_at）',
+      callIdTaken: 'call_id 已被这台设备上的另一次调用占用，换一个 call_id 再试',
+      expired: '这次调用到这台设备时已经过了最晚开始时刻，没有执行',
     },
     // What a device action asks the person before it goes ahead. An agent relays the sentence as it is.
     deviceQuestions: {
