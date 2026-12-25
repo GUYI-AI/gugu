@@ -871,7 +871,7 @@ export default {
       "importAll": "全部导入",
       "syncTitle": "同步设置",
       "autoSync": "自动同步",
-      "syncDescription": "启用后自动导入新增内容，已有内容的更新由你确认。",
+      "syncDescription": "启用后自动导入新增内容；只在本机改过的终端配置直接更新，其他已有内容的更新由你确认。",
       "syncPrerequisite": "导入任意应用的数据后可开启",
       "syncScope": "同步范围",
       "customize": "自定义",

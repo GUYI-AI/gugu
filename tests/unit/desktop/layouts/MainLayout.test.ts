@@ -28,6 +28,7 @@ import { installShellIdentityBridge, publishShellIdentity } from '../../../../ap
 import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/retiredAssistant'
 import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
+import { edition } from '@gugu/edition/renderer'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
 const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
@@ -1044,7 +1045,8 @@ describe('MainLayout', () => {
     platformMock.capabilities.sessionHost = false
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     const pages = [...harness.container.querySelectorAll<HTMLElement>('[data-mobile-tab-pager] > [data-mobile-tab-page]')]
-    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
+    const personal = MOBILE_TABS.filter((tab) => tab !== 'team')
+    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(personal)
     const navIds = [AUTOMATION_TEST_IDS.mobileMessagesNav, AUTOMATION_TEST_IDS.mobileContactsNav, AUTOMATION_TEST_IDS.mobileProfileNav]
     const buttons = [...harness.container.querySelectorAll<HTMLElement>('nav button')]
     expect(buttons.map((button) => button.dataset.testid)).toEqual(navIds)
@@ -1053,7 +1055,29 @@ describe('MainLayout', () => {
     expect(buttons[0].textContent).toContain('消息')
     expect(buttons[1].textContent).toContain('伙伴')
     expect(buttons[2].textContent).toContain('我的')
-    expect(MOBILE_TABS).toEqual(['chats', 'contacts', 'settings'])
+    expect(personal).toEqual(['chats', 'contacts', 'settings'])
+  })
+  it('gives an account with an organization a fourth tab, whose other pages put the tab bar away', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    edition.shell.phoneTab = {
+      useEntry: () => ({ label: '团队', pending: 3 }),
+      Page: ({ active, onPushedChange }) => createNode('button', { 'data-testid': 'mock-team-page', 'data-active': active, onClick: () => onPushedChange(true) }),
+    }
+    onTestFinished(() => { delete edition.shell.phoneTab })
+    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    const pager = harness.container.querySelector('[data-mobile-tab-pager]') as HTMLElement
+    expect([...pager.querySelectorAll<HTMLElement>(':scope > [data-mobile-tab-page]')].map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
+    const cell = harness.container.querySelector('[data-testid="' + AUTOMATION_TEST_IDS.mobileTeamNav + '"]') as HTMLElement
+    expect(cell.textContent).toBe('3团队')
+    const page = () => pager.querySelector('[data-testid="mock-team-page"]') as HTMLElement
+    expect(page().dataset.active).toBe('false')
+    await clickElement(cell)
+    expect(page().dataset.active).toBe('true')
+    expect(harness.container.querySelector('[data-phone-tabbar]')).toBeTruthy()
+    await clickElement(page())
+    expect(harness.container.querySelector('[data-phone-tabbar]')).toBeNull()
+    expect(pager.style.overflowX).toBe('hidden')
   })
   it('keeps a single settings page in the pager and locks it only while viewing a detail', async () => {
     platformMock.kind = 'capacitor'
@@ -1151,7 +1175,7 @@ describe('MainLayout', () => {
     platformMock.capabilities.sessionHost = false
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     const pages = [...harness.container.querySelectorAll<HTMLElement>('[data-mobile-tab-pager] > [data-mobile-tab-page]')]
-    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
+    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS.filter((tab) => tab !== 'team'))
     expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileAssistantNav}"]`)).toBeNull()
   })
   it('keeps global notifications independent of the assistant without prepending attention rows', async () => {

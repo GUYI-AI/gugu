@@ -41,10 +41,8 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
     supportsAutomaticSync: true,
     async scan(deviceId) {
       previews.delete(deviceId)
-      await agentHome.refresh(deviceId, cli)
-      const reading = agentHome.peek(deviceId, cli)
-      if (reading.state === 'error') throw reading.error
-      const home = reading.state === 'value' ? reading.value : null
+      // Read now: `refresh` reads only a home that some surface is showing, and automatic sync runs with none.
+      const home = await agentHome.reread(deviceId, cli)
       if (!home?.sourceReadable) return null
       if (home.needsImport) {
         const available = home.groups.filter(({ count }) => count > 0)
