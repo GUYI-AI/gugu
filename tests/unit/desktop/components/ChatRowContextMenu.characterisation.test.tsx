@@ -13,15 +13,25 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   chats: [] as ChatItem[],
   identities: {} as Record<string, { type: string; id: string; owner_user_id?: string; display_name: string }>,
+  /** What the store holds of an agent's profile; one it does not hold is asked for (`asked`). */
+  profiles: {} as Record<string, { session_archived_at?: string }>,
+  asked: [] as string[],
   friend: undefined as { id: string; display_name: string; avatar: null; alias: string | null } | undefined,
 }))
 
 vi.mock('@/store/chatContext', () => ({
   useChatStore: () => ({
-    chats: mocks.chats, identitiesById: mocks.identities, profilesById: Object.fromEntries(Object.keys(mocks.identities).map(id => [id, { id }])),
+    chats: mocks.chats, identitiesById: mocks.identities, profilesById: mocks.profiles,
   }),
 }))
-vi.mock('@/hooks/useContact', () => ({ useContact: (id: string | null) => mocks.friend?.id === id ? mocks.friend : undefined }))
+vi.mock('@/hooks/useContact', () => ({
+  useContact: (id: string | null) => mocks.friend?.id === id ? mocks.friend : undefined,
+  useMyAgent: (id: string | undefined) => {
+    const profile = id ? mocks.profiles[id] : undefined
+    if (id && !profile) mocks.asked.push(id)
+    return { agent: profile && !profile.session_archived_at ? { id } : undefined }
+  },
+}))
 vi.mock('@/components/contacts/AliasSheet', () => ({
   AliasSheet: ({ name, alias }: { name: string; alias: string | null }) => <div data-testid="alias-sheet">{name}|{alias}</div>,
 }))
@@ -73,6 +83,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.chats = []
   mocks.identities = {}
+  mocks.profiles = {}
+  mocks.asked = []
   retiredAssistantId = null
   // The owned agent entry, as the shell installs it: an agent of mine that is not the retired assistant.
   uninstall = installOwnedAgentEntry({ open: () => false, owns: (id) => id !== retiredAssistantId && mocks.identities[id]?.owner_user_id === 'owner' })
@@ -120,6 +132,7 @@ it('hides the row on this device without archiving, and offers no delete', async
 it('offers rename and confirmed archive for its owned agent', async () => {
   const row = chat({ kind: 'dm', peer_user_id: 'agent' })
   mocks.identities.agent = { type: 'agent', id: 'agent', owner_user_id: 'owner', display_name: 'Fixture Agent' }
+  mocks.profiles.agent = {}
   await render(row)
   expect(button('delete-chat')).toBeNull()
   await act(async () => button('rename-agent')!.click())
@@ -132,9 +145,27 @@ it('offers rename and confirmed archive for its owned agent', async () => {
 it.each(['toast.deletedAgent', null] as const)('forwards the retained-identity result, or stays quiet on cancellation (%s)', async (result) => {
   mocks.archive.mockResolvedValueOnce(result)
   mocks.identities.agent = { type: 'agent', id: 'agent', owner_user_id: 'owner', display_name: 'Fixture Agent' }
+  mocks.profiles.agent = {}
   await render(chat({ kind: 'dm', peer_user_id: 'agent' }))
   await act(async () => button('archive')!.click())
   expect(mocks.toast.mock.calls).toEqual(result ? [[result, 'success']] : [])
+})
+
+it('asks for the profile the list did not bring, with archive in its place and disabled until it is read', async () => {
+  const row = chat({ kind: 'dm', peer_user_id: 'agent' })
+  const actions = () => [...container.querySelectorAll('[data-testid^="conversation-row-"]')].map((item) => item.getAttribute('data-testid'))
+  mocks.identities.agent = { type: 'agent', id: 'agent', owner_user_id: 'owner', display_name: 'Fixture Agent' }
+  await render(row)
+  expect(mocks.asked).toContain('agent')
+  expect(button('archive')?.disabled).toBe(true)
+  const unread = actions()
+  mocks.profiles.agent = {}
+  await render(chat({ kind: 'dm', peer_user_id: 'agent' }))
+  expect(button('archive')?.disabled).toBe(false)
+  expect(actions()).toEqual(unread)
+  mocks.profiles.agent = { session_archived_at: '2026-01-01' }
+  await render(chat({ kind: 'dm', peer_user_id: 'agent' }))
+  expect(button('archive')).toBeNull()
 })
 
 // gugu-dev#2318: the retired assistant's chat stays an archive to open and read; only renaming and archiving the agent go.

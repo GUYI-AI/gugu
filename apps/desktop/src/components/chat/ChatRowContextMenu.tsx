@@ -18,7 +18,7 @@ import { Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { menuTableIcon, menuTableLabel } from '../menuTablePresentation'
 import { showModal } from '@renderer/lib/modal/modal-provider'
 import { isOwnedAgentPeer } from '../../lib/agents/ownedAgentConversation'
-import { useContact } from '../../hooks/useContact'
+import { useContact, useMyAgent } from '../../hooks/useContact'
 import { AliasSheet } from '../contacts/AliasSheet'
 
 const log = rendererLogger('chat/row-menu')
@@ -54,9 +54,10 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   const agent = chat.kind === 'dm' && peer?.type === 'agent'
   // Rename and archive are for an agent of mine as the owned agent entry says: not the retired assistant, whose chat stays an archive to read.
   const ownedAgent = agent && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
-  // Not read yet is not "not archived": the item waits for the profile (the contacts read brings those of my agents that are not archived).
-  const ownedProfile = ownedAgent && profilesById[ownedAgent.id]
-  const canArchive = !!ownedProfile && !ownedProfile.session_archived_at
+  // Whether it is archived already is in its profile, which the list does not bring: the menu reads it. Until then the item
+  // keeps its place, disabled.
+  const { agent: activeAgent } = useMyAgent(ownedAgent?.id)
+  const archive = !ownedAgent ? undefined : activeAgent ? 'ready' as const : profilesById[ownedAgent.id] ? undefined : 'unread' as const
   const name = chatDisplayName(chat, peer?.display_name)
   // A person who is my friend (a non-friend has no alias to set); offered once my name for them is read, ❌ an empty box
   // over a name not read yet.
@@ -87,8 +88,8 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
       },
     })
     // My agent's archive, through the one agent archive confirmation (lib/archiveOwnedAgent), as contacts and its settings.
-    else if (action === 'archive' && ownedAgent && canArchive) {
-      void confirmOwnedAgentArchive(ownedAgent.id, name, removeOwnedAgent).then((archived) => {
+    else if (action === 'archive' && activeAgent) {
+      void confirmOwnedAgentArchive(activeAgent.id, name, removeOwnedAgent).then((archived) => {
         if (archived) toast(t(archived, { ns: 'contacts' }), 'success')
       }, (error: unknown) => {
         log.error({ error: String(error), chatId: chat.id }, 'archive agent failed')
@@ -98,7 +99,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   }
   const state = {
     canHide: conversationCanHide(chat.kind), pinned: chat.is_pinned, pinnedToSidebar: onUnpinFromSidebar !== undefined,
-    notificationsMuted: chat.notification_level === 'none', canRenameAgent: ownedAgent !== undefined, canArchive,
+    notificationsMuted: chat.notification_level === 'none', canRenameAgent: ownedAgent !== undefined, archive,
     hasUnread: hasUnreadInRows(scope) || nativeUnreadTargets(nativeRows, scope, false).length > 0,
     inSplit: onLeaveSplit !== undefined, canOpenWindow: onOpenInWindow !== undefined, canSelect: onSelect !== undefined,
     canSetAlias: friend !== undefined && friend.alias !== undefined,
