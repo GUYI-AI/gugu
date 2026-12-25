@@ -13,6 +13,7 @@ import type {
   StageName,
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
+import { CONNECTION_CHANGED } from '../agents/connection-launches';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
 import { discardable, isCompact, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
@@ -1145,9 +1146,12 @@ export class SessionLife {
         return;
       case 'channel-lost': {
         // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
-        const lostBefore = this.ports.store(sessionId).row(sessionId, effect.seq).failure !== null;
+        // A restart for a changed connection is not a loss: it neither uses that redelivery nor forgets an earlier loss.
+        const earlier = this.ports.store(sessionId).row(sessionId, effect.seq).failure;
+        const restart = result.cause.name === CONNECTION_CHANGED;
+        const lostBefore = !restart && earlier !== null && earlier.name !== CONNECTION_CHANGED;
         this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, nativeReceiptId: null,
-          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: result.cause });
+          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: restart ? earlier ?? result.cause : result.cause });
         return;
       }
     }

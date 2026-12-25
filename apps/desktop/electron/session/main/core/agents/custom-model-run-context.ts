@@ -64,7 +64,7 @@ async function claudeModelSettings(custom: ResolvedCustomModel, reviewer: string
 
 export async function claudeCustomModelSessionMeta(sessionId: string, sourceSessionId?: string, scope: ClaudeSettingsScope = {}) {
   const custom = await resolveCustomModel('claude', sessionId, sourceSessionId);
-  noteConnectionLaunch('claude', sessionId, custom);
+  await noteConnectionLaunch('claude', sessionId, custom);
   if (!custom) return null;
   const reviewer = armReviewer(sessionId, await reviewResolution(custom, scope));
   return claudeAcpPlatformSessionMeta({ settingsDocumentPath: await claudeModelSettings(custom, reviewer), env: {}, model: custom.models[0] });
@@ -73,7 +73,7 @@ export async function claudeCustomModelSessionMeta(sessionId: string, sourceSess
 /** The three native credential carriers retained by the custom-model contract. */
 export async function resolveCustomModelRunContext(providerId: string, sessionId: string, sourceSessionId?: string, acp = false, scope: ClaudeSettingsScope & { besideSession?: boolean } = {}): Promise<Partial<AgentRunContext>> {
   const custom = await resolveCustomModel(providerId, sessionId, sourceSessionId);
-  if (!scope.besideSession) noteConnectionLaunch(providerId, sessionId, custom);
+  if (!scope.besideSession) await noteConnectionLaunch(providerId, sessionId, custom);
   if (!custom) return {};
   const model = custom.models[0];
   const marker = { connectionId: custom.connectionId, customModel: { endpoint: custom.endpoint, ...(model ? { model } : {}) } };

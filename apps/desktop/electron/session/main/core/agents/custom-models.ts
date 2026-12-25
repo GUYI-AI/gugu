@@ -577,7 +577,7 @@ async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, 
   const meta = row?.meta?.customModel;
   if (!meta) throw new Error('Confirm this model configuration in Settings before using it');
   if (selection === 'new' && (meta.removed || meta.mergedInto)) throw new Error('The custom model no longer exists');
-  if (meta.removed) throw new Error(`Custom model unavailable: this connection was deleted. Switch to another model, or add it again in Settings > Models. (${guguCatalogReasonCode('connection-removed')})`);
+  if (meta.removed) throw new Error(`Custom model unavailable: this connection was deleted. Switch to another model and try again. (${guguCatalogReasonCode('connection-removed')})`);
   const model = selectedModelEntry(meta, ref.modelId, selection);
   const apiKey = await readConnectionSecret(ref.connectionId);
   const { matched, nativeProtocol } = matchForHarness(providerId, { ...meta, keySaved: Boolean(apiKey) }, ref.modelId);
@@ -630,12 +630,14 @@ function routedCustomModelEntries(
 }
 
 const launchRoute = (selected: Awaited<ReturnType<typeof readSelectedCustomModel>>) =>
-  [selected.endpoint.protocol, selected.routeId, selected.harnessProtocol].join(' ');
+  [selected.endpoint.protocol, selected.routeId, selected.harnessProtocol, routeSupportsToolSearch(selected.meta, selected.endpoint)].join(' ');
 
 /** An engine of this session starts on `custom` (null = on no saved connection). */
-export function noteConnectionLaunch(providerId: string, sessionId: string, custom: ResolvedCustomModel | null): void {
-  if (!custom) connectionLaunches.delete(sessionId);
-  else connectionLaunches.set(sessionId, { providerId, ref: { kind: 'custom', connectionId: custom.connectionId, modelId: custom.models[0] }, route: custom.route });
+export async function noteConnectionLaunch(providerId: string, sessionId: string, custom: ResolvedCustomModel | null): Promise<void> {
+  if (!custom) { connectionLaunches.delete(sessionId); return; }
+  connectionLaunches.set(sessionId, { providerId, ref: { kind: 'custom', connectionId: custom.connectionId, modelId: custom.models[0] }, route: custom.route });
+  // A save or removal may have landed since the route was read. Queued with them: an older read never answers last.
+  await serializeCustomModelWrite(() => judgeLaunchedRoutes(custom.connectionId));
 }
 
 async function judgeLaunchedRoutes(connectionId: string): Promise<void> {
@@ -692,7 +694,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
 
 export async function resolveCustomModelLaunch(providerId: string, sessionId: string, sourceSessionId?: string) {
   const connection = await resolveCustomModel(providerId, sessionId, sourceSessionId);
-  noteConnectionLaunch(providerId, sessionId, connection);
+  await noteConnectionLaunch(providerId, sessionId, connection);
   if (!connection) return null;
   return providerId === 'pi' ? { ...connection, piProviders: await listPiCustomModelProviders() } : connection;
 }

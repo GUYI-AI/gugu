@@ -50,7 +50,7 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'key-rejected': { copy: 'guguCatalog.reason.key-rejected', action: 'model-settings' },
   'key-missing': { copy: 'customModels.saveRefused.keyMissing', action: 'model-settings' },
   'key-unreadable': { copy: 'guguCatalog.reason.key-unreadable', action: 'model-settings' },
-  'connection-removed': { copy: 'guguCatalog.reason.connection-removed', action: 'model-settings' },
+  'connection-removed': { copy: 'guguCatalog.reason.connection-removed', action: 'retry' },
 };
 
 export function guguReasonCopy(kind: GuguCatalogReason): GuguReasonCopy {
@@ -122,7 +122,7 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
 }
 
 function modelSettingsLabel(kind: GuguCatalogReason): SessionMessageKey {
-  return kind === 'key-missing' || kind === 'connection-removed' ? 'chat.recoveryOpenModelSettings' : 'chat.openModelSettings';
+  return kind === 'key-missing' ? 'chat.recoveryOpenModelSettings' : 'chat.openModelSettings';
 }
 
 const MAX_FAILURE_LINE_LENGTH = 280;
