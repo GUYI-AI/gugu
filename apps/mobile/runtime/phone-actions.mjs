@@ -5,10 +5,12 @@ import { withPhoneNativeContext } from './phone-capacitor.mjs'
 import { stableId } from './phone-agent-store.mjs'
 import { receivePhoneArtifact } from './phone-agent-files.mjs'
 import { utcOffsetOf } from '../../desktop/src/mobile/phone-device/phoneTime.ts'
+import { phoneText } from './phone-text.mjs'
 import { hostText } from '../../desktop/shared/host-localization.ts'
 
 const result = (data, content) => ({ content: content ?? [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const failure = (code, message) => Object.assign(new Error(message), { code })
+const text = () => phoneText().questions
 const isFile = (name) => name === 'photos.read' || name === 'recordings.read'
 const phoneFileDescriptions = {
   'recordings.read': "Reads the raw audio returned by recordings.list and saves it in chunks to the current phone task's App-private directory; returns the full file_path, mime_type, size and sha256 for sending with message_send (file_path). Pass the version from the list. Does not turn on the microphone and provides no transcription or understanding of the audio; if access is revoked, the connection drops or the file changes, no partial file is returned.",
@@ -27,7 +29,7 @@ function phoneConfirmationSettlement(pending, text) {
     resolvedAt: answered ? Date.parse(pending.respondedAt ?? pending.finishedAt ?? pending.createdAt) : null }
 }
 
-export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sendSession, emit, getManifest, text }) {
+export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sendSession, emit, getManifest }) {
   store.state.confirmations ??= {}
   for (const pending of Object.values(store.state.confirmations)) {
     // Old DM prompts are historical messages, never an approval transport after upgrade.

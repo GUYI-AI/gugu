@@ -68,7 +68,7 @@ export class PhoneActionFailure extends Error {
 }
 
 /** The questions in the App language: this catalog also runs outside the page, where there is no i18n. */
-export type PhoneQuestions = HostCatalog['phoneQuestions']
+export type PhoneQuestions = HostCatalog['phoneHost']['questions']
 
 export interface PhoneActionDefinition {
   name: string

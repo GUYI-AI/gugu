@@ -46,7 +46,7 @@ export function createPhoneActionProvider(deps: PhoneActionProviderDeps): Device
       // 合同里的 unsupported 指「咕咕太旧不认协议」;手机做不了(没有时钟 App)归执行失败,原因写在 message 里。
       return { ok: false, code: met.reason === 'os_permission' ? 'os_permission' : 'execution_failed', message: met.detail }
     },
-    preflight: (name, args) => phoneConfirmation(deps.action(name), args, hostCatalog(getLocaleSnapshot().resolvedLocale).phoneQuestions),
+    preflight: (name, args) => phoneConfirmation(deps.action(name), args, hostCatalog(getLocaleSnapshot().resolvedLocale).phoneHost.questions),
     run: async (name, args) => {
       const action = deps.action(name)
       if (!action) return { ok: false, code: 'unknown_action', message: `这台手机没有「${name}」这个动作` }

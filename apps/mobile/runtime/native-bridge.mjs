@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { phoneText } from './phone-text.mjs'
 
 /** Correlation lives in this process; unknown and late responses cannot complete another tool. */
 export function createNativeBridge(emit, { timeoutMs = 30_000 } = {}) {
   const pending = new Map()
   const call = (name, args, signal, context = {}) => new Promise((resolve, reject) => {
-    if (signal?.aborted) { reject(signal.reason ?? new Error('任务已取消')); return }
+    if (signal?.aborted) { reject(signal.reason ?? new Error(phoneText().taskCancelled)); return }
     const id = randomUUID()
     const settle = (error, result) => {
       if (!pending.delete(id)) return
@@ -13,7 +14,7 @@ export function createNativeBridge(emit, { timeoutMs = 30_000 } = {}) {
       if (error) reject(error)
       else resolve(result)
     }
-    const abort = () => settle(signal.reason ?? new Error('任务已取消'))
+    const abort = () => settle(signal.reason ?? new Error(phoneText().taskCancelled))
     const timer = setTimeout(() => settle(Object.assign(new Error('The phone tool did not return in time'), name === 'phone.native' ? { code: 'execution_unknown' } : {})), name === 'phone.native' ? Math.max(timeoutMs, 180_000) : timeoutMs)
     timer.unref?.()
     pending.set(id, { settle, context, name })
