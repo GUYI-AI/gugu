@@ -101,3 +101,17 @@ describe('initial ACP authentication — Q395 signed-out receipts', () => {
     expect(initialAuthAction({ kind: 'generic', message: '-32603' }, 'pi', false)).toBeNull();
   });
 });
+
+describe('toLoadError — a journal out of reach', () => {
+  it('says the link and the machine it is on, and the words a person reads, in both languages', () => {
+    const error = Object.assign(new Error('/data/session-journal'), { code: 'journal_unreachable' });
+    expect(toLoadError(error)).toEqual({ kind: 'journal_unreachable', message: '/data/session-journal', link: '/data/session-journal', deviceId: null });
+    expect(toLoadError(error, 'machine-2')).toMatchObject({ kind: 'journal_unreachable', deviceId: 'machine-2' });
+    for (const messages of [enUSMessages, zhCNMessages]) {
+      expect(messages['transcript.condition.journalUnreachable']).toContain('{link}');
+      expect(messages['transcript.condition.journalUnreachableOn']).toContain('{link}');
+      expect(messages['transcript.condition.journalUnreachableOn']).toContain('{device}');
+    }
+    expect(zhCNMessages['transcript.condition.journalUnreachable']).toBe('会话记录在 {link}，它指向的磁盘没接上。接上后点重试。');
+  });
+});
