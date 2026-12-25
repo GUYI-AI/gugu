@@ -55,6 +55,7 @@ vi.mock('electron', async () => {
     setBackgroundThrottling = vi.fn();
     setWindowOpenHandler = vi.fn();
     executeJavaScript = vi.fn(async () => undefined);
+    executeJavaScriptInIsolatedWorld = vi.fn(async () => undefined);
     capturePage = vi.fn(async () => ({ isEmpty: () => false, getAspectRatio: () => RECT.width / RECT.height, toJPEG: () => Buffer.from([1, 2]) }));
     beginFrameSubscription = vi.fn((_dirty: boolean, callback: (image: { isEmpty: () => boolean }) => void) => { queueMicrotask(() => callback({ isEmpty: () => false })); });
     endFrameSubscription = vi.fn();
@@ -72,7 +73,10 @@ vi.mock('electron', async () => {
       this.on('-run-dialog', () => {});
       this.on('-cancel-dialogs', () => {});
     }
-    close() {
+    /** How the page was closed: `waitForBeforeUnload` would let it ask, and stay. */
+    closedWith: unknown[] | null = null;
+    close(...how: unknown[]) {
+      this.closedWith = how;
       this.destroyed = true;
       this.emit('destroyed');
     }
@@ -167,6 +171,10 @@ function fakeWindow(name = '', zoom = 1) {
 let mainWindow = fakeWindow();
 vi.mock('@main/app/window', () => ({ getMainWindow: () => mainWindow }));
 vi.mock('@main/lib/events', () => ({ events: { emit: (_channel: unknown, payload: unknown) => state.emitted.push(payload) } }));
+vi.mock('@main/core/host-copy', async () => {
+  const { hostCatalog } = await import('../../../../../shared/host-localization');
+  return { sessionHostCopy: () => hostCatalog('en-US').sessionHost };
+});
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('../../../../foundation/devtools-lock', () => ({ hardenWebPreferences: <T>(prefs: T) => prefs }));
 vi.mock('./browser-webcontents-registry', async () => {
@@ -299,6 +307,16 @@ describe('#7274 建网页', () => {
       error: 'unsupported-url',
     });
     expect(state.views).toHaveLength(0);
+  });
+});
+
+describe('closing a tab', () => {
+  it('closes a page that would ask before it is left, and asks nobody', () => {
+    const { view } = mount('b1');
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    destroyBrowserPage('b1');
+    expect(view.webContents.closedWith).toEqual([]);
+    expect(state.boxes).toHaveLength(0);
   });
 });
 
