@@ -334,6 +334,16 @@ describe('task locale resources', () => {
     expect(() => translateSessionMessage('task.missing')).toThrow('Missing session translation');
   });
 
+  it('forgets resolved messages when i18n says its words changed, the language unchanged', async () => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('zh-CN');
+    i18n.addResource('zh-CN', 'session', 'test.named', '咕咕在处理');
+    expect(translateSessionMessage('test.named')).toBe('咕咕在处理');
+    i18n.addResource('zh-CN', 'session', 'test.named', '青澜在处理');
+    i18n.emit('languageChanged', 'zh-CN');
+    expect(translateSessionMessage('test.named')).toBe('青澜在处理');
+  });
+
   it('resolves a message once per language: a label redrawn on every render is not looked up again', async () => {
     await i18n.changeLanguage('en-US');
     const t = vi.spyOn(i18n, 't');
