@@ -106,9 +106,9 @@ export class SessionAnnotations {
     return action(() => { this.removers = this.removers.filter(current => current !== remove); });
   }
 
-  /** Identity matters: an edit or addition made while Send waits is still a draft. */
+  /** Words changed or a comment added while Send waits is still a draft; one left with the words that went is sent. */
   submitted(snapshot: readonly SessionAnnotation[]): void {
-    this.items = this.items.filter(item => !snapshot.includes(item));
+    this.items = this.items.filter(item => !snapshot.some(sent => sent.id === item.id && sent.annotation === item.annotation));
     this.submissionVersion++;
     if (!this.items.length) this.nextNumber = 1;
   }
