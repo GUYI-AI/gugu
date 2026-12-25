@@ -138,7 +138,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     sync: { publish: change => port.sync ? port.sync.publish(change) : Promise.resolve() },
     assertLocalPerson: assertPerson, assertOwnedLocalAgent: assertPerson,
     assertPrivateStorageReady: protection, keys,
-    invalidate: async event => { login.invalidate(); remote.invalidate(); runs.invalidate(event.credentialId) },
+    invalidate: async event => { login.invalidate(); remote.invalidate(); runs.invalidate(event.credentialId); if (event.reason === 'replaced') changed() },
   }, login.sink, async (operation, signal) => {
     if (await host.account() !== ownerId) throw unavailable()
     const result = await access.acquireFeatureGuard(operation, signal)

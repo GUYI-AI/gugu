@@ -81,7 +81,18 @@ export class VaultFile {
     if (!installation.owners.includes(this.owner)) await this.disk.write('installation.json', serialize({ ...installation, owners: [...installation.owners, this.owner] }))
     await this.persist(document)
   }
-  async persist(document: VaultDocument): Promise<void> { await this.disk.write(this.path, serialize(document)) }
+  /** The only writer of vault.json. */
+  async persist(document: VaultDocument): Promise<void> { await this.disk.write(this.path, serialize(document), () => this.assertKept(document)) }
+  /** vault.json is still the vault `document` was opened from, or is not there. Another vault there came since (its files
+   * were put back while an empty one was open): nothing of this one goes over it or among its records. Told by the vault's
+   * own id alone, so an older or newer copy of the same vault passes. One that cannot be read is not written over either.
+   * No file at all is written: there is nothing to lose there, and what is open here may be the only copy left. */
+  async assertKept(document: VaultDocument): Promise<void> {
+    const bytes = await this.disk.read(this.path)
+    if (bytes && parse(documentSchema, readJson(bytes)).vaultId !== document.vaultId) throw new VaultError('REPLACED')
+  }
+  /** Another installation's files may be here now: read them as a new start would. */
+  forget(): void { this.#installationId = undefined; this.#installationPersisted = false; this.#identityFailed = false }
   async make(key: Buffer, vaultId: string, payload: VaultPayload): Promise<VaultDocument> {
     const installation = await this.installation(true)
     this.disk.feature?.assertCurrent()

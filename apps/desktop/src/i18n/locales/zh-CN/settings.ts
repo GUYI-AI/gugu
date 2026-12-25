@@ -1424,6 +1424,7 @@ export default {
       "invalidInput": "请填写 https 网址、账号和密码；字段名不能重复。",
       "stale": "该密码已被修改，请返回后重试。",
       "recoveryInvalid": "恢复码不正确，请核对后重新输入。",
+      "replaced": "这台电脑上的密码文件被换成了另一份，刚才的改动没有保存。请再试一次。",
       "generic": "暂时无法完成，请稍后重试。"
     }
   }
