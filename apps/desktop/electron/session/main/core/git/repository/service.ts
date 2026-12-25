@@ -3,7 +3,6 @@ import type {
   DeleteBranchError,
   FetchError,
   FetchPrForReviewError,
-  GitCommandError,
   GitSequences,
   IGitRepository,
   PushError,
@@ -58,13 +57,6 @@ export class GitRepositoryService {
 
   async getRemotes(): Promise<{ name: string; url: string }[]> {
     return (await this.gitRepository.getRemotes()).remotes;
-  }
-
-  async addRemote(
-    name: string,
-    url: string
-  ): Promise<Result<{ sequences: GitSequences }, GitCommandError>> {
-    return this.gitRepository.addRemote(name, url);
   }
 
   async createBranch(

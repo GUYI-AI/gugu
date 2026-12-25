@@ -140,10 +140,6 @@ export interface IGitRepository extends IDisposable {
   /** Repository git operations. */
   getDefaultBranch(remote?: string): Promise<string>;
   fetch(remote?: string): Promise<Result<{ sequences: GitSequences }, FetchError>>;
-  addRemote(
-    name: string,
-    url: string
-  ): Promise<Result<{ sequences: GitSequences }, GitCommandError>>;
   createBranch(
     options: CreateBranchOptions
   ): Promise<Result<{ sequences: GitSequences }, CreateBranchError>>;

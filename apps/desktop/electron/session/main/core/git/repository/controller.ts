@@ -69,16 +69,6 @@ export const gitRepositoryController = createRPCController({
     return providerRepositoryService.resolveProject(projectId);
   },
 
-  addRemote: async (projectId: string, name: string, url: string) => {
-    const project = projectManager.getProject(projectId);
-    if (!project) return err({ type: 'not_found' as const });
-    const repository = (await project.git.open())?.repository;
-    if (!repository) return err({ type: 'not_found' as const });
-    const result = await repository.addRemote(name, url);
-    if (!result.success) return err(result.error);
-    return ok();
-  },
-
   fetch: async (projectId: string, workspaceId?: string) => {
     const ws = workspaceId ? await resolveWorkspace(projectId, workspaceId) : undefined;
     const project = projectManager.getProject(projectId);

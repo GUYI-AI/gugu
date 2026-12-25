@@ -180,7 +180,6 @@ const RepositoryActions = observer(function RepositoryActions({
                       isPublishing,
                       headDisplay,
                       headKind,
-                      shouldOfferAddRemote: false,
                     }, translate)}
                   </TooltipContent>
                 </Tooltip>

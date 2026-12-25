@@ -11,12 +11,10 @@ import {
   classifyFetchError,
   classifyFetchPrForReviewError,
   classifyPushError,
-  toGitCommandError,
   type CreateBranchError,
   type DeleteBranchError,
   type FetchError,
   type FetchPrForReviewError,
-  type GitCommandError,
   type PushError,
 } from './errors';
 import type { GitBranch, GitRefsModel, GitRemote, GitRemotesModel } from './models/refs';
@@ -265,19 +263,6 @@ export class GitRepository implements IGitRepository {
       return ok({ sequences: { refs: await this.refreshRefs() } });
     } catch (error) {
       return err(classifyFetchError(error, remote));
-    }
-  }
-
-  async addRemote(
-    name: string,
-    url: string
-  ): Promise<Result<{ sequences: GitSequences }, GitCommandError>> {
-    try {
-      await this.exec.exec(['remote', 'add', name, url]);
-      const remotes = await this.remotesModel.refresh();
-      return ok({ sequences: { remotes: remotes.sequence } });
-    } catch (error) {
-      return err(toGitCommandError(error));
     }
   }
 
