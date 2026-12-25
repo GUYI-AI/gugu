@@ -35,7 +35,7 @@ vi.mock('./session-life', async importOriginal => ({
   sessionLife: () => ({ interrupt: vi.fn(async () => undefined), restore: vi.fn() }),
 }));
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: () => undefined } }));
-vi.mock('@main/core/session-import/host-source', () => ({ offersLocalSessions: () => false }));
+vi.mock('@main/core/session-import/host-source', () => ({ hasLocalSessionSource: () => false }));
 vi.mock('@main/core/sessions/session-workspace-manager', () => ({
   sessionWorkspaceManager: { getSession: () => undefined, teardownSession: vi.fn(), sessionsOf: () => [], hooks: { on: vi.fn() } },
   cleanupDetachedSessions: vi.fn(),
