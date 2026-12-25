@@ -191,7 +191,11 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   const status = () => {
     const ended = props.result
     if (ended) {
-      if (ended.decision === 'allowed') return ended.note ? t('transcript.password.runAllowedWith', { note: ended.note }) : t('transcript.approval.allowed')
+      if (ended.decision === 'allowed') {
+        const allowed = ended.note ? t('transcript.password.runAllowedWith', { note: ended.note }) : t('transcript.approval.allowed')
+        // First on the line: a long note is cut short at its end.
+        return ended.notRun ? `${t('transcript.password.runNotRun')} · ${allowed}` : allowed
+      }
       if (ended.decision === 'rejected') return ended.note ? t('transcript.approval.refusedWith', { note: ended.note }) : t('transcript.approval.refused')
       return t(ended.decision === 'expired' ? 'transcript.password.expired' : 'transcript.password.invalidated')
     }

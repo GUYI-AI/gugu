@@ -62,7 +62,7 @@ function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: stri
  * can be used (on `initialDeviceId` when a computer was asked for). With none, nothing is asked until send is pressed
  * (design review 12-10): then the same folder menu, including when the list is empty (askFolder).
  */
-function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
+function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId, onAskFolder }: { onAskFolder?: () => void; memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
   const { translate, locale } = useSessionMessages();
   // In the draft, not here: a send that fails comes back to a remounted box, which keeps the folder picked like the words.
   const draft = composerDrafts.forKey(draftKey);
@@ -141,6 +141,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     answer(false);
     asking.current = resolve;
     setMenuOpen(true);
+    onAskFolder?.();
   });
 
   const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
@@ -266,6 +267,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   title,
   lastUsedLabel,
   initialDeviceId,
+  onAskFolder,
   onCreated,
   composer,
   intro,
@@ -280,13 +282,15 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   lastUsedLabel: string;
   /** A computer asked for before the block opened: the default folder is one on it. */
   initialDeviceId?: string;
+  /** A send with no folder has just opened the folder menu. */
+  onAskFolder?: () => void;
   onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
   /** Takes the place of the title and the starters (the first screen), unless an expert is picked: it brings its own prompts. */
   intro?: CreationIntro;
   testId: string;
 }) {
-  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId) });
+  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId), onAskFolder });
   const team = useAgentExpert(draftKey, chatId, place.choice);
   return (
     <AgentCreationBody testId={testId} title={title} draftKey={draftKey}

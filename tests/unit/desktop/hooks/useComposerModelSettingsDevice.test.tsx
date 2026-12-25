@@ -18,7 +18,7 @@ it('selects the session device before opening model settings and preserves it fo
   const root = createRoot(document.createElement('div'));
   const opened: string[] = [];
   function Settings() {
-    useOpenSettingsSection({ mobile: false, linkSettings: vi.fn(), setSettingsModalOpen: (open) => { if (open) opened.push(state.selected); },
+    useOpenSettingsSection({ mobile: false, linkPage: vi.fn(), setSettingsModalOpen: (open) => { if (open) opened.push(state.selected); },
       setSettingsSection: vi.fn(), setSettingsPane: vi.fn(), setAddCustomModel: vi.fn() });
     return null;
   }

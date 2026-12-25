@@ -41,12 +41,12 @@ export const turnCompletionUnitDef = defineUnit<TurnCompletionItem, { height: nu
         <div class={`${completionActions} ${messageGroup}`} data-slot="turn-completion" data-turn-id={props.data.turnId}
           style={{ height: `${props.vars.height}px` }}>
           <Show when={props.data.id} keyed>
-            {(_id) => <CopyButton text={props.data.text} agent />}
+            {(_id) => <CopyButton text={props.data.text} />}
           </Show>
         </div>
       }>
         <div class={conversationRoot} data-side="left" data-slot="turn-completion" data-turn-id={props.data.turnId}>
-          <UserMessageActions agent itemId={reply()?.id ?? props.data.id} text={props.data.text} at={reply()?.at}
+          <UserMessageActions itemId={reply()?.id ?? props.data.id} text={props.data.text} at={reply()?.at}
             gap={0} collapse={collapse()} generating={false} readOnly vars={CONVERSATION_VARS} />
         </div>
       </Show>

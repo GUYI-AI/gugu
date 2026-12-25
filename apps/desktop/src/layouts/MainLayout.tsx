@@ -20,6 +20,7 @@ import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { useMobileShellDiagnostics } from '@/mobile/useMobileListDiagnostics'
 import { PhoneTabBar as MobileTabBar } from '@/mobile/PhoneTabBar'
 import { MeHost } from '../components/me/MeMenu'
+import { NoticeDeckSlot } from '../components/NoticeHost'
 import { installPhoneScreen, phoneChatUnder, showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
@@ -820,7 +821,7 @@ function renderPhoneSettingsPage({
         pane={settingsPane}
         onPaneChange={(next) => navigateMobile(() => {
           setSettingsPane(next)
-          if (next === 'nav') shellTab.leaveSettingsLink()
+          if (next === 'nav') shellTab.leaveLink()
         }, next === 'nav' ? 'pop' : 'push')}
       />
     </div>
@@ -828,14 +829,14 @@ function renderPhoneSettingsPage({
 }
 
 /** The edition's page for the organization, a page of the pager beside the others. */
-function renderPhoneTeamPage({ mobile, tabs, activeTab, phoneRootTab, phoneChatShown, watchParentTab, setTeamPushed }: ShellView) {
+function renderPhoneTeamPage({ mobile, tabs, activeTab, phoneRootTab, phoneChatShown, watchParentTab, setTeamPushed, shellTab }: ShellView) {
   const Page = edition.shell.phoneTab?.Page
   if (!mobile || !Page || !tabs.includes('team')) return null
   // Still in view while settings, a conversation or a project opened from it lies over it.
   const active = activeTab === 'team' || ((activeTab === 'settings' || phoneChatShown) && phoneRootTab === 'team') || (activeTab === 'tasks' && watchParentTab === 'team')
   return (
     <div key="team" className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <Page active={active} onPushedChange={setTeamPushed} />
+      <Page active={active} onPushedChange={setTeamPushed} leaveLink={shellTab.leaveLink} />
     </div>
   )
 }
@@ -1141,7 +1142,7 @@ function renderMainShell(view: ShellView) {
   const {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, sessionHostAvailable,
     openSettingsSection, user, slotOpenProfileChat,
-    handleOpenSessionpageAgentFile, openContactRequests, pagerTab, phoneChatShown, phoneLayerOpen,
+    handleOpenSessionpageAgentFile, openContactRequests, pagerTab, phoneChatShown, phoneLayerOpen, tabBarVisible,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile, pagerTab === 'team' && !phoneChatShown && !phoneLayerOpen)
   const desktopSessionHost = !mobile && sessionHostAvailable
@@ -1168,7 +1169,7 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
-      {mobile && <UpdateBanner />}
+      {mobile && <><NoticeDeckSlot tab={pagerTab} atRoot={tabBarVisible} /><UpdateBanner /></>}
       <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
         // 界面减法: no far-left rail; its places are in my menu, at the foot of the session page's sidebar.
@@ -1473,7 +1474,7 @@ function InnerLayout({
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
 
-  const openSettingsSection = useOpenSettingsSection({ mobile, linkSettings: shellTab.linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
+  const openSettingsSection = useOpenSettingsSection({ mobile, linkPage: shellTab.linkPage, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
 
   const selectTab = useCallback((tab: SidebarTab) => selectShellTab(tab, {
     setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
@@ -1484,7 +1485,12 @@ function InnerLayout({
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
-  edition.shell.useNavigation({ mobile, openSettings: openSettingsSection, openPhoneTab: useCallback(() => selectTab('team'), [selectTab]) })
+  edition.shell.useNavigation({ mobile, openPhoneTab: useCallback((linked?: boolean) => {
+    // Already on that tab: choosing it again would drop the link that opened the page on screen.
+    if (shellTab.get() === 'team') return
+    if (linked) navigateMobile(() => shellTab.linkPage('team'), 'push')
+    else selectTab('team')
+  }, [selectTab, shellTab]) })
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({

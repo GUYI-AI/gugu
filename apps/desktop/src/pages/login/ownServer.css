@@ -75,8 +75,8 @@
 .gg-own-seat .gg-own-lamp { --dot: 8px; }
 .gg-pane-header[data-mobile] > .gg-own-seat { margin-inline-end: auto; }
 .gg-pane-header[data-mobile][data-own-server] > :is(.gg-pane-title, .gg-pane-heading) { flex: 0 1 auto; }
-.gg-pane-header[data-mobile][data-centered] > .gg-own-seat { grid-area: 1 / 1; margin-inline: 44px 0; }
-.gg-pane-header[data-mobile][data-centered][data-own-server] > :first-child { grid-area: 1 / 1; }
+.gg-own-lead { grid-area: 1 / 1; justify-self: start; display: flex; align-items: center; }
+.gg-own-lead > .gg-own-seat { margin-inline-start: 0; }
 .gg-phone-inbox-title > .gg-own-seat { margin-inline-start: 0; }
 /* 这几种页头自己带间距,补成一样远 */
 .gg-pane-header[data-inline]:not([data-centered]) > .gg-own-seat, .gg-room-page-title > .gg-own-seat { margin-inline-start: -4px; }
@@ -84,7 +84,6 @@
 .gg-pane-header.gg-phone-file-head[data-inline] > .gg-own-seat { margin-inline-start: 0; }
 .gg-pane-title:has(.gg-own-seat) { overflow: visible; }
 .gg-own-seat.gg-own-seat.gg-own-seat .gg-own-live.gg-own-live { color: var(--text-secondary); }
-[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header][data-own-server] { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr); }
 .gg-own-sheet { display: flex; flex-direction: column; gap: 16px; padding: 4px 20px 20px; }
 .gg-own-sheet > p { margin: 0; font-size: var(--font-size-md); line-height: var(--lh-title); overflow-wrap: anywhere; }
 /* ── 手机登录页:框和按钮用这一页自己的尺寸 ── */

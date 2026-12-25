@@ -30,9 +30,6 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { AliasInput } from './contacts/AliasInput'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { MemberSafetyActions } from './safety/SafetyActions'
-import { useIpRegionField } from './safety/useSafety'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -195,11 +192,6 @@ type MemberProfileCardProps = {
   bot?: GroupBot | null
   /** Its creator's 「设置」 (the bot's settings page in the group info). */
   onOpenBotSettings?: () => void
-}
-
-function IpRegionRow({ userId }: { userId: string }) {
-  const field = useIpRegionField(userId)
-  return field ? <DataRow field="ip" label={field.label} value={field.value} /> : null
 }
 
 function profileAvatarSize(phone: boolean, isSingle: boolean) {
@@ -431,8 +423,6 @@ function profileActions(
             onClick={() => { if (shareQrValue) setShowShare(true) }}
           />
         ) : null}
-
-        <MemberSafetyActions member={member} userId={userId} bot={!!bot} />
       </div>
     </div>
   )
@@ -459,7 +449,6 @@ function profileDataFields(
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
-          {CN_BUILD && !isAgent && !bot ? <IpRegionRow userId={member.id} /> : null}
         </>
       ) : null}
     </FieldList>

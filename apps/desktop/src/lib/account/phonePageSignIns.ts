@@ -4,8 +4,6 @@ import type { ListedPageSignIn, PageSpace } from '../../../shared/account-proces
 import { androidPushReleaseEntry, iosPushReleaseEntry, phoneSignInsEntry } from '@/platform/mobileRuntimeRegistry'
 import { phoneSignInSecrets } from '../supabase'
 import { rendererLogger } from '../log'
-import { accountEmail } from '@gugu/core/shared/accountEmail'
-import { displayPhone } from '@gugu/core/shared/displayPhone'
 import { releasePhoneHost } from './phoneHostAuth'
 
 /**
@@ -17,7 +15,7 @@ import { releasePhoneHost } from './phoneHostAuth'
  */
 const INDEX = 'gugu.phoneSignIns.v1'
 /** `email` is there once a sign-in is kept; a space can be said before that. */
-type Row = { email?: string | null; phone?: string; space?: PageSpace }
+type Row = { email?: string | null; space?: PageSpace }
 const log = rendererLogger('accounts/phone-sign-ins')
 
 const rows = (): Record<string, Row> => JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Row>
@@ -27,9 +25,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  const email = accountEmail(session.user.email) || null
-  // An account with no email is told apart by its number, masked before it is written here.
-  next[id] = { ...next[id], email, phone: !email && session.user.phone ? displayPhone(session.user.phone, true) : undefined }
+  next[id] = { ...next[id], email: session.user.email ?? null }
   save(next)
 }
 
@@ -42,8 +38,7 @@ export const phonePageSignIns = {
     save(next)
   },
   async list(): Promise<ListedPageSignIn[]> {
-    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? []
-      : [{ accountId, email: row.email, ...(row.phone ? { phone: row.phone } : {}), space: row.space ?? null }])
+    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null }])
   },
   async describe(accountId: string, space: PageSpace): Promise<void> {
     const next = rows()
