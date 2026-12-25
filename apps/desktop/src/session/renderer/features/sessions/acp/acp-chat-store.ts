@@ -865,7 +865,8 @@ export class AcpChatStore {
 
   /** The queue's head, still on its way, is the next turn: the transcript draws it (and its placeholder header) there. */
   private _drawLifeHead(view: LifeView | null): void {
-    if (this._attachWhenReady && view && lifeIsStarting(view)) runInAction(() => { this._loadError = null; });
+    // The host is starting the session: what this page last said of its engine (gone, or not to be found) is over.
+    if (view && lifeIsStarting(view) && (this._attachWhenReady || this._loadError?.kind === 'adapter_lost')) runInAction(() => { this._loadError = null; });
     if (this._attachWhenReady && view?.kind === 'ready') {
       this._attachWhenReady = false;
       void this._open();
