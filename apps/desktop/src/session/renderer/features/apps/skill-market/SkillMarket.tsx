@@ -132,7 +132,7 @@ export async function checkAndInstall(hostKey: string, id: string, options: { fo
 }
 
 /** Shut, and leaves on the page what it said about the last try. */
-export function useSkillOperation(hostKey: string, id: string): Operation {
+function useSkillOperation(hostKey: string, id: string): Operation {
   const key = operationKey(hostKey, id)
   useEffect(() => () => { const now = operations.get(key); if (now && !now.phase) setOperation(key) }, [key])
   return operations.get(key) ?? {}

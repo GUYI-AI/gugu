@@ -38,8 +38,7 @@ async function ask<T>(params: Record<string, string>): Promise<T> {
 
 /** The categories the function cuts the ranking into (gugu-cloud `CATEGORIES`, and skills.sh's own official flag). */
 export const SKILL_CATEGORIES = ['all', 'official', 'office', 'writing', 'design', 'dev', 'data', 'marketing', 'media', 'research'] as const
-export type SkillCategory = (typeof SKILL_CATEGORIES)[number]
-export const SKILL_PAGE = 48
+const SKILL_PAGE = 48
 
 /** One page of a category's ranking, one request; the function hands at most 60 a request. */
 const marketList = replica({

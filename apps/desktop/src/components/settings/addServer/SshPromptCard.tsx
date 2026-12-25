@@ -306,7 +306,7 @@ function SshPromptBody({
  * 平铺:❌ 分隔线、❌ 自带内边距 —— 外壳归调用处(横幅位 = lib/notices 的常驻那一条,它的标题就是机器名,不再给 context;
  * 远端浏览器上的 RemoteFloatingCard)。两处长成同一个样子:一句话 + 一行按钮。
  */
-export function SshPromptFrame({
+function SshPromptFrame({
   context,
   children,
   status,

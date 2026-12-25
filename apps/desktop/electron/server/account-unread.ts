@@ -3,7 +3,7 @@ import { emptyConversation, withRow } from '@gugu/core/shared/chat-list/conversa
 import { readListRow } from '@gugu/core/shared/chat-list/wire'
 import type { LocalConversationHides } from '@gugu/core/shared/ui/chatModels'
 
-export const UNREAD_DEBOUNCE_MS = 2_000
+const UNREAD_DEBOUNCE_MS = 2_000
 
 type Deps = {
   viewerId: string

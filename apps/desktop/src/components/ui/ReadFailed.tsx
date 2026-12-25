@@ -18,7 +18,7 @@ const SEEN_MS = 500
  * `item` one value: a ↻ where it would be, the sentence for a screen reader only.
  * `stale` the last content is shown: a small ↻ and 「不是最新内容」.
  */
-export type ReadFailedKind = 'page' | 'block' | 'item' | 'stale'
+type ReadFailedKind = 'page' | 'block' | 'item' | 'stale'
 
 export interface ReadFailedProps extends ReadFailedLineProps {
   kind: ReadFailedKind

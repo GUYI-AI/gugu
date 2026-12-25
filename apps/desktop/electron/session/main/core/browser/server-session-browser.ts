@@ -32,7 +32,7 @@ export type SessionAppPageScreenFrame = { data: string; width: number; height: n
   feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
-export interface SessionAppPageContents {
+interface SessionAppPageContents {
   readonly debugger: {
     attach(protocolVersion?: string): void;
     detach(): void;
