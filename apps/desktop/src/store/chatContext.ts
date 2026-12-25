@@ -5,7 +5,7 @@ import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import type { ChatConversationAccess } from './useChatConversation'
 import type { HistoryWindow } from './chatHistoryWindow'
 import type { ShellChatList } from '../lib/shellTab'
-import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { createContext, createElement, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import type { AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import type { AccountImRepository } from '../lib/imRepository'
@@ -17,7 +17,6 @@ import type { AccountRevisionListener, AccountRevisionResync } from '../lib/acco
 import { createDraftWriter } from './chatDraftWrites'
 import { readChatDrafts, writeChatDraft, type DraftRecord } from './chatDraftStorage'
 import { forgetConversation } from '../lib/viewStateTable'
-import { notify, withdrawNotice, type TransientNoticeSpec } from '../lib/notices'
 import type { ChatMessageComposerProps } from '../components/chat/chatComposerModels'
 export { appendToDraft } from './chatDraftWrites'
 import { isDeepEqual } from '@gugu/session-shared'
@@ -124,9 +123,6 @@ export interface ChatContextValue {
   takeDraftAudience: (chatId: string) => DraftAudience
   /** It failed to send: who it was for goes back. False: the box was given another audience, so its words must not join it. */
   returnDraftAudience: (chatId: string, sent: DraftAudience, isPrivate: boolean) => boolean
-  /** A notice holding what a failed send could not put back: up only while the account that wrote it is. */
-  holdNotice: (accountId: string, key: string, notice: TransientNoticeSpec) => void
-  dropNotice: (accountId: string, key: string) => void
   // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ 新消息」),jumpToUnreadEntry 跳过去。
   openUnreadChat: (chatId: string, alreadyOpen?: boolean) => Promise<void>
   unreadEntry?: CapturedUnreadEntry | null
@@ -217,8 +213,6 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   setDraftWhisper: () => {},
   takeDraftAudience: () => ({}),
   returnDraftAudience: () => true,
-  holdNotice: () => {},
-  dropNotice: () => {},
   openUnreadChat: async () => {},
   jumpToUnreadEntry: async () => {},
   setActiveChatId: () => {},
@@ -435,27 +429,6 @@ export function useDraftStore(accountId: string | null = null) {
     })
     return joins
   }, [write, generation])
-  // Words and files a failed send could not put back, in memory, in their notice. One per account: another
-  // account never sees them, and they are there again when this one returns.
-  const held = useRef(new Map<string, Map<string, TransientNoticeSpec>>())
-  const heldOf = useCallback((account: string) => {
-    let mine = held.current.get(account)
-    if (!mine) held.current.set(account, mine = new Map())
-    return mine
-  }, [])
-  useEffect(() => {
-    if (!accountId) return
-    const mine = heldOf(accountId)
-    mine.forEach((notice, key) => notify({ ...notice, key }))
-    return () => mine.forEach((_, key) => withdrawNotice(key))
-  }, [accountId, heldOf])
-  const holdNotice = useCallback((account: string, key: string, notice: TransientNoticeSpec) => {
-    const mine = heldOf(account)
-    const kept: TransientNoticeSpec = { ...notice, onDismiss: () => { mine.delete(key) } }
-    mine.set(key, kept)
-    if (latest.current.accountId === account) notify({ ...kept, key })
-  }, [heldOf])
-  const dropNotice = useCallback((account: string, key: string) => { held.current.get(account)?.delete(key) }, [])
   // The chat was left or deleted: its draft goes, and with it everything else kept for it (reading position, tabs, panels).
   const dropTextDraft = useCallback((chatId: string) => {
     forgetConversation(chatId)
@@ -469,7 +442,7 @@ export function useDraftStore(accountId: string | null = null) {
     drafts: fieldOf(current.drafts, 'text'), draftMentions: fieldOf(current.drafts, 'mentions'),
     draftQuotes: fieldOf(current.drafts, 'quote'), draftWhispers: fieldOf(current.drafts, 'whisper'),
   }), [current.drafts])
-  return { ...fields, setDraft, keepDraft, setDraftMentions, setDraftQuote, setDraftWhisper, takeDraftAudience, returnDraftAudience, holdNotice, dropNotice, dropTextDraft }
+  return { ...fields, setDraft, keepDraft, setDraftMentions, setDraftQuote, setDraftWhisper, takeDraftAudience, returnDraftAudience, dropTextDraft }
 }
 
 // @@@draft-attachment (#1872) - the per-chat queued-attachment store, extracted here (chatContext = the

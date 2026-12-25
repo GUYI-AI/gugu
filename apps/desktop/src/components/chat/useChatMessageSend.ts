@@ -12,7 +12,8 @@ import { mergeIntoDraft, revokeAttachmentPreviewUrls, withPreviewUrl, type ChatD
 import { contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
 import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
-import { useChatStore, useChatStoreReader, type DraftAudience } from '../../store/chatContext'
+import { useChatStore, type DraftAudience } from '../../store/chatContext'
+import { holdUnsent } from '@/lib/unsentNotices'
 import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -34,7 +35,6 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
   const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, groupMembers } = props
   const { attachments, mentionTargets } = draft
   const { writeDraft, takeDraftAudience, returnDraftAudience } = useChatStore('writeDraft', 'takeDraftAudience', 'returnDraftAudience')
-  const readStore = useChatStoreReader()
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const { toast } = useToast()
@@ -152,7 +152,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
         // the account that wrote it, and is put back through the store as it is at that click.
         const account = currentUserId!, chat = chatId!, key = `unsent:${submission.id}`
         submission.failure.discard()
-        readStore().holdNotice(account, key, { ...chatSendFailureNotice(files, error, t, typed), duration: Infinity,
+        holdUnsent(account, key, (readStore, drop) => ({ ...chatSendFailureNotice(files, error, t, typed), duration: Infinity,
           action: { label: t('composer.putBack'), onClick: (event?: { preventDefault: () => void }) => {
             const store = readStore()
             if (!store.returnDraftAudience(chat, audience, isWhisper)) {
@@ -161,8 +161,8 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
               return
             }
             mergeIntoDraft(store, chat, { text: typed, mentions, attachments: unsent })
-            store.dropNotice(account, key)
-          } } })
+            drop()
+          } } }))
       }
 
       try {
@@ -196,7 +196,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, writeDraft, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale, readStore])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, writeDraft, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

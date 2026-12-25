@@ -8,6 +8,7 @@ import { page, userEvent } from 'vitest/browser'
 import { toast } from 'sonner'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { NoticeHost } from '@/components/NoticeHost'
+import { useUnsentNotices } from '@/lib/unsentNotices'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
@@ -41,18 +42,29 @@ const retracted = new Set<string>()
 // Only the cases that read a notice draw the app's notice strip.
 let toasts = false
 
-/** The panel over the draft stores a signed-in account has: what they keep outlives the panel. */
-function Panel({ mobile, main }: { mobile: boolean; main: string }) {
-  const [chatId, setChatId] = useState(main)
-  open = setChatId
+function UnsentNotices({ account }: { account: string }) {
+  useUnsentNotices(account)
+  return null
+}
+
+/** As in the app (App.tsx, the gate keyed by account), another account builds the chat store anew. */
+function Panel(props: { mobile: boolean; main: string }) {
   const [account, setAccount] = useState('user-1')
   signIn = setAccount
+  return <AccountPanel key={account} account={account} {...props} />
+}
+
+/** The panel over the draft stores a signed-in account has: what they keep outlives the panel. */
+function AccountPanel({ account, mobile, main }: { account: string; mobile: boolean; main: string }) {
+  const [chatId, setChatId] = useState(main)
+  open = setChatId
   const drafts = { ...useDraftStore(account), ...useDraftAttachmentsStore() }
   const messages = chatId === main ? [message({ id: `${main}-from-bo`, chat_id: main, sender_user_id: 'peer', content: 'for you only', is_whisper: true, to_user_ids: ['user-1'] }),
     message({ id: `${main}-from-cy`, chat_id: main, seq: 2, sender_user_id: 'cy', content: 'for everyone' })]
     .map(one => retracted.has(one.id) ? { ...one, content: '', retracted_at: '2026-12-25T00:00:00Z' } : one) : []
   const surface = <ChatAreaPanel mobile={mobile} />
   return <ChatStoreProvider value={{ ...chatStore(), ...drafts, identitiesById, messages, sendMessage, sendAttachments, activeChatId: chatId, activeChat: chat({ id: chatId, kind: 'group', name: chatId }) }}>
+    <UnsentNotices account={account} />
     {mobile ? <PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>{surface}</PhoneViewportShell> : surface}
   </ChatStoreProvider>
 }
