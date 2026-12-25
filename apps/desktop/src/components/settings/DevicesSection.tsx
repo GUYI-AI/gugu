@@ -720,14 +720,17 @@ function DeviceRow({
     if (problem) return { problem, ownProblem: t(NOTICE_TEXT[problem.kind]) }
     return { problem: null, ownProblem: model.notices.some(notice => notice.kind === 'desktop-too-old') ? t('devices.facts.attention') : null }
   }
+  function describeAvailability() {
+    // Connected over SSH is online, before its heartbeat says so: the word every other row and the filter above use.
+    if (device.is_online || ssh) return { availability: 'connected', availabilityText: t('devices.online') }
+    return { availability: 'offline', availabilityText: lastSeen ? t('devices.lastSeen', { time: lastSeen }) : t('devices.offline') }
+  }
   const renderSummaryStatus = () => {
     const attention = bootNotice !== null || !!replacedBy || ownProblem !== null
     if (ssh && recovery !== 'connected' && !ownProblem) return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
     if (signInPending && !attention && !reportedStatus) return <Unknown className="w-24" />
-    // Connected over SSH is online, before its heartbeat says so: the word every other row and the filter above use.
-    const availability = device.is_online || ssh ? 'connected' : 'offline'
-    const rowStatus = ownProblem ?? reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention')
-      : availability === 'connected' ? t('devices.online') : lastSeen ? t('devices.lastSeen', { time: lastSeen }) : t('devices.offline'))
+    const { availability, availabilityText } = describeAvailability()
+    const rowStatus = ownProblem ?? reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention') : availabilityText)
     return <span role="status" className="gg-recovery-status"
       data-state={attention || signedOutText || failedUpdate ? 'attention' : availability}>
       <i aria-hidden="true" />{rowStatus}
