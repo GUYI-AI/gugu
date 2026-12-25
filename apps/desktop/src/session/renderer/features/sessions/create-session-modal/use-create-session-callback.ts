@@ -593,8 +593,9 @@ export function useCreateSessionCallback({
     const [made] = await withSessionInputDeadline(Promise.all(unanswered.map(({ projectId, sessionId }) => rpcOn(machineRegistry.machineOf(projectId) ?? null).sessions.getUnarchivedSession(projectId, sessionId))).then((found) => found.flat()), 5_000)
       // Another computer was picked since: one that does not answer holds nothing up.
       .catch((error: unknown) => { if (elsewhere) return []; throw error instanceof SessionInputFailureError ? new Error(i18n.t('errors.offline', { ns: 'common' })) : error; });
-    // A computer makes one agent of an id: with the same one, the late request and this one are never both made.
-    if (!made) return !elsewhere && asked.sessionId;
+    // A computer makes one agent of an id: with the same one, the late request and this one are never both made. Another
+    // folder is another id: this window keeps a session's page, row and conversation by id, each with its folder.
+    if (!made) return !elsewhere && (unanswered.find(({ projectId }) => projectId === selectedProjectId)?.sessionId ?? crypto.randomUUID());
     const { projectId, sessionId, cardId, words = '', queued, files, createMembers } = unanswered.find(({ projectId, words }) => projectId === made.projectId && words === made.firstUtterance) ?? asked;
     // Its first message was to follow the creation and never went: another agent takes it.
     if (!queued) { unsent.push({ projectId, sessionId }); return false; }
