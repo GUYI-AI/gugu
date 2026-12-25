@@ -131,7 +131,7 @@ function SshPromptBody({
         <Button size="sm" variant="primary" onClick={() => answer('yes')}>{t('devices.addServer.prompt.trustHost')}</Button>
       </>
     )
-    const title = <div className={cn(text, 'font-semibold text-[var(--fg)]')}>{t('devices.addServer.prompt.hostKeyTitle')}</div>
+    const title = <div className={cn(text, !floating && 'font-semibold', 'text-[var(--fg)]')}>{t('devices.addServer.prompt.hostKeyTitle')}</div>
     const hint = <div className={cn(caption, 'text-[var(--muted-fg)]')}>{t('devices.addServer.prompt.hostKeyHint')}</div>
     if (floating) {
       return (
@@ -155,7 +155,7 @@ function SshPromptBody({
   }
 
   if (prompt.kind === 'notice') {
-    const title = <div className={cn(text, 'font-semibold text-[var(--fg)]')}>{t('devices.addServer.prompt.noticeTitle')}</div>
+    const title = <div className={cn(text, !floating && 'font-semibold', 'text-[var(--fg)]')}>{t('devices.addServer.prompt.noticeTitle')}</div>
     const label = prompt.label && <div className={cn(text, 'text-[var(--muted-fg)]')}>{prompt.label}</div>
     const waiting = (
       <span className="flex min-w-0 items-center gap-2" role="status">
@@ -216,7 +216,7 @@ function SshPromptBody({
   const eye = (
     <IconButton
       size="sm"
-      className={floating ? 'shrink-0' : 'absolute right-1 top-1/2 -translate-y-1/2'}
+      className={floating ? '-mr-1.5 shrink-0' : 'absolute right-1 top-1/2 -translate-y-1/2'}
       aria-label={visible ? t('devices.addServer.prompt.hide') : t('devices.addServer.prompt.show')}
       aria-pressed={visible}
       disabled={busy}
@@ -263,7 +263,7 @@ function SshPromptBody({
         actions={actions}
       >
         <Field.Root className="gap-1">
-          <Field.Label className={cn(text, 'font-semibold text-[var(--fg)]')}>{title}</Field.Label>
+          <Field.Label className={cn(text, 'font-normal text-[var(--fg)]')}>{title}</Field.Label>
           {subtitle && <div className={cn(caption, 'break-all text-[var(--muted-fg)]')}>{subtitle}</div>}
           {/* 输入带:光标就是焦点,❌ 框里再套一圈边框 + 主色焦点环(与命令面板的搜索行同一个做法)。 */}
           <div className="flex min-h-[var(--control-h-md)] items-center gap-2">
