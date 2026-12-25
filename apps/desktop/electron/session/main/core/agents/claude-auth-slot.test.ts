@@ -231,6 +231,29 @@ describe('records kept by earlier builds', () => {
     expect(await readdir(join(homeOf('B', true), 'unrecognized-sign-ins'))).toHaveLength(1);
   });
 
+  // window-data-carry.ts brings it from the shared folder to the account that kept sign-ins there last.
+  it.each([['A', 'signed out'], ['B', 'ann a1']])('uses the terminal sign-in brought from the shared folder, where %s used that last', async (sharedOwner, found) => {
+    const b = { ...paths('B'), homes: { ...paths('B').homes!, sharedOwner } };
+    await put(live(), 'bob', 'b3', 8);
+    await put(vaultOf('B', 'b-work'), 'bob', 'b1');
+    await put(join(shared(), 'managed-native/.claude'), 'ann', 'a1');
+    await put(vaultOf('B', 'native'), 'ann', 'a1');
+    await earlier(shared(), { connectionId: 'b-work', identity: 'bob' }, 1000);
+    await claimClaudeSlot(b, B, 'b-work');
+    expect(await at(live())).toBe('bob b3');
+    expect(await at(vaultOf('B', 'native'))).toBe(found);
+  });
+
+  // window-data-carry.ts writes this record when it brings the sign-in of an account that had opened without one.
+  it('puts in use a sign-in that was brought after the account had opened without one', async () => {
+    await claimB();
+    expect(await at(live())).toBe('nothing');
+    await put(vaultOf('B', 'b-work'), 'bob', 'b1');
+    await writeFile(record(), JSON.stringify({ account: '', connectionId: 'b-work', identity: '' }));
+    await claimB();
+    expect(await at(live())).toBe('bob b1');
+  });
+
   it('leaves a terminal sign-in with the account used last when only another one has a directory yet', async () => {
     const onlyB = { ...paths('B'), homes: { ...paths('B').homes!, list: async () => [{ account: 'B', root: homeOf('B', true) }] } };
     await put(live(), 'ann', 'a3', 8);

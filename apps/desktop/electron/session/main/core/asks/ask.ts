@@ -25,8 +25,8 @@ let hostAskLifecycle: Array<() => void> | null = null;
 
 /**
  * Withdraw the open Asks of one source (of one session, or of all). Explicit interruption or removal of a session withdraws
- * its agent questions, including detached ones whose card only lives in the durable record; an App install outlives that
- * until its own deadline or its call goes away.
+ * its agent questions, including detached ones whose card only lives in the durable record; its removal withdraws its
+ * password requests too. An App install outlives both until its own deadline or its call goes away.
  */
 export function withdrawAll(conversationId: string | undefined, source: AskSource): void {
   if (conversationId && source === 'agent-question') for (const item of readAgentQuestionRecords(conversationId)) {
@@ -61,8 +61,8 @@ export function ask(
   if (!readSessionRow(conversationId)) return Promise.resolve('unavailable');
   if (options.signal?.aborted) return Promise.resolve('withdrawn');
   if (request.origin.source === 'agent-question') rememberAgentQuestion(conversationId, request);
-  const withdrawQuestions = (sessionId: string) => withdrawAll(sessionId, 'agent-question');
-  hostAskLifecycle ??= [sessionEvents.on('session:archived', withdrawQuestions)];
+  const sessionGone = (sessionId: string) => { withdrawAll(sessionId, 'agent-question'); withdrawAll(sessionId, 'password'); };
+  hostAskLifecycle ??= [sessionEvents.on('session:archived', sessionGone), sessionEvents.on('session:deleted', sessionGone)];
   return new Promise((resolve) => {
     let unregisterHumanTool = () => undefined as void;
     const asks = hostAsks.get(conversationId) ?? new Map<string, AskEntry>();

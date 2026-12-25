@@ -18,6 +18,9 @@ import type { ComposerFolder } from './composer-device-folder-pickers';
  */
 export type UnsentAgent = { projectId: string; sessionId: string };
 
+/** One try of a creation whose computer never answered: its agent may exist, made with these `words` and `files`. `queued`: they went with it. */
+export type UnansweredCreation = UnsentAgent & { cardId?: string; words: string | undefined; queued: boolean; files: readonly File[]; createMembers: () => void };
+
 /** What was picked in the box for the task being written. */
 type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'folderSelection'>;
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string; picks: DraftPicks };
@@ -50,9 +53,9 @@ export class ComposerDraft {
   prompt = '';
   pending: ComposerAttachmentDraft['pending'] = [];
   creating = false;
-  failedCreationInput: string | null = null;
-  attachmentRevision = 0;
   readonly unsent: UnsentAgent[] = [];
+  /** Each try of one agent (one id) nobody answered. */
+  readonly unanswered: UnansweredCreation[] = [];
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
@@ -71,6 +74,7 @@ export class ComposerDraft {
       cardFiles: false,
       pending: observable.ref,
       unsent: false,
+      unanswered: false,
       deliveryError: observable.ref,
       handoff: observable.ref,
       contextSelection: observable.ref,
@@ -92,21 +96,14 @@ export class ComposerDraft {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
     this.prompt = next;
-    this.failedCreationInput = null;
     this.deliveryError = null;
     if (this.handoff?.sendWhenReady) this.handoff = { ...this.handoff, sendWhenReady: false };
   }
   setPending(pending: ComposerAttachmentDraft['pending']): void {
-    if (pending.length !== this.pending.length || pending.some(({ chip, file }, i) =>
-      chip.id !== this.pending[i]?.chip.id || file !== this.pending[i]?.file)) {
-      this.attachmentRevision++;
-      this.failedCreationInput = null;
-    }
     this.pending = pending;
     if (pending.length) this.holdCardSend();
     this.deliveryError = null;
   }
-  setFailedCreationInput(input: string | null): void { this.failedCreationInput = input; }
   setCreating(creating: boolean): void { this.creating = creating; }
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }
   setHandoff(handoff: ComposerHandoff | null): void { this.handoff = handoff; }
@@ -162,7 +159,6 @@ export class ComposerDraft {
       if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
       return false;
     }));
-    this.failedCreationInput = null;
     this.completeHandoff(submitted.picks);
   }
 }
@@ -206,7 +202,7 @@ export const composerDrafts = {
     if (from === to) return;
     const source = drafts.get(from);
     const destination = drafts.get(to);
-    if (!source || destination && (destination.prompt || destination.pending.length || destination.creating || destination.unsent.length)) return;
+    if (!source || destination && (destination.prompt || destination.pending.length || destination.creating || destination.unsent.length || destination.unanswered.length)) return;
     drafts.set(to, source);
     drafts.delete(from);
   }),

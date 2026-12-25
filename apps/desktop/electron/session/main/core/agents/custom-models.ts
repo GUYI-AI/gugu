@@ -11,7 +11,7 @@ import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contrac
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import type { ConnectionModelList, CustomModelProtocolProbe, DetectCustomModelProtocols, SaveCustomModel, TestCustomModel } from '@gugu/session-core/workspace-server/agent-config';
 import { providerAccountRegistry as registry } from '@main/core/provider-accounts/provider-account-registry-instance';
-import { SecretUnreadableError } from '@main/core/secrets/secret-unreadable';
+import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unreadable';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
@@ -184,19 +184,21 @@ function isActive(row: StoredRow): boolean {
 }
 
 /** A key that cannot be decrypted says so by reason code; the sentence beside it is what an app that does not know the code shows. */
-async function readConnectionSecret(id: string): Promise<string | null> {
+const readableSecret = (id: string): Promise<string | null> => registry.resolveSecret(namespace, id).catch((error: unknown) => {
+  if (!(error instanceof SecretUnreadableError)) throw error;
+  throw new Error(`This computer cannot read the saved model key. Enter it again in Settings > Models. (${guguCatalogReasonCode('key-unreadable')})`, { cause: error });
+});
+
+async function readConnectionSecret(id: string): Promise<string | null>;
+async function readConnectionSecret(id: string, secretOf: (id: string) => Promise<StoredKey>): Promise<StoredKey>;
+async function readConnectionSecret(id: string, secretOf: (id: string) => Promise<StoredKey> = readableSecret): Promise<StoredKey> {
   const visited = new Set<string>();
   let current = id;
   while (!visited.has(current)) {
     visited.add(current);
     const meta = (await registry.getAccount(namespace, current))?.meta?.customModel;
     if (!meta || meta.removed) return null;
-    if (!meta.mergedInto) {
-      return registry.resolveSecret(namespace, current).catch((error: unknown) => {
-        if (!(error instanceof SecretUnreadableError)) throw error;
-        throw new Error(`This computer cannot read the saved model key. Enter it again in Settings > Models. (${guguCatalogReasonCode('key-unreadable')})`, { cause: error });
-      });
-    }
+    if (!meta.mergedInto) return secretOf(current);
     current = meta.mergedInto;
   }
   return null;
@@ -499,10 +501,14 @@ async function listPiCustomModelProviders(): Promise<PiCustomModelProvider[]> {
   const boundModels = boundPiModels();
   const providers: PiCustomModelProvider[] = [];
   const records = await registry.listAccounts(namespace);
+  const secretOf = secretReader();
   for (const row of [...records].sort((a, b) => a.accountId.localeCompare(b.accountId))) {
     const meta = row.meta?.customModel;
     const bound = boundModels.get(row.accountId);
-    if (!meta || ((meta.removed || meta.mergedInto) && !bound) || !await readConnectionSecret(row.accountId)) continue;
+    if (!meta || ((meta.removed || meta.mergedInto) && !bound)) continue;
+    // A key that cannot be read leaves out its own models only.
+    const key = await readConnectionSecret(row.accountId, secretOf);
+    if (!key || key === UNREADABLE_KEY) continue;
     providers.push(...piProvidersForRecord(root, row.accountId, row.meta?.displayName || row.accountId, meta, bound));
   }
   return providers;

@@ -22,7 +22,7 @@ export const activityUnitDef = defineUnit<AgentActivityGroup>({
     const live = () => props.data.events.some(event => event.live);
     return <div class={styles.row} data-agent-activity={props.data.id} data-live={live()} data-expanded={expanded()}
       style={{ height: `${label()?.height ?? ACTIVITY_METRICS.height}px` }}
-      data-activity-read-ids={!expanded() ? JSON.stringify(props.data.messageIds ?? []) : undefined}>
+      data-folded-read-ids={!expanded() ? JSON.stringify(props.data.messageIds ?? []) : undefined}>
       <button type="button" class={styles.toggle} data-collapse-id={props.data.id} aria-expanded={expanded()}
         aria-label={t(expanded() ? 'transcript.activityCollapse' : 'transcript.activityExpand', { summary: activitySummaryText(parts()) })} />
       <span class={styles.inline}>
