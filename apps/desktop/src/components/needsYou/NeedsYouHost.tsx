@@ -36,7 +36,7 @@ import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 import type { AttentionPage } from '@/session/shared/core/sessions/attentionEvents'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { passwordNotifications, passwordRequestDetail, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
+import { passwordNotifications, passwordRequestDetail, usePasswordVault, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
@@ -87,22 +87,17 @@ function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
   return useSyncExternalStore(journalFailures.subscribe, journalFailures.read, journalFailures.read)
 }
 
-/** Password requests and new devices: one entry each time the vault asks. */
-function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: readonly PasswordSyncRequest[], known: boolean) {
+/** New devices asking for the passwords: one entry each time the vault asks. An Agent's request is its session's wait. */
+function usePasswordDeviceEntries(devices: readonly PasswordSyncRequest[], known: boolean) {
   const { t } = useTranslation('settings')
   useEffect(() => batchEntries(() => {
     if (!known) return
     const now = Date.now()
-    for (const request of passwords) {
-      addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now, title: request.agentName,
-        agent: { userId: request.agent.replace(/^user:/, ''), deviceId: request.deviceId, sessionId: request.sessionId },
-        detail: passwordRequestDetail(request, t) })
-    }
     for (const device of devices) {
       addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: device.label || t('passwords.newDevice'),
         detail: t('passwords.bellDevice') })
     }
-  }), [passwords, devices, known, t])
+  }), [devices, known, t])
 }
 /** A device asking for the passwords: one pairing attempt per code (its prompt carries no request id). */
 const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${device.deviceId}${device.code ? `/${device.code}` : ''}`
@@ -111,9 +106,10 @@ const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${de
  * One line with what it can be answered with (@@@bell-actions). `onToggle` opens it in place, `onOpen` goes to what it
  * is about.
  */
-function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }: {
+function EntryLine({ item, hosts, passwords, mobile, open, done, onDone, onToggle, onOpen }: {
   item: Extract<BellItem, { kind: 'entry' }>
   hosts: readonly NeedsYouHostList[]
+  passwords: readonly PasswordRequestView[]
   mobile: boolean
   open: boolean
   done: BellDone | undefined
@@ -122,14 +118,19 @@ function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }
   onOpen: () => void
 }) {
   const { entry, folded, member } = item
+  const { t } = useTranslation('settings')
   const row = listedSession(entry, hosts)
   const remember = useCallback((next: BellDone) => onDone(entry.key, next), [entry.key, onDone])
   const line = { entry, folded, member: !!member, mobile, waiting: waitingOn(entry, row) }
+  // A session waiting on a password request says which, while it waits.
+  const request = line.waiting ? passwords.find(item => item.sessionId === entry.agent?.sessionId && item.deviceId === entry.agent.deviceId) : undefined
+  const asking = request ? { ...line, entry: { ...entry, detail: passwordRequestDetail(request, t) } } : line
   // Once asked while this list is open, the line keeps its opened part whatever the session does next.
   if (row && (done !== undefined || waitsForApproval(entry, row))) {
     return <Approval row={row} mobile={mobile} open={open} done={done} onDone={remember} onOpenSession={onOpen}>
       {({ openable, answered, trailing, fold }) => <>
-        <NotificationRow {...line} answered={answered} trailing={trailing} expanded={openable ? open : undefined} onOpen={openable ? onToggle : onOpen} />
+        {/* An openable line is about the runtime's own permission, and says that. */}
+        <NotificationRow {...(openable ? line : asking)} answered={answered} trailing={trailing} expanded={openable ? open : undefined} onOpen={openable ? onToggle : onOpen} />
         {fold}
       </>}
     </Approval>
@@ -138,7 +139,7 @@ function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }
   const cell = isRequest(entry) ? <RequestCell entry={entry} />
     : program ? <UpdateCell program={program} started={done === 'updating'} onStart={() => remember('updating')} />
       : undefined
-  return <NotificationRow {...line} trailing={cell} onOpen={onOpen} />
+  return <NotificationRow {...asking} trailing={cell} onOpen={onOpen} />
 }
 
 /** A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
@@ -164,7 +165,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const devices = promptedRequests(vault.snapshot?.sync)
   const eventsError = useAgentEntries(hosts)
   const error = [listError, eventsError].filter(Boolean).join('\n') || null
-  usePasswordEntries(passwords, devices, vault.snapshot != null)
+  usePasswordDeviceEntries(devices, vault.snapshot != null)
   const all = useSyncExternalStore(subscribeEntries, readEntries, readEntries)
   const shown = useMemo(() => [...all].sort(bellOrder), [all])
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
@@ -215,8 +216,6 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       return followLink({ kind: 'session', sessionId, deviceId })
     }
     if (entry.kind === 'password') {
-      const request = passwords.find(item => `password:${item.requestId}` === entry.key)
-      if (request) return openPasswordRequest(request)
       const device = devices.find(item => passwordDeviceKey(item) === entry.key)
       if (device) return openPasswordDevicePrompt(device.deviceId)
       return
@@ -262,7 +261,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
         const item = items[index]!
         if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleOpen(item.key, item.entries)} />
         const { entry, folded } = item
-        return <EntryLine item={item} hosts={hosts} mobile={mobile} open={expanded.has(entry.key)} done={done.get(entry.key)} onDone={remember}
+        return <EntryLine item={item} hosts={hosts} passwords={passwords} mobile={mobile} open={expanded.has(entry.key)} done={done.get(entry.key)} onDone={remember}
           onToggle={() => toggleOpen(entry.key, readOnOpen(item))} onOpen={() => { if (folded.length) readGroup(readOnOpen(item)); openEntry(entry) }} />
       }} />
     </div>}
