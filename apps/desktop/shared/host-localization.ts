@@ -37,6 +37,8 @@ const HOST_CATALOG = {
     },
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
+      secretsAway: '暂时读不出保存的密钥，请重试。',
+      signInNotKept: '这台电脑没有系统钥匙串，存不了登录。装好并解锁钥匙串，再重启咕咕。',
       agentNotOnDevice: '这个智能体不在当前设备上运行。',
       modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
@@ -151,6 +153,8 @@ const HOST_CATALOG = {
         expired: '你的密码保存请求有结果了：这次保存请求已过期，本人没有处理。需要时重新发起。',
         invalidated: '你的密码保存请求有结果了：这次保存请求已失效。需要时重新发起。',
       },
+      /** 网页自己弹的对话框(session/main/core/browser/browser-page-dialogs.ts)。 */
+      pageDialog: { ok: '确定', cancel: '取消', leave: '离开', leaveTitle: '要离开此网站吗？', leaveDetail: '你所做的更改可能不会保存。' },
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -517,6 +521,8 @@ const HOST_CATALOG = {
       appDirectoryInUse: 'Gugu could not move the App directory because another program is using it. Close that program, then restart Gugu.',
     },
     hostErrors: {
+      secretsAway: 'The saved keys cannot be reached right now. Try again.',
+      signInNotKept: 'This computer has no system keyring, so the sign-in cannot be saved. Install and unlock one, then restart Gugu.',
       agentNotOnDevice: 'This agent does not run on this device.',
       modelSessionUnknown: "The default model was updated, but the agent's current session could not be determined ({detail}). Try again later.",
       modelRuntimeUnavailable: 'The default model was updated, but the task runtime is not available, so the current session was not switched.',
@@ -615,6 +621,7 @@ const HOST_CATALOG = {
         expired: 'Your request to save a password expired without an answer. Request again if needed.',
         invalidated: 'Your request to save a password is no longer valid. Request again if needed.',
       },
+      pageDialog: { ok: 'OK', cancel: 'Cancel', leave: 'Leave', leaveTitle: 'Leave site?', leaveDetail: 'Changes you made may not be saved.' },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
