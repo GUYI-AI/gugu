@@ -155,6 +155,16 @@ describe('password_fill of an Agent whose account has its own process: the windo
     expect(h.filled).toEqual([])
   })
 
+  it('says that another request is waiting, not whose or for which website, and takes the next one after it', async () => {
+    openTab()
+    const process = agent(), first = await ask(process), second = await ask(process) as unknown
+    expect(second).toEqual({ status: 'busy', retry: true, error: expect.stringContaining('try again when it is done') })
+    expect(JSON.stringify(second)).not.toMatch(new RegExp(`研究助理|登录|${new URL(site).hostname}|${first.requestId}`))
+    expect(h.asks).toHaveLength(1)
+    await person({ type: 'decide', requestId: first.requestId, decision: 'reject' })
+    expect(await ask(process)).toMatchObject({ status: 'pending' })
+  })
+
   it('fills in at once, without asking, for an Agent always allowed', async () => {
     openTab()
     const process = agent(), first = await ask(process)
