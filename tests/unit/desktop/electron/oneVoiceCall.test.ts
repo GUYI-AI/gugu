@@ -42,3 +42,25 @@ it('replaces nothing when the call before it had stopped reporting', () => {
   calls.report('second')
   expect(calls.isReplaced('first')).toBe(false)
 })
+
+it('leaves the live call alone when the session of the new one does not take it', async () => {
+  const calls = oneVoiceCall()
+  const announce = (id: string, taken: boolean) => calls.announce(id, true, async () => taken)
+  expect(await announce('first', true)).toBe(true)
+  expect(await announce('second', false)).toBe(false)
+  await expect(calls.announce('second', true, async () => { throw new Error('no runtime') })).rejects.toThrow('no runtime')
+  expect(await announce('first', true)).toBe(true)
+  expect(await announce('second', true)).toBe(true)
+  const tell = vi.fn(async () => true)
+  expect(await calls.announce('first', true, tell)).toBe('replaced')
+  expect(await calls.announce('first', false, tell)).toBe('replaced')
+  expect(tell).not.toHaveBeenCalled()
+  expect(await calls.announce('second', false, tell)).toBe(true)
+})
+
+it('answers a report that another call overtook while its session was asked', async () => {
+  const calls = oneVoiceCall()
+  await calls.announce('first', true, async () => true)
+  expect(await calls.announce('first', true, async () => calls.report('second'))).toBe('replaced')
+  expect(calls.report('second')).toBe(true)
+})

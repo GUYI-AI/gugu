@@ -808,8 +808,7 @@ const {
 const voiceCalls = oneVoiceCall()
 /** A voice call told to a session this process hosts. A replaced call no longer speaks for its session. */
 async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean | 'replaced'> {
-  if (!(active ? voiceCalls.report(callId) : voiceCalls.end(callId))) return 'replaced'
-  return await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false
+  return voiceCalls.announce(callId, active, async () => await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false)
 }
 // An account's process of this desktop answers it too: it is the device a phone calls (no window there, so no window IPC).
 const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(
