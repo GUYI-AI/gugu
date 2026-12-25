@@ -16,6 +16,12 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
    * over a group must not unhang the group's inner sidebar.
    */
   pageViewId: ViewId | null = null;
+  /**
+   * @@@toggle-page — the page a toggle page (view-registry `toggle`: 已安排, 会话历史) was opened from, and what its button
+   * returns to: the last page that is neither a modal nor a toggle page, so going from one toggle page to the other does
+   * not change it. null after a launch onto one.
+   */
+  returnViewId: ViewId | null = null;
   viewParamsStore: ViewParamsStore = {};
   isNavigating: boolean = false;
 
@@ -24,22 +30,35 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   private readonly _transientParamKeys = new Map<ViewId, readonly string[]>();
   private readonly _placeParamKeys = new Map<ViewId, readonly string[]>();
   private readonly _modalViewIds = new Set<ViewId>();
+  private readonly _toggleViewIds = new Set<ViewId>();
 
   /** `_history`: appState.history, the back/forward stack (created before this store, handed in by appState). */
   constructor(private readonly _history: NavigationHistoryStore) {
     makeAutoObservable<NavigationStore, '_history'>(this, { _history: false });
   }
 
-  registerView(viewId: ViewId, options?: { transientParams?: readonly string[]; placeParams?: readonly string[]; modal?: boolean }): void {
+  registerView(viewId: ViewId, options?: { transientParams?: readonly string[]; placeParams?: readonly string[]; modal?: boolean; toggle?: boolean }): void {
     this._registeredViewIds.add(viewId);
     if (options?.modal) this._modalViewIds.add(viewId);
-    else if (viewId === this.currentViewId && this.pageViewId === null) this.pageViewId = viewId;
+    if (options?.toggle) this._toggleViewIds.add(viewId);
+    if (viewId === this.currentViewId && this.pageViewId === null) this._landOn(viewId);
     if (options?.transientParams?.length) {
       this._transientParamKeys.set(viewId, options.transientParams);
     }
     if (options?.placeParams?.length) {
       this._placeParamKeys.set(viewId, options.placeParams);
     }
+  }
+
+  private _landOn(viewId: ViewId): void {
+    if (this._modalViewIds.has(viewId)) return;
+    this.pageViewId = viewId;
+    if (!this._toggleViewIds.has(viewId)) this.returnViewId = viewId;
+  }
+
+  /** Drawn over the page you were on (a modal or a toggle page): never what a toggle page returns to. */
+  isOverPage(viewId: ViewId): boolean {
+    return this._modalViewIds.has(viewId) || this._toggleViewIds.has(viewId);
   }
 
   /** Which place inside the view these params are at (view-registry `placeParams`); undefined for views without places. */
@@ -98,7 +117,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   /** Back to where a start is, with nothing remembered of any view. */
   forgetAccount(): void {
     this.currentViewId = 'home';
-    this.pageViewId = 'home';
+    this._landOn('home');
     this.viewParamsStore = {};
   }
 
@@ -149,7 +168,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
       this.currentViewId = viewId;
       this.isNavigating = true;
     }
-    if (!this._modalViewIds.has(viewId)) this.pageViewId = viewId;
+    this._landOn(viewId);
     if (params !== undefined) {
       this.viewParamsStore = { ...this.viewParamsStore, [viewId]: params };
     }
@@ -186,7 +205,9 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     // 一样不还原,留在首页(isRegisteredViewId)。
     if (this.isRegisteredViewId(snapshot.currentViewId)) {
       this.currentViewId = snapshot.currentViewId;
-      this.pageViewId = this._modalViewIds.has(snapshot.currentViewId) ? null : snapshot.currentViewId;
+      this.pageViewId = null;
+      this.returnViewId = null;
+      this._landOn(snapshot.currentViewId);
     }
     if (snapshot.viewParams) {
       const filtered: ViewParamsStore = {};
@@ -208,7 +229,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     const guard = this._runGuard(this.currentViewId, this.viewParamsStore[this.currentViewId]);
     if (!guard.ok) {
       this.currentViewId = guard.redirect;
-      if (!this._modalViewIds.has(guard.redirect)) this.pageViewId = guard.redirect;
+      this._landOn(guard.redirect);
       if (guard.params !== undefined) {
         this.viewParamsStore = { ...this.viewParamsStore, [guard.redirect]: guard.params };
       }

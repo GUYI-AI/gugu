@@ -1,3 +1,6 @@
+import { returnToScreen } from '@renderer/app/screen-layout-actions';
+import { screenLayout } from '@renderer/app/screen-layout';
+import { isScreenView } from '@renderer/app/screen-views';
 import { getSessionView } from '@renderer/features/sessions/stores/session-selectors';
 import { appState } from '@renderer/lib/stores/app-state';
 import type { HistoryEntry } from '@renderer/lib/stores/navigation-history-store';
@@ -17,6 +20,18 @@ export function applyHistoryEntry(entry: HistoryEntry): void {
 export function navigateBack(canGoBack: boolean): void {
   if (!canGoBack) return;
   appState.history.back(applyHistoryEntry);
+}
+
+/** @@@toggle-page — a toggle page's button: opens the page, and pressed while it shows returns to the page before it. */
+export function togglePage(viewId: 'automations' | 'session-history'): void {
+  const { navigation, history } = appState;
+  if (navigation.pageViewId !== viewId) return navigation.navigate(viewId);
+  const page = navigation.returnViewId;
+  history.leave(
+    (entry) => entry.kind === 'view' && navigation.isOverPage(entry.viewId),
+    // The screen may have changed under the page (a session archived): return to what it shows now.
+    () => screenLayout.layout && (!page || isScreenView(page)) ? returnToScreen() : navigation.navigate(page ?? 'home')
+  );
 }
 
 export function navigateForward(canGoForward: boolean): void {

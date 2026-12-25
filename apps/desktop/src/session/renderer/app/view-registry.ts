@@ -59,6 +59,8 @@ export type ViewDefinition<TParams extends object = Record<never, never>> = {
    * and the screen stay as they were under it, and closing it returns there.
    */
   modal?: true;
+  /** @@@toggle-page — opened by a button that, pressed again, returns to the page before it (togglePage). */
+  toggle?: true;
   /** Let a nested place close before its containing modal, regardless of the gesture. */
   onModalClose?: () => boolean;
 };
@@ -82,7 +84,7 @@ export function setupNavigationGuards(): void {
   for (const [viewId, view] of Object.entries(views) as Array<
     [ViewId, ViewDefinition<Record<string, unknown>>]
   >) {
-    appState.navigation.registerView(viewId, { transientParams: view.transientParams, placeParams: view.placeParams, modal: view.modal });
+    appState.navigation.registerView(viewId, { transientParams: view.transientParams, placeParams: view.placeParams, modal: view.modal, toggle: view.toggle });
     if (view.canActivate) {
       appState.navigation.registerGuard(viewId, view.canActivate);
     }
