@@ -32,7 +32,7 @@ type SendSubmission = {
 
 /** Chat delivery owns recipients and rollback; the shared editor only submits its document. */
 export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAudience, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
-  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, groupMembers } = props
+  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, groupMembers, heldBack } = props
   const { attachments, mentionTargets } = draft
   const { writeDraft, takeDraftAudience, returnDraftAudience } = useChatStore('writeDraft', 'takeDraftAudience', 'returnDraftAudience')
   const { t } = useTranslation('messaging')
@@ -71,6 +71,10 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
     const { typed, words, annotations: annotated, replyId: replyToMessageId, isWhisper } = delivery
     if (disabled) {
       toast(disabledReason || t('composer.disabled'), 'info')
+      return
+    }
+    if (heldBack) {
+      toast(heldBack, 'info')
       return
     }
     if (delivery.route === 'unavailable') {
@@ -196,7 +200,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, writeDraft, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, writeDraft, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

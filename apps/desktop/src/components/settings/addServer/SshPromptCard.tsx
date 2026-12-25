@@ -35,7 +35,7 @@ export function SshPromptCard(props: {
   /** installKey:密码下面那个「以后连这台机器不用再输密码」勾上了(只在 prompt.offerKeyInstall 时出)。 */
   onAnswer: (value: string | null, extra?: { installKey?: boolean }) => void
   /**
-   * 卡片自己带一颗「取消」(= onAnswer(null),floating 上 Esc 同义)。添加机器 / 卸载底下已经有一颗
+   * 卡片自己带一颗「取消」(= onAnswer(null),floating 上 Esc 同义)。添加机器的头上、卸载的底下已经有一颗
    * 停掉整件事的「取消」,不带;直连终端、远端浏览器上的这张卡片没有别的出口,带上。
    */
   cancellable?: boolean
@@ -293,7 +293,7 @@ function SshPromptBody({
         {note && <Field.Description>{note}</Field.Description>}
       </Field.Root>
       {keyOption}
-      {/* 添加机器:不要了就点底下那颗「取消」(整次安装一起停);那里 ❌ 再摆一颗意思不同的「取消」。 */}
+      {/* 添加机器:不要了就点头上那颗「取消」(整次安装一起停);那里 ❌ 再摆一颗意思不同的「取消」。 */}
       <div className={cn(caption, 'flex items-center justify-end gap-2 text-[var(--muted-fg)]')}>
         {connecting || actions}
       </div>

@@ -44,6 +44,7 @@ vi.mock('@main/core/projects/utils', () => ({
   resolveSession: () => null,
 }));
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: () => null } }));
+vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
 vi.mock('@main/core/projects/settings/resolve-tmux-enabled', () => ({ resolveTmuxEnabled: async () => true }));
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: { ensureSessionMounted: vi.fn() } }));
 vi.mock('@main/core/pty/tmux-session-name', () => ({
@@ -61,7 +62,6 @@ vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
 vi.mock('./sendMessage', () => ({
   sendMessage: mocks.sendMessage,
   readAcceptedMessage: vi.fn(),
-  recordDeliveredSessionDirectMessage: vi.fn(),
   SessionDirectDeliveryError: class SessionDirectDeliveryError extends Error {
     readonly code = 'SESSION_DIRECT_NOT_LIVE';
   },

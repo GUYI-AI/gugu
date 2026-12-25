@@ -67,8 +67,6 @@ export function useExpertCatalog(): ExpertCatalog | undefined {
   return useExpertMarket().catalog;
 }
 
-const identity = async () => (await import('@/lib/supabase')).dataClient.schema('identity');
-
 /** The market's version of an expert, whole. */
 export async function marketExpertDocument(marketId: string) {
   const market = api();
@@ -79,14 +77,16 @@ export async function marketExpertDocument(marketId: string) {
 /** Installs the market's expert, or replaces the account's copy with the version there now. Every agent carrying it follows. */
 export async function installExpert(marketId: string): Promise<void> {
   const document = await marketExpertDocument(marketId);
-  const { error } = await (await identity()).rpc('install_market_expert', { p_market_id: marketId, p_version: document.version, p_expert: marketExpertCopy(document) });
+  const { identityDb } = await import('@/lib/supabase');
+  const { error } = await identityDb.rpc('install_market_expert', { p_market_id: marketId, p_version: document.version, p_expert: marketExpertCopy(document) });
   if (error) throw error;
   await expertCatalog.refresh();
 }
 
 /** Out of the account's list. The agents carrying it keep it. */
 export async function removeExpert(expert: Expert): Promise<void> {
-  const { error } = await (await identity()).rpc('remove_expert', { p_expert_id: expert.id });
+  const { identityDb } = await import('@/lib/supabase');
+  const { error } = await identityDb.rpc('remove_expert', { p_expert_id: expert.id });
   if (error) throw error;
   await expertCatalog.refresh();
 }
@@ -97,7 +97,8 @@ export const expertBody = replica({
   scope: 'account',
   read: async (_owner: string, id: string, _version: string): Promise<string> => {
     if (id.startsWith('market:')) return (await marketExpertDocument(id.slice('market:'.length))).body;
-    const { data, error } = await (await identity()).from('experts').select('body').eq('id', id).single();
+    const { identityDb } = await import('@/lib/supabase');
+    const { data, error } = await identityDb.from('experts').select('body').eq('id', id).single();
     if (error) throw error;
     return (data as { body: string }).body;
   },

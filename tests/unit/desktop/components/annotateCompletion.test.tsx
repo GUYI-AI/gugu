@@ -15,6 +15,9 @@ vi.mock('react-i18next', async original => ({ ...await original<typeof import('r
 vi.mock('@/lib/sessionPublication', () => ({ getRendererSession: calls.session, observeRendererSession: () => () => {} }))
 vi.mock('@/session/shared/extensions/app-send-core', () => ({ composeInChat: calls.compose }))
 vi.mock('@/lib/composeDraft', () => ({ composeChatDraft: calls.draft }))
+// Read only for a refusal's name and the box's comments; both reach for the signed-in app behind them.
+vi.mock('@/hooks/useContactAliases', () => ({ useContactAliases: () => ({}) }))
+vi.mock('@renderer/features/sessions/annotations/session-annotations', () => ({ sessionAnnotations: { forConversation: () => ({ items: [] }) } }))
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: vi.fn() }) }))
 vi.mock('@/lib/download', () => ({ downloadBlob: vi.fn() }))
 vi.mock('@/lib/imageClipboard', () => ({ writeImageBlobToClipboard: vi.fn() }))

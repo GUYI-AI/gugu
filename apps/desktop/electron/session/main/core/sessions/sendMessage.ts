@@ -10,7 +10,7 @@ import { sessionEvents } from './session-events';
 import { sessionLife } from './session-life';
 import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvents';
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
-import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
+import type { NativePublicationContext } from './native-publication-journal';
 import { nativePersonalInputContext } from './native-publication-host';
 import type { SessionKey } from './types';
 
@@ -60,13 +60,11 @@ type MessageReceiptState = 'queued' | 'dispatching' | 'accepted' | 'failed' | 'o
 function messageMetadata(
   kind: SendSessionMessageParams['kind'],
   state: MessageReceiptState,
-  nativeReceiptId?: string,
   sourceInput?: SendSessionMessageParams['sourceInput'],
 ): string {
   return JSON.stringify({
     kind: kind === 'session-direct' ? 'session-direct' : 'ordinary-message',
     state,
-    ...(nativeReceiptId ? { nativeReceiptId } : {}),
     ...(sourceInput ? { sourceInput } : {}),
   });
 }
@@ -153,7 +151,7 @@ function persistFailedMessage(
     }).run();
   } else {
     db.update(messages)
-      .set({ metadata: messageMetadata(pending.kind, 'failed', undefined, parseMessageMetadata(existing.metadata)?.sourceInput) })
+      .set({ metadata: messageMetadata(pending.kind, 'failed', parseMessageMetadata(existing.metadata)?.sourceInput) })
       .where(eq(messages.id, pending.id))
       .run();
   }
@@ -163,26 +161,6 @@ function persistFailedMessage(
     messageId: pending.id,
     message,
   });
-}
-
-/** Record a successfully injected direct message in the recipient timeline. */
-function persistDeliveredSessionDirect(
-  params: Pick<SendSessionMessageParams, 'sessionId' | 'sourceInput' | 'personalPublication'>,
-  message: { id: string; text: string },
-  nativeReceiptId?: string,
-): void {
-  db.transaction((tx) => {
-    tx.insert(messages).values({
-      id: message.id,
-      sessionId: params.sessionId,
-      content: message.text,
-      sender: 'user',
-      timestamp: new Date().toISOString().replace('T', ' ').replace('Z', ''),
-      metadata: messageMetadata('session-direct', 'accepted', nativeReceiptId, params.sourceInput),
-    }).run();
-    if (params.personalPublication) queueNativeInput(params.personalPublication, params.sessionId, message.id, new Date().toISOString(), tx);
-  });
-  sessionDirectAccepted(params.sessionId, message);
 }
 
 /** A session-direct message its recipient accepted: the delivery activity and whoever waits for it hear of it. */
@@ -198,14 +176,6 @@ function recordDeliveryActivity(sessionId: string, message: { id: string; text: 
     session_id: sessionId, object_id: message.id, occurred_at: Date.now(),
     ...(facts?.fromId?.startsWith('session:') ? { related_session_id: facts.fromId.slice('session:'.length) } : {}),
     ...(source ? { source_ref: conversationLink(source.chatId, source.messageId) } : {}) });
-}
-
-/** Record a startup prompt that was delivered by the provider's native spawn transport. */
-export function recordDeliveredSessionDirectMessage(
-  params: { sessionId: string },
-  message: { id: string; text: string },
-): void {
-  persistDeliveredSessionDirect(params, message);
 }
 
 /** Record a provider-owned startup prompt that was admitted to the conversation but failed its turn receipt. */
