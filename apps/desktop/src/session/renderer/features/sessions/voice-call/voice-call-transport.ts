@@ -20,12 +20,13 @@ export interface VoiceCallTransport {
 }
 
 /** The reply can overtake audio the window has not handled yet: the empty block after the last one ends the speech. */
-async function spoken<T>(api: NonNullable<typeof window.electronAPI>, request: VoiceCallRequest & { type: 'synthesize' }): Promise<T> {
+async function spoken<T>(api: NonNullable<typeof window.electronAPI>, request: VoiceCallRequest & { type: 'synthesize' }, signal?: AbortSignal): Promise<T> {
   const end = Promise.withResolvers<void>()
   const off = api.eventOn(voiceCallAudioChannel, data => {
     const audio = data as VoiceCallAudio
     if (audio.id === request.id && !audio.pcm.byteLength) end.resolve()
   })
+  signal?.addEventListener('abort', () => end.resolve(), { once: true })
   try {
     const result = await api.invoke(voiceCallChannel, request) as T
     await end.promise
@@ -39,7 +40,7 @@ export const desktopVoiceCallTransport: VoiceCallTransport = {
   async request<T>(request: VoiceCallRequest, signal?: AbortSignal) {
     const api = window.electronAPI
     if (!api) throw new Error('Voice call unavailable')
-    const pending = request.type === 'synthesize' ? spoken<T>(api, request) : api.invoke(voiceCallChannel, request) as Promise<T>
+    const pending = request.type === 'synthesize' ? spoken<T>(api, request, signal) : api.invoke(voiceCallChannel, request) as Promise<T>
     if (!signal) return await pending
     if (signal.aborted) {
       if (request.type === 'transcribe' || request.type === 'synthesize') {
