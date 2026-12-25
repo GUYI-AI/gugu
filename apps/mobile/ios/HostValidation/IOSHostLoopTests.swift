@@ -244,7 +244,7 @@ final class IOSHostLoopTests: XCTestCase {
         let f = try fixture("communication"); f.toolMode = "message"
         _ = try f.pull(f.pump(), f.agentA).get()
         let id = try f.store.inboxJobID(agentId: f.agentA, sourceMessageId: f.source); try f.wait(id, equals: "settled")
-        XCTAssertTrue(Set(["profile_whoami", "message_conversations", "message_rules", "message_members", "message_history", "message_send"]).isSubset(of: Set(f.toolNames)))
+        XCTAssertTrue(Set(["profile_whoami", "message_conversations", "message_rules", "message_members", "message_history", "message_send", "guide_read"]).isSubset(of: Set(f.toolNames)))
         XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertEqual(f.effects.count, 1); XCTAssertEqual(f.sent.count, 1)
         let saved = String(decoding: try JSONSerialization.data(withJSONObject: f.store.snapshot()), as: UTF8.self)
         XCTAssertFalse(saved.contains("synthetic-human-never-journaled")); XCTAssertFalse(saved.contains("synthetic-short-never-journaled"))

@@ -13,6 +13,7 @@ import { nativeChatDelivery } from './delivery.mjs'
 import { mergeDeliveryEnvelopes } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
 import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
+import { PHONE_GUIDE_RULE, phoneGuideTool } from '../phone-guides.mjs'
 import { disclosureRow } from '../../../../packages/core/src/local/agent/deliveryDisclosure.ts'
 import { agentFailureReason } from '../../../../packages/core/src/shared/agentQuotaReason.ts'
 
@@ -138,9 +139,10 @@ async function run(command) {
   const tools = [
     ...calendarTools(command.tools, (toolCallId, actionName, args, signal) => native('tool.execute', { context, toolCallId, actionName, args }, signal)),
     ...(command.communicationTools === true ? communicationTools((name, args, toolCallId, signal) => native('communication.invoke', { context, name, args, toolCallId }, signal)) : []),
+    phoneGuideTool(),
   ]
   const model = { id: command.modelId, api: 'openai-completions', provider: 'gugu' }
-  const agent = new Agent({ initialState: { model, systemPrompt: command.systemPrompt, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
+  const agent = new Agent({ initialState: { model, systemPrompt: `${command.systemPrompt}\n${PHONE_GUIDE_RULE}`, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
     streamFn: streamFor(context), toolExecution: 'sequential', sessionId: context.sessionId })
   active.set(context.sessionId, { context, agent })
   let loop = null
