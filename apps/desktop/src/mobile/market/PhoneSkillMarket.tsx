@@ -11,10 +11,11 @@ import { SearchField } from '@/components/ui/SearchField'
 import { Sheet } from '@/components/ui/Sheet'
 import { Switch } from '@/components/ui/Switch'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
-import { MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
 import { sessionSkinClassName } from '@/components/sessionpage/sessionSkin'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { notify } from '@/lib/notices'
+import { devicesModel } from '@/store/devicesCache'
 import { messageForUser } from '@/lib/userFacingError'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { MarketDetailConfirmations, useMarketDetailConfirmation } from '@renderer/features/apps/panel/market-detail-dialog'
@@ -74,7 +75,7 @@ export const PhoneSkillMarket = observer(function PhoneSkillMarket({ devices }: 
 })
 
 /** A skill's page on the phone: the desktop page in a sheet; its button checks, then asks which computers. */
-export const PhoneSkillDetail = observer(function PhoneSkillDetail({ id, devices, onClose, onOpen, backLabel }: {
+const PhoneSkillDetail = observer(function PhoneSkillDetail({ id, devices, onClose, onOpen, backLabel }: {
   id: string; devices: readonly Device[]; onClose: () => void; onOpen?: (id: string) => void; backLabel?: string
 }) {
   const { theme } = useTheme()
@@ -114,7 +115,12 @@ export const PhoneSkillInstalled = observer(function PhoneSkillInstalled({ devic
   const list = useReplica(librarySkills, [host.key], { read: online })
   const [open, setOpen] = useState<LibrarySkill | null>(null)
   const [query, setQuery] = useState('')
-  if (!online) return <MachineConnectionNotice content="apps" issues={[{ id: device.device_id, name: device.label || device.hostname, offline: true, cached: false }]} onRetry={async () => false} />
+  // Nothing of it can be shown: said in the page's place, as under 「智能体」, ❌ a strip that leaves a blank page once closed.
+  if (!online) return <MachineConnectionEmpty reason={t('phoneMarket.deviceOffline')} onRetry={async () => {
+    await devicesModel.refresh()
+    const current = devicesModel.peek()
+    return current.state === 'value' && !current.error && current.value.some(row => row.device_id === device.device_id && row.is_online)
+  }} />
   if (list.state !== 'value') return <ShelfSkeleton label="" />
   const mine = list.value.filter((skill) => skill.group === undefined)
   const rows = mine.filter((skill) => skill.name.toLowerCase().includes(query.trim().toLowerCase()))

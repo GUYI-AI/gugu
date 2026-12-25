@@ -14,7 +14,7 @@ export type ProductEvent =
   | { event: 'agent_create'; engine?: string; result: Exclude<(typeof RESULTS)[number], 'cancelled'>; reason?: string; duration_ms?: number }
   | { event: 'agent_first_turn'; result: (typeof TURN_RESULTS)[number]; reason?: string; first_reply_ms?: number; duration_ms?: number }
 
-export type ProductEventProperties = Record<string, string | number>
+type ProductEventProperties = Record<string, string | number>
 export interface CleanProductEvent { event: ProductEvent['event']; properties: ProductEventProperties }
 
 type Field = { required?: true; read: (value: unknown) => string | number | null }

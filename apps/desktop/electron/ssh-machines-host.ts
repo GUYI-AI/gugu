@@ -46,7 +46,7 @@ interface SshMachinesDeps {
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
     /** The loaded session module: it answers this window's account process (window-calls.ts). */
-    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; giveBackAccountPages(account: string): void } | null
+    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; accountLinkLost(account: string): void } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
@@ -161,7 +161,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
           if (!state.emdashBridge) throw new Error('The session module is not loaded')
           return state.emdashBridge.answerWindowCall(method, params, account)
         },
-        accountLinkLost: (account: string) => state.emdashBridge?.giveBackAccountPages(account),
+        accountLinkLost: (account: string) => state.emdashBridge?.accountLinkLost(account),
       } : {}),
     })
     state.sshLinks = links

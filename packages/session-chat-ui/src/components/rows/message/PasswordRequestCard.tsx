@@ -17,9 +17,10 @@ type Fill = NonNullable<PasswordApproval['fills']>[number]
 const fills = (request: PasswordRequestView): Fill[] => request.kind === 'save' || request.kind === 'run' ? [] : request.fills ?? []
 /** What the person weighs before allowing; the second flag marks a caution. */
 function notes(request: PasswordRequestView, t: ChatTranslator): [string, boolean][] {
-  if (request.kind === 'run') return []
-  if (request.kind === 'save') return request.maskedAccount ? [[t('transcript.password.noteAccount', { account: request.maskedAccount }), false]] : []
-  return [...(request.elsewhere ? [[request.credential ? t('transcript.password.noteElsewhere', { credential: request.credential })
+  if (request.kind === 'run' || request.kind === 'save') return []
+  // Which account, unless the inputs below show it.
+  const account: [string, boolean][] = request.maskedAccount && !fills(request).length ? [[t('transcript.password.noteAccount', { account: request.maskedAccount }), false]] : []
+  return [...account, ...(request.elsewhere ? [[request.credential ? t('transcript.password.noteElsewhere', { credential: request.credential })
       : t('transcript.password.noteElsewhereUnnamed'), true] as [string, boolean]] : []),
     ...(request.exposed?.length ? [[t('transcript.password.noteExposed', { fields: request.exposed.join(t('transcript.password.listSeparator')) }), true] as [string, boolean]] : [])]
 }
@@ -388,8 +389,8 @@ function PasswordCredentialCard(props: { request: Exclude<PasswordRequestView, P
     </Show>
     <Show when={notes(props.request, t).length}>
       <div style={{ display: 'flex', 'flex-direction': 'column', gap: `${NOTE_GAP}px`, 'flex-shrink': 0 }}>
-        {notes(props.request, t).map(([note, caution]) => <span title={note} style={{ display: 'flex', 'align-items': 'center', gap: '8px', height: `${NOTE}px`, 'font-size': '12px', 'line-height': '16px', color: caution ? vars.fg : tint(60) }}>
-          <span aria-hidden="true" style={{ width: '4px', height: '4px', 'border-radius': '50%', background: caution ? vars.fgPermission : tint(20), 'flex-shrink': 0 }} /><span style={clip}>{note}</span></span>)}
+        {notes(props.request, t).map(([note, caution]) => <span title={note} style={{ display: 'flex', 'align-items': 'center', gap: '8px', height: `${NOTE}px`, 'font-size': '12px', 'line-height': '16px', color: caution ? vars.fg : vars.fgMuted }}>
+          <Show when={caution}><span aria-hidden="true" style={{ width: '4px', height: '4px', 'border-radius': '50%', background: vars.fgPermission, 'flex-shrink': 0 }} /></Show><span style={clip}>{note}</span></span>)}
       </div>
     </Show>
     {/* Every card has this row: a value not saved yet may be kept or not; a saved one shows it is kept. Keeping, the
