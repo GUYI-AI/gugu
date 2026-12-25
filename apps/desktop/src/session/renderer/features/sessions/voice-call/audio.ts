@@ -46,6 +46,21 @@ function hasVoicePeriod(frame: Float32Array, sampleRate: number): boolean {
   return false
 }
 
+/** One 20 ms packet holds two periods only above 100 Hz, so a low voice needs the packet before it as well. */
+class VoicePitch {
+  private previous = new Float32Array(0)
+
+  reset(): void { this.previous = new Float32Array(0) }
+
+  push(frame: Float32Array, sampleRate: number, loud: boolean): boolean {
+    const both = new Float32Array(this.previous.length + frame.length)
+    both.set(this.previous)
+    both.set(frame, this.previous.length)
+    this.previous = frame.slice()
+    return loud && (hasVoicePeriod(frame, sampleRate) || hasVoicePeriod(both, sampleRate))
+  }
+}
+
 const interruptionThreshold = 0.016
 const preRollMs = 700
 const endOfSpeechPauseMs = 1_200
@@ -57,13 +72,17 @@ function frameRms(frame: Float32Array): number {
 class SpeechOnset {
   private loudMs = 0
   private voicedMs = 0
+  private readonly pitch = new VoicePitch()
 
-  reset(): void { this.loudMs = this.voicedMs = 0 }
+  reset(): void {
+    this.loudMs = this.voicedMs = 0
+    this.pitch.reset()
+  }
 
   push(frame: Float32Array, sampleRate: number, loud: boolean): boolean {
     const ms = frame.length / sampleRate * 1000
     this.loudMs = loud ? this.loudMs + ms : 0
-    this.voicedMs = loud && hasVoicePeriod(frame, sampleRate)
+    this.voicedMs = this.pitch.push(frame, sampleRate, loud)
       ? this.voicedMs + ms : Math.max(0, this.voicedMs - ms)
     return this.loudMs >= 100 && this.voicedMs >= 55
   }
@@ -77,6 +96,7 @@ const realtimeHangoverPackets = 500 / realtimePacketMs
 export class RealtimeMicrophoneGate {
   private noiseFloor = 0.0024
   private readonly interruption = new SpeechOnset()
+  private readonly pitch = new VoicePitch()
   private playing = false
   private readonly recent: ('quiet' | 'loud' | 'voice')[] = []
   private readonly lead: Uint8Array[] = []
@@ -86,6 +106,7 @@ export class RealtimeMicrophoneGate {
 
   reset(): void {
     this.interruption.reset()
+    this.pitch.reset()
     this.noiseFloor = 0.0024
     this.recent.length = 0
     this.lead.length = 0
@@ -110,7 +131,7 @@ export class RealtimeMicrophoneGate {
       return { packets: this.lead.splice(0), started: true, speaking: true }
     }
     const loud = rms >= Math.min(0.016, Math.max(0.006, this.noiseFloor * 2.5))
-    const voiced = loud && hasVoicePeriod(this.samples, 16_000)
+    const voiced = this.pitch.push(this.samples, 16_000, loud)
     // Follow background energy slowly, limiting the influence of isolated clicks.
     if (!voiced) this.noiseFloor += (Math.min(rms, this.noiseFloor + 0.004, 0.016) - this.noiseFloor) * 0.05
     if (this.remaining) {

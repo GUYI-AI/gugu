@@ -377,6 +377,23 @@ it('releases 700 ms of pre-roll only after speech and closes the gate after a sh
 })
 
 describe('voice call audio', () => {
+  it('hears a voice below 100 Hz as soon as a higher one', () => {
+    // A buzz with a voice's many harmonics: a pure tone would pass at any pitch.
+    const packets = (hz: number) => Array.from({ length: 15 }, (_, packet) => Float32Array.from({ length: 320 }, (_, i) => {
+      let value = 0
+      for (let n = 1; n * hz < 3_000; n++) value += Math.cos(2 * Math.PI * n * hz * (packet * 320 + i) / 16_000)
+      return value * 0.01
+    }))
+    for (const hz of [85, 90, 97, 125, 200]) {
+      const start = vi.fn()
+      const detector = new UtteranceDetector(16_000, start, vi.fn())
+      packets(hz).slice(0, 6).forEach(packet => feed(detector, packet))
+      expect(start, `${hz} Hz`).toHaveBeenCalledOnce()
+      const gate = new RealtimeMicrophoneGate()
+      expect(packets(hz).slice(0, 4).some(packet => gate.push(pcm16([packet], 16_000)).started), `${hz} Hz`).toBe(true)
+    }
+  })
+
   it('ignores loud non-speech noise and short voiced bursts', () => {
     const start = vi.fn()
     const detector = new UtteranceDetector(16_000, start, vi.fn())
