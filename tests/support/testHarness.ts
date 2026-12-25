@@ -67,8 +67,8 @@ function authUser(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 function TestChatStore({ value, children }: { value: ChatContextValue; children?: ReactNode }) {
-  const { draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper } = useDraftStore()
-  return createElement(ChatStoreProvider, { value: { ...value, draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper } }, children)
+  const { draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } = useDraftStore()
+  return createElement(ChatStoreProvider, { value: { ...value, draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } }, children)
 }
 
 /**
@@ -288,6 +288,8 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     setDraftQuote: vi.fn(),
     draftWhispers: {},
     setDraftWhisper: vi.fn(),
+    takeDraftAudience: vi.fn(() => ({})),
+    returnDraftAudience: vi.fn(() => true),
     openUnreadChat: vi.fn(async () => {}),
     jumpToUnreadEntry: vi.fn(async () => {}),
     setActiveChatId: vi.fn(),

@@ -42,7 +42,7 @@ export function useMessageQuote(chatId: string | null, senderNameOf: (id: string
   const senderName = held?.stored ? senderNameOf(held.source?.sender_user_id ?? null) : ''
   const quote = useMemo(() => {
     if (!held?.stored) return held
-    return original ? quoteOf(original) : { ...held, senderName, unloaded: true as const }
+    return original ? { ...quoteOf(original), stored: true as const } : { ...held, senderName, unloaded: true as const }
   }, [held, original, senderName, quoteOf])
   return { quote, setQuote, onQuote }
 }

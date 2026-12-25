@@ -41,6 +41,7 @@ export type DraftPhoto = { original: File; compressing: Promise<File>; compresse
 /** `readOnly`: sent as a file nobody can change (the chip's 「只读」 toggle; decided only when it is sent). */
 export type DraftAttachment = { id: string; file: File; kind: AttachmentKind; recentPhotoId?: string; photo?: DraftPhoto; readOnly?: boolean }
 export type DraftQuote = NonNullable<ChatMessageComposerProps['quoteContent']>
+export type DraftAudience = { quote?: DraftQuote; whisper?: string | false }
 
 export type SendMessageOptions = {
   submittedAt?: number
@@ -119,6 +120,10 @@ export interface ChatContextValue {
   /** Whom a chat's next message is whispered to; `false` = a reply to a whisper, made public. */
   draftWhispers: Record<string, string | false>
   setDraftWhisper: (chatId: string, userId: string | false | null) => void
+  /** A message leaves the box: who it was for leaves with its words, as the draft held it. */
+  takeDraftAudience: (chatId: string) => DraftAudience
+  /** It failed to send: who it was for goes back. False: the box was given another audience, so its words must not join it. */
+  returnDraftAudience: (chatId: string, sent: DraftAudience, isPrivate: boolean) => boolean
   // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ 新消息」),jumpToUnreadEntry 跳过去。
   openUnreadChat: (chatId: string, alreadyOpen?: boolean) => Promise<void>
   unreadEntry?: CapturedUnreadEntry | null
@@ -207,6 +212,8 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   setDraftQuote: () => {},
   draftWhispers: {},
   setDraftWhisper: () => {},
+  takeDraftAudience: () => ({}),
+  returnDraftAudience: () => true,
   openUnreadChat: async () => {},
   jumpToUnreadEntry: async () => {},
   setActiveChatId: () => {},
@@ -396,6 +403,27 @@ export function useDraftStore(accountId: string | null = null) {
       const whisper = to === false && !draft.quote ? undefined : to ?? undefined
       return whisper === draft.whisper ? draft : { ...draft, whisper }
     }), [write])
+  const takeDraftAudience = useCallback((chatId: string): DraftAudience => {
+    let taken: DraftAudience = {}
+    write(chatId, (draft) => {
+      taken = { quote: draft.quote, whisper: draft.whisper }
+      return draft.quote || draft.whisper !== undefined ? { ...draft, quote: undefined, whisper: undefined } : draft
+    })
+    return taken
+  }, [write])
+  const returnDraftAudience = useCallback((chatId: string, sent: DraftAudience, isPrivate: boolean) => {
+    // Public words are never exposed by joining another audience; private ones join only their own.
+    let joins = !isPrivate
+    write(chatId, (draft) => {
+      if (!draft.quote && draft.whisper === undefined) {
+        joins = true
+        return sent.quote || sent.whisper !== undefined ? { ...draft, ...sent } : draft
+      }
+      joins ||= draft.quote?.messageId === sent.quote?.messageId && draft.whisper === sent.whisper
+      return draft
+    })
+    return joins
+  }, [write])
   // The chat was left or deleted: its draft goes, and with it everything else kept for it (reading position, tabs, panels).
   const dropTextDraft = useCallback((chatId: string) => {
     forgetConversation(chatId)
@@ -409,7 +437,7 @@ export function useDraftStore(accountId: string | null = null) {
     drafts: fieldOf(current.drafts, 'text'), draftMentions: fieldOf(current.drafts, 'mentions'),
     draftQuotes: fieldOf(current.drafts, 'quote'), draftWhispers: fieldOf(current.drafts, 'whisper'),
   }), [current.drafts])
-  return { ...fields, setDraft, keepDraft, setDraftMentions, setDraftQuote, setDraftWhisper, dropTextDraft }
+  return { ...fields, setDraft, keepDraft, setDraftMentions, setDraftQuote, setDraftWhisper, takeDraftAudience, returnDraftAudience, dropTextDraft }
 }
 
 // @@@draft-attachment (#1872) - the per-chat queued-attachment store, extracted here (chatContext = the

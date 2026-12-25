@@ -156,9 +156,13 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     editorApiRef.current?.insertMention({ id: mentionToInsert.id, label: mentionToInsert.name, name: mentionToInsert.name, kind: 'custom' }, { keepSelection: mentionToInsert.keepSelection })
     onMentionInserted?.()
   }, [mentionToInsert, onMentionInserted])
+  // The focus follows the person picking a quote, not one that comes with a chat's draft or is read again.
+  const quoted = useRef({ chatId, quote: quoteContent })
   useEffect(() => {
-    if (quoteContent) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
-  }, [quoteContent])
+    const before = quoted.current
+    quoted.current = { chatId, quote: quoteContent }
+    if (quoteContent && !quoteContent.stored && before.chatId === chatId && before.quote !== quoteContent) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
+  }, [chatId, quoteContent])
   useEffect(() => {
     const attach = (event: Event) => {
       const files = (event as CustomEvent<{ files?: unknown }>).detail?.files

@@ -5,6 +5,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
+import { Toaster, toast } from 'sonner'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
@@ -34,6 +35,8 @@ const sendMessage = vi.fn(async (): Promise<string | undefined> => undefined)
 const sendAttachments = vi.fn(async (): Promise<string | undefined> => undefined)
 let cases = 0, open: (chatId: string) => void
 const retracted = new Set<string>()
+// The app's toasts sit over a phone's controls here, so only the case that reads one draws them.
+let toasts = false
 
 /** The panel over the draft stores a signed-in account has: what they keep outlives the panel. */
 function Panel({ mobile, main }: { mobile: boolean; main: string }) {
@@ -51,7 +54,7 @@ function Panel({ mobile, main }: { mobile: boolean; main: string }) {
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 const unmount = () => { harness?.cleanup(); harness = undefined }
-afterEach(() => { unmount(); sendMessage.mockReset(); sendAttachments.mockReset(); document.documentElement.removeAttribute('data-phone-shell') })
+afterEach(() => { unmount(); toast.dismiss(); toasts = false; sendMessage.mockReset(); sendAttachments.mockReset(); document.documentElement.removeAttribute('data-phone-shell') })
 
 async function mount(mobile: boolean, main: string) {
   await page.viewport(mobile ? 390 : 1200, mobile ? 844 : 790)
@@ -59,7 +62,7 @@ async function mount(mobile: boolean, main: string) {
   if (mobile) document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
-  await renderWithAppProviders(harness, <LocalizationProvider><Panel mobile={mobile} main={main} /></LocalizationProvider>)
+  await renderWithAppProviders(harness, <LocalizationProvider><Panel mobile={mobile} main={main} />{toasts ? <Toaster position="top-center" /> : null}</LocalizationProvider>)
   await until('the chat is shown', () => !!editor() && document.body.textContent!.includes('for you only'))
 }
 
@@ -304,4 +307,57 @@ it('never keeps a stored copy for another audience than the draft’s', () => {
   expect(onDisk(main)).toContain('public words')
   writeChatDraft('user-1', main, { text: 'long'.repeat(30_000), whisper: 'peer' })
   expect(onDisk(main)).toBe('')
+})
+
+it.each([false, true])('files that fail after the box was given another audience leave it that one (phone: %s)', async (mobile) => {
+  const main = `moved-${++cases}`
+  let fail!: (error: Error) => void
+  sendAttachments.mockImplementationOnce(() => new Promise<string | undefined>((_, reject) => { fail = reject }))
+  toasts = true
+  await mount(mobile, main)
+  await replyToTheWhisper()
+  await userEvent.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, new File(['numbers'], 'numbers.txt', { type: 'text/plain' }))
+  await write('留着')
+  await send(mobile)
+  await until('the files are on their way', () => sendAttachments.mock.calls.length === 1)
+  // What the box says while they travel is what the next words will get.
+  expect([whisperBar(), quoteBar()]).toEqual(['', ''])
+  await whisperFromTheMemberCard(1)
+  await write('给另一个人')
+  await act(async () => fail(new Error('upload refused')))
+  await until('the failed words are shown', () => [...document.querySelectorAll('[data-sonner-toast]')].some(one => one.textContent!.includes('留着')))
+  expect(editor()!.textContent).toBe('给另一个人')
+  expect(whisperBar()).toContain('悄悄话给 Cy')
+  await send(mobile)
+  await until('the new words are sent', () => sendMessage.mock.calls.length === 1)
+  expect(sendMessage).toHaveBeenCalledWith('给另一个人', expect.objectContaining({ isWhisper: true, toUserIds: ['cy'] }))
+})
+
+it('a whisper that arrives leaves no audience behind for what was typed while it travelled', async () => {
+  const main = `travelling-${++cases}`
+  let arrive!: () => void
+  sendMessage.mockImplementationOnce(() => new Promise<string | undefined>(done => { arrive = () => done(undefined) }))
+  await mount(false, main)
+  await whisperFromTheMemberCard()
+  await write('悄悄的')
+  await send(false)
+  await until('it is on its way', () => sendMessage.mock.calls.length === 1)
+  expect(whisperBar()).toBe('')
+  await write('大家好')
+  await act(async () => arrive())
+  expect(whisperBar()).toBe('')
+  expect((await sent('大家好')).isWhisper).toBeFalsy()
+})
+
+it.each(matrix)('a quote that comes with the draft takes no focus after $how (phone: $mobile)', async ({ mobile, how }) => {
+  const main = `focus-${++cases}`
+  await mount(mobile, main)
+  await replyToTheWhisper()
+  await until('picking a quote goes to the box', () => document.activeElement === editor())
+  await write('留着')
+  ;(document.activeElement as HTMLElement).blur()
+  await leave[how](mobile, main)
+  await new Promise(done => setTimeout(done, 400))
+  expect(quoteBar()).toContain('for you only')
+  expect(document.activeElement).not.toBe(editor())
 })

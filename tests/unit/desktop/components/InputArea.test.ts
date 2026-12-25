@@ -565,7 +565,8 @@ describe('ChatMessageComposer', () => {
     const onSend = vi.fn(async () => {})
     let draftWhispers: Record<string, string> = { 'group-1': 'ada' }
     const setDraftWhisper = vi.fn((chatId: string, userId: string | false | null) => { draftWhispers = { ...draftWhispers }; if (userId) draftWhispers[chatId] = userId; else delete draftWhispers[chatId] })
-    const renderComposer = () => harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers, setDraftWhisper } },
+    const takeDraftAudience = vi.fn((chatId: string) => { const whisper = draftWhispers[chatId]; setDraftWhisper(chatId, null); return { whisper } })
+    const renderComposer = () => harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers, setDraftWhisper, takeDraftAudience } },
       createElement(ChatMessageComposer, { onSend, chatId: 'group-1', isGroupChat: true, currentUserId: 'me', groupMembers: [rosterMember('ada', 'Ada')] })))
     await renderComposer()
     expect(container.textContent).toContain('悄悄话给 Ada')
@@ -573,7 +574,7 @@ describe('ChatMessageComposer', () => {
     await typeInComposer('annotated')
     await clickSend()
     expect(onSend).toHaveBeenCalledWith('annotated', expect.objectContaining({ toUserIds: ['ada'], isWhisper: true, replyToMessageId: null }))
-    expect(setDraftWhisper).toHaveBeenCalledWith('group-1', null)
+    expect(takeDraftAudience).toHaveBeenCalledWith('group-1')
     await renderComposer()
     expect(container.textContent).not.toContain('悄悄话给 Ada')
   })
