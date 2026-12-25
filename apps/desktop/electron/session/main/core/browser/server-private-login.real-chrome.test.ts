@@ -107,6 +107,11 @@ describe.skipIf(!executable)('a password login on a server, in a real Chrome', (
     await expect(login(page)).resolves.toMatchObject({ status: 'not_filled', person: true, error: expect.stringContaining(reason) });
     untouched();
   });
+  it('submits nothing when an input goes out of sight just before it is filled in', async () => {
+    beforeFill = session => raw('Runtime.evaluate', { expression: `document.querySelector('form').style.opacity = '0'` }, session);
+    await expect(login('/form')).resolves.toMatchObject({ status: 'not_filled', person: true, error: expect.stringContaining('cannot be seen') });
+    expect(posts).toEqual([]);
+  });
   it('fills in nothing when the page has changed', async () => {
     beforeFill = async session => {
       const moved = new Promise<void>(resolve => events.on('event', function on(message: { method?: string }) {
