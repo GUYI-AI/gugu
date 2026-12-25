@@ -68,9 +68,11 @@ describe('password_run card at every text size', () => {
       if (box) selection.selectAllChildren(box)
       const copied = selection.toString(); selection.removeAllRanges()
       const marks = [...host.querySelectorAll('[data-hung-space]')]
-      return { ...cut(host), copied: copied.includes('\u2423') ? 1 : 0, readOut: marks.filter(mark => mark.getAttribute('aria-hidden') !== 'true').length }
+      return { ...cut(host), copied: copied.includes('\u2423') ? 1 : 0, readOut: marks.filter(mark => mark.getAttribute('aria-hidden') !== 'true').length,
+        // Every mark sits on its own line, none under another.
+        fallen: marks.filter(mark => mark.getBoundingClientRect().bottom > mark.parentElement!.getBoundingClientRect().bottom + 1).length }
     })
-    expect(reading.inspected, `${width}px`).toEqual({ ...whole, copied: 0, readOut: 0 })
+    expect(reading.inspected, `${width}px`).toEqual({ ...whole, copied: 0, readOut: 0, fallen: 0 })
     document.body.append(copy)
     try { return await page.screenshot({ element: copy, save: false }) } finally { copy.remove() }
   }

@@ -61,12 +61,11 @@ function runShown(request: PasswordRunShown, t: ChatTranslator) {
   ]
   return { name, description, command, cwd, secrets, entries, warnings }
 }
-/** Marks of hung spaces that fit beside a full line, in the room of `INDENT`. */
-const MARKS_BESIDE = 2
 type Line = { pieces: { text: string; code: boolean }[]; hung: string; marks: string }
 /** A text as the lines it wraps into, each in pieces: a code `passwordRunVisible` wrote is red, where it is easy to miss,
  * also when it wraps. `hung`: the spaces at a line's end, wrapped there or ended there, past `from`. Nothing shows them,
- * and each can change what runs, so each has a mark: beside the line, or on the next ones when they are many. */
+ * and each can change what runs, so each has a mark: one beside the line, where there is room for one, or all of them on
+ * lines of their own. */
 function brokenLines(text: string, width: number, font: string, from = 0): Line[] {
   const { softWrapOffsets } = measureSoftWrap(text, width, font)
   const lines: Line[] = [{ pieces: [], hung: '', marks: '' }]
@@ -77,9 +76,8 @@ function brokenLines(text: string, width: number, font: string, from = 0): Line[
     if ((softWrapOffsets[at] ?? text.length) <= from || shown === last.text) return [line]
     line.hung = last.text.slice(shown.length)
     last.text = shown
-    const marks = '␣'.repeat(line.hung.length)
-    if (marks.length <= MARKS_BESIDE) return [{ ...line, marks }]
-    return [line, ...broken(marks, width, font).split('\n').map(marks => ({ pieces: [], hung: '', marks }))]
+    if (line.hung.length === 1) return [{ ...line, marks: '␣' }]
+    return [line, ...broken('␣'.repeat(line.hung.length), width, font).split('\n').map(marks => ({ pieces: [], hung: '', marks }))]
   })
 }
 function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
@@ -119,7 +117,7 @@ const aside = { color: 'var(--muted-fg)', 'user-select': 'none' } as const
 /** One of `brokenLines`. The marks of hung spaces take no room, as the spaces take none. */
 const BrokenLine = (props: { line: Line }) => <>
   <For each={props.line.pieces}>{piece => piece.code ? <span data-code-escape style={{ color: 'var(--danger-fg)' }}>{piece.text}</span> : piece.text}</For>
-  <Show when={props.line.marks}><span aria-hidden="true" data-hung-space style={{ ...aside, position: 'absolute' }}>{props.line.marks}</span></Show>{props.line.hung}
+  <Show when={props.line.marks}><span aria-hidden="true" data-hung-space style={{ ...aside, position: 'absolute', 'white-space': 'pre' }}>{props.line.marks}</span></Show>{props.line.hung}
 </>
 /** Marks stacked on a letter may draw past their lines; that ink is clipped. The box is as tall as its text, so the text
  * itself never is. */
