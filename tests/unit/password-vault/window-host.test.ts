@@ -7,11 +7,16 @@ import { VaultError, type VaultKeyProtector } from '../../../apps/desktop/electr
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../apps/desktop/electron/foundation/server/attach-protocol'
 import type { PasswordUiCommand, PasswordUiReply } from '../../../packages/core/src/shared/passwordBetaProtocol'
+import { accountProcess, DEVICE, windowOf } from '../desktop/electron/accountWindowRig'
 
 const h = vi.hoisted(() => ({ root: '', keys: undefined as unknown as VaultKeyProtector, person: undefined as unknown as (...args: unknown[]) => Promise<PasswordUiReply>,
-  callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown> }))
+  callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown>, overLink: undefined as unknown as (method: string, payload: unknown) => Promise<unknown> }))
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (_channel: string, answer: typeof h.person) => { h.person = answer } } }))
-vi.mock('../../../apps/desktop/electron/server/window-calls', () => ({ callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }))
+vi.mock('../../../apps/desktop/electron/server/window-calls', async original => {
+  const real = await original<typeof import('../../../apps/desktop/electron/server/window-calls')>()
+  h.overLink = real.callWindow as typeof h.overLink
+  return { ...real, callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }
+})
 vi.mock('../../../apps/desktop/electron/password-vault/system-keys', () => ({ systemVaultKeyProtector: () => h.keys }))
 vi.mock('@gugu/core/local/state/agentFileBoundary', async original => ({ ...await original<typeof import('@gugu/core/local/state/agentFileBoundary')>(), protectedPrivateStorageStatus: async () => ({ status: 'ready' }) }))
 vi.mock('../../../apps/desktop/electron/permissions/password-beta-access', () => ({ createBetaPasswordAccess: (options: { signal: AbortSignal }) => ({
@@ -94,6 +99,12 @@ describe('the app in an account\'s own process uses the vault the window keeps',
 
   it('answers nothing of an account the window does not show', async () => {
     const id = await vault.save(github)
+    // The link itself keeps another account out (server/ssh-link-ipc.ts), so this goes over a real one.
+    const { socketPath } = await accountProcess()
+    const { links } = windowOf(socketPath, (_method, payload, account) => answerPasswordWindowCall(payload, account), () => shown === a, () => a)
+    await links.open(DEVICE)
+    h.callWindow = h.overLink
+    await expect(vault.secret(id, 'github.com')).resolves.toBe(token)
     await show(b)
     for (const call of [() => vault.secret(id, 'github.com'), () => vault.list('github.com'), () => vault.save(github), () => vault.remove(id)])
       expect(await refused(call())).toMatchObject({ code: WINDOW_ACCOUNT_NOT_SHOWN })
