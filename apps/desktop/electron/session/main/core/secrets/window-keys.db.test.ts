@@ -48,6 +48,8 @@ const { db } = fixture;
 const SEALED_BY_SYSTEM = 'system:';
 const keychain = {
   available: true, backend: 'gnome_libsecret', silent: false, asked: [] as string[],
+  /** What happens between the next question and its answer. */
+  meanwhile: undefined as (() => Promise<unknown>) | undefined,
   isEncryptionAvailable: () => keychain.available,
   getSelectedStorageBackend: () => keychain.backend as never,
   encryptString: (text: string) => Buffer.from(SEALED_BY_SYSTEM + [...text].reverse().join('')),
@@ -62,7 +64,9 @@ const pipe = installWindowKeys((line) => {
   keychain.asked.push(method);
   if (keychain.silent) return;
   const said = (value: WindowKeyAnswer) => pipe.answered(JSON.parse(JSON.stringify({ id, ...value })) as WindowKeyAnswer);
-  void answer(method, asked).then((result) => said({ result }), (error: Error) => said({ error: { name: error.name } }));
+  const { meanwhile } = keychain;
+  keychain.meanwhile = undefined;
+  void Promise.resolve(meanwhile?.()).then(() => answer(method, asked)).then((result) => said({ result }), (error: Error) => said({ error: { name: error.name } }));
 }, 60);
 
 const keyFile = (await import('../../../headless/electron-shim')).safeStorage;
@@ -89,7 +93,7 @@ const asEarlierBeta = () => {
 const model = { name: 'Relay', preset: null, endpoints: [{ protocol: 'openai-responses' as const, baseUrl: 'https://relay.example.test/v1' }], models: [{ id: 'm' }] };
 
 beforeEach(() => {
-  Object.assign(keychain, { available: true, backend: 'gnome_libsecret', silent: false, asked: [] });
+  Object.assign(keychain, { available: true, backend: 'gnome_libsecret', silent: false, asked: [], meanwhile: undefined });
   db.delete(appSecrets).run();
   db.delete(providerAccounts).run();
 });
@@ -229,6 +233,7 @@ describe.each([['an MCP connector of the library', 'library'], ['a connection', 
     tokens: { access_token: 'access-0', refresh_token: 'refresh-0', token_type: 'bearer', expires_in: 3600 }, obtainedAt: 1 };
   const save = (signIn: object) => kind === 'library' ? saveSignIn('docs', signIn as never)
     : integrationCredentialStore.upsertAccount(KEPT_AT, { accountId: 'me', credentials: { ...signIn } as never });
+  const remove = () => kind === 'library' ? forgetSignIn('docs') : integrationCredentialStore.delete(KEPT_AT, 'me');
   const use = async () => kind === 'library' ? (await signInHeader('docs', URL_OF_MCP)).replace('Bearer ', '')
     : ((await integrationConnectionService.getFreshAccount(KEPT_AT, 'me'))?.credentials as { tokens: { access_token: string } } | undefined)?.tokens.access_token;
   /** What the next start of the app would find. */
@@ -240,6 +245,15 @@ describe.each([['an MCP connector of the library', 'library'], ['a connection', 
     asEarlierBeta();
   });
   afterEach(() => { encrypt?.mockRestore(); });
+  const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+  /** The next one renewed runs out at once, and the first try to save it fails. */
+  const oneNotSaved = async () => {
+    await save({ ...expired, tokens: { ...expired.tokens, expires_in: 1 } });
+    provider.during = () => { encrypt = vi.spyOn(keychain, 'encryptString').mockImplementationOnce(() => { throw new Error('the keychain went away'); }); };
+    await expect(use()).resolves.toBe('access-1');
+    await expect(saved()).resolves.toBe('["access-0"]');
+    keychain.asked = [];
+  };
 
   it('does not start without a system keychain, says so, and goes on once there is one', async () => {
     const before = rows();
@@ -281,10 +295,56 @@ describe.each([['an MCP connector of the library', 'library'], ['a connection', 
     await expect(use()).resolves.toBe('access-1');
     await save({ ...expired, tokens: { ...expired.tokens, access_token: 'signed-in-again' }, obtainedAt: Date.now() });
     await expect(use()).resolves.toBe('signed-in-again');
-    await new Promise((resolve) => { setTimeout(resolve, 1_200); });
+    await pause(1_200);
     await expect(saved()).resolves.toBe('["signed-in-again"]');
-    if (kind === 'library') await forgetSignIn('docs'); else await integrationCredentialStore.delete(KEPT_AT, 'me');
+    await remove();
     expect(rows()).toEqual([]);
+  });
+
+  it('one that did not save is not saved over the next one, asked for before the save is tried again', async () => {
+    await oneNotSaved();
+    provider.during = () => pause(1_300);
+    await expect(use()).resolves.toBe('access-2');
+    await expect(saved()).resolves.toBe('["access-2"]');
+    provider.during = () => undefined;
+    await expect(use()).resolves.toBe('access-3');
+  });
+
+  it('one that did not save is not saved over the next one, asked for while the save is tried again', async () => {
+    await oneNotSaved();
+    let answered = () => {};
+    keychain.meanwhile = () => new Promise<void>((resolve) => { answered = resolve; });
+    await vi.waitFor(() => expect(keychain.asked).not.toEqual([]), { timeout: 3_000, interval: 1 });
+    provider.during = () => pause(40);
+    setTimeout(() => answered(), 20);
+    await expect(use()).resolves.toBe('access-2');
+    await expect(saved()).resolves.toBe('["access-2"]');
+    provider.during = () => undefined;
+    await expect(use()).resolves.toBe('access-3');
+  });
+
+  it.each([
+    ['removes it', remove, '[]'],
+    ['signs in again', () => save({ ...expired, tokens: { ...expired.tokens, access_token: 'signed-in-again' }, obtainedAt: Date.now() }), '["signed-in-again"]'],
+  ] as const)('gives way when the person %s while the system seals it', async (_what, act, left) => {
+    provider.during = () => { keychain.meanwhile = act; };
+    await use().catch(() => undefined);
+    await expect(saved()).resolves.toBe(left);
+  });
+
+  it('is saved, on a second try too, where sealing the keys of an earlier Beta was cut short', async () => {
+    db.insert(appSecrets).values({ key: 'another', secret: sealedByKeyFile(JSON.stringify(expired)) }).run();
+    keychain.silent = true;
+    await store.resealByWindow();
+    keychain.silent = false;
+    expect(rows().some((row) => bySystem(row.secret))).toBe(false);
+    provider.during = () => { encrypt = vi.spyOn(keychain, 'encryptString').mockImplementationOnce(() => { throw new Error('the keychain went away'); }); };
+    await expect(use()).resolves.toBe('access-1');
+    await vi.waitFor(async () => expect(JSON.parse(await saved()) as string[]).toContain('access-1'), { timeout: 5_000 });
+    // The next start goes on with the rest.
+    await store.resealByWindow();
+    expect(rows().every((row) => bySystem(row.secret))).toBe(true);
+    expect((JSON.parse(await saved()) as string[]).sort()).toEqual(['access-0', 'access-1']);
   });
 
   it('is saved when the keys of an earlier Beta are being sealed by the system at the same moment', async () => {

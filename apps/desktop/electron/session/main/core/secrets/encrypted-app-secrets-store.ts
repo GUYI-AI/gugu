@@ -61,7 +61,10 @@ export class EncryptedAppSecretsStore {
     return (this.resealing = keys ? this.reseal(keys) : Promise.resolve());
   }
 
-  /** Throws when a secret cannot be saved now. Until the reseal is over a row can change under a conditional write. */
+  /**
+   * Throws when a secret cannot be saved now. The reseal changes the bytes a conditional write looks for, so it ends first,
+   * done or cut short; it runs once, at the start, so what it left keeps its bytes for as long as this process runs.
+   */
   async readyToSave(): Promise<void> {
     await Promise.all([this.resealing, this.seal('ready')]);
   }

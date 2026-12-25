@@ -7,7 +7,7 @@ import { refreshMcpCredentials } from './mcp-oauth-flow';
 
 /** A sign-in as stored; `replace` is false when that changed since (disconnected, signed in again): theirs stays. */
 type StoredSignIn = { credentials: McpOAuthCredentials; replace(next: McpOAuthCredentials): Promise<boolean> };
-type Renewed = { over: string; next: McpOAuthCredentials };
+type Renewed = { over: string; next: McpOAuthCredentials; saving?: Promise<boolean> };
 
 const renewing = new Map<string, Promise<McpOAuthCredentials | null>>();
 const unsaved = new Map<string, Renewed>();
@@ -33,28 +33,29 @@ async function renew(key: string, read: () => Promise<StoredSignIn | null>): Pro
   await encryptedAppSecretsStore.readyToSave().catch((error: unknown) => {
     throw error instanceof SecureStorageUnavailableError ? new SecureStorageUnavailableError(hostCopy().hostErrors.signInNotKept) : error;
   });
+  // A save of the one before that is under way ends first: from here to the end of this renewal nothing else writes.
+  await unsaved.get(key)?.saving?.catch(() => false);
   const stored = await read();
   if (!stored) return null;
   const next = await refreshMcpCredentials(signInInUse(key, stored.credentials));
   const renewed: Renewed = { over: JSON.stringify(stored.credentials), next };
   unsaved.set(key, renewed);
-  const save = async () => {
-    const saved = await stored.replace(next);
+  const save = () => renewed.saving = stored.replace(next).then((saved) => {
     if (unsaved.get(key) === renewed) unsaved.delete(key);
     return saved;
-  };
+  });
   let saved: boolean;
   try { saved = await save(); } catch (error) {
     log.warn('A renewed sign-in is not saved yet: used from memory, and saved again until it is', { error: error instanceof Error ? error.name : 'unknown' });
-    void saveAgain(() => unsaved.get(key) === renewed, save);
+    void saveAgain(key, () => unsaved.get(key) === renewed, save);
     return next;
   }
   return saved ? next : (await read())?.credentials ?? null;
 }
 
-async function saveAgain(wanted: () => boolean, save: () => Promise<boolean>): Promise<void> {
+async function saveAgain(key: string, wanted: () => boolean, save: () => Promise<boolean>): Promise<void> {
   for (let wait = 1_000; wanted(); wait = Math.min(wait * 2, 60_000)) {
     await new Promise<void>((resolve) => { setTimeout(resolve, wait).unref(); });
-    if (wanted()) await save().catch(() => false);
+    if (wanted() && !renewing.has(key)) await save().catch(() => false);
   }
 }

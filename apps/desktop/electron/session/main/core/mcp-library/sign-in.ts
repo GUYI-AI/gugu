@@ -1,6 +1,7 @@
 import { accessTokenExpiresSoon, mcpOAuthCredentialsSchema, type McpOAuthCredentials } from '@gugu/session-plugins/integrations';
 import { McpReauthorizationRequiredError } from '@main/core/integrations/mcp-oauth-flow';
 import { renewSignIn, signInInUse } from '@main/core/integrations/renew-sign-in';
+import { db } from '@main/db/client';
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store';
 import { unreadableAsNone } from '../../../../foundation/secrets/secret-unreadable';
 
@@ -35,14 +36,12 @@ export async function signInHeader(name: string, url: string, rejected?: string)
   const key = secretKey(name), current = signInInUse(key, await readSignIn(name, url));
   if (bearer(current) !== rejected && !accessTokenExpiresSoon(current)) return bearer(current);
   const renewed = await renewSignIn(key, async () => {
-    const stored = await readSignIn(name, url);
+    const sealed = encryptedAppSecretsStore.sealedSecret(db, key);
     return {
-      credentials: stored,
+      credentials: await readSignIn(name, url),
       replace: async (next) => {
-        const now = await readSignIn(name, url).catch((error: unknown) => { if (error instanceof McpReauthorizationRequiredError) return null; throw error; });
-        if (now?.obtainedAt !== stored.obtainedAt) return false;
-        await saveSignIn(name, next);
-        return true;
+        const write = await encryptedAppSecretsStore.atomicSecretCompareAndSwap(db, key, sealed!, JSON.stringify(next));
+        return db.transaction(write);
       },
     };
   });
