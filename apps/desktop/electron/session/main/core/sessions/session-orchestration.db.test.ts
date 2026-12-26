@@ -2046,6 +2046,20 @@ describe('session orchestration', () => {
       expect(childRows().map((child) => child.id)).toEqual([answer.session_id]);
     });
 
+    it('a start nobody waits for that fails after the database closed raises nothing', async () => {
+      let fail!: (error: Error) => void;
+      mocks.ptyStartSession.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+      await spawn({ transport: 'pty', harness: 'codex' });
+      await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalled());
+      const open = mocks.db;
+      mocks.db = undefined;
+      try {
+        fail(new Error('codex exited with 127'));
+        // An unhandled rejection fails the run; give it the turns it needs to happen here.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally { mocks.db = open; }
+    });
+
     it.each(['acp', 'pty'] as const)('its spawner is told, once and with the reason, that a child did not start (%s)', async (transport) => {
       const { session_id } = await spawn({ transport, harness: 'claude' });
       const [first] = transport === 'acp' ? admittedTurns(session_id) : [];
