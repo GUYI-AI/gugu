@@ -920,7 +920,10 @@ async function provisionFreshLocalFirst(
   // The session was named at creation (session-name.ts); binding only makes that name unique. No name to mint under: the
   // session's identity exists and is not in this home (sessionAgentDisplayName). The code leads: an agent sees only the message.
   const requested = info.displayName?.trim()
-  if (!requested) throw new Error(`session_outside_home: session ${info.sessionId} has no name to mint an identity under; its agent identity is not in this Gugu home (${resolveGuguHome(env)})`)
+  if (!requested) {
+    // Nothing here changes it: no retry on its own.
+    throw Object.assign(new Error(`session_outside_home: session ${info.sessionId} has no name to mint an identity under; its agent identity is not in this Gugu home (${resolveGuguHome(env)})`), { awaitsPerson: true })
+  }
   const label = getAgentTypeLabel(agentType)
   const displayName = uniqueAgentDisplayName(rosterNames, requested)
   noteAgentName(ownerAuth.userId, displayName, label)
