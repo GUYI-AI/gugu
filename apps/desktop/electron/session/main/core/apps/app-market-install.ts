@@ -4,6 +4,7 @@ import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
 import { events } from '@main/lib/events';
 import { applyInstalledApp } from './app-after-install';
+import { ownInstallIdentity } from './app-given';
 import { announceInstalledChanged } from './app-bridge-relay';
 import { appsService } from './apps-root';
 import { installPlan } from './install-plan';
@@ -136,7 +137,7 @@ export async function installAppFromMarket(
       sheet: { installed: plan.approved, revokedPermissions: plan.revokedPermissions, market: { source: prepared.source, releaseNotes: prepared.releaseNotes, releaseNotesLocalized: prepared.releaseNotesLocalized } },
       // D-30: a first install of an App giving tools asks which agents get them, every agent here ticked at first; so does
       // installing it for a chat it is not given at yet (125 10-07), that chat ticked.
-      places: { chatId: install.chatId, identity: await (await import('./app-given')).ownInstallIdentity(manifest.id, 'market') },
+      places: { chatId: install.chatId, identity: await ownInstallIdentity(manifest.id, 'market') },
     }, consent, dependencies);
     if (done.outcome === 'ask') {
       // Kept for the `given` that follows, under its fingerprint: not unpacked here a second time.

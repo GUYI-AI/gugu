@@ -23,6 +23,7 @@ import {
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
+import { appGiven, changeAppPlaces, forgetAccountGrants, ownInstallIdentity } from '@main/core/apps/app-given';
 import { events, log, readAppSkills } from '../session-extension-services';
 import { placeFor } from '@shared/extensions/file-openers';
 import { bridgeFailure, type ExtensionDevice } from '@shared/extensions/bridge-protocol';
@@ -809,7 +810,6 @@ export const appsController = createRPCController({
       const variant = await prepareForkVariant(args.sourceDir);
       const preparedVariant = variant ? prepareVariant(args.sourceDir, variant) : null;
       const plan = installPlan(service, manifest, variant ? 'fork' : 'folder');
-      const given = await import('@main/core/apps/app-given');
       const done = await installPrepared(preparedVariant ?? {
         dir: args.sourceDir,
         manifest,
@@ -819,7 +819,7 @@ export const appsController = createRPCController({
         publisher: await (await import('@main/core/apps/app-files')).folderPublisher(),
         asks: plan.asks,
         sheet: { installed: plan.approved, revokedPermissions: plan.revokedPermissions },
-        places: { identity: await given.ownInstallIdentity(manifest.id, 'folder') },
+        places: { identity: await ownInstallIdentity(manifest.id, 'folder') },
       }, args.consent);
       return { success: true, data: done.outcome === 'confirmed' ? { outcome: done.outcome, manifest: done.installed.manifest } : done };
     } catch (error) {
@@ -879,8 +879,7 @@ export const appsController = createRPCController({
   /** D-30 「给哪些 agent」 on an App's row in 「App」: who it is given to now (the window draws the places from its chat list). */
   appGiven: async (args: { extensionId: string }) => {
     try {
-      const given = await import('@main/core/apps/app-given');
-      return { success: true as const, data: await given.appGiven(String(args?.extensionId ?? '')) };
+      return { success: true as const, data: await appGiven(String(args?.extensionId ?? '')) };
     } catch (error) {
       log.warn('Failed to read which agents an App is given to:', error);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -890,9 +889,8 @@ export const appsController = createRPCController({
   /** The person changes which agents get an App on its row in 「App」: each change on its own, never the whole set. */
   changeAppPlaces: async (args: { extensionId: string; changes: { id: string; on: boolean }[] }) => {
     try {
-      const given = await import('@main/core/apps/app-given');
       const changes = Array.isArray(args?.changes) ? args.changes.map((change) => ({ id: String(change?.id ?? ''), on: change?.on === true })) : [];
-      await given.changeAppPlaces(String(args?.extensionId ?? ''), changes.filter((change) => change.id));
+      await changeAppPlaces(String(args?.extensionId ?? ''), changes.filter((change) => change.id));
       return { success: true as const };
     } catch (error) {
       log.warn('Failed to change which agents an App is given to:', error);
@@ -1210,9 +1208,8 @@ export const appsController = createRPCController({
         } finally {
           // Programs can still be writing. A concurrent reinstall owns its new account files.
           await stopped;
-          const grants = identity ? await import('@main/core/apps/app-given') : null;
           if (!appsService().isInstalled(appId)) {
-            if (identity) void grants!.forgetAccountGrants(identity);
+            if (identity) void forgetAccountGrants(identity);
             await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
           }
         }

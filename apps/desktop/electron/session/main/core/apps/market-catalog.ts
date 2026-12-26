@@ -417,7 +417,7 @@ export class CloudAppMarket {
         throw new Error(`Bundle has no ${APP_MANIFEST_FILENAME}`);
       }
       const parsed = safeParseExtensionManifest(
-        JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as unknown
+        JSON.parse(await fs.promises.readFile(manifestPath, 'utf8')) as unknown
       );
       if (!parsed.ok) {
         throw new Error(`Bundle manifest is invalid: ${parsed.issues.join('; ')}`);

@@ -7,6 +7,7 @@ import { agreeThenInstall, type InstallConsent } from '@shared/extensions/instal
 import type { AppPublisher, InstalledApp } from './apps-service';
 
 import { applyInstalledApp } from './app-after-install';
+import { installGrant, recordInstallGrant } from './app-given';
 import { actInWindow, announceInstalledChanged, requestAppInstallConsent } from './app-bridge-relay';
 import { appsService } from './apps-root';
 import { recordMarketInstall } from './market-ranking';
@@ -73,9 +74,8 @@ export function notGivenNoteOf(done: { notGivenAt?: { id: string; name: string }
 export async function installPrepared(prepared: PreparedInstall, consent: InstallConsent, dependencies: InstallDependencies = {}): Promise<PreparedOutcome> {
   const { manifest, manifestDigest } = prepared;
   requireAppPlatform(manifest, 'desktop');
-  const given = await import('./app-given');
   const first = appsService().isFirstInstallOf(manifest.id, prepared.places.identity);
-  const grant = await given.installGrant(manifest, first, prepared.places.chatId, prepared.places.identity);
+  const grant = await installGrant(manifest, first, prepared.places.chatId, prepared.places.identity);
   const ask: Omit<AppInstallConsentRequest, 'sourceDir'> = { manifest, manifestDigest, ...prepared.sheet, ...(grant ? { given: grant } : {}) };
   const asks = prepared.asks || grant !== null;
   let notGivenAt: { id: string; name: string } | null = null;
@@ -83,7 +83,7 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
   const done = await agreeThenInstall(ask, asks, consent, () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ sourceDir: prepared.dir, ...ask }), async () => {
     // A market install keeps where its code is (`marketSource`): the sheet's first line names it.
     const installed = appsService().installFromDirectory(prepared.dir, manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source);
-    notGivenAt = await given.recordInstallGrant(installed.manifest.id, grant);
+    notGivenAt = await recordInstallGrant(installed.manifest.id, grant);
     refreshed = (await (dependencies.afterInstall ?? applyInstalledApp)(installed)) !== false;
     return installed;
   });
