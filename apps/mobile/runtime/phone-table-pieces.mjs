@@ -21,10 +21,16 @@ function stepName(step, zh, years) {
     : new Date(Date.UTC(year, month - 1, day ?? 1)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', ...(day ? { day: 'numeric' } : {}), ...(years ? { year: 'numeric' } : {}) })
 }
 
-/** What a chart says under it of a month its table covers only in part. */
-const partly = (partial, name, zh, left) => partial.map(({ step, from_day, to_day, compared }) => zh
-  ? `${name(step)}只${from_day ? `从 ${from_day} 日起` : `到 ${to_day} 日`}${compared ? '，不是整月' : `，${left}`}`
-  : `${name(step)} has data only ${from_day ? `from day ${from_day}` : `to day ${to_day}`}${compared ? '' : `, so it is ${left}`}`).join(zh ? '；' : '; ')
+/** What a chart says under it of what its table lacks: a month covered only in part, rows that could not be counted, a name without data. */
+function lacks({ partial = [], rows_left_out: rows, total: { no_change_or_trend_because_missing: gaps = [] } }, name, zh, left) {
+  const some = gaps.slice(0, 3), more = gaps.length - some.length
+  return [...partial.map(({ step, from_day, to_day, compared }) => zh
+    ? `${name(step)}只${from_day ? `从 ${from_day} 日起` : `到 ${to_day} 日`}${compared ? '，不是整月' : `，${left}`}`
+    : `${name(step)} has data only ${from_day ? `from day ${from_day}` : `to day ${to_day}`}${compared ? '' : `, so it is ${left}`}`),
+  ...some.map((x) => { const steps = x.no_data_in.slice(0, 3).map(name).join(zh ? '、' : ', ') + (x.no_data_in.length > 3 ? '…' : ''); return zh ? `${steps}没有 ${x.name} 的数据` : `no data for ${x.name} in ${steps}` }),
+  ...(more ? [zh ? `另有 ${more} 个也缺数据` : `${more} more lack data`] : []),
+  ...(rows ? [zh ? `有 ${rows.count} 行没算进去，例如“${rows.example}”` : `${rows.count} ${rows.count === 1 ? 'row was' : 'rows were'} not counted, such as “${rows.example}”`] : [])].join(zh ? '；' : '; ')
+}
 
 /** The rows that moved most, in the order given; what is left out is said in one line. */
 function most(groups, size, zh) {
@@ -38,7 +44,7 @@ const box = (tag, style, html) => `<${tag} style="all:unset;${style}">${html}</$
 // Whatever holds a piece keeps its distance from what stands above and below, though the page forgot to say so.
 const SPACED = '<style>:has(>[data-table-piece]){margin-top:14px!important;margin-bottom:14px!important}</style>'
 const piece = (html) => `<div data-table-piece style="all:unset;display:block">${html}</div>${SPACED}`
-const bar = (name, words, n, widest) => box('div', 'display:block;margin:12px 0', box('div', 'display:flex;justify-content:space-between;gap:8px;font-size:14px', box('span', '', esc(name)) + box('b', `font-weight:700;color:${tone(n)};white-space:nowrap`, words))
+const bar = (name, words, n, widest) => box('div', 'display:block;margin:12px 0', box('div', 'display:flex;justify-content:space-between;gap:8px;font-size:14px', box('span', '', esc(name)) + box('b', `font-weight:700;color:${tone(n)};white-space:nowrap`, esc(words)))
   + (n === null ? '' : box('div', `display:block;height:10px;margin-top:5px;border-radius:5px;width:${round(Math.abs(n) / widest * 100)}%;background:${tone(n)}`, '')))
 const grey = (html) => box('div', 'display:block;margin:12px 0 0;font-size:13px;color:#6f817a', html)
 const cell = (html, style = '') => box('td', `display:table-cell;vertical-align:middle;padding:7px 6px 7px 0;border-top:1px solid #e2e9e4;text-align:left;overflow-wrap:anywhere;${style}`, html)
@@ -52,7 +58,8 @@ function line(values, names, plain) {
 }
 
 /** How one column's amounts and steps are written: in its language, with its currency. */
-function writing({ value, across, steps = [], compared, partial }) {
+function writing(answer) {
+  const { value, across, steps = [], compared } = answer
   const currency = SIGNS[/[(（]([^)）]+)[)）]\s*$/.exec(value)?.[1]] ?? '', zh = chinese(value), years = steps[0]?.slice(0, 4) !== steps.at(-1)?.slice(0, 4)
   const digits = (n) => currency + Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 }), plain = (n) => n === null ? '—' : (n < 0 ? '−' : '') + digits(n), move = (n) => n === null ? '—' : sign(n) + digits(n)
   const name = (step) => stepName(step, zh, years), from = compared ? steps.indexOf(compared[0]) : 0, to = compared ? steps.indexOf(compared[1]) : steps.length - 1
@@ -61,24 +68,26 @@ function writing({ value, across, steps = [], compared, partial }) {
     const missing = [from, to].filter((i) => g.values[i] === null).map((i) => name(steps[i])).join(zh ? '、' : ', ')
     return zh ? `${missing}没有数据` : `no data for ${missing}`
   }
-  return { zh, plain, move, from, to, names: steps.slice(from, to + 1).map(name), words: across ? changed : (g) => plain(g.sum), size: (g) => across ? g.change : g.sum, note: (left) => partial ? grey(partly(partial, name, zh, left)) : '' }
+  return { zh, plain, move, from, to, names: steps.slice(from, to + 1).map(name), words: across ? changed : (g) => plain(g.sum), size: (g) => across ? g.change : g.sum, note: (left) => { const lacking = lacks(answer, name, zh, left); return lacking && grey(esc(lacking)) } }
 }
 
 /** Every piece one answer of `phone_table` offers, by what its mark says, and its changes written out to be quoted. */
-export function drawTable(answer, by) {
-  const { value, across, dated, groups, total } = answer, { zh, plain, move, from, to, names, words, size, note } = writing(answer), subject = value.replace(/--+|[<>]/g, ' '), pieces = {}
+export function drawTable(answer, by, file) {
+  const { value, across, groups, total } = answer, { zh, plain, move, from, to, names, words, size, note } = writing(answer), clean = (s) => s.replace(/--+|[<>]/g, ' '), subject = clean(value), mine = file ? ` @${file}` : '', pieces = {}
   if (groups) {
-    const { shown, rest } = most(groups, size, zh), widest = Math.max(...shown.map((g) => Math.abs(size(g)))) || 1, of = `${subject} / ${by.replace(/--+|[<>]/g, ' ')}`
+    const { shown, rest } = most(groups, size, zh), widest = Math.max(...shown.map((g) => Math.abs(size(g)))) || 1, of = `${subject} / ${clean(by)}${across ? ` over ${clean(across)}` : ''}${mine}`
     pieces[`bars ${of}`] = piece(shown.map((g) => bar(g.name, words(g), size(g), widest)).join('') + (rest && grey(rest)) + note(zh ? '没算进涨跌' : 'not compared'))
     pieces[`table ${of}`] = piece(table(across ? [by, `${names[0]} → ${names.at(-1)}`, zh ? '涨跌' : 'Change'] : [by, value], [...shown.map((g) => cell(esc(g.name)) + (across
-      ? cell(`${plain(g.first)} → ${plain(g.last)}`) + cell(`${move(g.change)}<br>${percent(g.change_percent)}`, `color:${tone(g.change)}`) : cell(plain(g.sum)))), ...(rest ? [cell(rest, 'color:#6f817a')] : [])]))
+      ? cell(`${plain(g.first)} → ${plain(g.last)}`) + cell(`${move(g.change)}<br>${percent(g.change_percent)}`, `color:${tone(g.change)}`) : cell(plain(g.sum)))), ...(rest ? [cell(rest, 'color:#6f817a')] : [])]) + note(zh ? '没算进涨跌' : 'not compared'))
   }
-  pieces[`sum ${subject}`] = plain(total.sum)
-  // Only over time: from one product to the next there is no line and no change, and theirs would take the months' marks.
-  if (dated) {
+  pieces[`sum ${subject}${mine}`] = plain(total.sum)
+  if (total.first !== undefined) {
+    pieces[`first ${subject}${mine}`] = plain(total.first); pieces[`last ${subject}${mine}`] = plain(total.last)
+  }
+  if (total.values) {
     const course = total.values.slice(from, to + 1)
-    if (!course.includes(null) && Math.min(...course) >= 0 && Math.max(...course) > 0) pieces[`line ${subject}`] = piece(line(course, names, plain) + note(zh ? '没画进来' : 'not shown'))
-    Object.assign(pieces, { [`first ${subject}`]: plain(total.first), [`last ${subject}`]: plain(total.last), [`change ${subject}`]: move(total.change), [`percent ${subject}`]: percent(total.change_percent) })
+    if (!course.includes(null) && Math.min(...course) >= 0 && Math.max(...course) > 0) pieces[`line ${subject}${mine}`] = piece(line(course, names, plain) + note(zh ? '没画进来' : 'not shown'))
+    pieces[`change ${subject}${mine}`] = move(total.change); pieces[`percent ${subject}${mine}`] = percent(total.change_percent)
   }
   return { pieces, say: across && groups ? groups.map((g) => `${g.name} ${words(g)}`) : undefined }
 }

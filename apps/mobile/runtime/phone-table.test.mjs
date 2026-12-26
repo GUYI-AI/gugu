@@ -24,8 +24,8 @@ test('with the file alone, every sum, change and share is worked out, and each h
   assert.deepEqual([total.change, total.change_percent, total.trend], [-20, -6.7, 'fell in 2026-08'])
   assert.deepEqual([product.rose, product.fell, product.say], [['手冲壶'], ['咖啡豆'], ['手冲壶 +¥30 (+30.0%)', '咖啡豆 −¥50 (−25.0%)']])
   assert.deepEqual(answer.put_in_page, Object.keys(pieces).map((piece) => `<!--${piece}-->`))
-  assert.deepEqual(Object.keys(pieces), ['bars 销售额（元） / 产品', 'table 销售额（元） / 产品', 'sum 销售额（元）', 'line 销售额（元）', 'first 销售额（元）', 'last 销售额（元）', 'change 销售额（元）', 'percent 销售额（元）'])
-  assert.match(pieces['table 销售额（元） / 产品'], /涨跌.*¥100 → ¥130/s)
+  assert.deepEqual(Object.keys(pieces), ['bars 销售额（元） / 产品 over 月份', 'table 销售额（元） / 产品 over 月份', 'sum 销售额（元）', 'line 销售额（元）', 'first 销售额（元）', 'last 销售额（元）', 'change 销售额（元）', 'percent 销售额（元）'])
+  assert.match(pieces['table 销售额（元） / 产品 over 月份'], /涨跌.*¥100 → ¥130/s)
 })
 
 test('a page\'s own rules for its elements do not reach the pieces', () => {
@@ -41,8 +41,8 @@ test('one question answers with its columns, and a wrong column or one without n
   assert.deepEqual(answer.groups.map(({ name, sum }) => [name, sum]), [['咖啡豆 / 2026-07', 200], ['咖啡豆 / 2026-08', 150], ['手冲壶 / 2026-08', 130], ['手冲壶 / 2026-07', 100]])
   assert.throws(() => tableAnswer(sales, { value: '利润' }), /No column "利润"\. Columns: 月份 \| 产品 \| 销售额（元）/)
   assert.throws(() => tableAnswer(sales, { value: '产品' }), /has no numbers/)
-  // Along anything but dates there is no line and no change from first to last.
-  assert.deepEqual(Object.keys(tableAnswer(sales, { value: '销售额（元）', across: '产品' }).pieces), ['sum 销售额（元）'])
+  // From one product to the next there is no change.
+  assert.throws(() => tableAnswer(sales, { value: '销售额（元）', across: '产品' }), /holds no dates.*leave across out/)
 })
 
 // A rose by half and B fell by half, whichever way the column writes its months and in whatever order the rows come.
@@ -56,13 +56,13 @@ test('the change from July to December is the same however the dates are written
   const ends = [31, 31, 30, 31, 30, 31]
   for (const [name, write] of Object.entries({ '2026/7': (m) => `2026/${m}`, '2026.7': (m) => `2026.${m}`, '2026年7月': (m) => `2026年${m}月`, 202607: (m) => `2026${two(m)}`, 'Jul 2026': (m) => `${new Date(2026, m - 1).toLocaleDateString('en-US', { month: 'short' })} 2026`,
     '2026/7/1': (m) => `2026/${m}/1`, '2026/7/1 0:00': (m) => `2026/${m}/1 0:00`, '2026-07-01T00:00:00Z': (m) => `2026-${two(m)}-01T00:00:00Z`, '2026年7月1日': (m) => `2026年${m}月1日`, 20260701: (m) => `2026${two(m)}01`,
-    '7/1/2026': (m) => `${m}/1/2026`, '1/7/2026': (m) => `1/${m}/2026`, '2026/7/31, the last day of each month': (m) => `2026/${m}/${ends[m - 7]}` })) assert.deepEqual({ ...tableAnswer(halves(months(write)), {}).answer, first_rows: 0 }, { ...wrote.answer, first_rows: 0 }, name)
+    '7/1/2026': (m) => `${m}/1/2026`, '1/7/2026': (m) => `1/${m}/2026`, 'Jul \'26': (m) => `${new Date(2026, m - 1).toLocaleDateString('en-US', { month: 'short' })} '26`, '2026/7/31, the last day of each month': (m) => `2026/${m}/${ends[m - 7]}` })) assert.deepEqual({ ...tableAnswer(halves(months(write)), {}).answer, first_rows: 0 }, { ...wrote.answer, first_rows: 0 }, name)
 })
 
 test('months without a year keep the order of the table; years are read as years only under such a header', () => {
   const autumn = tableAnswer('月份,产品,销售额\n11月,A,100\n12月,A,120\n1月,A,90\n', { value: '销售额', across: '月份', group_by: ['产品'] })
   assert.deepEqual([autumn.answer.steps, autumn.answer.say], [['11月', '12月', '1月'], ['A −10 (−10.0%)']])
-  assert.match(autumn.pieces['table 销售额 / 产品'], /11月 → 1月/)
+  assert.match(autumn.pieces['table 销售额 / 产品 over 月份'], /11月 → 1月/)
   const year = (header) => tableAnswer(`${header},Sales\n2024,5\n2025,8\n`, {}).answer.across
   assert.deepEqual([year('Year'), year('Units')], ['Year', undefined])
   // Neither day nor month can be told apart: no order is claimed.
@@ -84,7 +84,7 @@ test('a month the days cover only in part is counted in the sum, left out of the
   const { answer, pieces } = tableAnswer(daily([7, 15], 151), { value: '销售额', across: '日期', group_by: ['产品'] })
   assert.deepEqual([answer.partial, answer.compared], [[{ step: '2026-07', from_day: 15, compared: false }, { step: '2026-12', to_day: 12, compared: false }], ['2026-08', '2026-11']])
   assert.deepEqual([answer.total.sum, answer.say], [1510, ['A −10 (−3.2%)']])
-  assert.match(pieces['bars 销售额 / 产品'], /7月只从 15 日起，没算进涨跌；12月只到 12 日，没算进涨跌/)
+  assert.match(pieces['bars 销售额 / 产品 over 日期'], /7月只从 15 日起，没算进涨跌；12月只到 12 日，没算进涨跌/)
   assert.match(pieces['line 销售额'], /7月只从 15 日起，没画进来；12月只到 12 日，没画进来/)
   assert.match(tableAnswer(daily([7, 1], 165).replace('日期,产品,销售额', 'Date,Item,Sales'), {}).pieces['line Sales'], /Dec has data only to day 12, so it is not shown/)
   assert.doesNotMatch(pieces['line 销售额'], />12月<|>7月</)
@@ -97,13 +97,16 @@ test('a product without a row in a month has no data there: not zero, not a fall
   const { answer, pieces } = tableAnswer('月份,产品,销售额\n2026-07,A,100\n2026-08,A,120\n2026-07,B,100\n2026-08,B,\n2026-07,C,50\n2026-08,C,0\n', { value: '销售额', across: '月份', group_by: ['产品'] })
   assert.deepEqual([answer.say, answer.fell, answer.all_falls], [['A +20 (+20.0%)', 'C −50 (−100.0%)', 'B 8月没有数据'], ['C'], -50])
   assert.deepEqual(answer.groups[2], { name: 'B', values: [100, null], sum: 100, first: 100, last: null, change: null, change_percent: null, no_data_in: ['2026-08'] })
-  assert.match(pieces['table 销售额 / 产品'], /100 → —.*?>—</s)
+  assert.match(pieces['table 销售额 / 产品 over 月份'], /100 → —.*?>—</s)
 })
 
-test('a row that adds others up is not counted again; one that only has the name is a row like any other', () => {
+test('a row that adds others up is not counted again; one whose number is not their sum is said', () => {
   const sum = (text) => tableAnswer(text, {}).answer.results.at(-1).total.sum
   assert.equal(sum('产品,销售额\nA,5\nB,7\n合计,12\n'), 12)
-  assert.equal(sum('产品,销售额\nA,5\nB,7\n合计,9\n'), 21)
+  // Its number is not theirs: it is left out and said, in the answer and on the page.
+  const wrong = tableAnswer('产品,销售额\nA,5\nB,7\n合计,9\n', {})
+  assert.deepEqual([wrong.answer.results[0].total.sum, wrong.answer.results[0].rows_left_out], [12, { count: 1, example: '合计, 9' }])
+  assert.match(wrong.pieces['bars 销售额 / 产品'], /有 1 行没算进去，例如“合计, 9”/)
   // By month, by region and overall, whether or not the months read as numbers.
   for (const [july, august] of [['2026-07', '2026-08'], ['202607', '202608']]) assert.equal(sum(`月份,地区,产品,销售额
 ${july},东,A,5\n${july},东,B,7\n${july},东,小计,12\n${july},西,A,1\n${july},合计,,13\n${august},东,A,0.1\n${august},东,B,0.2\n${august},合计,,0.3\n总计,,,13.3\n`), 13.3)
@@ -114,21 +117,103 @@ test('a file whose cells cannot be told apart is refused, not added up', () => {
   assert.throws(() => tableAnswer('月份,产品,销售额\n2026-07,咖啡豆,200\n2026-07,"手冲壶,100\n2026-08,咖啡豆,150\n', {}), /never closed/)
   assert.throws(() => tableAnswer('Item,Sales\nA,1,234\nB,900\n', {}), /more cells than the header row: A \| 1 \| 234/)
   assert.throws(() => tableAnswer('Sales 2026\nItem,Sales\nA,5\n', {}), /more cells than the header row/)
-  // Empty cells at a row's end are how some programs fill up a table.
-  assert.equal(tableAnswer('Item,Sales\nA,5,,\nB,7,,\n', {}).answer.results[0].total.sum, 12)
+  assert.throws(() => tableAnswer('Item,Sales,Note\nA,1,234,\n', {}), /more cells than the header row/)
+  // Empty cells at every row's end are how some programs fill up a table.
+  assert.equal(tableAnswer('Item,Sales,,\nA,5,,\nB,7,,\n', {}).answer.results[0].total.sum, 12)
 })
 
-test('a decimal comma is a decimal', () => {
+test('two tables with the same columns keep their own numbers', async () => {
+  const files = { 'gugu-file://a-00last': 'Item,Sales\nA,1\nB,2\n', 'gugu-file://a-00this': 'Item,Sales\nA,100\nB,200\n' }
+  const tool = phoneTableTool({ execute: async (_id, args) => textPageAnswer({ file_path: args.file_path }, { ...textPage(args), text: files[args.file_path], total: 20 }) })
+  const history = await Promise.all(Object.keys(files).map(async (file_path) => ({ role: 'toolResult', ...await tool.execute('c', { file_path }) })))
+  const [last, now] = history.map(({ content }) => JSON.parse(content[0].text).put_in_page.find((mark) => mark.startsWith('<!--sum')))
+  const message = { role: 'assistant', content: [{ type: 'text', text: `${last} ${now}` }] }
+  fillTablePieces({ type: 'message_end', message }, history)
+  assert.equal(message.content[0].text, '3 300')
+})
+
+test('a product without a row in a compared month: the whole gets no change, no line, and the page says who is missing', () => {
+  const { answer, pieces } = tableAnswer('月份,产品,销售额\n2026-07,A,100\n2026-07,B,100\n2026-08,A,120\n', {})
+  assert.deepEqual(answer.results[0].total, { sum: 320, first: 200, last: 120, no_change_or_trend_because_missing: [{ name: 'B', no_data_in: ['2026-08'] }] })
+  assert.deepEqual(Object.keys(pieces), ['bars 销售额 / 产品 over 月份', 'table 销售额 / 产品 over 月份', 'sum 销售额', 'first 销售额', 'last 销售额'])
+  assert.match(pieces['bars 销售额 / 产品 over 月份'], /8月没有 B 的数据<\/div>/)
+  // Customers who order now and then are no gaps.
+  const orders = tableAnswer('Month,Customer,Sales\n2026-07,a,5\n2026-07,b,5\n2026-07,c,5\n2026-08,a,4\n2026-08,d,4\n', {}).answer.results[0].total
+  assert.deepEqual([orders.change, orders.trend], [-7, 'fell in 2026-08'])
+})
+
+test('a number that cannot be read is left out, and both the answer and the page say so', () => {
+  const { answer, pieces } = tableAnswer(`产品,销售额\n${Array.from({ length: 10 }, (_, i) => `p${i},10\n`).join('')}J,1.5万\n`, {})
+  assert.deepEqual([answer.results[0].total.sum, answer.results[0].rows_left_out], [100, { count: 1, example: 'J, 1.5万' }])
+  for (const kind of ['bars', 'table']) assert.match(pieces[`${kind} 销售额 / 产品`], /有 1 行没算进去，例如“J, 1\.5万”/)
+  // Text of the table is never markup of the page.
+  assert.match(tableAnswer('Item,Sales\nA,1\nB,2\nC,<b>x\n', {}).pieces['bars Sales / Item'], /1 row was not counted, such as “C, &#60;b&#62;x”/)
+})
+
+test('months without a year are compared only in an order that can be told', () => {
+  const ask = (rows) => tableAnswer(`月份,产品,销售额\n${rows}`, {}).answer
+  assert.deepEqual([ask('8月,A,150\n7月,A,100\n').steps, ask('8月,A,150\n7月,A,100\n').results[0].total.change_percent], [['7月', '8月'], 50])
+  assert.deepEqual([ask('12月,A,1\n1月,A,2\n').steps, ask('2月,A,1\n1月,A,2\n12月,A,3\n').steps], [['12月', '1月'], ['12月', '1月', '2月']])
+  const mixed = ask('7月,A,1\n9月,A,3\n7月,B,1\n8月,B,2\n9月,B,3\n')
+  assert.deepEqual([mixed.across, mixed.steps, mixed.results[0].total], [undefined, undefined, { sum: 10 }])
+  assert.match(mixed.no_change_or_trend_because[0], /"月份" has no year, and its rows are not in the order of time/)
+  assert.ok(!mixed.put_in_page.some((mark) => /<!--(line|change|percent|first|last)/.test(mark)))
+  assert.throws(() => tableAnswer('月份,销售额\n7月,1\n9月,3\n8月,2\n', { value: '销售额', across: '月份' }), /leave across out/)
+})
+
+test('a number after a month is a year or a day only when the column shows which', () => {
+  const ask = (cells) => tableAnswer(`Date,Sales\n${cells.map((cell, i) => `${cell},${i + 1}`).join('\n')}\n`, {}).answer
+  assert.match(ask(['Jul 10', 'Jul 11', 'Jul 12', 'Jul 13']).no_change_or_trend_because[0], /a day or a year/)
+  assert.deepEqual(ask(['Jul 9', 'Jul 10', 'Jul 11']).steps, ['Jul 9', 'Jul 10', 'Jul 11'])
+  assert.deepEqual(ask(['Nov-25', 'Dec-25', 'Jan-26']).steps, ['2025-11', '2025-12', '2026-01'])
+  assert.match(ask(['3/4/2026', '5/6/2026']).no_change_or_trend_because[0], /which number is the day/)
+  // A single such note does not make a column one of dates.
+  assert.equal(tableAnswer('Item,Note,Sales\nA,Jul 10,1\nB,x,2\n', {}).answer.no_change_or_trend_because, undefined)
+})
+
+test('subtotals under the names spreadsheets give them are not counted again', () => {
+  const sum = (text) => { const { total, rows_left_out } = tableAnswer(text, {}).answer.results[0]; return [total.sum, rows_left_out] }
+  assert.deepEqual(sum('地区,产品,销售额\n东,A,5\n东,B,7\n东 汇总,,12\n西,A,1\n西 汇总,,1\n总计,,13\n'), [13, undefined])
+  assert.deepEqual(sum('Region,Item,Sales\nEast,A,5\nEast,B,7\nEast Total,,12\nGrand Total,,12\n'), [12, undefined])
+  assert.deepEqual(sum('产品,销售额\nA,5\nB,7\n共计,12\n'), [12, undefined])
+  assert.deepEqual(sum('地区,产品,销售额\n东,A,5\n东,B,7\n东 汇总,,20\n'), [12, { count: 1, example: '东 汇总, , 20' }])
+  // A product may be called that.
+  assert.deepEqual(sum('Item,Sales\nColgate Total,5\nOther,7\n'), [12, undefined])
+})
+
+test('columns of the same name each keep their numbers', () => {
+  const { answer } = tableAnswer('Item,Sales,Sales\nA,1,10\nB,2,20\n', {})
+  assert.deepEqual(answer.results.map(({ value, total }) => [value, total.sum]), [['Sales', 3], ['Sales (3)', 30]])
+})
+
+test('dates without a year beyond sixty days say which month is not whole', () => {
+  const { answer } = tableAnswer(daily([7, 1], 157, (d) => `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`), {})
+  assert.deepEqual([answer.steps, answer.results[0].total.trend], [['7月', '8月', '9月', '10月', '11月', '12月'], 'fell in 9月, 11月'])
+  assert.equal(answer.results[0].total.change, -10)
+})
+
+test('an answer too long for the model keeps the groups that changed most and counts the rest', () => {
+  const rows = []
+  for (let day = 1; day <= 60; day++) for (let i = 0; i < 40; i++) rows.push(`${new Date(Date.UTC(2026, 6, day)).toISOString().slice(0, 10)},item ${i},${[1, 2, 3, 4, 5].map((k) => k * 100 + (day === 60 ? i : 0)).join(',')}`)
+  const { answer } = tableAnswer(`Date,Item,a,b,c,d,e\n${rows.join('\n')}\n`, {}), { groups, groups_left_out } = answer.results[0].by.Item
+  assert.ok(JSON.stringify(answer).length < 32_000)
+  assert.deepEqual([groups.length, groups_left_out, groups[0].name, groups[0].values], [8, 32, 'item 39', undefined])
+  assert.match(answer.shortened, /say how many groups were left out/)
+})
+
+test('a decimal comma is a decimal, and a point in its column marks thousands', () => {
+  assert.equal(tableAnswer('Item;Sales\nA;1.234\nB;0,5\n', {}).answer.results[0].total.sum, 1234.5)
+
   assert.equal(tableAnswer('Item;Sales\nA;1.234,50\nB;0,5\n', {}).answer.results[0].total.sum, 1235)
 })
 
 test('across two years the names say which', () => {
-  assert.match(tableAnswer('Month,Item,Sales\n2025-12,a,3\n2026-01,a,5\n2026-01,b,1\n', {}).pieces['table Sales / Item'], /Dec 2025 → Jan 2026/)
+  assert.match(tableAnswer('Month,Item,Sales\n2025-12,a,3\n2026-01,a,5\n2026-01,b,1\n', {}).pieces['table Sales / Item over Month'], /Dec 2025 → Jan 2026/)
 })
 
 test('amounts below zero, a single month and a table without numbers', () => {
   const loss = tableAnswer('月份,产品,利润（元）\n2026-01,甲,-50\n2026-02,甲,30\n2026-01,乙,-5\n2026-02,乙,20\n', {})
-  assert.match(loss.pieces['bars 利润（元） / 产品'], /\+¥80 \(\+160\.0%\)/)
+  assert.match(loss.pieces['bars 利润（元） / 产品 over 月份'], /\+¥80 \(\+160\.0%\)/)
   assert.equal(loss.pieces['line 利润（元）'], undefined)
   assert.equal(loss.pieces['first 利润（元）'], '−¥55')
   const single = tableAnswer('Month,Item,Sales\n2026-01,<b>,3\n2026-01,c,5\n', {})
@@ -142,7 +227,7 @@ test('of dozens of products the eight that moved most are drawn, and the rest ar
   const rows = Array.from({ length: 20 }, (_, i) => `2026-01,i${i},100\n2026-02,i${i},${100 + (i % 2 ? -10 : 10) * i}\n`).join('')
   const { answer, pieces } = tableAnswer(`Month,Item,Sales\n${rows}`, {})
   assert.equal(answer.results[0].by.Item.groups.length, 20)
-  for (const piece of ['bars Sales / Item', 'table Sales / Item']) { assert.match(pieces[piece], /12 more/); assert.match(pieces[piece], />i19</); assert.doesNotMatch(pieces[piece], />i11</) }
+  for (const piece of ['bars Sales / Item over Month', 'table Sales / Item over Month']) { assert.match(pieces[piece], /12 more/); assert.match(pieces[piece], />i19</); assert.doesNotMatch(pieces[piece], />i11</) }
 })
 
 test('a mark is replaced where it stands, in either kind of page block and outside one', () => {
@@ -175,16 +260,16 @@ test('only a finished message of the agent is filled, from every table worked ou
 test('a long table is read to its end through the phone\'s own reading, and a refusal there is the answer', async () => {
   const long = `Item,Sales\n${'a,1\n'.repeat(20000)}`, asked = []
   const read = { execute: async (_id, args) => { asked.push(args); const p = textPage(args); return textPageAnswer({ file_path: '/private/copy.csv' }, { ...p, text: long.slice(p.offset, p.offset + p.limit), total: long.length }) } }
-  const { content, details } = await phoneTableTool(read).execute('c', { file_path: 'gugu-file://x' })
-  assert.deepEqual(asked.map(({ file_path, offset }) => [file_path, offset]), [['gugu-file://x', 0], ['/private/copy.csv', 32768], ['/private/copy.csv', 65536]])
+  const { content, details } = await phoneTableTool(read).execute('c', { file_path: 'gugu-file://9f81b312' })
+  assert.deepEqual(asked.map(({ file_path, offset }) => [file_path, offset]), [['gugu-file://9f81b312', 0], ['/private/copy.csv', 32768], ['/private/copy.csv', 65536]])
   assert.equal(JSON.parse(content[0].text).results[0].total.sum, 20000)
-  assert.deepEqual(details, { tablePieces: { 'sum Sales': '20,000' } })
+  assert.deepEqual(details, { tablePieces: { 'sum Sales @81b312': '20,000' } })
   await assert.rejects(phoneTableTool({ execute: async () => { throw Object.assign(new Error('binary'), { code: 'unsupported' }) } }).execute('c', { file_path: 'x' }), { code: 'unsupported' })
   await assert.rejects(phoneTableTool({ execute: async () => ({ details: { preview: true } }) }).execute('c', { file_path: 'x' }), /not a CSV or TSV table/)
 })
 
 // What each phone's own runtime shows, keeps and sends on, with a model that calls the tool and then writes the marks.
-const link = 'gugu-file://11111111-1111-4111-8111-111111111111', written = page('<!--bars 销售额（元） / 产品-->'), shown = fillTable(written, tableAnswer(sales, {}).pieces)
+const link = 'gugu-file://11111111-1111-4111-8111-111111111111', written = page('<!--bars 销售额（元） / 产品 over 月份 @111111-->'), shown = fillTable(written, tableAnswer(sales, {}, '111111').pieces)
 
 test('Android: the page a person sees and the saved conversation hold the finished chart', async (t) => {
   const home = process.env.GUGU_AGENT_HOME = await mkdtemp(join(tmpdir(), 'phone-table-'))
