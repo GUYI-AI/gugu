@@ -25,6 +25,8 @@ let seen: Array<{ path: string; at: number; old: boolean; status: number }> = []
 let refused = new Map<string, number>()
 /** Whether the refresh token is still taken. */
 let renewal: 'ok' | 'revoked' = 'ok'
+/** How many renewals get no answer before one does (the network not yet back). */
+let renewalDrops = 0
 /** How long reading who I am takes (a REST read of my identity row, up to its 15 s budget on a slow link). */
 let identityReadMs = 0
 /** How many identity checks (/auth/v1/user) the server refuses before it answers again, and how often who I am was read. */
@@ -38,6 +40,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   seen = []
   renewal = 'ok'
+  renewalDrops = 0
   identityReadMs = 0
   userRefusals = 0
   identityReads = 0
@@ -48,6 +51,11 @@ beforeEach(() => {
     const bearer = new Headers(init?.headers).get('Authorization')?.slice('Bearer '.length) ?? ''
     const old = (refused.get(bearer) ?? Infinity) <= Date.now() - NOW
     const note = (status: number) => { seen.push({ path: url.pathname, at: Date.now() - NOW, old, status }); return status }
+    if (url.pathname === '/auth/v1/token' && renewalDrops > 0) {
+      renewalDrops -= 1
+      note(0)
+      return new Promise<Response>((_resolve, reject) => setTimeout(() => reject(new TypeError('Failed to fetch')), 300))
+    }
     if (url.pathname === '/auth/v1/token') {
       return later(300, () => {
         if (renewal === 'revoked') return Response.json({ code: 'refresh_token_not_found', error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' }, { status: note(400) })
@@ -135,6 +143,39 @@ it('the sign-in expired while the machine slept: renewed once on the way back, t
   const answers = await readAt(chatDb, [back + 10, back + 200, back + 500])
   expect({ renewals: renewals(), errors: answers.filter(answer => answer.error).length, refused: rest().filter(request => request.status === 401).length, answered: rest().length })
     .toEqual({ renewals: 1, errors: 0, refused: 0, answered: answers.length })
+})
+
+it('woken before the network is back: the renewal fails and waits its turn; a read meanwhile waits for it and goes with the new one', async () => {
+  const SHORT = jwt(Math.floor(NOW / 1000) + 600, 'short')
+  refused = new Map([[SHORT, 600_000]])
+  const { chatDb } = await start(SHORT)
+  await vi.advanceTimersByTimeAsync(1_000)
+  renewalDrops = 3
+  vi.setSystemTime(NOW + 3_600_000)
+  const back = Date.now() - NOW
+  // As the renewal first goes, and while each retry waits its turn (1, 2, 5 s).
+  const answers = await readAt(chatDb, [back + 10, back + 800, back + 2_500, back + 6_000])
+  expect({ renewals: renewals(), errors: answers.map(answer => answer.error).filter(Boolean), refused: rest().filter(request => request.status === 401).length, answered: rest().length })
+    .toEqual({ renewals: 4, errors: [], refused: 0, answered: answers.length })
+})
+
+it('no renewal within a read\'s deadline: it ends as a timeout that reads as a lost connection, nothing sent with the old one', async () => {
+  refused = new Map([[EXPIRED, 0]])
+  renewalDrops = Infinity
+  // The deadline's own clock on the fake one, like every other timer here.
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), ms)
+    return controller.signal
+  })
+  const { chatDb } = await start(EXPIRED)
+  const read = Promise.resolve(chatDb.rpc('list_rosters', { p_chat_ids: ['g1'] })) as Promise<{ error: { message: string } }>
+  await vi.advanceTimersByTimeAsync(31_000)
+  const { messageForUser } = await import('@/lib/userFacingError')
+  const { i18n } = await import('@/i18n/runtime')
+  const { error } = await read
+  deadline.mockRestore()
+  expect({ sent: rest().length, said: messageForUser(new Error(error.message)) }).toEqual({ sent: 0, said: i18n.t('errors.offline', { ns: 'common' }) })
 })
 
 it('refused by the server before this machine\'s clock says so (revoked early): renewed once, every read answered with the new one', async () => {
