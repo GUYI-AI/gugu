@@ -47,6 +47,13 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   let button: 'left' | 'middle' | 'right' = 'left';
   let client: Awaited<ReturnType<typeof projectionClient>> | undefined;
   let recoveryAttempts = 0;
+  /**
+   * @@@picture-pace - One picture per display frame. A picture is acknowledged when it is put in place, so the next one
+   * travels and decodes while this one is being displayed; it then waits here for that display frame. Waiting two display
+   * frames before each acknowledgement left the screen on every third frame at best (~22 pictures/s from a page painting
+   * at ~50). A window that is not displayed gets no display frames, so it stops asking for pictures.
+   */
+  let displayFrame: Promise<void> = Promise.resolve();
   const lifetime = new AbortController();
   const pause = (error: unknown) => {
     ready = false;
@@ -171,9 +178,10 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
         const decoded = new Image();
         decoded.src = `data:${next.mime};base64,${next.data}`;
         await decoded.decode();
+        await displayFrame;
         if (!current()) return;
         image.src = decoded.src;
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        displayFrame = new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       },
       painted,
       presentation: value => presentation?.update(value),
