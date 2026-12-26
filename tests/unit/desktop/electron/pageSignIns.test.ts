@@ -29,7 +29,7 @@ async function register(signedIn: () => string | null, mayLeaveAccount = async (
     state: { mainWindow: window as never, deviceRuntimeHost: null },
     accountId: signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns, mayLeaveAccount, terminalsStopped: async () => true, terminalsGivenTimeToStop: async () => {},
-    accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
+    accountProcesses: { leave: async () => {} },
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
     serverMode: false, handleShellChannel: () => {},
   })
@@ -49,8 +49,6 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(list.map(entry => entry.accountId).sort()).toEqual([A, B].sort())
     expect(await call('page-sign-ins:open', A)).toEqual({ access_token: `access-${A}-1`, refresh_token: `refresh-${A}-1` })
     expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-2`, refresh_token: `refresh-${B}-2` })
-    // The kept one no longer renews (design §2): the account's process grants a fresh one.
-    expect(await call('page-sign-ins:renew', A)).toEqual({ access_token: `fresh-access-${A}`, refresh_token: `fresh-refresh-${A}` })
     for (const name of fs.readdirSync(path.join(userData, 'page-sign-ins'))) {
       const file = path.join(userData, 'page-sign-ins', name)
       // Only the sign-in file holds a token, and only this user reads it; the switcher's rows beside it hold none.

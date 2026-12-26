@@ -1,4 +1,3 @@
-import type { RuntimeAuth } from '@gugu/core'
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
 
 /**
@@ -8,11 +7,6 @@ import type { ConfirmedSleep } from './session/main/core/activity/confirmed-slee
  * open before the row is.
  */
 export type AccountReadiness = { ready: true; socket: string } | { ready: false; error: string }
-
-let auth: (() => Promise<RuntimeAuth | null>) | null = null
-/** The account process's own sign-in (main.ts, server mode): what it grants the window's page a sign-in with (server-entry.ts). */
-export function serveAccountAuth(read: () => Promise<RuntimeAuth | null>): void { auth = read }
-export function accountAuth(): Promise<RuntimeAuth | null> { return auth ? auth() : Promise.resolve(null) }
 
 export type VoiceCallAnnouncement = { sessionId: string; active: boolean; callId: string; prompt?: string }
 
@@ -69,19 +63,4 @@ export function reportAccountDevice(deviceId: string): void {
 export function onAccountDevice(sink: (deviceId: string) => void): void {
   deviceSink = sink
   if (knownDevice) sink(knownDevice)
-}
-
-let unreadSink: ((count: number) => void) | null = null
-let knownUnread: number | null = null
-
-/** This account's unread badge, counted in its own process (server/account-unread.ts). */
-export function reportAccountUnread(count: number): void {
-  knownUnread = count
-  unreadSink?.(count)
-}
-
-/** Where the badge goes (the desktop account process: to the window, server-entry.ts); one counted before is given at once. */
-export function onAccountUnread(sink: (count: number) => void): void {
-  unreadSink = sink
-  if (knownUnread !== null) sink(knownUnread)
 }

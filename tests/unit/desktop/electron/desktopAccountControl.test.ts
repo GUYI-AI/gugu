@@ -9,7 +9,6 @@ const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
 
 const answers = {
-  'page-sign-in': async () => ({ accessToken: 'a', refreshToken: 'r' }),
   'voice-call': async () => ({ delivered: true }), 'device-slept': async () => ({}), 'host-resumed': async () => ({}),
   'busy-sessions': async () => ({ sessions: [] }), 'stop-terminals': async () => ({ running: null }),
 }
@@ -112,16 +111,15 @@ describe('the desktop account process control channel', () => {
     expect(voice).toHaveBeenCalledWith({ op: 'voice-call', id: 'one', sessionId: 's', active: true, callId: 'c' })
   })
 
-  // Design §2: the window's page of this account no longer renews its kept sign-in; this process grants a fresh one.
-  it('answers a page sign-in on the report channel by its id, a failure as its error', async () => {
+  it('answers a command on the report channel by its id, a failure as its error', async () => {
     const written: string[] = []
     let calls = 0
-    const pageSignIn = async () => { calls += 1; if (calls === 2) throw new Error('grant refused'); return { accessToken: 'fresh-access', refreshToken: 'fresh-refresh' } }
-    await followDesktopControl(lines('{"op":"page-sign-in","id":"one"}', '{"op":"page-sign-in","id":"two"}'), vi.fn(), { ...answers, 'page-sign-in': pageSignIn }, line => { written.push(line) })
+    const busy = async () => { calls += 1; if (calls === 2) throw new Error('cannot count'); return { sessions: ['s'] } }
+    await followDesktopControl(lines('{"op":"busy-sessions","id":"one"}', '{"op":"busy-sessions","id":"two"}'), vi.fn(), { ...answers, 'busy-sessions': busy }, line => { written.push(line) })
     await vi.waitFor(() => expect(written).toHaveLength(2))
     expect(written.map(line => JSON.parse(line))).toEqual([
-      { event: 'page-sign-in', id: 'one', accessToken: 'fresh-access', refreshToken: 'fresh-refresh' },
-      { event: 'page-sign-in', id: 'two', error: 'grant refused' },
+      { event: 'busy-sessions', id: 'one', sessions: ['s'] },
+      { event: 'busy-sessions', id: 'two', error: 'cannot count' },
     ])
   })
 

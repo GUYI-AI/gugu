@@ -141,13 +141,13 @@ describe('the account process asks the window of this computer', () => {
     expect(frames).toEqual([FRAME.link])
   }, TIMEOUT)
 
-  it('refuses at once a call from an account process of this computer that the window does not show (switched to another account)', async () => {
+  it('refuses at once a call from the account\'s process once the window has left the account', async () => {
     const { socketPath } = await accountProcess()
     let shown = true
     const asked: unknown[] = []
     const { links, forwarded } = windowOf(socketPath, async (method) => { asked.push(method); return 'answered' }, () => shown)
     await links.open(DEVICE)
-    // The window switched to another account: this one's process keeps running, and its link stays open.
+    // The window switched to another account: this one's process is stopping, and its link is still open.
     shown = false
     await expect(callWindow('appIcon', { base64: 'YQ==', pixels: 32 })).rejects.toMatchObject({ code: 'account_not_shown' })
     await expect(callWindow('password', { op: 'list' })).rejects.toMatchObject({ code: 'account_not_shown' })
@@ -183,22 +183,6 @@ describe('the account process asks the window of this computer', () => {
     expect(new Set(ids).size).toBe(2)
   })
 
-  it('a window call on a link that is no account process of this computer is an ordinary message for the page', async () => {
-    const { socketPath } = await accountProcess()
-    let account: string | null = ACCOUNT
-    const asked: unknown[] = []
-    const { links, forwarded } = windowOf(socketPath, async (method) => { asked.push(method); return 'answered' }, () => account !== null, () => account)
-    await links.open(DEVICE)
-    // The same link stops being this computer's account process (as a remote machine's link never is one).
-    account = null
-    const pending = callWindow('act', { origin: null, action: { kind: 'openApp', extensionId: 'notes' } })
-    const settled = pending.then(() => 'answered', (error: { code?: string }) => error.code)
-    await vi.waitUntil(() => forwarded.length > 0, { timeout: TIMEOUT })
-    expect(asked).toEqual([])
-    expect(forwarded).toEqual([expect.objectContaining({ deviceId: DEVICE, message: expect.objectContaining({ payload: expect.objectContaining({ type: 'window.call', method: 'act' }) }) })])
-    links.closeAll()
-    expect(await settled).toBe('window_absent')
-  }, TIMEOUT)
   // The session host refuses another computer what belongs to the screen showing the page (device-session-host.ts
   // remoteInvokePolicy); its handlers tell the two apart by this mark, set from the link's hello alone.
   it('marks a request as asked by this computer\'s window only on the window\'s own link', async () => {

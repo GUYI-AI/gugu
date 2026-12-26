@@ -13,6 +13,7 @@ import { carryWindowData, endWindowTerminals, usedBefore } from './window-data-c
 import type { WindowAppearance } from '../foundation/window-appearance'
 import { answerWindowKeys } from './window-keys-host'
 import { VOICE_CALL_LEASE_MS } from '../agent-voice-call/one-call'
+import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sleep'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -80,16 +81,16 @@ export function createAccountProcessHost(
     deviceDeadline = null
   }
   /**
-   * @@@account-process-again - Accounts whose process is to run, from their first start until they are left: how many times
+   * @@@account-process-again - The current account's process, from its first start until the account is left: how many times
    * in a row it ended or failed, whether the person was told (once per row), and the start to come. One that ended by
    * itself or failed to start is started again. Until then it is still coming up:
    * what the page asked at its own start waits and is answered (told that it will not be home, the page asks no more and
    * stays empty once it is).
    */
-  const running = new Map<string, { failures: number; told: boolean; servedAt: number; again: ReturnType<typeof setTimeout> | null }>()
-  const forget = (account: string) => {
-    clearTimeout(running.get(account)?.again ?? undefined)
-    running.delete(account)
+  let run: { failures: number; told: boolean; servedAt: number; again: ReturnType<typeof setTimeout> | null } | null = null
+  const forget = () => {
+    clearTimeout(run?.again ?? undefined)
+    run = null
   }
   let published: AccountProcessHome | null = null
   let moving: string | null = null
@@ -102,19 +103,18 @@ export function createAccountProcessHost(
     homeChanged(next)
   }
   const startAgain = (account: string) => {
-    const run = running.get(account)
     if (!run) return
-    run.again = setTimeout(() => {
-      run.again = null
+    const mine = run
+    mine.again = setTimeout(() => {
+      mine.again = null
       void start(account)
-    }, startAgainMs[Math.min(run.failures, startAgainMs.length - 1)])
-    run.again.unref()
-    run.failures += 1
+    }, startAgainMs[Math.min(mine.failures, startAgainMs.length - 1)])
+    mine.again.unref()
+    mine.failures += 1
   }
   /** Starts the account's process and follows it until it serves or will not; settles either way. */
   const start = (account: string): Promise<void> => {
-    const run = running.get(account) ?? { failures: 0, told: false, servedAt: 0, again: null }
-    running.set(account, run)
+    const mine = run ??= { failures: 0, told: false, servedAt: 0, again: null }
     // Requests waiting for it are told at once when it will not be home: it was stopped, or ended before this saw it serve.
     const notComing = () => {
       if (comingUp !== account) return
@@ -122,8 +122,8 @@ export function createAccountProcessHost(
       publish()
     }
     return processes.ensure(account, mintFor(account)).then((process) => {
-      run.servedAt = Date.now()
-      run.told = false
+      mine.servedAt = Date.now()
+      mine.told = false
       // Switched on while it came up (A → B, or A → B → A with a later run): that later change publishes its own.
       if (current !== account) return
       if (processes.ready(account) === null) return notComing()
@@ -132,10 +132,10 @@ export function createAccountProcessHost(
       if (processes.device(account) === null) deviceDeadline = setTimeout(notComing, deviceWaitMs)
       publish()
     }, (error: unknown) => {
-      if (error instanceof AccountProcessStoppedError || running.get(account) !== run) return notComing()
-      if (!run.told) failed(account, error)
-      run.told = true
-      if (current === account) startAgain(account)
+      if (error instanceof AccountProcessStoppedError || run !== mine) return notComing()
+      if (!mine.told) failed(account, error)
+      mine.told = true
+      startAgain(account)
     })
   }
   return {
@@ -155,7 +155,7 @@ export function createAccountProcessHost(
       } catch (error) {
         return Promise.reject(error)
       }
-      forget(previous)
+      forget()
       current = null
       serving = null
       calls.clear()
@@ -182,28 +182,25 @@ export function createAccountProcessHost(
       comingUp = next
       publish()
       if (previous !== null) {
-        forget(previous)
+        forget()
         calls.clear()
         endFirst(processes.stop(previous))
       }
       if (next === null) return Promise.resolve()
       // A start of its own, now: not the one to come.
-      forget(next)
+      forget()
       return startAfterEnding(next)
     },
     /**
      * Its process served and ended by itself (a crash): it is home no more, and is started again (@@@account-process-again).
      */
     exited(account: string): void {
-      const run = running.get(account)
-      if (!run) return
+      if (!run || current !== account) return
       if (Date.now() - run.servedAt >= STEADY_MS) run.failures = 0
-      if (current === account) {
-        serving = null
-        stopComingUp()
-        comingUp = account
-        publish()
-      }
+      serving = null
+      stopComingUp()
+      comingUp = account
+      publish()
       startAgain(account)
     },
     /**
@@ -229,11 +226,11 @@ export function createAccountProcessHost(
     /** The signed-in account's process as a machine: no device while it comes up, `down` once it will not; null when signed out. */
     home: (): AccountProcessHome | null => published,
     /**
-     * The attach socket of the signed-in account's process when `deviceId` is its device: the window's link
-     * to it. Null for any other device, and while it is not the home.
+     * The signed-in account and the attach socket of its process when `deviceId` is its device: the window's link to it.
+     * Null for any other device, and while it is not the home.
      */
-    localSocket(deviceId: string): string | null {
-      return published?.deviceId === deviceId && serving ? serving.socket : null
+    localAccount(deviceId: string): { accountId: string; socket: string } | null {
+      return published?.deviceId === deviceId ? serving : null
     },
     /** A voice call of a session of the account on screen, told to its process; false while signed out. */
     async announceVoiceCall(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean | 'replaced'> {
@@ -254,17 +251,13 @@ export function createAccountProcessHost(
     },
     /** Before the account on screen is left: the name of a session whose Claude terminal could not be stopped, or null. */
     stopTerminals: (): Promise<string | null> => current === null ? Promise.resolve(null) : processes.stopTerminals(current),
-    /** What happened to the computer, told to every account's process (account-ready.ts AccountWindowCalls). */
-    deviceSlept: processes.deviceSlept,
-    hostResumed: processes.hostResumed,
-    /** A fresh sign-in for the window's page of `accountId`, from its process (page-sign-ins.ts, design §2). */
-    pageSignIn: (accountId: string) => processes.pageSignIn(accountId),
-    /** Which account's process `deviceId` is, the shown one or one in the background: null for any other device. */
-    localAccount: (deviceId: string): string | null => processes.accountOfDevice(deviceId),
-    /** What the window is drawn in changed: the accounts' processes are told. */
-    appearanceChanged: () => processes.appearanceChanged(),
+    /** What happened to the computer, told to the account's process (account-ready.ts AccountWindowCalls). */
+    deviceSlept: (sleep: ConfirmedSleep): void => { if (current !== null) processes.deviceSlept(current, sleep) },
+    hostResumed: (): void => { if (current !== null) processes.hostResumed(current) },
+    /** What the window is drawn in changed: the account's process is told. */
+    appearanceChanged: () => { if (current !== null) processes.appearanceChanged(current) },
     stopAll: () => {
-      for (const account of [...running.keys()]) forget(account)
+      forget()
       stopComingUp()
       return processes.stopAll()
     },
@@ -319,8 +312,6 @@ export function createDesktopAccountProcessHost(options: {
   window: () => BaseWindow | null
   copy: () => HostCatalog['accountProcess']
   homeChanged: (home: AccountProcessHome | null) => void
-  /** An account's unread badge from its process (null once that process ended). */
-  unreadReported: (accountId: string, count: number | null) => void
   /** What the window is drawn in now (foundation/window-appearance.ts). */
   appearance: () => WindowAppearance
 }): ReturnType<typeof createAccountProcessHost> | null {
@@ -352,7 +343,6 @@ export function createDesktopAccountProcessHost(options: {
       host.deviceReported()
       options.deviceReported()
     },
-    unreadReported: options.unreadReported,
     appearance: options.appearance,
     keys: answerWindowKeys(safeStorage),
     exited: (account) => {

@@ -67,18 +67,15 @@ function tellWindow(): void {
     log.warn('The window was not told which App backgrounds run', { error }));
 }
 
-/** In the window: what each account it has shown last named, and from which process. A switch back starts them at once. */
-const named = new Map<string, { appIds: string[]; from?: string }>();
+/** In the window: the account's process that last named the pages to run (`tellWindowBackgrounds`). */
+let namedBy: string | undefined;
 
-/** The window runs the background pages of the account it shows, and no other. */
-export function showWindowBackgrounds(accountId: string, appIds?: string[], from?: string): void {
-  if (appIds) {
-    // Another process of this account (the last one ended): what the pages subscribed to went with it, so they load anew.
-    const before = named.get(accountId);
-    if (before && before.from !== from) stopAllAppBackgrounds();
-    named.set(accountId, { appIds, from });
-  }
-  const wanted = new Set(named.get(accountId)?.appIds);
+/** The window runs the background pages the shown account's process names; a switch stops them (window-host-boot.ts). */
+export function showWindowBackgrounds(appIds: string[], from?: string): void {
+  // Another process (the last one ended): what the pages subscribed to went with it, so they load anew.
+  if (namedBy !== from) stopAllAppBackgrounds();
+  namedBy = from;
+  const wanted = new Set(appIds);
   for (const appId of [...backgrounds.keys()]) if (!wanted.has(appId)) stopAppBackground(appId);
   const service = appsService();
   for (const appId of wanted) {
