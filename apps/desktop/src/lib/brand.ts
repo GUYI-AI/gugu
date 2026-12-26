@@ -87,9 +87,8 @@ export const wordWidth = (word: string): number => Array.from(word).reduce((sum,
 
 /** What the dots spell for an organization: the typed word, else the short form of the name; "" keeps the app own. */
 export function spell({ word, name }: Pick<OrganizationBrand, "word" | "name">): string {
-  // A stored copy may miss a field, and this runs while the app loads: a throw here is a blank window on every launch.
-  if (word?.trim()) return word.trim()
-  const first = name?.trim().split(/\s+/)[0] ?? ""
+  if (word.trim()) return word.trim()
+  const first = name.trim().split(/\s+/)[0] ?? ""
   if (wordWidth(first) <= WORD_MAX) return first
   return Array.from(first).slice(0, WIDE.test(first) ? 2 : WORD_MAX).join("")
 }

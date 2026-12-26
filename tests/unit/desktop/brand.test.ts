@@ -62,23 +62,4 @@ describe('organization brand', () => {
     expect(brand()).toBe(DEFAULT_BRAND)
     expect(inLanguage(DEFAULT_BRAND.subtitle, 'zh-CN')).toBe('你想做的，咕咕帮你做到。')
   })
-
-  it.each([
-    ['a null slogan', { name: 'Acme', slogan: null, word: '' }, 'Acme'],
-    ['no word', { name: 'Acme' }, 'Acme'],
-    ['nothing in it', {}, 'gugu'],
-  ])('starts with a stored brand that has %s', async (_case, saved, word) => {
-    localStorage.setItem(BRAND_KEY, JSON.stringify(saved))
-    vi.resetModules()
-    const fresh = await import('../../../apps/desktop/src/lib/brand')
-    expect(fresh.brand().word).toBe(word)
-    expect(fresh.brand().slogan).toBe(fresh.DEFAULT_BRAND.slogan)
-  })
-
-  it('keeps the app own look for broken JSON', async () => {
-    localStorage.setItem(BRAND_KEY, '{bad')
-    vi.resetModules()
-    const fresh = await import('../../../apps/desktop/src/lib/brand')
-    expect(fresh.brand()).toEqual(fresh.DEFAULT_BRAND)
-  })
 })

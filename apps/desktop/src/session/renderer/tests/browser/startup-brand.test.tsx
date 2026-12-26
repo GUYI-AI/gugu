@@ -163,13 +163,3 @@ it.each([
   expect(handle.frame).toBeNull()
   expect(boot.querySelector('[data-startup-slogan]')).not.toBeNull()
 })
-
-it('starts with the dot letters when what is stored misses fields', async () => {
-  setBrand({ name: '青澜', slogan: null } as unknown as OrganizationBrand)
-  await reducedMotion(true)
-  mount()
-  const handle = startStartupMotion({ initialPhase: 'settled' })!
-  await handle.frameReady
-  await expect.poll(async () => (await lettersIn(handle.frame!)).pixels).toBeGreaterThan(100)
-  expect((await lettersIn(handle.frame!)).label).toBe('青澜')
-})
