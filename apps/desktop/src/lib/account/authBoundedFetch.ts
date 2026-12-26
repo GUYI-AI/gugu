@@ -136,8 +136,13 @@ async function waitForRecovery(recovery: Promise<string | null>, signal: AbortSi
     if (signal.aborted) onAbort()
     else signal.addEventListener('abort', onAbort, { once: true })
   })
-  try { return await Promise.race([recovery, aborted]) }
-  finally { signal.removeEventListener('abort', onAbort) }
+  try {
+    const token = await Promise.race([recovery, aborted])
+    // @@@abort-order - a browser runs a signal's listeners one at a time with microtasks between them, so the
+    // coordinator's earlier one may answer null before `aborted` rejects. An answer after the abort is no answer.
+    signal.throwIfAborted()
+    return token
+  } finally { signal.removeEventListener('abort', onAbort) }
 }
 
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch,
