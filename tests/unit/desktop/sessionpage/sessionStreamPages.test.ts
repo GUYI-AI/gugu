@@ -35,6 +35,7 @@ function machine(pages: TimelineStreamClient['pages']) {
     subscribeSession: vi.fn(async () => undefined),
     unsubscribeSession: vi.fn(async () => undefined),
     subscribeSessionEvents: (_device: string, _id: string, receive: (result: TimelineAfterResult) => void) => { push = receive; return () => { push = undefined } },
+    subscribeSessionErrors: () => () => undefined,
     onLinkChange: () => () => undefined,
   } satisfies TimelineStreamClient
   return { client, push: (result: TimelineAfterResult) => push?.(result) }

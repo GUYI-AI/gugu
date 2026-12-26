@@ -153,7 +153,7 @@ const idle: SessionpageTimelineClient = {
   pages: {}, keeps: true,
   fetchSnapshot: () => new Promise(() => {}), fetchAfter: () => new Promise(() => {}), fetchOlder: () => new Promise(() => {}),
   subscribeSession: async () => null, unsubscribeSession: async () => null,
-  subscribeSessionEvents: () => () => {}, onLinkChange: () => () => {}, sendSessionText: async () => null,
+  subscribeSessionEvents: () => () => {}, subscribeSessionErrors: () => () => {}, onLinkChange: () => () => {}, sendSessionText: async () => null,
   cancelSessionTurn: async () => ({ cancelled: false }), respondToSettlement: () => new Promise(() => {}),
 };
 
