@@ -338,6 +338,31 @@ it('recovers registration when a ready session loses its channel, and tolerates 
   }
 })
 
+it('ends a replaced call at its next report, saying why instead of retrying', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('AudioContext', class { sampleRate = 16_000; close = async () => {} })
+  const request = vi.fn().mockResolvedValueOnce(true).mockResolvedValue('replaced')
+  const error = vi.fn(), closed = vi.fn()
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { request, subscribeAudio: () => () => {} },
+    prepare: async () => null, greeting: () => '', send: vi.fn(), error, closed, activity: vi.fn(),
+  })
+  try {
+    expect(await call['registerSession']()).toBeNull()
+    call['renewLease']()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(error).toHaveBeenCalledExactlyOnceWith('replaced')
+    expect(closed).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(60_000)
+    // The first report, the refused one and the hang-up.
+    expect(request.mock.calls.map(([call]) => call.active)).toEqual([true, true, false])
+  } finally {
+    call.close()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
 it('detects a soft short greeting across a 20 ms dip without joining separate clicks', () => {
   const gate = new RealtimeMicrophoneGate()
   const quiet = new Uint8Array(640)
