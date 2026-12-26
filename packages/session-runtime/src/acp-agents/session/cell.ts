@@ -39,6 +39,7 @@ import type {
   TranscriptTurn,
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp';
+import { helpLinkSchema } from '@gugu/session-core/acp';
 import {
   providerRejectedMissingSession,
   AcpTranscriptParser,
@@ -1899,7 +1900,7 @@ export class SessionCell {
     const classified = classifyTurnFailure({ at: 'prompt', providerId: this.deps.providerId,
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-      credentialRefusal: this.credentialRefusal });
+      credentialRefusal: this.credentialRefusal, helpLink: helpLinkSchema.safeParse(event._meta?.helpLink).data });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
     if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;

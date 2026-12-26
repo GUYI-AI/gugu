@@ -11,7 +11,7 @@ private func wait(_ work: (@escaping (Result<Void, Error>) -> Void) -> Void) thr
 private final class Fixture {
     let binding: GuguIOSHostBinding, store: GuguIOSBackendStore, old: GuguHostContext, next: GuguHostContext
     let chat = UUID().uuidString.lowercased(), anotherChat = UUID().uuidString.lowercased(), started = DispatchSemaphore(value: 0)
-    var allowed = true, revoked = false, moved = false, hold = false, held: (() -> Void)?, readAs: [String] = []
+    var allowed = true, revoked = false, anotherRevoked = false, adding = false, moved = false, hold = false, held: (() -> Void)?, readAs: [String] = []
     init(_ root: URL) throws {
         let owner = UUID().uuidString.lowercased(), install = UUID().uuidString.lowercased(), agent = UUID().uuidString.lowercased(), session = UUID().uuidString.lowercased(), epoch = UUID().uuidString.lowercased(), runtime = UUID().uuidString.lowercased()
         binding = .init(ownerId: owner, deviceId: "phone-\(install)-\(owner)", installationId: install)
@@ -30,8 +30,10 @@ private final class Fixture {
         if name == "active_users" { raw = [["id": self.old.agentUserId, "type": "agent", "owner_user_id": self.binding.ownerId, "device_id": self.moved ? "another-device" : self.binding.deviceId]] }
         if name == "list_member_ids" {
             self.readAs.append(body["p_as_user_id"] as? String ?? "")
-            raw = self.revoked && body["p_chat_id"] as? String == self.chat ? [] : [["user_id": self.old.agentUserId]]
+            let chat = body["p_chat_id"] as? String
+            raw = self.revoked && chat == self.chat || self.anotherRevoked && chat == self.anotherChat ? [] : [["user_id": self.old.agentUserId]]
         }
+        if name == "active_users", self.adding { try! self.access().includeChat(UUID().uuidString.lowercased(), context: self.next) }
         let value = raw
         let finish = { done(try! JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil) }
         if name == "list_member_ids", self.hold { self.hold = false; self.held = finish; self.started.signal() } else { finish() }
@@ -53,15 +55,34 @@ private final class Fixture {
         guard case .failure(let error as GuguHostFailure) = moved, error.code == "not_granted" else { throw GuguHostFailure(code: "source_access_test_failed", message: "Moved Agent authorized old transcript") }
         f.moved = false
         cases.append("cloud_Agent_move_blocks_model_and_timeline_source_authorization")
-        f.hold = true
-        let finished = DispatchSemaphore(value: 0); var outcome: Result<Void, Error>?
-        access.authorize(f.next) { outcome = $0; finished.signal() }
-        try require(f.started.wait(timeout: .now() + 5) == .success, "Synthetic source request was not held")
-        try access.includeChat(f.anotherChat, context: f.next); f.held?(); f.held = nil
-        try require(finished.wait(timeout: .now() + 10) == .success, "Changed-lineage authorization did not return")
-        guard case .failure(let error as GuguHostFailure) = outcome!, error.code == "stale_context" else { throw GuguHostFailure(code: "source_access_test_failed", message: "Newly added source bypassed in-flight source authorization") }
-        _ = try wait { access.authorize(f.next, completion: $0) }.get()
-        cases.append("in_flight_source_set_change_fails_then_explicit_full_recheck_succeeds")
+        // A chat the task reads while its sources are being checked: every source is checked again before anything is let through.
+        func addedMidCheck(_ check: ((@escaping (Result<Void, Error>) -> Void) -> Void)? = nil, _ meanwhile: () -> Void = {}) throws -> Result<Void, Error> {
+            for (table, id) in [("inputs", f.next.jobId), ("agents", f.next.agentUserId)] { try f.store.update(table, id: id) { $0["usedChatIds"] = [f.chat] } }
+            f.hold = true
+            let finished = DispatchSemaphore(value: 0); var outcome: Result<Void, Error>?
+            (check ?? { access.authorize(f.next, completion: $0) })({ outcome = $0; finished.signal() })
+            try require(f.started.wait(timeout: .now() + 5) == .success, "Synthetic source request was not held")
+            try access.includeChat(f.anotherChat, context: f.next); meanwhile(); f.held?(); f.held = nil
+            try require(finished.wait(timeout: .now() + 10) == .success, "Changed-lineage authorization did not return")
+            return outcome!
+        }
+        _ = try addedMidCheck().get()
+        cases.append("source_added_in_flight_that_the_Agent_may_read_succeeds")
+        f.anotherRevoked = true
+        guard case .failure(let error as GuguHostFailure) = try addedMidCheck(), error.code == "not_granted" else { throw GuguHostFailure(code: "source_access_test_failed", message: "Newly added source bypassed in-flight source authorization") }
+        f.anotherRevoked = false
+        cases.append("source_added_in_flight_that_the_Agent_may_not_read_is_refused")
+        guard case .failure(let error as GuguHostFailure) = try addedMidCheck(nil, { f.revoked = true }), error.code == "not_granted" else { throw GuguHostFailure(code: "source_access_test_failed", message: "A source revoked during the check was not checked again") }
+        f.revoked = false
+        cases.append("source_revoked_while_another_is_added_is_refused")
+        let timeline = { (done: @escaping (Result<Void, Error>) -> Void) in access.authorizeSession(agentId: f.next.agentUserId, sessionId: f.next.sessionId, contextEpoch: f.next.contextEpoch, completion: done) }
+        guard case .failure(let error as GuguHostFailure) = try addedMidCheck(timeline, { try! f.store.update("agents", id: f.next.agentUserId) { $0["usedChatIds"] = [f.anotherChat] } }), error.code == "stale_context" else { throw GuguHostFailure(code: "source_access_test_failed", message: "A source that left the list while another was added was let go") }
+        cases.append("source_replaced_by_another_in_flight_fails")
+        f.adding = true
+        guard case .failure(let error as GuguHostFailure) = try wait({ access.authorize(f.next, completion: $0) }), error.code == "stale_context" else { throw GuguHostFailure(code: "source_access_test_failed", message: "Sources that never stop changing were let through") }
+        f.adding = false
+        for (table, id) in [("inputs", f.next.jobId), ("agents", f.next.agentUserId)] { try f.store.update(table, id: id) { $0["usedChatIds"] = [f.chat, f.anotherChat] } }
+        cases.append("sources_that_keep_changing_are_refused_after_a_bounded_number_of_checks")
         let beforeForeign = try GuguHostJournal.digest(f.store.snapshot())
         let foreign = GuguHostContext(ownerId: UUID().uuidString.lowercased(), installationId: f.next.installationId, agentUserId: f.next.agentUserId, sessionId: f.next.sessionId, jobId: f.next.jobId, contextEpoch: f.next.contextEpoch, runtimeInstanceId: f.next.runtimeInstanceId)
         do { try access.includeChat(f.anotherChat, context: foreign); throw GuguHostFailure(code: "source_access_test_failed", message: "Foreign owner appended a source") }
@@ -76,6 +97,7 @@ private final class Fixture {
         guard case .failure(let error as GuguHostFailure) = replaced, error.code == "stale_context" else { throw GuguHostFailure(code: "source_access_test_failed", message: "Registry key authorized a different stored Agent identity") }
         try f.store.update("agents", id: f.old.agentUserId) { $0["agentUserId"] = f.old.agentUserId }
         cases.append("malformed_lineage_and_replaced_registry_identity_fail_closed")
+        let finished = DispatchSemaphore(value: 0); var outcome: Result<Void, Error>?
         f.hold = true
         access.authorize(f.next) { outcome = $0; finished.signal() }
         try require(f.started.wait(timeout: .now() + 5) == .success, "Synthetic retiring source request was not held")
