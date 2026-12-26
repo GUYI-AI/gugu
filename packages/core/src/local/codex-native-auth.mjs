@@ -139,7 +139,7 @@ export function nativeCodexSessionArgs(env) {
 }
 
 /** The sign-in this conversation ran on is no longer there: ACP's `auth_required`, which the page words by `signIn`. */
-const signInGone = () => Object.assign(new Error('Authentication required: run codex login to sign in to the native Codex account'),
+const signInGone = () => Object.assign(new Error('Codex is signed out on this computer'),
   { code: -32000, data: { signIn: 'gone' } })
 
 /** One implementation for both app-server surfaces. Platform/API routes do not install native OAuth. */
