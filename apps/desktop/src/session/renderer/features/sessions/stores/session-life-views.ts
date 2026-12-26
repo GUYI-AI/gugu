@@ -1,6 +1,6 @@
 // session-life 的唯一投影(LifeView)在渲染层的镜像 —— 会话所在那台机器的宿主每次转移后经 `sessionLifeViewChannel`
 // 报来,第一次读某条会话时先向那台机器要一份当前的。只按 version 取新的,❌ 不在这里推断任何状态。
-import { observable, runInAction } from 'mobx';
+import { observable, reaction, runInAction, when } from 'mobx';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import type { LifeView } from '@shared/core/sessions/session-life';
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents';
@@ -19,6 +19,8 @@ import { resendNativeInputByPerson } from '@/lib/nativeInputResend';
 const views = observable.map<string, LifeView>();
 const failures = observable.map<string, string>();
 const requested = new Set<string>();
+/** The link epoch each mirrored view was taken in: a version says nothing next to one of another epoch. */
+const epochs = new WeakMap<LifeView, number>();
 
 const RELOAD_NOTICE = {
   preserved: 'chat.reloadPreserved',
@@ -37,11 +39,17 @@ const machines = new Map<string, MachineEntry>();
 const viewKey = (machine: string, sessionId: string) => `${machine}\u0000${sessionId}`;
 
 function accept(machine: string, view: LifeView): void {
-  if (machines.get(machine)?.connected === false) return;
+  const entry = machines.get(machine);
+  if (entry?.connected === false) return;
   const key = viewKey(machine, view.sessionId);
   const current = views.get(key);
   if (current && current.version >= view.version) return;
-  runInAction(() => { views.set(key, view); failures.delete(key); });
+  runInAction(() => {
+    views.set(key, view);
+    // The map keeps its own (observable) copy: the epoch goes with what readers get back from it.
+    if (entry) epochs.set(views.get(key)!, entry.epoch);
+    failures.delete(key);
+  });
   // A first snapshot may contain an old reload result. Only a new completion gets a transient notice.
   if (current && view.kind === 'ready' && view.nativeSession && current.nativeSession !== view.nativeSession) {
     toast({ title: translateSessionMessage(RELOAD_NOTICE[view.nativeSession]), tier: 'info' });
@@ -155,6 +163,45 @@ export async function readSessionLife(sessionId: string): Promise<LifeView> {
   const machine = machineRegistry.machineOf(sessionId);
   listenOn(machine);
   return readLifeVia(desktopRoute(machine), sessionId);
+}
+
+/**
+ * Whether `view` is newer than `than` (null: newer than nothing yet). Versions compare only within one link epoch: a view
+ * of another epoch (or one read across an epoch change) is newer by itself — a link that came back drops the mirror, and
+ * a restarted host counts from 1 again.
+ */
+export function lifeNewer(view: LifeView, than: LifeView | null): boolean {
+  if (than === null) return true;
+  const epoch = epochs.get(than);
+  return epoch === undefined || epoch !== epochs.get(view) || view.version > than.version;
+}
+
+/**
+ * The view that answers a start asked after `before` (as `readSessionLife` gave it): the first one newer than it
+ * (`lifeNewer`) that is no longer starting or stopping. While it waits, a link that comes back reads this session again.
+ * A read of this session that fails while it waits (its own, or one after the link came back) ends it with that failure.
+ */
+export async function lifeSettledAfter(sessionId: string, before: LifeView): Promise<LifeView> {
+  const route = desktopRoute(machineRegistry.machineOf(sessionId));
+  const key = viewKey(route.key, sessionId);
+  const release = watchLife(route, sessionId, () => true);
+  let stop = () => {};
+  try {
+    return await new Promise<LifeView>((resolve, reject) => {
+      const settled = () => {
+        const view = views.get(key);
+        return !!view && view.kind !== 'starting' && view.kind !== 'stopping' && lifeNewer(view, before);
+      };
+      const answered = when(settled, () => resolve(views.get(key)!));
+      // `readLifeVia` records a failed read of this epoch for the session; the re-read on a link that came back fails there.
+      const failed = reaction(() => failures.get(key), (failure) => { if (failure !== undefined) reject(new Error(failure)); });
+      stop = () => { answered(); failed(); };
+      if (!views.has(key)) readLifeVia(route, sessionId).catch(reject);
+    });
+  } finally {
+    stop();
+    release();
+  }
 }
 
 /** The person stopped this session (also mid-start): its host's session-life tears it down and holds it. */

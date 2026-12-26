@@ -120,6 +120,14 @@ vi.mock('../stores/session-life-views', async () => {
       if (!views.has(sessionId)) runInAction(() => views.set(sessionId, { kind: 'dormant', hold: null, version: 0, failure: null, resumes: resumes(sessionId), pending: { items: [], count: 0 } } as View));
       return views.get(sessionId)!;
     },
+    // One link here: versions compare as they are (session-life-views compares them within a link epoch).
+    lifeNewer: (view: View, than: View | null) => than === null || view.version > than.version,
+    lifeSettledAfter: async (sessionId: string, before: View) => {
+      const { when } = await import('mobx');
+      const settled = (view: View | undefined) => !!view && view.kind !== 'starting' && view.kind !== 'stopping' && view.version > before.version;
+      await when(() => settled(views.get(sessionId)));
+      return views.get(sessionId)!;
+    },
     startSessionLife: (sessionId: string) => life.start(sessionId),
     discardSessionLifeRow: (sessionId: string, messageId: string) => life.discard(sessionId, messageId),
     stopSessionLife: (sessionId: string) => life.stop(sessionId),
