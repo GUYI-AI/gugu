@@ -21,9 +21,9 @@ export async function platformCreationFastGroup(provider: string, model: string,
 }
 
 /** This computer's codex, asked for its own model table (`codex debug models --bundled`). */
-export async function readCodexModelMetadata(): Promise<string> {
+export async function readCodexModelMetadata(timeoutMs = 10_000): Promise<string> {
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
   const { cli, agentEnv } = await resolveLocalAcpSpawnContext('codex');
-  const { stdout } = await runProgram(cli, ['debug', 'models', '--bundled'], { env: agentEnv, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+  const { stdout } = await runProgram(cli, ['debug', 'models', '--bundled'], { env: agentEnv, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
   return stdout;
 }
