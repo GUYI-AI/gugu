@@ -9,6 +9,6 @@ import { PasswordRequestCard } from './components/rows/message/PasswordRequestCa
  * The card of a pending password request, outside a transcript: a session's `password` Ask draws it above the composer
  * (the host's own surface, React). The same card a transcript draws for an older request; disposed by the return value.
  */
-export function mountPasswordRequestCard(parent: HTMLElement, request: PasswordRequestView, context: Pick<ChatContext, 'translate' | 'locale'>): () => void {
-  return render(() => <ChatTranslationProvider value={context}><PasswordRequestCard request={request} /></ChatTranslationProvider>, parent);
+export function mountPasswordRequestCard(parent: HTMLElement, request: PasswordRequestView, context: Pick<ChatContext, 'translate' | 'locale'>, onRefuse?: () => Promise<unknown>): () => void {
+  return render(() => <ChatTranslationProvider value={context}><PasswordRequestCard request={request} onRefuse={onRefuse} /></ChatTranslationProvider>, parent);
 }
