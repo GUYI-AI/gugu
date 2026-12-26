@@ -2,9 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { computerName } from '../server/ssh-key-install'
+import { hostCopy } from '../host-locale-store'
+import { hostText } from '../../shared/host-localization'
 import { VaultError, type VaultKeyProtector } from './contracts'
 import type { SyncChange, SyncValue } from './management'
 import * as c from './sync-crypto'
+import { joined, nameFrom, sameLogin, shownName } from './sync-merge'
 import { RECOVERY_SIGNER, parseSnapshot, snapshotText, verifyLog, writeEntry, type Member, type MemberSnapshot } from './sync-members'
 
 /**
@@ -150,15 +154,20 @@ export class VaultSync {
   }
   private get path() { return join(this.#o.root, 'sync-device.json') }
   private binding(deviceId: string) { return JSON.stringify(['gugu-vault-sync-device', 1, this.#o.ownerId, deviceId]) }
-  private async load(): Promise<DeviceFile> {
-    if (this.#file) return this.#file
+  /** What this device wrote down about the sync, as it is on disk: read without its key. */
+  private async record(): Promise<DeviceFile | undefined> {
     let raw: string | undefined
     try { raw = await readFile(this.path, 'utf8') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new VaultError('STORAGE_FAILED') }
     const parsed = raw ? fileSchema.safeParse(JSON.parse(raw)) : undefined
-    if (parsed?.success && parsed.data.deviceId === this.#o.deviceId) {
+    return parsed?.success && parsed.data.deviceId === this.#o.deviceId ? parsed.data : undefined
+  }
+  private async load(): Promise<DeviceFile> {
+    if (this.#file) return this.#file
+    const file = await this.record()
+    if (file) {
       // ❌ kept before its key opened: a key store that failed once would leave this run without the key.
-      this.#secret = await this.#o.keys.unwrap(parsed.data.secret, this.binding(parsed.data.deviceId))
-      return this.#file = parsed.data
+      this.#secret = await this.#o.keys.unwrap(file.secret, this.binding(file.deviceId))
+      return this.#file = file
     }
     // No key yet (or one from another device id): a fresh key pair, and the device asks to join again.
     const pair = await c.createDeviceKeyPair()
@@ -242,12 +251,12 @@ export class VaultSync {
    * are, which brings them back when it can. `none`: this device never joined, was removed, or the last answer was that nothing
    * is there (its membership stays: that answer can be wrong, and the next one brings them back) · `unreached`:
    * they come back once it is · `unopened`: it answered, and they could not be opened (an answer this version does not know,
-   * no key yet), or the system's key store did not open this device's key. That may pass, so the person can only wait:
-   * ❌ this device's key or its membership given up for it. */
+   * no key yet). That may pass, so the person can only wait: ❌ this device's key or its membership given up for it.
+   * Fails where the system's key store does not open this device's key: the cloud cannot be asked. */
   async cloudCopy(): Promise<'none' | 'unreached' | 'unopened'> {
-    const file = await this.track(() => this.load()).catch(() => { this.assertOpen(); return undefined })
-    if (!file) return 'unopened'
-    if (!file.trusted) return 'none'
+    // Looked at first: one that never joined has nothing to wait for, whatever the key store does.
+    if (!(this.#file ?? await this.track(() => this.record()))?.trusted) return 'none'
+    await this.track(() => this.load()).catch(error => { throw error instanceof VaultError && error.code === 'CANNOT_UNLOCK' ? new VaultError('SYSTEM_STORAGE_UNAVAILABLE') : error })
     await this.#queue
     if (!this.#missing) await this.refresh().catch(() => undefined)
     return !this.#file?.trusted ? 'none' : this.#unreached ? 'unreached' : this.#nothing ? 'none' : 'unopened'
@@ -416,27 +425,36 @@ export class VaultSync {
     file.revision = maxRevision(file.revision, state.revision)
     await this.save()
   }
-  /** First sync of a device that already had a local vault: the same site, account and name become one entry (two
-   * API keys of one site without an account stay apart by name). */
+  /** First sync of a device that already had a local vault. What both have saved for one website and account becomes one entry
+   * where it is the same (`joined`); else both stay, and the one from here says so in its name if they are called alike. */
   private async merge(file: DeviceFile, state: RemoteState, vaultKey: Buffer) {
-    const remote = new Map<string, { id: string; value: SyncValue }>()
-    const twinKey = (value: SyncValue) => JSON.stringify([value.origin, value.account, value.account ? '' : value.name ?? ''])
-    for (const item of state.items) if (!item.deleted) { const value = this.open(vaultKey, item); remote.set(twinKey(value), { id: item.itemId, value }) }
-    const local = await this.#o.vault.syncExport(), dropped: { id: string }[] = []
+    const cloud = state.items.filter(item => !item.deleted).map(item => ({ id: item.itemId, value: this.open(vaultKey, item) }))
+    const local = await this.#o.vault.syncExport(), sent: SyncValue[] = [], changes = new Map<string, SyncValue | undefined>()
     if (this.#state !== state) return
-    for (const entry of local) {
-      if (file.versions[entry.id]) continue
-      const { id, ...value } = entry, twin = remote.get(twinKey(value))
-      if (twin && twin.id !== id) {
-        const grants = [...new Map([...twin.value.grants, ...value.grants].map(grant => [grant.subject, grant] as const)).values()]
-        if (grants.length !== twin.value.grants.length) await this.publishSave(file, state.epoch, vaultKey, twin.id, { ...twin.value, grants })
-        dropped.push({ id })
-      } else if (!twin) await this.publishSave(file, state.epoch, vaultKey, id, value)
+    for (const { id, ...value } of local) {
+      if (file.versions[id]) continue
+      const there = cloud.filter(item => sameLogin(item.value, value)), twin = there.find(item => joined(item.value, value))
+      if (twin) {
+        const both = joined(twin.value, value)!
+        if (!sameValue(both, twin.value)) { await this.publishSave(file, state.epoch, vaultKey, twin.id, both); twin.value = both; changes.set(twin.id, both) }
+        changes.set(id, undefined)
+        continue
+      }
+      const named = there.some(item => shownName(item.value) === shownName(value)) ? { ...value, name: this.fromHere(file, state, value, [...there.map(item => item.value), ...sent]) } : value
+      await this.publishSave(file, state.epoch, vaultKey, id, named); sent.push(named)
+      if (named !== value) changes.set(id, named)
     }
-    await this.#o.vault.syncApply(dropped)
+    // Only now: cut off before, the next merge pulls what the cloud took. ❌ left out: the next edit here would take the name back.
+    await this.#o.vault.syncApply([...changes].map(([id, value]) => value ? { id, value } : { id }))
     if (this.#state !== state || this.#unchecked !== undefined) return
     file.merged = true; await this.save()
     if (this.#vault !== undefined) await this.mark(this.#vault)
+  }
+  /** In the language Gugu has here now; it stays so on every computer. */
+  private fromHere(file: DeviceFile, state: RemoteState, value: SyncValue, others: SyncValue[]): string {
+    const computer = state.devices.find(device => device.deviceId === file.deviceId)?.label || computerName()
+    const { fromComputer, fromComputerAgain } = hostCopy().passwordVault
+    return nameFrom(shownName(value), computer, (name, count) => hostText(count > 1 ? fromComputerAgain : fromComputer, { computer: name, count: String(count) }), new Set(others.filter(other => sameLogin(other, value)).map(shownName)))
   }
   private ready(file: DeviceFile, state: RemoteState): SyncView {
     const view = (device: z.infer<typeof remoteDevice>): SyncDevice => ({ deviceId: device.deviceId, label: device.label ?? '', platform: device.platform ?? '', current: device.deviceId === file.deviceId })

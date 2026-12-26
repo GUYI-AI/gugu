@@ -16,16 +16,16 @@ import { boundSessionName, onSessionNamesChanged, sessionName, sessionNamer } fr
  * first automatic name wins once and a chosen name is never overwritten.
  */
 export async function renameSession(sessionId: string, name: string): Promise<void> {
-  await writeSessionName(sessionId, capped(name), 'manual');
+  await writeSessionName(sessionId, capped(name), 'person');
 }
 
 export async function applyHarnessTitle(sessionId: string, title: string): Promise<boolean> {
   if (isFirstPromptEcho(title, firstUtteranceOf(sessionId))) return false;
-  return writeSessionName(sessionId, capped(title), 'auto');
+  return writeSessionName(sessionId, capped(title), 'other');
 }
 
 export async function applyGeneratedTitle(sessionId: string, title: string): Promise<boolean> {
-  return writeSessionName(sessionId, capped(title), 'auto');
+  return writeSessionName(sessionId, capped(title), 'opening');
 }
 
 /** A name given from now on is capped; a title it already had keeps the length names had then. */
@@ -54,7 +54,7 @@ export async function adoptLegacySessionNames(): Promise<number> {
     // title that is itself an engine default is no task name either (and the cloud may have
     // renumbered the identity's default on purpose).
     if (title === row.provider || title === row.id || isAgentDefaultName(title, row.provider)) continue;
-    if (await writeSessionName(row.id, capped(title, LEGACY_TITLE_LENGTH), 'auto')) renamed += 1;
+    if (await writeSessionName(row.id, capped(title, LEGACY_TITLE_LENGTH), 'other')) renamed += 1;
   }
   return renamed;
 }
@@ -66,7 +66,9 @@ export function sessionTitleIsFallback(sessionId: string): { fallback: boolean; 
   return { fallback: isAgentDefaultName(sessionName(row), row.provider), firstUtterance: row.config?.firstUtterance };
 }
 
-async function writeSessionName(sessionId: string, rawName: string, source: 'manual' | 'auto'): Promise<boolean> {
+/** `person` = a person's rename; `opening` = gugu's name from the first message; `other` = any other automatic name. */
+async function writeSessionName(sessionId: string, rawName: string, by: 'person' | 'opening' | 'other'): Promise<boolean> {
+  const source = by === 'person' ? 'manual' : 'auto';
   const name = collapse(rawName);
   if (!name) {
     if (source === 'auto') return false; // an empty automatic title is no name
@@ -77,14 +79,17 @@ async function writeSessionName(sessionId: string, rawName: string, source: 'man
   const current = sessionName(row);
   if (current === name) return false;
   if (source === 'auto' && !isAgentDefaultName(current, row.provider)) return false;
+  // Written first: whoever hears of the new name reads this with it.
+  const config = by !== 'other' && row.config ? { ...row.config, givenName: { by, name } } : row.config;
   const bound = boundSessionName(sessionId);
   if (bound) {
+    if (config !== row.config) db.update(sessions).set({ config }).where(eq(sessions.id, sessionId)).run();
     // The roster write announces the new name (onTaskNamesChanged); publication follows.
     await sessionNamer().renameBound(sessionId, bound.agentUserId, name, source);
     return true;
   }
   db.update(sessions)
-    .set({ config: { ...row.config!, agentDisplayName: name } })
+    .set({ config: { ...config!, agentDisplayName: name } })
     .where(eq(sessions.id, sessionId))
     .run();
   announceSessionName(sessionId, row.projectId, name);

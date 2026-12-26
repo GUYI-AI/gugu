@@ -571,6 +571,7 @@ export default {
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
+    "accountSuspended": "这个账号已被停用，无法登录。如有疑问，请联系你的管理员，或到咕咕官网“联系我们”。",
     "sessionUnverified": "无法确认当前登录，请重试或退出后重新登录。",
     "sessionStorageFailed": "无法更新本机登录状态，请重试。",
     "notSignedIn": "未登录",

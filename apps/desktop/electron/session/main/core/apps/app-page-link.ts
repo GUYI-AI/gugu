@@ -170,10 +170,10 @@ export async function servePageCall(call: PageCall): Promise<ExtensionBridgeResp
   const window = send;
   if (!window) throw new Error('Only a desktop account can serve App pages');
   if ('background' in call) return (await import('./app-bridge')).answerBackgroundCall(call.background, call.method, call.args);
-  const { answerBoundPage, stopPageWatches } = await import('./app-bridge');
+  const [{ answerBoundPage, stopPageWatches }, { appProjections }] = await Promise.all([import('./app-bridge'), import('./app-projection-bridge')]);
   const { pageId } = call.binding;
   const document = call.document;
   const hear = (event: ExtensionHostEvent) => postToWindow({ kind: 'event', pageId, document, event });
-  followPage(window, pageId, document, stopPageWatches);
+  followPage(window, pageId, document, (gone) => { appProjections.closePage(gone); stopPageWatches(gone); });
   return answerBoundPage(call.binding, call.gesture, call.method, call.args, hear, call.chat);
 }
