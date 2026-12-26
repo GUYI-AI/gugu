@@ -691,23 +691,21 @@ function routeSupportsToolSearch(meta: CustomModelMeta, upstream: CustomModelMet
     && endpoint.protocol === upstream.protocol && normalizeModelBaseUrl(endpoint.baseUrl) === upstream.baseUrl) ?? false;
 }
 
-// @@@launched-path - an engine process keeps the path it was started on, while a route can put another model on another
-// one (and Settings can change the routes under it). A live model change is compared with what this session was launched on.
-const launchedPaths = new Map<string, { connectionId: string; path: string }>();
-const pathKey = ({ endpoint, routeId }: { endpoint: CustomModelMeta['endpoints'][number]; routeId?: string }) => JSON.stringify([endpoint.protocol, endpoint.baseUrl, routeId]);
-
-/** Whether `value` (a model as the running engine names it) is served on another path than this session's process uses. */
+/**
+ * Whether `value` (a model as the running engine names it) is served on another route than this session's engine was
+ * started on (@@@connection-drift): a route can put two models of one connection on different paths.
+ */
 export async function customModelNeedsRestart(sessionId: string, value: string): Promise<boolean> {
-  const launched = launchedPaths.get(sessionId);
-  if (!launched) return false;
-  const row = db.select({ config: sessions.config, provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
-  if (!row?.provider || customModelRefFromOption(row.config?.model)?.connectionId !== launched.connectionId) return false;
-  const meta = (await registry.getAccount(namespace, launched.connectionId))?.meta?.customModel;
+  const launch = connectionLaunches.get(sessionId);
+  if (!launch) return false;
+  const config = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get()?.config;
+  if (customModelRefFromOption(config?.model)?.connectionId !== launch.ref.connectionId) return false;
+  const models = (await registry.getAccount(namespace, launch.ref.connectionId))?.meta?.customModel?.models ?? [];
   // Some engines name it `<provider>/<model>`.
-  const modelId = meta?.models.find(({ id }) => id === value)?.id ?? meta?.models.find(({ id }) => value.endsWith(`/${id}`))?.id;
-  if (!meta || !modelId) return false;
-  const { matched } = matchForHarness(row.provider, { ...meta, keySaved: true }, modelId);
-  return !matched.reason && pathKey(matched) !== launched.path;
+  const modelId = models.find(({ id }) => id === value)?.id ?? models.find(({ id }) => value.endsWith(`/${id}`))?.id;
+  if (!modelId) return false;
+  // A model this agent cannot use is left to the engine's own switch, which says why.
+  return readSelectedCustomModel(launch.providerId, { ...launch.ref, modelId }, 'bound').then((now) => launchRoute(now) !== launch.route, () => false);
 }
 
 export async function resolveCustomModel(providerId: string, sessionId: string, sourceSessionId?: string): Promise<ResolvedCustomModel | null> {
@@ -718,7 +716,6 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   const selected = await readSelectedCustomModel(providerId, ref, 'bound');
   const { meta, name, endpoint: upstream, routeId } = selected;
   const { protocol } = upstream;
-  launchedPaths.set(sessionId, { connectionId: ref.connectionId, path: pathKey(selected) });
   const supportsToolSearch = routeSupportsToolSearch(meta, upstream);
   const window = config?.contextChoice?.model === config?.model ? config?.contextChoice?.window : undefined;
   // The context tier chosen in the composer is the window this model runs with, everywhere its window is read.
