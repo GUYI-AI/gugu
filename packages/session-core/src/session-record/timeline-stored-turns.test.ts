@@ -636,6 +636,41 @@ it('while the record is first read, long settled turns leave memory by the size 
   expect(most).toBeLessThanOrEqual(8);
 });
 
+// A turn is held until its segment is on disk, and a record is read several times faster than that: unpaced, the first
+// read of a 2.8 GB record held 2.7 GB of it. A live read of what was appended, to the record or the journal, is paced alike.
+it.each(['first read of the record', 'live read of the record', 'live read of the journal'])('reads on only as its turns are written: a %s waits for a slow store', async (which) => {
+  const { root, file } = await stage(1);
+  const journalRoot = await journalFile(1, (index) => START + (index + 1) * 60_000);
+  const store = memoryStore();
+  let release = () => {};
+  let gate = Promise.resolve();
+  const slow: TimelineTurnStore = { ...store, async append(generation, segment, data) { await gate; await store.append(generation, segment, data); } };
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const journal = () => which.endsWith('journal') ? createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] }) : null;
+  const own = journal();
+  const fold = new TurnFold(source(), { sessionId: 'long', turnStore: slow, ...(own ? { journal: own } : {}), reopen: () => ({ source: source(), journal: journal() }) });
+  disposers.push(() => fold.dispose());
+  // Let go first, also when an expectation failed: the fold's dispose waits for its writes.
+  disposers.push(() => release());
+  const live = which.startsWith('live');
+  if (live) await fold.begin();
+  gate = new Promise((resolve) => { release = resolve; });
+  // About 60 MB: 60 turns of 1 MB in the record, or 3000 of 20 KB in the journal.
+  const count = own ? 3000 : 60;
+  if (own) await appendFile(join(journalRoot, 'S.jsonl'), journalLines(1, count, (index) => START + (index + 1) * 60_000));
+  else await appendFile(file, turnLines(1, 61, 1 << 20));
+  const reading = live ? fold.catchUp() : fold.begin();
+  let read = -1;
+  await expect.poll(() => { const still = fold.readChars === read && read > 1 << 20; read = fold.readChars; return still; }, { interval: 200, timeout: 20_000 }).toBe(true);
+  expect(read).toBeLessThan(32 << 20);
+  release();
+  await reading;
+  expect(fold.readChars).toBeGreaterThan(55 << 20);
+  const turns: TranscriptTurn[] = [];
+  for await (const page of fold.pages()) turns.push(...page);
+  expect(turns.map(({ seq }) => seq)).toEqual(Array.from({ length: count + 1 }, (_, seq) => seq));
+}, 60_000);
+
 // A store that keeps failing must not leave the whole session in memory either: past `FAILED_STORE_TURNS` settled turns
 // the oldest are let go unwritten, and a reader reaching back is told that older turns are missing (`olderLost`).
 it('with the store failed, memory keeps the newest turns only, and a reader is told the older ones are missing', async () => {

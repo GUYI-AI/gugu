@@ -57,6 +57,7 @@ export function withSubagentSources(
     children.set(id, source);
     const read = source.start({
       onError: error => sink?.onError?.(error),
+      room: () => sink?.room?.(),
       onEntries(entries, size) {
         const mapped = entries.flatMap(entry => projectChildEntry(id, entry));
         if (stopped || children.get(id) !== source) return;
