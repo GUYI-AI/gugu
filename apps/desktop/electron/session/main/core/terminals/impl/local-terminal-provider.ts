@@ -13,6 +13,7 @@ import {
   type PtySpawnIntent,
 } from '@main/core/pty/pty-spawn-platform';
 import { getTerminalColorEnv } from '@main/core/pty/terminal-color-scheme';
+import { earlierTmuxServerEnded } from '@main/core/pty/tmux-backend-startup-sweep';
 import {
   assertTmuxAvailable,
   killTmuxSession,
@@ -152,6 +153,7 @@ export class LocalTerminalProvider implements TerminalProvider {
     this.knownPtySessionIds.add(ptySessionId);
     if (this.ptysBySession.has(ptySessionId)) return;
     const tmuxEnabled = await this.resolveTmuxSetting();
+    await earlierTmuxServerEnded();
     if (tmuxEnabled && process.platform !== 'win32') {
       await assertTmuxAvailable(this.ctx, `terminal ${terminal.id}`);
     }

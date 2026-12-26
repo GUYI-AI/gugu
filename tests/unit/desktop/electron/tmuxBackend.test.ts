@@ -17,8 +17,8 @@ import {
   TmuxBackend,
   type TmuxBackendDeps,
 } from '../../../../apps/desktop/electron/sessionpage/tmux-backend'
-import { assertTmuxAvailable } from '../../../../apps/desktop/electron/session/main/core/pty/tmux-session-name'
-import { setTmuxBackendStartupSweep, tmuxBackendStartupSweepSettled } from '../../../../apps/desktop/electron/session/main/core/pty/tmux-backend-startup-sweep'
+import { earlierTmuxServerEnded, setTmuxBackendStartupSweep, tmuxBackendStartupSweepSettled } from '../../../../apps/desktop/electron/session/main/core/pty/tmux-backend-startup-sweep'
+import { defaultTmuxBackendDeps } from '../../../../apps/desktop/electron/session/main/core/pty/tmux-backend-deps'
 import {
   CodexAppServerSession,
   disposeAllCodexAppServerSessions,
@@ -208,7 +208,7 @@ describe('#6264 按名字接回 / 启动对账', () => {
       expect(deps.calls.at(-1)).toEqual(['kill-server'])
     })
 
-    it('one engine will not end: the server stays with its record, and nothing starts in tmux until it has ended', async () => {
+    it('one engine will not end: the server stays with its record, and nothing starts until it has ended', async () => {
       const deps = left('3.3a')
       const running = new Set([31, 32])
       deps.isPidAlive = () => false
@@ -217,16 +217,15 @@ describe('#6264 按名字接回 / 启动对账', () => {
       deps.signalGroup = (pid) => { if (pid === 31 || !stuck) running.delete(pid) }
       vi.useFakeTimers()
       deps.sleep = async () => { vi.setSystemTime(Date.now() + 1000) }
-      const start = () => assertTmuxAvailable({ supportsLocalSpawn: true, exec: async () => ({ stdout: '', stderr: '' }) }, 'session')
       try {
         setTmuxBackendStartupSweep(() => endTmuxServerOfAnotherVersion(deps))
         await tmuxBackendStartupSweepSettled()
-        await expect(start()).rejects.toThrow('gugubk-a (pid 32) survived')
+        await expect(earlierTmuxServerEnded()).rejects.toThrow('gugubk-a (pid 32) survived')
         expect(deps.calls).toContainEqual(['kill-session', '-t', 'gugu-a'])
         expect(deps.calls).not.toContainEqual(['kill-session', '-t', 'gugubk-a'])
         expect(deps.calls).not.toContainEqual(['kill-server'])
         stuck = false
-        await expect(Promise.all([start(), start()])).resolves.toBeDefined()
+        await expect(Promise.all([earlierTmuxServerEnded(), earlierTmuxServerEnded()])).resolves.toBeDefined()
         expect(deps.calls.filter(([verb]) => verb === 'kill-server')).toHaveLength(1)
       } finally {
         vi.useRealTimers()
@@ -257,6 +256,28 @@ describe('#6264 按名字接回 / 启动对账', () => {
     await new TmuxBackend('gugubk-z', 'codex-app-server', 'unix:///z', 9, '', deps).terminate(10, 10)
     expect(deps.signals).toEqual([[9, 'SIGTERM'], [9, 'SIGKILL']])
     expect(deps.calls).toEqual([['set-option', '-t', 'gugubk-z', 'remain-on-exit', 'on'], ['kill-session', '-t', 'gugubk-z']])
+  })
+
+  it.skipIf(process.platform === 'win32').each([
+    ['its engine and a root process: ended and waited for', true, [0, 'SIGTERM', 0, 0, 0]],
+    ['only a root process: nothing of ours is left', false, [0]],
+  ] as const)('the group holds %s', async (_name, engine, sent) => {
+    let running: boolean = engine, probes = 0
+    const kill = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      expect(pid).toBe(-9)
+      if (signal === 0 && ++probes === 4) running = false
+      if (!running) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+      return true
+    })
+    const { isGroupAlive, signalGroup } = defaultTmuxBackendDeps
+    const deps = fakeDeps({ isGroupAlive, signalGroup })
+    try {
+      await new TmuxBackend('gugubk-z', 'codex-app-server', 'unix:///z', 9, '', deps).terminate()
+      expect(kill.mock.calls.map(([, signal]) => signal)).toEqual(sent)
+      expect(deps.calls.at(-1)).toEqual(['kill-session', '-t', 'gugubk-z'])
+    } finally {
+      kill.mockRestore()
+    }
   })
 
   describe('the shell is gone, its engine still runs', () => {
@@ -474,19 +495,22 @@ describe.skipIf(process.platform === 'win32')('#6264 droid:新宿主连回 tmux 
     )
     const deps = fakeDeps({
       alive: new Set([5150]),
-      signalGroup: () => { throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' }) },
+      signalGroup: () => undefined,
+      sleep: async () => { vi.setSystemTime(Date.now() + 1000) },
       tmux: async (args) => {
         deps.calls.push(args)
         return args[0] === 'list-sessions' ? ['gugubk-dr', 5150, 'droid-daemon', 'not-an-address', ''].join(SEP) : ''
       },
     })
     setDroidTmuxBackendDepsForTest(deps)
+    vi.useFakeTimers({ toFake: ['Date'] })
     try {
       await expect(new DroidDaemonSessionDelivery().startSession({
         agentUserId: 'a', sessionId: 'c', providerId: 'droid', providerSessionId: 's', cwd: '/w', tmuxSessionName: 'gugu-dr',
-      })).rejects.toThrow('EPERM')
+      })).rejects.toThrow('survived')
       expect(deps.calls.map(([verb]) => verb)).not.toContain('new-session')
     } finally {
+      vi.useRealTimers()
       setDroidTmuxBackendDepsForTest(undefined)
     }
   })

@@ -14,8 +14,8 @@ export function tmuxBackendStartupSweepSettled(): Promise<unknown> {
 }
 
 /**
- * Asked before every start in tmux. The sweep fails when an engine on a tmux server of another version did not end: no
- * terminal can start there until it has, so each new try ends it again.
+ * Asked before every start of a session or a terminal. The sweep fails when an engine on a tmux server of another version
+ * did not end: nothing may start until it has, so each new try ends it again.
  */
 export async function earlierTmuxServerEnded(): Promise<void> {
   const tried = startupSweep;

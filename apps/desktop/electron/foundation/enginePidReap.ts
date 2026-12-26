@@ -311,6 +311,11 @@ function isPidAliveReal(pid: number): boolean {
   }
 }
 
+/**
+ * Whether an engine of ours is left in the group. A group may be signalled while it holds one process we may signal, and
+ * the engines run as this user: with EPERM only others are left (a root process an agent started), or on macOS only
+ * finished ones.
+ */
 export function isProcessGroupAliveReal(pgid: number): boolean {
   if (process.platform === 'win32') return isPidAliveReal(pgid)
   try {
@@ -318,7 +323,7 @@ export function isProcessGroupAliveReal(pgid: number): boolean {
     return true
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    return code !== 'ESRCH'
+    return code !== 'ESRCH' && code !== 'EPERM'
   }
 }
 

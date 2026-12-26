@@ -60,6 +60,7 @@ import { makePtyId } from '@main/core/pty/ptyId';
 import {
   getTerminalColorEnv,
 } from '@main/core/pty/terminal-color-scheme';
+import { earlierTmuxServerEnded } from '@main/core/pty/tmux-backend-startup-sweep';
 import {
   assertTmuxAvailable,
   killTmuxSession,
@@ -479,6 +480,7 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin, isResuming, mark } = attempt;
     attempt.tmuxEnabled = await this.resolveTmuxSetting();
     mark('tmux-setting');
+    await earlierTmuxServerEnded();
     if (attempt.tmuxEnabled && process.platform !== 'win32') {
       await assertTmuxAvailable(this.ctx, `session ${session.id}`);
     }
