@@ -1,4 +1,5 @@
-import { catalogCall, recentActionName, withoutSessionContext, type ToolNode, type TranscriptTurn } from '@gugu/session-core/acp/client';
+import { catalogCall, recentActionName, type ToolNode, type TranscriptTurn } from '@gugu/session-core/acp/client';
+import { approvalFacts } from '@gugu/session-core/session-record/live-requests';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { redactAll } from '@gugu/session-shared/logger';
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
@@ -9,10 +10,13 @@ import { displayWidth } from './session-title-namer';
  * One line saying what an agent is doing, from its own timeline: the pure half (what is new in the transcript, what the
  * model is told, what is taken from its answer). The main-process half is electron/session-status-line.ts.
  *
- * It is a summary of what the agent is busy with, not of how far it got: the model is told instructions and the names and
- * first words of tool calls, no results. The line is shown to people who cannot read the chats the agent is in, so a call
- * that sends a message is told only as having sent one, a call that reads messages only as having read them, and a
- * whisper that starts a task only as having come.
+ * The line is shown to people who cannot read the chats the agent is in. So the model is told only what is let through
+ * here, never what is left after taking things out:
+ * - a message's words only when the owner or one of the owner's own agents sent it, and never a whisper's; anything
+ *   else, and anything whose sender cannot be told, only as having come;
+ * - a tool call as the tool's name. A file read or changed adds the file's name without its path, a command adds the
+ *   sentence the agent wrote about it, never the command. No results.
+ * Everything let through is redacted first and cut after.
  */
 
 export const SESSION_STATUS_DEFAULT_MODEL = 'gpt-6-luna';
@@ -23,57 +27,114 @@ export const STATUS_MIN_GAP_MS = 5 * 60_000;
 export const STATUS_INSTRUCTION_GAP_MS = 60_000;
 /** A long stretch with no line made is told by its newest rounds only. */
 export const STATUS_MAX_ROUNDS = 40;
-export const STATUS_MAX_INSTRUCTIONS = 5;
+export const STATUS_MAX_HEARD = 40;
+const MAX_INSTRUCTIONS = 5;
 
 const INSTRUCTION_CHARS = 300;
-const CALL_CHARS = 100;
+const DETAIL_CHARS = 100;
+const FILE_NAME_CHARS = 60;
+const TOOL_NAME_CHARS = 40;
 /** The state is for the next call only and never shown. */
 const STATE_CHARS = 300;
 /** As a generated title: about 20 Chinese characters or 40 English ones. */
 const MAX_LINE_WIDTH = 40;
 
-const SENT = '发了一条消息';
-const READ = '读了消息';
-const WHISPER = '收到一条私信';
-const SENDS = new Set(['message_send', 'message_send_as_owner', 'session_message', 'SendMessage', 'SendToProject',
-  'group_announcement_post', 'group_announcement_update']);
-const READS = new Set(['message_history', 'message_search', 'message_conversations', 'message_invitations', 'session_peers',
-  'session_get', 'session_children', 'activity_list', 'activity_context', 'activity_chat_list', 'topic_list']);
-/** Their arguments may carry credentials: the name is all that is told. */
-const NAME_ONLY = new Set(['password_run', 'password_fill', 'password_credentials', 'password_save']);
+/** Stands for a message whose words are not for the model. */
+const CAME = '收到一条消息';
+const UNNAMED_CALL = '调用了工具';
+/** The sender of words that need no looking up: typed into the session, or sent from one of the owner's own sessions. */
+const OWNER = 'owner';
 /** Text a harness puts in the user's place that nobody asked of the agent. */
-const NOT_AN_INSTRUCTION = ['[SYSTEM NOTIFICATION', 'This session is being continued', '<task-notification', 'Caveat:',
-  '[Request interrupted', '<command-', '<local-command', '<bash-'];
+const NOT_AN_INSTRUCTION = ['<', '[SYSTEM NOTIFICATION', 'This session is being continued', 'Caveat:', '[Request interrupted'];
+const ENVELOPE_MARK = /<gugu_deliver|\[gugu_session/;
+const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+const LEADING_REMINDER = /^<system-reminder>[\s\S]*?<\/system-reminder>/;
+/** The session context Gugu puts before the first prompt where a harness has no system slot; a delivery is not one. */
+const LEADING_CONTEXT = /^<(?!gugu_deliver)(gugu_[a-z_]+|agent_identity|user_rules)\b[^>]*>[\s\S]*?<\/\1>/;
+const TRAILING_REMINDER = /<system-reminder>(?:(?!<system-reminder>)[\s\S])*<\/system-reminder>$/;
 
+/** A message that came: who sent it (a typed id, or `OWNER`) and its words; null words are never told. */
+export type Heard = { from: string; words: string } | { from: null; words: null };
 /** `rounds`: the calls of each round, as told. */
-export type StatusActivity = { instructions: string[]; rounds: string[][] };
+export type StatusActivity = { heard: Heard[]; rounds: string[][] };
 
-function clean(text: string): string {
-  return redactAll(text)
+/** Secrets as a sentence or a quoted command writes them, beyond what the log redactor knows. Run before it. */
+const WRITTEN_SECRETS: [RegExp, string][] = [
+  [/\b(authorization\s*[:=]\s*)(?:basic|bearer|token|apikey)\s+[^\s"']+/gi, '$1<密钥>'],
+  [/(--(?:password|passwd|token|secret|api-?key)(?:\s+|=))[^\s"']+/gi, '$1<密钥>'],
+  [/\b(sshpass\s+-p\s*)[^\s"']+/g, '$1<密钥>'],
+  [/\b((?:mysql|mariadb|mysqldump)\b[^\n]*?\s-p)(?!\s)[^\s"']+/g, '$1<密钥>'],
+  [/(\s(?:-u|--user)\s+[^\s:"']+:)[^\s"']+/g, '$1<密钥>'],
+  [/\b([A-Z_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|PWD)=)[^\s"']+/g, '$1<密钥>'],
+  [/(密码|口令|密钥|password|pwd)(\s*(?:是|为|改成|改为|[:：=])\s*)[!-~]{4,}/gi, '$1$2<密钥>'],
+  [/\b(?:AIza|sb_secret_|sbp_|hf_|github_pat_)[A-Za-z0-9_-]{10,}/g, '<密钥>'],
+  // Links keep where they point, not what they carry.
+  [/(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/g, '$1'],
+  [/(\/(?:hook|webhook|webhooks)\/)[A-Za-z0-9_/-]{8,}/g, '$1<密钥>'],
+];
+
+/** Text on its way to a model or to other people, redacted. Cut it after, never before. */
+export function redactForStatus(text: string): string {
+  // Invisible characters go first: one inside a secret would hide it from every rule below.
+  const visible = text.replace(/(?!\s)\p{Cc}|\p{Cf}/gu, '');
+  return redactAll(WRITTEN_SECRETS.reduce((done, [pattern, to]) => done.replace(pattern, to), visible))
+    // A key block that never closes.
+    .replace(/-----BEGIN[^-\n]{1,40}-----[\s\S]*/g, '<密钥>')
     .replace(/[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/.])/g, '<长串>')
+    .replace(/(?=[A-Za-z_+-]*\d)(?=[0-9_+-]*[A-Za-z])[A-Za-z0-9_+-]{32,}={0,2}/g, '<长串>')
     .replace(/\b1[3-9]\d{9}\b/g, '<手机号>')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 const head = (text: string, chars: number) => sliceWholeCharacters(text, 0, chars);
+const passedOver: Heard = { from: null, words: null };
 
-/** The words that ask something of the agent in one user message; empty when the message asks nothing. */
-function instructionsIn(text: string): string[] {
-  const written = withoutSessionContext(text);
+/** What a harness put around the text that arrived. */
+function unwrapped(text: string): string {
+  let rest = text.trim();
+  for (const around of [LEADING_CONTEXT, LEADING_REMINDER, TRAILING_REMINDER, LEADING_CONTEXT]) {
+    while (around.test(rest)) rest = rest.replace(around, '').trim();
+  }
+  return rest;
+}
+
+/** What one user message brought. Words come out only of a shape that says whose they are. */
+function heardIn(text: string): Heard[] {
+  const written = unwrapped(text);
   const delivery = readDeliveryEnvelope(written);
-  const said = delivery
-    ? delivery.segments.flatMap(({ facts, body }) => {
-      // A notice Gugu posts is not a request; a task it hands over is.
+  if (delivery) {
+    return delivery.segments.flatMap(({ facts, body }): Heard[] => {
+      // A notice Gugu posts is not a request.
       if (facts?.route === 'system' && facts.mode !== 'task') return [];
-      return [facts?.whisperTo ? WHISPER : body];
-    })
-    : [written.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')];
-  return said
-    .map((one) => one.trim())
-    .filter((one) => one && !NOT_AN_INSTRUCTION.some((start) => one.startsWith(start)))
-    .map((one) => head(clean(head(one, INSTRUCTION_CHARS * 2)), INSTRUCTION_CHARS))
-    .filter(Boolean);
+      if (!facts?.fromId || facts.whisperTo != null) return [passedOver];
+      // Only the owner's own sessions can write to a session directly, on this computer or another.
+      return body.trim() ? [{ from: facts.route === 'session-direct' ? OWNER : facts.fromId, words: body }] : [];
+    });
+  }
+  // An envelope beside other text cannot be told apart from it.
+  if (ENVELOPE_MARK.test(written)) return [passedOver];
+  const typed = written.replace(REMINDER, '').trim();
+  if (!typed || NOT_AN_INSTRUCTION.some((start) => typed.startsWith(start))) return [];
+  return [{ from: OWNER, words: typed }];
+}
+
+/** The senders whose ownership has to be looked up. */
+export function statusSenders(heard: readonly Heard[]): string[] {
+  return [...new Set(heard.flatMap((one) => (one.from && one.from !== OWNER ? [one.from] : [])))];
+}
+
+/**
+ * The instructions as the model is told them, `own` being those of `statusSenders` that are the owner or the owner's own:
+ * the newest few in their words, and once that something else came. `asked` = there are words among them.
+ */
+export function statusInstructions(heard: readonly Heard[], own: ReadonlySet<string>): { instructions: string[]; asked: boolean } {
+  const words = heard
+    .flatMap((one) => (one.from && (one.from === OWNER || own.has(one.from)) ? [head(redactForStatus(one.words), INSTRUCTION_CHARS)] : []))
+    .filter(Boolean)
+    .slice(-MAX_INSTRUCTIONS);
+  const others = heard.some((one) => !one.from || (one.from !== OWNER && !own.has(one.from)));
+  return { instructions: [...words, ...(others ? [CAME] : [])], asked: words.length > 0 };
 }
 
 type Call = Exclude<ToolNode, { kind: 'tool-group' }>;
@@ -106,98 +167,67 @@ function roundsOf(calls: Call[]): Call[][] {
   return rounds;
 }
 
-type Told = { name: string; kind: 'sent' | 'read' | 'name-only' | 'whole'; input: unknown };
+const TOOL_NAME = /^[A-Za-z]+(?:[_-]+[A-Za-z]+)*(?=$|\s*\()/;
 
-function parsed(rawInput: string | undefined): unknown {
-  try {
-    return rawInput ? JSON.parse(rawInput) : null;
-  } catch {
-    return null;
+/** A tool's name and nothing else: some CLIs title a call with its arguments, so only a leading identifier is taken. */
+function toolName(call: Call): string | null {
+  let said = recentActionName(call);
+  if (call.kind === 'mcp-tool-call') {
+    said = catalogCall(call.tool.split('__').at(-1)!, call.rawInput)?.tool ?? call.tool;
+  } else if (call.kind === 'unknown-tool-call') {
+    said = call.toolName ?? call.name;
   }
+  const name = TOOL_NAME.exec(said?.split('__').at(-1) ?? '')?.[0];
+  return name && name.length <= TOOL_NAME_CHARS ? name : null;
 }
 
-/** Which tool a call is, whatever the harness calls it (`mcp__server__tool`, `server/tool`, Gugu's `catalog_call`). */
-function toolOf(call: Call): { name: string; input: unknown } {
-  const inner = call.kind === 'mcp-tool-call' ? catalogCall(call.tool.split('__').at(-1)!, call.rawInput) : null;
-  const full = inner?.tool
-    ?? (call.kind === 'mcp-tool-call' ? call.tool : call.toolName ?? recentActionName(call) ?? call.title);
-  const name = full.split('__').at(-1)!.split(/[/.:]\s*/).at(-1)!.trim();
-  return { name, input: inner ? inner.args : parsed(call.rawInput) };
-}
+const fileName = (path: string) => head(redactForStatus(path.replace(/[?#].*$/s, '').split(/[\\/]/).filter(Boolean).at(-1) ?? ''), FILE_NAME_CHARS);
 
-/** A device action is mail (other people's words too) or anything else; one that cannot be read may be either. */
-function deviceActionAs(input: unknown): Told {
-  const action = (input as { name?: unknown } | null)?.name;
-  if (typeof action !== 'string') return { name: 'device_call', kind: 'name-only', input };
-  if (!action.startsWith('mail.')) return { name: 'device_call', kind: 'whole', input };
-  return { name: action, kind: /send|reply|forward/.test(action) ? 'sent' : 'read', input };
-}
-
-const COMMAND_OR_FILE = new Set<Call['kind']>(['execute-tool-call', 'read-tool-call', 'patch-tool-call']);
-
-function toldAs(call: Call): Told {
-  const { name, input } = toolOf(call);
-  // Commands and file work are told by what they are, never taken for a tool of the same name.
-  if (COMMAND_OR_FILE.has(call.kind)) return { name: recentActionName(call)!, kind: 'whole', input };
-  if (SENDS.has(name)) return { name, kind: 'sent', input };
-  if (READS.has(name)) return { name, kind: 'read', input };
-  if (name === 'device_call') return deviceActionAs(input);
-  // A catalog call whose tool cannot be read may be any of the above.
-  if (name === 'catalog_call' || NAME_ONLY.has(name)) return { name, kind: 'name-only', input };
-  return { name: call.kind === 'mcp-tool-call' ? name : recentActionName(call) ?? name, kind: 'whole', input };
-}
-
-const ARGUMENTS: Record<string, string[]> = {
-  Bash: ['description', 'command'], Read: ['file_path', 'path'], Edit: ['file_path', 'path'], Search: ['pattern', 'query', 'path'],
-  Web: ['url', 'query'], Subagent: ['description'],
-};
-
-function briefOf(call: Call, told: Told): string {
-  if (told.kind === 'sent') return SENT;
-  if (told.kind === 'read') return READ;
-  if (told.kind === 'name-only') return told.name;
-  const input = (told.input && typeof told.input === 'object' ? told.input : {}) as Record<string, unknown>;
-  const said = (ARGUMENTS[told.name] ?? ['text', 'title', 'prompt', 'query', 'code', 'file_path', 'name'])
-    .map((key) => input[key])
-    .map((value) => (Array.isArray(value) ? value.join(' ') : value))
-    .filter((value): value is string => typeof value === 'string' && value !== '');
-  const fallback = said.length ? said : [
-    call.kind === 'execute-tool-call' ? call.command : call.kind === 'read-tool-call' ? call.path
-      : call.kind === 'search-tool-call' ? call.query : call.kind === 'web-fetch-tool-call' ? call.url : undefined,
-    call.inputSummary ?? call.title,
-  ].filter((value): value is string => Boolean(value)).slice(0, 1);
-  const body = fallback.map((value) => head(clean(head(value, 600)), 150)).join(' | ');
-  return head(body ? `${told.name}: ${body}` : told.name, CALL_CHARS);
+/** One call as the model is told it: see the header for what is let through. */
+function toldAs(call: Call): string {
+  // Untitled: the sentence about a command is then only what the agent wrote as its description.
+  const { about, purpose, files } = approvalFacts('', call);
+  if (about === 'command') return purpose ? `Bash: ${head(redactForStatus(purpose), DETAIL_CHARS)}` : 'Bash';
+  if (about) {
+    const names = [...new Set((files ?? []).map(fileName).filter(Boolean))].slice(0, 3).join(', ');
+    const name = about === 'read' ? 'Read' : 'Edit';
+    return names ? `${name}: ${names}` : name;
+  }
+  return toolName(call) ?? UNNAMED_CALL;
 }
 
 /**
- * What of these turns was not seen before: instructions, and the tool rounds that have finished. `seen` takes them in.
+ * What of these turns was not seen before: messages, and the tool rounds that have finished. `seen` takes them in.
  * A turn is read up to its first round still running; that one is read once it is over.
  */
 export function readStatusActivity(turns: readonly TranscriptTurn[], seen: Set<string>): StatusActivity {
-  const activity: StatusActivity = { instructions: [], rounds: [] };
+  const activity: StatusActivity = { heard: [], rounds: [] };
   for (const turn of [...turns].sort((a, b) => a.seq - b.seq)) {
     for (const item of turn.items) {
       if (item.kind !== 'message' || item.role !== 'user') continue;
-      // By place and words, not id: the same message is named differently while it runs and once recorded.
-      const key = `message:${turn.seq}:${head(item.text, 200)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      activity.instructions.push(...instructionsIn(item.text));
+      // By place, sender and words, not id: the same message is named differently while it runs and once recorded. The
+      // words, not the raw text: two deliveries from one sender open with the same long header.
+      for (const one of heardIn(item.text)) {
+        const key = `message:${turn.seq}:${one.from ?? ''}:${head(one.words ?? '', 200)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        activity.heard.push(one);
+      }
     }
     for (const calls of roundsOf(callsOf(turn))) {
       if (calls.some((call) => call.status === 'running')) break;
       const fresh = calls.filter((call) => !seen.has(`call:${call.toolCallId}`));
       if (!fresh.length) continue;
       for (const call of fresh) seen.add(`call:${call.toolCallId}`);
-      activity.rounds.push(fresh.map((call) => briefOf(call, toldAs(call))));
+      activity.rounds.push(fresh.map(toldAs));
     }
   }
   return activity;
 }
 
 const SYSTEM = [
-  '你在给一个正在干活的智能体写“它在忙什么”。每次给你：上一版状态（可能没有）、它刚收到的新指令（可能没有）、这之后它做过的工具调用（每行一轮，从旧到新，只有工具名和参数开头）。',
+  '你在给一个正在干活的智能体写“它在忙什么”。每次给你：上一版状态（可能没有）、它刚收到的新指令（可能没有）、这之后它做过的工具调用（每行一轮，从旧到新，只有工具名；读改文件带文件名，跑命令带它自己写的说明）。',
+  '“收到一条消息”表示别人发来了消息，内容不给你，不要猜。',
   '只输出一个 JSON 对象：{"状态": "…", "一句": "…"}',
   '状态：它在做什么事。不超过 100 字。在上一版的基础上改写，换了事就换掉。只写指令和调用里看得出来的，不记做到哪、卡在哪、做成没有。',
   '一句：不超过 20 个字，直接从动词说起，不要用“正在”开头；说人能看懂的事（在做什么、对什么做），不抄命令名、路径和编号；不加引号和句号。',
@@ -205,7 +235,7 @@ const SYSTEM = [
 ];
 const IN_ENGLISH = '状态和一句都用英文写；一句不超过 6 个英文单词。';
 
-export type StatusPrompt = StatusActivity & { state: string; english: boolean };
+export type StatusPrompt = { instructions: string[]; rounds: string[][]; state: string; english: boolean };
 
 /** The Chat Completions body. Low reasoning where the model has it, else its lowest. */
 export function sessionStatusRequestBody(
@@ -247,6 +277,6 @@ export function parseSessionStatusReply(content: string): { state: string; line:
   const state = reply['状态'];
   const said = reply['一句'];
   if (typeof state !== 'string' || typeof said !== 'string') return null;
-  const line = clean(collapse(said)).replace(/^["'“”‘’「」『』`]+|["'“”‘’「」『』`。.!！?？,，;；:：]+$/gu, '').trim();
+  const line = redactForStatus(collapse(said)).replace(/^["'“”‘’「」『』`]+|["'“”‘’「」『』`。.!！?？,，;；:：]+$/gu, '').trim();
   return { state: head(state.trim(), STATE_CHARS), line: line && displayWidth(line) <= MAX_LINE_WIDTH ? line : null };
 }

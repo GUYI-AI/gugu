@@ -20,7 +20,7 @@ export interface EditionStatusLines {
   wanted(accessToken: string): boolean
   /**
    * Stores what one of this account's own Agents is doing: the title of its session, and the line.
-   * `line` null keeps the stored one, '' removes it.
+   * `line` null keeps the stored one, '' removes it (and stores nothing for an Agent that has none).
    */
   publish(input: {
     supabaseUrl: string

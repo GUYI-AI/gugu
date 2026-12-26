@@ -2,9 +2,10 @@
  * 智能体「在干什么」的那一句(要不要由 edition 定,`edition.statusLines`):看着干活中的会话的时间线,够了一段就让设置里选的
  * 平台模型写一句,连同会话标题交给 edition 存起来,给看得到这个智能体活动的别人看。
  *
- * - 时机:上次之后 ≥5 轮工具调用且 ≥5 分钟;收到新指令后的第一轮(与上次至少隔 1 分钟)。只在时间线有动静时判,❌ 定时器。
- * - 模型回的另一段「状态」只喂给下一次,不给任何人看;新指令来了从头写。只留在内存里。
- * - 关掉(设置里模型为空)、没积分、模型要会员 = 撤掉那一句,别人看到的就是会话标题。超时与故障 = 留着,下次连这一段一起喂。
+ * - 时机:上次之后 ≥5 轮工具调用且 ≥5 分钟;收到新消息后的第一轮(与上次至少隔 1 分钟)。只在时间线有动静时判,❌ 定时器。
+ * - 模型回的另一段「状态」只喂给下一次,不给任何人看;主人(或主人自己的智能体)有新指令就从头写。只留在内存里。
+ * - 关掉(设置里模型为空)、换模型、没积分、模型要会员 = 撤掉那一句,别人看到的就是会话标题。
+ * - 模型回了用不上的内容 = 这一段丢掉(钱已经花了,❌ 拿同样的再问)。没回上话 = 留着,隔够 5 分钟下次一起喂。
  * - 一个 agent 只绑一条会话:换了会话,旧的那一句撤掉。
  */
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
@@ -15,10 +16,12 @@ import {
   readStatusActivity,
   sessionStatusRequestBody,
   STATUS_INSTRUCTION_GAP_MS,
-  STATUS_MAX_INSTRUCTIONS,
+  STATUS_MAX_HEARD,
   STATUS_MAX_ROUNDS,
   STATUS_MIN_GAP_MS,
   STATUS_MIN_ROUNDS,
+  statusInstructions,
+  statusSenders,
   type StatusActivity,
 } from '../src/session/shared/core/sessions/session-status-line'
 
@@ -33,6 +36,8 @@ export interface SessionStatusLineDeps {
   /** 设置里选的模型;null = 关掉了。 */
   model: () => Promise<string | null>
   english: () => boolean
+  /** 这些发信人(typed id)里哪些是主人本人、主人自己的智能体和会话;认不出的不算。 */
+  own: (senders: readonly string[]) => Promise<ReadonlySet<string>>
   /** 现在读一次这条会话最新的几轮,之后每有改动再读;返回停止。 */
   follow: (sessionId: string, read: (turns: readonly TranscriptTurn[]) => void) => () => void
   title: (sessionId: string) => string | null
@@ -57,6 +62,8 @@ interface Followed extends StatusActivity {
   baselined: boolean
   state: string
   firedAt: number | null
+  /** 上一次没回上话:在这之前不再问。 */
+  retryAt: number
   busy: boolean
   stop: (() => void) | null
   release: ReturnType<typeof setTimeout> | null
@@ -70,6 +77,8 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   const publishing = new Map<string, Promise<void>>()
 
   const current = (record: Followed) => records.get(record.agentUserId) === record
+  /** 上一次看到的设置,看到第一个智能体起记着:变了才撤。 */
+  let chosen: Promise<string | null> | null = null
 
   function unfollow(record: Followed): void {
     if (record.release) clearTimeout(record.release)
@@ -97,40 +106,44 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   }
 
   function restore(record: Followed, taken: StatusActivity): void {
-    record.instructions = [...taken.instructions, ...record.instructions].slice(-STATUS_MAX_INSTRUCTIONS)
+    record.retryAt = now() + STATUS_MIN_GAP_MS
+    record.heard = [...taken.heard, ...record.heard].slice(-STATUS_MAX_HEARD)
     record.rounds = [...taken.rounds, ...record.rounds].slice(-STATUS_MAX_ROUNDS)
   }
 
   async function write(record: Followed): Promise<void> {
-    const taken: StatusActivity = { instructions: record.instructions, rounds: record.rounds }
-    record.instructions = []
+    const taken: StatusActivity = { heard: record.heard, rounds: record.rounds }
+    record.heard = []
     record.rounds = []
     const { agentUserId, sessionId } = record
     const modelId = await deps.model()
     if (!modelId) return publish(record, '')
-    const prompt = { ...taken, state: taken.instructions.length ? '' : record.state, english: deps.english() }
+    const senders = statusSenders(taken.heard)
+    const { instructions, asked } = statusInstructions(taken.heard, senders.length ? await deps.own(senders) : new Set())
+    const prompt = { instructions, rounds: taken.rounds, state: asked ? '' : record.state, english: deps.english() }
     const answer = await deps.generate({
       agentUserId,
       sessionId,
       modelId,
       body: (route, efforts) => sessionStatusRequestBody(route, efforts, prompt),
     })
-    if (!current(record)) return
+    // 问的这会儿会话换了、设置改了:回话作废。
+    if (!current(record) || (await deps.model()) !== modelId) return
     if (answer.outcome === 'refused') return publish(record, '')
     if (answer.outcome !== 'answered') return restore(record, taken)
     const reply = parseSessionStatusReply(answer.content ?? '')
     if (!reply) {
       log.warn({ sessionId, modelId, contentLength: answer.content?.length ?? null }, 'session status: the model did not answer as asked')
-      return restore(record, taken)
+      return
     }
     record.state = reply.state
     if (reply.line) await publish(record, reply.line)
   }
 
   function writeIfDue(record: Followed): void {
-    if (record.busy) return
+    if (record.busy || now() < record.retryAt) return
     const since = record.firedAt === null ? Infinity : now() - record.firedAt
-    const due = (record.instructions.length > 0 && since >= STATUS_INSTRUCTION_GAP_MS)
+    const due = (record.heard.length > 0 && since >= STATUS_INSTRUCTION_GAP_MS)
       || (record.rounds.length >= STATUS_MIN_ROUNDS && since >= STATUS_MIN_GAP_MS)
     if (!due) return
     record.busy = true
@@ -149,7 +162,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       readStatusActivity(turns.filter((turn) => turn.seq !== newest || turn.outcome), record.seen)
     }
     const activity = readStatusActivity(turns, record.seen)
-    record.instructions = [...record.instructions, ...activity.instructions].slice(-STATUS_MAX_INSTRUCTIONS)
+    record.heard = [...record.heard, ...activity.heard].slice(-STATUS_MAX_HEARD)
     record.rounds = [...record.rounds, ...activity.rounds].slice(-STATUS_MAX_ROUNDS)
     if (activity.rounds.length) writeIfDue(record)
   }
@@ -160,7 +173,8 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       return
     }
     if (!current(record)) return
-    void publish(record, null)
+    void publish(record, (await deps.model()) ? null : '')
+    if (!current(record)) return
     if (!record.stop && record.working) record.stop = deps.follow(record.sessionId, (turns) => read(record, turns))
   }
 
@@ -172,11 +186,12 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
         if (record) unfollow(record)
         record = {
           agentUserId, sessionId, working, seen: new Set(), baselined: false, state: '',
-          instructions: [], rounds: [], firedAt: null, busy: false, stop: null, release: null,
+          heard: [], rounds: [], firedAt: null, retryAt: 0, busy: false, stop: null, release: null,
         }
         records.set(agentUserId, record)
       }
       record.working = working
+      chosen ??= deps.model()
       if (!working) {
         if (record.stop && !record.release) {
           const followed = record
@@ -188,6 +203,19 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       if (record.release) clearTimeout(record.release)
       record.release = null
       void start(record).catch((error: unknown) => log.warn({ sessionId, err: error }, 'session status: could not follow'))
+    },
+    /** 设置改过:模型换了或关了,存着的那一句都撤掉,停着的智能体的也撤。 */
+    async settingsChanged(): Promise<void> {
+      const before = chosen
+      // 一个智能体都还没见过:没有要撤的。
+      if (!before) return
+      const after = deps.model()
+      chosen = after
+      if ((await before) === (await after) || !(await deps.wanted())) return
+      for (const record of records.values()) {
+        record.firedAt = null
+        void publish(record, '')
+      }
     },
     /** 会话改了名:已经交出过标题的那个 agent 跟着改。 */
     renamed(sessionId: string): void {
