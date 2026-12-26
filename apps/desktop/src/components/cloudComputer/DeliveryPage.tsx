@@ -122,7 +122,7 @@ export function DeliveryPage({ data, ...actions }: Actions & { data: CloudComput
   const heading = stage === 'failed' && snapshot.progress?.step === 'install' ? 'delivery.installBroke' : HEADING[stage]
   const detail = stage === 'ready' && endsAt ? t('delivery.until', { date: day(endsAt) })
     : stage === 'refunding' ? t('delivery.refundSub')
-    : offer ? `¥${offer.priceCny}` : null
+    : !offer ? null : stage === 'paying' ? `¥${offer.priceCny}` : t('delivery.paid', { price: offer.priceCny })
   // 没有按钮可给的那几种,底栏整个不画。
   const bare = (stage === 'ready' && !actions.onNewAgent) || ((stage === 'paying' || stage === 'refunding') && !billingLinksAvailable())
 
