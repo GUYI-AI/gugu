@@ -252,6 +252,8 @@ function collectRest(rest: string, projects: TestProjectInlineConfiguration[]): 
 
 export default defineConfig({
   resolve: { alias },
+  // Browser tests load the same icons as the app.
+  publicDir: 'apps/desktop/public',
   // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
   define: {
     // Tests render the desktop renderer (the default GUGU_TARGET).

@@ -615,7 +615,6 @@ function phoneAppsPlugin(outDir: string) {
 export default defineConfig(({ command }) => ({
   root: 'apps/desktop',
   envDir: '../..',
-  publicDir: '../../public',
   // vite-plugin-electron 在 build 模式的 config 钩子里把 base 钉成 './'(file:// 加载要相对路径);
   // 分进程构建时它不在插件表里,这里显式给,dev 不动(dev 下相对 base 无意义,vite 会告警)。
   ...(isElectronTarget && command === 'build' ? { base: './' } : {}),

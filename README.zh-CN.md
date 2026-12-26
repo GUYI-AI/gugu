@@ -120,7 +120,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android、无界面服务器与共享智能体运行代码 |
 | [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 账号、消息、同步、设备通信与权限 |
 
-配置与启动见[社区部署指南](docs/guides/self-hosting.zh-CN.md)，安装与检查见[贡献指南](CONTRIBUTING.zh-CN.md)。
+配置与启动见[社区部署指南](docs/guides/self-hosting.zh-CN.md)，安装与检查见[贡献指南](docs/CONTRIBUTING.zh-CN.md)。
 
 ## 常见问题
 
@@ -154,7 +154,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 ## 参与贡献
 
-欢迎贡献代码、文档、翻译和 App：[贡献指南](CONTRIBUTING.zh-CN.md) · [问题与建议](https://github.com/GUYI-AI/gugu/discussions) · [App 开发](docs/guides/writing-a-tab-extension.md)。
+欢迎贡献代码、文档、翻译和 App：[贡献指南](docs/CONTRIBUTING.zh-CN.md) · [问题与建议](https://github.com/GUYI-AI/gugu/discussions) · [App 开发](docs/guides/writing-a-tab-extension.md)。
 
 ## 贡献者
 
