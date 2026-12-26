@@ -9,6 +9,7 @@ if (!port) throw new Error('run-program: must run inside a worker thread');
 const job = workerData as ProgramJob;
 const [PID, CLOSING] = [0, 1];
 const shared = new Int32Array(job.shared);
+const setPid = (pid: number) => { Atomics.store(shared, PID, pid); Atomics.notify(shared, PID); };
 const reply = (message: ProgramReply) => port.postMessage(message);
 
 const cancel = new AbortController();
@@ -19,7 +20,7 @@ void execInProcessGroup(job.command, job.args, {
   onStderr: job.streamStderr ? (stderr) => reply({ stderr }) : undefined,
   // The app may have begun to quit while Windows was still creating the process: it found no pid then.
   onSpawn: (pid) => {
-    Atomics.store(shared, PID, pid);
+    setPid(pid);
     if (Atomics.load(shared, CLOSING)) killTreeNow(pid);
   },
 }).then(
@@ -27,6 +28,6 @@ void execInProcessGroup(job.command, job.args, {
   // Only an error's message crosses threads by itself; callers also read its exit code, output and timeout mark.
   (error: Error) => reply({ failure: { message: error.message, fields: { ...error } } }),
 ).finally(() => {
-  Atomics.store(shared, PID, 0);
+  setPid(-1);
   port.close();
 });
