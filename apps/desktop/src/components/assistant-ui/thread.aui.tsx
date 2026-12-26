@@ -12,7 +12,7 @@ import { createLocalSessionMentionProvider } from "@/session/renderer/lib/chat/l
 import { useSessionAgentCreationTools } from "@/session/renderer/lib/chat/use-session-agent-creation-tools";
 import { useSessionMentionDrop } from "@/session/renderer/lib/chat/use-session-mention-drop";
 import { translateSessionMessage } from "@/session/renderer/localization/locale-store";
-import { ComposerExtras, ComposerInputHeader, useComposerPhoneTray, useComposerAttachmentReplace, useComposerBeforeSubmit, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerExtras, ComposerInputHeader, useComposerPhoneTray, useComposerAttachmentReplace, useComposerBeforeSubmit, useComposerLongPasteAsFile, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { useAuiState, useAui } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
@@ -32,6 +32,7 @@ function useThreadPhoneTray({ mobile, disabled, attachable, editor, picker, addF
 
 export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
   const beforeSubmit = useComposerBeforeSubmit();
+  const longPasteAsFile = useComposerLongPasteAsFile();
   const c = useAuiCopy();
   const { resolvedLocale } = useLocale();
   const { theme } = useTheme();
@@ -104,7 +105,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
           onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => { if (beforeSubmit?.() !== false) composer.send(); }}
           onAttach={capabilities.attachments && !mobile ? () => picker.current?.click() : undefined}
           phoneChatActions={phoneTray.actions}
-          onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
+          onFilesDropped={dropFiles} longPasteAsFile={longPasteAsFile} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
           onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
           onRetryAttachment={(id) => { const file = attachments.find((attachment) => attachment.id === id)?.file; if (file) void composer.attachment({ id }).remove().then(() => composer.addAttachment(file)); }}

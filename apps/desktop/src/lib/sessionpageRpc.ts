@@ -27,6 +27,7 @@ import {
   type SessionHostClient,
 } from '@/session/shared/lib/ipc/session-host-client'
 import {
+  sessionpageRecordStatusChannel,
   sessionpageSessionListChannel,
   sessionpageSessionTimelineChannel,
 } from '@/session/shared/core/session-timeline/sessionTimelineEvents'
@@ -39,6 +40,7 @@ import type {
   SessionpageSessionOptionsRequest,
   SessionpageSessionSetOptionRequest,
   SessionpageSessionReloadModelRequest,
+  SessionpageRecordStatusEvent,
   SessionpageSessionsEvent,
   SessionpageSessionEvent,
   TimelineAfterResult,
@@ -337,6 +339,14 @@ async function isThisComputer(deviceId: string): Promise<boolean> {
 export function subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void {
   return hostEventOn(deviceId, `${sessionpageSessionTimelineChannel.name}.${subscriptionId}`, (event) =>
     onResult((event as SessionpageSessionEvent).result))
+}
+
+/** The host ended this subscription (it could not read on) and says why. */
+export function subscribeSessionErrors(deviceId: string, subscriptionId: string, onError: (error: unknown) => void): () => void {
+  return hostEventOn(deviceId, `${sessionpageRecordStatusChannel.name}.${subscriptionId}`, (event) => {
+    const { error } = event as SessionpageRecordStatusEvent
+    if (error) onError(Object.assign(new Error(error.message), { code: error.code }))
+  })
 }
 
 export function fetchSessionOptions(deviceId: string, sessionId: string, phoneHost = false, options?: Omit<SessionpageSessionOptionsRequest, 'conversationId'>): Promise<SessionpageSessionOptionsWithMenu> {

@@ -261,11 +261,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session-title-namer.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/agent-session-start.ts",
     "count": 1
   },
@@ -1037,16 +1032,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/agent-creation-block.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/commit-card.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/pr-entry/create-pr-modal.tsx",
     "count": 1
   },
   {

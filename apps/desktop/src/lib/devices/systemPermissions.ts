@@ -51,7 +51,9 @@ export const SYSTEM_PERMISSION_ROWS: ReadonlyArray<{
 
 /** 宿主报的清单,已按目录顺序取好文案。页面直接渲染它。 */
 export function systemPermissionRows(): typeof SYSTEM_PERMISSION_ROWS {
-  return SYSTEM_PERMISSION_ROWS.filter((row) => platform.systemPermissions.includes(row.permission))
+  // On a phone, what a message needs is on the Notifications page, not here.
+  const elsewhere: readonly SystemPermission[] = platform.kind === 'capacitor' ? ['notifications', 'batteryOptimization'] : []
+  return SYSTEM_PERMISSION_ROWS.filter((row) => platform.systemPermissions.includes(row.permission) && !elsewhere.includes(row.permission))
 }
 
 /**
@@ -81,6 +83,14 @@ export async function changeSystemPermission(permission: SystemPermission, state
 
 const NOTIFICATION_ASKED_KEY = 'gugu:notification-permission-asked'
 let notificationAsk: Promise<void> | null = null
+// On a phone the first-run page asks from its own button: held until that page is over, or known not to be needed.
+let heldByPhoneSetup = platform.kind === 'capacitor'
+export function holdAlertPermissionAsk(held: boolean): void { heldByPhoneSetup = held }
+/** The first-run page's button: the system's box, remembered so that opening a chat never asks a second time. */
+export async function askAlertPermissionNow(): Promise<void> {
+  await askNotificationPermission()
+  rememberNotificationAsked()
+}
 
 /**
  * 第一次打开一个聊天(私聊、群、智能体会话)时问一次通知权限,一台设备只问一次。
@@ -88,7 +98,7 @@ let notificationAsk: Promise<void> | null = null
  * 系统答过才记下;请求本身失败(原因由 changeSystemPermission 记进日志)就留到下次打开聊天再试。
  */
 export function requestAlertPermissionOnce(): void {
-  if (notificationAsk || notificationAskedHere()) return
+  if (heldByPhoneSetup || notificationAsk || notificationAskedHere()) return
   notificationAsk = askNotificationPermission()
     .then(rememberNotificationAsked, () => undefined)
     .finally(() => { notificationAsk = null })

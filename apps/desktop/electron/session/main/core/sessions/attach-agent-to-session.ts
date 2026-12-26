@@ -8,13 +8,11 @@ import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
-import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { sessionBorn } from './session-born';
 import {
   type Session,
   type SessionOrigin,
   type SessionRuntime,
-  type InitialQueuePrompt,
 } from '@shared/core/sessions/sessions';
 import { getPlugin } from '../agents/plugin-registry';
 import { forkRuntimes } from '../agents/fork-legs';
@@ -27,34 +25,9 @@ import {
 import { mountSpawnedSession } from './spawn-session';
 import { resolveSession } from '../projects/utils';
 
-type SessionCreateDb = Pick<typeof db, 'delete' | 'insert' | 'select'>;
-
 /**
- * Where a conversation came from, when it did not come from a person.
- *
- * `spawnedByConversationId` used to be required, which encoded「发起者必是另一条
- * 会话」into the type — true until extensions could start one. An extension is
- * not a conversation, and borrowing some other session's id to satisfy the type
- * would have written a false originator into the session graph, which is the
- * one thing this record exists to prevent. Both are optional now; whichever is
- * set is the truth, and neither being set means a person did it.
- */
-export type InternalSessionRelations = {
-  /** 父会话:本机的进这一格,别的机器上的进 `parentRemote` —— 两格一起由 `storedParent` 给出。 */
-  parentSessionId: string | null;
-  parentRemote?: { deviceId: string; sessionId: string };
-  spawnedBySessionId?: string;
-  /** The extension that started it. Kept as plain text so the mark survives its uninstall. */
-  spawnedByExtensionId?: string;
-  /**
-   * A session on another machine started it. The two columns above are foreign keys into this
-   * machine's database and cannot hold it, so it lives in config (session trees are per machine).
-   */
-  spawnedByRemote?: { deviceId: string; sessionId: string; agentUserId?: string; name?: string };
-};
-
-/**
- * 在**已有的工作区**里再起一条会话(fork / 派活 / 侧边会话都是「往同一份工作副本里再放一个 agent」)。
+ * 在**已有的工作区**里再起一条会话:分叉,和 `agent.create`(身份先在云端建好的 agent)。派活不走这里,它与人新建同一条
+ * 创建链路(orchestration/child-session.ts)。
  *
  * ❌ 它**不在** RPC 面上(见 controller.ts):对外只有一个创建动词 `sessionCreate.createSession`。
  * 它一旦开成入口,用户就能从缝里造出没有首轮的空会话 —— 那正是 spec session-resume 要消灭的东西。
@@ -73,38 +46,19 @@ type AttachAgentToSessionParams = {
   effort?: string;
   /**
    * composer 里选中的「咕咕提供的模型」。三态,口径见 SessionPlatformModel:
-   * 缺席 = 这条路径没有 composer(分叉 / 派活 / 导入),回落 agent 级;null = 明确选了 harness;
+   * 缺席 = 这条路径没有 composer(分叉),回落 agent 级;null = 明确选了 harness;
    * 对象 = 平台模型。
    */
   platformModel?: { modelId: string } | null;
-  /**
-   * 这条会话是照着**哪条会话**建出来的。派生路径(fork / session_spawn / 扩展派活)都是零 composer
-   * 输入的复制动作:载荷里没有平台决策,而源会话的那条记录必须跟过来,否则一条跑在平台模型上的会话
-   * 复制出来的会话会落进「从没决策过」、回退 agent 级 —— 多半就是 BYOK,而界面上它自称继承了模型(#4366)。
-   * fork 从 `origin` 自报源会话,不必再传这个字段。
-   */
-  inheritPlatformModelFrom?: string;
   /** The name the caller chose for the task (session-name.ts); absent = the engine default. */
   agentDisplayName?: string;
-  /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
-  initialPrompt?: string;
-  /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
-  initialQueue?: InitialQueuePrompt[];
-  startupOrigin?: 'chat-page' | 'session-page';
-  initialMessageId?: string;
-  /** #2599 the group it is born in, recorded on the row: where it lives. The caller bound its identity there first (bindBirthIdentity). */
-  birthGroup?: BirthGroup;
-  /** Session-graph spawn uses this to persist (and mount) the child before starting its provider asynchronously. */
-  deferStart?: boolean;
   runtime?: SessionRuntime;
   /** spec session-fork-share: provider-native session id to fork from (pty only). */
   forkFromProviderSessionId?: string;
 };
 
 export async function attachAgentToSession(
-  params: AttachAgentToSessionParams,
-  database: SessionCreateDb = db,
-  relations?: InternalSessionRelations
+  params: AttachAgentToSessionParams
 ): Promise<Session> {
   const { origin } = params;
   const id = params.id ?? randomUUID();
@@ -128,22 +82,19 @@ export async function attachAgentToSession(
   // 决定这次会话上不上平台中转,晚一步写等于第一次启动读不到选择。写失败就整单失败(此时还没有会话行,
   // 不会在界面上留下一个起不来的会话)。
   //
-  // 派生是零输入操作:fork、session_spawn、扩展派活都照抄源会话(模型、权限档都是抄的),
-  // 载荷里根本没有 composer 字段。所以这里替它们把源会话的平台决策继承过来 —— 否则一个跑在平台
-  // 额度上的会话派生出来会落进「从没决策过」,于是回退 agent 级、多半就是 BYOK,而 UI 上它自称
-  // 继承了模型(#4366 的军训 case 就是这个形状)。源会话自己也没记录(存量会话)时继续什么都不记,
-  // 回退语义原样传下去。
-  // 派生路都走 `inheritSessionPlatformModel` 这一处(这里三条,外加 fork-capture 登记的引擎自开分叉),
-  // 不是各自在调用点抄一份:抄第二份的那天,两处就开始分岔。
+  // 分叉是零输入操作,照抄源会话,载荷里根本没有 composer 字段。所以这里替它把源会话的平台决策继承过来 ——
+  // 否则一个跑在平台额度上的会话分叉出来会落进「从没决策过」,于是回退 agent 级、多半就是 BYOK,而 UI 上它自称
+  // 继承了模型(#4366 的军训 case 就是这个形状)。源会话自己也没记录(存量会话)时继续什么都不记,回退语义原样传下去。
+  // 派生路都走 `inheritSessionPlatformModel` 这一处(这里、派活的 prepareCreateSession、fork-capture 登记的引擎自开
+  // 分叉),不是各自在调用点抄一份:抄第二份的那天,两处就开始分岔。
   // ❌ 不能写成 `composerPlatformModel(params) ?? 继承`:`??` 把「明确选了 harness」的 null 也当成
   // 空值,于是一个显式的 BYOK 选择会被源会话的平台记录顶掉。这里要分的正是 null 与 undefined。
   const agentDisplayName = await sessionNameFor(params.provider, params.agentDisplayName);
   const composerChoice = composerPlatformModel(params);
-  const derivedFromId = origin.kind === 'fork' ? origin.forkedFrom.sessionId : params.inheritPlatformModelFrom;
   if (composerChoice !== undefined) await recordSessionPlatformModel(id, composerChoice);
-  else if (derivedFromId) await inheritSessionPlatformModel(id, derivedFromId);
+  else if (origin.kind === 'fork') await inheritSessionPlatformModel(id, origin.forkedFrom.sessionId);
 
-  const [row] = await database
+  const [row] = await db
     .insert(sessions)
     .values(
       buildSessionRow({
@@ -156,18 +107,8 @@ export async function attachAgentToSession(
         permissionMode: params.permissionMode ?? NEW_SESSION_PERMISSION_MODE,
         model: params.model,
         effort: params.effort,
-        initialPrompt: params.initialPrompt,
-        initialQueue: params.initialQueue,
-        startupOrigin: params.startupOrigin,
-        initialMessageId: params.initialMessageId,
-        ...(params.birthGroup ? { birthGroup: params.birthGroup } : {}),
         agentDisplayName,
         forkFromProviderSessionId: params.forkFromProviderSessionId,
-        parentSessionId: relations?.parentSessionId ?? null,
-        ...(relations?.parentRemote ? { parentRemote: relations.parentRemote } : {}),
-        spawnedBySessionId: relations?.spawnedBySessionId ?? null,
-        spawnedByExtensionId: relations?.spawnedByExtensionId ?? null,
-        ...(relations?.spawnedByRemote ? { spawnedByRemote: relations.spawnedByRemote } : {}),
         // 这条路自己就地 spawn(下面),所以落库即认领首次启动。
         claimsFirstSpawn: true,
       })
@@ -181,7 +122,7 @@ export async function attachAgentToSession(
   const session = sessionBorn(row, 'attachAgentToSession');
 
   // ACP conversations start lazily on hydrateSession — no PTY session here.
-  if (sessionRuntime !== 'acp' && !params.deferStart) {
+  if (sessionRuntime !== 'acp') {
     /**
      * ⚠️ 首次启动失败时，这里**曾经**把刚落库的那一行整条删掉（withCompensation 的 compensate）。
      * 后果不是「回滚得干净」，而是**用户刚打的那句话连同这条会话一起凭空消失**：

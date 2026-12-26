@@ -45,6 +45,7 @@ vi.mock('./composer-device-folder-pickers', () => ({
 }));
 vi.mock('./group-agent-folder', () => ({
   useGroupFolderMemory: () => ({ userId: 'tester', memory: { state: 'value', value: undefined, error: null } }),
+  noteGroupAgentFolder: () => {},
   rememberGroupFolder: vi.fn(async () => ({})),
   retryGroupFolderMemory: vi.fn(),
 }));

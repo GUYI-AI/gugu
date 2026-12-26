@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
 import type { TaskPayer, TaskPayerStore } from '@gugu/edition-api/contract/main'
 import { FundingError } from './funding-error'
+import { homePath } from '@gugu/core/local/state/localData'
 
 /** Every field the candidate names must match; what was recorded about that payer later does not count against it. */
 function samePayer(recorded: TaskPayer, candidate: TaskPayer) {
@@ -12,7 +13,7 @@ function samePayer(recorded: TaskPayer, candidate: TaskPayer) {
 
 /** Secret-free task ownership survives ticket settlement and app restarts. A new account cannot fund an old task. */
 export function createTaskPayerStore(home: string): TaskPayerStore {
-  const directory = join(home, 'task-funding')
+  const directory = homePath(home, 'task-funding')
   const path = (taskId: string) => join(directory, `${createHash('sha256').update(taskId).digest('hex')}.json`)
   async function read(taskId: string): Promise<TaskPayer | null> {
     let raw: string

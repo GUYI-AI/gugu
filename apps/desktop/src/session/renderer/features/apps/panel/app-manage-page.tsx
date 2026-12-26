@@ -62,6 +62,8 @@ interface AppManagePageProps {
   machine?: string;
   api: ManagePageApi;
   readOnly?: boolean;
+  /** Why every control is off, said under the head. */
+  readOnlyReason?: string;
   backLabel: string;
   notice?: InstalledRowNotice;
   origin?: AppOrigin;
@@ -455,7 +457,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
 }) {
   const {
     onBack, backLabel, resource, manifest, iconDataUrl, machine, origin, enabled, translate, readOnly = false, lifecycle, upToDate,
-    updateError, pending, pendingPercent, onLifecycle, onOpen, docked = false, onOpenInWindow, onForward, onToggleEnabled,
+    updateError, pending, pendingPercent, onLifecycle, onOpen, docked = false, onOpenInWindow, onForward, onToggleEnabled, readOnlyReason,
   } = options;
   return <div className="mg-top">
     <AppProductBack label={backLabel} onBack={onBack} testId="app-manage-back" />
@@ -473,6 +475,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
         </fieldset>
       </header>
     </ResourceMenu>
+    {readOnlyReason ? <div className="mk-banner" role="status" data-testid="app-manage-read-only">{readOnlyReason}</div> : null}
     {!enabled && onToggleEnabled ? <div className="mk-banner" data-testid="app-manage-off">{translate('apps.manageEnabledOffNote')}</div> : null}
     {manageStatusBanners(options, justUpdated)}
   </div>;

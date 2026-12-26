@@ -1,6 +1,6 @@
 import { observedCapability } from '../installationCapabilities'
+import { accountCanPurchase } from '../billing/purchaseFact'
 import { Capacitor } from '@capacitor/core'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 
 // @@@app-links - shared deploy-time download links. QR codes and share links point at the build's site instead (qrPayload.ts @@@short-qr).
@@ -18,9 +18,10 @@ export const GUGU_BILLING_URL = billingDashboard ?? ''
 /** 积分充值直达加量包页;会员管理和账单等入口仍使用面板总览。 */
 export const GUGU_TOPUP_URL = `${GUGU_BILLING_URL}#topup`
 
-/** The first iOS package and the China build display account entitlements without purchase links. */
+/** The first iOS package displays account entitlements without purchase links; an account that cannot buy has none either. */
 export function billingLinksAvailable(): boolean {
-  return !CN_BUILD && billingDashboard !== null && observedCapability('billing') && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
+  return billingDashboard !== null && observedCapability('billing') && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
+    && accountCanPurchase()
 }
 
 /** vite define(vite.config.mts serverChannelForDb):这次构建连的是正式库就是 `stable`。单测里没有。 */

@@ -73,7 +73,7 @@ function AnnotationCanvas({ item, image, viewerPicture, mobile, onCancel, onDone
     {/* @@@one-row - on the desktop the tools are the window's top row, as the viewer's bar they replace, and Done ends it; as in
         WeChat's editor there is no Cancel: Esc leaves (ImagePreviewProvider @@@viewer-window). */}
     <header className="ia-header">{mobile
-      ? <><Button onClick={onCancel} disabled={actions.busy}>{t('cancel')}</Button><h2>{t('title')}</h2><AnnotateDoneMenu actions={actions} mobile /></>
+      ? <><Button variant="ghost" onClick={onCancel} disabled={actions.busy}>{t('cancel')}</Button><h2>{t('title')}</h2><AnnotateDoneMenu actions={actions} mobile /></>
       : <><AnnotateToolbar editor={editor} /><div className="ia-header-end"><AnnotateDoneMenu actions={actions} mobile={false} /></div></>}</header>
     {renderError || actions.error ? <p role="alert" className="ia-error">{renderError ?? actions.error}</p> : null}
     <div className="ia-workspace">

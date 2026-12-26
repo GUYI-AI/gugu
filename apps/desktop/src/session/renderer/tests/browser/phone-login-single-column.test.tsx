@@ -72,6 +72,16 @@ it('retains the desktop login layout at the same wide size', async () => {
 })
 
 
+it('says on the computer too that an expired sign-in has expired', async () => {
+  hostState.kind = 'electron'
+  await page.viewport(1180, 820)
+  await i18n.changeLanguage('zh-CN')
+  root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
+    <LoginPage />
+  </AuthContext.Provider>)
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
+})
+
 it('shows an expired personal login at the F69 viewport', async () => {
   hostState.kind = 'capacitor'
   document.documentElement.setAttribute('data-theme', 'light')

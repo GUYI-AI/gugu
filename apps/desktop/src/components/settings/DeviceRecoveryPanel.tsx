@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useConversationVisibility } from '../chat/useConversationVisibility'
 import { showSshStatusInPlace, useSshAsking } from '@/lib/sshLinkNotice'
 import { useTranslation } from 'react-i18next'
+import { metadataSeparator } from '@/i18n/format'
 import { Button } from '../ui/Button'
 import { ChevronRight } from '@/lib/icons'
 import { reconnectDevice } from '@/lib/sessionpageNewSessionBridge'
@@ -139,7 +140,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
         {version && <><dt>{key('version')}</dt><dd>{t('devices.serverVersion', { version })}</dd></>}
         {lastSeen && <><dt>{key('heartbeat')}</dt><dd>{t('devices.lastSeen', { time: lastSeen })}</dd></>}
       </>}
-      {updateReport && <><dt>{key('reportedUpdate')}</dt><dd>{updateReport}{update?.version && ' · ' + update.version}</dd></>}
+      {updateReport && <><dt>{key('reportedUpdate')}</dt><dd>{updateReport}{update?.version && update.state !== 'downloading' && metadataSeparator() + update.version}</dd></>}
       {seen && <><dt>{key('lastSync')}</dt><dd>{seen}</dd></>}
       {manual && <><dt>{key('manual')}</dt><dd><CommandBlock command={manual} inline={!inSession} /></dd></>}
       {hostKey?.location && <><dt>{inSession ? key('fingerprint') : t('devices.facts.trustRecord')}</dt><dd><SshIdentityDetails hostKey={hostKey} /></dd></>}

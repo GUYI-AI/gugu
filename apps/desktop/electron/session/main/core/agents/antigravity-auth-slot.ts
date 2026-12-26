@@ -32,9 +32,11 @@ export async function ensureAntigravityVault(root: string, managed: string): Pro
   }
 }
 
+export const ANTIGRAVITY_TOKEN = 'antigravity-cli/antigravity-oauth-token';
+
 export async function antigravitySignInSaved(root: string): Promise<boolean> {
   try {
-    const stored: { token?: { refresh_token?: unknown } | null } | null = JSON.parse(await readFile(join(root, 'antigravity-cli/antigravity-oauth-token'), 'utf8'));
+    const stored: { token?: { refresh_token?: unknown } | null } | null = JSON.parse(await readFile(join(root, ANTIGRAVITY_TOKEN), 'utf8'));
     return typeof stored?.token?.refresh_token === 'string' && !!stored.token.refresh_token.trim();
   } catch { return false; }
 }

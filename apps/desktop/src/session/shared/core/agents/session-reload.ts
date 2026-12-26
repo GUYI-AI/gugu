@@ -72,6 +72,16 @@ export interface SessionReloadRequest {
    * 宿主先写进会话记录、再重开,spawn 按记录重算;起不来就把记录写回原样。
    */
   permissionMode?: GuguPermissionMode;
+  /**
+   * What to say when the reload stopped a reply: the host sends it once (`messageId`) under the new settings, and not
+   * when that reply had finished by itself.
+   */
+  continueWith?: ReplyContinuation;
+}
+
+export interface ReplyContinuation {
+  text: string;
+  messageId: string;
 }
 
 export interface SessionReloadResponse {
@@ -85,9 +95,8 @@ export interface SessionReloadResponse {
   /** Bounded startup reason, preserved separately from the private diagnostic. */
   startupReason?: CodexStartupKind;
   /**
-   * `true` = 这条会话从没起来过(#7092):宿主只把新选择落进了记录,没停也没起。
-   * 调用方接着走正常首启(终端:hydrate 重试;通用模式:`store.retry()`),
-   * ❌ 当成「已重开」去重挂 —— 没有可挂的会话。
+   * `true` = 这条会话从没起来过(#7092):没有会话可重开,宿主把新选择落进记录,按正常首启起它。
+   * Read only by desktops up to protocol 20, which start it themselves (`sessionpage-reload-host.ts`).
    */
   notStarted?: boolean;
 }

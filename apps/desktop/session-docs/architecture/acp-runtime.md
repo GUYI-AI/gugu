@@ -77,7 +77,7 @@ callback.
 
 [The ACP host](../../electron/session/main/core/acp/runtime-process/host.ts)
 uses `lazyWorker` with `desktopWorkerPath('acp')`. The
-[worker manifest](../../electron/session/main/desktop-workers.mts) supplies
+[worker manifest](../../electron/foundation/desktop-workers.mts) supplies
 the entry, and [harnessWorkerHost](../../electron/session/main/harness-worker-host.ts)
 uses Electron's utility process on desktop.
 

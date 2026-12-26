@@ -63,9 +63,3 @@ it('still leaves when the push registration cannot be released', async () => {
   expect(test.order).toEqual(['host a'])
   expect(test.error).toHaveBeenCalledOnce()
 })
-
-it('tells an account with no email apart by its masked number, never the whole one', async () => {
-  await phonePageSignIns.keep({ access_token: 'a', refresh_token: 'r', user: { id: 'p', email: 'u-1@machine.gugu.invalid', phone: '8613800138000' } } as Session)
-  await expect(phonePageSignIns.list()).resolves.toContainEqual({ accountId: 'p', email: null, phone: '+86 138 **** 8000', space: null })
-  expect(localStorage.getItem('gugu.phoneSignIns.v1')).not.toContain('13800138000')
-})

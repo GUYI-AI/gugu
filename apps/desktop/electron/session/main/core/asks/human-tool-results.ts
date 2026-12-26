@@ -5,6 +5,7 @@ import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { log } from '@main/lib/logger';
 import { encodeResult, withPictures } from '../../../../../shared/mcp/sessionpage-tool-result';
 import { humanToolResultText } from '@gugu/core/shared/humanToolResult';
+import { homePath } from '@gugu/core/local/state/localData';
 
 export type HumanToolKind = `app_${string}`;
 type HumanToolPicture = { label: string; mime_type: string; file_path: string };
@@ -24,7 +25,7 @@ export type HumanToolRecord = {
 
 function file(sessionId: string): string {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sessionId)) throw new Error('Invalid human tool session ID');
-  return join(resolveGuguHome(), 'human-tool-results', `${sessionId}.json`);
+  return homePath(resolveGuguHome(), 'human-tool-results', `${sessionId}.json`);
 }
 export function readHumanToolRecords(sessionId: string): HumanToolRecord[] {
   let raw: string;
@@ -67,7 +68,7 @@ export function prepareHumanToolResult(record: HumanToolRecord, result: unknown)
     let label = '';
     for (const picture of split.pictures) {
       if (picture.type === 'text') { label = picture.text.slice('Picture: '.length); continue; }
-      const directory = join(resolveGuguHome(), 'human-tool-results', record.sessionId);
+      const directory = homePath(resolveGuguHome(), 'human-tool-results', record.sessionId);
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       const suffix = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[picture.mimeType] ?? 'bin';
       const target = join(directory, `${record.id}-${saved.length}.${suffix}`);

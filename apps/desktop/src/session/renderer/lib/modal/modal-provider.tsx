@@ -48,7 +48,7 @@ export function useModalContext() {
 
   const transitionModal = useCallback(<TId extends ModalId>(id: TId, args: UserArgs<TId>) => {
     modalStore.setModal(id, wrapArgs(args));
-    // No overlay event — the dialog stays open; AnimatedHeight handles the content swap.
+    // No overlay event — the dialog stays open and only its content swaps.
   }, []);
 
   const closeModal = useCallback(() => modalStore.closeModal('dismissed'), []);

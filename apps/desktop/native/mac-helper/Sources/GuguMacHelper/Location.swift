@@ -18,7 +18,7 @@ func ensureLocation() throws {
     case "services_off":
         throw HelperError(code: "os_permission", message: "Location Services are turned off on this Mac: System Settings → Privacy & Security → Location Services → turn the switch on and allow 咕咕.", details: details)
     case "not_determined":
-        throw HelperError(code: "os_permission", message: "咕咕 has not been allowed to use this Mac's location yet. Connect \"位置\" in 咕咕 → Settings → Devices on this computer.", details: details)
+        throw HelperError(code: "os_permission", message: "咕咕 has not been allowed to use this Mac's location yet. Connect \"位置\" in 咕咕 → Settings → Device control on this computer.", details: details)
     default:
         throw HelperError(code: "os_permission", message: "macOS has not allowed 咕咕 to use this Mac's location: System Settings → Privacy & Security → Location Services → turn on 咕咕.", details: details)
     }

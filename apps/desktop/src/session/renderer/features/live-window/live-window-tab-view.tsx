@@ -24,7 +24,7 @@ function Screen({ resource }: { resource: LiveWindowTabResource }) {
   }, []);
   const source = snapshot.sources.find(source => source.kind === 'computer'), fit = fitLiveWindow(source?.size ?? null, bounds);
   return <div ref={root} className="relative h-full min-h-0 bg-background-1" data-live-window="tab">
-    {shown && source && fit && <div data-live-window-picture className="absolute" style={{ left: fit.left, top: fit.top, width: fit.width, height: fit.height }}>
+    {shown && source && fit && <div data-live-window-picture data-live-window-stale={!snapshot.connected || undefined} className="absolute" style={{ left: fit.left, top: fit.top, width: fit.width, height: fit.height }}>
       <LiveWindowPicture conversation={conversation} sourceId={source.id} /><LiveWindowDisconnected connected={snapshot.connected} />
     </div>}
   </div>;

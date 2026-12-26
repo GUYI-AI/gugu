@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CONVERSION_PREFERENCE, chatModel, customModelAcceptsImages, customModelCatalogLevels, customModelDefaultEffort, customModelEfforts, customModelEntrySchema, customModelMetaSchema, proposedDefaultEffort, customModelOptionId, customModelRefFromOption, customModelRuntimeOption, detectModelProtocol, matchCustomModel, modelEndpointSchema, normalizeModelBaseUrl, runtimeModelId, sessionModelSelectionSchema } from './custom-model';
+import { z } from 'zod';
+import { CONVERSION_PREFERENCE, chatModel, customModelAcceptsImages, customModelCatalogLevels, customModelDefaultEffort, customModelEfforts, customModelEntrySchema, customModelMetaSchema, proposedDefaultEffort, customModelOptionId, customModelRefFromOption, customModelRuntimeOption, customModelSentEffort, customModelServedEntry, detectModelProtocol, matchCustomModel, modelEndpointSchema, normalizeModelBaseUrl, runtimeModelId, sessionModelSelectionSchema } from './custom-model';
 import { officialEndpointsAt, providerPresets } from './provider-presets';
 
 const connectionId = '481825a8-60b9-4c83-8d1b-f104e3db0269';
@@ -173,6 +174,32 @@ describe('custom model thinking levels', () => {
     expect(customModelEfforts({ effortCatalog, thinking: false }, harness)).toBeNull();
     expect(customModelEfforts({ efforts: ['high'], thinking: false }, harness)).toBeNull();
   });
+  const persisting = { ...harness, declaredOnlyOptions: { persistent: {} } };
+  it('offers Persistent only where it is checked and the engine declares it', () => {
+    expect(customModelEfforts({ efforts: ['high'], persistent: true }, persisting)).toEqual(['high', 'persistent']);
+    expect(customModelEfforts({ efforts: [], persistent: true }, persisting)).toEqual(['persistent']);
+    expect(customModelEfforts({ efforts: ['high'] }, persisting)).toEqual(['high']);
+    expect(customModelEfforts({ efforts: ['high'], persistent: true, thinking: false }, persisting)).toBeNull();
+    expect(customModelEfforts({ efforts: ['high'], persistent: true }, harness)).toEqual(['high']);
+    expect(customModelEfforts({ efforts: ['high'], persistent: true }, { kind: 'model-catalog' })).toEqual(['high']);
+    expect(customModelEfforts({ efforts: [], persistent: true }, { kind: 'model-catalog' })).toBeNull();
+  });
+  it('drops Persistent for a connection the engine only reaches through the converter', () => {
+    const codex = { id: 'codex', capabilities: { modelProtocols: ['openai-responses' as const], customModel: { convertFrom: ['openai-chat-completions' as const] } } };
+    const entry = { id: 'm', persistent: true };
+    const connection = (protocol: 'openai-responses' | 'openai-chat-completions') => ({ keySaved: true, endpoints: [{ protocol, baseUrl: 'https://relay.test/v1' }] });
+    expect(customModelServedEntry(entry, connection('openai-responses'), codex)?.persistent).toBe(true);
+    expect(customModelServedEntry(entry, connection('openai-chat-completions'), codex)?.persistent).toBeUndefined();
+  });
+  it('writes a record 0.3.31 can read and save again, without Persistent', () => {
+    // The two fields as 0.3.31 declares them (aed10c99); it refuses to save a level outside this list and strips unknown keys.
+    const level = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+    const released = z.object({ id: z.string(), efforts: z.array(level).max(5).optional(), defaultEffort: level.optional() });
+    const written = customModelEntrySchema.parse({ id: 'm', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', persistent: true });
+    expect(released.parse(written)).toEqual({ id: 'm', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high' });
+    expect(customModelEntrySchema.safeParse({ id: 'm', efforts: ['persistent'] }).success).toBe(false);
+    expect(customModelEntrySchema.safeParse({ id: 'm', defaultEffort: 'persistent' }).success).toBe(false);
+  });
   it('starts a session on the chosen default only when the harness offers it', () => {
     expect(customModelDefaultEffort({ defaultEffort: 'high' }, ['low', 'high'])).toBe('high');
     expect(customModelDefaultEffort({ defaultEffort: 'max' }, ['low', 'high'])).toBeUndefined();
@@ -210,5 +237,48 @@ describe('automatic routing', () => {
   });
   it('still sends the harness own protocol unconverted when the address takes it', () => {
     expect(matchCustomModel({ nativeProtocol: 'openai-chat-completions', convertFrom: ['openai-responses'], connection })).toEqual({ endpoint: chat });
+  });
+});
+
+describe('the level sent for a recorded one the model cannot be given', () => {
+  const harness = { kind: 'selectable', effortOptions: { none: {}, minimal: {}, low: {}, medium: {}, high: {}, xhigh: {}, max: {} },
+    declaredOnlyOptions: { persistent: {} } };
+  // models.dev lists a GPT model's levels this way, `none` first.
+  const listed = (...efforts: string[]) => ({ effortCatalog: { kind: 'found' as const, catalogId: 'openai/gpt', name: 'GPT', efforts } });
+  const cannotPersist = { ...harness, declaredOnlyOptions: {} };
+
+  it.each([
+    [['none', 'low', 'medium', 'high', 'xhigh'], 'high'],
+    [['none', 'low', 'medium'], 'medium'],
+    [['none', 'minimal', 'low'], 'low'],
+    [['none', 'xhigh', 'max'], 'xhigh'],
+    [['none'], 'none'],
+  ])('of %j is %s', (efforts, sent) => {
+    expect(customModelSentEffort({ ...listed(...efforts), persistent: true }, cannotPersist, 'persistent')).toBe(sent);
+  });
+
+  it('is the chosen default when the model has it, also for a level unchecked since', () => {
+    expect(customModelSentEffort({ efforts: ['low', 'medium', 'high'], defaultEffort: 'low' }, harness, 'xhigh')).toBe('low');
+    expect(customModelSentEffort({ efforts: ['low', 'medium'], defaultEffort: 'high' }, harness, 'xhigh')).toBe('medium');
+  });
+
+  it('is the lowest level for someone who switched thinking off, when off is no longer listed', () => {
+    for (const off of ['none', 'off']) {
+      expect(customModelSentEffort({ ...listed('none', 'low', 'high'), efforts: ['low', 'medium', 'high'], defaultEffort: 'high' }, harness, off)).toBe('low');
+    }
+  });
+
+  it('leaves a reset to the engine default alone', () => {
+    expect(customModelSentEffort(listed('none', 'low', 'high'), harness, 'default')).toBe('default');
+  });
+
+  it('is the recorded one whenever the model can be given it', () => {
+    expect(customModelSentEffort(listed('none', 'high'), harness, 'none')).toBe('none');
+    expect(customModelSentEffort({ efforts: ['high'], persistent: true }, harness, 'persistent')).toBe('persistent');
+  });
+
+  it('is never Persistent for someone who did not record it, and nothing when the model offers none', () => {
+    expect(customModelSentEffort({ efforts: [], persistent: true }, harness, 'high')).toBeNull();
+    expect(customModelSentEffort({ efforts: ['high'], thinking: false }, harness, 'high')).toBeNull();
   });
 });

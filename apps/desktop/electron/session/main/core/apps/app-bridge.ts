@@ -14,7 +14,7 @@ import { resolveAppBridgePreload } from '../app-pages/webview';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
-import { appsService, windowAppSelection } from '@main/core/apps/apps-root';
+import { appsService, pageStorageAccount, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
@@ -62,9 +62,8 @@ import { fileSync } from '@main/core/apps/file-sync';
 import { endCallsIn } from '@main/core/apps/app-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
-import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
-import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
+import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import { placeFor, placeLink, type OpenerChoice } from '@shared/extensions/file-openers';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { sameAppView, windowApps, type ReportedAppView } from './app-window-state';
 import { agentReport } from '@shared/extensions/agent-view';
@@ -79,13 +78,15 @@ import { bindings, deliver, reportFrom, sayAboutPage, type SurfaceBinding } from
 import {
   deliverToChatFilePage,
   deliverToApp,
-  deliverToOpeningPage,
+  workspaceRelativeFile,
   fileOf,
   flushQueuedSurfaceEvents,
   hearOn,
   sendEvent,
 } from './app-surface-events';
 import type { createInstalledAppSurfaces } from './app-surface-host';
+import type { OpenAppSurface } from './installed-app-surfaces';
+import { appSurfaceWindow } from './app-surface-window';
 export type { BridgeCaller } from './app-bridge-types';
 
 /**
@@ -316,31 +317,6 @@ async function watchFiles(caller: BridgeCaller, watchId: string, place: AppPlace
  * malicious binding cannot hand one extension another's surface.
  */
 
-/**
- * The file a claimed tab was opened for, in the shape the protocol promises:
- * relative to its session's working copy, POSIX separators — the id `gugu.files` gives it and
- * `filesChanged` reports.
- *
- * Normalised HERE rather than at each caller: the file browser hands over an
- * absolute machine path, `openSessionFile` hands over a resolved one, and a surface
- * that had to tell them apart would be doing the host's job. Measured on the real
- * app — the extension received `/Users/…/probe.sql` while the protocol said
- * relative, which is a contract the host broke, not the extension.
- *
- * A file it cannot place in the working copy stays absolute: outside it, or in a working copy on another machine. It is
- * still the file the host handed this page (`ctx.file`), and that one file is all an absolute path reaches (`app-files`).
- */
-async function workspaceRelativeFile(place: WorkspacePlace | null, filePath?: string): Promise<string | null> {
-  if (!filePath) return null;
-  if (!path.isAbsolute(filePath)) return filePath.split(path.sep).join('/');
-  if (!place) return null;
-  const { localRootOf } = await import('./app-workspace-location');
-  const found = await localRootOf(place).catch(() => null);
-  if (!found) return filePath;
-  const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
-  return inWorkingCopy(found.workspaceRoot, canonicalPath(filePath)) ?? filePath;
-}
-
 /** @@@outside-file - a page bound to a file named absolute that a person opened, not the host for an App. */
 function personOpened(filePath: string | null, byHost: boolean | undefined, operator: ExtensionOperator | undefined): { personOpened?: true } {
   return filePath && path.isAbsolute(filePath) && !byHost && operator?.kind !== 'agent' ? { personOpened: true } : {};
@@ -523,26 +499,6 @@ function createSurfaceBinding(
     metrics: { visible: true, width: 0, height: 0 },
     reports: bindings.get(input.webContentsId)?.reports ?? [],
   };
-}
-
-/**
- * The place a link in a session's chat names in one of its working copy's files (`path#k=v&…`), for the App tab that opens
- * it — as a chat file's pill tells its page (`deliverToOpeningPage`). A session shows a file in one tab: one already open
- * on it is told now; else the page about to open it, or be moved to it, when it binds there.
- */
-export async function deliverToSessionFilePage(candidate: Pick<FileOpenerCandidate, 'extensionId' | 'tabKind'>, at: FilePlace, sessionId: string, filePath: string): Promise<void> {
-  const selection = windowAppSelection();
-  const workspace = sessionWorkspace(sessionId);
-  const file = await workspaceRelativeFile({ workspace }, filePath);
-  if (selection !== windowAppSelection()) throw new Error('The account changed while opening a file link');
-  if (!file) throw new Error(`${filePath} is not in this session's working copy`);
-  const event = placeLink(candidate, at, file);
-  const open = [...bindings].filter(([, binding]) => binding.extensionId === candidate.extensionId && binding.tabName === event.tab && binding.workspace === workspace && binding.filePath === file);
-  for (const [webContentsId] of open) {
-    const contents = webContents.fromId(webContentsId);
-    if (contents && !contents.isDestroyed()) sendEvent(contents, event);
-  }
-  if (open.length === 0) deliverToOpeningPage(candidate.extensionId, event, { workspace }, file);
 }
 
 /**
@@ -1434,7 +1390,7 @@ const pageDispatchHandlers = {
       await deliver(source, { kind: 'openAppModal', page: {
         id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
-        partition: appPartition(appId), entryUrl: appResourceUrl(appId, modal.options.entry),
+        partition: appPartition(appId, pageStorageAccount()), entryUrl: appResourceUrl(appId, modal.options.entry),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
@@ -1654,14 +1610,16 @@ async function dispatchCloudWatch(
 }
 
 let appSurfaces: ReturnType<typeof createInstalledAppSurfaces> | undefined;
+const surfaceBindings = { bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData };
 
 async function loadAppSurfaces() {
-  const { createInstalledAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
-  const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces({
-    bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData,
-  });
-  return { installedAppSurfaces, appSurfaceScreen };
+  const { createInstalledAppSurfaces } = await import('./app-surface-host');
+  const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces(surfaceBindings);
+  return { installedAppSurfaces };
 }
+
+/** In the window: opens the surface its account's process keeps (app-surface-window.ts). */
+export const openAppSurfaceHere: OpenAppSurface = async input => (await import('./app-surface-host')).openAppSurface(surfaceBindings, input);
 
 const appDispatchHandlers = {
   async dispatch(caller, args) {
@@ -1793,7 +1751,7 @@ const appDispatchHandlers = {
   async notify(caller, args) {
     const { extensionId: appId } = caller;
     // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-    const { showAppNotification } = await import('@main/core/apps/app-notifications');
+    const { showAppNotification } = await import('@main/core/apps/app-notification-window');
     return await showAppNotification({ extensionId: appId, request: args }, deliverToApp);
   },
   async linkTo(caller, args) {
@@ -2211,8 +2169,8 @@ const surfaceDispatchHandlers = {
     return await appProjectionViewers.release(caller, args.id);
   },
   async appSurfaceScreen(_caller, args) {
-    const { appSurfaceScreen } = await loadAppSurfaces();
-    return appSurfaceScreen(args);
+    const window = appSurfaceWindow();
+    return window ? window({ op: 'screen', args }) : (await import('./app-surface-host')).appSurfaceScreen(args);
   },
   async appSurfaceOpen(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
@@ -2220,7 +2178,7 @@ const surfaceDispatchHandlers = {
   },
   async appSurfaceUpdate(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
-    return installedAppSurfaces.update(caller, args.id, args.update);
+    return await installedAppSurfaces.update(caller, args.id, args.update);
   },
   async appSurfaceClose(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
@@ -2317,14 +2275,16 @@ const machineDispatchHandlers = {
   async callProgram(caller, args) { return await machineCall(caller, 'callProgram', args); },
 } satisfies Record<MachineVerb, DispatchHandler>;
 
-// Page state, file handles, streams and projections are tied to a live document. All other
-// implementations run with the account that owns the programs, agent records and background.
+// Page state, file handles, streams and the pages it draws are tied to a live document. All other
+// implementations run with the account that owns the programs, agent records and background: a program's picture and
+// its small window are the account's, whoever draws them.
 const { sendToBackground, ...documentHandlers } = pageDispatchHandlers;
-const { taskMessage, showTaskPages, ...projectionHandlers } = surfaceDispatchHandlers;
+const { taskMessage, showTaskPages, projectionWatch, projectionUnwatch, projectionSend, appSurfacePost, ...programHandlers } = surfaceDispatchHandlers;
 const { showSession, openLink, ...filePageHandlers } = fileDispatchHandlers;
-const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...projectionHandlers };
+const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...programHandlers };
 const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
   ...windowHandlers, ...machineDispatchHandlers, ...appDispatchHandlers, sendToBackground, taskMessage, showTaskPages, showSession, openLink,
+  projectionWatch, projectionUnwatch, projectionSend, appSurfacePost,
   ...bindingDispatchHandlers({ thePage, watchSchedules }),
 };
 

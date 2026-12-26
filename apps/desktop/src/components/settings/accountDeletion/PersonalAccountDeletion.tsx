@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { compareCreditAmounts } from '@gugu/core/billing/creditAmount'
 import { formatCredits } from '@/lib/billing/spendingPowerCopy'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
 import { AskSheet, AskText } from '../../ui/Ask'
@@ -17,8 +16,6 @@ import './account-deletion.css'
 export function PersonalAccountDeletion({ view, onCancel }: { view: AccountDeletionView; onCancel: () => void }) {
   const { t } = useTranslation('settings')
   const { theme } = useTheme()
-  // The China edition's accounts have a phone number and no email: the code comes by SMS.
-  const codeLabel = t(CN_BUILD ? 'accountDeletion.smsCode' : 'accountDeletion.code')
   const ready = view.phase === 'ready'
   const busy = !['ready', 'unconfirmed', 'local-pending'].includes(view.phase)
   const hasCredits = view.remainingCredits !== null && compareCreditAmounts(view.remainingCredits, 0) > 0
@@ -56,10 +53,10 @@ export function PersonalAccountDeletion({ view, onCancel }: { view: AccountDelet
       <span className="min-w-0">{t('accountDeletion.compactWaive', { amount: formatCredits(view.remainingCredits!) })}</span>
     </label>}
     <Field.Root invalid={!!view.error}>
-      <Field.Label className="sr-only">{codeLabel}</Field.Label>
+      <Field.Label className="sr-only">{t('accountDeletion.code')}</Field.Label>
       <Field.InputGroup className="gg-account-deletion-code">
         <Field.Input variant="bare" value={view.code} onValueChange={value => view.onCode(value.replace(/\D/g, ''))}
-          placeholder={codeLabel} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={!ready} />
+          placeholder={t('accountDeletion.code')} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={!ready} />
         <Button variant="ghost" size="sm" disabled={!ready || view.remainingCredits === null} onClick={view.onResend}>
           {t(view.codeSent ? 'accountDeletion.resend' : 'accountDeletion.sendCode')}
         </Button>

@@ -108,7 +108,6 @@
 | `apps/desktop/src/components/assistant-ui/ui/textarea.tsx:10` | `textarea` / `"text"` | 多行：保留原回车规则 |
 | `apps/desktop/src/components/FeedbackModal.tsx:257` | `textarea` / `"text"` | 多行：保留原回车规则 |
 | `apps/desktop/src/components/FeedbackModal.tsx:317` | `input` / `"file"` | 非文本控件：过滤 |
-| `apps/desktop/src/components/agentsettings/AgentSharePane.tsx:98` | `SearchField` / `"search"` | 单行：公共机制 |
 | `apps/desktop/src/components/agentsettings/AgentTasksPane.tsx:140` | `textarea` / `"text"` | 多行：保留原回车规则 |
 | `apps/desktop/src/components/agentsettings/AgentProfilePane.tsx:130` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/components/agentsettings/AgentProfilePane.tsx:195` | `input` / `"file"` | 非文本控件：过滤 |
@@ -156,7 +155,6 @@
 | `apps/desktop/src/components/appSlot/OpenWithPick.tsx:53` | `input` / `"checkbox"` | 非文本控件：过滤 |
 | `apps/desktop/src/components/usage/ReferralCard.tsx:65` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/components/usage/UsageCredits.tsx:97` | `input` / `"text"` | 单行：公共机制 |
-| `apps/desktop/src/components/contacts/ShareAgentModal.tsx:147` | `SearchField` / `"search"` | 单行：公共机制 |
 | `apps/desktop/src/components/contacts/OwnedAgentNameEditor.tsx:74` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/components/contacts/ContactProfileCard.tsx:221` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/components/contacts/JoinGroupById.tsx:114` | `SearchField` / `"search"` | 单行：公共机制 |

@@ -440,10 +440,11 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           const idleMs = (block.live ? 0 : block.idleMs) + block.resumedIdleMs;
           const sending = block.live && turn.sending;
           const starting = sending ? ctx.pendingStarting?.() : undefined;
+          const said = output.rest.filter(item => item.id !== standIn?.id && item.kind === 'message' && item.role === 'assistant').map(item => item.id);
           return { id: block.id, toggleId: toggle, ...(block.live ? { live: true } : {}),
             startedAt: block.startedAt, endedAt: block.endedAt, ...(idleMs ? { idleMs } : {}),
             ...(sending ? { sending, starting } : {}),
-            ...(block === blocks.at(-1) && turn.outcome && !stoppedForMessage(turn) ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
+            ...(block === blocks.at(-1) && turn.outcome && !stoppedForMessage(turn) ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }), ...(said.length ? { foldedMessageIds: said } : {}) };
         }
         const expanded = ops.length > 0 && (ctx.revealAllFolds || turnProcessExpanded(block.live, ctx.isTurnProcessExpanded?.(toggle) ?? false));
         const steps = () => {

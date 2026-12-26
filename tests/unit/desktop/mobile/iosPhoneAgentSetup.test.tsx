@@ -18,9 +18,13 @@ vi.mock('@capacitor/core', async original => ({
   Capacitor: { getPlatform: () => 'ios', isNativePlatform: () => true, isPluginAvailable: () => true },
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
-  kind: 'capacitor', capabilities: { get phoneAgentHost() { return native.available }, phoneDevice: false },
+  kind: 'capacitor', systemPermissions: ['notifications'], capabilities: { get phoneAgentHost() { return native.available }, phoneDevice: false },
   writeClipboardText: native.copy,
 } }))
+// The first-run notification page comes ahead of this guide and has its own tests (phoneNotificationSetup.test.tsx).
+vi.mock('../../../../apps/desktop/src/mobile/local-agent/notificationStep', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/mobile/local-agent/notificationStep')>(), notificationSetupDone: () => true,
+}))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: native.owner } }) }))
 vi.mock('../../../../apps/desktop/src/mobile/ios-runtime/startIOSOwnerPublication', () => ({
   getIOSOwnerPublicationSnapshot: () => native.publication,

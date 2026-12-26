@@ -13,7 +13,7 @@ function setup() {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
   const sqlite = { name: '/test/data/accounts/A/gugu4.db' }
   const globals = {
-    app: { getPath: () => '/test/data' }, log: logger, path: posix,
+    app: { getPath: () => '/test/data' }, log: logger, dataPath: posix.join,
     sqlite, resolveDatabasePath: () => sqlite.name,
     backupBeforeTaskToSession: phase('task-backup'),
     backupBeforeSessionNaming: phase('naming-backup'),
@@ -22,7 +22,11 @@ function setup() {
     initializeDatabase: phase('schema'),
     runPendingAssistantProjectCleanup: phase('assistant-cleanup'),
     migrateProjectKind: vi.fn(() => { calls.push('project-kind'); return [] }),
+    canonicalPathMoves: vi.fn(() => [] as object[]),
+    migrateSessionOutputPaths: phase('outputs'), loadHarnessConfigRoots: vi.fn(async () => {}), managedConfigRoot: () => '/claude',
+    copyClaudeHistoryForMovedFolders: phase('claude-history'),
     migrateCanonicalPaths: vi.fn(() => { calls.push('canonical-paths'); return { moved: [], conflicts: [] } }),
+    moveSkillSettings: phase('skill-settings'),
     tmuxBackendStartupSweepSettled: phase('tmux-settled'),
     runTaskToSessionOnce: phase('task-second-segment'),
     runSessionNamingOnce: phase('naming-second-segment'),
@@ -46,11 +50,22 @@ describe('embedded database startup', () => {
     await f.run()
     expect(f.calls).toEqual([
       'task-backup', 'naming-backup', 'journal', 'schema', 'connections', 'keys', 'assistant-cleanup',
-      'project-kind', 'canonical-paths', 'tmux-settled', 'task-second-segment', 'naming-second-segment',
+      'project-kind', 'canonical-paths', 'skill-settings', 'tmux-settled', 'task-second-segment', 'naming-second-segment',
     ])
     // The exporter derives its marker from the open database. Passing the machine root would skip other accounts.
     expect(f.exportStoredTurnsToJournals).toHaveBeenCalledExactlyOnceWith(f.sqlite)
     expect(f.runPendingAssistantProjectCleanup).toHaveBeenCalledExactlyOnceWith(true)
+  })
+
+  it('brings what goes by a folder\'s path before the rows, and leaves the rows for the next start when it cannot', async () => {
+    const f = setup()
+    f.canonicalPathMoves.mockReturnValue([{ from: '/a', to: '/b' }])
+    await f.run()
+    expect(f.calls.slice(8, 11)).toEqual(['outputs', 'claude-history', 'canonical-paths'])
+    f.copyClaudeHistoryForMovedFolders.mockRejectedValueOnce(new Error('ENOSPC'))
+    await f.run()
+    expect(f.migrateCanonicalPaths).toHaveBeenCalledOnce()
+    expect(f.runSessionNamingOnce).toHaveBeenCalledTimes(2)
   })
 
   it('aborts before migrating the schema if retained turn export fails', async () => {

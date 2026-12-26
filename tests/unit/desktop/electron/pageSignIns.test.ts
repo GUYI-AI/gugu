@@ -21,15 +21,15 @@ let userData = ''
 beforeEach(() => { handlers.clear(); userData = fs.mkdtempSync(path.join(os.tmpdir(), 'page-sign-ins-')) })
 afterEach(() => fs.rmSync(userData, { recursive: true, force: true }))
 
-async function register(signedIn: () => string | null) {
+async function register(signedIn: () => string | null, mayLeaveAccount = async () => true) {
   const { createPageSignIns } = await import('../../../../apps/desktop/electron/account-process/page-sign-ins')
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const pageSignIns = createPageSignIns(userData)
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, deviceRuntimeHost: null },
     accountId: signedIn,
-    humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns,
-    accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
+    humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns, mayLeaveAccount, terminalsStopped: async () => true, terminalsGivenTimeToStop: async () => {},
+    accountProcesses: { leave: async () => {} },
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
     serverMode: false, handleShellChannel: () => {},
   })
@@ -49,8 +49,6 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(list.map(entry => entry.accountId).sort()).toEqual([A, B].sort())
     expect(await call('page-sign-ins:open', A)).toEqual({ access_token: `access-${A}-1`, refresh_token: `refresh-${A}-1` })
     expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-2`, refresh_token: `refresh-${B}-2` })
-    // The kept one no longer renews (design §2): the account's process grants a fresh one.
-    expect(await call('page-sign-ins:renew', A)).toEqual({ access_token: `fresh-access-${A}`, refresh_token: `fresh-refresh-${A}` })
     for (const name of fs.readdirSync(path.join(userData, 'page-sign-ins'))) {
       const file = path.join(userData, 'page-sign-ins', name)
       // Only the sign-in file holds a token, and only this user reads it; the switcher's rows beside it hold none.
@@ -100,6 +98,18 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(fs.readdirSync(path.join(userData, 'page-sign-ins')).filter(name => name.startsWith(B))).toEqual([])
   })
 
+  it('keeps the sign-in just made when the account shown is not left for it', async () => {
+    let may = true
+    const { call } = await register(() => A, async () => may)
+    await expect(call('page-sign-ins:leave', mirror(B, 1))).resolves.toBe(true)
+    // Left: the page takes B and pushes it itself.
+    expect(await call('page-sign-ins:open', B)).toBeNull()
+    may = false
+    await expect(call('page-sign-ins:leave', mirror(B, 1))).resolves.toBe(false)
+    expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-1`, refresh_token: `refresh-${B}-1` })
+    await expect(handlers.get('page-sign-ins:leave')!({ sender: {}, senderFrame: {} }, mirror(B, 1))).rejects.toThrow()
+  })
+
   it('answers only this computer\'s own window', async () => {
     const { call } = await register(() => A)
     await expect(handlers.get('page-sign-ins:open')!({ sender: {}, senderFrame: {} }, A)).rejects.toThrow()
@@ -129,12 +139,4 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect((await call('page-sign-ins:list') as { accountId: string }[]).map(entry => entry.accountId).sort()).toEqual([A, B].sort())
     expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-1`, refresh_token: `refresh-${B}-1` })
   })
-})
-
-it('keeps the masked number of an account with no email, for its row in the switcher', async () => {
-  const { call } = await register(() => A)
-  const token = `h.${Buffer.from(JSON.stringify({ phone: '8613800138000' })).toString('base64url')}.s`
-  await call('human-auth-session:write', { ...mirror(A, 1), email: null, access_token: token })
-  expect(await call('page-sign-ins:list')).toEqual([{ accountId: A, email: null, phone: '+86 138 **** 8000', space: null }])
-  expect(fs.readFileSync(path.join(userData, 'page-sign-ins', `${A}.json`), 'utf8')).not.toContain('13800138000')
 })

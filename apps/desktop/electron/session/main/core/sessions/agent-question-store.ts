@@ -8,13 +8,14 @@ import { restoredAgentQuestion } from './agent-question-delivery';
 import { log } from '@main/lib/logger';
 import { activitySignal } from '../activity/signals';
 import type { PublicQuestionCard } from './agent-question-model';
+import { homePath } from '@gugu/core/local/state/localData';
 
 const changes = new Set<() => void>();
 export function onAgentQuestionRecordsChanged(listener: () => void): () => void { changes.add(listener); return () => { changes.delete(listener); }; }
 
 function file(sessionId: string): string {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sessionId)) throw new Error('Invalid question session ID');
-  return join(resolveGuguHome(), 'agent-questions', `${sessionId}.json`);
+  return homePath(resolveGuguHome(), 'agent-questions', `${sessionId}.json`);
 }
 export function readAgentQuestionRecords(sessionId: string): Settlement[] {
   let text: string;
@@ -52,7 +53,7 @@ function writeRecords(sessionId: string, items: Settlement[]): void {
 
 export function allAgentQuestionRecords(): Array<{ sessionId: string; item: Settlement }> {
   let names: string[];
-  try { names = readdirSync(join(resolveGuguHome(),'agent-questions')); }
+  try { names = readdirSync(homePath(resolveGuguHome(), 'agent-questions')); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   return names.filter(name => /^[a-zA-Z0-9_-]{1,128}\.json$/.test(name)).flatMap(name => {
     const sessionId = name.slice(0,-5);

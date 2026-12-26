@@ -10,18 +10,21 @@ import { SectionLabel } from '@/components/ui/SectionLabel'
 import { ChevronDown, ChevronRight, Plus } from '@/lib/icons'
 import { useCloudComputerName } from '@/hooks/useCloudComputerName'
 import { useDevicesStore } from '@/store/devicesContext'
+import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { deviceSessionsOf, directoryRows, retryPublishedDeviceSessions, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
-import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
-import { MachineConnectionEmpty, MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
+import { AgentWatchEmpty, AgentWatchLoading, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
+import { describeIssues, offlinePage } from '@/components/connection/describeIssues'
+import { MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { DropdownMenu } from '@/components/ui/Menu'
 import { type SessionMenuTarget, SessionActions, SessionRow } from '../../components/session-watch/SessionsPage'
 import { cloudComputerGroupIds, locateSession, projectSectionKey, sessionSections, type SessionNode, type SessionSection } from './session-sections'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { directoryMachines, visibleMachines } from '../../components/session-watch/machine-list'
-import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirectoryRetry'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { platform } from '@/platform'
 import '../../components/session-watch/session-flow-catalog'
@@ -92,8 +95,10 @@ export const ProjectsPage = observer(function ProjectsPage({
 }) {
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
+  const { t: tCommon, i18n } = useTranslation('common')
   const { devices: allDevices, phones, loading: devicesLoading, error: devicesError, refresh: refreshDevices } = useDevicesStore()
   const phoneAgents = usePhoneAgentsOffered()
+  const phoneOnline = useNetworkOnline()
   const devices = useMemo(() => [...new Map([...(phoneAgents ? phones ?? [] : []), ...allDevices].map((device) => [device.device_id, device])).values()], [allDevices, phones, phoneAgents])
   const live = useLiveDeviceSessions()
   const cloudName = useCloudComputerName()
@@ -265,6 +270,12 @@ export const ProjectsPage = observer(function ProjectsPage({
   const errorOf = new Map(listed.map(({ device, here }) => [device.device_id, here.error]))
   const nothingYet = sections.length === 0 && !emptyFolder
   const result = nothingYet && failures.length > 0 && failures.length === listed.length
+  // 手机自己没网时 ❌ 怪电脑;电脑全是关着机:直接说谁离线、怎么办;其余是读着出错,说「读取失败」和原因。
+  const failed = (reason: string) => ({ title: t('agentWatch.sessions.loadFailed'), reason, hint: undefined })
+  const off = result && phoneOnline ? offlinePage(issues, i18n.language, tCommon) : undefined
+  const failure = !result ? undefined
+    : !phoneOnline ? failed(tCommon('link.phoneDown'))
+      : off ? { ...off, reason: undefined } : failed(describeIssues(issues, 'sessions', i18n.language, tCommon).subject)
   const retrySessions = async (ids: readonly string[]) => {
     await refreshDevices()
     return (await Promise.all(ids.map(retryPublishedDeviceSessions))).every(Boolean)
@@ -277,7 +288,14 @@ export const ProjectsPage = observer(function ProjectsPage({
 
   return (
     <div className="contents gg-phone-projects"><AgentWatchScreen
-      title={t('agentWatch.projects.title')}
+      title={<>
+        {t('agentWatch.projects.title')}
+        {/* 有东西可看(本地那份或上一次的)就❌ 再塞一块占位把列表往下顶(owner 2026-09-15 真机:「加载态造成位置偏移」):
+            转圈跟在页名后面,一行都不动。真的一行都没有时才用整页的加载。 */}
+        {refreshing && !nothingYet ? <span className="gg-aw-refreshing" role="status" data-testid="agent-watch-projects-refreshing">
+          <LoadingIndicator size="inline" ariaLabel={t('agentWatch.projects.loading')} />
+        </span> : null}
+      </>}
       onBack={onBack}
       phoneHeaderRow
       testId="agent-watch-projects"
@@ -300,38 +318,22 @@ export const ProjectsPage = observer(function ProjectsPage({
         * 屏幕上那份仍然是真的,只是没更新;红框该留给「什么都没有、也读不出来」。
         */}
       {devicesError && machines.length === 0 ? (
-        <AgentWatchNote
-          title={t('agentWatch.machines.loadFailed')}
-          tone="danger"
-          testId="agent-watch-machines-error"
-        >
-          <DeviceDirectoryRetry />
-        </AgentWatchNote>
+        <ReadFailed kind="page" data-testid="agent-watch-machines-error" message={t('agentWatch.machines.loadFailed')} onRetry={refreshDevices} />
       ) : null}
-      {result && <MachineConnectionEmpty reason={t('agentWatch.sessions.loadFailed')}
+      {failure && <ReadFailed kind="page" data-testid="machine-connection-empty" message={failure.title} reason={failure.reason} advice={failure.hint}
         onRetry={() => retrySessions(issues.map(issue => issue.id))} />}
-      <MachineConnectionNotice hidden={result} issues={issues} content="sessions" onRetry={retrySessions} />
+      <MachineConnectionNotice hidden={result} issues={issues} content="sessions" onRetry={retrySessions}
+        cause={phoneOnline ? undefined : tCommon('machineNotice.phoneDown')} />
 
-      {/* 有东西可看(本地那份或上一次的)就❌ 再塞一块占位把列表往下顶(owner 2026-09-15 真机:「加载态造成位置偏移」)。
-          改成零高度的浮标,不占版面;只有真的一行都没有时才用整块占位。 */}
-      {refreshing && !nothingYet ? (
-        <div className="gg-aw-refreshing" role="status" aria-live="polite" data-testid="agent-watch-projects-refreshing">
-          <span>{t('agentWatch.projects.loading')}</span>
-        </div>
-      ) : null}
       {!result && nothingYet && (waitingForMachines || refreshing) ? (
-        <div className="gg-aw-placeholder">
-          {waitingForMachines ? t('agentWatch.machines.loading') : t('agentWatch.projects.loading')}
-        </div>
+        <AgentWatchLoading label={waitingForMachines ? t('agentWatch.machines.loading') : t('agentWatch.projects.loading')} />
       ) : null}
       {nothingYet && !waitingForMachines && !refreshing && !devicesError && failures.length === 0 ? (
-        <div className="gg-aw-placeholder" data-testid="agent-watch-projects-empty">
-          <div>{t('agentWatch.projects.empty')}</div>
-          {hostCount === 0 && <div>{platform.capabilities?.phoneAgentHost && phoneAgents ? tFlow('noHost') : t('agentWatch.projects.noMachines')}</div>}
-          {hostCount === 0 ? <PhoneHostSetupEntry /> : onCreate ? (
+        <AgentWatchEmpty testId="agent-watch-projects-empty" title={t('agentWatch.projects.empty')}
+          hint={hostCount > 0 ? undefined : platform.capabilities?.phoneAgentHost && phoneAgents ? tFlow('noHost') : t('agentWatch.projects.noMachines')}
+          action={hostCount === 0 ? <PhoneHostSetupEntry /> : onCreate ? (
             <Button variant="secondary" size="lg" onClick={onCreate} data-testid="agent-watch-empty-create">{tFlow('createSession')}</Button>
-          ) : null}
-        </div>
+          ) : undefined} />
       ) : null}
 
       {shownSections.map((section) => {
@@ -362,7 +364,7 @@ export const ProjectsPage = observer(function ProjectsPage({
               tabIndex={0}
               aria-expanded={!isCollapsed}
               data-testid="agent-watch-session-group-toggle"
-              leading={isCollapsed ? <ChevronRight /> : <ChevronDown />}
+              leading={<span className="gg-aw-group-fold">{isCollapsed ? <ChevronRight /> : <ChevronDown />}</span>}
               trailing={<>
                 {!isCollapsed && noteDevice && <MachineState device={noteDevice} error={errorOf.get(noteDevice.device_id)} />}
                 <span className="gg-aw-group-count">{section.count}</span>

@@ -6,8 +6,9 @@ export type ActiveSection =
   // Also the user's own connected apps in phone Settings.
   | 'connectors'
   | 'account'
-  | 'organization'
   | 'general'
+  // Phone only: everything a message needs to arrive, system permissions and Gugu's own switches.
+  | 'notifications'
   | 'data-import'
   | 'devices'
   // File storage and access is a primary destination beside Usage; existing deep links keep this key.
@@ -25,7 +26,7 @@ export type ActiveSection =
   | 'apps'
   // Legacy route only: the assistant's chat tools, part of its connected apps (in its App).
   | 'channels'
-  // #7199 手机当设备:云端的个人助理能用这台手机做哪些事。只在手机壳上(桌面的「这台电脑能做的事」在「设备」里)。
+  // #7199 手机当设备:云端的个人助理能用这台手机做哪些事。只在手机壳上(桌面的在「本机控制」里)。
   | 'phone'
   // Settings the session page holds (its own components draw them, product spec); only where a task host runs.
   | 'sessions'
@@ -54,10 +55,10 @@ export const SETTINGS_GROUPS: readonly { readonly id: SettingsGroupId; readonly 
   // #986:用量合并积分与活跃统计;手机也能看,只是不上传本机数据。
   // File storage remains beside Usage; personal harness subscriptions stay in the same group.
   // 它读的是这台电脑上装着的 Harness,由会话页那一侧画 ⇒ 只在有会话页的地方出现。
-  { id: 'account', sections: ['account', 'organization', 'usage', 'files', 'subscriptions'] },
+  { id: 'account', sections: ['account', 'usage', 'files', 'subscriptions'] },
   // product spec:桌面与手机同一页;这台机器读不读得到真值由 SettingsPanel 那道过滤决定。
   // 连接应用:the user's own connected apps.
-  { id: 'preferences', sections: ['general', 'data-import', 'connectors', 'interface', 'permissions', 'passwords', 'model', 'resource-monitor'] },
+  { id: 'preferences', sections: ['general', 'notifications', 'data-import', 'connectors', 'interface', 'permissions', 'passwords', 'model', 'resource-monitor'] },
   // agent 跑起来的那几样(会话的默认行为、仓库、浏览器)挨着「设备」。App 只在手机壳上:那里的 App 由
   // 这一页自己的 App 仓管(L9)。
   { id: 'work', sections: ['sessions', 'browser', 'devices', 'apps', 'phone'] },

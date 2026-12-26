@@ -176,8 +176,6 @@ export interface AgentInboxReaderDeps {
   recordAppFailure?: (input: { source: string; agentUserId: string; key: string; state: AppInboxFailure; error: string }) => Promise<void>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
-  /** The owner's automatic failure reply switch (default: identity.users.failure_auto_reply with this reader's token). */
-  failureAutoReply?: (agentUserId: string) => Promise<boolean>
   /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
   readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
   /** The agent's instructions now; default: its file on this machine (`agentInstructions.ts`). */
@@ -362,7 +360,7 @@ function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRo
 }
 
 /**
- * The failures the agent answers its senders with, as an automatic reply (owner switch `failure_auto_reply`). notAdmitted
+ * The failures the agent answers its senders with, as an automatic reply. notAdmitted
  * and undelivered are not answers: the messages are still waiting, and the sender's own bubble says so (systemNotice).
  */
 export function failureAnswersSender(reason: AgentFailureReason): boolean {
@@ -949,7 +947,8 @@ async function prepareMessage(
 /**
  * The room's rules, when the agent's session does not know them as they are now: they changed, or the room is new to
  * it since its session context was read (`groupRules.ts` toldRules). Read fresh each time, as `message_rules` reads
- * them: the group's owner can change them at any moment.
+ * them: the group's owner can change them at any moment. Rules that cannot be read do not hold the message back: it goes
+ * without them, nothing is recorded as told, and the room's next delivery reads them again.
  */
 async function groupRulesChangeFor(
   agentUserId: string,
@@ -962,7 +961,12 @@ async function groupRulesChangeFor(
     const rows = await identityRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId }, deps.accessToken, 'chat')
     return ((Array.isArray(rows) ? rows[0] : rows) ?? null) as ChatFactsRow | null
   })
-  const current = (await effectiveGroupRules(row.chatId, (chatId) => read(chatId, agentUserId))).trim()
+  const rules = await effectiveGroupRules(row.chatId, (chatId) => read(chatId, agentUserId)).catch((error: unknown) => {
+    log.warn({ agentUserId, chatId: row.chatId, messageId: row.id, err: errorText(error) }, 'group rules could not be read; this delivery goes without them')
+    return null
+  })
+  if (rules === null) return null
+  const current = rules.trim()
   if (rulesTold.get(row.chatId) === current) return null
   const change = groupRulesToTell(agentUserId, row.chatId, current)
   if (change) rulesTold.set(row.chatId, current)
@@ -1162,8 +1166,6 @@ async function discloseBatchFailure(
   }
   // Said only when every chat (and every App's) got its row: an App that failed leaves it unsaid.
   let said = byChat.size + byApp.size > 0
-  // The owner's switch: off, the agent answers no one in the chat.
-  const autoReply = await failureAutoReplyOn(agentUserId, reason, byChat.size, deps)
   // App 来源:失败交给那个 App 记(它自己的界面上给主人看),❌ 写成一条回复。没受理(游标没动、会重投)与受理了但那一轮失败分开记。
   for (const { source, key } of byApp.values()) {
     const state: AppInboxFailure = completionError === undefined || beforeAdmission ? 'undelivered' : 'turn_failed'
@@ -1184,12 +1186,10 @@ async function discloseBatchFailure(
     // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
     // The row is public: saying it about whispers alone would tell the chat who was whispered to (the rule
     // `discloseUndeliverable` follows). Left unsaid, the chat shows nothing of it: what is only the
-    // owner's is never drawn in a group's conversation (owner 12-17). The owner's switch off: the same.
-    const unsaid = chatMembers.every((member) => member.row.isWhisper) ? 'turn failure on whispers kept out of the public chat'
-      : autoReply ? null : 'automatic failure reply is off for this agent'
-    if (unsaid) {
+    // owner's is never drawn in a group's conversation (owner 12-17).
+    if (chatMembers.every((member) => member.row.isWhisper)) {
       said = false
-      log.warn({ agentUserId, chatId, messageIds: ids, reason }, unsaid)
+      log.warn({ agentUserId, chatId, messageIds: ids, reason }, 'turn failure on whispers kept out of the public chat')
       continue
     }
     const key = `${beforeAdmission ? 'delivery-rejected' : 'turn-failure'}:batch:${createHash('sha256').update([agentUserId, ...ids].join(',')).digest('hex').slice(0, 32)}`
@@ -1208,29 +1208,6 @@ async function discloseBatchFailure(
     }
   }
   return { said, reason }
-}
-
-/**
- * Whether the agent answers the people it cannot reply to (identity.users.failure_auto_reply, set on its detail page).
- * A read that fails is logged and taken as the product default, on: a lost setting must not silence the agent.
- */
-async function failureAutoReplyOn(agentUserId: string, reason: AgentFailureReason, chats: number, deps: AgentInboxReaderDeps): Promise<boolean> {
-  if (chats === 0 || !failureAnswersSender(reason)) return true
-  try {
-    if (deps.failureAutoReply) return await deps.failureAutoReply(agentUserId)
-    const query = new URLSearchParams({ select: 'failure_auto_reply', id: `eq.${agentUserId}` })
-    const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/users?${query}`, {
-      headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${deps.accessToken}`, 'Accept-Profile': 'identity' },
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status} ${await response.text().catch(() => '')}`)
-    const rows = await response.json() as Array<{ failure_auto_reply?: unknown }>
-    const value = Array.isArray(rows) ? rows[0]?.failure_auto_reply : undefined
-    if (typeof value !== 'boolean') throw new Error('no failure_auto_reply on the agent row')
-    return value
-  } catch (error) {
-    log.error({ agentUserId, err: errorText(error) }, 'failure auto-reply setting unreadable; answering as the default (on)')
-    return true
-  }
 }
 
 /** An error's message, also for a serialized one (session-life reports `{ name, message }`, not an Error). */

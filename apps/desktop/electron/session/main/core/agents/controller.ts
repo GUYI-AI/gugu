@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import type { InstallMethod } from '@gugu/session-core/deps';
 import type {
   DependencyId,
@@ -19,6 +18,7 @@ import { hostDependencyStore } from '../dependencies/host-dependency-store';
 import { providerOverrideSettings } from '../settings/provider-settings-service';
 import {
   buildAgentIconMap,
+  buildAgentMetadataList,
   buildManagementAgentPayloads,
   buildAgentPayload,
   buildAgentPayloads,
@@ -68,6 +68,9 @@ export const agentsController = createRPCController({
     await ensureAgentDependenciesProbed(mgr);
     return buildAgentPayloads(mgr.platform, mgr, enrichHostDep);
   },
+
+  /** The agents offered and what each can do, without looking for their CLIs: whether one is installed is `list`'s. */
+  listOffered: async () => buildAgentMetadataList(),
 
   /** 全量图标表 —— 每个注册过的家都有一份,与上架闸无关(见 buildAgentIconMap)。 */
   listIcons: async () => buildAgentIconMap(),
@@ -131,16 +134,7 @@ export const agentsController = createRPCController({
   cancelInstall: cancelAgentInstall,
   update: updateAgent,
 
-  uninstall: async (id: AgentProviderId, method?: InstallMethod) => {
-    const mgr = await getDependencyManager();
-    const result = await mgr.uninstall(id, method);
-    if (!result.success) return result;
-    const previous = await hostDependencyStore.getSelection('local', id);
-    await hostDependencyStore.setSelection('local', id,
-      previous?.registry ? { kind: 'auto', registry: previous.registry } : null);
-    await mgr.probe(id);
-    return result;
-  },
+  uninstall: async (id: AgentProviderId, method?: InstallMethod) => (await getDependencyManager()).uninstall(id, method),
 
   // ── Settings ─────────────────────────────────────────────────────────────────
 
@@ -164,8 +158,6 @@ export const agentsController = createRPCController({
   ): Promise<void> => {
     // undefined = no-op; null = explicit auto (clear override)
     if (selection === undefined) return;
-    // China build: a program of the person's own would run with whatever that program brings.
-    if (CN_BUILD && (selection?.kind === 'path' || selection?.kind === 'cli' || selection?.kind === 'pinned')) throw new Error('This edition runs its own command line tools');
     await hostDependencyStore.setSelection('local', id, selection);
     // ❌ 这里**不再**挨个通知各份派生缓存作废(#5605)。从前是三行 clear,漏掉第四份(模型目录)
     //    就让「换了一份拷贝」必须重启 app 才生效 —— 而那张「谁改了要记得通知谁」的表是

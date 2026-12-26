@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DEFAULT_BROWSER_PROFILE_ID, DEFAULT_BROWSER_PROFILES } from '@shared/browser'
 import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings'
 import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-session-autonomy'
+import { SESSION_STATUS_DEFAULT_MODEL } from '@shared/core/sessions/session-status-line'
 import { SESSION_TITLE_DEFAULT_MODEL } from '@shared/core/sessions/session-title-namer'
 import { TERMINAL_FONT_SIZE_DEFAULT } from '@shared/core/terminals/terminal-settings'
 
@@ -29,7 +30,8 @@ const SETTINGS_DEFAULTS = {
     idleCompaction: true,
     includeIssueContextByDefault: true,
     titleModel: SESSION_TITLE_DEFAULT_MODEL,
-    titleInstructions: ''
+    titleInstructions: '',
+    statusModel: SESSION_STATUS_DEFAULT_MODEL
   },
   notifications: {
     enabled: true,

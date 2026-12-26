@@ -31,7 +31,7 @@ final class GuguAgentRuntime {
             }
         }
         File home = new File(context.getNoBackupFilesDir(), "phone-agent-runtime/" + GuguAgentHostPolicy.owner(owner));
-        if (!home.isDirectory() && !home.mkdirs()) throw new IllegalStateException("无法创建手机智能体目录");
+        if (!home.isDirectory() && !home.mkdirs()) throw new IllegalStateException(context.getString(R.string.phone_agent_error_folder));
         ProcessBuilder builder = new ProcessBuilder(new File(context.getApplicationInfo().nativeLibraryDir, "libgugu_node.so").getPath(), new File(runtime, "agent.mjs").getPath());
         builder.directory(home);
         builder.environment().put("HOME", home.getPath());
@@ -41,6 +41,8 @@ final class GuguAgentRuntime {
         builder.environment().put("PI_PACKAGE_DIR", runtime.getPath());
         builder.environment().put("GUGU_AGENT_HOME", home.getPath());
         builder.environment().put("TZ", java.util.TimeZone.getDefault().getID());
+        // The host can start before the App has sent its language.
+        builder.environment().put("GUGU_SYSTEM_LANGUAGES", context.getResources().getConfiguration().getLocales().toLanguageTags());
         // Asset preparation can outlive the first check. Serialize the final launch
         // with the native closure seal; prepare never waits for drain under this lock.
         synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
@@ -52,7 +54,7 @@ final class GuguAgentRuntime {
     private static void copyAssets(Context context, String source, File destination) throws Exception {
         String[] entries = context.getAssets().list(source);
         if (entries != null && entries.length > 0) {
-            if (!destination.isDirectory() && !destination.mkdirs()) throw new IllegalStateException("无法准备手机运行时");
+            if (!destination.isDirectory() && !destination.mkdirs()) throw new IllegalStateException(context.getString(R.string.phone_agent_error_prepare));
             for (String entry : entries) copyAssets(context, source + "/" + entry, new File(destination, entry));
         } else {
             destination.getParentFile().mkdirs();

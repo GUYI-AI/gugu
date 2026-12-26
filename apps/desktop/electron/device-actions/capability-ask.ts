@@ -29,7 +29,7 @@ interface CapabilityAskInput {
 
 /** Null: go on with the call (connected now, or nothing to ask — the device answers for itself). Otherwise why it stops here. */
 export async function askForCapability(input: CapabilityAskInput): Promise<{ code: DeviceActionErrorCode; message: string } | null> {
-  const missing = input.runtime.ungrantedGroup(input.action)
+  const missing = await input.runtime.ungrantedGroup(input.action)
   if (!missing) return null
   const name = missing.groupTitle['en-US']
   const payload: DeviceCapabilityAsk = { group: missing.group, groupTitle: missing.groupTitle, action: input.action, requester: input.requester }

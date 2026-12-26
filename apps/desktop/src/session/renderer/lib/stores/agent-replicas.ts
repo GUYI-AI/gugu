@@ -9,6 +9,7 @@ import type {
   AgentPayload,
   AgentSettings,
   InstallSourceVersions,
+  OfferedAgent,
 } from '@shared/core/agents/agent-payload';
 import { codexClaimsChanged } from '@shared/core/session-import/codex-tasks';
 import { agentCapabilitiesChangedChannel } from '@shared/core/agents/agentEvents';
@@ -36,6 +37,14 @@ export const agentsMetadata = replica({
   read: (_owner, machine: Machine) => rpcOn(machine).agents.list() as Promise<AgentPayload[]>,
   // Another machine's list changes by what someone did in its terminal (no push).
   fresh: 30_000,
+});
+
+/** This computer's offered agents before their CLIs are looked for (another machine may be too old to have the call). */
+export const offeredAgents = replica({
+  name: 'offeredAgents',
+  ...ofMachine,
+  read: (_owner, _machine: null) => rpc.agents.listOffered() as Promise<OfferedAgent[]>,
+  fresh: Infinity,
 });
 
 export const managementAgents = replica({

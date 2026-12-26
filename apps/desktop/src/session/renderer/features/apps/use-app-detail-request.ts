@@ -6,20 +6,18 @@ import { useInstalledApps } from '@renderer/features/apps/installed-apps';
 import { marketEntry } from '@renderer/features/apps/market-replicas';
 import type { MarketSubject } from '@renderer/features/settings/components/apps-settings-derive';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { hasMarket, type AppsLocation } from './apps-location';
+import type { AppsLocation } from './apps-location';
 
 /**
  * The App page a location names, made drawable: a link names only the App, so this settles which page (its settings
  * when installed here, else its market page) and reads the market page's subject when the list has not got it. A page
  * already settled and drawn asks nothing, so background market refreshes do not reopen a page the person left.
  */
-export function useAppDetailRequest({ page, deviceId, ready, host, hasSubject, onPage, onSubject, onNoMarket, rootRef }: {
+export function useAppDetailRequest({ page, deviceId, ready, host, hasSubject, onPage, onSubject, rootRef }: {
   page: AppsLocation['detail']; deviceId?: string; ready: boolean; host: AppsHost;
   hasSubject: (appId: string) => boolean;
   onPage: (page: 'manage' | 'market') => void;
   onSubject: (subject: MarketSubject) => void;
-  /** The link led to a market this build does not have: there is no page for it, and asking again cannot make one. */
-  onNoMarket: () => void;
   rootRef: RefObject<HTMLDivElement | null>;
 }) {
   // What is installed on that host, read when the request is taken (a later list does not reopen the page).
@@ -53,11 +51,7 @@ export function useAppDetailRequest({ page, deviceId, ready, host, hasSubject, o
       onSubject({ manifest: entry.manifest, cloud: entry.cloud, installRef: entry.ref });
       if (!page.page) onPage('market');
     };
-    void open().catch((error: unknown) => {
-      if (cancelled) return;
-      toast({ title: messageForUser(error), variant: 'destructive' });
-      if (!hasMarket('market')) onNoMarket();
-    });
+    void open().catch((error: unknown) => { if (!cancelled) toast({ title: messageForUser(error), variant: 'destructive' }); });
     return () => { cancelled = true; };
     // A new page (another App, or a link settled) is a new request; the callbacks are the card's, fresh each render.
   }, [appId, page?.page, settled, ready, known, host, deviceId]);

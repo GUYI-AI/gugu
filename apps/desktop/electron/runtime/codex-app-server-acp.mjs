@@ -588,9 +588,9 @@ const EFFORT_LADDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
  */
 function nearestSupportedEffort(wanted, supported) {
   if (supported.includes(wanted)) return wanted
-  const wantedRank = EFFORT_LADDER.indexOf(wanted)
-  // 阶梯之外的词谈不上远近(codex 哪天加个新词就会走到这里),退回它自己列的第一档。
-  if (wantedRank < 0) return supported[0] ?? null
+  // A word outside the ladder (`persistent` is a way of working, not a depth; codex may add others) counts as High:
+  // its first listed level can be `none`, which would switch thinking off for the person.
+  const wantedRank = EFFORT_LADDER.indexOf(EFFORT_LADDER.includes(wanted) ? wanted : 'high')
   let best = null
   let bestDistance = Infinity
   for (const effort of supported) {
@@ -603,6 +603,16 @@ function nearestSupportedEffort(wanted, supported) {
     }
   }
   return best ?? supported[0] ?? null
+}
+/**
+ * A model that lists no levels runs with none named. Codex keeps the thread's last one across a model change and a
+ * resume, and `effort: null` leaves it there (0.180.0): a collaboration mode without one is what clears it.
+ * @param {string} threadId @param {string} model
+ */
+async function dropEffort(threadId, model) {
+  await appRequest('thread/settings/update', { threadId,
+    collaborationMode: { mode: 'default', settings: { model, reasoning_effort: null, developer_instructions: null } } })
+  selectedEffort = null
 }
 /** @param {string | null} selected @param {readonly CatalogModel[]} models */
 function modelConfigOptions(selected, models) {
@@ -1022,7 +1032,7 @@ async function startAppAttempt(servers) {
       executable: codexBin, nativeVersion: codexVersionFromUserAgent(initialized?.userAgent),
       appVersion: process.env.GUGU_APP_VERSION, mode: 'acp-stdio', phase: 'initialized', versionSource: 'initialize',
     })) + '\n')
-    autoReviewSupported = process.env.GUGU_CODEX_AUTO_REVIEW !== '0' && supportsCodexAutoReview(initialized?.userAgent)
+    autoReviewSupported = supportsCodexAutoReview(initialized?.userAgent)
   } catch (error) {
     if (app && (app.exitCode !== null || app.signalCode !== null) && !(app.stdout.readableEnded && app.stderr.readableEnded)) await new Promise(resolve => app.once('close', resolve))
     error.stderrTail = startupStderr()
@@ -2742,7 +2752,7 @@ async function resumeAcpSession(id, params) {
   const modes = await probePermissionModes(params.cwd, activePermissionProfile)
   // ⚠️ Resuming returns effective model and reasoningEffort at the top level. result.thread lacks both. Updates use effort, not reasoningEffort.
   const resumedModel = String(resumed?.model ?? '').trim() || null
-  const resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
+  let resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
   // A timed-out load can finish replay after its retry. Keep the latest load's settings.
   // 回包照旧要发(宿主还等着这个 id),但共享状态只让当前那一代写。
   // A timed-out load may reach this write after its retry. Always return its RPC reply, but an old generation cannot overwrite the current state.
@@ -2754,6 +2764,10 @@ async function resumeAcpSession(id, params) {
   }
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
   const models = await modelCatalogOnce()
+  if (generation === loadGeneration && resumedModel && resumedEffort && models.find((model) => model.id === resumedModel)?.efforts.length === 0) {
+    await dropEffort(sessionId, resumedModel)
+    resumedEffort = null
+  }
   const resumedTurnId = activeTurnIdFromThread(resumed)
   if (resumedTurnId) beginCycle(resumedTurnId)
   sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
@@ -2936,6 +2950,8 @@ async function setAcpModelOption(id, params, configId) {
       selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)
       if (selectedEffort) {
         await appRequest('thread/settings/update', { threadId: sessionId, effort: selectedEffort })
+      } else {
+        await dropEffort(sessionId, wantedValue)
       }
     }
   } else {

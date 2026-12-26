@@ -26,6 +26,14 @@ export function assertNoDeliveryEnvelopeInPersistedText(value: string | undefine
   }
 }
 
+/**
+ * Where a session came from, when it did not come from a person: a session here, one on another machine, an App. The host
+ * works these out itself; they are not part of what a client can ask for (`CreateSessionParams`), so no page can claim
+ * an ancestry. An App is not a session, so it has its own field instead of borrowing a session's id; none set = a person.
+ */
+export type InternalSessionRelations = Pick<BuildSessionRowInput,
+  'parentSessionId' | 'parentRemote' | 'spawnedBySessionId' | 'spawnedByExtensionId' | 'spawnedByRemote' | 'activitySourceLinks'>;
+
 type BuildSessionRowInput = {
   id: string;
   projectId: string;
@@ -61,8 +69,10 @@ type BuildSessionRowInput = {
   birthGroup?: BirthGroup;
   /** The expert its agent is born carrying, put on at its identity's first mint. */
   birthExpert?: BirthExpert;
-  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
+  /** Required: the task's one name (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
+  /** The identity bound before this row was written (a creation in a chat). */
+  agentUserId?: string;
   parentSessionId?: string | null;
   /** 父会话在别的机器上(config `parentRemote`);与 parentConversationId 一起由 `storedParent` 给出。 */
   parentRemote?: { deviceId: string; sessionId: string };
@@ -75,6 +85,8 @@ type BuildSessionRowInput = {
   spawnedByExtensionId?: string | null;
   /** 由另一台机器上的会话派出来的(config `spawnedByRemote`);本机的两个外键装不下它。 */
   spawnedByRemote?: { deviceId: string; sessionId: string; agentUserId?: string; name?: string };
+  /** The chat messages this session's work answers (`source_link`). */
+  activitySourceLinks?: string[];
   /**
    * 这一行落库时是否**已经认领了首次启动**。
    * 落库后立刻自己 spawn 的路径(attachAgentToSession)认领 = 写下 session_id;
@@ -178,8 +190,10 @@ function configAtBirth(
     ...birthGroupConfig(input.birthGroup),
     ...birthExpertConfig(input.birthExpert),
     agentDisplayName,
+    ...(input.agentUserId && { agentUserId: input.agentUserId }),
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
     ...(input.parentRemote && { parentRemote: input.parentRemote }),
+    ...(input.activitySourceLinks && { activitySourceLinks: input.activitySourceLinks }),
     ...forkConfigAtBirth(input),
     // An imported session's record stays where it was imported from: its place is known from birth.
     ...(input.origin?.kind === 'import' && input.origin.recordPath

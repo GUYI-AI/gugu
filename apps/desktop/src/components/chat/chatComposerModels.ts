@@ -13,7 +13,9 @@ export interface ChatMessageComposerProps {
   beforeSend?: () => Promise<void>
   /** Resolves with the last file's message once they are on screen (a text sent with them waits for it); throws if none were kept. */
   onSendAttachments?: (files: File[], opts?: { toUserIds?: string[] | null; replyToMessageId?: string | null; isWhisper?: boolean; caption?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; readOnly?: ReadonlySet<File>; smaller?: ReadonlyMap<File, Promise<File>>; isSticker?: true }) => Promise<string | undefined | void>
-  quoteContent?: { messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource; attachment?: ParsedAttachment } | null
+  quoteContent?: { messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource; attachment?: ParsedAttachment
+    /** Restored from disk: only the message's id and audience are held (`stored`); `unloaded` = it is not at hand. */
+    stored?: true; unloaded?: true } | null
   onQuoteConsumed?: () => void
   mentionToInsert?: { id: string; name: string; keepSelection?: true } | null
   onMentionInserted?: () => void
@@ -29,9 +31,6 @@ export interface ChatMessageComposerProps {
   disabled?: boolean
   disabledReason?: string
   placeholder?: string
-  // @@@whisper (#820) — 悄悄话模式：设置后显示 banner + 发送带 isWhisper/toUserIds。
-  whisperTarget?: { userId: string; displayName: string } | null
-  onExitWhisper?: () => void
   hidden?: boolean
   entryActive?: boolean
   /** The owning phone message surface can close this composer without touching its draft. */
@@ -41,3 +40,8 @@ export interface ChatMessageComposerProps {
   /** Lay out the phone transcript above the dock while an inline picker is open. */
   onPhonePanelOpenChange?: (open: boolean) => void
 }
+
+/** Whom the composer is whispering to, resolved from its draft, and the way out. */
+export type ComposerAudience = { whisperTarget?: { userId: string; displayName: string } | null; onExitWhisper?: () => void
+  /** Why what is in the box may not go to whom it is addressed now; it stays in the box. */
+  heldBack?: string }

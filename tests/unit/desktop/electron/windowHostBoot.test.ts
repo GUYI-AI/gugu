@@ -1,3 +1,4 @@
+import { connect } from 'node:net'
 import { join } from 'node:path'
 /**
  * Accounts in their own processes: the window boots no session host and answers only the requests the routing table
@@ -49,6 +50,8 @@ const state = await import('../../../../apps/desktop/electron/session/main/core/
 const { appsRoot, appsService } = await import('../../../../apps/desktop/electron/session/main/core/apps/apps-root')
 const { bootWindowHost, windowRouter, setWindowAppAccount } = await import('../../../../apps/desktop/electron/session/main/window-host-boot')
 const { NAMESPACE_ROUTES, windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
+const { setDirectTerminalResolver } = await import('../../../../apps/desktop/electron/session/main/core/pty/direct-terminal/controller')
+const { remotePortsController } = await import('../../../../apps/desktop/electron/session/main/core/pty/direct-terminal/port-forward-controller')
 
 const ipcMain = {
   handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => { handled.set(channel, handler) },
@@ -108,6 +111,30 @@ describe('window host (accounts in their own processes)', () => {
     expect(page.release).toHaveBeenCalledTimes(2)
     expect(() => appsService()).toThrow('No account')
     page.ids.clear()
+  })
+
+  it('closes open port forwards when another account is shown, and only then', async () => {
+    const forward = { deviceId: 'computer', sessionId: 'session', remotePort: 47311, holder: 'tab' }
+    const answers = (port: number) => new Promise<boolean>(done => {
+      const socket = connect(port, '127.0.0.1', () => { socket.destroy(); done(true) }).once('error', () => done(false))
+    })
+    // Instead of ssh: a program that listens on the local port. Only the first account has this computer.
+    let account = 'first'
+    setDirectTerminalResolver(async ({ purpose }) => account !== 'first' || purpose?.kind !== 'forward' ? null : {
+      command: process.execPath, args: ['-e', `require('net').createServer().listen(${purpose.localPort}, '127.0.0.1')`],
+      label: 'computer', classifyExit: () => ({ reason: 'network' }),
+    } as never)
+    setWindowAppAccount(account)
+    const opened = await remotePortsController.open(forward)
+    if (!opened.success) throw new Error('not opened')
+    const { localPort } = opened.data
+    setWindowAppAccount(account)
+    expect(await answers(localPort)).toBe(true)
+    setWindowAppAccount(account = 'second')
+    await vi.waitFor(async () => expect(await answers(localPort)).toBe(false))
+    expect(await remotePortsController.open(forward)).toMatchObject({ success: false, error: { reason: 'not-direct' } })
+    setDirectTerminalResolver(null)
+    setWindowAppAccount(null)
   })
 
   it('refuses a window row that names no procedure of the session host', () => {

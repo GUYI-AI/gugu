@@ -39,6 +39,8 @@ process.on('unhandledRejection', (reason: unknown) => {
 void import('./sessionpage/host-api/host-boot').then(({ startHeadlessSessionHost }) => startHeadlessSessionHost({
   installEgress: async () => {
     // Before anything reaches the network (the shim is in place, so the egress module may import electron).
+    const { HostLocaleStore, environmentLanguages, installHostLocaleStore } = await import('./foundation/host-locale-store')
+    installHostLocaleStore(new HostLocaleStore(environmentLanguages))
     const { installHostEgress } = await import('./egress/install')
     installHostEgress()
   },

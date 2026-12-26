@@ -31,6 +31,17 @@ describe('tool row projection', () => {
     expect(project(call, new Set(['other'])).awaitingPermission).toBe(false);
   });
 
+  it("names a phone agent's file read by the file it opened", () => {
+    const call = { ...fixture, kind: 'mcp-tool-call', server: 'gugu', tool: 'phone_file_read', rawInput: '{"file_path":"sales.csv"}' } as ToolNode;
+    expect(project(call)).toMatchObject({ name: translate('transcript.read'), inputSummary: 'sales.csv' });
+  });
+
+  it("names Gugu's own guide by what it is and its topic, and another server's tool of that name as an MCP tool", () => {
+    const call = (server: string): ToolNode => ({ ...fixture, kind: 'mcp-tool-call', server, tool: 'guide_read', rawInput: '{"topic":"pages"}' });
+    expect(project(call('gugu'))).toMatchObject({ name: translate('transcript.guide'), inputSummary: 'pages' });
+    expect(project(call('other'))).toMatchObject({ name: translate('transcript.mcp'), inputSummary: 'other, guide_read' });
+  });
+
   it('keeps provider summary and output ahead of raw fallbacks while retaining the raw request', () => {
     const call: ToolNode = {
       ...fixture, kind: 'unknown-tool-call', name: '', toolKind: 'other', inputSummary: 'provider summary',

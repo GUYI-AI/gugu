@@ -10,7 +10,7 @@ const item = (id: string, name: string): PasswordItem => ({
   reference: { id, version: 1, epoch: 'e' }, name, origin: `https://${id}.example`, maskedAccount: '', accountSecret: false,
   hasPassword: true, fields: [], grants: [], sites: [],
 })
-const snapshotOf = (...items: PasswordItem[]): PasswordSnapshot => ({ items, approvals: [], saves: [] })
+const snapshotOf = (...items: PasswordItem[]): PasswordSnapshot => ({ items, approvals: [], saves: [], canReveal: true })
 
 /** This device's vault as the renderer sees it: answers commands, pushes "changed" to its listeners. */
 function fakeVault(answer: (command: PasswordUiCommand) => Promise<PasswordUiReply>) {
@@ -66,6 +66,37 @@ describe('Settings → 密码 reads the vault as a reading fed by its push', () 
     await act(async () => { retry.click() })
     await waitForCondition(() => text().includes('GitHub'), 'retry did not read again')
     expect(snapshotReads(vault.invoke)).toBe(2)
+  })
+
+  describe('passwords whose files are gone', () => {
+    const page = () => harness.container.querySelector('[data-testid="password-missing"]')
+    const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(entry => entry.textContent === label).at(-1)
+    const shown = async (code: string, then: (command: PasswordUiCommand) => PasswordUiReply = () => ({ ok: false, code })) => {
+      let reply: PasswordUiReply = { ok: false, code }
+      const vault = fakeVault(async command => command.type === 'snapshot' ? reply : then(command))
+      await render(); await waitForCondition(() => page() !== null, 'page not drawn')
+      return { ...vault, back: async () => { reply = { ok: true, snapshot: snapshotOf(item('a', 'GitHub')) }; await vault.push() }, asked: (type: string) => vault.invoke.mock.calls.filter(([command]) => command.type === type).length }
+    }
+    it('starts empty only after it was asked', async () => {
+      const vault = await shown('DATA_MISSING', () => ({ ok: true, snapshot: snapshotOf() }))
+      await clickElement(button('从空白开始')!); await clickElement(button('取消')!)
+      expect(vault.asked('start-empty')).toBe(0)
+      await clickElement(button('从空白开始')!)
+      expect(document.querySelector('[data-testid="password-start-empty"]')).not.toBeNull()
+      await clickElement(button('从空白开始')!)
+      await waitForCondition(() => page() === null, 'page still there')
+      expect(vault.asked('start-empty')).toBe(1); expect(document.querySelector('[data-testid="password-start-empty"]')).toBeNull()
+    })
+    it.each([['DATA_MISSING_SYNCED', '连上网络后会自动从云端恢复'], ['DATA_MISSING_UNOPENED', '云端存有你的密码，但暂时恢复不了']])('only offers to try again where the cloud has them (%s), and draws them once they are back', async (code, words) => {
+      const vault = await shown(code)
+      expect(text()).toContain(words)
+      expect(button('从空白开始')).toBeUndefined()
+      await clickElement(button('重试')!)
+      expect(vault.asked('retry')).toBe(1); expect(page()).not.toBeNull(); expect(document.querySelector('[role="alert"]')).toBeNull()
+      await vault.back()
+      await waitForCondition(() => text().includes('GitHub'), 'list not drawn')
+      expect(page()).toBeNull(); expect(document.querySelector('[role="alert"]')).toBeNull()
+    })
   })
 
   it('shares one read and one feed with the other surfaces that show the vault', async () => {
@@ -233,6 +264,115 @@ describe('credential editing and detail', () => {
       requestId: 'req-update',
     })
     await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not reopened')
+  })
+
+  it('keeps what was typed when it was not saved, says why, and saves it at the next try', async () => {
+    const answers: PasswordUiReply[] = [{ ok: false, code: 'REPLACED' }]
+    const vault = fakeVault(async (command) => command.type === 'save' && answers.shift() || { ok: true, snapshot: snapshotOf(item('login', 'Login')) })
+    await render()
+    await waitForCondition(() => text().includes('Login'), 'list not drawn')
+    await clickElement([...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '添加')!)
+    await typeInto(findElement<HTMLInputElement>('input[aria-label="网址"]'), 'https://login.example')
+    await typeInto(findElement<HTMLInputElement>('input[aria-label="密码"]'), 'canary-typed')
+    await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+    await waitForCondition(() => text().includes('刚才的改动没有保存'), 'reason not shown')
+    await vault.push()
+    expect(findElement<HTMLInputElement>('input[aria-label="密码"]').value).toBe('canary-typed')
+    await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'not saved at the second try')
+    expect(vault.invoke.mock.calls.map(([command]) => command).filter(command => command.type === 'save').map(command => command.password)).toEqual(['canary-typed', 'canary-typed'])
+  })
+
+  describe('a password typed and not saved is gone', () => {
+    const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(entry => entry.textContent === label)!
+    const password = () => findElement<HTMLInputElement>('input[aria-label="密码"]')
+    const notSaved = async (key?: string) => {
+      let sync: PasswordSnapshot['sync']
+      const vault = fakeVault(async (command) => command.type === 'save' ? { ok: false, code: 'REPLACED' } : { ok: true, snapshot: { ...snapshotOf(item('login', 'Login')), sync } })
+      await render(createNode(PasswordSection, { key }))
+      await waitForCondition(() => text().includes('Login'), 'list not drawn')
+      await clickElement(button('添加'))
+      await typeInto(findElement<HTMLInputElement>('input[aria-label="网址"]'), 'https://login.example')
+      await typeInto(password(), 'canary-typed')
+      await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+      await waitForCondition(() => text().includes('刚才的改动没有保存'), 'reason not shown')
+      expect(password().value).toBe('canary-typed')
+      return { vault, set: async (next: PasswordSnapshot['sync']) => { sync = next; await vault.push() } }
+    }
+    const emptyForm = async () => {
+      await waitForCondition(() => text().includes('Login'), 'list not drawn')
+      expect(document.body.innerHTML).not.toContain('canary-typed')
+      await clickElement(button('添加'))
+      expect(password().value).toBe('')
+    }
+    it('once the form is closed', async () => {
+      await notSaved()
+      await clickElement(button('取消'))
+      await emptyForm()
+    })
+    it('once the page is left', async () => {
+      await notSaved()
+      await render(createNode('div'))
+      await render()
+      await emptyForm()
+    })
+    it('once the passwords are locked', async () => {
+      const { set } = await notSaved()
+      await set({ state: 'joining' })
+      await waitForCondition(() => harness.container.querySelector('[data-testid="password-unlock-settings"]') !== null, 'not locked')
+      expect(harness.container.querySelector('[data-testid="password-form"]')).toBeNull()
+      await set(undefined)
+      await emptyForm()
+    })
+    // App.tsx draws the whole page anew for another account (ViewStateGate, keyed by it).
+    it('once another account is shown', async () => {
+      await notSaved('account-a')
+      await render(createNode(PasswordSection, { key: 'account-b' }))
+      await emptyForm()
+    })
+  })
+
+  it('keeps an edit open when its credential is gone, and adds it as a new one', async () => {
+    const credential = item('example', 'Example credential')
+    let state = snapshotOf(credential)
+    const vault = fakeVault(async () => ({ ok: true, snapshot: state }))
+    await render()
+    await waitForCondition(() => text().includes(credential.name), 'list not drawn')
+    await clickElement(findElement('[data-testid="password-settings"] [role="button"]'))
+    await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not opened')
+    await clickElement([...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '编辑')!)
+    await typeInto(findElement<HTMLInputElement>('input[aria-label="密码"]'), 'canary-edit')
+    state = snapshotOf(item('other', 'Other'))
+    await vault.push()
+    expect(findElement<HTMLInputElement>('input[aria-label="密码"]').value).toBe('canary-edit')
+    // It says what saving will do now.
+    expect(findElement('[data-testid="password-form"] button[type="submit"]').textContent).toBe('添加')
+    await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
+    const saved = vault.invoke.mock.calls.map(([command]) => command).findLast(command => command.type === 'save')
+    expect(saved).toMatchObject({ password: 'canary-edit', reference: undefined })
+  })
+
+  it('has no button to show a value on a computer that cannot check who is at it, and says once where there is one', async () => {
+    const secret = (id: string) => ({ id, name: id, secret: true })
+    const kept = { ...item('example', 'Example credential'), accountSecret: true, maskedAccount: 'm***', fields: [secret('PIN'), secret('Key')] }
+    const open = async (credential: PasswordItem, canReveal: boolean) => {
+      const vault = fakeVault(async () => ({ ok: true, snapshot: { ...snapshotOf(credential), canReveal } }))
+      await render()
+      await waitForCondition(() => text().includes('Example credential'), 'list not drawn')
+      await clickElement(findElement('[data-testid="password-settings"] [role="button"]'))
+      await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not opened')
+      return vault
+    }
+    const rows = () => [...harness.container.querySelectorAll('[data-testid="password-detail"] *')].filter(node => node.childElementCount === 0 && node.textContent === '只有 Mac 上的咕咕能显示原文')
+    const buttons = () => harness.container.querySelectorAll('button[aria-label^="显示"]').length
+    const vault = await open(kept, false)
+    expect(rows()).toHaveLength(1); expect(rows()[0]!.parentElement!.textContent).toContain('密码'); expect(buttons()).toBe(0)
+    vault.invoke.mockImplementation(async () => ({ ok: true, snapshot: snapshotOf(kept) }))
+    await vault.push()
+    await waitForCondition(() => buttons() === 4, 'buttons not drawn'); expect(rows()).toHaveLength(0)
+    vault.invoke.mockImplementation(async () => ({ ok: true, snapshot: { ...snapshotOf({ ...kept, hasPassword: false, accountSecret: false, account: 'me' }), canReveal: false } }))
+    await vault.push()
+    await waitForCondition(() => rows().length === 1, 'not said without a password'); expect(rows()[0]!.parentElement!.textContent).toContain('PIN')
   })
 
   it('drops a revealed value when the record version changes and returns to the list on removal', async () => {

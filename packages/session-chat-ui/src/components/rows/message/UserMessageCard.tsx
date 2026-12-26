@@ -393,7 +393,7 @@ function UserMessageTail(view: UserMessageViewProps) {
         <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
           gap={actionGap(layout())}
           collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
-          generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} agent={props.data.role === 'assistant' || ((facts) => facts?.fromType === 'agent' || Boolean(facts?.fromId?.startsWith('session:')))(props.data.guguDelivery?.segments[0]?.facts)} vars={props.vars} />
+          generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
       </Show>
     </>
   );

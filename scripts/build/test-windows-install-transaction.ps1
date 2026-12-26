@@ -15,7 +15,6 @@ $results = @()
 $priorTemp = $env:TEMP; $priorTmp = $env:TMP
 $priorEntry = $env:GUGU_INSTALLER_ENTRY; $priorHelper = $env:GUGU_INSTALLER_HELPER; $priorRequest = $env:GUGU_INSTALLER_REQUEST
 $links = Join-Path $root 'links.ini'
-$product = 'Gugu'
 $failLog = Join-Path $root 'installer\fixture.log'
 $package = Join-Path $root 'app-x64.zip'
 # The installer runs the helper from its plugin directory, next to NSIS's 32-bit System.dll; run it from such a directory.
@@ -29,7 +28,7 @@ function Invoke-Phase($phase, [int]$expected = 0) {
     $ErrorActionPreference='Continue' # Expected fault cases intentionally write native stderr.
     Push-Location $plugins
     $request = Join-Path $root 'request.ini'
-    [IO.File]::WriteAllText($request, "[transaction]`r`nPhase=$phase`r`nTarget=$target`r`nAppId=$app`r`nExecutable=fixture.exe`r`nProductName=$product`r`nVersion=0.3.5`r`nInstallKey=$key`r`nUninstallKey=$uninstall`r`nMode=CurrentUser`r`nLinkManifest=$links`r`nPackage=$package`r`nFailureLog=$failLog`r`n", [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllText($request, "[transaction]`r`nPhase=$phase`r`nTarget=$target`r`nAppId=$app`r`nExecutable=fixture.exe`r`nVersion=0.3.5`r`nInstallKey=$key`r`nUninstallKey=$uninstall`r`nMode=CurrentUser`r`nLinkManifest=$links`r`nPackage=$package`r`nFailureLog=$failLog`r`n", [Text.Encoding]::Unicode)
     $env:GUGU_INSTALLER_ENTRY = $Entry
     $env:GUGU_INSTALLER_HELPER = $Helper
     $env:GUGU_INSTALLER_REQUEST = $request
@@ -311,21 +310,6 @@ try {
   Invoke-Phase prepare # A partial old application can have lost its manifest.
   Invoke-Phase rollback
   $results += 'partial residue with authentic Gugu product identity is recognized without a manifest'
-
-  # An edition with its own name recognizes its own residue by the product its installer passes, and only then.
-  $otherExe = Join-Path $root 'other-payload.exe'
-  Add-Type -TypeDefinition '[assembly:System.Reflection.AssemblyCompany("Gugu")][assembly:System.Reflection.AssemblyProduct("Example Edition")] public class OtherEditionPayload { public static void Main() {} }' -OutputAssembly $otherExe -OutputType ConsoleApplication
-  Copy-Item $otherExe (Join-Path $target 'fixture.exe') -Force
-  New-Item -ItemType Directory -Path (Join-Path $target 'resources\app') -Force | Out-Null
-  [IO.File]::WriteAllText((Join-Path $target 'resources\app\package.json'), '{"name":"fixture","productName":"Example Edition","version":"0.3.4","main":"dist-electron/main.js"}')
-  Invoke-Phase prepare 4
-  $product = 'Example Edition'
-  Invoke-Phase prepare
-  Invoke-Phase rollback
-  $product = 'Gugu'
-  Remove-Item -LiteralPath (Join-Path $target 'resources') -Recurse -Force
-  Copy-Item $ownedExe (Join-Path $target 'fixture.exe') -Force
-  $results += 'residue of a differently named edition is recognized only by its own installer'
 
   # An older installer kept its stage inside the journal and recorded none; recovery removes it with the journal.
   Invoke-Phase prepare

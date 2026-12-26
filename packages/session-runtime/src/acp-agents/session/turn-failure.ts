@@ -1,4 +1,4 @@
-import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, upstreamSaid, type AdapterExit, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
+import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, isReplyCut, upstreamSaid, type AdapterExit, type HelpLink, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { errorDetail, type SerializedError } from '@gugu/session-shared';
 import { redactSecrets } from '@gugu/session-shared/logger';
@@ -34,6 +34,8 @@ type TurnFailureFact =
       closeRequested?: boolean;
       /** 这一轮来要票、咕咕没签出来的原因码(宿主递进来的,见 SessionCell.noteCredentialRefusal)。 */
       credentialRefusal?: string | null;
+      /** The page the harness's own record gives for lifting this refusal (antigravity: its log). */
+      helpLink?: HelpLink;
     }
   /**
    * 适配器进程在回合还开着的时候退出了。
@@ -204,10 +206,12 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
       kind: 'error',
       reason: 'prompt_failed',
       ...(detail ? { detail } : {}),
-      ...(signInRequired ? { signInRequired: true } : {}),
-      ...(signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
+      ...(signInRequired ? { signInRequired: true, ...(isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}) } : {}),
       ...(said ? { said } : {}),
+      ...(isReplyCut(fact.cause.message) ? { replyCut: true } : {}),
+      ...(fact.helpLink ? { helpLink: fact.helpLink } : {}),
     },
-    provisional,
+    // A refusal the harness recorded a page for is its own word, so final: a later process exit keeps the page.
+    provisional: provisional && !fact.helpLink,
   };
 }

@@ -119,7 +119,7 @@ export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, childr
 }
 
 export function MarketDetailCard({
-  titleId, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, children,
+  titleId, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, uninstallLabel, children,
 }: {
   titleId?: string;
   name: string;
@@ -131,6 +131,8 @@ export function MarketDetailCard({
   subtitle?: ReactNode;
   notice?: ReactNode;
   onUninstall?: () => void;
+  /** `onUninstall`'s words, where nothing on a computer is uninstalled. */
+  uninstallLabel?: string;
   children?: ReactNode;
 }) {
   const { translate } = useSessionMessages();
@@ -168,7 +170,7 @@ export function MarketDetailCard({
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem variant="destructive" onClick={onUninstall} data-testid="market-detail-uninstall">
                       <Trash2 aria-hidden />
-                      {translate('apps.uninstallAction')}
+                      {uninstallLabel ?? translate('apps.uninstallAction')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

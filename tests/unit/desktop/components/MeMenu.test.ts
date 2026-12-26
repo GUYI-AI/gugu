@@ -2,12 +2,14 @@
 // 界面减法 #51: the far-left rail is gone; my avatar at the foot of the sidebar (a MeSlot the session page leaves) opens my
 // menu, which holds the rail's places: 联系人, 市场, the dock's Apps, 设置.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { MeHost } from '../../../../apps/desktop/src/components/me/MeMenu'
 import { ME_SLOT_PREFIX } from '../../../../apps/desktop/src/components/me/MeSlot'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { act } from 'react'
+import type { ManagedMenu } from '../../../../apps/desktop/edition-api/contract/renderer'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const dock = vi.hoisted(() => ({ apps: [] as { extensionId: string; name: string; kind: string; iconDataUrl: null }[] }))
@@ -15,7 +17,13 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-a
   ...await original<object>(),
   useInstalledApps: () => ({ state: 'value', value: { dockedApps: dock.apps, manifestFor: () => null, isEnabled: () => false, quit: [], allTabContributions: [] } }),
 }))
-beforeEach(() => { dock.apps = [] })
+// What an edition serving an organization account hands the menu; null, as the community edition answers, for every other test.
+const organization = vi.hoisted(() => ({ menu: null as null | ManagedMenu }))
+vi.mock('@gugu/edition/renderer', async original => {
+  const { edition } = await original<typeof import('@gugu/edition/renderer')>()
+  return { edition: { ...edition, me: { ...edition.me, useMenu: () => organization.menu } } }
+})
+beforeEach(() => { dock.apps = []; organization.menu = null })
 
 installShellSlots()
 const auth = { id: 'u1', email: 'u@e.com', nickname: 'Yang' }
@@ -65,6 +73,24 @@ describe('my menu at the foot of the sidebar', () => {
       expect(onTabChange).toHaveBeenCalledWith('settings')
     } finally {
       harness.cleanup()
+    }
+  })
+
+  it('反馈 is a button of its own on 设置\'s line: it opens feedback and not the settings', async () => {
+    const opened = vi.fn()
+    window.addEventListener(UI_EVENTS.sessionpageOpenFeedback, opened)
+    const { harness, onTabChange } = await renderMe()
+    try {
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      const feedback = byTestId('me-feedback')!
+      expect(feedback.tagName).toBe('BUTTON')
+      expect(feedback.parentElement!.closest('button'), 'no button inside a button').toBeNull()
+      expect(feedback.getAttribute('aria-label')).toBe('问题反馈')
+      await clickElement(feedback)
+      expect(opened).toHaveBeenCalledTimes(1)
+      expect(onTabChange).not.toHaveBeenCalled()
+    } finally {
+      harness.cleanup(); window.removeEventListener(UI_EVENTS.sessionpageOpenFeedback, opened)
     }
   })
 
@@ -124,6 +150,12 @@ describe('剩余积分 in my menu', () => {
     expect(menuCredits({ state: 'value', balance: null, power: null } as never)).toBeNull()
     expect(menuCredits({ state: 'unknown', balance: null, power: null } as never)).toBeUndefined()
   })
+
+  it('is low on the one low-balance line, over what is shown: under 1, and not at 0 or unread', async () => {
+    const { menuCreditsLow } = await import('../../../../apps/desktop/src/components/me/menuCredits')
+    const low = (balance: number | null, spendable?: number) => menuCreditsLow({ state: 'value', balance, power: spendable === undefined ? null : { spendable } } as never)
+    expect([low(0.4), low(0.14, 345), low(345, 0.14), low(1), low(0), low(null)]).toEqual([true, false, true, false, false, false])
+  })
 })
 
 
@@ -133,6 +165,40 @@ describe('the personal edition\'s menu', () => {
     try {
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       expect([...document.querySelectorAll('.gg-me-row')].some(row => row.textContent === '团队')).toBe(false)
+    } finally { harness.cleanup() }
+  })
+})
+
+describe('an organization account', () => {
+  it('says its month against its cap under its credits, and an unreadable balance in a word with the whole sentence to a screen reader', async () => {
+    organization.menu = { label: '组织积分', balance: null, note: '本月 12 / 50', openUsage: vi.fn(), entry: { label: '组织', open: vi.fn() } }
+    const { harness } = await renderMe()
+    try {
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      const usage = byTestId('sidebar-usage')!
+      expect(usage.querySelector('[role="status"] [aria-hidden]')!.textContent).toBe('没读到')
+      expect(usage.querySelector('[role="status"] .sr-only')!.textContent).toBe('无法读取用量，请重试。')
+      expect(usage.nextElementSibling!.textContent).toBe('本月 12 / 50')
+    } finally { harness.cleanup() }
+  })
+
+  const open = vi.fn()
+  const managed = (): ManagedMenu => ({ label: '组织积分', balance: '1,236', note: null, openUsage: vi.fn(), entry: { label: '组织', open } })
+  const row = () => [...document.querySelectorAll<HTMLElement>('.gg-me-row')].find(row => row.textContent === '组织')
+
+  it.each([false, true])('has its organization as an icon at the foot, not in my menu (on the rail %s)', async (rail) => {
+    organization.menu = managed()
+    open.mockClear()
+    const { harness } = await renderMe({ rail })
+    try {
+      const entry = slot.querySelector<HTMLElement>('[data-testid="sidebar-organization"]')!
+      expect(entry.getAttribute('aria-label')).toBe('组织')
+      expect(entry.textContent).toBe('')
+      await clickElement(entry)
+      expect(open).toHaveBeenCalledTimes(1)
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      expect(byTestId('me-menu')).not.toBeNull()
+      expect(row()).toBeUndefined()
     } finally { harness.cleanup() }
   })
 })

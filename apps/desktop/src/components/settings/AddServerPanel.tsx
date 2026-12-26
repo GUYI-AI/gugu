@@ -134,6 +134,9 @@ export function AddServerPanel({
     const timer = setTimeout(() => setLandingSlow(true), LANDING_SLOW_MS)
     return () => clearTimeout(timer)
   }, [awaitingLanding])
+  // 远程隧道那一行命令没有安装状态,那台机器出现了由它自己来说。
+  const [tunnelAppeared, setTunnelAppeared] = useState(false)
+  const added = method === 'tunnel' ? tunnelAppeared : Boolean(result)
   const landing: InstallLanding | null = !result ? null : landed ? 'online' : landingSlow ? 'slow' : 'waiting'
 
   // 收起时还在装 ⇒ 当作取消,❌ 让它在看不见的地方继续问密码。
@@ -222,24 +225,26 @@ export function AddServerPanel({
     <div
       ref={regionRef}
       tabIndex={-1}
-      className={cn('flex flex-col gap-3 rounded-[var(--radius-document)] bg-foreground/[0.025] p-[13px] outline-none dark:bg-foreground/[0.04]')}
+      className={cn('flex flex-col gap-3 rounded-[var(--radius-document)] bg-foreground/[0.025] p-4 outline-none dark:bg-foreground/[0.04]')}
       data-testid="settings-add-server-panel"
       data-method={method}
       role="region"
       aria-label={t(`devices.addServer.method.${method}`)}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-h-[var(--control-h-sm)] items-center justify-between gap-2">
         <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]" data-testid="add-server-method-title">
           {t(`devices.addServer.method.${method}`)}
         </div>
-        {/* 装着的时候由进度里的「取消」负责(它会真的停下那台机器上的安装)。 */}
-        {!(state && !state.finished) && (
-          <Button size="sm" variant="ghost" className="-mr-2" onClick={onClose} data-testid="add-server-close">{t('devices.cancel')}</Button>
+        {/* 「取消」从头到尾只在这一处:装着的时候它停下那台机器上的安装,其余时候收起这一块;装好了就没有可取消的了。
+            双击的第二下不算收起:第一下刚停下安装,「已取消」和「重试」还没看到。 */}
+        {!added && (
+          <Button size="sm" variant="ghost" className="-mr-[9px] px-2" onClick={(event) => { if (state && !state.finished) cancel(); else if (event.detail < 2) onClose() }} data-testid="add-server-close">{t('devices.cancel')}</Button>
         )}
       </div>
       {method === 'tunnel' ? (
         <OneLineInstall
           onAdded={(deviceId) => onAdded({ deviceId, name: null })}
+          onAppeared={setTunnelAppeared}
           onUpgrade={onUpgrade}
           onRemoveMachine={onClose}
         />
@@ -249,7 +254,6 @@ export function AddServerPanel({
           landing={landing}
           canOpenNewSession={Boolean(landed) && canOpenNewSessionOnDevice()}
           onAnswer={answer}
-          onCancel={cancel}
           onRetry={() => void start(target)}
           onBack={backToInput}
           onDone={finish}
@@ -393,7 +397,7 @@ function SshTargetForm({
                 // 设置面板在 --z-settings 上,浮层要在它之上(同设置里的「⋯」菜单)。
                 className="window-no-drag-region z-[var(--z-settings-modal)]"
               >
-                {/* 浮层 portal 到 body:那条全局重置本来就把它的 padding 清成 0,❌ 再内联一遍。 */}
+                {/* 浮层 portal 到 body:preflight 本来就把它的 padding 清成 0,❌ 再内联一遍。 */}
                 <Popover.Popup
                   initialFocus={false}
                   finalFocus={false}

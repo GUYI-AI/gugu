@@ -1,5 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { openReport } from '@/lib/safety'
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -214,8 +212,6 @@ function renderGroupMainSettings({
       {viewerIsManager && settings ? (
         <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
       ) : null}
-      {CN_BUILD && viewerRole && viewerRole !== 'owner' ? <SettingsNavRow title={t('safety.reportGroup')} testId="group-settings-report"
-        onClick={() => openReport({ kind: 'group', id: chat.id, name: groupName ?? '' })} /> : null}
     </PhoneChatDetails>
   )
 }

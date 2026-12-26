@@ -107,6 +107,8 @@ export type SessionSnapshot = {
   model: SessionModel;
   /** 附属态(spec agent-status-vocabulary):在跑是一轮在飞还是只剩后台,在等你是等批准 / 回答 / 计划 / 对话框。 */
   detail: AgentStatusDetail | null;
+  /** Why its start failed: it stays, and what it was sent runs once it starts, so do not send that again or spawn another. */
+  start_failure?: string;
   /** 会话页侧栏里置顶了没有(本机任务库 `sessions.is_pinned`,侧栏读的同一列)。 */
   pinned: boolean;
   /** 最近一次交互(`last_interacted_at`,侧栏排序用的同一列);列表按它倒序。 */

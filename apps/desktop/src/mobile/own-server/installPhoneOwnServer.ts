@@ -1,7 +1,6 @@
 // @@@own-server - the phone's half of connecting to a typed server: it is saved in this WebView's storage, where
 // `ownServer()` reads it, and handed to native code that calls the backend. Changing the server reloads the page.
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { PHONE_OWN_SERVER_KEY as STORAGE_KEY, type OwnServer } from '@gugu/core/cloud/ownServer'
 import { probeServer, type OwnServerFault, type OwnServerHost, type OwnServerProbe } from '../../../shared/own-server'
 
@@ -41,6 +40,6 @@ export const phoneOwnServerHost: OwnServerHost = {
   },
 }
 
-if (Capacitor.isNativePlatform() && !CN_BUILD) {
+if (Capacitor.isNativePlatform()) {
   Object.assign(globalThis, { guguOwnServerHost: phoneOwnServerHost })
 }

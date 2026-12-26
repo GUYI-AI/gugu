@@ -2,6 +2,7 @@ import { powerMonitor, session } from 'electron'
 import { causeCode, type EgressBackend } from '@gugu/core/shared/egress'
 import { createLogger } from '../lib/logger'
 import { installNodeEgress } from './install-node'
+import { egressErrorText } from '../foundation/egress/error-text'
 import { cachedProxyAnswers, chromiumRoutes } from '../foundation/egress/proxy-route'
 
 // Errors can include full request/proxy URLs: record the kind and code only, never credentials or query strings.
@@ -21,11 +22,11 @@ export function holdProxyAnswersForQuit(): void {
 
 /** Install before the first network operation in each host entrypoint. Desktop routes come from Chromium. */
 export function installHostEgress(): void {
-  if (process.type !== 'browser') return installNodeEgress({ log })
+  if (process.type !== 'browser') return installNodeEgress({ log, explain: egressErrorText })
   // @@@proxy-config-ready - right after ready Chromium answers DIRECT before reading the proxy config; one reload first.
   const configured = session.defaultSession.forceReloadProxyConfig()
   const answers = cachedProxyAnswers(url => configured.then(() => session.defaultSession.resolveProxy(url)), PROXY_ANSWER_TTL_MS)
   chromiumAnswers = answers
   powerMonitor.on('resume', answers.clear)
-  installNodeEgress({ routes: chromiumRoutes(answers.resolve), name: 'node-system', log })
+  installNodeEgress({ routes: chromiumRoutes(answers.resolve), name: 'node-system', log, explain: egressErrorText })
 }

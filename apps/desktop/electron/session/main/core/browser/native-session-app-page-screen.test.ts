@@ -43,6 +43,23 @@ it('watches only an existing owned tab, preserves its layout, and releases only 
   expect(page.listenerCount('did-navigate')).toBe(0);
 });
 
+it('stopped in the moment it starts, it leaves no capture loop, listener or lease behind', async () => {
+  vi.useFakeTimers();
+  const image = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('page') };
+  const page = Object.assign(new EventEmitter(), {
+    executeJavaScript: vi.fn(async () => ({ width: 800, height: 600 })), isDestroyed: () => false, getTitle: () => 'Example',
+  });
+  const lease = { ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(), snapshot: vi.fn(async () => image) };
+  mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]); mocks.acquire.mockReturnValue(lease);
+  const screen = nativeSessionAppPageForScreen('owned')!, publish = vi.fn();
+  const starting = screen.startScreen(publish);
+  await screen.stopScreen();
+  await starting;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(publish).not.toHaveBeenCalled(); expect(lease.snapshot).not.toHaveBeenCalled();
+  expect(lease.dispose).toHaveBeenCalled(); expect(page.listenerCount('did-navigate')).toBe(0);
+});
+
 it('recovers a live tab after its first native capture rejects and stops retrying when its viewer closes', async () => {
   vi.useFakeTimers();
   const image = { isEmpty: () => false, getSize: () => ({ width: 1280, height: 900 }), toJPEG: () => Buffer.from('real frame') };

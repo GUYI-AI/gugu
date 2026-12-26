@@ -1,2 +1,4 @@
 .system-message-notice { display: flex; justify-content: center; padding: 6px 12px; }
 .system-message-notice > span { max-width: 70%; padding: 2px 13px; color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); text-align: center; }
+/* The name of the topic is already the dark part of a gray line. */
+.system-message-notice button:not(:hover) { text-decoration: none; }

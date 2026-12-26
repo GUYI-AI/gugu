@@ -2,17 +2,18 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { RELAUNCH_EXIT_WATCHDOG_MS } from '../../../../apps/desktop/shared/account-switch'
 
 function setup(dev = false, devRelaunchFile?: string) {
   const relaunchLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() }
   const app = { relaunch: vi.fn(), quit: vi.fn() }
-  const process = { env: { VITE_DEV_SERVER_URL: dev ? 'http://localhost:5173' : undefined, GUGU_DEV_RELAUNCH_FILE: devRelaunchFile }, pid: 19, kill: vi.fn() }
+  const process = { env: { VITE_DEV_SERVER_URL: dev ? 'http://localhost:5173' : undefined, GUGU_DEV_RELAUNCH_FILE: devRelaunchFile }, pid: 19, kill: vi.fn(), argv: ['/gugu', '--flag'] }
   const writeFileSync = vi.fn()
   const unref = vi.fn()
   const setImmediate = vi.fn((_run: () => void) => {})
   const setTimeout = vi.fn((_run: () => void, _delay: number) => ({ unref }))
   const ipcMain = { handle: vi.fn((_channel: string, _run: () => unknown) => {}) }
-  const globals = { relaunchLogger, app, process, setImmediate, setTimeout, ipcMain, writeFileSync }
+  const globals = { relaunchLogger, app, process, setImmediate, setTimeout, ipcMain, writeFileSync, RELAUNCH_EXIT_WATCHDOG_MS }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf("ipcMain.handle('app:relaunch'")
   const end = source.indexOf('registerSessionpageShellIpcHandlers({', start)

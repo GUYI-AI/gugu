@@ -13,14 +13,14 @@ import { ArrowRight, BookOpen, Check, X } from '@/lib/icons';
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { ownedAgents } from '@/lib/ownedAgents';
 import { useReplica, valueOf } from '@/lib/replica';
-import { hasMarket, openAppsLocation } from '@renderer/features/apps/apps-location';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { useSkillLibrary } from '@renderer/features/apps/installed/use-skill-library';
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { forgePrompt, type ForgeSkill } from './expert-forge-prompt';
 import './expert-forge.css';
-import { BEAD_FACE, GlassBeads, MAX_BEADS, type Bead } from './glass-beads';
+import { COLLAGE_PX, FaceCollage, MAX_FACES, type CollageFace } from './face-collage';
 import { useFitInScroller } from './use-fit-in-scroller';
 
 type Shelf = 'agents' | 'skills' | 'experts';
@@ -28,7 +28,7 @@ type Shelf = 'agents' | 'skills' | 'experts';
 export type Forging = { shelf: Shelf; picked: readonly string[]; goal: string };
 export const newForging = (start?: Expert): Forging => ({ shelf: 'agents', picked: start ? [`expert:${start.id}`] : [], goal: '' });
 
-/** Something an expert can be made from: `icon` is its face, in the list and filling its bead. */
+/** Something an expert can be made from: `icon` is its face, in the list and in the collage. */
 type Material = {
   key: string; name: string; detail: string; off?: boolean; icon: (size: number) => ReactNode;
 } & ({ expert: Expert } | { skill: ForgeSkill } | { agent: string });
@@ -110,14 +110,14 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
   });
   // Until the prompt changes: what is on the clipboard is what is shown.
   const done = copied === text;
-  const full = chosen.length >= MAX_BEADS;
+  const full = chosen.length >= MAX_FACES;
   const toggle = (key: string) => onForge({ ...forging, picked: picked.includes(key) ? picked.filter((other) => other !== key) : [...picked, key] });
   const words = query.trim().toLowerCase();
   const shown = !words ? sections.filter((section) => section.shelf === shelf) : sections
     .map((section) => ({ ...section, materials: section.materials.filter((material) => `${material.name} ${material.detail}`.toLowerCase().includes(words)) }))
     .filter((section) => section.materials.length);
   const skillsRead = skills !== undefined;
-  const beads: Bead[] = chosen.map((material) => ({ key: material.key, label: material.name, face: material.icon(BEAD_FACE) }));
+  const faces: CollageFace[] = chosen.map((material) => ({ key: material.key, label: material.name, picture: material.icon(COLLAGE_PX) }));
 
   const page = useRef<HTMLElement>(null);
   useFitInScroller(() => page.current, () => scrollingAncestor(page.current), true);
@@ -157,9 +157,9 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
         {!words && shelf === 'skills' && skillsRead && (
           <div className="mk-forge-more">
             {!shown[0]?.materials.length && <span>{translate('forge.noSkills')}</span>}
-            {hasMarket('skills') && <Button type="button" variant="ghost" size="sm" data-testid="expert-forge-skill-market" onClick={() => openAppsLocation({ tab: 'skills' })}>
+            <Button type="button" variant="ghost" size="sm" data-testid="expert-forge-skill-market" onClick={() => openAppsLocation({ tab: 'skills' })}>
               {translate('forge.skillMarket')}<ArrowRight className="size-3.5" aria-hidden />
-            </Button>}
+            </Button>
           </div>
         )}
         {!shown.length && words && <div className="mk-empty">{translate('expert.noResults', { query: query.trim() })}</div>}
@@ -169,7 +169,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
           <X className="size-4" aria-hidden />
         </button>
         <div className="min-h-0 flex-1 overflow-auto">
-          <GlassBeads beads={beads} melted={done} onRemove={toggle} />
+          <FaceCollage faces={faces} joined={done && faces.length > 0} onRemove={toggle} />
           <pre className="mk-forge-prompt" data-testid="expert-forge-prompt">{text}</pre>
         </div>
         <form className="mk-forge-compose" onSubmit={(event) => { event.preventDefault(); void copyTextWithFeedback(text).then(() => setCopied(text), () => {}); }}>

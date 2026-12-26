@@ -24,7 +24,7 @@ import { useParams } from '@renderer/lib/layout/navigation-provider';
 import { agentDetailHost } from './panel/market-detail-agent-devices';
 import { createAppOperations, AppOperationsContext } from '@renderer/features/apps/panel/app-pending';
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager';
-import { installedShown, appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
+import { appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -35,7 +35,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const { agentDetail } = params;
   const location = appsLocation(params);
   const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
-  const installed = installedShown(location);
+  const installed = location.installed;
   // Experts show their Installed in their own tab (AppsSettingsCard), not on the Installed page.
   const listing = location.tab === 'experts' ? undefined
     : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
@@ -196,8 +196,7 @@ const AppMainPanel = observer(function AppMainPanel() {
   const error = main?.enabled ? pageError() : null;
   // The title bar is a zero-height band over the top of the main area (the App's name, the window's handle): the page
   // starts under it, as a session's tabs do (tab-bar.tsx) — an App drawing from its top edge sat beneath its own name
-  // (125 10-06), and so did the line a switched-off App gets. Inline: tokens.css's `*{padding:0}` wipes utilities
-  // outside the skinned shell.
+  // (125 10-06), and so did the line a switched-off App gets.
   // In a modal the title band is the modal's header, as tall as Settings' (@@@page-modal-close).
   const inModal = useContext(PageModalClose) !== null;
   return (

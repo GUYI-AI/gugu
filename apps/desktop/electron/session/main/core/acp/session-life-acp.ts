@@ -1,3 +1,4 @@
+import { connectionDriftAdmission } from '@main/core/agents/connection-launches';
 import { deliveryPolicy } from '@gugu/core/local/delivery/policy';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
@@ -353,6 +354,9 @@ type AcpAdmission = Awaited<ReturnType<typeof injectEmdashPromptDetached>>;
 type AcpTurnBeside = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'annotations' | 'pictureSizes'>;
 
 async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, steer: boolean): ReturnType<LegAdapter['dispatch']> {
+  // A steer goes into the running turn, which keeps the engine it started on.
+  const drift = steer ? null : connectionDriftAdmission(attempt.sessionId);
+  if (drift) return drift;
   const delivery = pending.message.delivery;
   // What rides with the words: replayed images and comments (the files sent with the turn are linked in its words).
   const attachments: AcpTurnBeside = {

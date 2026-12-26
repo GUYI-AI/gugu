@@ -4,7 +4,7 @@ import { createLogger } from '../lib/logger'
 import { ifPresent, removeStoredFile } from '../server/stored-path'
 import { checkedAccountId } from './account-processes'
 import type { ListedPageSignIn, PageSpace } from '../../shared/account-process-mode'
-import { displayPhone } from '@gugu/core/shared/displayPhone'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** One signed-in account's page sign-in, as the window keeps it. */
 export type PageSignIn = { accountId: string; email: string | null; accessToken: string; refreshToken: string }
@@ -13,16 +13,6 @@ export function readPageSpace(value: unknown): PageSpace {
   const raw = value as { kind?: unknown; name?: unknown } | null
   if (!raw || (raw.kind !== 'personal' && raw.kind !== 'organization') || (raw.name !== null && typeof raw.name !== 'string')) throw new Error('A space is a kind (personal or organization) and a name')
   return { kind: raw.kind, name: raw.name === null ? null : raw.name.slice(0, 200) }
-}
-
-/** The phone number an access token was issued to, when it carries one. */
-function phoneClaim(accessToken: string): string | null {
-  try {
-    const { phone } = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as { phone?: unknown }
-    return typeof phone === 'string' && phone ? phone : null
-  } catch {
-    return null
-  }
 }
 
 /**
@@ -34,11 +24,11 @@ function phoneClaim(accessToken: string): string | null {
  * renews it once it shows that account again (design §2).
  * The switcher's rows come from plain files beside it (`<id>.json`: the email; `<id>.space.json`: what its page said it
  * is), so listing never reads a token, and a sign-in file that does not read fails that one switch alone: it is
- * forgotten and the account's process grants the page a fresh sign-in (or the person signs in again).
+ * forgotten and the person signs in again.
  */
 export function createPageSignIns(userData: string) {
   const log = createLogger('account-process/page-sign-ins')
-  const directory = path.join(userData, 'page-sign-ins')
+  const directory = dataPath(userData, 'page-sign-ins')
   const fileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.sign-in`)
   const rowFileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.json`)
   const spaceFileOf = (accountId: string) => path.join(directory, `${checkedAccountId(accountId)}.space.json`)
@@ -54,10 +44,10 @@ export function createPageSignIns(userData: string) {
     const kept = JSON.parse(text) as { kind?: unknown } | null
     return readPageSpace(kept && typeof kept.kind === 'string' && kept.kind !== 'personal' ? { ...kept, kind: 'organization' } : kept)
   }
-  const signedInAs = (accountId: string): Pick<ListedPageSignIn, 'email' | 'phone'> => {
+  const email = (accountId: string): string | null => {
     const text = ifPresent(() => fs.readFileSync(rowFileOf(accountId), 'utf8'))
-    const { email, phone } = text === undefined ? {} : JSON.parse(text) as { email?: unknown; phone?: unknown }
-    return { email: typeof email === 'string' ? email : null, ...(typeof phone === 'string' ? { phone } : {}) }
+    const kept = text === undefined ? null : (JSON.parse(text) as { email?: unknown }).email
+    return typeof kept === 'string' ? kept : null
   }
   const forget = (accountId: string): void => {
     removeStoredFile(fileOf(accountId)); removeStoredFile(rowFileOf(accountId)); removeStoredFile(spaceFileOf(accountId))
@@ -72,15 +62,13 @@ export function createPageSignIns(userData: string) {
     }
   }
   const row = (accountId: string): ListedPageSignIn | null => /^[A-Za-z0-9-]{1,64}$/.test(accountId)
-    ? { accountId, ...(told(accountId, 'address', signedInAs) ?? { email: null }), space: told(accountId, 'space', space) }
+    ? { accountId, email: told(accountId, 'email', email), space: told(accountId, 'space', space) }
     : null
   return {
     keep(signIn: PageSignIn): void {
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
       writeFile(fileOf(signIn.accountId), JSON.stringify({ accessToken: signIn.accessToken, refreshToken: signIn.refreshToken }))
-      // An account with no email is told apart by its number, masked before it is written here.
-      const phone = signIn.email ? null : phoneClaim(signIn.accessToken)
-      writeFile(rowFileOf(signIn.accountId), JSON.stringify({ email: signIn.email, ...(phone ? { phone: displayPhone(phone, true) } : {}) }))
+      writeFile(rowFileOf(signIn.accountId), JSON.stringify({ email: signIn.email }))
     },
     open(accountId: string): PageSignIn | null {
       const kept = ifPresent(() => fs.readFileSync(fileOf(accountId), 'utf8'))
@@ -95,7 +83,7 @@ export function createPageSignIns(userData: string) {
         removeStoredFile(fileOf(accountId))
         return null
       }
-      return { accountId, email: told(accountId, 'address', signedInAs)?.email ?? null, accessToken: tokens.accessToken as string, refreshToken: tokens.refreshToken as string }
+      return { accountId, email: told(accountId, 'email', email), accessToken: tokens.accessToken as string, refreshToken: tokens.refreshToken as string }
     },
     /** The page says what the account it shows is (personal, or which organization): kept beside its sign-in. */
     describe(accountId: string, described: PageSpace): void {

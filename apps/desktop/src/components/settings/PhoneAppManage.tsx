@@ -1,5 +1,6 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { followLink } from '../../lib/guguLinks'
 import { rendererLogger } from '@/lib/log'
 import { redactAll } from '@gugu/session-shared/logger'
@@ -54,6 +55,7 @@ function useManagedAppInventory(hostKey: string, appId: string, onClose: () => v
  */
 export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onViewInMarket, updateVersion }: PhoneAppManageProps) {
   const { translate, locale } = useSessionMessages()
+  const { t } = useTranslation('common')
   const { theme } = useTheme()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -155,6 +157,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
     api={remote?.host.api ?? phoneProductApi}
     machine={remote?.device.label || remote?.device.hostname}
     readOnly={busy || remote?.device.is_online === false}
+    readOnlyReason={remote?.device.is_online === false ? t('connection.computerOffline') : undefined}
     permissionsNote={remote ? undefined : translate(builtIn ? 'apps.permissionsNoteBuiltIn' : 'apps.permissionsNotePhone')}
     iconDataUrl={store.appIcons[appId]} enabled={enabled} switching={busy}
     lifecycle={appLifecycle({ installed, enabled, preinstalled: builtIn, canOpen: Boolean(main) && !builtIn }, translate)}

@@ -485,7 +485,7 @@ describe('ImagePreviewProvider', () => {
 
   it.each([
     [{}, 'Studio Mac 离线，上线后才能打开这个文件。'],
-    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，以使用这些功能。'],
+    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，才能使用全部功能。'],
   ])('says beside "Read again" why the machine that keeps the file cannot hand it over', async (reason, text) => {
     vi.spyOn(fileHost, 'unreadableHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', ...reason })
     const toast = vi.fn()

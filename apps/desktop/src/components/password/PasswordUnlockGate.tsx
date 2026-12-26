@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PasswordSyncView, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { Lock } from '@/lib/icons'
+import { passwordErrorText } from '@/lib/passwordErrorText'
 import { Button } from '../ui/Button'
 import { SettingsNote, SettingsPage } from '../settings/SettingsPrimitives'
-import { Code, RecoverSheet, RecoveryCodeSheet } from './passwordSheets'
+import { Code, Confirm, RecoverSheet, RecoveryCodeSheet } from './passwordSheets'
+import { MISSING_TEXT } from './passwordModel'
 import './password-unlock.css'
 
 type Command = (command: PasswordUiCommand) => Promise<Extract<PasswordUiReply, { ok: true }> | undefined>
@@ -45,5 +47,25 @@ function UnlockEntry({ sync, busy, error, run, clearError, onRecovered }: {
       const reply = await run({ type: 'sync-recover', code })
       if (reply?.recoveryCode) onRecovered(reply.recoveryCode)
     }} />}
+  </SettingsPage>
+}
+
+/** They are to be put back, or gone on without, asked first. Where the cloud has them there is nothing to decide. */
+export function PasswordsMissing({ code, busy, error, run, clearError }: { code: keyof typeof MISSING_TEXT; busy: boolean; error: string; run: Command; clearError(): void }) {
+  const { t } = useTranslation('settings')
+  // What a retry said ends with this page: the passwords can come back by themselves.
+  useEffect(() => clearError, [clearError])
+  const [asking, setAsking] = useState(false)
+  return <SettingsPage data-testid="password-missing">
+    <section className="password-unlock-entry" aria-labelledby="password-missing-title">
+      <span className="password-unlock-icon" aria-hidden="true"><Lock size={22} /></span>
+      <h2 id="password-missing-title" className="password-unlock-title">{t('passwords.missing')}</h2>
+      <p className="password-unlock-instruction text-balance">{t(MISSING_TEXT[code])}</p>
+      <Button variant="primary" className="password-unlock-recover" disabled={busy} onClick={() => { void run({ type: 'retry' }) }}>{t('passwords.missingRetry')}</Button>
+      {code === 'DATA_MISSING' && <Button variant="ghost" className="password-unlock-recover" disabled={busy} onClick={() => setAsking(true)}>{t('passwords.startEmpty')}</Button>}
+      {error && error !== passwordErrorText(code) && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
+    </section>
+    {asking && <Confirm title={t('passwords.startEmptyTitle')} body={t('passwords.startEmptyBody')} action={t('passwords.startEmptyAction')} variant="primary" busy={busy} testId="password-start-empty"
+      onClose={() => setAsking(false)} onConfirm={() => { void run({ type: 'start-empty' }).then(() => setAsking(false)) }} />}
   </SettingsPage>
 }

@@ -21,6 +21,8 @@ export interface PhoneDeviceInfo {
   install_key: string | null
   /** 原生持有旧安装连续性证据时提供的一次格式迁移别名，不能由网页存储推断。 */
   previous_install_key?: string | null
+  /** The package was installed over an earlier one (Android's first install time differs from its last update). */
+  updated_install?: boolean
   /** Canonical native no-backup registration; only returned for an authenticated owner request. */
   registration_id?: string
 }
@@ -35,7 +37,7 @@ export interface PhoneSpecialStatus {
   foreground: boolean
 }
 
-export type PhoneSettingsTarget = 'app' | 'notification_listener' | 'dnd' | 'location' | 'health'
+export type PhoneSettingsTarget = 'app' | 'settings' | 'notification_listener' | 'dnd' | 'location' | 'health'
 
 /** 健康:咕咕读 Health Connect 的哪几类(与原生 HealthTypes.PERMISSIONS 同名同序)。 */
 export const HEALTH_TYPES = [

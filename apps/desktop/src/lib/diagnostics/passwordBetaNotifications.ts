@@ -1,16 +1,18 @@
 import { useEffect } from 'react'
-import type { PasswordGrantCandidate, PasswordRequestView, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordRunVisible, type PasswordGrantCandidate, type PasswordRequestView, type PasswordSaveDraft, type PasswordSnapshot, type PasswordUiCommand, type PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordErrorText } from '../passwordErrorText'
-import { followLink } from '../guguLinks'
 import { replica, useReplica, type Retry } from '../replica'
 import { rpc } from '@/session/renderer/lib/ipc'
+
+/** Why the vault did not answer: the line the person reads, and its `code`. */
+export class PasswordVaultFailure extends Error { constructor(readonly code: string) { super(passwordErrorText(code)) } }
 
 /** One vault command answered by this device's vault; a refusal is an error carrying the line the person reads. */
 async function ask(command: PasswordUiCommand): Promise<Extract<PasswordUiReply, { ok: true }>> {
   const vault = window.passwordVaultBeta
-  if (!vault) throw new Error(passwordErrorText(''))
+  if (!vault) throw new PasswordVaultFailure('')
   const reply = await vault.invoke(command)
-  if (!reply.ok) throw new Error(passwordErrorText(reply.code))
+  if (!reply.ok) throw new PasswordVaultFailure(reply.code)
   return reply
 }
 
@@ -54,8 +56,14 @@ export function usePasswordVault(): { snapshot: PasswordSnapshot | undefined; fa
   return reading.state === 'value' ? { snapshot: reading.value, failure: reading.error, retry: reading.retry } : { snapshot: undefined, failure: null }
 }
 
+/** What a request asks, as the notification list says it: a run by its name, drawn as its card draws it; else the site,
+ * without the secure scheme every one of them has. */
+export function passwordRequestDetail(request: PasswordRequestView, t: (key: 'passwords.bellRun' | 'passwords.bellSave' | 'passwords.bellUse', values: Record<string, string>) => string): string {
+  if (request.kind === 'run') return t('passwords.bellRun', { name: passwordRunVisible(request.name, 'words').text })
+  return t(request.kind === 'save' ? 'passwords.bellSave' : 'passwords.bellUse', { site: request.origin.replace(/^https:\/\//, '') })
+}
 export const passwordNotifications = (snapshot: PasswordSnapshot | undefined): PasswordRequestView[] =>
-  snapshot ? [...snapshot.approvals, ...snapshot.saves] : []
+  snapshot ? [...snapshot.approvals, ...snapshot.saves, ...snapshot.runs ?? []] : []
 
 /** The device prompt can be put aside; the notification list brings it back. */
 const promptListeners = new Set<(deviceId: string) => void>()
@@ -63,14 +71,3 @@ export function openPasswordDevicePrompt(deviceId: string): void { for (const li
 export function useOpenPasswordDevicePrompt(listener: (deviceId: string) => void): void {
   useEffect(() => { promptListeners.add(listener); return () => { promptListeners.delete(listener) } }, [listener])
 }
-
-const listeners = new Set<() => void>()
-let reveal: { sessionId: string; requestId: string } | undefined
-export function openPasswordRequest(request: PasswordRequestView): void {
-  reveal = { sessionId: request.sessionId, requestId: request.requestId }
-  followLink({ kind: 'session', sessionId: request.sessionId, deviceId: request.deviceId })
-  for (const listener of listeners) listener()
-}
-export function watchPasswordReveal(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener) }
-export function pendingPasswordReveal() { return reveal }
-export function passwordRevealCompleted(requestId: string): void { if (reveal?.requestId === requestId) reveal = undefined }

@@ -62,6 +62,7 @@ vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocal
 vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async (providerId: string) => state.clis[providerId] }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async (providerId: string) => `/bridge/${providerId}-acp.mjs`, resolveHostAcpCliVersion: async () => undefined }));
 vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverrideSettings: { getItem: () => undefined } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataAccountId: () => 'account-a' }));
 
 const { appSettingsService } = await import('../settings/settings-service');
 const { resolveLocalAgentRunContext } = await import('./agent-run-context');

@@ -1,5 +1,5 @@
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitHubAccountService } from './github-account-service';
 import { GITHUB_PROVIDER_ID, upsertGitHubAccount, type GitHubAccount } from './github-accounts';
 
@@ -7,18 +7,15 @@ describe('GitHubAccountService', () => {
   let fixture: RegistryFixture;
   let service: GitHubAccountService;
   let importCliAccounts: () => Promise<GitHubAccount[]>;
-  let clearOctokitCache: (host?: string, accountId?: string) => void;
 
   beforeEach(async () => {
     fixture = await openRegistryFixture('empty');
     importCliAccounts = async () => [];
-    clearOctokitCache = vi.fn();
     service = new GitHubAccountService(
       fixture.registry,
       {
         importAccounts: () => importCliAccounts(),
-      },
-      clearOctokitCache
+      }
     );
   });
 
@@ -122,7 +119,19 @@ describe('GitHubAccountService', () => {
 
     expect(accounts).toMatchObject([{ accountId: first.id, isDefault: true }]);
     await expect(fixture.registry.resolveSecret(GITHUB_PROVIDER_ID, second.id)).resolves.toBeNull();
-    expect(clearOctokitCache).toHaveBeenCalledWith('github.com', second.id);
+  });
+
+  it('keeps an account whose token could not be removed, so that it can be removed again', async () => {
+    const { id } = await upsertAccount('monalisa', '42');
+    const remove = fixture.secretStore.deleteSecret.bind(fixture.secretStore);
+    fixture.secretStore.deleteSecret = async () => { throw new Error('UNAVAILABLE'); };
+    await expect(service.removeAccount(id)).rejects.toThrow('UNAVAILABLE');
+    await expect(service.listAccounts()).resolves.toMatchObject([{ accountId: id, isDefault: true }]);
+    await expect(fixture.registry.resolveSecret(GITHUB_PROVIDER_ID, id)).resolves.toBe('token-github.com-42');
+
+    fixture.secretStore.deleteSecret = remove;
+    await expect(service.removeAccount(id)).resolves.toEqual([]);
+    expect(fixture.secretStore.secrets.size).toBe(0);
   });
 
   it('returns null when removing an unknown account id', async () => {

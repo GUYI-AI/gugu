@@ -25,6 +25,7 @@ import { resolveGuguHome } from '@gugu/core';
 import { quoteShellArg } from '../../../../foundation/shell-escape';
 import { type HelperFs, pathWithFirst, writeHelperScripts } from './server-browser-env';
 import { batchLinesInUtf8 } from './windows-batch';
+import { homePath } from '@gugu/core/local/state/localData';
 
 const GUGU_NODE = 'gugu-node';
 
@@ -80,7 +81,7 @@ export function guguNodeTarget(
     const dir = path.join(serverHome, 'bin');
     return fsImpl.existsSync(installed) ? { dir, node: installed, electron: false } : { dir, node: execPath, electron };
   }
-  return { dir: path.join(resolveGuguHome(env), 'bin'), node: execPath, electron };
+  return { dir: homePath(resolveGuguHome(env), 'bin'), node: execPath, electron };
 }
 
 let installedDir: string | null = null;

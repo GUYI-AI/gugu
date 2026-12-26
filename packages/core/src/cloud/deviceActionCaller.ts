@@ -16,7 +16,6 @@ import {
   DEVICE_ACTION_RPC_TYPE,
   clampDeviceActionTimeout,
   crossDeviceAction,
-  deviceScopeError,
   isDeviceActionAccepted,
   normalizeDeviceActionsCapability,
   readDeviceActionResult,
@@ -46,7 +45,15 @@ export interface DeviceActionTarget {
   this_machine?: boolean
 }
 
+/** What the caller says when a call does not go through. The host words them, in its language. */
+export type DeviceActionCallerText =
+  | 'timeUnknown' | 'justNow' | 'minutesAgo' | 'hoursAgo' | 'daysAgo'
+  | 'serverHasNone' | 'otherDevice' | 'offline' | 'listUnreadable' | 'notSupported' | 'actionUnknown' | 'noActions'
+  | 'callUnknown' | 'deviceError' | 'replyUnreadable' | 'noSuchDevice' | 'noSuchAction' | 'noSuchGroup'
+  | 'noAnswer' | 'cancelled' | 'timedOut' | 'lost'
+
 interface DeviceActionCallerDeps {
+  say(text: DeviceActionCallerText, values?: Readonly<Record<string, string>>): string
   listDevices(): Promise<DeviceActionTarget[]>
   rpc(deviceId: string, type: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<DeviceRpcResponse<unknown>>
   newCallId?: () => string
@@ -113,16 +120,17 @@ type Waiter = {
   onResult(result: DeviceActionResult): void
 }
 
-function minutesAgo(iso: string | null, now: number): string {
-  if (!iso) return '时间未知'
+function lastSeen(iso: string | null, now: number, say: DeviceActionCallerDeps['say']): string {
+  if (!iso) return say('timeUnknown')
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000))
-  if (minutes < 1) return '不到 1 分钟前'
-  if (minutes < 60) return `${minutes} 分钟前`
+  if (minutes < 1) return say('justNow')
+  if (minutes < 60) return say('minutesAgo', { count: String(minutes) })
   const hours = Math.round(minutes / 60)
-  return hours < 48 ? `${hours} 小时前` : `${Math.round(hours / 24)} 天前`
+  return hours < 48 ? say('hoursAgo', { count: String(hours) }) : say('daysAgo', { count: String(Math.round(hours / 24)) })
 }
 
 export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceActionCaller {
+  const { say } = deps
   const now = deps.now ?? (() => Date.now())
   const newCallId = deps.newCallId ?? (() => globalThis.crypto.randomUUID())
   const waiters = new Map<string, Waiter>()
@@ -133,39 +141,39 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
   function unavailableAction(device: DeviceActionTarget, callId: string, input: DeviceActionCallInput): DeviceActionResult | null {
     // Before the scope check: "create an agent on that server" would only lead here again.
     if (device.host_kind === 'server' && !normalizeDeviceActionsCapability(device.actions)) {
-      return fail(callId, 'unsupported', `「${device.label}」是咕咕 server,不提供设备动作;要用屏幕、剪贴板、通知这些,请调用户自己的电脑或手机`)
+      return fail(callId, 'unsupported', say('serverHasNone', { device: device.label }))
     }
     // this_machine is computed by the host's device directory, not by model input.
     if (device.this_machine !== true && !crossDeviceAction(input.action)) {
-      const error = deviceScopeError(device.device_id)
-      return fail(callId, error.code, error.message)
+      return fail(callId, 'device_scope_mismatch', say('otherDevice', { id: device.device_id }))
     }
     if (!device.online) {
-      return fail(callId, 'device_offline', `「${device.label}」现在离线(最后在线:${minutesAgo(device.last_seen_at, now())}),这次没有发出去;那台设备上的咕咕开着、联网后再试`)
+      return fail(callId, 'device_offline', say('offline', { device: device.label, seen: lastSeen(device.last_seen_at, now(), say) }))
     }
     const manifest = normalizeDeviceActionsCapability(device.actions)
     if (manifest?.read_error) {
-      return fail(callId, 'execution_failed', `「${device.label}」读取动作清单失败,这次没有发出去:${manifest.read_error}`)
+      return fail(callId, 'execution_failed', say('listUnreadable', { device: device.label, detail: manifest.read_error }))
     }
     if (!manifest) {
-      return fail(callId, 'unsupported', `「${device.label}」上的咕咕还不支持被调用动作(版本太旧或还没接入),更新那台设备上的咕咕后再试`)
+      return fail(callId, 'unsupported', say('notSupported', { device: device.label }))
     }
     if (!manifest.actions.some((a) => a.name === input.action)) {
       // Its group is there but its App is off (#7317): say so, not "no such action".
       const off = switchedOffGroupOf(manifest, input.action)
-      if (off) return fail(callId, 'not_granted', `「${device.label}」: ${off.detail}`)
-      return fail(callId, 'unknown_action', `「${device.label}」没有登记动作 ${input.action};它能做的:${manifest.actions.map((a) => a.name).join(', ') || '无'}`)
+      if (off) return fail(callId, 'not_granted', `${device.label}: ${off.detail}`)
+      return fail(callId, 'unknown_action', say('actionUnknown', { device: device.label, action: input.action, actions: manifest.actions.map((a) => a.name).join(', ') || say('noActions') }))
     }
     return null
   }
 
   function immediateActionResult(device: DeviceActionTarget, callId: string, reply: DeviceRpcResponse<unknown>): DeviceActionResult | null {
     const { error, result } = reply
-    if (error?.code === 'unknown_method') return fail(callId, 'unsupported', `「${device.label}」上的咕咕不认识这个调用,更新那台设备上的咕咕后再试`)
-    if (error) return fail(callId, error.code === 'device_scope_mismatch' ? error.code : 'execution_failed', `「${device.label}」回了错误:${error.message}`)
+    if (error?.code === 'unknown_method') return fail(callId, 'unsupported', say('callUnknown', { device: device.label }))
+    if (error?.code === 'device_scope_mismatch') return fail(callId, error.code, say('otherDevice', { id: device.device_id }))
+    if (error) return fail(callId, 'execution_failed', say('deviceError', { device: device.label, detail: error.message }))
     if (isDeviceActionAccepted(result)) return null
     const final = readDeviceActionResult(result)
-    return final ? { ...final, call_id: final.call_id || callId } : fail(callId, 'execution_failed', `「${device.label}」的应答看不懂`)
+    return final ? { ...final, call_id: final.call_id || callId } : fail(callId, 'execution_failed', say('replyUnreadable', { device: device.label }))
   }
 
   const view = (device: DeviceActionTarget, depth: 'groups' | 'actions' | 'full', filter: { group?: string; name?: string } = {}): DeviceActionDeviceView => {
@@ -221,14 +229,14 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
         ...device, is_online: device.online, is_current_device: device.this_machine,
       }))).map(machine => view(machine.device, 'groups'))
       const device = devices.find((d) => d.device_id === deviceId)
-      if (!device) throw new Error(`你的账号下没有设备 ${deviceId}(不带 device 调 device_actions 列出你的设备)`)
+      if (!device) throw new Error(say('noSuchDevice', { id: deviceId }))
       if (!filter.group && !filter.name) return [view(device, 'actions')]
       const full = view(device, 'full', filter)
       if (full.actions && full.actions.length === 0) {
         const manifest = normalizeDeviceActionsCapability(device.actions)
         const off = manifest && switchedOffGroupOf(manifest, filter.name ?? `${filter.group}.`)
         if (off) throw new Error(`${device.label}: ${off.detail}`)
-        throw new Error(`${device.label} 上没有${filter.name ? `动作 ${filter.name}` : `分组 ${filter.group}`}(带 device 不带 group / name 调 device_actions 看它有哪些)`)
+        throw new Error(filter.name ? say('noSuchAction', { device: device.label, action: filter.name }) : say('noSuchGroup', { device: device.label, group: filter.group ?? '' }))
       }
       return [full]
     },
@@ -254,7 +262,7 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
       const callId = newCallId()
       const devices = await deps.listDevices()
       const device = devices.find((d) => d.device_id === input.deviceId)
-      if (!device) return fail(callId, 'unknown_device', `你的账号下没有设备 ${input.deviceId}(用 device_actions 列出你的设备)`)
+      if (!device) return fail(callId, 'unknown_device', say('noSuchDevice', { id: input.deviceId }))
       const deviceId = device.device_id
       const unavailable = unavailableAction(device, callId, input)
       if (unavailable) return unavailable
@@ -301,8 +309,7 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
         }
         if (pending.early) return ackAndReturn(pending.early)
         if (!reply) {
-          const why = lastError instanceof Error ? lastError.message : String(lastError ?? '')
-          return fail(callId, 'no_answer', `「${device.label}」没有回应(${Math.round((2 * DEVICE_ACTION_ACK_TIMEOUT_MS) / 1000)} 秒内两次都没回「收到」),这次可能没有执行;可能是那台设备上的咕咕刚关掉或断网了${why ? `(${why})` : ''}`)
+          return fail(callId, 'no_answer', say('noAnswer', { device: device.label, seconds: String(Math.round((2 * DEVICE_ACTION_ACK_TIMEOUT_MS) / 1000)), detail: lastError instanceof Error ? lastError.message : String(lastError) }))
         }
         const final = immediateActionResult(device, callId, reply)
         if (final) return final
@@ -315,7 +322,7 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
             pending.settle = undefined
             resolve(result)
           }
-          const onAbort = () => finish(fail(callId, 'execution_failed', '调用方取消了这次调用(设备上可能已经开始执行)'))
+          const onAbort = () => finish(fail(callId, 'execution_failed', say('cancelled')))
           input.signal?.addEventListener('abort', onAbort, { once: true })
           pending.settle = (result) => finish(ackAndReturn(result))
           if (pending.early) {
@@ -325,9 +332,9 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
           const watch = setInterval(() => {
             const t = now()
             if (t - startedAt > timeoutMs + 5_000) {
-              finish(fail(callId, 'timeout', `「${device.label}」${Math.round(timeoutMs / 1000)} 秒内没交结果`))
+              finish(fail(callId, 'timeout', say('timedOut', { device: device.label, seconds: String(Math.round(timeoutMs / 1000)) })))
             } else if (t - lastSign > 2 * DEVICE_ACTION_PROGRESS_INTERVAL_MS) {
-              finish(fail(callId, 'no_answer', `「${device.label}」执行中失联(${Math.round((t - lastSign) / 1000)} 秒没报进度),不知道做完没有`))
+              finish(fail(callId, 'no_answer', say('lost', { device: device.label, seconds: String(Math.round((t - lastSign) / 1000)) })))
             }
           }, 1_000)
           ;(watch as { unref?: () => void }).unref?.()

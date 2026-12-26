@@ -210,6 +210,12 @@ describe('预览投影', () => {
   });
 });
 
+it('says how the last turn failed without the page addressed to the person’s account', () => {
+  const failed = { kind: 'error', reason: 'prompt_failed', detail: 'Verify your account to continue.' } as const;
+  const outcome = { ...failed, helpLink: { label: 'Verify your account', url: 'https://accounts.google.com/?plt=fixture' } };
+  expect(projectMessagePreview([{ ...turn(1, [user(envelope('111'))]), outcome }]).ended).toEqual(failed);
+});
+
 it('keeps the line breaks of a reply and reopens a code block the tail cuts into', () => {
   const entry = (text: string) => projectMessagePreview([turn(1, [user(envelope('207974')), said(text)])]).entries[1];
   expect(entry('## 结论\n\n| 门店 |  跌幅 |\n')).toMatchObject({ text: '## 结论\n\n| 门店 | 跌幅 |' });

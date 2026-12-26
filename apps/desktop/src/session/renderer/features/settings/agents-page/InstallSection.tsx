@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -19,6 +18,7 @@ import {
   describedInstallation,
   isManualRef,
   liveRefFor,
+  namedProgram,
   registryRows,
   toSelection,
 } from './installation-sources';
@@ -31,6 +31,7 @@ import { SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useAgentUninstallConfirmation } from './agent-uninstall-confirmation';
+import { useAgentSwitchConfirmation } from './agent-switch-confirmation';
 
 export type AgentInstallationHeader = {
   installed: boolean;
@@ -62,6 +63,7 @@ export const InstallSection = observer(function InstallSection({
 }: InstallSectionProps) {
   const { translate } = useSessionMessages();
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
+  const { confirmation: switchConfirmation, confirmSwitch } = useAgentSwitchConfirmation();
   const vm = useAgentInstallationStatus(agentId, agentPayload);
   const hasRegistryOptions = installOptions.some((option) => option.registry !== undefined);
   /**
@@ -80,7 +82,7 @@ export const InstallSection = observer(function InstallSection({
    */
   const [manualOpen, setManualOpen] = useState(false);
 
-  // 跟随主进程那份 `used`(后台探测、装完/更新完都会改它)。
+  // 跟随主进程那份 `used`。
   //
   // ❌ 别拿 `sourceKey` 当"变没变"的判据:它**故意**不含下载源。拿它比,「只换了下载源」永远
   //    读作没变,读回来的下载源就被原地丢掉 —— 重启后用户发现自己指定的镜像没了。#4271
@@ -146,11 +148,6 @@ export const InstallSection = observer(function InstallSection({
     updateAvailable: hasUpdate,
   });
 
-  const onInstall = () => {
-    if (!managedInstall) return;
-    void vm.install(managedInstall.method, selectedSource.registry);
-  };
-
   /**
    * 手动指定校验通过。
    *
@@ -210,33 +207,35 @@ export const InstallSection = observer(function InstallSection({
         ? 'managed'
         : 'local';
 
-  /** 可用的副本直接切换；未下载的托管副本走既有安装与选源流程。切换时保留下载源(#4271)。 */
-  const onSelect = (kind: SourceKind) => {
-    const reg = selectedSource.registry ? { registry: selectedSource.registry } : {};
-    let ref: SelectedSource | null = null;
-    let values: { path?: string; cli?: string } = {};
-    if (kind === 'local' && localCopy) {
-      // 本机找到的就是「自动嗅探」;它不是 PATH 上第一个时才钉住那个具体文件。
-      ref = localCopy.isActive
-        ? { kind: 'auto', ...reg }
-        : { kind: 'pinned', realpath: localCopy.realpath, ...reg };
-    } else if (kind === 'managed') {
-      if (managedCopy?.status !== 'available') {
-        onInstall();
-        return;
-      }
-      ref = { kind: 'method', method: managedCopy.provenance.kind as InstallMethod, ...reg };
-    } else if (kind === 'custom' && customCopy?.pathEntry) {
-      const value = customCopy.pathEntry;
-      ref =
-        customCopy.id === 'cli'
-          ? { kind: 'cli', command: value, ...reg }
-          : { kind: 'path', path: value, ...reg };
-      values = { path: value, cli: value };
-    }
-    if (!ref) return;
+  const choose = (ref: SelectedSource, values: { path?: string; cli?: string } = {}) => {
     setSelectedSource(ref);
     void vm.setUsed(toSelection(ref, values));
+  };
+
+  /** 装一份最新的咕咕管理副本,装好才换过去。 */
+  const switchToManaged = async () => {
+    if (!managedInstall || !await vm.install(managedInstall.method, selectedSource.registry)) return;
+    const reg = selectedSource.registry ? { registry: selectedSource.registry } : {};
+    choose({ kind: 'method', method: managedInstall.method, ...reg });
+  };
+
+  /** 点哪一行就是换到哪一份;未下载的托管副本装好了才换过去。切换时保留下载源(#4271)。 */
+  const onSelect = (kind: SourceKind) => {
+    const reg = selectedSource.registry ? { registry: selectedSource.registry } : {};
+    if (kind === 'local' && localCopy) {
+      // 本机找到的就是「自动嗅探」;它不是 PATH 上第一个时才钉住那个具体文件。
+      choose(localCopy.isActive
+        ? { kind: 'auto', ...reg }
+        : { kind: 'pinned', realpath: localCopy.realpath, ...reg });
+    } else if (kind === 'managed') {
+      if (managedCopy?.status !== 'available') void switchToManaged();
+      else choose({ kind: 'method', method: managedCopy.provenance.kind as InstallMethod, ...reg });
+    } else if (kind === 'custom' && customCopy?.pathEntry) {
+      const value = customCopy.pathEntry;
+      choose(customCopy.id === 'cli'
+        ? { kind: 'cli', command: value, ...reg }
+        : { kind: 'path', path: value, ...reg }, { path: value, cli: value });
+    }
   };
 
   const update = resolveManagedSourceUpdate({
@@ -245,7 +244,16 @@ export const InstallSection = observer(function InstallSection({
     managedInstall,
     registry: selectedSource.registry,
   });
-  const install = managedInstall ? onInstall : undefined;
+  const named = namedProgram(liveRefFor(selectedSource, vm.installations), describedInstall);
+  /** 装咕咕那一份是要顶掉眼下这一份(别处装的,或人点名的):先问,确认了装好并换过去。 */
+  const replaces = !!managedInstall && inUse !== 'managed' && (!!describedInstall || !!named);
+  const askThenSwitch = async () => {
+    const version = describedInstall?.latestVersion ?? agentPayload?.latestVersion;
+    if (await confirmSwitch({ name: agentPayload?.name ?? agentId, version, named })) await switchToManaged();
+  };
+  const install = !managedInstall ? undefined : replaces
+    ? () => void askThenSwitch()
+    : () => void vm.install(managedInstall.method, selectedSource.registry);
   const upgrade = inUse === 'managed' && update
     ? () => void (update.kind === 'update' ? vm.update : vm.install)(update.method, update.registry)
     : inUse !== 'managed' && (describedInstall?.updateAvailable || update) ? install : undefined;
@@ -255,8 +263,9 @@ export const InstallSection = observer(function InstallSection({
   const program = <>
     <AgentSourceList vm={vm} agent={agentPayload} active={describedInstall} inUse={inUse}
       local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade}
-      install={install} upgrade={upgrade} onSelect={onSelect} />
+      named={named} replaces={replaces} managedOffered={!!managedInstall} install={install} upgrade={upgrade} onSelect={onSelect} />
     <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
+    {switchConfirmation}
   </>;
   return (
     <AgentAdvancedSection agentId={agentId} registries={registries} registry={selectedSource.registry}
@@ -271,7 +280,7 @@ export const InstallSection = observer(function InstallSection({
         {confirmation}
       </>}>
       {registries.length > 0 && <RefreshFailed reading={sourceVersions} />}
-      {!CN_BUILD && <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}
+      <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}
         control={<div className="flex gap-2">
           {customCopy?.status === 'available' && inUse !== 'custom' && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onSelect('custom')}>{translate('agentsPage.programSwitch')}</Button>}
           <Button variant="outline" size="sm" data-testid="manual-override-open" disabled={busy} onClick={() => setManualOpen(true)}>
@@ -279,7 +288,7 @@ export const InstallSection = observer(function InstallSection({
           </Button>
         </div>}>
         {manualSlot}
-      </SettingsRow>}
+      </SettingsRow>
       {manageOldVersions && managedCopy?.provenance.kind === 'mise' && <ManagedVersionsRow agentId={agentId} />}
     </AgentAdvancedSection>
   );

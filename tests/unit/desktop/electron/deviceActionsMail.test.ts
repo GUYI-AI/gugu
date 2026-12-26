@@ -10,6 +10,7 @@ import { createMailFamily, MAIL_JXA_LIB, MAIL_SCRIPTS } from '../../../../apps/d
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { MacScriptPermissionError, type ExecResult } from '../../../../apps/desktop/electron/device-actions/mac-scripts'
 import type { MacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
 
 let dir: string
@@ -18,6 +19,7 @@ const realHome = process.env.HOME
 const NOW = new Date('2026-10-15T10:00:00+08:00')
 
 beforeEach(() => {
+  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-mail-'))
   home = path.join(dir, 'home')
   for (const d of ['Desktop', 'Documents', 'Downloads']) fs.mkdirSync(path.join(home, d), { recursive: true })

@@ -5,7 +5,7 @@ import { isOAuthCallback } from './oauth-callback'
  * Watchers see every link as it arrives (before and after sign-in); links that arrive before the
  * first watcher are kept for it, like a cold launch. */
 export class OpenedLinkInbox {
-  /** retainNavigation=false: the host opens navigation links itself (desktop main), so nobody here drains them. */
+  /** retainNavigation=false: the host keeps navigation links until they are opened (desktop main), so they are not kept here. */
   constructor(private readonly retainNavigation = true) {}
   private readonly pending = { auth: [] as string[], navigation: [] as string[], watch: [] as string[] }
   private readonly listeners = { auth: new Set<(url: string) => void>(), navigation: new Set<(url: string) => void>() }

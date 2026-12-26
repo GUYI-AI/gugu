@@ -6,8 +6,7 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const guide = 'Use the existing decision and outlets documented in notificationModels.shouldNotify; do not add an independent alert path.';
 const outlets: Record<string, string> = {
-  'apps/desktop/electron/session/main/core/agent-hooks/notification.ts': 'Agent waits, decided by shouldNotify; banner owns sound.',
-  'apps/desktop/electron/session/main/core/apps/app-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter.',
+  'apps/desktop/electron/session/main/core/apps/app-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter; agent waits are decided by shouldNotify in agent-hooks/notification.ts.',
   'apps/desktop/electron/main.ts': 'Desktop platform badge and taskbar overlay.',
   'apps/desktop/electron/app-notification-host.ts': 'Desktop banners use the notification gate, including tray, auth expiry and password vault notices.',
   'apps/desktop/src/lib/sync/alerts.ts': 'Chat banners decided by shouldNotify.',

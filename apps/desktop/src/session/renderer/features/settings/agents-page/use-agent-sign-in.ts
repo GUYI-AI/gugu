@@ -6,7 +6,7 @@ import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { harnessModelCredential, refreshAgentReadings } from '@renderer/lib/stores/agent-replicas';
 import { useSurfaceModal } from '@renderer/lib/modal/modal-surface';
-import { agentAccountForm, type AgentPayload } from '@shared/core/agents/agent-payload';
+import { agentAccountForm, type OfferedAgent } from '@shared/core/agents/agent-payload';
 import { accountRowOf, resolveAccountTarget, type AccountRow } from './agent-account';
 
 /**
@@ -17,7 +17,7 @@ import { accountRowOf, resolveAccountTarget, type AccountRow } from './agent-acc
  * 没有可登录方法的家 `row` 为 null:调用方据此不给入口,❌ 摆一句指向不存在入口的提示(subscriptions.md)。
  */
 export function useAgentSignIn(
-  agent: AgentPayload,
+  agent: OfferedAgent,
   options: {
     probe?: boolean;
     /**

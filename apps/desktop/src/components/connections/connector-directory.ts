@@ -98,15 +98,20 @@ export function directoryServer(entry: DirectoryEntry, values: Record<string, st
 
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '')
 
-/** The entries a search finds, a name match first. One that a built-in connector already covers is not offered twice. */
-export function searchDirectory(
-  entries: readonly DirectoryEntry[], query: string, builtins: readonly { id: string; name: string }[]
-): DirectoryEntry[] {
+/** The entries no built-in connector already covers: one is not offered twice. */
+export function offeredEntries(entries: readonly DirectoryEntry[], builtins: readonly { id: string; name: string }[]): DirectoryEntry[] {
   const covered = new Set(builtins.flatMap((app) => [normalize(app.id), normalize(app.name)]))
+  return entries.filter((entry) => !covered.has(normalize(entry.name)))
+}
+
+/**
+ * The entries a search finds by what the person can read, a name match first. ❌ The registry id: most start with
+ * `io.github.`, so "github" found hundreds that have nothing to do with it.
+ */
+export function searchDirectory(entries: readonly DirectoryEntry[], query: string): DirectoryEntry[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const found = entries.filter((entry) => {
-    if (covered.has(normalize(entry.name))) return false
-    const text = `${entry.name} ${entry.id} ${entry.zh} ${entry.en}`.toLowerCase()
+    const text = `${entry.name} ${entry.zh} ${entry.en}`.toLowerCase()
     return words.every((word) => text.includes(word))
   })
   if (!words.length) return found

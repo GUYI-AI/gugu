@@ -6,6 +6,7 @@ import { liveWindowPacketChannel, liveWindowPageStateChannel } from '@shared/eve
 import { sessionAppPageForScreen } from './session-app-page-host';
 import { absent } from './app-window-link';
 import { heldTaskPage } from '../browser/held-task-page';
+import { lendTo } from '../lent-to-account';
 
 export type TaskPageRequest =
   | { op: 'title'; sessionId: string }
@@ -48,39 +49,32 @@ export async function watchTaskPageInWindow(watchId: string, sessionId: string) 
 }
 
 type Viewer = { receive(packet: unknown): Promise<void>; close(): void };
-const shown = new Map<string, Promise<Viewer>>();
-
-async function unshow(watchId: string): Promise<void> {
-  const viewer = shown.get(watchId);
-  shown.delete(watchId);
-  (await viewer?.catch(() => undefined))?.close();
-}
-
-/** The window shows another account now: the process that asked can no longer give its pictures up. */
-export function unshowTaskPages(): void {
-  for (const watchId of [...shown.keys()]) void unshow(watchId);
-}
+const shown = new Map<string, { viewer: Promise<Viewer>; giveBack(): Promise<void> }>();
 
 /** In the window: what its account's process asks about a session's page. */
-export async function answerTaskPageRequest(request: TaskPageRequest): Promise<unknown> {
+export async function answerTaskPageRequest(request: TaskPageRequest, account: string): Promise<unknown> {
   switch (request.op) {
     case 'title': return taskPageTitle(request.sessionId);
     case 'watch': {
       const { watchId, sessionId } = request;
-      await unshow(watchId);
+      await shown.get(watchId)?.giveBack();
       const viewer = (async () => (await nativeSessionScreen())(sessionId, () => sessionAppPageForScreen(sessionId),
-        packet => { if (shown.get(watchId) === viewer) events.emit(liveWindowPacketChannel, { watchId, packet }); },
-        state => { if (shown.get(watchId) === viewer) events.emit(liveWindowPageStateChannel, { watchId, state }); }, true))();
-      shown.set(watchId, viewer);
-      try { await viewer; } catch (error) { if (shown.get(watchId) === viewer) shown.delete(watchId); throw error; }
+        packet => { if (shown.get(watchId)?.viewer === viewer) events.emit(liveWindowPacketChannel, { watchId, packet }); },
+        state => { if (shown.get(watchId)?.viewer === viewer) events.emit(liveWindowPageStateChannel, { watchId, state }); }, true))();
+      const giveBack = lendTo(account, async () => {
+        if (shown.get(watchId)?.viewer === viewer) shown.delete(watchId);
+        (await viewer.catch(() => undefined))?.close();
+      });
+      shown.set(watchId, { viewer, giveBack });
+      try { await viewer; } catch (error) { await giveBack(); throw error; }
       return null;
     }
     case 'send': {
-      const viewer = shown.get(request.watchId);
-      if (!viewer) throw new Error('This live picture is not watched');
-      await (await viewer).receive(request.packet);
+      const watched = shown.get(request.watchId);
+      if (!watched) throw new Error('This live picture is not watched');
+      await (await watched.viewer).receive(request.packet);
       return null;
     }
-    case 'unwatch': await unshow(request.watchId); return null;
+    case 'unwatch': await shown.get(request.watchId)?.giveBack(); return null;
   }
 }

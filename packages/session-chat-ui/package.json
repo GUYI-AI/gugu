@@ -27,6 +27,7 @@
     "./markdown-attachment-mentions": "./src/core/markdown/attachment-mentions.ts",
     "./markdown-html": "./src/core/markdown/to-html.ts",
     "./markdown-figures": "./src/core/markdown/figures.ts",
+    "./markdown-code-copy": "./src/core/markdown/code-copy.ts",
     "./find-highlight": "./src/find-highlight.ts",
     "./highlight": "./src/core/highlight/highlighter.ts",
     "./caches": "./src/core/caches.ts",

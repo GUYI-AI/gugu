@@ -140,6 +140,9 @@ it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %
   const occupation = rowOf('#settings-account-occupation');
   expectTrailingSettingControl(occupation);
   expect(occupation.querySelector('#settings-account-occupation')!.tagName).toBe('BUTTON');
+  // A press in the empty middle of the row is a press on the choice.
+  const area = box(occupation);
+  expect(document.elementFromPoint(area.left + area.width / 2, area.top + area.height / 2)?.id).toBe('settings-account-occupation');
   const fields = ['#settings-account-name', '#settings-account-bio'].map(id => box(harness.container.querySelector(id)!));
   for (const field of fields) {
     expect(field.left).toBeCloseTo(fields[0].left, 0);

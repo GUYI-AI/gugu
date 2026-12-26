@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { RequestNotification } from '../../../../apps/desktop/src/lib/notification-center'
-import { entryOf, markAllEntriesRead, markEntryRead, readEntries, setRequestNotifications, setNotificationAccount,
-  subscribeEntries, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
+import { entryOf, markAllEntriesRead, markEntryRead, readEntries, setOrganizationRequestNotifications, setRequestNotifications,
+  setNotificationAccount, subscribeEntries, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
 
 const at = () => Date.now() - 60_000
 const key = 'group-join-request:join-1'
@@ -37,11 +37,11 @@ it('joins a single authorised pending row into the exact list and unread count t
 it('a decision makes the request read, as it was; a fresh application can notify again', () => {
   const pending = notice()
   const time = Date.now()
-  setRequestNotifications('approver', [pending], time)
-  setRequestNotifications('approver', [{ ...pending, outcome: 'Accepted · Test group' }], time + 50)
+  setRequestNotifications('approver', [pending], [], time)
+  setRequestNotifications('approver', [{ ...pending, outcome: 'Accepted · Test group' }], [], time + 50)
   expect(unreadCount()).toBe(0)
   expect(readEntries()).toMatchObject([{ key, title: pending.title, detail: pending.detail, read: true }])
-  setRequestNotifications('approver', [{ ...pending, at: time + 120 }], time + 150)
+  setRequestNotifications('approver', [{ ...pending, at: time + 120 }], [], time + 150)
   expect(unreadCount()).toBe(1)
   expect(entryOf(key)).toMatchObject({ at: time + 120, read: false })
 })
@@ -65,7 +65,7 @@ it('hides requests while permission is unknown, removes revoked ones on a succes
   const pending = notice()
   setRequestNotifications('approver', [pending])
   markEntryRead(key)
-  setRequestNotifications('approver', null)
+  setRequestNotifications('approver', [], ['group-join-request'])
   expect(readEntries()).toEqual([])
   setRequestNotifications('approver', [pending])
   expect(unreadCount()).toBe(0)
@@ -82,7 +82,36 @@ it('includes recent server decisions as read history without reviving expired on
   setRequestNotifications('approver', [
     notice({ key: 'group-join-request:too-old', at: time - 8 * 86400_000, outcome: 'Declined' }),
     notice({ outcome: 'Accepted' }),
-  ], time)
+  ], [], time)
   expect(readEntries().map(entry => entry.key)).toEqual(['group-join-request:join-1'])
   expect(unreadCount()).toBe(0)
+})
+
+it('a list that cannot be read keeps its own read marks and leaves the other lists in the bell', () => {
+  const joining = notice()
+  const invitation = notice({ key: 'group-invitation:inv-1' })
+  setRequestNotifications('approver', [joining, invitation])
+  markAllEntriesRead()
+  setRequestNotifications('approver', [invitation], ['group-join-request'])
+  expect(readEntries().map(entry => entry.key)).toEqual(['group-invitation:inv-1'])
+  setRequestNotifications('approver', [joining, invitation])
+  expect(unreadCount()).toBe(0)
+})
+
+it('keeps the organization rows and 「新的请求」 apart: neither removes the other’s rows or read marks', () => {
+  const joining = notice()
+  const asked = notice({ key: 'organization-request:ask-1', title: 'Test member', detail: 'Asks for credits', section: 'approvals' })
+  setRequestNotifications('approver', [joining])
+  setOrganizationRequestNotifications('approver', [asked])
+  expect(unreadCount()).toBe(2)
+  markAllEntriesRead()
+  setRequestNotifications('approver', [], ['group-join-request'])
+  expect(readEntries().map(entry => entry.key)).toEqual([asked.key])
+  setRequestNotifications('approver', [])
+  setRequestNotifications('approver', [joining])
+  setOrganizationRequestNotifications('approver', null)
+  expect(readEntries().map(entry => entry.key)).toEqual([joining.key])
+  setOrganizationRequestNotifications('approver', [asked])
+  expect(entryOf(asked.key)).toMatchObject({ section: 'approvals', read: true })
+  expect(localStorage.getItem('gugu.notifications.v2:approver')).not.toMatch(/Test member|Asks for credits/)
 })

@@ -17,8 +17,8 @@ const PROGRAM_CARD = `card:${agentOperationNoticeKey('')}`
 export const programOf = ({ kind, key, detail }: NotificationEntry) =>
   kind === 'card' && detail && key.startsWith(PROGRAM_CARD) ? key.slice(PROGRAM_CARD.length, key.lastIndexOf('@')) : undefined
 
-export const REQUEST_KEY = /^(friend-request|group-join-request|group-invitation):(.+)$/
-export const isRequest = (entry: NotificationEntry) => REQUEST_KEY.test(entry.key)
+/** Every item of 「新的请求」 is listed under this one kind (lib/notification-center @@@request-kind). */
+export const isRequest = (entry: NotificationEntry) => entry.kind === 'group-join-request'
 
 /** The session a line is about, as its host lists it now; none when that host is not being read. */
 export function listedSession(entry: NotificationEntry, hosts: readonly NeedsYouHostList[]): NeedsYouSession | undefined {

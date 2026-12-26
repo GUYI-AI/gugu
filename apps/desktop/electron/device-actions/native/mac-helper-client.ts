@@ -12,6 +12,10 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawn } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs'
+import { hostText } from '../../../shared/host-localization'
+import { hostCopy } from '../../foundation/host-locale-store'
+
+const copy = () => hostCopy().deviceActions.helper
 
 /** 原生助手回的错:code 与设备动作的错误码同名(os_permission / invalid_args / not_found / needs_confirmation / execution_failed)。 */
 export class NativeCallError extends Error {
@@ -32,7 +36,7 @@ type Log = { info(fields: Record<string, unknown>, msg: string): void; warn(fiel
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> | null; method: string }
 
-export function createMacHelperClient(options: { binary: string | null; missingMessage: string; log?: Log }): MacHelperClient {
+export function createMacHelperClient(options: { binary: string | null; missingMessage(): string; log?: Log }): MacHelperClient {
   let child: ChildProcessWithoutNullStreams | null = null
   let nextId = 1
   // 在途请求按进程记:旧进程迟一步退出时只拒它自己的,❌ 连带拒掉已经发给新进程的。
@@ -73,7 +77,7 @@ export function createMacHelperClient(options: { binary: string | null; missingM
       if (msg.ok === true) p.resolve(msg.result ?? null)
       else {
         const code = typeof msg.error?.code === 'string' ? msg.error.code : 'execution_failed'
-        const message = typeof msg.error?.message === 'string' ? msg.error.message : `${p.method} 失败`
+        const message = typeof msg.error?.message === 'string' ? msg.error.message : hostText(copy().failed, { method: p.method })
         p.reject(new NativeCallError(code, message, msg.error?.details))
       }
     })
@@ -84,25 +88,25 @@ export function createMacHelperClient(options: { binary: string | null; missingM
     proc.on('exit', (code, signal) => {
       if (child === proc) child = null
       options.log?.warn({ code, signal, inFlight: pending.size }, 'mac helper exited')
-      failAll(proc, new NativeCallError('execution_failed', `咕咕的原生助手意外退出了(${signal ?? code}),这次没做成`))
+      failAll(proc, new NativeCallError('execution_failed', hostText(copy().exited, { reason: String(signal ?? code) })))
     })
     proc.on('error', (error) => {
       if (child === proc) child = null
-      failAll(proc, new NativeCallError('execution_failed', `咕咕的原生助手起不来:${error.message}`))
+      failAll(proc, new NativeCallError('execution_failed', hostText(copy().notStarted, { detail: error.message })))
     })
     return proc
   }
 
   return {
     available() {
-      if (!options.binary) return { ok: false, message: options.missingMessage }
-      if (!fs.existsSync(options.binary)) return { ok: false, message: `${options.missingMessage}(找不到 ${options.binary})` }
+      if (!options.binary) return { ok: false, message: options.missingMessage() }
+      if (!fs.existsSync(options.binary)) return { ok: false, message: hostText(copy().notFound, { message: options.missingMessage(), path: options.binary }) }
       return { ok: true }
     },
     call<T>(method: string, params?: unknown, callOptions: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
       const ready = this.available()
       if (!ready.ok) return Promise.reject(new NativeCallError('unsupported', ready.message))
-      if (callOptions.signal?.aborted) return Promise.reject(new NativeCallError('execution_failed', '已取消'))
+      if (callOptions.signal?.aborted) return Promise.reject(new NativeCallError('execution_failed', copy().cancelled))
       return new Promise<T>((resolve, reject) => {
         const proc = start()
         const pending = pendingOf.get(proc)!
@@ -114,7 +118,7 @@ export function createMacHelperClient(options: { binary: string | null; missingM
           method,
           timer: setTimeout(() => {
             pending.delete(id)
-            reject(new NativeCallError('timeout', `${method} 超过 ${Math.round(timeoutMs / 1000)} 秒没回`))
+            reject(new NativeCallError('timeout', hostText(copy().timeout, { method, seconds: String(Math.round(timeoutMs / 1000)) })))
           }, timeoutMs),
         }
         pending.set(id, entry)
@@ -122,13 +126,13 @@ export function createMacHelperClient(options: { binary: string | null; missingM
           if (!pending.has(id)) return
           pending.delete(id)
           if (entry.timer) clearTimeout(entry.timer)
-          reject(new NativeCallError('execution_failed', '已取消'))
+          reject(new NativeCallError('execution_failed', copy().cancelled))
         }, { once: true })
         proc.stdin.write(`${JSON.stringify({ id, method, params: params ?? {} })}\n`)
       })
     },
     dispose() {
-      if (child) failAll(child, new NativeCallError('execution_failed', '咕咕正在退出'))
+      if (child) failAll(child, new NativeCallError('execution_failed', copy().quitting))
       child?.kill()
       child = null
     },

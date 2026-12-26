@@ -77,7 +77,7 @@ export function faultOfNetworkError(reason: string, url: string): OwnServerFault
 const PROBE_TIMEOUT_MS = 8_000
 export type ProbeFetch = (url: string, init: { signal: AbortSignal; cache: 'no-store'; redirect: 'error' }) => Promise<Response>
 
-export function serverUrl(input: string): string {
+function serverUrl(input: string): string {
   const url = new URL(input)
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('A server address is http or https')
   return url.origin

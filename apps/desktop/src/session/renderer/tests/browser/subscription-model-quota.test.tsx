@@ -3,7 +3,7 @@ import { act } from 'react'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { queryClient } from '@/lib/replica'
+import { followRendererSession, queryClient } from '@/lib/replica'
 import { setLocalePreference } from '@/i18n'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { subscriptionUsage } from '@renderer/features/settings/subscriptions/subscription-queries'
@@ -34,6 +34,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
 
 let host: HTMLDivElement
 let root: Root
+followRendererSession('SIGNED_IN', 'reader')
 beforeEach(async () => {
   queryClient.clear()
   Object.assign(control, { fiveHours: true, unavailable: false, monthOnly: false, reads: [], reading: null })

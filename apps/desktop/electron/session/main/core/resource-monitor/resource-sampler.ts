@@ -267,7 +267,7 @@ const openSubscriptions = new Map<string, boolean>();
 const latestSequenceByClient = new Map<string, number>();
 
 /** Advanced diagnostics belong to the open page, never to a persisted setting. */
-export function hasResourceMonitorInternals(): boolean {
+function hasResourceMonitorInternals(): boolean {
   return [...openSubscriptions.values()].some(Boolean);
 }
 

@@ -35,6 +35,12 @@ export class HostLocaleStore {
  */
 let installed: HostLocaleStore | null = null
 
+/** A process with no window and no system API speaks the language of its environment. */
+export function environmentLanguages(): string[] {
+  const lang = process.env.LANG?.split('.')[0]?.replace('_', '-')
+  return lang ? [lang] : []
+}
+
 export function installHostLocaleStore(store: HostLocaleStore): void {
   installed = store
 }

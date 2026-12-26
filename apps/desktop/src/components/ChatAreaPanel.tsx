@@ -1,6 +1,6 @@
 import { useConversationPeer } from '@/lib/messages/conversationPeer'
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
-import { rawError } from '@/lib/failureWords'
+import { messageForUser } from '@/lib/userFacingError'
 import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
@@ -27,6 +27,7 @@ import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
+import { useGroupBotMap } from './chat/useGroupBots'
 import { ProductTourGroup } from './productTour/ProductTourGroup'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
@@ -118,7 +119,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const surfaceElement = useRef<HTMLDivElement>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, present && !!activeChatId, surfaceElement)
-  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '')
+  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '', messages)
   // @@@message-forward (#899) / @@@multi-select (#988) - messages pending forward; single-forward
   // sets [msg], batch sets the selected list. Opens ForwardMessageDialog when non-empty.
   const [forwardMessages, setForwardMessages] = useState<MessageItem[]>([])
@@ -126,7 +127,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // consumes it (insert "@name " + register the mention target) then clears via onMentionInserted.
   const [mentionToInsert, setMentionToInsert] = useState<{ id: string; name: string; keepSelection?: true } | null>(null)
   // @@@whisper (#820) — 悄悄话目标：设置后 ChatMessageComposer 进入悄悄话模式，发送强制 isWhisper+toUserIds。
-  const [whisperTarget, setWhisperTarget] = useState<{ userId: string; displayName: string } | null>(null)
+  // A whisper chosen from a member's card is part of that chat's draft, like its words: it survives leaving and restarting.
+  const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
+  const whisperTo = (activeChatId && draftWhispers[activeChatId]) || undefined
   const messageProfile = useMessageProfileCard()
   const { identity: peerIdentity, isAgent: isAgentDm, controls } = useConversationPeer(activeChat, identitiesById)
   const isGroupChat = activeChat?.kind === 'group'
@@ -166,7 +169,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     setShowHeaderMenu(false)
     isAtBottomRef.current = true
     messageProfile.card.close()
-    setWhisperTarget(null)
     // @@@chat-open-nonce (#461) - also reset on mobile reopen of the SAME chat (openNonce bump), where
     // activeChatId is unchanged — so isAtBottomRef doesn't stay stale-false from a prior scroll-up.
   }, [activeChatId, isRoomChatSurface, openNonce, messageProfile.card])
@@ -235,7 +237,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const pendingAgentCards = usePendingAgentCards(activeChatId)
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id, activeChat)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
-  const onHistoryError = useCallback((error: unknown) => toast(t('chatArea.loadFailedTitle'), 'error', rawError(error)), [toast, t])
+  const onHistoryError = useCallback((error: unknown) => toast(t('chatArea.loadFailedTitle'), 'error', messageForUser(error)), [toast, t])
   const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
     line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
@@ -290,7 +292,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const messageMemberProfiles = useMessageMemberProfiles({ chat: activeChat, userId: user?.id, roster: groupCollabSnapshot, agentStatuses: shownAgentStatuses, identitiesById, messages })
 
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
-  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs)
+  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs, useGroupBotMap(activeChatId))
   const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
   const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot, user?.id), authorityRevision)
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })
@@ -406,7 +408,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       memberProfiles={drawerMemberProfiles}
       currentUserId={user?.id ?? null}
       onOpenUserChat={onOpenUserChat}
-      onWhisper={isRoomChatSurface ? (target) => setWhisperTarget({ userId: target.id, displayName: target.displayName }) : undefined}
+      onWhisper={isRoomChatSurface && activeChatId ? (target) => setDraftWhisper(activeChatId, target.id) : undefined}
       groupCollabSnapshot={groupCollabSnapshot}
       groupSettings={groupSettings}
       groupCollabError={groupCollabError}
@@ -424,7 +426,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   return (
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
-      enabled={isRoomChatSurface && authStatus === 'authenticated' && present && tabs.chatUp && !selectMode && !groupCollabError && !whisperTarget && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
+      enabled={isRoomChatSurface && authStatus === 'authenticated' && present && tabs.chatUp && !selectMode && !groupCollabError && !whisperTo && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
       revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
     <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-room-chat={mobile && isRoomChatSurface || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
       style={{
@@ -569,8 +571,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           chatId={activeChatId} hidden={!shown || selectMode} entryActive={navigationTarget && shown && tabs.chatUp}
           isGroupChat={isRoomChatSurface}
           groupMembers={composerGroupMembers} groupAgents={groupCollabSnapshot?.agents ?? null} currentUserId={user?.id ?? null} agentStatuses={groupAgentStatuses} messages={messages}
-          whisperTarget={whisperTarget}
-          onExitWhisper={() => setWhisperTarget(null)}
         />
       </div>
       </ChatBottomDock>
@@ -590,7 +590,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         isRoomChat={isRoomChatSurface}
         groupEditControlsFor={messageListenEditControlsFor}
         onOpenUserChat={onOpenUserChat}
-        onWhisper={(target) => setWhisperTarget({ userId: target.id, displayName: target.displayName })}
+        onWhisper={(target) => { if (activeChatId) setDraftWhisper(activeChatId, target.id) }}
       />
       <ReadReceiptPopover handle={readReceiptHandle} receiptOf={receiptOf} testId="message-read-receipt-panel"
         // A reader opens the same card a message avatar does, beside the list (the receipt hangs under my own bubble).

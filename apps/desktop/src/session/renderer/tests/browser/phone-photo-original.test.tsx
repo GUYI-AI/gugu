@@ -1,4 +1,4 @@
-import { act, useState } from 'react'
+import { act, useCallback, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
@@ -33,15 +33,26 @@ let harness: ReturnType<typeof createReactHarness>
 let openChat: (chatId: string) => Promise<void>
 afterEach(() => {
   compression.wait = undefined
+  onDraftWrite = undefined
   harness.cleanup()
   document.documentElement.removeAttribute('data-phone-shell')
   document.documentElement.removeAttribute('style')
 })
 
+// Runs once, right after the draft's next write to the store and before React has drawn it.
+let onDraftWrite: (() => void) | undefined
+
 /** The app's own draft slots, so a draft is left in one chat and found again there. Its setters are one for all chats, as in the app. */
 function Drafts({ chatId, onSendAttachments }: { chatId: string; onSendAttachments: Sent }) {
   const provided = useChatStore(), [store] = useState(provided), attachments = useDraftAttachmentsStore()
-  return <ChatStoreProvider value={{ ...store, ...attachments }}>
+  const write = attachments.setDraftAttachments
+  const setDraftAttachments = useCallback<typeof write>((id, next) => {
+    write(id, next)
+    const then = onDraftWrite
+    onDraftWrite = undefined
+    then?.()
+  }, [write])
+  return <ChatStoreProvider value={{ ...store, ...attachments, setDraftAttachments }}>
     <ChatBottomDock reserve={false}><ChatMessageComposer chatId={chatId} isGroupChat onSend={vi.fn(async () => {})} onSendAttachments={onSendAttachments} /></ChatBottomDock>
   </ChatStoreProvider>
 }
@@ -178,6 +189,23 @@ it('an edited photo keeps its choice', async () => {
   await openPhoto(0)
   expect(isChosen()).toBe(true)
   await closePhoto()
+})
+
+it('a choice tapped while the draft is being written stays, and the photo still opens to edit', async () => {
+  await mount()
+  const ready = holdCompression()
+  await pick(await photo('first.png'))
+  await openPhoto(0)
+  let tapped = false
+  // The smaller copy arriving is written to the store a moment later; the tap lands between that write and its drawing.
+  onDraftWrite = () => { original().element().dispatchEvent(new MouseEvent('click', { bubbles: true })); tapped = true }
+  ready()
+  await until('the tap as the draft is written', () => tapped)
+  await until('the photo goes as the original', () => names().join() === 'first.png')
+  expect(isChosen()).toBe(true)
+  await page.getByTestId('image-preview-edit').click()
+  await until('the editor', () => !!document.querySelector('.ia-plane canvas[aria-label], .ia-editor [role="alert"]'))
+  expect(document.querySelector('.ia-editor [role="alert"]')).toBeNull()
 })
 
 it('a photo left in another chat keeps its choice, and its copy is ready on coming back', async () => {

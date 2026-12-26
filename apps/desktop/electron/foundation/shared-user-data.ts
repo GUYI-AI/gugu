@@ -20,7 +20,7 @@ declare const __GUGU_TIER__: string | undefined
  */
 function sharedUserDataPointerPath(): string {
   const tier = typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : 'production'
-  const home = `.gugu${tierSuffix(tier === 'beta' ? 'production' : tier)}`
+  const home = `.gugu${tier === 'beta' ? '' : tierSuffix(tier)}`
   return path.join(os.homedir(), home, 'desktop-user-data-path')
 }
 

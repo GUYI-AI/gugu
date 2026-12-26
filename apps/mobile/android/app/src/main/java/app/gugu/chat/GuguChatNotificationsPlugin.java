@@ -27,8 +27,10 @@ public final class GuguChatNotificationsPlugin extends Plugin {
         try {
             JSObject conversation = call.getObject("conversation", new JSObject());
             JSObject author = call.getObject("author", new JSObject());
+            String noticeId = call.getString("noticeId");
             notification = ChatConversationNotification.parse(
-                call.getString("accountId"), conversation.getString("id"), call.getString("messageId"),
+                call.getString("accountId"), conversation.getString("id"),
+                noticeId == null ? call.getString("messageId") : ChatInbox.NOTICE_ID_PREFIX + noticeId,
                 call.getData().optLong("sentAt", 0L), conversation.getString("kind"), conversation.getString("name"),
                 call.getString("body", ""), author.getString("id"), author.getString("name", ""),
                 conversation.getString("avatar"), author.getString("avatar"),

@@ -18,6 +18,7 @@ import {
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { execFileAsync, MacScriptPermissionError, type ExecResult } from '../../../../apps/desktop/electron/device-actions/mac-scripts'
 import type { MacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
 
 /** NSArchiver 归档的 NSMutableAttributedString(osascript + Foundation 真生成):正文「你好 hello 👋」,长度一个字节。 */
@@ -65,6 +66,7 @@ INSERT INTO chat_message_join (chat_id, message_id, message_date) VALUES (${m.ch
 }
 
 beforeEach(() => {
+  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-imsg-'))
   home = fs.realpathSync(dir) + '/home'
   for (const d of ['Desktop', 'Documents', 'Downloads', 'Library/Messages']) fs.mkdirSync(path.join(home, d), { recursive: true })

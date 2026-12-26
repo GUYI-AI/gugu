@@ -224,7 +224,7 @@ async function readSignIn(pluginId: string, connectionId?: string) {
  * 与物化器读同一份声明。终端腿与不声明的家返回空:它们读的就是 run context 给的那份根
  * (pi 的终端腿自有 key 会话 = 用户自己的 `~/.pi/agent`)。
  */
-function legConfigRootEnv(pluginId: string, leg: SessionpageLeg): Record<string, string> {
+export function legConfigRootEnv(pluginId: string, leg: SessionpageLeg): Record<string, string> {
   if (leg !== 'acp') return {};
   const root = getPlugin(pluginId).capabilities.sessionBundle.acpConfigRoot;
   if (!root) return {};

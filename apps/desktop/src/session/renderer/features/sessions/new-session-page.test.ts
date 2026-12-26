@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { runInAction } from 'mobx';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -268,6 +268,7 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('./group-agent-folder', () => ({
   useGroupFolderMemory: () => ({ userId: 'tester', memory: folderMemory.error ? { state: 'error', error: folderMemory.error } : { state: 'value', value: folderMemory.value, error: null } }),
   rememberGroupFolder: folderMemory.remember,
+  noteGroupAgentFolder: vi.fn(),
   retryGroupFolderMemory: vi.fn(),
 }));
 
@@ -619,7 +620,7 @@ describe('NewSessionPage', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
     draft.setPrompt('carry these words');
     draft.setPending([{ chip: { id: 'image', name: 'image.png', kind: 'image', previewUrl: 'blob:cancel-task' }, file: new File(['image'], 'image.png') }]);
-    draft.setPendingMessage({ projectId: 'project-1', sessionId: 'old-task', prompt: 'old words', text: 'old words' });
+    draft.unsent.push({ projectId: 'project-1', sessionId: 'old-task' });
     draft.setDeliveryError({ kind: 'raw', detail: 'old failure' });
     setComposerVerb('chat-cancel', 'task');
 
@@ -631,7 +632,7 @@ describe('NewSessionPage', () => {
     expect(reopened).not.toBe(draft);
     expect(reopened.prompt).toBe('');
     expect(reopened.pending).toEqual([]);
-    expect(reopened.pendingMessage).toBeNull();
+    expect(reopened.unsent).toEqual([]);
     expect(reopened.deliveryError).toBeNull();
     expect(revoke.mock.calls.filter(([url]) => url === 'blob:cancel-task')).toHaveLength(1);
     revoke.mockRestore();
@@ -1134,8 +1135,9 @@ describe('NewSessionPage', () => {
     await renderPage();
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     });
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/first');
     const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]')).map(row => row.firstElementChild?.textContent);
     expect(rows).toEqual(['first', 'second']);
@@ -1152,17 +1154,40 @@ describe('NewSessionPage', () => {
       await renderPage();
       expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-      // While the remembered folder opens the trigger holds the unknown slot, ❌ 「选择文件夹」 replaced a moment later.
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"] [data-unknown]')).not.toBeNull();
+      // The trigger names the folder while it opens (another computer takes seconds): only the send waits.
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
       await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
+        expect(mocks.createSessionCallbackProjectId).toBe('project-1');
       });
-      expect(mocks.createSessionCallbackProjectId).toBe('project-1');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
       expect(mocks.createSessionStateWorkspaceId).toBe('ws-project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
+      folderMemory.value = undefined;
+    }
+  });
+
+  it('a folder on this computer opens with the backend link down', async () => {
+    myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-1', created_at: '2026-12-03T09:00:00Z' }];
+    folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
+    mocks.prompt = 'Explain the folder';
+    try {
+      // The mounts are read first: with the link down they would wait for it (a real window keeps them across restarts).
+      await renderPage();
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      vi.mocked(openFolderProject).mockClear();
+      onlineManager.setOnline(false);
+      await renderPage();
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+      });
+      expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
+    } finally {
+      onlineManager.setOnline(true);
       folderMemory.value = undefined;
     }
   });
@@ -1205,14 +1230,21 @@ describe('NewSessionPage', () => {
     myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-2', created_at: '2026-12-03T09:00:00Z' }];
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-2' };
     folderMemory.remember.mockClear();
+    mocks.prompt = 'Explain the folder';
+    let finish!: (result: Awaited<ReturnType<typeof openFolderProject>>) => void;
+    vi.mocked(openFolderProject).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     try {
       await renderPage();
       const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]'));
       expect(rows).toHaveLength(1);
       expect(rows[0]?.textContent).toBe('project-2本机 · 上次用的');
+      // The trigger names the folder before it is open. Nothing can be created until then, so nothing is there to remember.
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-2');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      await act(async () => finish({ projectId: 'project-2', folder: { projectId: 'project-2', workspaceId: 'ws-project-2', path: '/work/project-2' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-2');
+        expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
       });
       await act(async () => mocks.onCreated?.({ projectId: 'project-2', sessionId: 's-1' }));
       expect(folderMemory.remember).toHaveBeenCalledWith('tester', NEW_SESSION_DRAFT_KEY, { deviceId: 'this-computer', path: '/work/project-2' });

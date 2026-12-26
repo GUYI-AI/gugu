@@ -1,5 +1,4 @@
-import { SESSION_ATTACHMENT_PROTOCOL, MAX_ATTACHMENT_FOLDER_FILES, REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract'
-import { readCachedDevices } from '@/store/devicesCache'
+import { MAX_ATTACHMENT_FOLDER_FILES, REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract'
 import { rpcOn } from '@/session/renderer/lib/ipc'
 import { findRemoteHostsBridge } from '@/session/shared/remote-hosts'
 import { transfersFor } from '@/session/renderer/features/remote-hosts/workspace/remote-transfer-wiring'
@@ -20,9 +19,6 @@ export function usesSshLink(deviceId: string): boolean {
  */
 export async function pushSessionDirectory(to: FolderDropTarget, entry: FileSystemDirectoryEntry): Promise<string> {
   if (!usesSshLink(to.deviceId)) throw new Error('This computer has no SSH connection to the task host')
-  if ((readCachedDevices().find(row => row.device_id === to.deviceId)?.capabilities?.remote_protocol ?? 0) < SESSION_ATTACHMENT_PROTOCOL) {
-    throw Object.assign(new Error('Update the task host to receive folders'), { code: 'host_update_required' })
-  }
   const { projectId, workspaceId } = to
   if (!projectId || !workspaceId) throw new Error('The task workspace is not available')
   const items = await entryUploadItems(entry as unknown as DropEntry)

@@ -234,3 +234,5 @@
 /* Phone: the same card; only what can be pressed reaches 44. */
 .gg-ask[data-phone] :is(.gg-ask-btn, .gg-ask-more)::after { content: ''; position: absolute; inset: -6px 0; }
 .gg-ask[data-phone] .gg-ask-stop::after { content: ''; position: absolute; inset: -12px -8px -4px; }
+/* A lone answer on the phone (a refusal with nothing beside it) is plain text: its words end at the content's right edge. */
+.gg-ask[data-phone] .gg-ask-answers > .gg-ask-btn:only-child { margin-inline-end: -12px; }

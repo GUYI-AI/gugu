@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import type { AcpClientFactory } from '@gugu/session-core/agents/plugins';
 import { log } from '@gugu/session-shared/logger';
+import { agyRefusals } from './refusal';
 
 /** agy 1.6.4, in its own log (`--log-file`): the executor gave up on a conversation. */
 const EXECUTOR_ERROR = /^E\d{4} .*\] agent executor error: (?:generating and executing: )?(.+?)\r?$/gm;
@@ -13,6 +14,9 @@ const EXECUTOR_ERROR = /^E\d{4} .*\] agent executor error: (?:generating and exe
  *  · no usage report followed the turn's last output. agy reports usage after every model call that completed, and
  *    none after one that was refused.
  * The log line is written before the prompt's answer (measured against a fake endpoint).
+ *
+ * For a refused account agy logs the body, with the page that lifts the refusal, for the quota it reads when a session
+ * opens, not for the model call (1.6.4, measured). The same sentence in both ties that page to the failed turn.
  */
 export function withLoggedTurnFailures(toClient: AcpClientFactory, logFile: string | undefined): AcpClientFactory {
   if (!logFile) return toClient;
@@ -37,9 +41,17 @@ export function withLoggedTurnFailures(toClient: AcpClientFactory, logFile: stri
           // The last one: a subagent's refusal can precede the one that ended the turn.
           ? [...readFrom(logFile, turn.from).matchAll(EXECUTOR_ERROR)].at(-1)?.[1]
           : undefined;
-        client.sessionEvent(failure
-          ? { ...params, event: { ...event, stopReason: 'error', error: { name: 'AntigravityExecutorError', message: failure } } }
-          : params);
+        if (!failure) return client.sessionEvent(params);
+        const helpLink = agyRefusals(readFrom(logFile, 0)).findLast((refusal) => failure.includes(refusal.message))?.helpLink;
+        client.sessionEvent({
+          ...params,
+          event: {
+            ...event,
+            stopReason: 'error',
+            error: { name: 'AntigravityExecutorError', message: failure },
+            ...(helpLink ? { _meta: { ...event._meta, helpLink } } : {}),
+          },
+        });
       },
     };
   };

@@ -6,6 +6,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveGuguHome } from '@gugu/core'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
+import { homePath } from '@gugu/core/local/state/localData'
 
 export const EXPERT_SKILL_APP_ID = 'expert'
 
@@ -15,7 +16,7 @@ const NAME = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/
 const SAFE_ID = /^[A-Za-z0-9_-]+$/
 
 function expertSkillsRoot(): string {
-  return join(resolveGuguHome(), 'expert-skills')
+  return homePath(resolveGuguHome(), 'expert-skills')
 }
 
 /** SKILL.md as the harnesses read it: our name and description in front, the stored text (its own front matter dropped). */

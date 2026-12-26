@@ -2,6 +2,7 @@ import { egress } from '@gugu/core/shared/egress'
 import { PLATFORM_STANDALONE_SEARCH_ROUTE } from '@gugu/session-core/agents/plugins'
 import type { SessionWebSearchSource } from '../mcp/gugu-web-search-tool'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { onAccountToolsTicket } from './account-tools-call'
 import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
 import { platformToolFailure } from './platform-tool-failure'
 
@@ -14,28 +15,29 @@ export function platformWebSearchForSession(sessionId: string): SessionWebSearch
     available: accountToolsAvailable,
     run: async (query, authenticate, requestSignal) => {
       const signal = anySignal([requestSignal, AbortSignal.timeout(60_000)])
-      const ticket = await accountToolsTicket(await authenticate(signal), signal)
+      const auth = await authenticate(signal)
+      const ticket = await accountToolsTicket(auth, signal)
       const search = ticket.search
       if (!search || !ticket.callableRoutes[PLATFORM_STANDALONE_SEARCH_ROUTE]?.includes(search.model)) {
-        throw platformToolFailure('This account has no web search model.', 'not-charged', 'Web search is not available on this plan.')
+        throw platformToolFailure('This account has no web search model.', 'not-charged', 'Web search is not available to this account.')
       }
       if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
-      const { token, relayUrl } = ticket
       const model = search.model
-      let response: Response
-      try {
-        response = await egress.fetch(`${relayUrl.replace(/\/$/, '')}${PLATFORM_STANDALONE_SEARCH_ROUTE}`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: sessionId, model, commands: { search_query: [{ q: query }] } }),
-          signal,
-          redirect: 'error',
-        })
-      } catch {
-        throw signal.aborted
-          ? platformToolFailure('The web search was cancelled or timed out.', 'may-be-charged', 'Try again.')
-          : platformToolFailure('The web search service could not be reached.', 'not-charged', 'Try again in a moment.')
-      }
+      const response = await onAccountToolsTicket(auth, ticket, signal, async ({ token, relayUrl }) => {
+        try {
+          return await egress.fetch(`${relayUrl.replace(/\/$/, '')}${PLATFORM_STANDALONE_SEARCH_ROUTE}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: sessionId, model, commands: { search_query: [{ q: query }] } }),
+            signal,
+            redirect: 'error',
+          })
+        } catch {
+          throw signal.aborted
+            ? platformToolFailure('The web search was cancelled or timed out.', 'may-be-charged', 'Try again.')
+            : platformToolFailure('The web search service could not be reached.', 'not-charged', 'Try again in a moment.')
+        }
+      })
       if (!response.ok) {
         // Never echo arbitrary gateway bodies: they may contain credentials or private upstream details.
         const reason = response.status === 401 || response.status === 403 ? 'platform access was rejected'

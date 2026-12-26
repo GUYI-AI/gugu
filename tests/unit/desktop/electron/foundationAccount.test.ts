@@ -3,7 +3,7 @@
 // desktop provider over a pushed session as the renderer pushes it (undefined at boot, null signed out, 'lost').
 import { describe, expect, it, vi } from 'vitest'
 import { RuntimeAuthError, RuntimeAuthExpiredError, requireRuntimeAuth, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
-import { createAccountAuth, signedInAuth } from '../../../../apps/desktop/electron/foundation/account'
+import { createAccountAuth, signedInAuth, type OwnDataAuthProvider } from '../../../../apps/desktop/electron/foundation/account'
 
 type Pushed = RuntimeAuth | 'lost' | null | undefined
 
@@ -12,7 +12,8 @@ const B: RuntimeAuth = { accessToken: 'access-b', refreshToken: 'refresh-b', use
 const NOT_SIGNED_IN = 'this machine is not signed in to 咕咕'
 
 function harness(initialSlot: RuntimeAuthProvider | null = null, serverAccountId?: () => string | null) {
-  let slot = initialSlot
+  let slot: OwnDataAuthProvider | null = null
+  let data: string | null | undefined = undefined
   let pushed: Pushed = undefined
   const createProvider = vi.fn((): RuntimeAuthProvider => ({
     async getAuth() {
@@ -20,12 +21,15 @@ function harness(initialSlot: RuntimeAuthProvider | null = null, serverAccountId
       return pushed ?? null
     },
   }))
-  const adopt = vi.fn((created: RuntimeAuthProvider) => { slot = created })
-  const account = createAccountAuth({ provider: () => slot, adopt, createProvider, pushedAuth: () => pushed, serverAccountId })
+  const adopt = vi.fn((created: OwnDataAuthProvider) => { slot = created })
+  const account = createAccountAuth({ provider: () => slot, adopt, createProvider, pushedAuth: () => pushed, serverAccountId,
+    anotherAccount: (id) => data !== undefined && data !== id })
+  if (initialSlot) account.adoptSource(initialSlot)
   return {
     account, createProvider, adopt,
     slot: () => slot,
-    setSlot: (next: RuntimeAuthProvider | null) => { slot = next },
+    /** Whose data the process has open (undefined: none yet). */
+    open: (next: string | null | undefined) => { data = next },
     push: (next: Pushed) => { pushed = next },
   }
 }
@@ -91,18 +95,18 @@ describe('foundation account: who is signed in', () => {
   it('a provider main already holds (server mode sets it at boot) is the answer, and none is made', async () => {
     const server: RuntimeAuthProvider = { getAuth: async () => A }
     const { account, createProvider, adopt } = harness(server)
-    expect(account.provider()).toBe(server)
+    expect(account.signedIn.provider()).toBe(server)
     await expect(account.auth()).resolves.toBe(A)
     await expect(account.requireAuth()).resolves.toBe(A)
     await expect(account.sessionpageAuth()).resolves.toEqual({ accessToken: 'access-a', refreshToken: 'refresh-a', userId: 'user-a' })
     await expect(requireRuntimeAuth(account.provider(), 'server boot')).resolves.toBe(A)
     expect(createProvider).not.toHaveBeenCalled()
-    expect(adopt).not.toHaveBeenCalled()
+    expect(adopt).toHaveBeenCalledTimes(1)
   })
 
   it('reads main\'s slot on every call: a provider set after the account was made is the one used', async () => {
-    const { account, createProvider, setSlot } = harness()
-    setSlot({ getAuth: async () => B })
+    const { account, createProvider } = harness()
+    account.adoptSource({ getAuth: async () => B })
     await expect(account.requireAuth()).resolves.toBe(B)
     await expect(account.sessionpageAuth()).resolves.toEqual({ accessToken: 'access-b', refreshToken: 'refresh-b', userId: 'user-b' })
     expect(createProvider).not.toHaveBeenCalled()
@@ -185,6 +189,37 @@ describe('foundation account: who is signed in', () => {
       account.provider().getAuth(), account.auth(), account.requireAuth(), account.sessionpageAuth(), requireRuntimeAuth(account.provider(), 'App scope'),
     ])
     expect(answers.map(answer => answer?.userId)).toEqual(['user-b', 'user-b', 'user-b', 'user-b', 'user-b'])
+  })
+
+  it.each([['the desktop', false], ['a server', true]] as const)('%s with one account\'s data open: another one signed in is nobody to every reader until the data is its own', async (_where, server) => {
+    let serverAuth: RuntimeAuth = A
+    const made = server ? harness({ getAuth: async () => serverAuth }, () => serverAuth.userId) : harness()
+    const signIn = (auth: RuntimeAuth) => { serverAuth = auth; made.push(auth) }
+    const { account, open, slot } = made
+    signIn(A)
+    account.provider()
+    open('user-a')
+    await expect(account.requireAuth()).resolves.toBe(A)
+    for (const opened of ['user-a', null]) {
+      open(opened)
+      signIn(B)
+      expect(account.accountId()).toBeNull()
+      // Main hands the slot itself to its readers too.
+      await expect(slot()!.getAuth({ forceRefresh: true })).resolves.toBeNull()
+      await expectNobody(account, 'voice call')
+      expect(account.signedIn.accountId()).toBe('user-b')
+      await expect(account.signedIn.provider().getAuth()).resolves.toBe(B)
+    }
+    open('user-b')
+    expect(account.accountId()).toBe('user-b')
+    await expect(account.requireAuth()).resolves.toBe(B)
+  })
+
+  it('main\'s slot takes only a provider made here', () => {
+    const slot: { provider: OwnDataAuthProvider | null } = { provider: null }
+    // @ts-expect-error only createAccountAuth makes one
+    slot.provider = { getAuth: async () => A } satisfies RuntimeAuthProvider
+    expect(slot.provider).not.toBeNull()
   })
 
   it('each alias settles in as many microtasks as the main.ts getter it replaced', async () => {

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ContactSearch } from '../../../../apps/desktop/src/components/contacts/ContactSearch'
-import { ShareAgentModal } from '../../../../apps/desktop/src/components/contacts/ShareAgentModal'
 import { ChannelAgentPicker } from '../../../../apps/desktop/src/components/settings/channels/ChannelAgentPicker'
 import { MemberProfileCard } from '../../../../apps/desktop/src/components/MemberProfileCard'
 import { ContactsIndex } from '../../../../apps/desktop/src/components/contacts/ContactsIndex'
@@ -35,13 +34,6 @@ it('keeps the original name in contact search results and the selected contact',
   expect(row.textContent).not.toContain('正在生成名称…')
   await clickElement(row)
   expect(open).toHaveBeenCalledExactlyOnceWith(agent)
-})
-
-it('identifies the real agent name in the sharing dialog', async () => {
-  await renderWithAppProviders(harness, createNode(ShareAgentModal, { agent, contacts: [], onClose: vi.fn() }), providers)
-  const dialog = document.body.querySelector('[role="dialog"]')!
-  expect(dialog.textContent).toContain('Codex 5')
-  expect(dialog.textContent).not.toContain('正在生成名称…')
 })
 
 it('keeps settings selector values and options addressed by the real name', async () => {

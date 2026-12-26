@@ -49,16 +49,11 @@ async function localSessions(options: AppAgentScope): Promise<ListedSession[]> {
 
 /**
  * 别的机器上的会话(`all-machines`):每台在线机器报的界面那份列表(与「归档连同子会话」同一个来源)。
- * 行上不带 `agent` 的机器是协议 7 之前的老宿主,它的 agent 认不出来 —— 记成没读到,❌ 当成那台机器上没有 agent。
  */
 export async function sessionsElsewhere(): Promise<{ rows: ListedSession[]; unreached: UnreachedMachine[] }> {
   const otherMachines = await sessionServices.remoteMachines();
   const { sessions: listed, unreached } = await otherMachines().sessions(null);
-  const old = new Map(listed.filter(({ listsAgents }) => !listsAgents).map(({ deviceId, label }) => [deviceId, label]));
-  for (const [deviceId, label] of old) {
-    unreached.push({ deviceId, label, detail: `"${label}" (device:${deviceId}) runs a gugu too old to list its agents; it updates itself when idle` });
-  }
-  const rows = listed.filter(({ deviceId }) => !old.has(deviceId)).map(({ deviceId, label, session }) => ({ session, deviceId, deviceLabel: label }));
+  const rows = listed.map(({ deviceId, label, session }) => ({ session, deviceId, deviceLabel: label }));
   return { rows, unreached };
 }
 

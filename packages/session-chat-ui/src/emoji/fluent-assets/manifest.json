@@ -3,573 +3,652 @@
   "entries": [
     {
       "unicode": "😀",
-      "key": "1f600"
+      "key": "1f600",
+      "animated": "1f600.628257f6d081c310.webp"
     },
     {
       "unicode": "😃",
       "key": "1f603",
+      "animated": "1f603.b0ab2ed9134ad781.webp",
       "en": "grinning face with big eyes",
       "zh": "睁眼大笑"
     },
     {
       "unicode": "😄",
-      "key": "1f604"
+      "key": "1f604",
+      "animated": "1f604.c05fd797433bb4c9.webp"
     },
     {
       "unicode": "😁",
       "key": "1f601",
+      "animated": "1f601.4c8e10c679db6b8a.webp",
       "en": "beaming face with smiling eyes",
       "zh": "露齿笑"
     },
     {
       "unicode": "😆",
       "key": "1f606",
+      "animated": "1f606.6b741ef451d1c9b0.webp",
       "en": "grinning squinting face",
       "zh": "眯眼大笑"
     },
     {
       "unicode": "😅",
-      "key": "1f605"
+      "key": "1f605",
+      "animated": "1f605.fef8b2add572d6ba.webp"
     },
     {
       "unicode": "😂",
-      "key": "1f602"
+      "key": "1f602",
+      "animated": "1f602.323faea6417bdf88.webp"
     },
     {
       "unicode": "🤣",
-      "key": "1f923"
+      "key": "1f923",
+      "animated": "1f923.9b999952dbe6e1b9.webp"
     },
     {
       "unicode": "🙂",
       "key": "1f642",
+      "animated": "1f642.4cfac382d8e85933.webp",
       "en": "slightly smiling face",
       "zh": "微微笑"
     },
     {
       "unicode": "🙃",
       "key": "1f643",
+      "animated": "1f643.faa3e00fb3de4736.webp",
       "en": "upside-down face",
       "zh": "倒脸"
     },
     {
       "unicode": "😉",
-      "key": "1f609"
+      "key": "1f609",
+      "animated": "1f609.dd7a063008c86187.webp"
     },
     {
       "unicode": "😊",
-      "key": "1f60a"
+      "key": "1f60a",
+      "animated": "1f60a.397ff8baa5518eb3.webp"
     },
     {
       "unicode": "😇",
       "key": "1f607",
+      "animated": "1f607.d9585d3e308bf747.webp",
       "en": "smiling face with halo",
       "zh": "天使笑脸"
     },
     {
       "unicode": "🥰",
-      "key": "1f970"
+      "key": "1f970",
+      "animated": "1f970.74551dfa6f66bd33.webp"
     },
     {
       "unicode": "😍",
-      "key": "1f60d"
+      "key": "1f60d",
+      "animated": "1f60d.e67e7277c7b66bf9.webp"
     },
     {
       "unicode": "🤩",
       "key": "1f929",
+      "animated": "1f929.3e4c7f81e33cb8d4.webp",
       "en": "star-struck",
       "zh": "星星眼"
     },
     {
       "unicode": "😘",
       "key": "1f618",
+      "animated": "1f618.561f37dfb5615cb6.webp",
       "en": "face blowing a kiss",
       "zh": "飞吻"
     },
     {
       "unicode": "😋",
       "key": "1f60b",
+      "animated": "1f60b.196a24220a561345.webp",
       "en": "face savoring food",
       "zh": "津津有味"
     },
     {
       "unicode": "😛",
       "key": "1f61b",
+      "animated": "1f61b.5ecbed9b05a0fe35.webp",
       "en": "face with tongue",
       "zh": "吐舌"
     },
     {
       "unicode": "😜",
       "key": "1f61c",
+      "animated": "1f61c.275e8e5d858baa80.webp",
       "en": "winking face with tongue",
       "zh": "眨眼吐舌"
     },
     {
       "unicode": "😝",
       "key": "1f61d",
+      "animated": "1f61d.f93b998305f621ff.webp",
       "en": "squinting face with tongue",
       "zh": "眯眼吐舌"
     },
     {
       "unicode": "🤪",
       "key": "1f92a",
+      "animated": "1f92a.49bad290036b727f.webp",
       "en": "zany face",
       "zh": "搞怪脸"
     },
     {
       "unicode": "🤔",
-      "key": "1f914"
+      "key": "1f914",
+      "animated": "1f914.348835696e14d558.webp"
     },
     {
       "unicode": "🤫",
       "key": "1f92b",
+      "animated": "1f92b.359a75864f2156ef.webp",
       "en": "shushing face",
       "zh": "嘘"
     },
     {
       "unicode": "🤭",
       "key": "1f92d",
+      "animated": "1f92d.61d3cda73d6ec7a9.webp",
       "en": "face with hand over mouth",
       "zh": "捂嘴笑"
     },
     {
       "unicode": "🫣",
       "key": "1fae3",
-      "animated": false,
       "en": "face with peeking eye",
       "zh": "偷看"
     },
     {
       "unicode": "🫢",
       "key": "1fae2",
+      "animated": "1fae2.77e541dc5e036e0c.webp",
       "en": "face with open eyes and hand over mouth",
       "zh": "震惊捂嘴"
     },
     {
       "unicode": "😐",
       "key": "1f610",
+      "animated": "1f610.e7d70e05de46d382.webp",
       "en": "neutral face",
       "zh": "面无表情"
     },
     {
       "unicode": "😑",
       "key": "1f611",
-      "animated": false,
       "en": "expressionless face",
       "zh": "无语"
     },
     {
       "unicode": "🙄",
       "key": "1f644",
+      "animated": "1f644.7be3b71e4891e610.webp",
       "en": "face with rolling eyes",
       "zh": "翻白眼"
     },
     {
       "unicode": "😒",
       "key": "1f612",
+      "animated": "1f612.2ec3934b4b30c450.webp",
       "en": "unamused face",
       "zh": "不屑"
     },
     {
       "unicode": "😏",
       "key": "1f60f",
+      "animated": "1f60f.79876e5c65ef9733.webp",
       "en": "smirking face",
       "zh": "得意"
     },
     {
       "unicode": "😎",
-      "key": "1f60e"
+      "key": "1f60e",
+      "animated": "1f60e.a5021c42b4edd0ab.webp"
     },
     {
       "unicode": "🤓",
       "key": "1f913",
+      "animated": "1f913.12fffac7d7ad9373.webp",
       "en": "nerd face",
       "zh": "书呆子"
     },
     {
       "unicode": "😬",
       "key": "1f62c",
+      "animated": "1f62c.ee987bb4fab01326.webp",
       "en": "grimacing face",
       "zh": "龇牙"
     },
     {
       "unicode": "😳",
       "key": "1f633",
+      "animated": "1f633.a8d0cddcebfef47f.webp",
       "en": "flushed face",
       "zh": "脸红"
     },
     {
       "unicode": "😮",
-      "key": "1f62e"
+      "key": "1f62e",
+      "animated": "1f62e.eaa9b2c0d8c6b210.webp"
     },
     {
       "unicode": "😱",
       "key": "1f631",
+      "animated": "1f631.56d897d73256d572.webp",
       "en": "face screaming in fear",
       "zh": "吓坏了"
     },
     {
       "unicode": "😴",
       "key": "1f634",
+      "animated": "1f634.d6b99d94f41fce5a.webp",
       "en": "sleeping face",
       "zh": "睡着了"
     },
     {
       "unicode": "😪",
       "key": "1f62a",
+      "animated": "1f62a.df552918dddc6e7c.webp",
       "en": "sleepy face",
       "zh": "困了"
     },
     {
       "unicode": "😷",
       "key": "1f637",
+      "animated": "1f637.92957f0119f09eaf.webp",
       "en": "face with medical mask",
       "zh": "戴口罩"
     },
     {
       "unicode": "😓",
       "key": "1f613",
+      "animated": "1f613.905fb6e10b202303.webp",
       "en": "downcast face with sweat",
       "zh": "冷汗"
     },
     {
       "unicode": "😔",
       "key": "1f614",
+      "animated": "1f614.7f9847965ee93806.webp",
       "en": "pensive face",
       "zh": "沉思"
     },
     {
       "unicode": "😢",
-      "key": "1f622"
+      "key": "1f622",
+      "animated": "1f622.e53e8d6d60f336b6.webp"
     },
     {
       "unicode": "😭",
-      "key": "1f62d"
+      "key": "1f62d",
+      "animated": "1f62d.44973311384539a2.webp"
     },
     {
       "unicode": "🥹",
       "key": "1f979",
+      "animated": "1f979.a2c0e19715e7305b.webp",
       "en": "face holding back tears",
       "zh": "忍住眼泪"
     },
     {
       "unicode": "🥺",
       "key": "1f97a",
+      "animated": "1f97a.bbc350d8b0c95a01.webp",
       "en": "pleading face",
       "zh": "可怜巴巴"
     },
     {
       "unicode": "😡",
-      "key": "1f621"
+      "key": "1f621",
+      "animated": "1f621.9f74264282f05900.webp"
     },
     {
       "unicode": "😤",
       "key": "1f624",
+      "animated": "1f624.0e158515267414fb.webp",
       "en": "face with steam from nose",
       "zh": "鼻子冒气"
     },
     {
       "unicode": "🫡",
       "key": "1fae1",
-      "animated": false,
       "en": "saluting face",
       "zh": "敬礼"
     },
     {
       "unicode": "🪖",
       "key": "1fa96",
-      "animated": false,
       "en": "military helmet",
       "zh": "头盔"
     },
     {
       "unicode": "🤦",
       "key": "1f926",
+      "animated": "1f926.1476f939ede24302.webp",
       "en": "person facepalming",
       "zh": "捂脸"
     },
     {
       "unicode": "🤝",
       "key": "1f91d",
+      "animated": "1f91d.f8f2933f7ed81048.webp",
       "en": "handshake",
       "zh": "握手"
     },
     {
       "unicode": "🙏",
-      "key": "1f64f"
+      "key": "1f64f",
+      "animated": "1f64f.8898b48e7de176bd.webp"
     },
     {
       "unicode": "👏",
-      "key": "1f44f"
+      "key": "1f44f",
+      "animated": "1f44f.b5bc858861bf3cc3.webp"
     },
     {
       "unicode": "👍",
-      "key": "1f44d"
+      "key": "1f44d",
+      "animated": "1f44d.71dcacecbb9079bc.webp"
     },
     {
       "unicode": "✌️",
       "key": "270c-fe0f",
+      "animated": "270c-fe0f.f227b64bbc7fa7a3.webp",
       "en": "victory hand",
       "zh": "胜利手势"
     },
     {
       "unicode": "👌",
-      "key": "1f44c"
+      "key": "1f44c",
+      "animated": "1f44c.06ae4692951de06e.webp"
     },
     {
       "unicode": "❤️",
-      "key": "2764-fe0f"
+      "key": "2764-fe0f",
+      "animated": "2764-fe0f.66d10a4c0aba473d.webp"
     },
     {
       "unicode": "💔",
       "key": "1f494",
+      "animated": "1f494.c2bf293f45391fba.webp",
       "en": "broken heart",
       "zh": "心碎"
     },
     {
       "unicode": "🌹",
       "key": "1f339",
-      "animated": false,
       "en": "rose",
       "zh": "玫瑰"
     },
     {
       "unicode": "🥀",
       "key": "1f940",
+      "animated": "1f940.52ad718427beb349.webp",
       "en": "wilted flower",
       "zh": "枯萎的花"
     },
     {
       "unicode": "🎉",
-      "key": "1f389"
+      "key": "1f389",
+      "animated": "1f389.f15269b6c7dfca1d.webp"
     },
     {
       "unicode": "🎂",
       "key": "1f382",
+      "animated": "1f382.f6702c6898a52847.webp",
       "en": "birthday cake",
       "zh": "生日蛋糕"
     },
     {
       "unicode": "💯",
-      "key": "1f4af"
+      "key": "1f4af",
+      "animated": "1f4af.9b7077762d105f8c.webp"
     },
     {
       "unicode": "😌",
       "key": "1f60c",
+      "animated": "1f60c.542d3255b8aed7f1.webp",
       "en": "relieved face",
       "zh": "松了口气"
     },
     {
       "unicode": "😟",
       "key": "1f61f",
+      "animated": "1f61f.abe3b131d87b1105.webp",
       "en": "worried face",
       "zh": "担心"
     },
     {
       "unicode": "😕",
       "key": "1f615",
+      "animated": "1f615.c6eacb28eb10d286.webp",
       "en": "confused face",
       "zh": "困惑"
     },
     {
       "unicode": "😶",
       "key": "1f636",
+      "animated": "1f636.2885e1b7b1b16e0d.webp",
       "en": "face without mouth",
       "zh": "没有嘴"
     },
     {
       "unicode": "😵",
       "key": "1f635",
+      "animated": "1f635.f1bf07260e03004c.webp",
       "en": "face with crossed-out eyes",
       "zh": "晕头转向"
     },
     {
       "unicode": "🤯",
       "key": "1f92f",
+      "animated": "1f92f.a5b49d7916aaf4bd.webp",
       "en": "exploding head",
       "zh": "脑袋炸了"
     },
     {
       "unicode": "🥱",
       "key": "1f971",
+      "animated": "1f971.08d958acd0444bda.webp",
       "en": "yawning face",
       "zh": "打哈欠"
     },
     {
       "unicode": "🫠",
       "key": "1fae0",
+      "animated": "1fae0.e56e99a7b87295e2.webp",
       "en": "melting face",
       "zh": "融化脸"
     },
     {
       "unicode": "🤨",
       "key": "1f928",
+      "animated": "1f928.1434c852f8075009.webp",
       "en": "face with raised eyebrow",
       "zh": "挑眉"
     },
     {
       "unicode": "🫤",
       "key": "1fae4",
-      "animated": false,
       "en": "face with diagonal mouth",
       "zh": "歪嘴"
     },
     {
       "unicode": "🥳",
       "key": "1f973",
+      "animated": "1f973.a4d2f13acae32d2b.webp",
       "en": "partying face",
       "zh": "派对脸"
     },
     {
       "unicode": "👎",
       "key": "1f44e",
+      "animated": "1f44e.d67b3b5170185c24.webp",
       "en": "thumbs down",
       "zh": "踩"
     },
     {
       "unicode": "👋",
       "key": "1f44b",
+      "animated": "1f44b.ad5339dc262523ad.webp",
       "en": "waving hand",
       "zh": "挥手"
     },
     {
       "unicode": "🙌",
       "key": "1f64c",
+      "animated": "1f64c.895e4f4cf7096c04.webp",
       "en": "raising hands",
       "zh": "举手欢呼"
     },
     {
       "unicode": "👀",
-      "key": "1f440"
+      "key": "1f440",
+      "animated": "1f440.fbdf41edeffb31de.webp"
     },
     {
       "unicode": "💪",
       "key": "1f4aa",
+      "animated": "1f4aa.8766de92baa96bb0.webp",
       "en": "flexed biceps",
       "zh": "有力量"
     },
     {
       "unicode": "🤞",
       "key": "1f91e",
+      "animated": "1f91e.474314a754cdc389.webp",
       "en": "crossed fingers",
       "zh": "交叉手指"
     },
     {
       "unicode": "🤟",
       "key": "1f91f",
+      "animated": "1f91f.4963a896ecb8cc42.webp",
       "en": "love-you gesture",
       "zh": "我爱你手势"
     },
     {
       "unicode": "🤘",
       "key": "1f918",
+      "animated": "1f918.82285f2c811833f1.webp",
       "en": "sign of the horns",
       "zh": "摇滚手势"
     },
     {
       "unicode": "👊",
       "key": "1f44a",
+      "animated": "1f44a.61644ef042658d39.webp",
       "en": "oncoming fist",
       "zh": "碰拳"
     },
     {
       "unicode": "✊",
       "key": "270a",
+      "animated": "270a.2ff50fb1bf39ac4d.webp",
       "en": "raised fist",
       "zh": "举拳"
     },
     {
       "unicode": "🫶",
       "key": "1faf6",
+      "animated": "1faf6.246fabf4b02b83eb.webp",
       "en": "heart hands",
       "zh": "比心"
     },
     {
       "unicode": "✨",
       "key": "2728",
-      "animated": false,
       "en": "sparkles",
       "zh": "闪闪发光"
     },
     {
       "unicode": "🔥",
-      "key": "1f525"
+      "key": "1f525",
+      "animated": "1f525.66c21a369d800818.webp"
     },
     {
       "unicode": "💕",
       "key": "1f495",
+      "animated": "1f495.758b6325c7b8c3bd.webp",
       "en": "two hearts",
       "zh": "两颗心"
     },
     {
       "unicode": "💖",
       "key": "1f496",
+      "animated": "1f496.fa6619f12781e6eb.webp",
       "en": "sparkling heart",
       "zh": "闪亮爱心"
     },
     {
       "unicode": "⭐",
       "key": "2b50",
+      "animated": "2b50.0bbd1bb027f1e57f.webp",
       "en": "star",
       "zh": "星星"
     },
     {
       "unicode": "✅",
-      "key": "2705",
-      "animated": false
+      "key": "2705"
     },
     {
       "unicode": "❌",
-      "key": "274c",
-      "animated": false
+      "key": "274c"
     },
     {
       "unicode": "💩",
       "key": "1f4a9",
+      "animated": "1f4a9.5fa3a6e1edb485e2.webp",
       "en": "pile of poo",
       "zh": "便便"
     },
     {
       "unicode": "💀",
       "key": "1f480",
+      "animated": "1f480.984103f816d5975f.webp",
       "en": "skull",
       "zh": "骷髅"
     },
     {
       "unicode": "🤖",
       "key": "1f916",
+      "animated": "1f916.c41b3d86b47f382b.webp",
       "en": "robot",
       "zh": "机器人"
     },
     {
       "unicode": "🎈",
       "key": "1f388",
-      "animated": false,
       "en": "balloon",
       "zh": "气球"
     },
     {
       "unicode": "🎁",
       "key": "1f381",
-      "animated": false,
       "en": "wrapped gift",
       "zh": "礼物"
     },
     {
       "unicode": "🚀",
-      "key": "1f680"
+      "key": "1f680",
+      "animated": "1f680.71cc71493a91ca52.webp"
     },
     {
       "unicode": "🥲",
-      "key": "1f972"
+      "key": "1f972",
+      "animated": "1f972.a88c06fce1952dc1.webp"
     },
     {
       "unicode": "⏳",
-      "key": "23f3"
+      "key": "23f3",
+      "animated": "23f3.7510c75b20dbcff4.webp"
     },
     {
       "unicode": "❓",
-      "key": "2753",
-      "animated": false
+      "key": "2753"
     }
   ]
 }

@@ -1,9 +1,14 @@
 import { useState } from 'react';
+import { observer } from 'mobx-react-lite';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { Unknown } from '@/components/ui/Unknown';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { machineLabel } from '@renderer/lib/machine-clients';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import type { RuntimeUpgradeRequirement } from '@shared/core/sessions/runtime-upgrade';
 import { stopSessionLife } from './stores/session-life-views';
 import type { SessionStartupFailure } from './stores/session-startup-failures';
@@ -120,7 +125,7 @@ function PreviousTerminal({ failure, onRetry }: { failure: SessionStartupFailure
  * ⚠️ 「正在重试」不显示成加载态：那会把一段仍然可能失败的过程读成「没事了」。
  * 按账本的口径 —— 出口禁用 + 如实写「正在重试…」。
  */
-export function SessionStartFailedView({
+export const SessionStartFailedView = observer(function SessionStartFailedView({
   failure,
   onRetry,
   providerId,
@@ -146,8 +151,12 @@ export function SessionStartFailedView({
       />
     );
   }
+  const machine = machineRegistry.machineOf(failure.sessionId);
+  const offline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
   // 咕咕以外的失败(harness / provider,不带原因码)与版本太低:重来一次就是那一颗按钮。
-  const buttons = reasonActions(reason ?? 'service-unavailable', { retry: onRetry, switchModel: onSwitchModel }, translate);
+  const buttons = reason === 'key-unreadable' && offline ? [] : reasonActions(reason ?? 'service-unavailable', {
+    retry: onRetry, switchModel: onSwitchModel, openModelSettings: () => openShellSettings('model', undefined, machine),
+  }, translate);
   return (
     <div
       className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
@@ -164,13 +173,13 @@ export function SessionStartFailedView({
         <RuntimeUpgradeNotice requirement={failure.runtimeUpgrade} disabled={failure.retrying} onPanelClosed={onRetry} />
       ) : (
         <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
-          {startFailureText(failure.message, translate)}
+          {startFailureText(failure.message, translate, machine && machineLabel(machine), offline)}
         </p>
       )}
       {reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}
     </div>
   );
-}
+});
 
 /**
  * 原因说的是某个咕咕模型(要会员 #7092 / 下架了 #7103):说**模型**,❌「这个任务没能启动」—— 任务没坏,

@@ -10,11 +10,13 @@ import { createDeviceFamily } from '../../../../apps/desktop/electron/device-act
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 
 let dir: string
 let stores = 0
 
 beforeEach(() => {
+  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-dad-'))
 })
 
@@ -82,6 +84,17 @@ describe('位置', () => {
       expect(r).toMatchObject({ ok: false, code: 'os_permission', settingsUrl: expect.stringContaining('Privacy_LocationServices') })
       expect(!r.ok && r.message).toContain(words)
       expect(s.store.read().groups.location).toBeUndefined()
+    }
+  })
+
+  it('says why Location did not connect in English on an English computer', async () => {
+    installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
+    for (const [value, words] of [
+      ['not_determined', 'macOS gave no answer'], ['denied', 'macOS has not allowed Gugu'], ['services_off', 'Location Services is off'],
+    ]) {
+      const r = await setup(status(value!)).p.connect('location')
+      expect(!r.ok && r.message).toContain(words)
+      expect(!r.ok && r.message.replaceAll('咕咕', '')).not.toMatch(/\p{Script=Han}/u)
     }
   })
 

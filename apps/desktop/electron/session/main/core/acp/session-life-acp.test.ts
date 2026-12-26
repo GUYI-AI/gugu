@@ -84,6 +84,7 @@ vi.mock('./runtime-process/session-persistence-policy', () => ({ persistAcpStart
 import { acpWorkerLease } from './runtime-process/host';
 import { pendingView } from '../sessions/session-life-adapter';
 import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
+import { connectionLaunches } from '../agents/connection-launches';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
@@ -323,6 +324,19 @@ describe('session-life ACP leg', () => {
       // The accepted row's chats hear that its turn failed.
       expect(h.reportTurnFailure).toHaveBeenCalledExactlyOnceWith(row, expect.objectContaining({ code }));
     }
+  });
+
+  it('a changed connection restarts before the row is handed over, so the engine gets it once', async () => {
+    h.inject.mockResolvedValue({ outcome: 'started', turnId: 't', completion: Promise.resolve({ success: true }) });
+    connectionLaunches.set('s', { providerId: 'codex', ref: { kind: 'custom', connectionId: 'c' }, route: 'r', stale: true });
+    const adapter = await boundAdapter();
+    // A steer goes into the running turn, which keeps the engine it started on.
+    await expect(adapter.dispatch({} as StageOut, row, ctx(true))).resolves.toMatchObject({ result: 'accepted' });
+    h.inject.mockClear();
+    await expect(adapter.dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'channel-lost' });
+    expect(h.inject).not.toHaveBeenCalled();
+    await expect((await boundAdapter()).dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'accepted' });
+    expect(h.inject).toHaveBeenCalledTimes(1);
   });
 
   it('treats worker disconnection as cancellation only after this attempt began teardown', async () => {

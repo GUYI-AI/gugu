@@ -8,6 +8,7 @@ import { VaultError, type VaultDependencies, type VaultKeyProtector } from '../.
 import type { SyncChange } from '../../../apps/desktop/electron/password-vault/management'
 import { VaultSync, syncDirectory, type SyncRpc } from '../../../apps/desktop/electron/password-vault/sync'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
+import { passwordCloud } from './passwordCloud'
 
 // #2481: the local vault publishes each change to the sync engine before committing it, and applies pulled changes.
 const owner = randomUUID(), person = {}
@@ -16,7 +17,7 @@ afterEach(async () => {
   for (const vault of vaults.splice(0)) await vault.dispose().catch(() => undefined)
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
-async function fixture(publish: (change: SyncChange) => Promise<void>, root?: string) {
+async function fixture(publish: (change: SyncChange) => Promise<void>, root?: string, port: { sync?: VaultSync } = {}) {
   root ??= await mkdtemp(join(await realpath(tmpdir()), 'gugu-vault-sync-')); roots.push(root)
   const wrappingKey = randomBytes(32), invalidate = vi.fn(async () => undefined)
   const keys: VaultKeyProtector = { verifyPerson: async () => undefined,
@@ -24,14 +25,14 @@ async function fixture(publish: (change: SyncChange) => Promise<void>, root?: st
   const dependencies: VaultDependencies = { root: join(root, owner), accountId: owner, installationBinding: randomUUID(),
     assertLocalPerson: context => { if (context !== person) throw new Error('forged principal') }, assertPrivateStorageReady: async () => undefined,
     acquireFeatureGuard: async () => ({ status: 'ready' as const, signal: new AbortController().signal, assertCurrent() {} }),
-    invalidate, keys, sync: { publish } }
+    invalidate, keys, sync: { publish, opened: async vault => port.sync?.opened(vault), wrote: async vault => port.sync?.wrote(vault) } }
   const vault = new LocalPasswordVault(dependencies); vaults.push(vault)
   return { vault, invalidate, keys, root }
 }
 async function syncFixture(rpc: SyncRpc) {
   const { vault, keys, root } = await fixture(async () => {})
   return new VaultSync({ root: syncDirectory(root, owner), ownerId: owner, deviceId: 'fixture-device', keys, changed() {},
-    rpc, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
+    rpc, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
 }
 const input = (password: string) => ({ origin: 'https://github.com', account: 'me@example.com', password })
 
@@ -76,7 +77,7 @@ describe('local vault ↔ sync engine', () => {
     const { vault, keys } = await fixture(async () => {}, directory)
     // The engine writes its device key first (the cloud is unreachable here), before the vault exists.
     const sync = new VaultSync({ root: syncDirectory(directory, owner), ownerId: owner, deviceId: randomUUID(), keys, changed() {},
-      rpc: async () => { throw new Error('offline') }, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
+      rpc: async () => { throw new Error('offline') }, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
     await expect(sync.refresh()).rejects.toMatchObject({ code: 'OFFLINE' })
     await vault.save(person, randomUUID(), input('first'))
     expect(await vault.list(person)).toHaveLength(1)
@@ -94,6 +95,34 @@ describe('local vault ↔ sync engine', () => {
     } finally {
       await sync.close()
     }
+  })
+
+  it('pulls every password again once the local vault was emptied behind it, and only then', async () => {
+    const { rpc, since } = passwordCloud(), port: { sync?: VaultSync } = {}
+    const { vault, keys, root } = await fixture(async () => {}, undefined, port), deviceId = randomUUID(), unwrap = keys.unwrap
+    /** The App starts: the vault's files as they are, and the sync that remembers what it pulled. */
+    const start = async (open = vault) => {
+      await open.lock()
+      const sync = port.sync = new VaultSync({ root: syncDirectory(root, owner), ownerId: owner, deviceId, keys, changed() {}, rpc,
+        vault: { syncExport: () => open.syncExport(person), syncApply: changes => open.syncApply(person, changes), startEmpty: () => open.startEmpty(person) } })
+      since.length = 0
+      expect((await sync.refresh()).state).toBe('ready'); await sync.refresh(); await sync.close()
+      return [...since]
+    }
+    await vault.save(person, randomUUID(), input('kept'))
+    await start()
+    expect(await start()).toEqual([1, 1])
+    // A vault that cannot be opened for a while is not an empty one, and does not stop the sync.
+    const closed = vi.spyOn(keys, 'unwrap').mockImplementation(async (wrapped, binding) => { if (binding.includes('gugu-password-vault')) throw new VaultError('CANNOT_UNLOCK'); return unwrap(wrapped, binding) })
+    await vault.lock()
+    expect(await start()).toEqual([1, 1])
+    closed.mockRestore()
+    await vault.dispose(); await rm(join(root, owner), { recursive: true })
+    const { vault: anew } = await fixture(async () => {}, root, port)
+    const pulls = await start(anew)
+    expect(pulls.shift()).toBe(0); expect(pulls).not.toContain(0)
+    expect((await anew.syncExport(person)).map(item => item.password)).toEqual(['kept'])
+    expect(await start(anew)).toEqual([1, 1])
   })
 
   it('requests membership once and reflects a later refusal from the account vault', async () => {

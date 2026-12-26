@@ -6,7 +6,9 @@ import { userSearch } from '../lib/contactsReplicas'
 import { useReplica, useReplicaFetching, refreshFailure, retryOf } from '../lib/replica'
 import { createContactQrPayload, createGuguQrUrl, parseGuguQrPayload } from '@gugu/core/shared/qrPayload'
 import { resolveQrScanRoute } from '../lib/qrScanRoute'
-import { openLinkTarget } from '../lib/guguLinks'
+import { openLinkTarget, OpenSuperseded } from '../lib/guguLinks'
+import { chatService } from '../lib/chat'
+import { edition } from '@gugu/edition/renderer'
 import { notify } from '../lib/notices'
 import { messageForUser } from '../lib/userFacingError'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -17,6 +19,7 @@ import { useContactAliases } from '../hooks/useContactAliases'
 import { shownAs } from '../lib/contactDisplayName'
 import { Avatar } from './Avatar'
 import { Button } from './ui/Button'
+import { Chip } from './ui/Chip'
 import { Field } from './ui/Field'
 import { Illustration } from './ui/Illustration'
 import { ListRowContent } from './ui/ListRow'
@@ -90,14 +93,17 @@ function SkeletonRows() {
   )
 }
 
-type Status = 'friend' | 'sent' | null
+/** `colleague`: in the organization directory, so no request is needed. `unread`: the directory is not read yet, so
+ * no request can be offered (useFriendRequest). */
+type Status = 'colleague' | 'friend' | 'sent' | 'unread' | null
 
 // ── Search result row ─────────────────────────────────────────────────────────
 // 按下「添加」不再弹附言 Dialog:附言在这一行里展开(少一层窗),发出后这一行留在原地,按钮变成「✓ 已发送」。
+// 同事本来就免好友:标「同事」,按钮是「发消息」,不走申请。
 
 function ResultRow({
   user, text, status, active, open, note, sending, error,
-  onPick, onOpen, onNote, onCancel, onSend, onAgain,
+  onPick, onOpen, onMessage, onNote, onCancel, onSend, onAgain,
 }: {
   user: ContactUser
   text: string
@@ -109,26 +115,28 @@ function ResultRow({
   error: string | null
   onPick: () => void
   onOpen: () => void
+  onMessage: () => void
   onNote: (note: string) => void
   onCancel: () => void
   onSend: () => void
   onAgain: () => void
 }) {
   const { t } = useTranslation('contacts')
-  const agent = user.type === 'agent'
-  const right = status === 'friend'
+  const right = status === 'colleague'
+    ? <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-message" onClick={onMessage}>{t('common.sendMessage')}</Button>
+    : status === 'friend'
     ? <span className={captionClass}>{t('friendSearch.alreadyFriend')}</span>
     : status === 'sent'
       ? <span data-testid="friend-search-sent" className="inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--font-body)] text-[var(--text-secondary)]"><Check size={14} aria-hidden />{t('friendSearch.requestSent')}</span>
-      : open ? null
-        : <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-add" onClick={onOpen}>{agent ? t('friendSearch.requestToJoin') : t('friendSearch.add')}</Button>
+      : open || status === 'unread' ? null
+        : <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-add" onClick={onOpen}>{t('friendSearch.add')}</Button>
   return (
     <div data-testid="friend-search-result" data-user-id={user.id} className={cn('rounded-[var(--radius-surface)]', open && 'shadow-[inset_0_0_0_1px_var(--border-color)] pb-3')}>
       <div className="gg-list-row gg-row" data-static="" data-selected={active && !open ? '' : undefined} onMouseEnter={onPick}>
         <ListRowContent
-          leading={<Avatar name={user.display_name} avatarUrl={user.avatar} seed={user.id} size="sm" isAgent={agent} />}
+          leading={<Avatar name={user.display_name} avatarUrl={user.avatar} seed={user.id} size="sm" />}
           title={<Highlighted name={user.display_name} text={text} />}
-          accessory={agent ? <span className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('common.agent')}</span> : undefined}
+          accessory={status === 'colleague' ? <Chip appearance="filled" className="shrink-0" data-organization-tag="">{t('friendSearch.colleague')}</Chip> : undefined}
           subtitle={user.gugu_number == null ? t('friendSearch.guguNumberUnassigned') : t('friendSearch.guguNumberValue', { number: user.gugu_number })}
         />
         {right}
@@ -242,13 +250,14 @@ export function AddFriendSearch({
 
   const sentIds = new Set(sentRequests.map((r) => r.receiver_id))
   const mine = friends.state === 'value' ? new Set(friends.value) : null
-  const statusOf = (u: ContactUser): Status => mine?.has(u.id) || u.owner_user_id === me?.id ? 'friend' : sentIds.has(u.id) ? 'sent' : null
+  const directory = edition.directory.useMembers()
+  const colleagues = new Set(directory.people.map(person => person.id))
+  const directoryUnread = !!directory.section && directory.section.count === undefined
+  const statusOf = (u: ContactUser): Status => colleagues.has(u.id) ? 'colleague'
+    : mine?.has(u.id) ? 'friend' : sentIds.has(u.id) ? 'sent' : directoryUnread ? 'unread' : null
   const visible = useContactVisibility()
   const results = (answer ?? previous ?? []).filter(person => visible(person.id))
-  const people = results.filter((u) => u.type !== 'agent')
-  const agents = results.filter((u) => u.type === 'agent')
-  const ordered = [...people, ...agents]
-  const current = Math.min(active, Math.max(0, ordered.length - 1))
+  const current = Math.min(active, Math.max(0, results.length - 1))
   // 框里的字和画着的结果对得上,Enter 才是「加这一行」;否则 Enter 是「现在就搜」。
   const showingTyped = !!answer && !fetching && submitted!.text === query.trim()
 
@@ -278,7 +287,20 @@ export function AddFriendSearch({
     setSettled(query)
     setSubmitted(next)
   }
+  const opening = useRef(false)
+  async function openMessage(target: ContactUser) {
+    if (opening.current) return
+    opening.current = true
+    try {
+      const chatId = await chatService.getOrCreateDM(me!.id, target.id)
+      onBack?.()
+      await openLinkTarget({ kind: 'chat', chatId })
+    } catch (error) {
+      if (!(error instanceof OpenSuperseded)) notify({ tier: 'error', title: messageForUser(error) })
+    } finally { opening.current = false }
+  }
   const openNote = (u: ContactUser) => {
+    if (statusOf(u) === 'colleague') { void openMessage(u); return }
     if (statusOf(u)) return
     setOpenId(u.id); setNote(''); setSendError(null)
   }
@@ -308,13 +330,13 @@ export function AddFriendSearch({
     if (event.key === 'Escape' && query) { event.preventDefault(); clearSearch(); return }
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (showingTyped && ordered[current]) openNote(ordered[current]!)
+      if (showingTyped && results[current]) openNote(results[current]!)
       else searchNow()
       return
     }
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && ordered.length > 0) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length > 0) {
       event.preventDefault()
-      setActive(Math.max(0, Math.min(ordered.length - 1, current + (event.key === 'ArrowDown' ? 1 : -1))))
+      setActive(Math.max(0, Math.min(results.length - 1, current + (event.key === 'ArrowDown' ? 1 : -1))))
     }
   }
 
@@ -324,13 +346,14 @@ export function AddFriendSearch({
       user={u}
       text={submitted?.text ?? ''}
       status={statusOf(u)}
-      active={ordered[current]?.id === u.id}
+      active={results[current]?.id === u.id}
       open={openId === u.id}
       note={note}
       sending={sending}
       error={openId === u.id ? sendError : null}
-      onPick={() => setActive(ordered.indexOf(u))}
+      onPick={() => setActive(results.indexOf(u))}
       onOpen={() => openNote(u)}
+      onMessage={() => void openMessage(u)}
       onNote={setNote}
       onCancel={closeNote}
       onSend={() => void submitRequest(u)}
@@ -400,8 +423,8 @@ export function AddFriendSearch({
   } else {
     body = (
       <div className={cn('flex flex-col transition-opacity duration-[var(--dur-fast)]', phoneDirectory && 'gg-phone-add-contact-rows', (!answer || fetching) && 'opacity-60')}>
-        {people.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.contactSectionTitle'), count: people.length })}</SectionLabel>{people.map(rowFor)}</> : null}
-        {agents.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.agentSectionTitle'), count: agents.length })}</SectionLabel>{agents.map(rowFor)}</> : null}
+        {results.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.contactSectionTitle'), count: results.length })}</SectionLabel>{results.map(rowFor)}</> : null}
+        {directory.notice}
       </div>
     )
   }

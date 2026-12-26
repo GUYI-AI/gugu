@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { serverNow, withServerClock } from '@gugu/core/shared/serverClock'
-import { egress, EgressError, egressErrorText } from '@gugu/core/shared/egress'
+import { egress, EgressError } from '@gugu/core/shared/egress'
+import { egressErrorText } from '../foundation/egress/error-text'
 import { conversationLink, groupFileLink, parseConversationLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
@@ -15,9 +16,9 @@ import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary
 import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { openAsBlob } from 'node:fs'
+import { existsSync, openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
-import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
@@ -53,7 +54,7 @@ import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIden
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
-import { FACE_HINT, GENERATE_IMAGE_TOOL, facePlacement, imageContentType, imageGenerationArgs } from './gugu-image-generation'
+import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -65,9 +66,10 @@ import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
 import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
-import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold } from '../../../../packages/core/src/local/agent/agentInstructions'
+import { effectiveGroupRules, recordSessionContextRules, recordSessionRulesUnread } from '../../../../packages/core/src/local/agent/groupRules'
+import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold, recordInstructionsUntold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { marketExpertCopy } from '../../src/session/shared/extensions/market-experts'
 
 const log = createLogger('gugu-mcp-host')
 
@@ -137,7 +139,7 @@ function decodeRecipientList(list, field) {
 
 /**
  * 咕咕号 → identity 行。名录 = `identity.search_users`(与「添加好友」搜索同一条 SECURITY DEFINER RPC,
- * ❌ 不另开更宽的查人路径):人和公开 agent 都有号;未公开的 agent 没有号,也就找不到。RPC 还会按昵称
+ * ❌ 不另开更宽的查人路径):查得到的是人和 owner 自己的 agent,别人的 agent 查不到。RPC 还会按昵称
  * 子串命中别人,号只认相等。查不到就 fail loud —— 这是 `profile_lookup` 与 `gugu:` 寻址共用的唯一解析点。
  */
 async function lookupGuguNumber(number, deps) {
@@ -150,7 +152,7 @@ async function lookupGuguNumber(number, deps) {
     const me = parseJwtPayload(await deps.context.getAccessToken())?.sub
     if (typeof me === 'string' && me) {
       const own = await deps.restGet(
-        `users?id=eq.${enc(me)}&gugu_number=eq.${number}&select=id,display_name,type,gugu_number,agent_public`,
+        `users?id=eq.${enc(me)}&gugu_number=eq.${number}&select=id,display_name,type,gugu_number`,
         'identity',
       )
       // 只认「就是自己这一行、号相等」:别的行一概不算命中(这条路的合同就是这么窄)。
@@ -158,7 +160,7 @@ async function lookupGuguNumber(number, deps) {
     }
   }
   if (!hit) {
-    throw new Error(`no person or public agent with Gugu number ${number} is visible to you (unassigned, private, or mistyped)`)
+    throw new Error(`no person or agent of your owner with Gugu number ${number} is visible to you (unassigned, another account’s agent, or mistyped)`)
   }
   return hit
 }
@@ -193,7 +195,7 @@ function friendUserIdArg(value) {
 
 async function lookupUserId(id, deps) {
   const rows = await deps.restGet(
-    `users?id=eq.${enc(id)}&select=id,display_name,type,gugu_number,agent_public`,
+    `users?id=eq.${enc(id)}&select=id,display_name,type,gugu_number`,
     'identity',
   )
   const matches = Array.isArray(rows) ? rows.filter((row) => row?.id === id) : []
@@ -1003,6 +1005,10 @@ export async function sessionContextOf(context, injected = {}) {
   if (context.kind !== 'social' || context.forkOf !== undefined) return ''
   const deps = createDeps(context, injected)
   const agentId = context.agentId
+  // Until this read succeeds nothing counts as told: if it fails, the next delivery tells the rules and instructions.
+  const instructionsBefore = instructionsTold(agentId)
+  recordSessionRulesUnread(agentId)
+  recordInstructionsUntold(agentId)
   const [rows, chats, expert, instructions] = await Promise.all([
     deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
     myChats(deps),
@@ -1021,7 +1027,7 @@ export async function sessionContextOf(context, injected = {}) {
   // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
   recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
   // Its instructions too: a later delivery tells them again only when they change. The settings page shows them in effect.
-  const instructionsBlock = agentInstructionsBlock(instructions, instructionsTold(agentId))
+  const instructionsBlock = agentInstructionsBlock(instructions, instructionsBefore)
   recordInstructionsTold(agentId, instructions.hash)
   const lines = [
     `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
@@ -2274,8 +2280,8 @@ async function readConversationRules(args, deps) {
 }
 
 async function lookupConversationIdentity(args, deps) {
-  // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（人或公开 agent 都有号；
-  // 未公开的 agent 没有号，也就找不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
+  // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（查得到的是人和 owner 自己的 agent；
+  // 别人的 agent 查不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
   // RPC（identity.search_users），❌ 不另开一条更宽的查人路径。返回的 id 就是别的动作要的 user: id；
   // 能不能发消息仍由会话成员关系 / 本机 session 路由决定，这里只回答「这个号是谁、是不是 owner 的联系人」。
   const raw = args.gugu_number
@@ -2293,7 +2299,6 @@ async function lookupConversationIdentity(args, deps) {
     display_name: hit.display_name ?? null,
     type: hit.type ?? null,
     gugu_number: hit.gugu_number ?? null,
-    agent_public: hit.agent_public ?? null,
     is_owner_contact: Array.isArray(friendships) && friendships.length > 0,
   })
 }
@@ -2515,22 +2520,27 @@ const botAction = z.enum(Object.keys(botActions))
 // gugu-dev#2745 群机器人,以主人的身份管(主人的 JWT,不带 p_as_user_id):跟界面走同一组数据库函数,权限全由数据库判。
 // 加回群、移出、收到什么交给 group_add_agent / group_remove_member / group_set_role。
 // @@@bot-token-file - 密钥从不进工具结果(结果会进模型上下文、进会话记录):create / rotate 把它写进应用自己的数据目录
-// <GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖,delete 删掉),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
+// <机器的 GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖,delete 删掉),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
+// The person's scripts name the file, so a new token goes to every place that has the bot's: the computer's home, and the
+// account's own, where earlier versions kept them.
 // Checked before the RPC: a token made where it cannot be kept would be lost.
-function botTokenDirectory(deps) {
-  const home = String(deps.context.guguHome ?? '').trim()
-  if (!home) throw new Error('group_bot: this session has no app data directory to keep the token in')
-  return join(resolvePath(home), 'bots')
+function botTokenDirectories(deps) {
+  const homes = [deps.context.machineHome, deps.context.guguHome].map((home) => String(home ?? '').trim()).filter(Boolean)
+  if (!homes.length) throw new Error('group_bot: this session has no app data directory to keep the token in')
+  return [...new Set(homes.map((home) => join(resolvePath(home), 'bots')))]
 }
 
-async function writeBotToken(dir, botId, token) {
+async function writeBotToken(directories, botId, token) {
   if (!UUID_RE.test(botId)) throw new Error(`group_bot: bot id is not a UUID: ${JSON.stringify(botId)}`)
-  await mkdir(dir, { recursive: true, mode: 0o700 })
-  await chmod(dir, 0o700)
-  const file = join(dir, `${botId}.token`)
-  await writeFile(file, token, { mode: 0o600 })
-  await chmod(file, 0o600)
-  return file
+  const having = directories.filter((dir) => existsSync(join(dir, `${botId}.token`)))
+  const files = (having.length ? having : directories.slice(0, 1)).map((dir) => join(dir, `${botId}.token`))
+  for (const file of files) {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+    await chmod(dirname(file), 0o700)
+    await writeFile(file, token, { mode: 0o600 })
+    await chmod(file, 0o600)
+  }
+  return files[0]
 }
 
 async function handleGroupBot({ action, ...fields }, deps) {
@@ -2557,21 +2567,21 @@ async function handleGroupBot({ action, ...fields }, deps) {
     })))
   }
   if (action === 'create') {
-    const dir = botTokenDirectory(deps)
+    const directories = botTokenDirectories(deps)
     const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
-    return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(dir, created.id, created.token) })
+    return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(directories, created.id, created.token) })
   }
   const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
   if (action === 'rotate') {
-    const dir = botTokenDirectory(deps)
+    const directories = botTokenDirectories(deps)
     if (!UUID_RE.test(botId)) throw new Error(`group_bot rotate: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
-    return JSON.stringify({ token_file: await writeBotToken(dir, botId, await bots.rotate(botId)) })
+    return JSON.stringify({ token_file: await writeBotToken(directories, botId, await bots.rotate(botId)) })
   }
   if (action === 'delete') {
-    const dir = botTokenDirectory(deps)
+    const directories = botTokenDirectories(deps)
     if (!UUID_RE.test(botId)) throw new Error(`group_bot delete: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
     await permanentlyRemove({ agentId: botId, client: identity })
-    await rm(join(dir, `${botId}.token`), { force: true })
+    for (const dir of directories) await rm(join(dir, `${botId}.token`), { force: true })
   } else await bots.setDisabled(botId, action === 'disable')
   return JSON.stringify({ ok: true })
 }
@@ -2688,8 +2698,8 @@ const EXPERT_SKILLS = z.array(z.object({
   description: z.string().min(1).max(1024).describe('When to use it: the agent loads the skill when this matches.'),
   body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
 })).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
-// What expert_list shows of each expert; expert_get adds the team's people and the body.
-const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
+// What expert_list shows of each expert; expert_get adds the team's people, the body and the skills.
+const EXPERT_LIST_FIELDS = ['id', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
 
 // The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
 async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
@@ -2717,8 +2727,43 @@ async function carriedExpertBlock(deps, agentId) {
   return expertBlock(expert, carried.team_id ? rows.find((row) => row.id === carried.team_id) ?? null : null)
 }
 
+// `market:<id>`: one of the market's experts, by its id there.
+const marketIdOf = (expertId) => expertId.startsWith('market:') ? expertId.slice('market:'.length) : null
+
+async function marketExpertOf(expertId, deps) {
+  if (!deps.expertMarket) throw new Error(`${expertId}: this computer does not read the expert market`)
+  return (await deps.expertMarket()).expert(marketIdOf(expertId))
+}
+
+/**
+ * The account's copy of a market expert, which is what an agent carries: installed now if there is none, as when a person
+ * picks it. A copy there is stays at its version, for its other agents carry it too and only a person updates it.
+ */
+async function accountCopyOf(expertId, deps) {
+  const rows = await expertRows(deps, deps.context.agentId, { kind: 'expert' })
+  const copy = rows.find((row) => row.market_id === marketIdOf(expertId))
+  if (copy) return copy.id
+  const market = await marketExpertOf(expertId, deps)
+  return deps.restRpc('install_market_expert', { p_market_id: market.id, p_version: market.version, p_expert: marketExpertCopy(market) }, 'identity')
+}
+
+function marketExpertRow({ id, name, profession, category, description, tags, quickPrompts }) {
+  return { id: `market:${id}`, name, profession, category, description, tags, quick_prompts: quickPrompts }
+}
+
+async function savedExpertOf(expertId, deps) {
+  const [row] = await expertRows(deps, deps.context.agentId, { ids: [expertId] })
+  if (!row) throw new Error(`expert_get: no expert ${expertId} you can read`)
+  const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
+  return {
+    row: withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'),
+    skills: await deps.restRpc('expert_skills_as', { p_as_user_id: deps.context.agentId, p_expert_id: expertId }, 'identity'),
+  }
+}
+
 async function handleExpert(args, deps) {
   if (args.action === 'save') {
+    if (args.expert_id !== undefined && marketIdOf(args.expert_id)) throw new Error(`expert_save: ${args.expert_id} is the market's; save your owner's version as a new expert, without expert_id`)
     // The picture is checked before anything is saved: a file that is no picture fails the whole call.
     const picture = args.avatar_path === undefined ? null : await ownAvatarPicture(args.avatar_path, deps, 'expert_save')
     // No skills given: the eight-argument form, which every backend has and which leaves the skills as they are.
@@ -2735,20 +2780,35 @@ async function handleExpert(args, deps) {
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
-    const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
+    // The account's experts, then the market's it has not installed. A host without a market (a server) has only the first,
+    // and a market that cannot be read is said beside them.
+    const [rows, market] = await Promise.all([
+      expertRows(deps, deps.context.agentId, { kind: 'expert' }),
+      deps.expertMarket
+        ? deps.expertMarket().then((market) => market.experts()).catch((error) => ({ experts: [], error: error instanceof Error ? error.message : String(error) }))
+        : { experts: [] },
+    ])
+    const own = rows.filter((row) => row.owner_user_id !== null)
     const timeZone = getLocalTimeZone()
-    return rows.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }, timeZone, 'updated_at'))
+    return { ...(market.error === undefined ? {} : { market_error: `The market could not be read: ${market.error}` }), items: [
+      ...own.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: true }, timeZone, 'updated_at')),
+      ...market.experts.filter((expert) => !own.some((row) => row.market_id === expert.id)).map((expert) => ({ ...marketExpertRow(expert), mine: false })),
+    ] }
   }
   if (args.action === 'get') {
-    const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
-    if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
-    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
-    return JSON.stringify(withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'))
+    const { row, skills } = marketIdOf(args.expert_id)
+      ? await marketExpertOf(args.expert_id, deps).then((expert) => ({ row: { ...marketExpertRow(expert), body: expert.body, avatar: expert.avatarUrl, mine: false }, skills: expert.skills }))
+      : await savedExpertOf(args.expert_id, deps)
+    if (args.skill === undefined) return JSON.stringify({ ...row, skills: skills.map(({ name, description }) => ({ name, description })) })
+    const skill = skills.find(({ name }) => name === args.skill)
+    if (!skill) throw new Error(`expert_get: expert ${args.expert_id} has no skill ${args.skill}`)
+    return JSON.stringify(skill)
   }
   if (args.action === 'use') {
-    await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
-    if (args.expert_id === null) return 'Expert taken off: from now on you follow no expert.'
-    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
+    const expertId = args.expert_id !== null && marketIdOf(args.expert_id) ? await accountCopyOf(args.expert_id, deps) : args.expert_id
+    await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: expertId, p_team_id: null }, 'identity')
+    if (expertId === null) return 'Expert taken off: from now on you follow no expert.'
+    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [expertId] })
     return `Expert put on. From now on, follow it:\n${expertBlock(expert, null)}`
   }
   throw new Error(`expert: unknown action ${args.action}`)
@@ -3104,7 +3164,7 @@ async function folderItemAs(deps, itemId, as) {
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
 // A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
 const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
-async function generateImage({ prompt, size = '1024x1024', image_path, model, options, for_avatar }, deps) {
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
   const home = String(deps.context.guguHome ?? '').trim()
@@ -3116,9 +3176,8 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
     if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
     image = { bytes: original, contentType: type }
   }
-  const fields = for_avatar ? facePlacement(options) : options
   const { bytes, contentType, model: used, price_cny } = await adapter.run(
-    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(fields === undefined ? {} : { options: fields }) },
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
     deps.signal ?? new AbortController().signal,
   )
   const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -3687,7 +3746,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.' + FACE_HINT,
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.',
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
@@ -4034,7 +4093,7 @@ export const TOOL_DEFS = [
     }),
     handler: (args, deps) => handleProfile({ ...args, action: 'update' }, deps),
   },
-  // ── expert_ ── 专家:平台预置的(市场)和主人名下的(本主人的 Agent 存的);挂哪个专家在 identity.agent_experts
+  // ── expert_ ── 专家:主人名下的(自己写的、从市场装的)在 identity.experts,市场里还没装的以 market:<id> 列出;挂哪个专家在 identity.agent_experts
   {
     name: 'expert_save',
     writer: true,
@@ -4050,27 +4109,27 @@ export const TOOL_DEFS = [
   },
   {
     name: 'expert_list',
-    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
-    schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
-    list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
+    description: 'Experts you can use: your owner\'s, written or installed (mine:true), and the market\'s not installed yet (mine:false, id market:<id>). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
+    schema: z.object({ ...listWindowShape }),
+    list: { key: 'items', namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
     handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
   },
   {
     name: 'expert_get',
-    description: 'One expert in full, with its body; a team with its lead and members.',
-    schema: z.object({ expert_id: z.string() }),
+    description: 'One expert in full, with its body and the names of its skills; with skill, that skill\'s SKILL.md text.',
+    schema: z.object({ expert_id: z.string(), skill: z.string().optional() }),
     handler: (args, deps) => handleExpert({ ...args, action: 'get' }, deps),
   },
   {
     name: 'expert_use',
     writer: true,
-    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. Only when your owner asks.',
+    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. One of the market\'s is installed for your owner first; one already installed is used at its version. Only when your owner asks.',
     schema: z.object({ expert_id: z.string().nullable() }),
     handler: (args, deps) => handleExpert({ ...args, action: 'use' }, deps),
   },
   {
     name: 'profile_lookup',
-    description: 'Resolve a Gugu identity someone gave you — pass the canonical user:<uuid> address or a numeric Gugu number. A person or public agent, anywhere, not only in this chat, is returned with their user: id, name and type, plus whether they are already one of the owner\'s contacts. A number is also addressable directly as gugu:<number> in to_user_ids / session_message without this lookup. Messaging still needs a shared chat or a local session route.',
+    description: 'Resolve a Gugu identity someone gave you — pass the canonical user:<uuid> address or a numeric Gugu number. A person, or an agent of your owner, anywhere, not only in this chat, is returned with their user: id, name and type, plus whether they are already one of the owner\'s contacts. A number is also addressable directly as gugu:<number> in to_user_ids / session_message without this lookup. Messaging still needs a shared chat or a local session route.',
     schema: z.object({
       // 数字与两种 typed 身份短址都如实广告(union ⇒ anyOf):只广告 integer 会让校验入参的 harness 把
       // agent 从信封/名录里抄来的地址挡在门外。

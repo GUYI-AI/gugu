@@ -1,10 +1,8 @@
-// @@@sessionpage TASKPAGE-FUSION — 「分享这个 agent 的名片」所需的最小解析:会话页的**一条会话** → 它绑定的
-// gugu agent(spec ⑨ 的 provisioning 产物)。分享 UI 本身**不**在这里、也不在会话页后端里重造:gugu 渲染层
-// 已有 SharePosterDialog(+ contact QR),由它打开;这里只回答「当前这条会话是哪个 agent」。
+// @@@sessionpage TASKPAGE-FUSION — 会话页的**一条会话** → 它绑定的 gugu agent(spec ⑨ 的 provisioning 产物)。
 //
 // 只回 agentUserId + 名字:咕咕号与头像渲染层已经有(通讯录里就是自有 agent 的那几行)。名字由调用方从
 // `identity.users.display_name` 读回 —— 与通讯录/群成员看到的同一个「Codex N」(spec ⑨:这个可读名就是
-// 寻址名),所以按钮上显示什么、名片上分享的就是什么,不会两处不一致。roster 这里只提供绑定 id。
+// 寻址名),不会两处不一致。roster 这里只提供绑定 id。
 //
 // 键是 **conversationId**:每条会话各有一个 agent。会话页头部拿得到聊天栏当前这条会话的 id
 // (session-pane-policy 的 activeChatSessionId)。

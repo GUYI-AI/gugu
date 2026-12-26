@@ -1,6 +1,5 @@
 import { acpFailureReason } from '@gugu/session-core/acp';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { join } from 'node:path';
 import {
   acpApiContract,
   acpErr,
@@ -74,6 +73,7 @@ import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/a
 
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 const ACP_WIRE_CHANNEL = 'acp-wire';
 
@@ -156,7 +156,8 @@ export async function readSessionInjectionFacts(input: {
     residentNeverRun,
     platformModel,
     agentDisplayName,
-    // 这一格交给 runtime 的 `set_config_option`,原样是记录里那一档(#6447)。按模型收窄在两处:
+    // 这一格交给 runtime 的 `set_config_option`,原样是记录里那一档(#6447);自定义模型除外,上面已按它给得出的档收过。
+    // 平台模型按模型收窄在两处:
     // 选档时(composer = harness 清单 ∩ 目录里该模型的档),与签发之后的注入边界(物化进配置文档的那一档,
     // `platformArmedEffort`)。这里拿不到签发结果;活会话不认这一档时 runtime 已有「确认当前档、转录里说一行」
     // 的路径,codex 按目录逐模型的 catalog 就近落档。#6199 曾在这里按一张全局三档表过滤 —— 那会把用户在
@@ -236,7 +237,7 @@ const acpWorker = lazyWorker(
       scope: acpRuntimeScope,
       env: {
         ...process.env,
-        GUGU_ACP_ATTACHMENTS_DIR: join(app.getPath('userData'), 'acp-attachments'),
+        GUGU_ACP_ATTACHMENTS_DIR: dataPath(app.getPath('userData'), 'acp-attachments'),
         // 桥的入口不走 env:宿主按插件的 `acp.bridge` 声明解析好,随每次 start/resume 的
         // `AgentRunContext.acpAdapterEntry` 递进来(#6394;从前的 GUGU_CODEX_APP_SERVER_ACP_ENTRY 已删)。
       },

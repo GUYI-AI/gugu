@@ -6,7 +6,6 @@ import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engin
 
 const mocks = vi.hoisted(() => ({
   invokeRendererAuth: vi.fn(async () => 'PRIMARY_RENDERER_TOKEN'),
-  identityTokens: [] as string[],
   resolveNodeBin: vi.fn(() => '/usr/bin/node'),
   mcpContexts: [] as GuguMcpContext[],
 }))
@@ -24,22 +23,7 @@ vi.mock('../../../../apps/desktop/electron/engine-launch', () => ({
   resolveNodeBin: mocks.resolveNodeBin,
 }))
 
-vi.mock('../../../../apps/desktop/electron/supabase', () => ({
-  // #5331 供给链改走 Chromium 连接池;单测里没有 electron,留 undefined ⇒ 退回全局 fetch。
-  makeIdentityClient: (accessToken: string) => {
-    mocks.identityTokens.push(accessToken)
-    return {
-      from: () => ({
-        select: () => ({
-          eq: () => ({ maybeSingle: async () => ({ data: { display_name: 'Agent', special_focus: null }, error: null }) }),
-        }),
-      }),
-    }
-  },
-}))
-
 import {
-  buildAgentIdentityBootstrap,
   buildSocialBridge,
   type AcpEngineRuntimeContext,
   type DesktopGuguMcpHost,
@@ -73,13 +57,6 @@ async function lastMcpToken(): Promise<string | undefined> {
 
 const deepConsumers = [
   {
-    name: 'agent identity bootstrap',
-    run: async (context: AcpEngineRuntimeContext) => {
-      await buildAgentIdentityBootstrap(context, 'agent-b')
-      return mocks.identityTokens.at(-1)
-    },
-  },
-  {
     name: 'new MCP bridge',
     run: async (context: AcpEngineRuntimeContext) => {
       await buildSocialBridge(context, 'agent-b', {
@@ -93,7 +70,6 @@ const deepConsumers = [
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.identityTokens.length = 0
   mocks.mcpContexts.length = 0
 })
 
@@ -119,16 +95,13 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
     expect(mocks.mcpContexts).toEqual([])
   })
 
-  it('A/B interleaving keeps engine, identity, and MCP on their own provider', async () => {
+  it('A/B interleaving keeps engine and MCP on their own provider', async () => {
     const A = fixedContext('A')
     const B = fixedContext('B')
 
-    await buildAgentIdentityBootstrap(A, 'agent-a')
-    await buildAgentIdentityBootstrap(B, 'agent-b')
     await buildSocialBridge(A, 'agent-a', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:a' })
     await buildSocialBridge(B, 'agent-b', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:b' })
 
-    expect(mocks.identityTokens).toEqual(['A_TOKEN', 'B_TOKEN'])
     await expect(Promise.all(mocks.mcpContexts.map((context) => {
       if (context.kind !== 'social') throw new Error('expected social MCP context')
       return context.getAccessToken()
@@ -183,7 +156,6 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
 
       await expect(consumer.run(context)).rejects.toThrow(failure.message)
       expect(provider.getAuth).toHaveBeenCalledTimes(1)
-      expect(mocks.identityTokens).toEqual([])
       expect(mocks.resolveNodeBin).not.toHaveBeenCalled()
       expect(mocks.invokeRendererAuth).not.toHaveBeenCalled()
     },

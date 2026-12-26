@@ -541,6 +541,26 @@ describe('HostDependencyManager detection reads the current PATH', () => {
     expect(manager.get('codex')).toMatchObject({ status: 'available', path: '/home/u/.npm-global/bin/codex' });
   });
 
+  it('looks for a tool that is not installed once, and finds it once it is', async () => {
+    let installed = false;
+    const ctx = makeCtx(async (command, args = []) => {
+      if (command === 'realpath') return { stdout: `${args[0]}\n`, stderr: '' };
+      if (installed && command === 'which' && args.at(-1) === 'codex') return { stdout: '/bin/codex\n', stderr: '' };
+      if (command === '/bin/codex') return { stdout: 'codex-cli 1.2.3\n', stderr: '' };
+      throw new Error('missing');
+    });
+    const manager = new HostDependencyManager(ctx, { dependencies: TEST_DEPENDENCIES, installMethodDetector: unknownDetector });
+    const lookups = () => vi.mocked(ctx.exec).mock.calls.filter(([command, args]) => command === 'which' && args?.at(-1) === 'codex').length;
+
+    await probeAndSettle(manager, 'codex');
+    expect(manager.getHostDependency('codex')?.installations).toEqual([]);
+    expect(lookups()).toBe(1);
+
+    installed = true;
+    await probeAndSettle(manager, 'codex');
+    expect(manager.getHostDependency('codex')?.installations).toMatchObject([{ pathEntry: '/bin/codex', version: '1.2.3' }]);
+  });
+
   it('keeps how `--version` failed, so the panel can say it', async () => {
     const ctx = makeCtx(async (command, args = []) => {
       if (command === 'which' && args.at(-1) === 'codex') return { stdout: '/bin/codex\n', stderr: '' };

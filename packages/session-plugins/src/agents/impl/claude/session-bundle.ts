@@ -1,6 +1,7 @@
 import { CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
 import { harnessPlatform } from './platform';
+import { claudeModelWindow } from './platform-model';
 import {
   createHash,
 } from 'node:crypto';
@@ -28,7 +29,6 @@ import {
 } from '../../helpers/session-mcp';
 import { marketplacePluginDirectory } from '../../helpers/marketplace-plugins';
 import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
-import { regionImportGroups } from '../../helpers/region-import-groups';
 
 const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
 const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
@@ -97,7 +97,7 @@ export const claudeSessionBundleDescriptor = {
   configRoot: {
     ...CLAUDE_NATIVE_HOME,
     credentialPaths: [{ path: '.credentials.json', evidence: 'Claude file credential store; macOS uses a root-specific keychain item.' }],
-    importGroups: regionImportGroups([
+    importGroups: [
       { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'] }, { path: 'settings.local.json', omitKeys: ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'] }], evidence: 'https://code.claude.com/docs/en/settings#settings-files' },
       { id: 'hooks', paths: [{ path: 'settings.json', keys: ['hooks'] }, { path: 'settings.local.json', keys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/hooks#configuration' },
       { id: 'mcp', paths: [{ path: '../.claude.json', keys: ['mcpServers'], target: '.claude.json' }], evidence: 'Claude CLI mcp list with an isolated CLAUDE_CONFIG_DIR reads <root>/.claude.json.' },
@@ -113,7 +113,7 @@ export const claudeSessionBundleDescriptor = {
         // A marketplace is an item like a plugin: its records are keyed by its own name.
         { path: 'plugins/marketplaces/', directories: { at: (name) => name.includes('@') ? null : [name], ignore: ['__pycache__'] } },
       ], evidence: 'https://code.claude.com/docs/en/plugins. Claude Code 2.1.357: a plugin is its installed_plugins.json record, its enabledPlugins entry and plugins/cache/<marketplace>/<plugin>; without cache and marketplaces nothing loads and nothing is reinstalled. plugins/data, store and synced are runtime state.' },
-    ]),
+    ],
     historySession: (path: string) => {
       const parts = path.split('/');
       const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -634,7 +634,7 @@ function materializeModel(bundle: SessionCapabilityBundle, env: Record<string, s
   }
   const selected = model.model?.trim();
   if (!selected) return;
-  const option = model.platformProvider ? claudePlatformModelOption(selected, model.contextWindow) : selected;
+  const option = model.platformProvider ? claudePlatformModelOption(selected, claudeModelWindow(model, selected)) : selected;
   env.ANTHROPIC_MODEL = option;
   if (!model.platformProvider) return;
   env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = '1';

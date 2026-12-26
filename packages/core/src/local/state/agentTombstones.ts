@@ -8,8 +8,8 @@
 // 记录就会重新开户,把 owner 亲手删掉的 agent 当成"还没供给过的新会话"再造一遍。碑在,那条会话此后按
 // identity-none 处理。
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText, ensureStateDirs, stateDir } from './paths'
+import { homePath } from './localData'
 
 export interface ReapedAgentTombstone {
   gugu_user_id: string
@@ -27,7 +27,7 @@ export interface ReapedAgentTombstone {
 const TOMBSTONE_LIMIT = 200
 
 export function reapedAgentsFile(env: NodeJS.ProcessEnv = process.env): string {
-  return join(stateDir(env), 'reaped-agents.json')
+  return homePath(stateDir(env), 'reaped-agents.json')
 }
 
 export async function listReapedAgents(

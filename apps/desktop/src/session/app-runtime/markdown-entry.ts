@@ -7,6 +7,7 @@ import { APP_RUNTIME_MARKDOWN_CSS } from '@shared/extensions/app-runtime-protoco
 import { revealMarkdownAnchor } from '../../components/markdown/revealAnchor';
 import { renderMermaidDiagram } from '@gugu/session-chat-ui/mermaid';
 import { drawFigures } from '@gugu/session-chat-ui/markdown-figures';
+import { copyCodeOnClick } from '@gugu/session-chat-ui/markdown-code-copy';
 import { guguError } from './host';
 
 /**
@@ -302,19 +303,11 @@ function watchTheme(): void {
 }
 
 function handleRenderedClick(root: HTMLElement, gugu: LinkVerbs, made: Rendered, event: MouseEvent): void {
-  const copy = (event.target as Element | null)?.closest?.('[data-gg-copy]');
+  const target = event.target as Element | null;
   const clipboard = gugu.clipboard;
-  if (copy && clipboard && root.contains(copy)) {
-    const code = copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '';
-    void clipboard.writeText(code).then(
-      () => {
-        copy.setAttribute('data-copied', '');
-        setTimeout(() => copy.removeAttribute('data-copied'), 1500);
-      },
-      (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error))
-    );
-    return;
-  }
+  // Without a clipboard the page drew no copy buttons (`paint`).
+  if (target && clipboard && root.contains(target)
+    && copyCodeOnClick(target, (code) => clipboard.writeText(code), (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error)))) return;
   const link = (event.target as Element | null)?.closest?.('a[href]');
   if (!link || !root.contains(link)) return;
   event.preventDefault();

@@ -174,7 +174,7 @@ final class GuguIOSInboxPump {
     private func require(_ original: [String: Any], id: String) throws {
         let latest = try agent(id)
         guard latest["sessionId"] as? String == original["sessionId"] as? String,
-              latest["contextEpoch"] as? String == original["contextEpoch"] as? String else {
+              let epoch = original["contextEpoch"] as? String, GuguIOSSourceAccess.context(epoch, belongsTo: latest) else {
             throw Self.failure("stale_context", "Native inbox session changed during delivery")
         }
     }

@@ -12,12 +12,14 @@ type EmdashBridgeModule = typeof import('./emdash-main-bridge')
 export function installSessionLifeSourceHost(
   emdash: EmdashBridgeModule,
   settleSessionLifeSources: ReturnType<typeof createSessionInboxHost>['settleSessionLifeSources'],
+  tellSpawner: NonNullable<Parameters<EmdashBridgeModule['setSessionLifeSourceHost']>[0]>['tellSpawner'],
 ): void {
   // @@@sessionpage TASKPAGE-FUSION — hand the session-page delivery target the session backend's control-channel
   // surface, so an agent.deliver addressed to a live session-page agent injects a new ACP turn; a
   // mapped offline target is queued, while transport errors remain fail-loud. Never a pty write.
   emdashAgentRegistry.setBridge(emdash)
   emdash.setSessionLifeSourceHost({
+    tellSpawner,
     // The agent accepted the row: its unit's delivery succeeded, whether or not the read receipt then lands.
     markRead: async (row) => {
       emdashAgentRegistry.settleInbox([row])

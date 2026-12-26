@@ -186,10 +186,12 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
   </>;
 }
 
-export function CatalogModelFields({ entries, onChange, fastSupported, limitDrafts, onLimitDraft }: {
+export function CatalogModelFields({ entries, onChange, fastSupported, persistentSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
   /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
   fastSupported: boolean;
+  /** As `fastSupported`, for Persistent; absent = not offered on that computer. */
+  persistentSupported: boolean | undefined;
   onChange: (patch: ModelSettings | ModelSettingsUpdate) => void;
   /** What the person has typed into a limit field, until it is saved; the dialog refuses to save one it cannot read. */
   limitDrafts: Partial<Record<LimitKey, string>>;
@@ -259,7 +261,7 @@ export function CatalogModelFields({ entries, onChange, fastSupported, limitDraf
     </div>
     {thinking.value !== false && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
       {/* As one model's form says it: no level checked on any of them means a thinking switch without a level choice. */}
-      {levels.every(({ value }) => value === false) && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
+      {levels.every(({ value }) => value === false) && entries.every(entry => !entry?.persistent) && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
       <div className="gg-model-field">
         <span id={effortLabelId} className="gg-model-field-label">{translate('customModels.defaultEffort')}</span>
         <Select value={defaultEffort.differs ? null : defaultEffort.value ?? 'auto'} onValueChange={value => {
@@ -295,6 +297,9 @@ export function CatalogModelFields({ entries, onChange, fastSupported, limitDraf
               return { efforts: next, defaultEffort: selected && next.includes(selected) ? selected : undefined };
             });
           })}</div>)}
+          {persistentSupported !== undefined && (({ value, differs }) => <div><label className="gg-model-check" data-testid="custom-model-effort-persistent" data-disabled={persistentSupported ? undefined : ''}>
+            <Checkbox checked={persistentSupported && (value ?? false)} indeterminate={persistentSupported && differs} disabled={!persistentSupported}
+              onCheckedChange={persistent => onChange({ persistent })} />{translate('customModels.effort.persistent')}</label></div>)(sameValue(entry => entry?.persistent ?? false))}
         </div>
       </fieldset>
     </div>}

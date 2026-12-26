@@ -1,0 +1,60 @@
+// Accounts in their own processes, both ends over a real socket: the account process's attach server and the window's
+// link manager (windowCalls.test.ts, deviceActionsAccountProcess.test.ts).
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach } from 'vitest'
+import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
+import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
+import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
+import type { DeviceRpcHandlers } from '../../../../packages/core/src/cloud/deviceRpcResponder'
+
+export const DEVICE = 'account-device'
+// vitest.config.ts runs with no test timeout: a call that is never answered must fail its own case, not hang the job.
+export const TIMEOUT = 5000
+export const cleanups: (() => unknown)[] = []
+afterEach(async () => {
+  await Promise.all(cleanups.splice(0).map(cleanup => cleanup()))
+})
+
+export async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp?: Parameters<typeof createDeviceLinkHost>[0]['answerApp']) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'window-calls-'))
+  const socketPath = path.join(dir, 'a.sock')
+  const link = createDeviceLinkHost({ ...(answerApp ? { answerApp } : {}), userId: () => 'owner', createHandlers: () => ({ handlers, dispose: () => undefined }) })
+  const sockets = new Set<net.Socket>()
+  const server = net.createServer((socket) => {
+    sockets.add(socket)
+    serveAttachConnection(socket, { warn: () => undefined, link })
+  })
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve))
+  cleanups.push(async () => {
+    server.close()
+    // The account process hears the window's link go on its socket's close.
+    await Promise.all([...sockets].map(socket => socket.closed || new Promise((resolve) => socket.once('close', resolve).destroy())))
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  return { socketPath, dropLinks: () => { for (const socket of sockets) socket.destroy() } }
+}
+
+export const ACCOUNT = 'account-a'
+
+/** `shown`: the window shows this account process's account; `account`: that account. */
+export function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>,
+  shown = () => true, account: () => string | null = () => ACCOUNT, accountLinkLost?: (account: string) => void) {
+  const forwarded: unknown[] = []
+  const links = registerSshLinkIpc({
+    ipcMain: { handle: () => undefined } as never,
+    getWindow: () => ({ isDestroyed: () => false, webContents: { send: (_channel: string, payload: unknown) => forwarded.push(payload) } }) as never,
+    store: { list: () => [], onChange: () => () => undefined } as never,
+    currentUserId: async () => 'owner',
+    localAccount: (deviceId) => {
+      const accountId = deviceId === DEVICE && shown() ? account() : null
+      return accountId === null ? null : { accountId, socket: socketPath }
+    },
+    ...(answerWindowCall ? { answerWindowCall } : {}),
+    ...(accountLinkLost ? { accountLinkLost } : {}),
+  })
+  cleanups.push(() => links.closeAll())
+  return { links, forwarded }
+}

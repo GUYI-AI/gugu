@@ -1,4 +1,3 @@
-import type { GuguMcpContext } from '../acp-engine-utils'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CredentialUseBinding } from '../password-vault/credential/credential-use-contract'
 import { canonicalJson } from './operation'
@@ -10,8 +9,8 @@ import { parsePermissionPolicy, type PermissionPolicy } from './rules'
 
 /** Native grant metadata only. Never construct it from a tool binding or by parsing grantKey. */
 export interface BetaPasswordContext {
-  readonly context: GuguMcpContext
-  readonly sessionId: string
+  /** Who asks, read afresh at every check; undefined once nobody may. */
+  identity(): Omit<PasswordPermissionCaller, 'installationId' | 'deviceId'> | undefined
   readonly installationId: string
   readonly deviceId: string
   readonly signal: AbortSignal
@@ -20,8 +19,6 @@ export interface BetaPasswordContext {
 export interface BetaPasswordHost {
   /** Actual account/app lifetime, supplied by the fixed native constructor. */
   readonly signal: AbortSignal
-  /** Reuses the existing native tool-scope derivation. */
-  toolScope(context: GuguMcpContext): string
   /** Bound to ServicePermissionPolicyStore.read; no cached policy or approval input. */
   readPolicy(ownerId: string, signal: AbortSignal): Promise<PermissionPolicy>
 }
@@ -39,7 +36,7 @@ const present = (value: unknown): value is string => typeof value === 'string' &
  */
 export function createBetaPasswordAccess(host: Partial<BetaPasswordHost> = {}) {
   const lifetime = host.signal
-  const scope = host.toolScope?.bind(host), policy = host.readPolicy?.bind(host)
+  const policy = host.readPolicy?.bind(host)
   const windowFor = (signal: AbortSignal, nativeSignal?: AbortSignal) => {
     const window = new PasswordFactWindow(anySignal([signal, lifetime, nativeSignal]))
     try {
@@ -65,19 +62,20 @@ export function createBetaPasswordAccess(host: Partial<BetaPasswordHost> = {}) {
         async revalidate(input: PasswordPermissionCheck, signal: AbortSignal): Promise<PasswordPermissionGuard> {
           let window: PasswordFactWindow | undefined
           try {
-            if (!scope || !policy) throw passwordUnavailable()
+            if (!policy) throw passwordUnavailable()
             window = windowFor(signal, native.signal)
-            const context = native.context, revoked = native.signal, verify = native.assertCurrent.bind(native)
-            const actor = (): PasswordPermissionCaller => ({ ownerId: native.context.expectedOwnerUserId,
-              subjectId: native.context.subjectId, sessionId: native.sessionId, installationId: native.installationId,
-              deviceId: native.deviceId, toolScope: scope(native.context) })
+            const revoked = native.signal, verify = native.assertCurrent.bind(native)
+            const actor = (): PasswordPermissionCaller => {
+              const identity = native.identity()
+              if (!identity) throw passwordUnavailable()
+              return { ...identity, installationId: native.installationId, deviceId: native.deviceId }
+            }
             const caller = Object.freeze(actor()), encodedActor = canonicalJson(caller)
             if (Object.values(caller).some(value => !present(value))) throw passwordUnavailable()
             window.bind(() => {
               revoked.throwIfAborted()
               verify()
-              if (native.signal !== revoked || native.context !== context
-                || canonicalJson(actor()) !== encodedActor) throw passwordUnavailable()
+              if (native.signal !== revoked || canonicalJson(actor()) !== encodedActor) throw passwordUnavailable()
             })
             const stage = input.stage, original = input.target, request = stage === 'request'
             const keys = request ? bindingKeys.filter(key => key !== 'requestId' && key !== 'useId') : bindingKeys

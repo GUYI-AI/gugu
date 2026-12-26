@@ -243,7 +243,6 @@ FunctionEnd
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "Target" "$INSTDIR"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "AppId" "${APP_ID}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "Executable" "${APP_EXECUTABLE_FILENAME}"
-  WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "ProductName" "${PRODUCT_NAME}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "Version" "${VERSION}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "InstallKey" "${INSTALL_REGISTRY_KEY}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "UninstallKey" "${UNINSTALL_REGISTRY_KEY}"

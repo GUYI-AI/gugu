@@ -20,7 +20,6 @@ import {
 import { resolveDeclaredPermissionMode, resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import { createPluginRegistry } from '@gugu/session-shared/plugins';
 import { WITHHELD_FAMILIES } from './conformance/p0-families';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { HOST_SHELL_DENIED_ENV_VARS, SHARED_AGENT_ENV_VARS } from '@gugu/session-core/agents/agent-env';
 export { P0_FAMILIES, WITHHELD_FAMILIES } from './conformance/p0-families';
 import { provider as amp } from './impl/amp';
@@ -288,8 +287,6 @@ function shellEnvUnion(
 /** The one owner-controlled default offer projection over the fully registered adapter set. */
 export function listUserExposedPlugins(includeWithheld = false): CLIAgentPluginProvider[] {
   const all = pluginRegistry.getAll();
-  // The China build offers the two shells it runs on platform models, whatever else is asked for.
-  if (CN_BUILD) return all.filter((provider) => provider.metadata.id === 'claude' || provider.metadata.id === 'codex');
   if (includeWithheld) return all;
   const withheld = new Set<string>(WITHHELD_FAMILIES);
   return all.filter((provider) =>
@@ -575,4 +572,4 @@ export { codexNotifyConfigValue, stripLegacyCodexNotify } from './impl/codex/hoo
 export { CODEX_PLATFORM_DISABLE_APPS_ARGS } from './impl/codex/platform-provider-args';
 
 export { antigravityCustomModelLaunch } from './impl/antigravity/api-key-connection';
-export { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './impl/codex/platform-models';
+export { codexPlatformModelFacts, GUGU_CODEX_CONVERTED_CONNECTION_ENV, GUGU_PLATFORM_MODELS_ENV } from './impl/codex/platform-models';

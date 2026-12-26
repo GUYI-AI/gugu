@@ -11,7 +11,7 @@ import { desktopIpc } from './desktopIpc'
 import { unavailableCapability } from './errors'
 import { systemSettingsUrl, type HostOs } from '../../shared/system-settings-urls'
 import { detectHostOs } from '@shared/host-os'
-import { electronAuthCallbacks, watchElectronOpenedLinks } from './electronOpenedLinks'
+import { electronAuthCallbacks, subscribeElectronOpenedLinks, watchElectronOpenedLinks } from './electronOpenedLinks'
 
 /** @@@host-os 系统探针只有 `@shared/host-os` 一条;这里只是把 'other' 翻成本地的 ''。 */
 function hostOs(): HostOs {
@@ -70,6 +70,7 @@ export const electronPlatform: AppPlatform = {
   documentTitle: '咕咕 Desktop',
   authCallbacks: electronAuthCallbacks,
   watchOpenedLinks: watchElectronOpenedLinks,
+  subscribeOpenedLinks: subscribeElectronOpenedLinks,
   oauthBrowser: {
     async openLinkBrowser(url, redirectTo) {
       const api = electronApi()
@@ -253,7 +254,7 @@ export const electronPlatform: AppPlatform = {
   listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
   describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
-  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
+  leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')
@@ -263,11 +264,6 @@ export const electronPlatform: AppPlatform = {
     const api = electronApi()
     if (!api?.clearHumanAuthSession) throw unavailable('Local human auth session')
     await api.clearHumanAuthSession(reason)
-  },
-  notifyScheduledTasksChanged() {
-    const api = electronApi()
-    if (!api?.notifyScheduledTasksChanged) throw unavailable('Device runtime notification')
-    api.notifyScheduledTasksChanged()
   },
   getPathForFile(file) {
     return electronApi()?.getPathForFile(file) ?? ''

@@ -1,5 +1,5 @@
 /** Composer model list and its anchored model details. */
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, Pencil, Search, Sparkles } from '../../../icons';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 // 「思考」那一段是**一条有序标尺**,所以是 Slider 而不是一组单选药丸 ——
@@ -19,6 +19,7 @@ import * as styles from './chat-composer.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
 import { menuShowsSearch } from '@session-ui/react/primitives/menu-search-rule';
 import { cx } from '@session-ui/styles/utilities/cx';
+import { svgDefaultSize } from '@session-ui/styles/effects/svg-helpers.css';
 // 圆钮直径的**唯一真源** —— 填充末端要落在圆心上,这里跟着它算,❌ 别再写一遍字面量。
 import { ComposerFastMode, type RenderFastModeHint } from './composer-fast-mode';
 import { ComposerThinking } from './composer-thinking';
@@ -322,6 +323,8 @@ export interface ComposerModelMenuProps {
   selectedModel?: string;
   /** @@@unknown-slot Reserves the model label while the options or persisted choice load. */
   modelUnknown?: boolean;
+  /** What this control read the last time, drawn in that slot's place while `modelUnknown`. */
+  lastShown?: { name: string; icon?: ReactNode; effort?: string };
   /** `effortPicked`: the person picked `effortId` themselves while switching (gugu-dev#1579), not carried over. */
   onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean, enableFast?: true) => void;
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
@@ -515,8 +518,37 @@ function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfte
   );
 }
 
+const effortInEffect = <T extends { id: string }>(levels: readonly T[], selected: string | undefined, fallback: string | undefined): T | undefined =>
+  levels.find(item => item.id === selected) ?? levels.find(item => item.id === fallback);
+
+/** The level the closed model control names: none where there is no choice of levels. */
+export function composerTriggerEffort<T extends { id: string }>(efforts: readonly T[], selected: string | undefined, fallback: string | undefined): T | undefined {
+  const levels = efforts.filter(({ id }) => id.toLowerCase() !== 'default');
+  return levels.length > 1 ? effortInEffect(levels, selected, fallback) : undefined;
+}
+
+/** The model control's face, on the trigger and in its place while there is no menu yet. */
+function modelTriggerFace(icon: ReactNode, label: ReactNode, effort: string | undefined) {
+  return <>
+    {icon && <span className={styles.modelTriggerIcon} aria-hidden="true">{icon}</span>}
+    {/* Read the label separately from the effort indicator. */}
+    <span data-slot="composer-model-trigger-label" className={styles.modelTriggerLabel}>{label}</span>
+    {/* The separator is for speech and text extraction. Flex gap adds the visible space. */}
+    {effort && <>{' '}<span data-slot="composer-effort" className={styles.modelTriggerEffort}>{effort}</span></>}
+  </>;
+}
+
+/** Before the options are read there is no menu to open, only what the control last read. */
+function lastShownTrigger(last: ComposerModelMenuProps['lastShown']) {
+  return last ? <span role="status" aria-busy="true" className={cx(svgDefaultSize, styles.agentTrigger)} data-testid="composer-model-last">
+    {modelTriggerFace(last.icon, last.name, last.effort)}
+    <ChevronDown size={11} className={styles.modelTriggerChevron} aria-hidden />
+  </span> : null;
+}
+
 export function ComposerModelMenu({
   panel,
+  lastShown,
   disabled = false,
   triggerTitle,
   modelItems,
@@ -546,6 +578,7 @@ export function ComposerModelMenu({
 }: ComposerModelMenuProps) {
   const { translate, locale } = useMessages();
   const effortItems = allEffortItems.filter(({ id }) => id.toLowerCase() !== 'default');
+  const last = modelUnknown ? lastShown : undefined;
 
   const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen, search, setSearch } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
   const { detailCard, setPanelEl, panelEl, setRepairTarget, setKeyboardEntry, repairTarget,
@@ -555,8 +588,8 @@ export function ComposerModelMenu({
   // During hydration the selected id is provisional, so keep the trigger label unknown.
   const selectedModelItem = selectedModel && !modelUnknown ? modelItems.find(m => m.id === selectedModel) ?? null : null;
   const currentModelId = selectedModelItem?.aliasOf ?? selectedModelItem?.id;
-  const effectiveEffortItem = effortItems.find(item => item.id === selectedEffort) ?? effortItems.find(item => item.id === defaultEffort);
-  const triggerEffort = selectedModelItem && !settingNotice && effortItems.length > 1 ? effectiveEffortItem : undefined;
+  const effectiveEffortItem = effortInEffect(effortItems, selectedEffort, defaultEffort);
+  const triggerEffort = selectedModelItem && !settingNotice ? composerTriggerEffort(effortItems, selectedEffort, defaultEffort) : undefined;
   function readDetailEfforts(detailItem: ComposerModelItem) {
     const detailIsSelected = detailItem.id === currentModelId;
     const targetOptions = !detailItem.disabled && !detailIsSelected && onModelChange
@@ -602,7 +635,8 @@ export function ComposerModelMenu({
     detailCard.show(selectedRowId, option);
   }, [openEffortRequest, modelPanelOpen, panelEl, panel, phoneActions, disabled, selectedRowId, focusListOnOpen, setKeyboardEntry, detailCard]);
 
-  if (panel.kind !== 'shown') return null;
+  // Before the options are read there is no menu to open, only what the control last read.
+  if (panel.kind !== 'shown') return lastShownTrigger(last);
 
   const resetDetail = () => {
     detailCard.close();
@@ -677,27 +711,22 @@ export function ComposerModelMenu({
       // The accessible name changes with the model. Give selectors a stable trigger.
       data-testid="composer-model-trigger"
     >
-      {selectedModelItem?.icon && <span className={styles.modelTriggerIcon} aria-hidden="true">{selectedModelItem.icon}</span>}
-      {/* Read the label separately from the effort indicator. */}
-      <span data-slot="composer-model-trigger-label" className={styles.modelTriggerLabel}>
-        {/* 括号在这里剥掉,清单里不剥 —— 见 @@@composer-model-trigger-label。 */}
-        {settingNotice
+      {modelTriggerFace(
+        (selectedModelItem ?? last)?.icon,
+        // 括号在这里剥掉,清单里不剥 —— 见 @@@composer-model-trigger-label。
+        settingNotice
           ? `${settingNotice}: ${translate('composer.changeModel')}`
           : selectedModelItem
           ? composerModelTriggerLabel(
               selectedModelItem.name,
               modelItems.map(model => model.name)
             )
+          : last
+          ? last.name
           : modelUnknown
           ? <span aria-busy="true" data-unknown="" className="gg-unknown" style={UNKNOWN_MODEL_NAME} />
-          : translate('composer.model')}
-      </span>
-      {/* The separator is for speech and text extraction. Flex gap adds the visible space. */}
-      {triggerEffort && (
-        <>
-          {' '}
-          <span data-slot="composer-effort" className={styles.modelTriggerEffort}>{triggerEffort.name}</span>
-        </>
+          : translate('composer.model'),
+        triggerEffort?.name ?? last?.effort,
       )}
       <ChevronDown size={11} className={styles.modelTriggerChevron} aria-hidden />
     </Combobox.Trigger>;

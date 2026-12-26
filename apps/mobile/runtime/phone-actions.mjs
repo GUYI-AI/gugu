@@ -1,25 +1,28 @@
 import { randomUUID } from 'node:crypto'
-import { PHONE_ACTIONS, phoneActionByName } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
+import { PHONE_ACTIONS, phoneActionByName, phoneConfirmation } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
 import { validateToolArguments } from '@earendil-works/pi-ai'
 import { withPhoneNativeContext } from './phone-capacitor.mjs'
 import { stableId } from './phone-agent-store.mjs'
 import { receivePhoneArtifact } from './phone-agent-files.mjs'
 import { utcOffsetOf } from '../../desktop/src/mobile/phone-device/phoneTime.ts'
+import { phoneText } from './phone-text.mjs'
+import { hostText } from '../../desktop/shared/host-localization.ts'
 
 const result = (data, content) => ({ content: content ?? [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const failure = (code, message) => Object.assign(new Error(message), { code })
+const text = () => phoneText().questions
 const isFile = (name) => name === 'photos.read' || name === 'recordings.read'
 const phoneFileDescriptions = {
   'recordings.read': "Reads the raw audio returned by recordings.list and saves it in chunks to the current phone task's App-private directory; returns the full file_path, mime_type, size and sha256 for sending with message_send (file_path). Pass the version from the list. Does not turn on the microphone and provides no transcription or understanding of the audio; if access is revoked, the connection drops or the file changes, no partial file is returned.",
   'photos.read': "Reads the raw photo or video returned by photos.list and saves it in chunks to the current phone task's App-private directory; kind matches the list, pass version. Returns the full file path and metadata for sending with message_send (file_path); this does not mean the model has understood the image or video. Files outside the system-granted scope cannot be read.",
 }
-const confirmationOptions = [{ optionId: 'approve', name: '允许这一次', kind: 'allow_once' }, { optionId: 'cancel', name: '取消', kind: 'reject_once' }]
+const confirmationOptions = (text) => [{ optionId: 'approve', name: text.approve, kind: 'allow_once' }, { optionId: 'cancel', name: text.cancel, kind: 'reject_once' }]
 
-function phoneConfirmationSettlement(pending) {
+function phoneConfirmationSettlement(pending, text) {
   const answered = Boolean(pending.respondedAt ?? pending.approvedByMessageId)
   return { itemId: pending.id, kind: 'permission', title: pending.question,
-    detail: `${pending.actionName}\n${JSON.stringify(pending.args)}\n确认有效期至 ${pending.expiresAt}`,
-    options: confirmationOptions,
+    detail: `${pending.actionName}\n${JSON.stringify(pending.args)}\n${hostText(text.validUntil, { time: pending.expiresAt })}`,
+    options: confirmationOptions(text),
     state: answered ? 'resolved' : pending.status === 'pending' ? 'pending' : 'cancelled',
     optionId: answered ? pending.responseOption ?? 'approve' : null,
     resolvedBy: answered ? pending.respondedBy ?? pending.ownerId : null,
@@ -98,7 +101,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
   const askOwner = async (agent, job, action, args, callId, signal) => {
     await preflight(agent, [action.group], signal)
     await check(agent, job.usedGroups ?? [], signal, job.permissionRequirements ?? [])
-    const described = action.confirmQuestion ? action.confirmQuestion(args) : { question: `要让手机「${action.title}」吗？` }
+    const described = action.confirmQuestion(args, text())
     // Run the shared normalization/validation with a transport that cannot touch Android.
     // Confirmation is offered only after all parameters are valid.
     await withPhoneNativeContext({ nativeCall: async () => ({ ok: true, data: {} }), ownerId, sessionId: agent.sessionId }, () => action.run(args))
@@ -142,7 +145,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
 
     confirmationForMessage() { return null },
 
-    settlements(agent) { return Object.values(store.state.confirmations).filter((pending) => pending.agentUserId === agent.agentUserId && pending.contextEpoch === agent.contextEpoch).map(phoneConfirmationSettlement) },
+    settlements(agent) { return Object.values(store.state.confirmations).filter((pending) => pending.agentUserId === agent.agentUserId && pending.contextEpoch === agent.contextEpoch).map((pending) => phoneConfirmationSettlement(pending, text())) },
 
     async resetContext(agent) {
       for (const pending of Object.values(store.state.confirmations)) if (pending.agentUserId === agent.agentUserId && ['pending', 'approved'].includes(pending.status)) {
@@ -152,13 +155,13 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     },
 
     async respond(agent, input, source, admit) {
-      if (source?.kind !== 'native-ui' || source.ownerId !== ownerId) throw failure('not_granted', '手机操作需要主人在这台手机的任务页确认，其他智能体不能代替主人批准')
-      if (input.kind !== 'permission' || !confirmationOptions.some((option) => option.optionId === input.optionId)) throw failure('invalid_args', '这条手机操作的确认选项无效')
+      if (source?.kind !== 'native-ui' || source.ownerId !== ownerId) throw failure('not_granted', text().onlyOnPhone)
+      if (input.kind !== 'permission' || !confirmationOptions(text()).some((option) => option.optionId === input.optionId)) throw failure('invalid_args', text().invalidOption)
       const pending = store.state.confirmations[input.itemId]
-      if (!pending || pending.ownerId !== ownerId || pending.agentUserId !== agent.agentUserId || pending.sessionId !== agent.sessionId || pending.contextEpoch !== agent.contextEpoch) throw failure('not_granted', '这条手机操作不属于当前主人和任务上下文')
+      if (!pending || pending.ownerId !== ownerId || pending.agentUserId !== agent.agentUserId || pending.sessionId !== agent.sessionId || pending.contextEpoch !== agent.contextEpoch) throw failure('not_granted', text().notThisTask)
       await check(agent, [], undefined)
-      if (pending.status !== 'pending') return { accepted: false, settlement: phoneConfirmationSettlement(pending) }
-      if (Date.parse(pending.expiresAt) <= Date.now()) { pending.status = 'expired'; pending.finishedAt = new Date().toISOString(); await store.save(); return { accepted: false, settlement: phoneConfirmationSettlement(pending) } }
+      if (pending.status !== 'pending') return { accepted: false, settlement: phoneConfirmationSettlement(pending, text()) }
+      if (Date.parse(pending.expiresAt) <= Date.now()) { pending.status = 'expired'; pending.finishedAt = new Date().toISOString(); await store.save(); return { accepted: false, settlement: phoneConfirmationSettlement(pending, text()) } }
       // Claim before the first asynchronous admission. Pending and its response job are saved
       // together by admit, so a second click cannot enqueue another native operation.
       const responseId = stableId(pending.id, 'task-response')
@@ -168,7 +171,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
         confirmationSource: { kind: 'task', messageId: responseId, senderUserId: ownerId, sessionId: agent.sessionId },
         prompt: input.optionId === 'approve' ? `The owner approved this phone action on the task page: ${pending.question}` : `The owner cancelled this phone action on the task page: ${pending.question}`,
         route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
-      return { accepted: true, settlement: phoneConfirmationSettlement(pending) }
+      return { accepted: true, settlement: phoneConfirmationSettlement(pending, text()) }
     },
 
     async cancel(agent, options = {}) {
@@ -213,7 +216,8 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     async runDeviceAction(name, args, context) {
       const action = phoneActionByName(name)
       if (!action) return { ok: false, code: 'unknown_action', message: `This phone has no ${name} action` }
-      if (action.confirm === 'always' && args.confirmed !== true) return { ok: false, code: 'needs_confirmation', message: action.confirmQuestion?.(args)?.question ?? `Let the phone run "${action.title}"?` }
+      const asks = phoneConfirmation(action, args, text())
+      if (asks) return asks
       const agent = { sessionId: stableId('device-action', context.callId) }
       try {
         const completed = await execute({ agent, action, args, signal: context.signal, origin: 'device-rpc', callId: context.callId, approval: action.confirm === 'always' ? { confirmed: true, callId: context.callId } : undefined })

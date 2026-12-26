@@ -1,7 +1,7 @@
 import { timelineFailure as fail } from './timeline-failure';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
-import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelServedEntry, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
 import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
@@ -56,7 +56,6 @@ import { classifyCreateFailure } from './create-failure';
 import { launchCreatedSession } from './launch-created-session';
 import { sessionRecordHarnessForProvider } from './locate';
 import { clearStartFailure, recordStartFailure } from './start-failures';
-import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * 手机在**这台机器上**开一条新会话。
@@ -343,11 +342,11 @@ export async function createModels(
         ...(customFacts ? { session: customFacts } : {}),
       })
       : null;
-    const customEntry = customRef && reviewConnection?.models.find(({ id }) => id === customRef.modelId);
+    const customEntry = customRef && customModelServedEntry(reviewConnection?.models.find(({ id }) => id === customRef.modelId), reviewConnection, agent);
     const customEfforts = customRef ? customModelEfforts(customEntry ?? undefined, agent.capabilities?.effort) : null;
     const resolvedEfforts = customRef && !customEfforts ? null : resolveCreateEfforts({
       state,
-      effortCapability: agent.capabilities?.effort,
+      effortCapability: customModelEffortCapability(agent.capabilities?.effort, customEfforts),
       staticModelsCapability: agent.capabilities?.models,
       model: useRoutedCatalog ? requestedModel : (runtimeModelId(requestedModel) ?? catalog.selected),
       platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(
@@ -459,6 +458,9 @@ export async function resolveCreateEffort(
 }
 
 // 这个模块顶层只有类型 import,真依赖在它里面也是用时再取 —— 静态 import 不会把 electron 拖进单测。
+/** The creation itself; the caller puts the new session's list row on it before answering. */
+type CreatedSession = Omit<SessionpageSessionCreateResult, 'session'>;
+
 const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled: async (provider, codexLeg) => {
   if (!codexLeg) return ensureAgentInstalled(provider);
   const { resolveLocalAgentRunContext } = await import('../agents/agent-run-context');
@@ -468,7 +470,7 @@ const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled: asyn
 export async function createSession(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps = defaultCreateSessionDeps
-): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+): Promise<CreateSessionResult<CreatedSession>> {
   const result = await createSessionSteps(request, deps);
   if (!result.ok) logCreateFailure(result.error.code);
   return result;
@@ -527,7 +529,7 @@ function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSes
 async function createSessionSteps(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps
-): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+): Promise<CreateSessionResult<CreatedSession>> {
   const firstTurn = requestedFirstTurn(request);
   if (!firstTurn.ok) return firstTurn;
   const { prompt, words, fileNames, titleSource } = firstTurn.value;
@@ -553,7 +555,7 @@ async function createSessionSteps(
   if (!view.ok) return fail('session_view_rejected', view.message);
   return configure(agent, view.view);
 
-  async function configure(agent: AgentPayload, sessionView: SessionpageSessionView): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+  async function configure(agent: AgentPayload, sessionView: SessionpageSessionView): Promise<CreateSessionResult<CreatedSession>> {
     const runtime = sessionRuntimeOfView(sessionView);
 
     const permissionError = rejectedCreationPermission(request, agent, provider, runtime);
@@ -602,7 +604,7 @@ async function createSessionSteps(
 
     return commit();
 
-    async function commit(): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+    async function commit(): Promise<CreateSessionResult<CreatedSession>> {
       // Keep creation dependencies lazy for the session page's option and model queries.
       const [{ randomSessionName }, createSessionOps, { sessionService }] = await Promise.all([
         import('@shared/core/sessions/random-session-name'),
@@ -648,7 +650,7 @@ async function createSessionSteps(
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));
       createSessionOps.finalizeCreateSession(prepared.data, convRow);
 
-      const value: SessionpageSessionCreateResult = {
+      const value: CreatedSession = {
         conversationId: sessionId,
         projectId,
         title: initialSession.title ?? titleSource.slice(0, 60),
@@ -697,7 +699,7 @@ export async function startSession(sessionId: string): Promise<CreateSessionResu
     import('@main/core/sessions/utils'),
     import('@main/core/sessions/session-service'),
   ]);
-  const session = mapSessionRowToSession(row, false, sessionName(row));
+  const session = mapSessionRowToSession(row);
   // ACP: the creation turns are already pending rows; retrying is session-life's explicit start (its LifeView
   // carries the outcome and any failure).
   if (session.runtime === 'acp') {

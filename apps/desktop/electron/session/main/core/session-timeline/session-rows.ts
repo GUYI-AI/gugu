@@ -1,3 +1,5 @@
+import { readdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { ptyTurnEnds } from '../sessions/pty-turn-ends';
 import type { IndexSource } from '../session-index/worker';
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
@@ -204,6 +206,29 @@ export async function sessionRecordFile(sessionId: string) {
   const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
   const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null);
   return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
+}
+
+/**
+ * No record is written under the session's id: its source found none, and every place it looks in could be read. False
+ * when that cannot be told: a source that names no record file, or a folder it could not open and passed over as empty.
+ */
+export async function recordAbsent(sessionId: string): Promise<boolean> {
+  const row = readSessionRow(sessionId);
+  const location = row ? locateRow(row) : null;
+  if (!location?.supported) return false;
+  const { locator } = location;
+  const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
+  if (await createSessionRecordSource(locator, { readMode: 'snapshot' }).recordPath?.() !== null) return false;
+  for (const folder of [...locator.roots, ...(locator.recordPath ? [dirname(locator.recordPath)] : [])]) {
+    try {
+      await readdir(folder, { recursive: true });
+    } catch (error) {
+      const { code, path } = error as NodeJS.ErrnoException;
+      // Only the folder itself may be missing: one inside it that went meanwhile left the rest unread.
+      if (code !== 'ENOENT' || path !== folder) return false;
+    }
+  }
+  return true;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { consoleLogger } from '@gugu/session-core/lib';
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation';
 /** Copy feedback shared by transcript buttons; preserve the native user gesture and dispose the reset timer. */
 
 import { createSignal, onCleanup } from 'solid-js';
@@ -9,7 +10,7 @@ type ClipboardState = {
   copy: (text: string) => void;
 };
 
-export function createClipboard(onError: (error: unknown) => void, resetMs = 1500): ClipboardState {
+export function createClipboard(onError: (error: unknown) => void): ClipboardState {
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Solid context, owned by the caller's reactive root.
   const commands = useCommands();
   const [copied, setCopied] = createSignal(false);
@@ -27,7 +28,7 @@ export function createClipboard(onError: (error: unknown) => void, resetMs = 150
       resetTimer = setTimeout(() => {
         setCopied(false);
         resetTimer = undefined;
-      }, resetMs);
+      }, COPY_CONFIRMATION_MS);
     } catch (error) { consoleLogger.error('Clipboard write failed', error); onError(error); }
   };
 

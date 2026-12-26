@@ -14,6 +14,7 @@ import { type MarkdownTrust, hookLinkIconFallback, rehypeLinkIcons } from '@gugu
 import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
 import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
 import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
+import { copyCodeOnClick } from '@gugu/session-chat-ui/markdown-code-copy'
 import { openDiagramViewer } from '@/lib/imageViewer'
 import { htmlRenderPageServer } from '../preview/html-render-page'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
@@ -273,15 +274,8 @@ export const Markdown = memo(function Markdown({
     const target = event.target as Element
     // A slot's component and a figure answer their own clicks.
     if (target.closest('[data-gg-slot], [data-gg-figure]')) return
-    const copy = target.closest('[data-gg-copy]')
-    if (copy) {
-      // The code as written: the line break that ends its last line is the fence's, not the code's.
-      void copyTextWithFeedback((copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '')).then(() => {
-        copy.setAttribute('data-copied', '')
-        setTimeout(() => copy.removeAttribute('data-copied'), 2000)
-      }, () => undefined)
-      return
-    }
+    // copyTextWithFeedback says a refusal itself (a notice), so the failure needs nothing more here.
+    if (copyCodeOnClick(target, copyTextWithFeedback, () => undefined)) return
     const link = target.closest<HTMLAnchorElement>('a[href]')
     if (!link) return
     const href = link.getAttribute('href') ?? ''

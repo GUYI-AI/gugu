@@ -1205,22 +1205,25 @@ export const modelTriggerIcon = style({
   color: vars.foreground,
 });
 
+// @@@composer-last-shown - 读到之前顶着上次显示内容的那一枚,跟真触发器守同一套窄档规则,读到时不跳。
+const modelTrigger = ':is([data-testid="composer-model-trigger"], [data-testid="composer-model-last"])'
+
 // 档 6(见 @@@composer-toolbar-disclosure):触发器在这一档才可压缩,模型名先缩成省略号、再缩没,思考档不截、
 // 厂商图形留着(owner 11-26:「窄的时候先把模型名缩成省略号,档位那个字不截」);下拉箭头这一档让位。
 // 写在 modelTriggerIcon 定义之后 —— 模块按顺序求值,引用它的规则写在前面会读到未初始化的常量。
 globalStyle(
-  `[data-slot="composer-toolbar"][data-disclosure="6"] [data-testid="composer-model-trigger"]:has(${modelTriggerIcon}) ${modelTriggerChevron}`,
+  `[data-slot="composer-toolbar"][data-disclosure="6"] ${modelTrigger}:has(${modelTriggerIcon}) ${modelTriggerChevron}`,
   { display: 'none' },
 )
 // 这一档让位的只该是模型名:agent 那颗此时已只剩图形,❌ 跟着被压进权限键底下(实测 236px 新建任务框里两颗叠住)。
 // 名字缩没了还放不下(新建任务框窄到约 230px 以下),模型这颗从右边裁,❌ 压到邻居身上。
-globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] [data-testid="composer-agent-trigger"]`, { flexShrink: 0 })
-globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] [data-testid="composer-model-trigger"]`, { overflow: 'hidden' })
+globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] :is([data-testid="composer-agent-trigger"], [data-testid="composer-agent-loading"])`, { flexShrink: 0 })
+globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] ${modelTrigger}`, { overflow: 'hidden' })
 
 // 模型左边有锁着的 harness 标时,触发器不再画厂商图形:Codex 挨着 OpenAI、Claude 挨着 Anthropic 是两枚几乎一样的标。
 // 档 5 起 harness 那颗让位,厂商图形回来,档 6 照旧只剩它。
 globalStyle(
-  `[data-slot="composer-toolbar"]:not([data-disclosure="5"], [data-disclosure="6"]):has(${agentLockedIndicator}) [data-testid="composer-model-trigger"] ${modelTriggerIcon}`,
+  `[data-slot="composer-toolbar"]:not([data-disclosure="5"], [data-disclosure="6"]):has(${agentLockedIndicator}) ${modelTrigger} ${modelTriggerIcon}`,
   { display: 'none' },
 )
 

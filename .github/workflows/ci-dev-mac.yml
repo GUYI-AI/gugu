@@ -42,7 +42,6 @@ jobs:
           # setup-community clears stale source while keeping local dependency caches.
           clean: ${{ runner.environment != 'self-hosted' }}
           persist-credentials: false
-      - run: command -v tmux || brew install tmux
       - uses: ./.github/actions/setup-community
       - run: pnpm build:vendor
       - run: pnpm rebuild:native

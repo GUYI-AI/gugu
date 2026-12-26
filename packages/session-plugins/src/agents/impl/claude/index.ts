@@ -43,7 +43,6 @@ import { claudeMcpAdapter } from './mcp-scopes';
 import { claudeAcpRootBypassEnv } from './root-bypass';
 import { buildClaudeTrustBehavior } from './trust';
 import { CLAUDE_PERMISSION_MODES } from './permission-modes';
-import { regionPermissionModes } from '@gugu/core/shared/regionModels';
 
 /**
  * 咕咕需要的桥接改动(插消息走 `next`、`forkSession` 透传、UltraCode 档、确认过的上下文窗口跨进程保存)现在是
@@ -194,7 +193,7 @@ export const plugin = definePlugin(
       // `dontAsk`(预授权工具,其余一律拒)最贴近只读,作别名归进去,这样 agent 处在
       // 该档时界面显示「只读」而不是错报成「编辑」。
       // Native auto is a separate review authority, exposed only after executable/model admission.
-      modes: regionPermissionModes(CLAUDE_PERMISSION_MODES),
+      modes: CLAUDE_PERMISSION_MODES,
     },
     auth: {
       kind: 'supported',
@@ -406,6 +405,13 @@ export const provider = registerPluginBehavior(plugin, {
     // (@gugu-acp/claude-agent-acp 1.4.0 dist/acp-agent.js `...userProvidedOptions`)。
     // 10-17 mac1 实测(隔离 HOME,echo 账本):不带它起了 3 台、带它 0 台,`session/new` 照样回模型清单。
     catalogProbeSessionMeta: { claudeCode: { options: { strictMcpConfig: true } } },
+    // No built-in tool, no MCP server, nothing attached to the prompt, and nothing written to Claude's history (same
+    // SDK passthrough as above).
+    textOnly: {
+      modeId: 'default',
+      env: { CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' },
+      sessionMeta: { claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } },
+    },
     // Signed out, the adapter still opens the probe session and lists Claude's models; none of them can run.
     catalogNeedsSignIn: true,
     // 咕咕维护的构建 @gugu-acp/claude-agent-acp,按别名装在 @agentclientprotocol/claude-agent-acp 下;

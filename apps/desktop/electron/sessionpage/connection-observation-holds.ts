@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
+import { homePath } from '@gugu/core/local/state/localData'
 
 /** Hold a provider's failed or interrupted authorization out of observations across restarts. */
 export function createConnectionObservationHolds(input: { guguHome: string; ownerId: string; deviceId: string; assertCurrent(): Promise<void> }) {
   const key = createHash('sha256').update(JSON.stringify([input.ownerId,input.deviceId])).digest('hex')
-  const path = join(input.guguHome,'connection-operations',`${key}.observations.json`)
+  const path = homePath(input.guguHome, 'connection-operations',`${key}.observations.json`)
   let holds: Record<string,string> | undefined
   async function load() {
     await input.assertCurrent()

@@ -95,11 +95,11 @@ describe('agent timestamps at the tool boundary', () => {
   })
 
   it('shows expert modification time from experts_as without inferring it from expert creation', async () => {
-    const restRpc = vi.fn(async () => [{ id: OTHER, name: 'Expert', updated_at: BEFORE, created_at: AFTER }])
+    const restRpc = vi.fn(async () => [{ id: OTHER, owner_user_id: OWNER, name: 'Expert', updated_at: BEFORE, created_at: AFTER }])
     const out = await read('expert_list', {}, { restRpc })
     expect(out.items).toEqual([{ id: OTHER, name: 'Expert', mine: true, updated_at: '2026-12-06T23:59:59.999999+08:00' }])
     expect(restRpc).toHaveBeenCalledTimes(1)
-    expect(await read('expert_get', { expert_id: OTHER }, { restRpc })).toMatchObject({
+    expect(await read('expert_get', { expert_id: OTHER }, { restRpc, restGet: async () => [] })).toMatchObject({
       id: OTHER, name: 'Expert', updated_at: '2026-12-06T23:59:59.999999+08:00',
     })
   })

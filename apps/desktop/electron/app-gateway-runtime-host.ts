@@ -1,11 +1,12 @@
 import { createAppGatewayHost, inScopeOf, type AppGatewayHost } from './app-gateway'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { sessionpageSurfaceKey } from './sessionpage/session-surface'
+import type { StableMcpHost } from './stable-mcp-persistence'
 
 type EmdashBridge = typeof import('./sessionpage/emdash-main-bridge')
 
 interface AppGatewayRuntimeHostDeps {
-  stableMcpPersistence: (name: string) => GuguMcpHostPersistence
+  stableMcpPersistence: (name: StableMcpHost) => GuguMcpHostPersistence
   loadEmdashBridge: () => Pick<EmdashBridge, 'emdashAppPrograms' | 'emdashAgentSessionContext'> | null
   emdashBridge: () => Pick<EmdashBridge, 'runEmdashExtensionAction'> | null
 }

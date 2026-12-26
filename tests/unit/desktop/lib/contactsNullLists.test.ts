@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase', async original => {
 const ownerId = 'contact-owner'
 const agent = {
   id: 'owned-agent', type: 'agent', display_name: 'Owned agent', avatar: null, gugu_number: null,
-  bio: null, owner_user_id: ownerId, agent_public: null, desired_status: null, device_id: null,
+  bio: null, owner_user_id: ownerId, desired_status: null, device_id: null,
   category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
 }
 const group = {

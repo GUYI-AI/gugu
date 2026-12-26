@@ -15,16 +15,14 @@
  * #6264 机器上限:start 与 poll 都带上这台的 machine_id(与设备行同一个),云端据此判「是不是新机器、超没超上限」。
  * 超了 poll 回 machine_limit(limit / used / max):这里说成人话;桌面那条另打 `LOGIN_ERROR_MARK machine_limit {json}`。
  */
-import { egress } from '@gugu/core/shared/egress'
-import { REMOTE_TUNNEL_OPEN, SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
+import { causeCode, egress, EgressError } from '@gugu/core/shared/egress'
+import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import os from 'node:os'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import {
   MACHINE_LIMIT_ERROR,
-  MACHINE_LIMIT_NEXT_STEP,
-  machineLimitMessage,
   parseMachineLimitRefusal,
   resolveLocalDeviceId,
   resolveServerMachineId,
@@ -35,8 +33,6 @@ import { adoptDeviceName, renameDevice, type DeviceLabelClient, type DeviceRpcCl
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession, type ServerSessionTokens } from './server-auth'
-import { cloudMintGrant } from './ssh-install/system'
-import type { RuntimeAuth } from '@gugu/core'
 import { storedPathPresent } from './stored-path'
 import { changeSignInUnderLock, ServerSignInBusyError, withServerSignInLock } from './desktop-account-control'
 import { AccountInstanceLock } from './server-account-instance-lock'
@@ -44,6 +40,7 @@ import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } fro
 import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
 import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from './server-login-marks'
 import { EXIT_CONFIG } from './server-exit'
+import { cliText } from './cli-text'
 import { controllerOwnsUpdates } from './server-package-environment.mts'
 import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, SESSION_FILE, writeAccountMeta, writeServerConnectVia } from './server-layout'
 
@@ -98,7 +95,7 @@ async function exchangeTokenHash(tokenHash: string, type: string): Promise<{ acc
   })
   const data = (await response.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; msg?: string }
   if (!response.ok || !data.access_token || !data.refresh_token) {
-    throw new Error(`换取登录会话失败(${response.status}): ${data.msg ?? JSON.stringify(data)}`)
+    throw new Error(cliText().login.sessionFailed(response.status, data.msg ?? JSON.stringify(data)))
   }
   return { accessToken: data.access_token, refreshToken: data.refresh_token }
 }
@@ -158,23 +155,6 @@ export async function redeemDesktopGrant(deviceCode: string, accountId: string, 
 }
 
 /**
- * A fresh sign-in for the window's page of this account (accounts in their own processes, design §2), when the one the
- * window kept no longer renews: approved by this process's own sign-in (server-login/grant, as the window grants a
- * process) and redeemed for a session chain of the page's own — never this process's, which renews on its own.
- */
-export async function mintPageSignIn(getAuth: () => Promise<RuntimeAuth | null>, accountId: string): Promise<ServerSessionTokens> {
-  const minted = await cloudMintGrant(getAuth)({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
-  if ('error' in minted) throw new Error(`No sign-in grant for the page: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
-  const polled = await postJson(functionsUrl('/poll'), { device_code: minted.deviceCode })
-  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
-    throw new Error(`The page's sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
-  }
-  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
-  if (userIdFromSupabaseAccessToken(tokens.accessToken) !== accountId) throw new Error('The page\'s sign-in grant is for another account')
-  return tokens
-}
-
-/**
  * The login's sign-in published in the account's `dataDir` (where the session file is written, applyAccountEnv): holding
  * the account's lock, and only while no sign-in is stored there (re-signed-in, the signed-out mark goes with it). A
  * logout or uninstall decides and removes under the same lock, so this login never appears between its check and its
@@ -191,17 +171,33 @@ export function publishLogin(dataDir: string, tokens: ServerSessionTokens, lock 
 const LOGIN_EXIT_TUNNEL_CLOSED = 3
 
 export async function runServerLogin(out: Out = defaultOut, args: readonly string[] = []): Promise<number> {
+  try {
+    return await signIn(out, args)
+  } catch (error) {
+    if (!(error instanceof EgressError)) throw error
+    // A desktop app adding this machine over SSH tells "no network" by the code (ssh-install/logic.ts isCloudUnreachable).
+    out(cliText().login.noNetwork(`${error.host} (${causeCode(error) ?? 'fetch failed'})`))
+    return 1
+  }
+}
+
+async function signIn(out: Out, args: readonly string[]): Promise<number> {
+  const text = cliText().login
   try { assertAccountLayoutReady(serverHome()) }
-  catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
+  catch (error) {
+    const accounts = (error as { needsMigration?: string }).needsMigration
+    out(accounts ? cliText().status.needsMigration(accounts) : error instanceof Error ? error.message : String(error))
+    return EXIT_CONFIG
+  }
   const existing = readServerAccount()
   if (existing?.signedIn) {
-    out(`This server is already signed in as ${existing.email ?? existing.userId}. To sign in again or change accounts, run gugu-server logout first.`)
+    out(text.alreadySignedIn(existing.email ?? existing.userId))
     return 1
   }
   const nameAt = args.indexOf('--name')
   const name = nameAt >= 0 ? args[nameAt + 1]?.trim() || null : null
   if (nameAt >= 0 && (!name || name.startsWith('--'))) {
-    out('请在 --name 后填写设备名。以 -- 开头的参数用于命令选项。')
+    out(text.nameMissing)
     return 2
   }
   if (args.includes('--grant-stdin')) {
@@ -209,36 +205,35 @@ export async function runServerLogin(out: Out = defaultOut, args: readonly strin
     // device_code 是 base64url;形状不对就当场说,❌ 拿去 poll 换一个含糊的 invalid_request。
     if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) {
       out(`${LOGIN_ERROR_MARK}invalid_grant`)
-      out('标准输入里没有有效的登录凭证。')
+      out(text.noGrant)
       return 1
     }
     return pollUntilDone(out, deviceCode, 1000, Date.now() + 5 * 60 * 1000, true, await machineIdOrNull(), name)
   }
   // 链接 + 短码是远程隧道的入口;暂不开放时说清该怎么加这台机器,❌ 发一条谁也用不上的登录请求。
   if (!REMOTE_TUNNEL_OPEN) {
-    out('远程隧道暂未开放。')
-    out(`请${SERVER_LOGIN_ACTION}。`)
+    out(text.tunnelClosed)
     return LOGIN_EXIT_TUNNEL_CLOSED
   }
   const machineId = await machineIdOrNull()
   const started = await postJson(functionsUrl('/start'), { machine: machineInfo(machineId) })
   if (started.status !== 200) {
-    out(`登录请求没发出去(${started.status}): ${JSON.stringify(started.data)}`)
+    out(text.notStarted(started.status, JSON.stringify(started.data)))
     return 1
   }
   const start = started.data as unknown as StartResponse
   const link = `${functionsUrl('')}?code=${encodeURIComponent(start.user_code)}`
   out('')
-  out('请在已登录的咕咕桌面端或手机端里点开以下链接。不要转给他人。')
+  out(text.openLink)
   out('')
   out(`  ${link}`)
   out('')
-  out(`短码:${start.user_code}(${Math.round(start.expires_in / 60)} 分钟内有效)`)
+  out(text.code(start.user_code, Math.round(start.expires_in / 60)))
   out('')
-  out(`核对机器名是 ${os.hostname()} 且短码一致，再点「允许」。`)
-  out('不是你自己发起的,别点允许。')
+  out(text.check(os.hostname()))
+  out(text.notYou)
   out('')
-  out('等待确认…')
+  out(text.waiting)
 
   return pollUntilDone(out, start.device_code, Math.max(1, start.interval) * 1000, Date.now() + start.expires_in * 1000, false, machineId, name)
 }
@@ -252,6 +247,7 @@ async function pollUntilDone(
   machineId: string | null,
   name: string | null = null,
 ): Promise<number> {
+  const text = cliText().login
   let interval = initialIntervalMs
   // 桌面递来的是已批准的请求:第一轮不必先等。
   let first = fromGrant
@@ -267,8 +263,7 @@ async function pollUntilDone(
     if (error === MACHINE_LIMIT_ERROR) {
       const refusal = parseMachineLimitRefusal(polled.data)
       if (fromGrant) out(`${LOGIN_ERROR_MARK}${MACHINE_LIMIT_ERROR} ${JSON.stringify(refusal ?? {})}`)
-      out(`没有登上:${machineLimitMessage(refusal)}`)
-      out(MACHINE_LIMIT_NEXT_STEP)
+      out(text.machineLimit(refusal))
       return 1
     }
     if (fromGrant && error !== 'slow_down') out(`${LOGIN_ERROR_MARK}${error || `http_${polled.status}`}`)
@@ -277,18 +272,18 @@ async function pollUntilDone(
       continue
     }
     if (error === 'access_denied') {
-      out('登录被拒绝。')
+      out(text.denied)
       return 1
     }
     if (error === 'expired_token') {
-      out('短码已过期,请重新执行 gugu-server login。')
+      out(text.expired)
       return 1
     }
-    out(`登录出错(${polled.status}): ${JSON.stringify(polled.data)}`)
+    out(text.failed(polled.status, JSON.stringify(polled.data)))
     return 1
   }
   if (fromGrant) out(`${LOGIN_ERROR_MARK}expired_token`)
-  out('短码已过期,请重新执行 gugu-server login。')
+  out(text.expired)
   return 1
 }
 
@@ -300,6 +295,7 @@ async function pollUntilDone(
 async function signInHere(
   out: Out, tokens: ServerSessionTokens, userId: string, email: string | null, fromGrant: boolean, name: string | null,
 ): Promise<number | null> {
+  const text = cliText().login
   try { assertAccountLogin(readServerAccount(), userId) }
   catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
   // 知道是谁之后才把数据目录指到这个账号自己的目录,再落登录态(替身的 userData 第一次读到就缓存住)。
@@ -315,7 +311,7 @@ async function signInHere(
     try {
       deviceId = await deviceIdForAccount(userId, tokens.accessToken)
     } catch (error) {
-      out(`无法登记设备：${error instanceof Error ? error.message : String(error)}。请重新执行 gugu-server login。`)
+      out(text.deviceNotRegistered(error instanceof Error ? error.message : String(error)))
       return 1
     }
     try {
@@ -323,12 +319,12 @@ async function signInHere(
       const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
       await renameDevice(client as unknown as DeviceRpcClient, deviceId, name)
     } catch (error) {
-      out(`无法设置设备名 ${JSON.stringify(name)}：${error instanceof Error ? error.message : String(error)}。请重新执行 gugu-server login。`)
+      out(text.nameNotSet(JSON.stringify(name), error instanceof Error ? error.message : String(error)))
       return 1
     }
   }
   if (!publishLogin(accountDataDir(), tokens)) {
-    out('登录期间这台机器已经登上了,这次登录没有覆盖它。')
+    out(text.signedInMeanwhile)
     return 1
   }
   return null
@@ -351,7 +347,7 @@ async function finishApprovedLogin(
 ): Promise<number> {
   const tokens = await exchangeTokenHash(tokenHash, tokenType)
   const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
-  if (!userId) throw new Error('登录令牌里没有用户 id(sub)')
+  if (!userId) throw new Error(cliText().login.noUserId)
   const email = emailFromAccessToken(tokens.accessToken)
   const refused = await signInServerAccount(out, tokens, userId, email, fromGrant, name)
   if (refused !== null) return refused
@@ -371,14 +367,14 @@ async function finishApprovedLogin(
       })}`,
     )
   }
-  out(`已登录 ${email ?? userId}。`)
+  out(cliText().login.done(email ?? userId))
   // @@@controller-starts-server - A controller runs `service install` right after login. A process started
   // here would hold the lock unsupervised with no heartbeat yet, and install must refuse to replace it.
   if (!controllerOwnsUpdates(serverHome())) {
     const { restartServerAfterLogin } = await import('./server-service')
     try { restartServerAfterLogin(out) }
-    catch (error) { out(`Signed in, but the server could not be started: ${String(error)}. Run gugu-server start.`) }
+    catch (error) { out(cliText().login.serverNotStarted(String(error))) }
   }
-  out('上线后会出现在咕咕的设备列表里。')
+  out(cliText().login.next)
   return 0
 }

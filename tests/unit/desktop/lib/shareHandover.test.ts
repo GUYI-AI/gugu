@@ -3,6 +3,8 @@
  * Handing a file to another app: a phone reads the copy it already holds instead of downloading it again, says at once
  * that it is preparing, and shows no sheet once the person gave up.
  */
+import { Blob as NodeBlob } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { FileHandle, FileProgress, FileRevision } from '@gugu/core/shared/fileResolver'
 import { resolveFile } from '@/lib/fileAccess'
@@ -19,11 +21,11 @@ vi.mock('@gugu/core/cloud/fileProviders', async original => ({
   ...await original<object>(),
   cloudFileProviders: () => ({ metadata: at.metadata, managed: at.managed }),
 }))
-vi.mock('@/lib/attachmentLocalCopies', () => ({ keptAttachmentCopy: at.kept }))
+vi.mock('@/lib/sessionPublication', async original => ({ ...await original<object>(), getRendererSession: () => ({ user: { id: 'me' } }) }))
 vi.mock('@/lib/notices', () => ({ notify: at.notify, dismissNotice: at.dismiss }))
 
 const bytes = new TextEncoder().encode('a picture')
-const revision: FileRevision = { source: 'managed-object', item_id: 'item', file_name: 'p.png', content_type: 'image/png', size_bytes: bytes.length, sha256: 'a'.repeat(64) }
+const revision: FileRevision = { source: 'managed-object', item_id: 'item', file_name: 'p.png', content_type: 'image/png', size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
 const actor = { accountId: 'me', actorId: 'me' }
 
 function handle(read: () => Promise<void> = async () => {}): FileHandle {
@@ -35,23 +37,25 @@ function handle(read: () => Promise<void> = async () => {}): FileHandle {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.stubGlobal('caches', { open: async () => ({ match: at.kept }) })
   at.metadata.mockResolvedValue({ status: 'ready', revision })
   at.plugin.stage.mockImplementation(async ({ op }: { op: string }) => op === 'begin' ? { id: 'staged' } : undefined)
 })
 
 it('reads the copy the phone holds, without downloading the file again', async () => {
-  at.kept.mockResolvedValue(new Blob([bytes]))
+  // Node's Blob: the real read checks the sha, which streams the bytes, and jsdom's cannot.
+  at.kept.mockResolvedValue({ blob: async () => new NodeBlob([bytes]) })
   const file = await resolveFile({ item_id: 'item' }, actor)
   if (file.status !== 'ready') throw new Error(file.status)
   const read: number[] = []
   for await (const part of file.stream()) read.push(...part)
   expect(read).toEqual([...bytes])
-  expect(at.kept).toHaveBeenCalledWith(revision.sha256, '')
+  expect(at.kept).toHaveBeenCalledWith(expect.stringContaining(`/account/me/sha256/${revision.sha256}`))
   expect(at.managed).not.toHaveBeenCalled()
 })
 
 it('downloads what the phone does not hold', async () => {
-  at.kept.mockResolvedValue(null)
+  at.kept.mockResolvedValue(undefined)
   at.managed.mockResolvedValue({ size: bytes.length, read: async () => bytes, dispose: async () => {} })
   const file = await resolveFile({ item_id: 'item' }, actor)
   if (file.status !== 'ready') throw new Error(file.status)

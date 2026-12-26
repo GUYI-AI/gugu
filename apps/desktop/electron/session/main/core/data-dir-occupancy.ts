@@ -16,15 +16,15 @@
 // ❌ 不用 TTL / 心跳:那把判据挂在墙钟上(本仓零容忍的那类赛跑)。这里问的是一个能当场查准的问题 ——
 // 那个 pid 还活着吗。
 import fs from 'node:fs';
-import path from 'node:path';
 import { log } from '@main/lib/logger';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 const LOCK_FILE = 'task-host.pid';
 
 type LockRecord = { pid: number; startedAt: string };
 
 function lockPath(userDataPath: string): string {
-  return path.join(userDataPath, LOCK_FILE);
+  return dataPath(userDataPath, LOCK_FILE);
 }
 
 /**

@@ -8,7 +8,6 @@
 // 登录态(RuntimeAuthProvider)、身份供给(SessionpageProvisionDeps),两样在两种宿主里都有。❌ 不在网页版另写一份:两份就会漂,而这正是 #5012 要消灭的那个形状。
 //
 // ⚠️ 本模块 ❌ 不碰 BrowserWindow / ipcMain / app,只被宿主接线调用。
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { cachedAgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
 import { localAgentForSession } from './sessionpage-session-agent'
 import { hasCredentialSink, requireInjectionContract, shouldReuseHeldPlatformToken } from '../engine-injection-contract'
@@ -228,7 +227,7 @@ async function resolveAcpPlatformModel(
   })
   // Explicit null selects the harness route. Existing rows with undefined retain agent-level resolution.
   // ⚠️ Explicit null must not reuse a platform credential, or a harness-branded request would spend platform quota.
-  if (info.platformModel === null && !CN_BUILD) return await platformModelForSession(request())
+  if (info.platformModel === null) return await platformModelForSession(request())
   // Contract absence disables reuse here. The injector owns rejection of unsupported envelopes.
   const contract = findInjectionContract(info.providerId, 'cui')
   const held = heldPlatformModelForSession(info.sessionId)
@@ -297,17 +296,16 @@ async function resolveTrackedAcpModel(context: PlatformHooksContext, info: Sessi
 
 async function injectAcpPlatform(context: PlatformHooksContext, info: SessionpagePlatformAcpInfo): Promise<EmdashPlatformInjection | null> {
   const { env } = context
-  if (!CN_BUILD && !info.platformModel && info.providerId === 'claude') {
+  if (!info.platformModel && info.providerId === 'claude') {
     const { claudeCustomModelSessionMeta } = await import('../session/main/core/agents/custom-model-run-context')
     const sessionMeta = await claudeCustomModelSessionMeta(info.sessionId, info.sourceSessionId, { cwd: info.cwd })
     if (sessionMeta) return { kind: 'session-meta', sessionMeta }
   }
   // Unset Chat UI models follow the harness route. Record the billing choice for future reloads.
   // ❌ Do not adopt the PTY agent-level fallback. Chat UI sessions historically could not use platform models; that fallback would change their billing.
-  const contract = (info.platformModel || CN_BUILD) && requireInjectionContract(info.providerId, 'cui')
+  const contract = info.platformModel && requireInjectionContract(info.providerId, 'cui')
   const platform = await resolveTrackedAcpModel(context, { ...info, platformModel: info.platformModel ?? null })
   // 解析下来不上平台(没选平台模型、或这个 agent 没有平台额度)→ 不注入,会话照常按它自己的配置跑。
-  if (CN_BUILD && !Object.keys(platform.env).length) throw platformInjectionFault('no platform model to inject', info.providerId)
   if (!contract || !Object.keys(platform.env).length) return null
   const platformAccessSessionId = requirePlatformAccessSessionId(platform)
   // 这条诊断从 main.ts 一起搬过来 —— 抽取不该顺手弄丢可观测性。用 logger 不用 console:
@@ -421,7 +419,7 @@ async function requireAttachableTerminal(context: PlatformHooksContext, info: Em
   if (info.platformModel === null) return
   if (info.platformModel === undefined) {
     const owner = (await context.authProvider()?.getAuth())?.userId
-    const agent = await localAgentForSession(info.sourceSessionId ?? info.sessionId, context.env, owner)
+    const agent = await localAgentForSession(info.sessionId, context.env, owner)
     if (!agent || cachedAgentModelSelection(agent).source !== 'platform') return
   }
   throw Object.assign(new Error(guguCatalogReasonCode('previous-terminal')), { awaitsPerson: true })
@@ -450,18 +448,15 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
     authProvider: authProvider(),
     env,
     surface: 'tui',
-    // Runtime forks have no conversation row of their own; the shared platform boundary
-    // reads the selected effort from the persisted source conversation.
-    identitySessionId: info.sourceSessionId,
     // @@@2503 composer 是会话的唯一决策点:选平台模型才上 relay,选 harness 自家模型不注入任何东西。
     platformModel: info.platformModel,
     onCredentialObservation: (observation) => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
     ensureAgentUserId: async () => (await readSessionpageAgentBinding(
-      { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
+      { sessionId: info.sessionId, providerId: info.providerId, surface: 'tui' },
       provisionDeps, 'terminal platform token',
     ))?.guguAgentUserId ?? null,
-  }), info.providerId, 'tui', info.sessionId, info.sourceSessionId)
+  }), info.providerId, 'tui', info.sessionId)
   trackPlatformTarget(context, info, 'tui', platform)
   return { platform, reusedHeld: false }
 }

@@ -78,6 +78,6 @@ it('a turn whose journal line comes after a turn that ran inside it (an owner no
     const said = turns.map((one) => one.items.map((item) => item.kind === 'message' ? item.text : `${item.kind}:${(item as { detail?: string }).detail ?? ''}`));
     expect(said).toEqual([['q1', 'a1'], ['q2', 'a2'], ['red.png'], ['q3', 'a3']]);
   } finally {
-    opened.fold.dispose();
+    await opened.fold.dispose();
   }
 });

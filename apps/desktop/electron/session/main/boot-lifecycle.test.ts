@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ cleanup: vi.fn(async () => {}), warm: vi.fn(async () => {}), probe: vi.fn(async () => {}), sampler: vi.fn(async () => {}) }))
+const mocks = vi.hoisted(() => ({ cleanup: vi.fn(async () => {}), probe: vi.fn(async () => {}), sampler: vi.fn(async () => {}) }))
 vi.mock('electron', () => ({ session: { defaultSession: {} } }))
 vi.mock('../../foundation/egress/harness-proxy', () => ({ resolveSystemProxy: vi.fn() }))
 vi.mock('./core/agents/agent-homes', () => ({ initializeAgentHomeUpgrade: vi.fn() }))
@@ -15,7 +15,6 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({ sessionOwne
 vi.mock('@shared/core/sessions/sessionEvents', () => ({ sessionLifeViewChannel: 'life' }))
 vi.mock('@main/core/resource-monitor/resource-sampler', () => ({ reconcileResourceSampler: mocks.sampler }))
 vi.mock('@main/core/dependencies/dependency-managers', () => ({ cleanupOldManagedAgentVersionsAtLaunch: mocks.cleanup, ensureAgentDependenciesProbed: mocks.probe, localDependencyManager: {} }))
-vi.mock('@main/core/dependencies/mise-installer', () => ({ warmBundledMise: mocks.warm }))
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), error: vi.fn() } }))
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }))
 

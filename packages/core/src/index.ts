@@ -191,15 +191,12 @@ export {
   type SpendingPower,
 } from './billing'
 export {
-  createAgentDeliverDeviceCommandInsert,
   getDeviceCommand,
-  insertAgentDeliverDeviceCommand,
   normalizeDeviceCommand,
   pollDeviceCommandUntilDone,
   processPendingDeviceCommandsOnce,
   recoverOrphanedDeviceCommands,
   reportRuntimeInstanceHeartbeat,
-  type AgentDeliverDeviceCommandInput,
   type DeviceCommandHandlers,
   type DeviceCommandTableClient,
   type PendingDeviceCommand,

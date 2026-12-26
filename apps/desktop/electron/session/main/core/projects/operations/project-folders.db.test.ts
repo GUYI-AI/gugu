@@ -122,13 +122,14 @@ describe('project folders', () => {
     expect(await listProjectFolders('project-a')).toMatchObject({ success: true, data: [{ path: inspection.existingFolderPath }] });
   });
 
-  async function createGroupSession(id: string, chatId: string) {
+  async function createGroupSession(id: string, chatId: string, modelId?: string) {
     const { createSession } = await import('../../sessions/operations/createSession');
     return createSession({
       projectId: 'project-a', birthGroup: { chatId, asTask: true, folder: { deviceId: 'device', path: rootA } },
       workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId: 'ws-root-a' } },
       sessionConfig: { version: '1', name: 'Review', initialSession: {
         id, provider: 'codex', title: 'Review', origin: { kind: 'create', firstUtterance: 'Review' },
+        ...(modelId ? { platformModel: { modelId } } : {}),
       } },
     });
   }
@@ -140,6 +141,16 @@ describe('project folders', () => {
     const rows = fixture.sqlite.prepare(`SELECT workspace_id, json_extract(config, '$.birthChatId') AS chat,
       json_extract(config, '$.birthFolder.path') AS folder FROM sessions ORDER BY id`).all();
     expect(rows).toEqual(['hello-a', 'hello-b'].map(chat => ({ workspace_id: 'ws-root-a', chat, folder: rootA })));
+  });
+
+  it('a creation that arrives after its retry made the agent changes nothing about it', async () => {
+    const { sessionPlatformModel } = await import('../../sessions/platform-model-selection');
+    // Both are under way before either writes its row.
+    const [made, late] = await Promise.allSettled([createGroupSession('one-agent', 'group', 'picked-now'), createGroupSession('one-agent', 'group', 'picked-before')]);
+    expect(made).toMatchObject({ status: 'fulfilled', value: { success: true } });
+    expect(late).toMatchObject({ status: 'rejected' });
+    expect(await sessionPlatformModel('one-agent')).toEqual({ modelId: 'picked-now' });
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM sessions WHERE id = ?').get('one-agent')).toEqual({ n: 1 });
   });
 
   it('discards the chosen group folder when creation rolls back', async () => {

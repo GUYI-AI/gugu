@@ -8,4 +8,10 @@ describe('userVisibleAuthError', () => {
     expect(userVisibleAuthError(refused, 'sendOtp')).toBe(i18n.t('auth.emailNotAuthorized', { ns: 'main' }))
     expect(i18n.t('auth.emailNotAuthorized', { ns: 'main' })).toContain('SMTP')
   })
+
+  it('says a suspended account is suspended, by the error code', () => {
+    const banned = { name: 'AuthApiError', status: 403, code: 'user_banned', message: 'User is banned' }
+    expect(userVisibleAuthError(banned)).toBe(i18n.t('auth.accountSuspended', { ns: 'main' }))
+    expect(i18n.t('auth.accountSuspended', { ns: 'main' })).not.toBe('auth.accountSuspended')
+  })
 })

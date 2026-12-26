@@ -15,6 +15,7 @@ import {
   OPENCODE_FAMILY_FULL_ACCESS_AGENT,
   openCodeFamilyPermissionConfig,
   type OpenCodeFamilyPermissionSpec,
+  openCodeFamilyTextOnly,
 } from '../../helpers/opencode-family-permission-config';
 import {
   materializeOpenCodeFamilySession,
@@ -152,6 +153,7 @@ const KILO_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
   ],
   approvalGatedKeys: ['bash', 'webfetch', 'websearch', 'external_directory', 'doom_loop', 'notebook_execute'],
 };
+export const KILO_TEXT_ONLY = openCodeFamilyTextOnly('KILO_CONFIG_CONTENT', KILO_PERMISSION_SPEC, 'code');
 
 const KILO_MODES = KILOCODE_PERMISSION_MODES;
 /** Kilo's guard re-applies `<server>_*: ask` after the top-level `permission` rules in these modes. */

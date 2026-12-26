@@ -1,27 +1,30 @@
-import type { GroupInvitation } from '../lib/groupInvitations'
-import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
-import type { FriendRequestEntry } from '../lib/requestHistory'
+import type { RequestItem } from '../lib/requests/requestItems'
 import { createContext, useContext } from 'react'
 import { createSelectStore, useSelect, type SelectStore } from '../lib/selectStore'
-import type { AcceptFriendRequestResult, ContactGroup, ContactGroupChat, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
+import type { ContactGroup, ContactGroupChat, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 
 // #2118 — 每个列表的加载态真值:空态 CTA 只能在成功的权威快照为空时出现;idle/loading 不能闪假空,
 // error 必须 fail-loud(不能把基础设施失败伪装成「没有对象」)。
 export type ContactsLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
+/** A list of requests whose last read failed: why, and reading it again. */
+export interface RequestFailure {
+  source: string
+  error: Error
+  retry: () => Promise<void>
+}
+
 export interface ContactsContextValue {
   contacts: ContactUser[]
   groups: ContactGroup[]
   groupChats: ContactGroupChat[]
-  /** 「新的请求」的好友 / Agent 列表:收到的与我发出的,含已处理的。 */
-  friendRequests: FriendRequestEntry[]
-  groupInvitations: GroupInvitation[]
-  /** @@@6418 我管理的群(群主/管理员)收到的入群申请,含已处理的。 */
-  groupJoinRequests: ManagedGroupJoinRequest[]
-  groupJoinRequestsError: string | null
+  /** 「新的请求」: every request from every source, as one kind of item (lib/requests/requestItems). */
+  requests: readonly RequestItem[]
+  /** The lists of requests whose last read failed, each with its own retry. */
+  requestFailures: readonly RequestFailure[]
   pendingRequestCount: number
+  /** Friend requests and group invitations, and until it is first read the edition's list: the page's skeleton and empty state. */
   requestsStatus: ContactsLoadStatus
-  requestsError: string | null
   sentRequests: FriendRequest[]
   loadingContacts: boolean
   loadingGroups: boolean
@@ -29,17 +32,13 @@ export interface ContactsContextValue {
   contactsStatus: ContactsLoadStatus
   groupChatsStatus: ContactsLoadStatus
   sendRequest: (targetUserId: string, message?: string | null) => Promise<void>
-  acceptRequest: (requestId: string) => Promise<AcceptFriendRequestResult>
-  rejectRequest: (requestId: string) => Promise<void>
   refreshContacts: () => Promise<void>
   refreshGroups: () => Promise<void>
   refreshRequests: () => Promise<void>
-  refreshGroupJoinRequests: () => Promise<void>
   createGroup: (name: string) => Promise<string | null>
   renameGroup: (groupId: string, name: string) => Promise<void>
   deleteGroup: (groupId: string) => Promise<void>
   updateContactAlias: (contactId: string, alias: string) => Promise<void>
-  setAgentPublic: (agentId: string, agentPublic: boolean) => Promise<void>
   setAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
   updateAgentProfile: (agentId: string, fields: { name?: string; bio?: string; avatar?: string | null }) => Promise<void>
   uploadAgentAvatar: (agentId: string, file: File, profile?: { name?: string; bio?: string }) => Promise<void>
@@ -52,30 +51,23 @@ const EMPTY_CONTACTS: ContactsContextValue = {
   contacts: [],
   groups: [],
   groupChats: [],
-  friendRequests: [],
-  groupInvitations: [],
-  groupJoinRequests: [],
-  groupJoinRequestsError: null,
+  requests: [],
+  requestFailures: [],
   pendingRequestCount: 0,
   requestsStatus: 'idle',
-  requestsError: null,
   sentRequests: [],
   loadingContacts: false,
   loadingGroups: false,
   contactsStatus: 'idle',
   groupChatsStatus: 'idle',
   sendRequest: async () => {},
-  acceptRequest: async () => ({ chatId: null, name: null, kind: null, created: false }),
-  rejectRequest: async () => {},
   refreshContacts: async () => {},
   refreshGroups: async () => {},
   refreshRequests: async () => {},
-  refreshGroupJoinRequests: async () => {},
   createGroup: async () => null,
   renameGroup: async () => {},
   deleteGroup: async () => {},
   updateContactAlias: async () => {},
-  setAgentPublic: async () => {},
   setAgentDesiredStatus: async () => {},
   updateAgentProfile: async () => {},
   uploadAgentAvatar: async () => {},

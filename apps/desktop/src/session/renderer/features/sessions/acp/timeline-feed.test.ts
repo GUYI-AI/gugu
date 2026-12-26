@@ -59,13 +59,13 @@ describe('the history of a session on another machine', () => {
       channel = `${sessionpageSessionTimelineChannel.name}.${subscriptionId}`;
       return { ok: true, value: { subscriptionId, current } };
     });
-    const changed = vi.fn();
-    const feed = new TimelineFeed(sessionId, 'machine', changed, vi.fn());
+    const changed = vi.fn(), failed = vi.fn();
+    const feed = new TimelineFeed(sessionId, 'machine', changed, failed);
     const reset = () => events.get(channel)!({ result: { ok: false, reset: 'epoch_changed', snapshot: {
       cursor: { epoch: 'new', seq: 0 }, turns: [], settlements: [], hasOlder: false,
     } } });
     const syncing = () => syncingCachedTimeline({ deviceId: 'machine', sessionId }, sessionStreams.get());
-    return { feed, changed, reset, syncing };
+    return { feed, changed, failed, reset, syncing };
   }
 
   it('shows the cached turn immediately and keeps syncing through an acknowledgement ahead of its reset', async () => {
@@ -99,6 +99,19 @@ describe('the history of a session on another machine', () => {
     expect(slow.feed.state.turns[0]?.id).toBe('saved');
     slow.feed.close();
     setLink('open');
+  });
+
+  it('says once that its machine does not answer, however often and in whatever words it is refused, until it is followed again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { feed, failed } = cached('refused', true);
+    let refused = 0;
+    host.subscribe.mockImplementation(async () => ({ ok: false, error: { code: 'subscribe_failed', message: `refused ${++refused}` } }));
+    await feed.open();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refused).toBeGreaterThan(5);
+    expect(failed).toHaveBeenCalledOnce();
+    feed.close();
+    vi.useRealTimers();
   });
 
   it('subscribes again on the window a handoff ends on: the machine dropped the old window\'s subscription', async () => {

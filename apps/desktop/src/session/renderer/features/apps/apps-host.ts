@@ -13,6 +13,8 @@ export type AppsApi = Pick<
   | 'marketListing'
   | 'marketRead'
   | 'marketHistory'
+  | 'marketExperts'
+  | 'marketExpert'
   | 'installFromMarket'
   | 'installFromFolder'
   | 'setPermissionGranted'

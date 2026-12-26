@@ -6,6 +6,7 @@ import type { AuthUser } from '@/store/auth'
 import { i18n } from '@/i18n'
 import { clearViewState } from '@/lib/viewStateTable'
 import { followRendererSession } from '@/lib/replica'
+import { edition } from '@gugu/edition/renderer'
 
 const fixtures = vi.hoisted(() => ({
   updateNickname: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock('@/lib/firstRun', async (original) => ({
   ...await original<typeof import('@/lib/firstRun')>(),
   writeOccupation: fixtures.writeOccupation,
 }))
-vi.mock('@/components/settings/AccountLoginMethods', () => ({ AccountLoginMethods: () => null }))
+vi.mock('@/components/settings/AccountLoginMethods', () => ({ AccountLoginMethods: () => <div data-testid="personal-sign-in" /> }))
 vi.mock('@/components/password/PasswordRecovery', () => ({ PasswordRecoveryGroup: () => null }))
 vi.mock('@/components/settings/accountDeletion/AccountDeletionSettings', () => ({ AccountDeletionSettings: () => null }))
 vi.mock('@/components/referralPreview/ReferralPreview', () => ({ ReferralAccountPreview: () => null }))
@@ -102,6 +103,25 @@ it('rejects a blank name without applying profile changes', async () => {
   expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe(i18n.t('account.nameRequired', { ns: 'settings' }))
   expect(fixtures.updateNickname).not.toHaveBeenCalled()
   expect(fixtures.updateUser).not.toHaveBeenCalled()
+})
+
+it('offers the occupation editor to an account an organization manages too', async () => {
+  vi.spyOn(edition.account, 'useManaged').mockReturnValue(true)
+  await harness.render(<Editor />)
+  expect(harness.container.querySelector('#settings-account-occupation')).not.toBeNull()
+})
+
+it('shows the personal sign-in methods unless the edition puts others in their place', async () => {
+  const shown = (testId: string) => harness.container.querySelector(`[data-testid="${testId}"]`) !== null
+  await harness.render(<Editor />)
+  expect(shown('personal-sign-in')).toBe(true)
+
+  const own = edition.account.SignInSection
+  edition.account.SignInSection = () => <div data-testid="other-sign-in" />
+  try {
+    await harness.render(<Editor key="other" />)
+    expect([shown('other-sign-in'), shown('personal-sign-in')]).toEqual([true, false])
+  } finally { edition.account.SignInSection = own }
 })
 
 it('requires a description before saving a custom occupation', async () => {

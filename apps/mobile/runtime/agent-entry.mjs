@@ -1,3 +1,4 @@
+import { phoneText } from './phone-text.mjs'
 /** The stdin entry owns every turn and host started through this process. */
 export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bridge, output }) {
   let closed = false
@@ -47,8 +48,8 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
         }
         if (!host) {
           if (command.type === 'host_call') emit({ type: 'host_result', ownerId: ownerId ?? command.ownerId, id: command.id,
-            error: { code: 'host_not_ready', message: '手机宿主尚未就绪，请稍后重试' } })
-          if (command.type === 'auth_request') emit({ type: 'auth_result', ownerId, id: command.id, error: { message: '手机宿主尚未就绪' } })
+            error: { code: 'host_not_ready', message: phoneText().notReadyRetry } })
+          if (command.type === 'auth_request') emit({ type: 'auth_result', ownerId, id: command.id, error: { message: phoneText().notReady } })
           if (command.type === 'host_stop') return hostStartPromise?.then(closeHost) ?? Promise.resolve()
           return
         }

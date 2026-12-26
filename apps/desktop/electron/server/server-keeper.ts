@@ -99,7 +99,8 @@ export function startKeeper(input: {
       process.stdout.write(String(child.pid ?? ''));
     `, keeperScript(input.home, input)], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', fd],
-      env: { ...(input.env ?? process.env), GUGU_SERVER_SUPERVISED: '' },
+      // GUGU_LANG belongs to the one command a desktop ran over SSH, not to the server it starts.
+      env: { ...(input.env ?? process.env), GUGU_SERVER_SUPERVISED: '', GUGU_LANG: undefined },
     }).trim())
     return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined
   } finally {

@@ -409,8 +409,8 @@
      就指向非浮层;全仓 97 处 shadow-* 工具类里有 13 处是 shadow-none —— 「默认有阴影、个别
      关掉」,与 design.md「默认清零、只有浮层点亮」方向相反。
 
-     ⚠️ 为什么不是 `* { box-shadow: none }`:本文件那条 `*:not(.gugu-skin…)` 重置**不分层**,
-     而分层规则(Tailwind 的 @layer utilities)恒输给不分层的 —— 一条全局清零会连浮层的 lift
+     ⚠️ 为什么不是 `* { box-shadow: none }`:分层规则(Tailwind 的 @layer utilities)恒输给不分层的
+     —— 一条不分层的全局清零会连浮层的 lift
      一起压掉,且没有任何选择器权重能救回来。所以清零的做法是**把非浮层那几个名字删掉**:
      删掉之后 `var(--shadow-card)` 是 computed-value-time 无效,box-shadow 落回初始值 none,
      结果与全局清零一致,而浮层那一档照样点得亮。
@@ -508,6 +508,9 @@
   --bg-overlay-modal: rgba(0,0,0,0.56);
   --bg-overlay-phone-sheet: rgb(0 0 0 / 16%);
   --bg-overlay-strong: rgba(0,0,0,0.35);
+  /* Under white text or an icon lying on a picture of any page: the same in both themes. */
+  --bg-on-picture: rgb(0 0 0 / .62);
+  --bg-on-picture-strong: rgb(0 0 0 / .78);
 
   /* Component aliases — host primitives and the session-page skin bridge share these semantics. */
   /* #7333 开关:关 = 填充面 + 灰旋钮,开 = 墨色轨道 + 表面色旋钮(Switch.tsx 读 --primary-fg)。 */
@@ -651,9 +654,6 @@
   /* @@@hairline-7333 — 暗色分支:轻边界 10%、强调边界 15%(assistant-ui 的 --border / --input)。 */
   --border: color-mix(in oklab, var(--fg) 10%, transparent);
   --border-strong: color-mix(in oklab, var(--fg) 15%, transparent);
-  /* A toast's close button (notice-host.css): in dark it is drawn as the card's text, with no outline. */
-  --notice-close-fg: var(--fg);
-  --notice-close-border: transparent;
   --hover: color-mix(in oklab, var(--fg) 4%, transparent);
   /* @@@selected-neutral-7333 — 选中 = 前景 7.5% 的中性层(用户裁决);live 蓝只留给运行/连接/链接这类真实语义。 */
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent);
@@ -892,9 +892,6 @@
   /* @@@hairline-7333 亮色分支:8% / 12%。 */
   --border: color-mix(in oklab, var(--fg) 8%, transparent);
   --border-strong: color-mix(in oklab, var(--fg) 12%, transparent);
-  /* A toast's close button (notice-host.css): in light a gray ✕ in a round gray outline, as sonner drew it. */
-  --notice-close-fg: #171717;
-  --notice-close-border: #ededed;
   --hover: color-mix(in oklab, var(--fg) 4%, transparent);
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent); /* @@@selected-neutral-7333 */
   --rail-selected: color-mix(in oklab, var(--fg) 5%, transparent); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
@@ -1079,26 +1076,6 @@
    外层圆角归这块工作区,不再只圈右侧正文;布局处方见 desktop-shell.css。
    从既有 sidebar 档取色,渐进底色开关也只改这一份真值。 */
 :root[data-window-material] {
-}
-
-/* @@@reset-layer (#6699) — 全局清零住在最底的 `reset` 层(本文件第 9 行排的层序)。
-   它从前**不分层**:不分层的规则整体压过所有层,于是 Tailwind 工具类(`@layer utilities`)、
-   本文件自己的 `@layer components`、以及任何同权重又排在它前面的普通规则,落在 `.gugu-skin`
-   外面的元素上时 margin / padding 一律被抹成 0 —— 没有报错,样式照写,画出来是 0。挂到 body 上的浮层首当其冲:
-   看图的顶栏(`.gg-image-viewer__bar` 的 16px)贴死窗口右上角,
-   压在 Windows / Linux 的窗口按钮上(#6699);聊天里的 markdown 表格没有单元格内边距、嵌套列表被拍平、
-   菜单分隔线的 `my-1` 不生效。
-   挪进层之前在真 Electron 上逐元素比过主应用约 20 个界面(登录、会话列表、群聊/私聊、成员面板、各菜单、
-   通讯录、设置八个分区、看图、群设置、Windows 标题栏及其菜单)挪前挪后的计算 margin / padding:
-   变化只有上面这几族「写了却没生效」的间距,外加侧栏头像按钮的 2px;`.gugu-skin` 内 0 处(读数见 #6699)。
-   Tailwind 的 preflight(`@layer base`)本来就对每个元素做同样的清零,这一条留在 reset 层只为不依赖它。
-   `.gugu-skin`(会话页自带 preflight)照旧豁免。 */
-@layer reset {
-  *:not(.gugu-skin, .gugu-skin *) {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }
 }
 
 html, body {
@@ -1314,17 +1291,6 @@ input {
   from {
     opacity: 0;
     transform: scale(0.97) translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes gg-as-pop {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
   }
   to {
     opacity: 1;
@@ -2467,10 +2433,19 @@ body.barcode-scanner-active #root {
   background: var(--bubble-quote-bar-other);
   pointer-events: none;
 }
-.gg-topic-anchor[data-side='theirs'] { align-items: flex-start; padding-left: 10px; }
+.gg-topic-anchor[data-side='theirs'] { padding-left: 10px; }
 .gg-topic-anchor[data-side='theirs']::before { left: 0; }
-.gg-topic-anchor[data-side='mine'] { align-items: flex-end; padding-right: 10px; }
+.gg-topic-anchor[data-side='mine'] { padding-right: 10px; }
 .gg-topic-anchor[data-side='mine']::before { right: 0; background: var(--bubble-quote-bar-mine); }
+.gg-topic-anchor-facts { display: contents; }
+/* The chip's own rule lets it shrink, and a utility class does not outrank it. */
+.gg-topic-anchor-facts > [data-slot] { flex: none; }
+.gg-topic-anchor-facts > span:not([data-slot]) { flex: none; white-space: nowrap; font-size: var(--font-caption); color: var(--text-secondary); }
+/* Who opened it gives way first, as a whole and never cut in half: with no room beside the empty item in front it wraps to a
+   second line, which the one-line height hides. The name is shortened only after that. Its gap to the line is its own, so it
+   goes with it; what room is left stands before the chevron, never between two facts. */
+.gg-topic-anchor-facts > span[data-yields]:not([data-slot]) { display: flex; flex: 0 9999 auto; flex-wrap: wrap; column-gap: 8px; min-width: 0; height: 1lh; margin-inline-start: -8px; overflow: hidden; }
+.gg-topic-anchor-facts > [data-yields]::before { content: ''; width: 0; height: 1lh; }
 
 /* @@@5856 会话列表里的话题子行:挂在来源那条线底下,❌ 不是一条平级的会话(owner:「怎么还有把一个
    topic 当做群的形式表达」)。缩进 + 一条竖轨是「从属」唯一读得出来的两样;❌ 不给它头像 ——

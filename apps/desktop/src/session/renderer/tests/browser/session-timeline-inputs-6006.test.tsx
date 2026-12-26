@@ -221,7 +221,7 @@ describe('#6006 live minimap inputs', () => {
     expect(ticks()).toHaveLength(0);
     const identity: DisplayIdentity = {
       id: 'coordinator', type: 'human', display_name: 'Coordinator', avatar: null, gugu_number: null,
-      bio: null, owner_user_id: null, agent_public: null, desired_status: null, device_id: null,
+      bio: null, owner_user_id: null, desired_status: null, device_id: null,
       category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
     };
     publishIdentityDirectory({ coordinator: identity }, ensureIdentity);

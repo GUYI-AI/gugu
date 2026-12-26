@@ -1,4 +1,5 @@
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels';
 import type { ChatMessage } from '../model';
 
 /** Display data read as the current person from the original IM message. Never provider input. */
@@ -19,12 +20,12 @@ export function hasAttachmentDeliveryHints(body: string): boolean {
 }
 /**
  * What a delivery says to a person before its original message is read. An attachment message's own lines (`[附件] name`,
- * `[Size]`, `[Kind]`) are how the chat stores its file, not words: only its caption is shown; the file is drawn from the
- * original message (`DeliveryMessagePresentation`).
+ * `[Size]`, `[Kind]`) are how the chat stores its file, not words: only its caption, or a voice message's transcript, is
+ * shown; the file is drawn from the original message (`DeliveryMessagePresentation`).
  */
 export function safeDeliveredBody(body: string): string {
   if (!hasAttachmentDeliveryHints(body)) return body;
   const rest = body.split('\n').filter(line => !ATTACHMENT_HINT.test(line)).join('\n').trimEnd();
   const attachment = parseAttachmentContent(rest);
-  return attachment ? attachment.caption ?? '' : rest;
+  return attachmentWords(rest, attachment?.caption) ?? (attachment ? '' : rest);
 }

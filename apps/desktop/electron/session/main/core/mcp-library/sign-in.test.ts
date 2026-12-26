@@ -16,11 +16,15 @@ vi.mock('@main/db/kv', () => ({
     async setOrThrow(key: string, value: unknown) { store.set(key, structuredClone(value)); }
   },
 }));
+vi.mock('@main/db/client', () => ({ db: { transaction: (run: () => unknown) => run() } }));
 vi.mock('@main/core/secrets/encrypted-app-secrets-store', () => ({
   encryptedAppSecretsStore: {
     getSecret: async (key: string) => secrets.get(key) ?? null,
     setSecret: async (key: string, value: string) => void secrets.set(key, value),
     deleteSecret: async (key: string) => void secrets.delete(key),
+    readyToSave: async () => {},
+    sealedSecret: (_db: unknown, key: string) => secrets.get(key) ?? null,
+    atomicSecretCompareAndSwap: async (_db: unknown, key: string, sealed: string, value: string) => () => secrets.get(key) === sealed && !!secrets.set(key, value),
   },
 }));
 const openExternal = vi.fn<(url: string) => Promise<void>>();

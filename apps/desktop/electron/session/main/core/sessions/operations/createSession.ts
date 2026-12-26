@@ -5,9 +5,11 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';
 import {
   composerPlatformModel,
-  recordSessionPlatformModel,
+  sessionPlatformModel,
+  type SessionPlatformModel,
+  writeSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection';
-import { buildSessionRow } from '@main/core/sessions/build-session-row';
+import { buildSessionRow, type InternalSessionRelations } from '@main/core/sessions/build-session-row';
 import { bindBirthIdentity } from '@main/core/sessions/session-birth-identity';
 import { sessionBorn } from '@main/core/sessions/session-born';
 import {
@@ -61,12 +63,23 @@ async function preflightCodex(ic: InitialSession, alreadyPassed: boolean): Promi
 
 type InitialSession = NonNullable<CreateSessionParams['sessionConfig']['initialSession']>;
 
+/** What only the host may say about a creation, never a client (`CreateSessionParams`): a session made by a session or an App. */
+type SessionLineage = {
+  relations: InternalSessionRelations;
+  /** Absent a choice of its own, it runs on this session's model decision. */
+  inheritPlatformModelFrom?: string;
+  /** It works in its caller's own folder, which need not be one of the project's (an assistant's directory, an old worktree). */
+  sharesCallerFolder?: boolean;
+};
+
 interface PreparedCreateSession {
   params: CreateSessionParams;
   workspaceId: string;
   convInsert: ConvInsert;
   /** Created in a chat: the chat's answer (session-birth-identity.ts); null = created in no chat. */
   admitted: Promise<void> | null;
+  /** The composer's model decision, written with the row; undefined = none was made. */
+  modelChoice: SessionPlatformModel | undefined;
 }
 
 /**
@@ -75,7 +88,7 @@ interface PreparedCreateSession {
  * inside a Drizzle transaction via `commitCreateSession`.
  */
 export async function prepareCreateSession(
-  params: CreateSessionParams, codexPreflightPassed = false
+  params: CreateSessionParams, codexPreflightPassed = false, lineage?: SessionLineage
 ): Promise<Result<PreparedCreateSession, CreateSessionError>> {
   if (!projectManager.getProject(params.projectId)) {
     return err({ type: 'project-not-found' });
@@ -96,7 +109,7 @@ export async function prepareCreateSession(
   // #7341 会话只在这个项目自己的文件夹里开工:根目录,或挂在它下面的文件夹(会话就在那个文件夹的路径里跑,
   // 见 workspace-bootstrap-service)。从前这里照抄 id 不核对:抄进一个别的项目的工作区,会话就跑去那里。
   // ❌ 也不悄悄换成根目录 —— 用户点的是哪个文件夹,就得在哪个文件夹;不在这个项目里就说出来。
-  const folder = await resolveProjectFolder(params.projectId, workspaceId);
+  const folder = lineage?.sharesCallerFolder || await resolveProjectFolder(params.projectId, workspaceId);
   if (!folder) {
     return err({
       type: 'provision-failed',
@@ -107,9 +120,10 @@ export async function prepareCreateSession(
   const agentDisplayName = await sessionNameFor(ic.provider as AgentProviderId, ic.title);
   // Created in a chat: its identity is bound now and the chat answers while the creation goes on (session-birth-identity.ts).
   let admitted: Promise<void> | null = null;
+  let agentUserId: string | undefined;
   if (params.birthGroup) {
     try {
-      ({ admitted } = await bindBirthIdentity({
+      ({ admitted, agentUserId } = await bindBirthIdentity({
         sessionId: ic.id, providerId: ic.provider, projectId: params.projectId, workspaceId,
         displayName: agentDisplayName, runtime: ic.type ?? 'pty', birthGroup: params.birthGroup,
       }));
@@ -118,13 +132,10 @@ export async function prepareCreateSession(
     }
   }
 
-  // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。写在事务之外、启动之前:
-  // 会话是在 provisioning 之后才 spawn 的,这里落库足够早。
-  // 载荷里没有这个字段(自动化建的会话)= 没有 composer 决策 → 什么都不记,沿用 agent 级默认。
+  // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。和会话行同一个事务写下(commitCreateSession):编号已被占用的创建改不到已建好的那个。
+  // 载荷里没有这个字段(自动化建的会话)= 没有 composer 决策 → 什么都不记,沿用 agent 级默认;派生的会话跟着源会话的记录走。
   const platformModel = composerPlatformModel(ic);
-  if (platformModel !== undefined) {
-    await recordSessionPlatformModel(ic.id, platformModel);
-  }
+  const modelChoice = platformModel !== undefined ? platformModel : lineage?.inheritPlatformModelFrom ? await sessionPlatformModel(lineage.inheritPlatformModelFrom) : undefined;
   // 会话行只有一处构造(buildSessionRow):这里曾经抄着另一份,于是 config、出生状态、
   // session_id 三处各自漂移。闸也在那里 —— 新建不带首轮当场抛。
   const convInsert = buildSessionRow({
@@ -134,6 +145,7 @@ export async function prepareCreateSession(
     ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
     ...(params.automationRunId && { automationRunId: params.automationRunId }),
     agentDisplayName,
+    agentUserId,
     provider: ic.provider as AgentProviderId,
     runtime: ic.type ?? 'pty',
     origin: ic.origin,
@@ -151,12 +163,13 @@ export async function prepareCreateSession(
     taskChatId: ic.taskChatId,
     ...(params.birthGroup && { birthGroup: params.birthGroup }),
     ...(params.birthExpert && { birthExpert: params.birthExpert }),
+    ...lineage?.relations,
     // 首启由 hydrateSession 做(工作区要先 provision 完),所以这一行落库时**不**认领
     // session_id —— 那把尺子留给 hydrate 用。
     claimsFirstSpawn: false,
   });
 
-  return ok({ params, workspaceId, convInsert, admitted });
+  return ok({ params, workspaceId, convInsert, admitted, modelChoice });
 }
 
 /** The chat's answer to a creation in it, as a create result: a refusal carries the chat's reason. */
@@ -177,6 +190,7 @@ export async function creationAdmitted(prepared: PreparedCreateSession): Promise
  */
 export function commitCreateSession(prepared: PreparedCreateSession, tx: DrizzleTx): SessionRow {
   const [convRow] = tx.insert(sessions).values(prepared.convInsert).returning().all();
+  if (prepared.modelChoice !== undefined) writeSessionPlatformModel(tx, convRow!.id, prepared.modelChoice);
   return convRow;
 }
 
@@ -215,14 +229,14 @@ export async function createSession(
 }
 
 /**
- * A creation whose caller starts it right away (createAndProvision): the row is written now, and the chat's answer is
+ * A creation whose caller starts it right away (createAndProvision, a spawn): the row is written now, and the chat's answer is
  * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation). In a chat its
  * creator saw full the answer has come first (bindBirthIdentity), so a refusal never reaches here.
  */
 export async function createSessionStartingNow(
-  params: CreateSessionParams
+  params: CreateSessionParams, lineage?: SessionLineage
 ): Promise<Result<{ created: CreateSessionSuccess; admitted: Promise<Result<void, CreateSessionError>> }, CreateSessionError>> {
-  const prepared = await prepareCreateSession(params);
+  const prepared = await prepareCreateSession(params, false, lineage);
   if (!prepared.success) return prepared;
   return ok({ created: commitPrepared(prepared.data), admitted: creationAdmitted(prepared.data) });
 }

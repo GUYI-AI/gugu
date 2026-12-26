@@ -123,6 +123,17 @@ export function journalV2Name(sessionId: string): string {
 }
 
 /**
+ * A journal file a link on the way to it cannot reach (`unreachableLink`): its disk is not connected. Readers are told
+ * the link (`link`), the session's own path, to say where to look (timeline-entries `journal_unreachable`).
+ */
+export class JournalUnreachableError extends Error {
+  override readonly name = 'JournalUnreachableError';
+  constructor(readonly path: string, readonly link: string) {
+    super(`The session's journal ${path} cannot be reached: ${link} links to a place that is not there; is the disk it is on connected? Nothing was changed: the session opens once it is back.`);
+  }
+}
+
+/**
  * @@@unreachable-journal - Whether `error`, met reading a journal file at `path`, says the file is not there. A path
  * through a link whose target cannot be reached (the file, or a folder above it, moved to a disk not connected) is not
  * "not there": nothing may be made, read past or deleted in its place, so it throws.
@@ -131,7 +142,7 @@ export async function journalFileMissing(path: string, error: unknown): Promise<
   if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false;
   const link = unreachableLink(path);
   if (link !== null) {
-    throw new Error(`The session's journal ${path} cannot be reached: ${link} links to a place that is not there; is the disk it is on connected? Nothing was changed: the session opens once it is back.`);
+    throw new JournalUnreachableError(path, link);
   }
   return true;
 }

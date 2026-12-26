@@ -62,7 +62,7 @@ describe('local session dispatch readiness', () => {
       return transfer
     })
     const imports: Record<string, unknown> = {
-      path: { join: (...parts: string[]) => parts.join('/') },
+      '@gugu/core/local/state/localData': { homePath: (...parts: string[]) => parts.join('/') },
       '@gugu/core': { resolveGuguHome: () => '/data' },
       './activity-summary-query': { createActivitySummaryQuery: () => vi.fn() },
       './phone-device-file': { receivePhoneDeviceFile },

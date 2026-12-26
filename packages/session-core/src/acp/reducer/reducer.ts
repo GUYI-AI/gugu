@@ -93,11 +93,7 @@ type ReducerInput =
 interface ReducerDeps {
   sessionId: string;
   newTurnReference?: () => string;
-  /**
-   * #980 回合序号从几开始数。接回会话不再让 agent 重放历史之后,运行时里一轮都没有,从 0 数出来的
-   * `S:turn:0` 会和库里上一次运行留下的同名回合撞上(库按它认「这一轮落库没有」)。宿主按库里
-   * 已有的最大序号 + 1 给出;缺席 = 0(重放会把序号顶上去,或者本来就是新会话)。
-   */
+  /** How many turns of a record come before the first this parser reads (a read that starts at a later one); absent = 0. */
   turnIndexBase?: number;
 }
 

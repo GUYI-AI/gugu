@@ -9,8 +9,6 @@ param(
   [Parameter(Mandatory=$true)][ValidateSet('all','CurrentUser')][string]$Mode,
   [string]$LinkManifest,
   [string]$Package,
-  # The product this installer installs: residue of an edition with its own name is recognized by it.
-  [string]$ProductName,
   [string]$DiagnosticLog,
   # @@@install-failure-log — keep the application-readable failure log in addition
   # to the NSIS diagnostic directory shown before an installation aborts.
@@ -56,8 +54,7 @@ function Test-OwnedResidue([string]$directory) {
   }
   try {
     $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-    if ($identity.CompanyName -ne 'Gugu' -or (-not ($ProductName -and $identity.ProductName -ceq $ProductName) -and
-        $identity.ProductName -notmatch '^(Gugu|咕咕)([ -]?Beta)?$')) { return $false }
+    if ($identity.CompanyName -ne 'Gugu' -or $identity.ProductName -notmatch '^(Gugu|咕咕)([ -]?Beta)?$') { return $false }
     if (($Executable -match '-beta\.exe$') -ne ($identity.ProductName -match 'Beta$')) { return $false }
     $manifest = Join-Path $directory 'resources\app\package.json'
     if (Test-Path -LiteralPath $manifest) {
@@ -65,7 +62,7 @@ function Test-OwnedResidue([string]$directory) {
         if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
       }
       $package = [IO.File]::ReadAllText($manifest) | ConvertFrom-Json
-      if ($package.name -notin @('gugu','gugu-beta',[IO.Path]::GetFileNameWithoutExtension($Executable)) -or $package.productName -ne $identity.ProductName -or
+      if ($package.name -notin @('gugu','gugu-beta') -or $package.productName -ne $identity.ProductName -or
           $package.version -notmatch '^\d+\.\d+\.\d+([+-].+)?$' -or
           $package.main -notin @('apps/desktop/dist-electron/main.js','dist-electron/main.js')) { return $false }
     }

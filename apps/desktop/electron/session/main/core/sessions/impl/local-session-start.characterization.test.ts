@@ -1,3 +1,4 @@
+import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveSessionRuntimeCompatible } from '@gugu/session-core/agents/plugins';
 import { ensureHooksInstalled } from '@main/core/agent-hooks/hook-config-service';
@@ -16,6 +17,7 @@ import { sessionPlatformModel } from '../platform-model-selection';
 import { stopSessionByPerson } from '../session-transport-stop';
 import { createSessionpagePlatformHooks } from '../../../../../sessionpage/sessionpage-platform-hooks';
 import * as platform from '../../../../../sessionpage/sessionpage-platform-model';
+import { customModelArmedEffort } from '@main/core/agents/custom-models';
 import { LocalSessionProvider } from './local-session';
 
 vi.mock('@gugu/session-core/agents/plugins', async (importOriginal) => ({
@@ -54,6 +56,7 @@ vi.mock('@main/core/pty/tmux-session-name', async (original) => ({
   ...await original<typeof import('@main/core/pty/tmux-session-name')>(),
   listTmuxSessionNames: vi.fn(), killTmuxSession: vi.fn(), assertTmuxAvailable: vi.fn(),
 }));
+vi.mock('@main/core/agents/custom-models', () => ({ customModelArmedEffort: vi.fn() }));
 vi.mock('../session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn() }) }));
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { settleSessionExited: vi.fn() } }));
 vi.mock('@main/db/client', () => ({
@@ -123,6 +126,22 @@ describe('local session startup through the terminal provider', () => {
     expect(spawnLocalPty).not.toHaveBeenCalled();
   });
 
+  it.each([['persistent', 'persistent', 'persistent'], [null, '', undefined]])(
+    'a custom model that answers %s starts the terminal command with %j and its session host with %s',
+    async (armed, commanded, hosted) => {
+      vi.mocked(customModelArmedEffort).mockResolvedValue(armed);
+      const boundary = new Error('Stop before fixture PTY spawn');
+      const hook = vi.fn(async (_info: { effort?: string }) => { throw boundary; });
+      setEmdashPtySessionpageHook(hook);
+      const build = vi.spyOn(pluginRegistry.get('codex')!.behavior.prompt!, 'buildCommand');
+      const customModel = { kind: 'custom' as const, connectionId: 'relay', modelId: 'relay-model' };
+      await expect(provider().startSession({ ...session, providerId: 'codex', customModel, effort: 'persistent' }))
+        .rejects.toBe(boundary);
+      expect(customModelArmedEffort).toHaveBeenCalledWith('codex', customModel, 'persistent');
+      expect(build).toHaveBeenCalledWith(expect.objectContaining({ effort: commanded }));
+      expect(hook.mock.calls[0]![0].effort).toBe(hosted);
+    });
+
   it('clears the checking stage and allows a second attempt after a failed version probe', async () => {
     const runner = provider();
     const firstFailure = new Error('first version probe failed');
@@ -147,7 +166,7 @@ describe('local session startup through the terminal provider', () => {
   });
 
   it('rejects a task-chat envelope before resolving, spilling or spawning a keystroke-only prompt', async () => {
-    const resolveEnvelope = vi.fn(async () => 'unused envelope');
+    const resolveEnvelope = vi.fn(async () => (text: string) => `unused envelope ${text}`);
     setEmdashPtyChatStartupEnvelope(resolveEnvelope);
     const taskChatSession = { ...session, taskChatId: 'group-1', initialMessageId: 'source-message' };
 
@@ -158,6 +177,28 @@ describe('local session startup through the terminal provider', () => {
     expect(resolveEnvelope).not.toHaveBeenCalled();
     expect(spillLargePrompt).not.toHaveBeenCalled();
     expect(spawnLocalPty).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when a long first message cannot be written, and a retry lands the same message', async () => {
+    const landed: string[] = [];
+    setEmdashPtyChatStartupEnvelope(async ({ messageId, text }) => {
+      landed.push(`${messageId}: ${text}`);
+      return (body) => `<envelope>${body}</envelope>`;
+    });
+    const noSpace = new Error('ENOSPC: no space left on device');
+    const atSpawn = new Error('stop before launching an actual engine');
+    vi.mocked(spillLargePrompt)
+      .mockRejectedValueOnce(noSpace)
+      .mockImplementationOnce(async (text, render) => ({ prompt: render!(text), cleanup: async () => {} }));
+    setEmdashPtySessionpageHook(async () => { throw atSpawn; });
+    const chatSession: Session = { ...session, providerId: 'claude', startupOrigin: 'chat-page', initialMessageId: 'first-message' };
+    const runner = provider();
+    await expect(runner.startSession(chatSession, undefined, false, 'the whole text')).rejects.toBe(noSpace);
+    expect(emitSessionSpawnFailure).toHaveBeenCalledExactlyOnceWith(chatSession, noSpace);
+    expect(spawnLocalPty).not.toHaveBeenCalled();
+    await expect(runner.startSession(chatSession, undefined, false, 'the whole text')).rejects.toBe(atSpawn);
+    // The same id both times: the chat's write is idempotent on it, so the person's message is there once.
+    expect(landed).toEqual(['first-message: the whole text', 'first-message: the whole text']);
   });
 });
 

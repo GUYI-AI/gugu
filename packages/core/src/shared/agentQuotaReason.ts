@@ -14,7 +14,7 @@ export const AGENT_FAILURE_REASONS = [
 export type AgentFailureReason = (typeof AGENT_FAILURE_REASONS)[number]
 
 function agentModelUnavailable(raw: string | null | undefined): boolean {
-  return /model access HTTP 503|model[^\n]*(?:service.unavailable|is not available|is at capacity|not found|does not exist)/i.test(raw ?? '')
+  return /model access HTTP 503|no capacity available for model|model[^\n]*(?:service.unavailable|is not available|is at capacity|not found|does not exist)/i.test(raw ?? '')
 }
 
 /** Which limit a raw provider error names, for the way on and the agent's status; the error itself is shown as written. */

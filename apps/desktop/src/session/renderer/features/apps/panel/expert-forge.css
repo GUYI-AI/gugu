@@ -49,36 +49,49 @@
 .mk-forge-compose:focus-within { border-color: var(--focus-ring); }
 .mk-forge-compose > input { min-width: 0; flex: 1; border: 0; background: none; color: var(--foreground); font-size: var(--font-body); outline: none; }
 
-.mk-beads { position: relative; height: 220px; overflow: hidden; }
-.mk-beads > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.mk-bead { position: absolute; top: 0; left: 0; width: 0; height: 0; }
-.mk-bead-face {
+/* The picked materials' faces (@@@face-collage). `--shrink`: how large a face stands in the row, of its size in the collage. */
+.mk-faces { position: relative; display: grid; min-height: 220px; place-items: center; padding: 16px 12px; container-type: inline-size; }
+.mk-faces-row { --shrink: 0.53; --face-room: 110px; display: flex; flex-wrap: wrap; justify-content: center; row-gap: 12px; transition: opacity var(--dur-fast) var(--ease); }
+.mk-faces-row[data-many] { --shrink: 0.42; --face-room: 84px; }
+@container (width < 480px) {
+  .mk-faces-row, .mk-faces-row[data-many] { --shrink: 0.37; --face-room: 84px; }
+}
+.mk-faces[data-joined] > .mk-faces-row { visibility: hidden; opacity: 0; transition: none; }
+.mk-face { display: flex; width: var(--face-room); flex-direction: column; align-items: center; gap: 6px; animation: mk-face-in var(--dur-slow) var(--ease); }
+.mk-face-picture { width: calc(160px * var(--shrink)); height: calc(160px * var(--shrink)); }
+.mk-face-picture > div { width: 160px; transform-origin: 0 0; scale: var(--shrink); }
+.mk-face-picture > div, .mk-face-strip { --icon-size: 160px; overflow: hidden; border-radius: var(--radius-circle); }
+/* A skill's picture is a rounded square in its list; here the circle is its edge. */
+:is(.mk-face-picture, .mk-face-strip) .mk-icon.mk-icon,
+:is(.mk-face-picture, .mk-face-strip) .mk-icon.mk-icon > * { border-radius: 0; font-size: 64px; }
+.mk-face-label { display: flex; max-width: 100%; align-items: center; padding-inline-start: 6px; font-size: var(--font-caption); line-height: var(--lh-caption); }
+.mk-face-label > button { flex: none; padding: 4px; color: var(--foreground-passive); }
+.mk-face-label > button:hover { color: var(--foreground); }
+.mk-collage { position: absolute; top: 50%; left: 50%; translate: -50% -50%; }
+.mk-face-strip { position: absolute; inset: 0; }
+/* The ring in the forge button's colours, and one glint, once the strips have met. */
+.mk-collage::before {
   position: absolute;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  translate: -50% -50%;
-  scale: var(--bead-scale, 0);
+  inset: -7px;
   border-radius: var(--radius-circle);
-  opacity: var(--bead-face, 1);
+  background: conic-gradient(var(--forge-violet), var(--forge-rose), var(--forge-ember), var(--forge-gold), var(--forge-violet));
+  content: '';
+  mask: radial-gradient(closest-side, transparent calc(100% - 4px), var(--color-white) calc(100% - 3px));
+  animation: mk-face-in var(--dur-slow) var(--ease) 0.55s backwards;
 }
-/* A skill's picture is a rounded square in its list; here the bead is its edge. */
-.mk-bead-face > .mk-icon { border-radius: 0; }
-.mk-bead-face > .mk-icon > span { font-size: 40px; }
-.mk-bead-label {
+.mk-collage::after {
   position: absolute;
-  top: calc(var(--bead, 0px) / 2 + 10px);
-  display: flex;
-  max-width: 132px;
-  align-items: center;
-  translate: -50% 0;
-  font-size: var(--font-caption);
-  line-height: var(--lh-caption);
-  transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast);
+  inset: 0;
+  border-radius: var(--radius-circle);
+  background: linear-gradient(105deg, transparent 44%, color-mix(in oklab, var(--color-white) 70%, transparent) 50%, transparent 56%) no-repeat 150% 0 / 300% 100%;
+  content: '';
+  animation: mk-collage-glint 1s ease-out 0.6s backwards;
 }
-.mk-bead-label > button { flex: none; padding: 4px; color: var(--foreground-passive); }
-.mk-bead-label > button:hover { color: var(--foreground); }
-.mk-beads[data-melted]:not([data-flat]) .mk-bead-label { visibility: hidden; opacity: 0; }
+@keyframes mk-face-in { from { opacity: 0; scale: 0.8; } }
+@keyframes mk-collage-glint { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mk-face, .mk-collage::before, .mk-collage::after { animation: none; }
+}
 .mk-forge-more { display: flex; align-items: center; justify-content: space-between; padding: 8px 0 8px var(--spacing-sm); color: var(--foreground-muted); font-size: var(--font-body); }
 .mk-forge-more > button { padding-inline: 0; }
 .mk-forge-more > button:hover { background: none; }

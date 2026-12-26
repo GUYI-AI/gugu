@@ -63,7 +63,7 @@ export function PaneHeader({ title, subtitle, titleLeading, titleLevel, leading,
   const fullTitle = typeof title === 'string' ? title : undefined
   const centerTitle = mobile && centered
   // @@@own-server - a phone page's header says it is on a self-hosted server.
-  const ownMark = ownServerHeader({ mobile, atWindowEdge, centered, title })
+  const ownMark = ownServerHeader({ mobile, atWindowEdge, centered, title, leading })
   const structuredTitle = centerTitle || titleLevel !== undefined || subtitle !== undefined || titleLeading !== undefined
   return (
     <div
@@ -77,8 +77,7 @@ export function PaneHeader({ title, subtitle, titleLeading, titleLevel, leading,
       data-inline={mobile && Boolean(leading) || undefined}
       className={cn('gg-pane-header window-drag-region', className)}
     >
-      {leading}
-      {ownMark.before}
+      {ownMark.lead}
       {structuredTitle ? (
         <div className="gg-pane-heading">
           {titleLeading !== undefined ? <div className="gg-pane-heading-leading">{titleLeading}</div> : null}

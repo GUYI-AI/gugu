@@ -9,28 +9,50 @@ import { EmptyState } from '@renderer/lib/ui/empty-state';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut';
 import type { ExpandedSections } from '@renderer/features/sessions/diff-view/stores/changes-view-store';
+import { BranchSection } from './branch-section';
 import { GitStatusSection } from './git-status-section';
+import { useLocalBranches } from './local-branch';
+import { useNeedsGitHubAccount } from './hooks/use-github-account';
 import { PullRequestsSection } from './pr-section';
 import { SessionEditedFiles } from './session-edited-files';
 import { StagedSection } from './staged-section';
 import { UnstagedSection } from './unstaged-section';
 
-const ALL_EXPANDED: ExpandedSections = { unstaged: true, staged: true, pullRequests: true };
+const ALL_EXPANDED: ExpandedSections = { unstaged: true, staged: true, branch: true, pullRequests: true };
 /** A folded section is its header (SectionHeader: py-2 around a p-2 button with a size-4 icon). */
 const SECTION_HEADER_PX = 40;
 const SECTION_MIN_PX = 150;
-const SECTIONS = ['unstaged', 'staged', 'pullRequests'] as const;
+type SectionId = keyof ExpandedSections;
 
 /** A folded section takes its header, the open ones share the rest evenly; with all folded the rest is the spacer's. */
-function sectionShares(expanded: ExpandedSections, span: number): number[] {
+function sectionShares(sections: readonly SectionId[], expanded: ExpandedSections, span: number): number[] {
   const header = span > 0 ? (SECTION_HEADER_PX / span) * 100 : 0;
-  const open = SECTIONS.filter((key) => expanded[key]).length;
-  const rest = 100 - header * (SECTIONS.length - open);
-  return [...SECTIONS.map((key) => (expanded[key] ? rest / open : header)), open ? 0 : rest];
+  const open = sections.filter((key) => expanded[key]).length;
+  const rest = 100 - header * (sections.length - open);
+  return [...sections.map((key) => (expanded[key] ? rest / open : header)), open ? 0 : rest];
 }
 
 // The divider is drawn over a section's last pixel; a folded one would show its hidden content through it.
 const Section = ({ children }: { children: React.ReactNode }) => <div className="flex h-full flex-col overflow-hidden pb-px">{children}</div>;
+
+/** Local work is always the same three; a pull request is one more, only where the project already lives on GitHub. */
+function usePageSections() {
+  const { prStore } = useWorkspaceSurface();
+  const { gitWorktree, gitRepository } = useWorkspace();
+  const branches = useLocalBranches();
+  const pullRequests = prStore?.pullRequests ?? [];
+  const repositoryUrl = gitRepository?.pullRequestRepositoryUrl;
+  const needsAccount = useNeedsGitHubAccount();
+  // Where a pull request can be opened it is the one way to main; without a GitHub account, the local merge is.
+  const byPullRequest = Boolean(repositoryUrl) && !needsAccount;
+  // Merged on GitHub and nothing committed since: the branch is done, even where a squash left its commits "ahead".
+  const finished = pullRequests.some((pr) => pr.status === 'merged' && pr.headRefOid === gitWorktree.headOid);
+  const onBranch = Boolean(branches?.base && branches.current && branches.current !== branches.base) && !finished;
+  const sections: SectionId[] = ['unstaged', 'staged'];
+  if (onBranch) sections.push('branch');
+  if (repositoryUrl) sections.push('pullRequests');
+  return { branches, byPullRequest, branchHasCommits: Boolean(branches?.ahead) && onBranch && !byPullRequest, sections };
+}
 
 export const ChangesPanel = observer(function ChangesPanel({ isVisible }: { isVisible?: boolean }) {
   const sessionView = useWorkspaceSurface();
@@ -49,9 +71,12 @@ export const ChangesPanel = observer(function ChangesPanel({ isVisible }: { isVi
   }, [shown, projectId, workspaceId, diffView]);
 
   const expanded = changesView?.expandedSections ?? ALL_EXPANDED;
+  const { branches, byPullRequest, branchHasCommits, sections } = usePageSections();
+  useEffect(() => changesView?.setBranchHasCommits(branchHasCommits), [changesView, branchHasCommits]);
+  const shape = sections.join();
   // Where the person dragged the dividers to, until a section opens or folds (then the open ones share the room again).
-  const [dragged, setDragged] = useState<{ for: ExpandedSections; shares: number[] } | null>(null);
-  const shares = dragged?.for === expanded ? dragged.shares : (span: number) => sectionShares(expanded, span);
+  const [dragged, setDragged] = useState<{ for: ExpandedSections; shape: string; shares: number[] } | null>(null);
+  const shares = dragged?.for === expanded && dragged.shape === shape ? dragged.shares : (span: number) => sectionShares(sections, expanded, span);
 
   if (!shown || !diffView || !changesView) return null;
   // 不是 git 仓库:同一张审阅页,来源换成本会话「已编辑」卡,git 才有的部分不画。
@@ -60,25 +85,27 @@ export const ChangesPanel = observer(function ChangesPanel({ isVisible }: { isVi
     return <ChangesPanelState />;
   }
 
+  const folding = (id: SectionId) => ({ collapsed: !expanded[id], onToggleCollapsed: () => changesView.toggleExpanded(id) });
+  const sectionNode = (id: SectionId) =>
+    id === 'unstaged' ? <UnstagedSection />
+    : id === 'staged' ? <StagedSection />
+    : id === 'branch' ? branches && <BranchSection branches={branches} byPullRequest={byPullRequest} {...folding(id)} />
+    : <PullRequestsSection {...folding(id)} />;
+
   return (
     <div className="flex h-full flex-col">
       <TrackCut
         axis="y"
         shares={shares}
         items={[
-          { id: 'unstaged', min: expanded.unstaged ? SECTION_MIN_PX : SECTION_HEADER_PX, fixed: !expanded.unstaged, node: <Section><UnstagedSection /></Section> },
-          { id: 'staged', min: expanded.staged ? SECTION_MIN_PX : SECTION_HEADER_PX, fixed: !expanded.staged, node: <Section><StagedSection /></Section> },
-          {
-            id: 'pullRequests',
-            min: expanded.pullRequests ? SECTION_MIN_PX : SECTION_HEADER_PX,
-            fixed: !expanded.pullRequests,
-            node: <Section><PullRequestsSection onToggleCollapsed={() => changesView.toggleExpanded('pullRequests')} collapsed={!expanded.pullRequests} /></Section>,
-          },
+          ...sections.map((id) => ({
+            id, min: expanded[id] ? SECTION_MIN_PX : SECTION_HEADER_PX, fixed: !expanded[id], node: <Section>{sectionNode(id)}</Section>,
+          })),
           // The room no open section takes (all folded): an empty fill under the headers.
           { id: 'spacer', min: 0, fixed: true, node: null },
         ]}
         animate
-        onShares={(next) => setDragged({ for: expanded, shares: next })}
+        onShares={(next) => setDragged({ for: expanded, shape, shares: next })}
         onEqualize={() => setDragged(null)}
       />
       <GitStatusSection />

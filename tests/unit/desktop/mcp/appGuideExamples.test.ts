@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { WIDGET_SEND_ARGS } from '../../../../apps/desktop/electron/mcp/gugu-widget-tool'
 import { appTemplate } from '../../../../apps/desktop/electron/session/main/core/apps/app-templates'
@@ -450,6 +450,7 @@ describe('the examples in the App guide', () => {
     vi.stubGlobal('gugu', { onContextChanged: (handler: typeof pushContext) => { pushContext = handler } })
     await import('../../../../apps/desktop/src/session/app-runtime/ui/ui-entry')
   })
+  afterAll(() => { Reflect.deleteProperty(Element.prototype, 'part') })
   beforeEach(() => reportError.mockClear())
   afterEach(() => {
     expect(reportError.mock.calls, 'an example reports no error and no hint').toEqual([])
