@@ -61,6 +61,7 @@ import {
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract'
 import { createLogger } from '../lib/logger'
 import { getSessions } from '../session/main/core/sessions/getSessions'
+import { openToSandbox } from '../foundation/session-sandbox'
 import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, storedSecret, type EndpointLog } from '../foundation/stable-endpoint'
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
@@ -611,6 +612,7 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
     })
   })
   credentialEndpoint = { server, started, secret }
+  void started.then(({ baseUrl }) => openToSandbox(baseUrl), () => {})
   return started
 }
 
@@ -1287,6 +1289,8 @@ export interface SessionpagePlatformModel {
    * 发布**路径**而不是文档内容:文档里有这次会话的中转令牌,内联进任何一条命令行都等于写进进程表。
    */
   settingsDocumentPath: string | null
+  /** Everything Gugu wrote for this launch: that document and what its key command reads. */
+  files?: readonly string[]
   /**
    * Relay endpoint and session key, for harnesses that must be told where to send requests
    * as part of their model declaration.
@@ -1974,6 +1978,7 @@ async function activatePlatformLaunch(
     ],
     adapterArgs: input.surface === 'tui' ? [] : [...(materialized.extraArgs ?? [])],
     settingsDocumentPath: settingsPath ?? null,
+    files: staged,
     platformProvider,
     contextWindow: launch.access.contextWindow ?? null,
     reasoningEfforts: launch.access.reasoningEfforts,

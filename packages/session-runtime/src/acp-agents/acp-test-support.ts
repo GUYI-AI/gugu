@@ -486,6 +486,7 @@ function testSessionBundleDescriptor(
         : unverified;
   return {
     injectionMode: 'runtime' as const,
+    projectSettings: [],
     platform: { kind: 'unsupported' as const, reason: 'test provider' },
     surfaces: [surface],
     sessionpage: {

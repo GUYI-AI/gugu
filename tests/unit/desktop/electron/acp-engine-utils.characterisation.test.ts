@@ -28,6 +28,7 @@ function bridgeFixture() {
   const deps = {
     host,
     grantKey: 'test-grant',
+    nativeSessionId: 'session',
     attachments: {
       declare: vi.fn<BuildSocialBridgeDeps['attachments']['declare']>(),
       drop: vi.fn<BuildSocialBridgeDeps['attachments']['drop']>().mockResolvedValue(undefined),

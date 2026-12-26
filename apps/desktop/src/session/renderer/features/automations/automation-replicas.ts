@@ -1,4 +1,4 @@
-import { replica, valueOf } from '@/lib/replica';
+import { ofMachine, replica, valueOf } from '@/lib/replica';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import type { Automation } from '@shared/core/automations/automation';
 import type { AutomationRun, AutomationRunHeads } from '@shared/core/automations/automation-run';
@@ -17,8 +17,8 @@ const apiOf = (machine: AutomationMachine) => rpcOn(machine).automations;
 
 type MachineEvent = { automationId: string; run?: AutomationRun };
 
-/** A machine's push-fed reading: asked even while the browser says offline, current until its feed says otherwise. */
-const ofMachine = { scope: 'account', networkMode: 'always', fresh: Infinity } as const;
+/** A machine's push-fed reading: current until its feed says otherwise. */
+const ofFeed = { ...ofMachine, fresh: Infinity } as const;
 
 const CHANNELS = { changed: automationChangedChannel, run: automationRunChangedChannel } as const;
 
@@ -41,7 +41,7 @@ export type RunStatusFilter = 'done' | 'failed' | 'skipped' | 'all';
 
 export const automations = replica({
   name: 'automations',
-  ...ofMachine,
+  ...ofFeed,
   read: (_owner, machine: AutomationMachine): Promise<Automation[]> => apiOf(machine).listAutomations(),
   watch: machineFeed(['changed'], (machine) => { void automations.refresh(machine); }),
 });
@@ -49,7 +49,7 @@ export const automations = replica({
 /** Every automation's latest and next run on a machine, one read for the whole page (❌ two reads per row). */
 export const automationRunHeads = replica({
   name: 'automationRunHeads',
-  ...ofMachine,
+  ...ofFeed,
   read: (_owner, machine: AutomationMachine): Promise<AutomationRunHeads> => apiOf(machine).listRunHeads(),
   tags: [RUNS],
   // The event carries the run: a started or finished one is that automation's latest, ❌ read again. Only a change to
@@ -64,7 +64,7 @@ export const automationRunHeads = replica({
 /** One row more than a page says whether there is a next one. */
 export const automationRunPage = replica({
   name: 'automationRunPage',
-  ...ofMachine,
+  ...ofFeed,
   read: (_owner, machine: AutomationMachine, automationId: string, page: number, status: RunStatusFilter): Promise<AutomationRun[]> =>
     apiOf(machine).listAutomationRuns(automationId, RUN_PAGE_SIZE + 1, page * RUN_PAGE_SIZE, status === 'all' ? undefined : status),
   keep: 60_000,
@@ -74,7 +74,7 @@ export const automationRunPage = replica({
 
 export const automationRunCounts = replica({
   name: 'automationRunCounts',
-  ...ofMachine,
+  ...ofFeed,
   read: (_owner, machine: AutomationMachine, automationId: string) => apiOf(machine).countAutomationRunsByStatus(automationId),
   tags: [RUNS],
   watch: machineFeed(['run'], (machine, { automationId }) => { void automationRunCounts.refresh(machine, automationId); }),
@@ -82,7 +82,7 @@ export const automationRunCounts = replica({
 
 export const sessionSchedules = replica({
   name: 'sessionSchedules',
-  ...ofMachine,
+  ...ofFeed,
   read: (_owner, machine: AutomationMachine): Promise<SessionSchedule[]> => apiOf(machine).listSessionSchedules(),
   watch: machineFeed(['changed', 'run'], (machine) => { void sessionSchedules.refresh(machine); }),
 });

@@ -275,7 +275,7 @@ export class GitRuntime implements IGitRuntime {
 
     if (!branch && remoteName) {
       try {
-        const { stdout } = await exec(['remote', 'show', remoteName]);
+        const { stdout } = await this.exec.withCwd(resolvedPath).exec(['remote', 'show', remoteName]);
         const match = /HEAD branch:\s*(\S+)/.exec(stdout);
         branch = match?.[1] ?? undefined;
       } catch {}

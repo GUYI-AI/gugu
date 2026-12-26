@@ -50,6 +50,8 @@ const v1Schema = z.object({
        * 对象 = 平台模型。选平台模型时 `model`/`effort` 一并缺省(模型由网关 token 钉死)。
        */
       platformModel: z.object({ modelId: z.string() }).nullish(),
+      /** Run it in the sandbox or not; absent = the harness's default for new sessions. */
+      sandbox: z.boolean().optional(),
       /**
        * ⚠️ **这一格仍叫 `type`，是刻意的，❌ 别顺手改成 `runtime`。**
        *

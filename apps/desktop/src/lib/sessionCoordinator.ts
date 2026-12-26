@@ -349,8 +349,7 @@ export class SessionCoordinator {
       const warning = this.deps.getPersistedSessionState().warning
       if (warning) throw Object.assign(new Error('Account closure storage cleanup is pending', { cause: warning }), { code: 'closure_storage_unavailable' })
       abortAuthSessionBoundary()
-      this.deps.publishSession('ACCOUNT_CLOSED', null)
-      this.setSnapshot({ status: 'anonymous', session: null, user: null, error: null })
+      this.show('ACCOUNT_CLOSED', { status: 'anonymous', session: null, user: null, error: null })
     } finally { release() }
   }
   private async performLogout(): Promise<{ success: boolean }> {
@@ -432,8 +431,7 @@ export class SessionCoordinator {
     abortAuthSessionBoundary()
     // The account's message store is its process's data, kept with its sessions (that process has left).
     clearMessageWindows(session.user.id)
-    this.deps.publishSession('SIGNED_OUT', null)
-    this.setSnapshot({ status: 'anonymous', session: null, user: null, error: this.deps.getPersistedSessionState().warning })
+    this.show('SIGNED_OUT', { status: 'anonymous', session: null, user: null, error: this.deps.getPersistedSessionState().warning })
     if (cleanupFailed) void this.setMirrorDesired(null, { generation }, true).catch(() => undefined)
     const { error } = await withAuthBudget('signOut', decided.revoke(session)).catch((error: unknown) => ({ error }))
     if (error) {
@@ -588,8 +586,7 @@ export class SessionCoordinator {
       const candidate = this.deps.getPersistedSessionState().bootCandidate
       if (candidate && this.snapshot.session?.user.id !== candidate.user.id) {
         resetAuthSessionBoundary()
-        this.deps.publishSession('BOOT_CANDIDATE', candidate)
-        this.setSnapshot({ status: 'degraded', session: candidate, user: userFromSession(candidate), error: null })
+        this.show('BOOT_CANDIDATE', { status: 'degraded', session: candidate, user: userFromSession(candidate), error: null })
       }
       const shown = this.snapshot.session
       if (shown) flight.accessToken = shown.access_token
@@ -662,9 +659,8 @@ export class SessionCoordinator {
       // #7408 Same-owner refresh keeps the generation boundary of existing data requests.
       if (previous) keepAuthSessionBoundary()
       else resetAuthSessionBoundary()
-      this.deps.publishSession(event, session)
       const warning = this.deps.getPersistedSessionState().warning
-      this.setSnapshot({ status: warning ? 'degraded' : 'authenticated', session, user: previous ?? userFromSession(session), error: warning })
+      this.show(event, { status: warning ? 'degraded' : 'authenticated', session, user: previous ?? userFromSession(session), error: warning })
       this.scheduleRefresh(session)
     } finally { release(); onPublished?.(); accepted(); if (this.accepting === accepting) this.accepting = null }
     await this.setMirrorDesired(session, work)
@@ -835,12 +831,11 @@ export class SessionCoordinator {
     }
     if (!this.generationIsCurrent(plan.generation)) return false
     abortAuthSessionBoundary()
-    this.deps.publishSession(plan.event, null)
     this.mirrorEnd = lost ? 'lost' : 'signed-out'
     const others = lost ? await this.otherSignIns() : []
     if (!this.generationIsCurrent(plan.generation)) return false
     // While another account is tried, who is signed in is not decided yet: no login page in between.
-    this.setSnapshot({ status: others.length ? 'boot-restoring' : plan.status, session: null, user: null, error: this.deps.getPersistedSessionState().warning })
+    this.show(plan.event, { status: others.length ? 'boot-restoring' : plan.status, session: null, user: null, error: this.deps.getPersistedSessionState().warning })
     const cleared = this.setMirrorDesired(null, { generation: plan.generation }, true).then(() => true, () => false)
     // After the clear, and outside this flight: taking an account is a sign-in of its own.
     if (others.length) void cleared.then(() => this.showAnother(others, plan.generation))
@@ -943,6 +938,15 @@ export class SessionCoordinator {
     this.refreshTimer = setTimeout(() => { this.refreshTimer = null; requests.when('auth due', () => { void this.refresh() }) }, delay)
   }
   private degrade(error: Error): void { this.setSnapshot({ ...this.snapshot, status: 'degraded', error }); console.error('[auth] session degraded', error) }
+  /**
+   * Another sign-in is shown, or none. The snapshot goes first: the bridge to the account's process follows it, the caches
+   * follow the publication and read again at once. The other way round such a read was still bound to the account before,
+   * and failed as it was left.
+   */
+  private show(event: string, snapshot: SessionCoordinatorSnapshot): void {
+    this.setSnapshot(snapshot)
+    this.deps.publishSession(event, snapshot.session)
+  }
   private setSnapshot(snapshot: SessionCoordinatorSnapshot): void {
     // No session shown: the sign-out under way is over, in either mode (@@@one-sign-out).
     if (!snapshot.session) this.logoutFlight = null
