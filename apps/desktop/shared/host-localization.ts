@@ -53,12 +53,16 @@ const HOST_CATALOG = {
       updateUnsupportedArch: '不支持此 Mac 的架构 {arch}，安装包只有 arm64 和 x64 两种。',
       updateInstallerMissing: '更新清单中没有 {arch} 架构的安装包（{files}）。',
     },
-    /** 密码本(electron/password-vault)。pullTitle = 另一台设备申请用这里的密码时的系统通知;verifyReason 由 macOS 拼进指纹框。 */
+    /** 密码本(electron/password-vault)。pullTitle = 另一台设备申请用这里的密码时的系统通知;verifyReason 由 macOS 拼进指纹框;
+     *  fromComputer 接在条目名字后面:同一网站同一账号,这台和云端存得不一样时两条都留;
+     *  这个名字也有了,就用 fromComputerAgain。 */
     passwordVault: {
       pullTitle: '「{device}」想用你的密码',
       pullNewDevice: '新设备',
       pullBody: '打开咕咕，核对两台设备上的数字。',
       verifyReason: '查看已保存的密码',
+      fromComputer: '（来自 {computer}）',
+      fromComputerAgain: '（来自 {computer}）({count})',
     },
     tray: {
       tooltip: '咕咕',
@@ -582,6 +586,8 @@ const HOST_CATALOG = {
       pullNewDevice: 'A new device',
       pullBody: 'Open Gugu and compare the numbers on both devices.',
       verifyReason: 'show saved passwords',
+      fromComputer: ' (from {computer})',
+      fromComputerAgain: ' (from {computer}) ({count})',
     },
     tray: {
       tooltip: 'Gugu',

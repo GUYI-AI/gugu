@@ -1314,7 +1314,7 @@ export default {
     "add": "Add",
     "intro": "Store passwords securely for your Agents to use.",
     "missing": "Your saved passwords can't be found",
-    "missingInstruction": "The password files on this computer are missing. If you moved them, put the whole password folder back and try again. If they're gone, start with no passwords.",
+    "missingInstruction": "The password files on this computer are missing. If you moved them, put the whole password folder back and try again. If they're gone, start with no passwords. Your other computers may still have them. After you start with no passwords, they can sync from there.",
     "missingSynced": "The password files on this computer are missing. They'll be restored from the cloud once you're online.",
     "missingUnopened": "Your passwords are in the cloud, but they can't be restored right now. Try again later, or update Gugu to the latest version.",
     "missingRetry": "Try again",
