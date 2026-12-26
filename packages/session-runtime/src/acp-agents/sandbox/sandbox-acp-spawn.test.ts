@@ -57,6 +57,9 @@ function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env', '--']) {
   return { srt, load };
 }
 
+/** Clearing looks at the mounts of every process there is: on a busy computer that takes seconds. */
+const CLEARED = { timeout: 15_000 };
+
 describe('sandboxAcpSpawn', () => {
   it('with the sandbox off returns the very launch it was given and never loads srt', async () => {
     const spawn = launch();
@@ -132,8 +135,8 @@ describe('sandboxAcpSpawn', () => {
     expect(filesystem.denyWrite).toEqual(plan.keep);
     expect((await readdir(project)).sort()).toEqual(['.agents', '.git', '.mcp.json']);
     result.release?.();
-    await vi.waitFor(async () => expect([await readdir(project), await readdir(join(project, '.git'))]).toEqual([['.git'], []]));
-  });
+    await vi.waitFor(async () => expect([await readdir(project), await readdir(join(project, '.git'))]).toEqual([['.git'], []]), CLEARED);
+  }, 30_000);
 
   it.runIf(process.platform === 'linux')('takes them back when the launch fails', async () => {
     const plan = await sandboxPlan();
@@ -145,8 +148,8 @@ describe('sandboxAcpSpawn', () => {
     (await sandboxAcpSpawn(launch(), { ...plan, keep: [] }, createScope(), load)).release?.();
     srt.wrapWithSandboxArgv.mockRejectedValueOnce(new Error('no'));
     await expect(sandboxAcpSpawn(launch(), plan, createScope(), load)).rejects.toThrow('no');
-    await vi.waitFor(async () => expect(await readdir(join(root, 'project'))).toEqual([]));
-  });
+    await vi.waitFor(async () => expect(await readdir(join(root, 'project'))).toEqual([]), CLEARED);
+  }, 30_000);
 
   it('git inside knows the person\'s name, and nothing of the folders that stand for missing files', async () => {
     const plan = await sandboxPlan();
