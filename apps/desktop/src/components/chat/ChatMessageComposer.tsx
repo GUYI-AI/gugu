@@ -175,12 +175,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return () => window.removeEventListener(UI_EVENTS.composerAttachFiles, attach)
   }, [enqueueFiles])
 
-  const composerAttachments: ComposerAttachment[] = attachments.map((attachment) => ({
+  // A new list only when the files changed: the editor matches its pictures to each new list, and a send empties the
+  // editor one commit before the store's emptied list arrives here.
+  const composerAttachments = useMemo<ComposerAttachment[]>(() => attachments.map((attachment) => ({
     id: attachment.id, name: attachment.file.name, kind: attachment.kind === 'image' ? 'image' : 'file',
     previewUrl: attachment.previewUrl ?? undefined, mimeType: attachment.file.type, meta: formatAttachmentSize(attachment.file.size),
     hasLocalPreview: mobile,
     readOnly: attachment.readOnly === true,
-  }))
+  })), [attachments, mobile])
   const onMentionInsert = (item: MentionItem) => {
     const pick = pickOf(item)
     if (pick) setMentionTargets((picks) => picks.some((existing) => existing.userId === pick.userId) ? picks : [...picks, pick])
