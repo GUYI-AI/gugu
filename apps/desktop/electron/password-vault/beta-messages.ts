@@ -27,7 +27,8 @@ export async function openPasswordRequest(view: PasswordRequestView, reject: () 
   }, { signal: controller.signal, refuse: answer => answer.optionId !== PASSWORD_ASK_REJECT ? 'Answer this on the card in the session on a computer'
     // Allowed and still running: a refusal now would be recorded and change nothing.
     : unanswered() ? null : 'Already allowed; the command is running' })
-    .then(answer => typeof answer === 'object' ? reject() : undefined)
+    // Withdrawn and not by the vault: the session was archived or deleted, and nobody is left to use what was asked for.
+    .then(answer => typeof answer === 'object' || answer === 'withdrawn' && !controller.signal.aborted ? reject() : undefined)
     // Already decided elsewhere (the card, its clock): the vault keeps that outcome. Only the error code is logged.
     .catch((error: unknown) => createLogger('password-vault').warn({ code: error instanceof Error ? error.message : 'unknown' }, 'password ask reject not applied'))
     .finally(() => { if (open.get(view.requestId) === controller) open.delete(view.requestId) })

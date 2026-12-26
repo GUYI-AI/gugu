@@ -12,7 +12,7 @@ import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * A new ACP session's creation turns are admitted at its launch, once per creation entry: the launch of a session made
- * elsewhere (another machine, the phone, an Agent card, an automation: launchCreatedSession), a spawn (startSpawnedSession),
+ * elsewhere (another machine, the phone, an Agent card, an automation, a spawn: launch-created-session.ts),
  * agent.create, and for the desktop task page its own create-and-provision request (admitFirstMessages). Mounting a workspace never
  * admits them. Their message ids are stable, so a turn reached again (a replayed launch, a page opening a child its
  * launch already admitted) is the same single row.
@@ -69,7 +69,7 @@ export function enqueueCreationTurns(session: CreationTurns, context: NativePubl
 }
 
 /**
- * A creation that already needs the session's identity (agent.create, an App spawn) binds it first: identity is
+ * A creation that already needs the session's identity (agent.create) binds it first: identity is
  * its own persistent fact and the identity stage later reads it as bound. No half state: a binding whose row could
  * not be written is removed in the same step and the failure is raised; a failed binding creates nothing.
  */

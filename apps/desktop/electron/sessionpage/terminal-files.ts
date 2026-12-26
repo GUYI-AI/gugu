@@ -4,10 +4,11 @@ import { lstat, readFile, readdir, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { atomicWrite, oneWriterAtATime } from '../session-materialization'
 import { liveTmuxSessionIds } from './detached-runtime'
+import { homePath } from '@gugu/core/local/state/localData'
 
 // A reattach can have a different bundle (e.g. no MCP). Persist what was actually
 // written, not what today's argv would use. Never accept a pathname from disk.
-const root = () => join(resolveGuguHome(), 'runtime-sessions', 'codebuddy-capability-runs')
+const root = () => homePath(resolveGuguHome(), 'runtime-sessions', 'codebuddy-capability-runs')
 const key = (id: string) => 'tui-' + createHash('sha256').update(id).digest('hex')
 const host = randomUUID()
 const socket = () => JSON.stringify([process.env.TMUX_TMPDIR || '/tmp', process.env.GUGU_TMUX_SOCKET_LABEL?.trim() ?? ''])

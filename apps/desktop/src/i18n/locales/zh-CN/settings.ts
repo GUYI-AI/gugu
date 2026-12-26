@@ -269,7 +269,7 @@ export default {
       "notRunning": {
         "status": "服务已停止",
         "title": "启动咕咕服务",
-        "body": "SSH 已连通。启动工作站上的咕咕服务后，即可继续使用智能体。",
+        "body": "SSH 已连通。启动这台设备上的咕咕服务后，即可继续使用智能体。",
         "action": "启动并重连"
       },
       "connected": {
@@ -279,19 +279,19 @@ export default {
       },
       "unreachable": {
         "status": "正在重连",
-        "title": "正在重新连接工作站",
+        "title": "正在重新连接设备",
         "body": "连接恢复后，智能体会在这里继续同步。",
         "action": "立即重试"
       },
       "signInRequired": {
         "status": "需要登录",
         "title": "重新登录 SSH",
-        "body": "工作站要求重新验证身份。验证成功后会回到当前智能体。",
+        "body": "这台设备要重新验证身份。登录后，智能体会继续同步。",
         "action": "登录 SSH"
       },
       "hostKeyChanged": {
         "status": "待核对指纹",
-        "title": "工作站的身份已变化",
+        "title": "设备的身份已变化",
         "body": "已暂停连接。请找管理员独立核对新指纹。",
         "action": "查看指纹"
       },
@@ -355,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "暂时连不上",
-        "title": "还没有连到工作站",
+        "title": "还没有连到设备",
         "body": "请检查设备的网络或电源。原智能体保留在这里。",
         "action": "重新连接"
       },
@@ -448,6 +448,39 @@ export default {
       "readFailed": "读取系统权限失败",
       "statusUnknown": "未读取",
       "localAgentOnly": "仅这台手机上的智能体可使用。",
+      "notify": {
+        "askTitle": "打开消息通知",
+        "notifyRow": "通知",
+        "line": { "blocked": "系统里关着", "banner": "横幅没开", "seen": "弹出来了吗" },
+        "seenYes": "看到了",
+        "seenNo": "没有",
+        "maker": {
+          "oppo": { "how": "点「耗电管理」，\n选「完全允许后台行为」。" },
+          "xiaomi": { "how": "点「省电策略」，选「无限制」。" },
+          "huawei": { "how": "在设置里搜「应用启动管理」，找到咕咕，关掉「自动管理」，把弹出的开关都打开。" },
+          "vivo": { "how": "在设置里搜「后台耗电管理」，找到咕咕，选「允许后台高耗电」。" }
+        },
+        "changedYes": "改好了",
+        "allowMain": "允许",
+        "backgroundRow": "后台运行",
+        "open": "去打开",
+        "later": "以后再说",
+        "sampleName": "周报助手",
+        "sampleText": "本周周报写好了，等你看",
+        "sampleTime": "现在",
+        "rows": {
+          "guide": "打开消息通知",
+          "allow": "允许通知",
+          "banner": "横幅",
+          "bannerText": "从屏幕顶上弹出来",
+          "background": "后台运行",
+          "backgroundText": "离开咕咕后也能收到消息",
+          "vibration": "震动",
+          "on": "已开启",
+          "off": "未开启",
+          "look": "去查看"
+        }
+      },
       "setupTitle": "设置这台手机",
       "setupBack": "返回咕咕",
       "setupDone": "完成",
@@ -619,7 +652,6 @@ export default {
     },
     "link": {
       "afterVerify": "独立核对指纹后，在本机移除这台设备的旧记录，再重新连接。",
-      "startService": "请在设备上运行 gugu-server start，然后重新连接。",
       "deviceGone": "这台设备已从你的设备列表移除。",
       "connectFailed": "未能重新连接这台设备。",
       "disconnectFailed": "未能断开设备连接。",
@@ -654,14 +686,14 @@ export default {
       "user": "系统用户",
       "from": "从这个地址发起",
       "code": "短码",
-      "warning": "仅当你本人刚在该设备上执行了 gugu-server login 时才点击允许。请勿批准他人发来的链接。",
+      "warning": "仅当你本人刚在该设备上执行了 {{command}} login 时才点击允许。请勿批准他人发来的链接。",
       "allow": "允许 {{host}} 登录",
       "deny": "不是我，拒绝",
       "close": "关闭",
       "final": {
         "approved": { "title": "已允许", "body": "{{host}} 将在几秒内完成登录，随后显示在设备列表和「在哪跑」中。" },
         "denied": { "title": "已拒绝", "body": "此登录请求已被拒绝，该设备不会登录你的账号。" },
-        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 gugu-server login。" },
+        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 {{command}} login。" },
         "refused": { "title": "已达机器上限" }
       }
     },
@@ -709,7 +741,6 @@ export default {
         "waiting": "等待机器上线…",
         "appeared": "{{name}} 已添加"
       },
-      "installingOn": "正在添加 {{target}}",
       "steps": {
         "connect": "连接",
         "detect": "识别系统",
@@ -777,7 +808,7 @@ export default {
       },
       "warnings": {
         "lingerMissing": "请管理员运行下面这条命令，否则断开 SSH 或重启后咕咕 server 会停。",
-        "noReboot": "没有可用的 crontab，重启后需运行 gugu-server service install。",
+        "noReboot": "没有可用的 crontab，重启后需运行 {{command}} service install。",
         "runsAsRoot": "正以 root 连接，智能体将能改动整台机器的文件。建议改用普通用户。"
       },
       "failedAt": "在「{{step}}」步骤失败",
@@ -800,6 +831,7 @@ export default {
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
         "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
         "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
+        "installerOutdated": "下载站上的安装脚本太旧。请先更新下载站上的 install.sh，然后重试。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",
@@ -928,7 +960,6 @@ export default {
       "sshHostKeyChanged": "SSH 主机指纹已变更",
       "sshOldEntry": "旧记录：{{location}}",
       "expired": "登录已失效（{{time}}起）",
-      "offlineHint": "请在该设备上运行 gugu-server status 查看原因。",
       "relogin": "重新登录",
       "reloginHint": "经 SSH 重新登录，智能体和文件保留",
       "signedOut": "已退出登录"
@@ -950,7 +981,7 @@ export default {
       "rolledBack": "更新失败，已回退",
       "rolledBackHint": "{{version}} 未能运行，已回退到 {{restored}}。",
       "serverTooOld": "需要更新",
-      "serverTooOldHint": "请更新该设备上的咕咕，以使用这些功能。"
+      "serverTooOldHint": "请更新该设备上的咕咕，才能使用全部功能。"
     },
     "offline": "离线",
     "online": "在线",
@@ -1392,6 +1423,8 @@ export default {
       "invalidInput": "请填写 https 网址、账号和密码；字段名不能重复。",
       "stale": "该密码已被修改，请返回后重试。",
       "recoveryInvalid": "恢复码不正确，请核对后重新输入。",
+      "replaced": "这台电脑上的密码文件被换成了另一份，刚才的改动没有保存。请再试一次。",
+      "syncing": "正在同步这台电脑上的密码，刚才的改动没有保存。请保持联网，稍等后再试。",
       "generic": "暂时无法完成，请稍后重试。"
     }
   }

@@ -31,6 +31,8 @@ import { mcpService } from '../mcp/services/McpService';
 import { checkLibraryMcp } from './check';
 import { dockerState, hasOwnRuntime, installRuntime, runtimeOf } from './runtime';
 import { forgetSignIn, saveSignIn, signInHeader } from './sign-in';
+import { SecureStorageUnavailableError } from '../../../../foundation/secrets/secure-storage-unavailable';
+import { SecretsAwayError } from '../../../../foundation/secrets/window-keys';
 
 /** A connector's first start fetches and unpacks its own packages before it answers: hundreds of megabytes for some,
  * each file read by an antivirus as it lands. One that stops with a message still fails at once. */
@@ -308,7 +310,8 @@ export class McpLibraryService {
     } catch (error) {
       if (error instanceof McpReauthorizationRequiredError) return { status: 'needs-login', at, tools: [] };
       log.info('library MCP check failed', { server: server.name, error: String(error) });
-      return { status: 'failed', at, tools: [], failure: { kind: 'unreachable' } };
+      const said = error instanceof SecretsAwayError || error instanceof SecureStorageUnavailableError ? { said: error.message } : {};
+      return { status: 'failed', at, tools: [], failure: { kind: 'unreachable', ...said } };
     }
   }
 

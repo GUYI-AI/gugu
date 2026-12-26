@@ -15,7 +15,7 @@ export default {
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
-    "pigeonPack": "Pigeon stickers",
+    "pigeonPack": "Gugu stickers",
     "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
     "loading": "Loading…"
@@ -240,6 +240,7 @@ export default {
     "modelSwitchFailed": "{{count}} agents were not changed",
     "modelSwitchFailed_one": "{{count}} agent was not changed",
     "modelSwitchFailed_other": "{{count}} agents were not changed",
+    "modelOriginal": "Original configuration",
     "modelListFailed": "Couldn’t read the models for {{names}}",
     "modelSignedOut": "{{names}}: not signed in on its computer",
     "modelNoneShared": "No model all of them can use",
@@ -420,9 +421,12 @@ export default {
     "attach": "Add",
     "attachmentsMenu": "Attachments",
     "cancelQuote": "Cancel reply",
+    "putBack": "Put back",
+    "putBackBlocked": "The box is addressed to someone else. Send or cancel that first, then put this back.",
     "disabled": "You cannot send messages in this chat",
     "exitWhisper": "Send publicly",
     "replyUnavailable": "The original message is unavailable. Cancel the reply to send a new message.",
+    "imageOnlyTo": "An image in the box can only go to {{name}}. Remove it, or address the message to {{name}} again.",
     "file": "File",
     "photos": "Photos",
     "recentPhotos": "Recent photos",
@@ -874,6 +878,7 @@ export default {
     "folder": "Files"
   },
   "history": {
+    "otherTopics": "Other topics",
     "searchTopics": "Search topics",
     "createTopic": "New topic",
     "empty": {

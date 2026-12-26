@@ -50,7 +50,7 @@ const UV_WHEELS: Record<string, readonly [string, string]> = {
 };
 
 /** Where a runtime and, later, the connector's own packages come from: the upstream, or a copy kept in China. */
-export type Source = 'official' | 'china';
+type Source = 'official' | 'china';
 const SOURCES: readonly Source[] = ['official', 'china'];
 
 const NODE_DIST: Record<Source, string> = {
@@ -145,7 +145,7 @@ async function rankSources(runtime: ConnectorRuntime, env: NodeJS.ProcessEnv): P
 }
 
 const miseRoot = () => path.join(managedAgentPrefix(), 'mise');
-export const connectorBinDir = () => path.join(managedAgentPrefix(), 'connector-bin');
+const connectorBinDir = () => path.join(managedAgentPrefix(), 'connector-bin');
 
 type Report = (progress: LibraryMcpInstallProgress) => void;
 

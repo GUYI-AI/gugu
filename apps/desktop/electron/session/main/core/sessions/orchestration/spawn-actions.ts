@@ -107,9 +107,10 @@ export async function spawnSession(
   // (groupFolderOf); a folder other than the caller's is its root workspace, the same step as a new session on the session page.
   const callerFolder = (await resolveWorkspace(context.projectId, caller.workspaceId))?.path;
   const cwd = await groupFolderOf(chatId, action.cwd, callerFolder);
-  const { projectId, workspaceId } = cwd !== callerFolder
-    ? await directoryPlacement(cwd)
-    : { projectId: context.projectId, workspaceId: caller.workspaceId };
+  const sharesCallerFolder = cwd === callerFolder;
+  const { projectId, workspaceId } = sharesCallerFolder
+    ? { projectId: context.projectId, workspaceId: caller.workspaceId }
+    : await directoryPlacement(cwd);
   signal?.throwIfAborted();
   const transport = action.transport ?? transportOf(caller);
   const { provider, selectionKind, model, platformModel } = await modelForLocalSpawn(context, caller, action, transport, signal);
@@ -118,7 +119,7 @@ export async function spawnSession(
 
   const relations = spawnedBy({ localSessionId: context.sessionId }, parent);
   const row = await createChildSession({
-    ledger, projectId, workspaceId, provider, transport, prompt,
+    ledger, projectId, workspaceId, sharesCallerFolder, provider, transport, prompt,
     title: action.title, thinking: action.thinking, sourceLink: action.source_link,
     envelope: envelopeOf(await localEnvelopeSender(caller)),
     birthGroup: { chatId, asTask: true },
@@ -185,7 +186,6 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     ledger, projectId, workspaceId, ...model, prompt, title: input.title, envelope: input.envelope,
     ...(chat ? { birthGroup: { chatId: chat, asTask: false } } : {}),
     awaitStart: true,
-    bindIdentityFirst: true,
     relations: {
       ...(input.bySession ? spawnedBy({ localSessionId: input.bySession }) : { parentSessionId: null }),
       spawnedByExtensionId: input.extensionId,

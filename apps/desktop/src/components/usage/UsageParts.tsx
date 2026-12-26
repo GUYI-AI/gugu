@@ -1,4 +1,5 @@
 import { platform } from '@/platform'
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Database } from '@/lib/icons'
@@ -81,7 +82,7 @@ export function ModelBadge({ model, icon }: { model: string; icon?: ReactNode })
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1200)
+    const timer = setTimeout(() => setCopied(false), COPY_CONFIRMATION_MS)
     return () => clearTimeout(timer)
   }, [copied])
   const glyph = icon ?? modelProviderIcon(resolveModelProvider(model))

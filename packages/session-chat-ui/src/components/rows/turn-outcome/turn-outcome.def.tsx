@@ -101,6 +101,7 @@ type ErrorReason = NonNullable<OutcomeOf<'error'>['reason']>;
 const ERROR_REASON_KEY: Record<ErrorReason, ChatTranslationKey> = {
   send_failed: 'transcript.reasonSendFailed',
   prompt_failed: 'transcript.reasonPromptFailed',
+  empty_reply: 'transcript.reasonEmptyReply',
   process_closed: 'transcript.reasonProcessClosed',
   spawn_failed: 'transcript.reasonSpawnFailed',
   initialize_failed: 'transcript.reasonInitializeFailed',
@@ -116,6 +117,7 @@ function reasonText(outcome: TranscriptTurnOutcome, translate: ChatTranslator): 
   switch (outcome.kind) {
     case 'error':
       if (outcome.phoneInterruption) return null;
+      if (outcome.replyCut) return translate('transcript.reasonReplyCut');
       // The failing side's own words, never reworded: what the provider said (#7103), else the error as it came. Only a
       // failure that came with no words says which step failed. 「重新登录」 is the condition row at the end of the list.
       return outcome.said || outcome.detail?.trim() || (outcome.reason ? translate(ERROR_REASON_KEY[outcome.reason]) : null);

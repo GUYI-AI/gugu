@@ -4,12 +4,13 @@ import { claimWindowsProfileSummary } from '@gugu/session-core/agents/plugins/he
 import { createHash } from 'node:crypto'
 import type { EventEmitter } from 'node:events'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import { createErrorSummaryReporter } from '../../shared/error-summary-reporter'
 import { errorSummaryFromError, sanitizeErrorSummary, type ErrorSummary } from '../../shared/error-summary'
 import { errorSummaryStackLocations } from '../../shared/error-summary-stack'
 import { errorSummaryDestination, errorSummaryRequest } from '../../shared/error-summary-transport'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 declare const __GUGU_ERROR_REPORTING_ENDPOINT__: string | undefined
 
@@ -42,7 +43,7 @@ export function registerErrorSummaryReporting(deps: {
   const destination = errorSummaryDestination(!ownServer() && typeof __GUGU_ERROR_REPORTING_ENDPOINT__ === 'string' ? __GUGU_ERROR_REPORTING_ENDPOINT__ : '')
   // No endpoint means no queue reads/writes, hooks, timers or reporting requests.
   if (!eligible || !destination) return
-  const file = join(app.getPath('userData'), 'pending-error-summaries.json')
+  const file = dataPath(app.getPath('userData'), 'pending-error-summaries.json')
   const context = () => {
     let allowed = false
     ipcMain.emit('error-summary:read-local-consent', (snapshot: unknown) => {

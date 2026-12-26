@@ -1144,4 +1144,27 @@ definePhoneStore({
     return listed()
   },
   marketUpdates: async () => unwrap(await marketUpdates(), 'The update check'),
+  marketExperts: async () => {
+    try {
+      const { experts, invalid } = await market.experts()
+      for (const reason of invalid) log.warn({ expert: reason }, 'A market expert could not be listed')
+      return { success: true, data: experts }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
+  marketExpert: async ({ id }) => {
+    try {
+      return { success: true, data: await market.expert(id) }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
+  marketRead: async ({ path }) => {
+    try {
+      return { success: true, data: { base64: bytesToBase64(await market.media(path)) } }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
 })

@@ -12,9 +12,10 @@ export type ProductEvent =
   | { event: 'onboarding_step'; step: string }
   | { event: 'engine_install'; engine: string; result: (typeof RESULTS)[number]; reason?: string; duration_ms?: number }
   | { event: 'agent_create'; engine?: string; result: Exclude<(typeof RESULTS)[number], 'cancelled'>; reason?: string; duration_ms?: number }
+  | { event: 'agent_start_failed'; reason: string }
   | { event: 'agent_first_turn'; result: (typeof TURN_RESULTS)[number]; reason?: string; first_reply_ms?: number; duration_ms?: number }
 
-export type ProductEventProperties = Record<string, string | number>
+type ProductEventProperties = Record<string, string | number>
 export interface CleanProductEvent { event: ProductEvent['event']; properties: ProductEventProperties }
 
 type Field = { required?: true; read: (value: unknown) => string | number | null }
@@ -33,6 +34,7 @@ const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
   onboarding_step: { step: name },
   engine_install: { engine: name, result: result(RESULTS), reason: optionalName, duration_ms: duration },
   agent_create: { engine: optionalName, result: result(['ok', 'failed']), reason: optionalName, duration_ms: duration },
+  agent_start_failed: { reason: name },
   agent_first_turn: { result: result(TURN_RESULTS), reason: optionalName, first_reply_ms: duration, duration_ms: duration },
 }
 

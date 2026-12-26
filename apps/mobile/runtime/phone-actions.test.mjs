@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+import { setPhoneLocale } from './phone-text.mjs'
 
 async function fixture(nativeOverride) {
   const ownerId = randomUUID()
@@ -25,6 +26,25 @@ async function fixture(nativeOverride) {
   const args = { title: '会议', start: '2026-10-20T20:00:00+08:00', end: '2026-10-20T21:00:00+08:00' }
   return { ownerId, agent, job, state, writes, api, call, args, revoke: () => { revoked = true } }
 }
+
+test('the owner is asked in the App language', async () => {
+  for (const [language, title, until, names] of [
+    ['zh-CN', /^要在手机日历里建「会议」（10月2[01]日 \d\d:00 – \d\d:00）吗？$/, /\n确认有效期至 /, ['允许这一次', '取消']],
+    ['en-US', /^Create "会议" \(Oct 2[01], \d\d:00 – \d\d:00\) in the phone's calendar\?$/, /\nYou can confirm until /, ['Allow once', 'Cancel']],
+  ]) {
+    setPhoneLocale(language)
+    const f = await fixture()
+    await f.call.execute('ask', { name: 'calendar.events.create', args: f.args })
+    const [asked] = f.api.settlements(f.agent)
+    assert.match(asked.title, title)
+    assert.match(asked.detail, until)
+    assert.deepEqual(asked.options.map((option) => option.name), names)
+    const remote = await f.api.runDeviceAction('calendar.events.create', f.args, { callId: 'remote' })
+    assert.equal(remote.code, 'needs_confirmation')
+    assert.match(remote.confirm.question, title)
+  }
+  setPhoneLocale('zh-CN')
+})
 
 test('models cannot manufacture approval and valid writes create a task settlement without sending a DM', async () => {
   const f = await fixture()

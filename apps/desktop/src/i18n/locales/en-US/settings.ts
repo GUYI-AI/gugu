@@ -279,14 +279,14 @@ export default {
       },
       "unreachable": {
         "status": "Reconnecting",
-        "title": "Reconnecting to the workstation",
+        "title": "Reconnecting to the device",
         "body": "Your agent will sync here when the connection returns.",
         "action": "Retry now"
       },
       "signInRequired": {
         "status": "Sign-in needed",
         "title": "Sign in to SSH",
-        "body": "The workstation needs you to sign in again before your agent can reconnect.",
+        "body": "This device needs you to sign in over SSH again before your agent can reconnect.",
         "action": "Sign in"
       },
       "hostKeyChanged": {
@@ -355,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "Unreachable",
-        "title": "Cannot reach the workstation",
+        "title": "Cannot reach the device",
         "body": "Check the network or power on the remote device. Your agent stays here.",
         "action": "Reconnect"
       },
@@ -448,6 +448,39 @@ export default {
       "readFailed": "Could not read system permissions",
       "statusUnknown": "Not read",
       "localAgentOnly": "Only agents on this phone can use these tools.",
+      "notify": {
+        "askTitle": "Turn on notifications",
+        "notifyRow": "Notifications",
+        "line": { "blocked": "Off in system settings", "banner": "Banners are off", "seen": "Did it drop down?" },
+        "seenYes": "Yes",
+        "seenNo": "No",
+        "maker": {
+          "oppo": { "how": "Open its battery settings and allow background activity." },
+          "xiaomi": { "how": "Open its battery settings and allow background activity." },
+          "huawei": { "how": "In Settings, search “App launch” and find Gugu. Turn off “Manage automatically” and switch on everything that appears." },
+          "vivo": { "how": "In Settings, search “Background power” and find Gugu. Allow high background power use." }
+        },
+        "changedYes": "Done",
+        "allowMain": "Allow",
+        "backgroundRow": "Run in background",
+        "open": "Open",
+        "later": "Not now",
+        "sampleName": "Weekly report",
+        "sampleText": "Report’s ready for you",
+        "sampleTime": "now",
+        "rows": {
+          "guide": "Turn on notifications",
+          "allow": "Allow notifications",
+          "banner": "Banners",
+          "bannerText": "Drop down from the top of the screen",
+          "background": "Run in background",
+          "backgroundText": "Messages arrive after you leave Gugu",
+          "vibration": "Vibration",
+          "on": "On",
+          "off": "Off",
+          "look": "Check"
+        }
+      },
       "setupTitle": "Set up this phone",
       "setupBack": "Back to Gugu",
       "setupDone": "Done",
@@ -619,7 +652,6 @@ export default {
     },
     "link": {
       "afterVerify": "After verifying the fingerprint independently, remove the old entry on this computer and reconnect.",
-      "startService": "Run gugu-server start on the device, then reconnect.",
       "deviceGone": "This device is no longer in your devices list.",
       "connectFailed": "Could not reconnect to this device.",
       "disconnectFailed": "Could not disconnect the device.",
@@ -654,14 +686,14 @@ export default {
       "user": "System user",
       "from": "Requested from",
       "code": "Code",
-      "warning": "Allow only if you just ran gugu-server login on the device yourself. Do not approve links sent by others.",
+      "warning": "Allow only if you just ran {{command}} login on the device yourself. Do not approve links sent by others.",
       "allow": "Allow {{host}}",
       "deny": "Not me, deny",
       "close": "Close",
       "final": {
         "approved": { "title": "Allowed", "body": "{{host}} will finish signing in within seconds, then show up in your devices and where agents run." },
         "denied": { "title": "Denied", "body": "This sign-in request was denied. The device will not sign in to your account." },
-        "expired": { "title": "Code expired", "body": "Codes are valid for 15 minutes. Run gugu-server login on the device again." },
+        "expired": { "title": "Code expired", "body": "Codes are valid for 15 minutes. Run {{command}} login on the device again." },
         "refused": { "title": "Machine limit reached" }
       }
     },
@@ -709,7 +741,6 @@ export default {
         "waiting": "Waiting for the machine…",
         "appeared": "{{name}} added"
       },
-      "installingOn": "Adding {{target}}",
       "steps": {
         "connect": "Connect",
         "detect": "Check the system",
@@ -777,7 +808,7 @@ export default {
       },
       "warnings": {
         "lingerMissing": "Ask an admin to run the command below, or Gugu server stops on SSH disconnect and reboot.",
-        "noReboot": "No crontab available. After a reboot, run gugu-server service install.",
+        "noReboot": "No crontab available. After a reboot, run {{command}} service install.",
         "runsAsRoot": "Connected as root: agents can change any file on the machine. Use a regular user instead."
       },
       "failedAt": "Failed at “{{step}}”",
@@ -800,6 +831,7 @@ export default {
         "noExec": "The home folder's disk is mounted noexec. Ask an admin, or use another machine.",
         "noDownloadSite": "Build Gugu server for your backend and set GUGU_SERVER_DOWNLOAD_BASE to your download site when building the desktop app.",
         "otherBackend": "The server package is for a different backend. Publish a package built for this backend.",
+        "installerOutdated": "The install script on the download site is out of date. Update install.sh there first, then try again.",
         "desktopDownloadFailed": "Could not download Gugu server. Check this computer's network.",
         "uploadFailed": "Could not send it to the device. Try again.",
         "installFailed": "Installation did not finish. Try again.",
@@ -928,7 +960,6 @@ export default {
       "sshHostKeyChanged": "SSH host key changed",
       "sshOldEntry": "Old entry: {{location}}",
       "expired": "Sign-in expired (since {{time}})",
-      "offlineHint": "Run gugu-server status on the device to see why.",
       "relogin": "Sign in again",
       "reloginHint": "Signs in again over SSH; agents and files are kept",
       "signedOut": "Signed out"
@@ -950,7 +981,7 @@ export default {
       "rolledBack": "Update rolled back",
       "rolledBackHint": "{{version}} failed to run; rolled back to {{restored}}.",
       "serverTooOld": "Needs an update",
-      "serverTooOldHint": "Update Gugu on the device to use these features."
+      "serverTooOldHint": "Update Gugu on the device to use all of its features."
     },
     "offline": "Offline",
     "online": "Online",
@@ -1392,6 +1423,8 @@ export default {
       "invalidInput": "Enter an https website, an account and a password. Field names must be unique.",
       "stale": "This password has been changed. Go back and try again.",
       "recoveryInvalid": "The recovery code is incorrect. Check it and enter it again.",
+      "replaced": "The password file on this computer was replaced, so your change wasn't saved. Try again.",
+      "syncing": "The passwords on this computer are syncing, so your change wasn't saved. Stay online and try again in a moment.",
       "generic": "Could not complete the operation. Try again later."
     }
   }

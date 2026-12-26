@@ -7,6 +7,8 @@
   --gg-viewer-scrim: color-mix(in srgb, var(--image-bg) 80%, transparent);
 }
 .pswp.gg-image-viewer {
+  /* Never a scroll container: focusing a sheet that is still sliding in must not scroll the picture and header away. */
+  overflow: clip;
   --gg-image-viewer-gallery-width: 216px;
   --pswp-bg: var(--gg-viewer-scrim);
   --pswp-placeholder-bg: color-mix(in oklab, var(--color-white) 8%, transparent);

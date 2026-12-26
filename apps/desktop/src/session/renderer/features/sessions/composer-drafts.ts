@@ -11,14 +11,19 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { ComposerFolder } from './composer-device-folder-pickers';
 
-export interface PendingCreationMessage {
-  projectId: string;
-  sessionId: string;
-  prompt: string;
-  text: string;
-}
+/**
+ * An agent whose first message never went: its words are back in the box and the next send makes another.
+ * The outbox can refuse a message it already stored only when the account changes, and that drops every draft
+ * (`discardAll`) with this list: ❌ a draft kept across accounts, its words would go twice.
+ */
+export type UnsentAgent = { projectId: string; sessionId: string };
 
-export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };
+/** One try of a creation whose computer never answered: its agent may exist, made with these `words` and `files`. `queued`: they went with it. */
+export type UnansweredCreation = UnsentAgent & { cardId?: string; words: string | undefined; queued: boolean; files: readonly File[]; createMembers: () => void };
+
+/** What was picked in the box for the task being written. */
+type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'folderSelection'>;
+export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string; picks: DraftPicks };
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
 /**
@@ -48,9 +53,9 @@ export class ComposerDraft {
   prompt = '';
   pending: ComposerAttachmentDraft['pending'] = [];
   creating = false;
-  failedCreationInput: string | null = null;
-  attachmentRevision = 0;
-  pendingMessage: PendingCreationMessage | null = null;
+  readonly unsent: UnsentAgent[] = [];
+  /** Each try of one agent (one id) nobody answered. */
+  readonly unanswered: UnansweredCreation[] = [];
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
@@ -68,7 +73,8 @@ export class ComposerDraft {
     makeAutoObservable<ComposerDraft, 'cardFiles'>(this, {
       cardFiles: false,
       pending: observable.ref,
-      pendingMessage: observable.ref,
+      unsent: false,
+      unanswered: false,
       deliveryError: observable.ref,
       handoff: observable.ref,
       contextSelection: observable.ref,
@@ -90,25 +96,15 @@ export class ComposerDraft {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
     this.prompt = next;
-    this.failedCreationInput = null;
     this.deliveryError = null;
     if (this.handoff?.sendWhenReady) this.handoff = { ...this.handoff, sendWhenReady: false };
-    this.clearEmptyRetry();
   }
   setPending(pending: ComposerAttachmentDraft['pending']): void {
-    if (pending.length !== this.pending.length || pending.some(({ chip, file }, i) =>
-      chip.id !== this.pending[i]?.chip.id || file !== this.pending[i]?.file)) {
-      this.attachmentRevision++;
-      this.failedCreationInput = null;
-    }
     this.pending = pending;
     if (pending.length) this.holdCardSend();
     this.deliveryError = null;
-    this.clearEmptyRetry();
   }
-  setFailedCreationInput(input: string | null): void { this.failedCreationInput = input; }
   setCreating(creating: boolean): void { this.creating = creating; }
-  setPendingMessage(message: PendingCreationMessage | null): void { this.pendingMessage = message; }
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }
   setHandoff(handoff: ComposerHandoff | null): void { this.handoff = handoff; }
   setContextSelection(selection: DraftContextSelection): void { this.contextSelection = selection; }
@@ -127,15 +123,22 @@ export class ComposerDraft {
   /**
    * The task this draft became exists: the handed-over turn, its picks and its card's files went with it. A new box opens
    * on 通用 and on the default folder, which is checked against what is usable now (a picked one is not re-checked).
+   * A pick that is no longer the one sent was made for the next task, while this one was being created: it stays.
    */
-  completeHandoff(): void { this.handoff = null; this.sessionView = null; this.permissionMode = null; this.folderSelection = undefined; this.cardFiles.clear(); }
+  completeHandoff(sent: DraftPicks): void {
+    this.handoff = null;
+    if (this.sessionView === sent.sessionView) this.sessionView = null;
+    if (this.permissionMode === sent.permissionMode) this.permissionMode = null;
+    if (this.folderSelection === sent.folderSelection) this.folderSelection = undefined;
+    this.cardFiles.clear();
+  }
 
-  private clearEmptyRetry(): void {
-    if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;
+  get picks(): DraftPicks {
+    return { sessionView: this.sessionView, permissionMode: this.permissionMode, folderSelection: this.folderSelection };
   }
 
   take(): SubmittedComposerDraft {
-    const submitted = { prompt: this.prompt, pending: this.pending };
+    const submitted = { prompt: this.prompt, pending: this.pending, picks: this.picks };
     this.prompt = '';
     this.pending = [];
     return submitted;
@@ -156,8 +159,7 @@ export class ComposerDraft {
       if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
       return false;
     }));
-    this.failedCreationInput = null;
-    this.completeHandoff();
+    this.completeHandoff(submitted.picks);
   }
 }
 
@@ -182,7 +184,6 @@ export const composerDrafts = {
     for (const { chip } of discarded.pending) {
       if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
     }
-    draft.setPendingMessage(null);
     draft.setDeliveryError(null);
     drafts.delete(key);
   }),
@@ -201,7 +202,7 @@ export const composerDrafts = {
     if (from === to) return;
     const source = drafts.get(from);
     const destination = drafts.get(to);
-    if (!source || destination && (destination.prompt || destination.pending.length || destination.creating || destination.pendingMessage)) return;
+    if (!source || destination && (destination.prompt || destination.pending.length || destination.creating || destination.unsent.length || destination.unanswered.length)) return;
     drafts.set(to, source);
     drafts.delete(from);
   }),

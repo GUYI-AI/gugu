@@ -1,9 +1,9 @@
 import { app } from 'electron';
 import fs from 'node:fs';
-import path from 'node:path';
 import { appInboxUnreadRow, type AppInboxPort, type AppInboxRow } from '@gugu/core/local/agent/appInbox';
 import { log } from '@main/lib/logger';
 import { appProgramRegistry } from './app-programs';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * Apps as a source of the agent inbox (`@gugu/core/local/agent/appInbox`): the reader's questions, asked of the App's own
@@ -12,7 +12,7 @@ import { appProgramRegistry } from './app-programs';
  */
 
 function sourcesFile(): string {
-  return path.join(app.getPath('userData'), 'app-inbox-sources.json');
+  return dataPath(app.getPath('userData'), 'app-inbox-sources.json');
 }
 
 let known: Set<string> | null = null;
