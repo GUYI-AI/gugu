@@ -5,12 +5,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { providerAccounts, sessions } from '@main/db/schema';
-import { customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { customModelHarnessCapabilities, customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unreadable';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { shownCustomEffort } from '../../../../../src/session/renderer/features/sessions/session-config/effort-options';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, cliNamesDeclared: true }));
 // The installed CLI's model table is what decides whether it may be handed a declared-only level.
@@ -495,6 +497,28 @@ it('passes on a level the custom model offers to the installed CLI, never one it
   expect(await armed('only', 'persistent')).toBeNull();
 });
 
+it('shows a chat that is not running the level its start will send', async () => {
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [
+      { id: 'relay', efforts: ['low', 'medium', 'high'], persistent: true },
+      { id: 'shallow', efforts: ['low', 'medium'], persistent: true },
+    ] });
+  const codex = pluginRegistry.get('codex')!;
+  // How a page's agent list says this engine reaches a connection.
+  const agent = { id: 'codex', capabilities: customModelHarnessCapabilities('codex', codex.capabilities.sessionBundle) };
+  for (const names of [true, false]) {
+    state.cliNamesDeclared = names;
+    // What a page holds: the saved connections, and the agent list's levels (declared-only ones the CLI names).
+    const customModels = await listCustomModels();
+    const effortCapability = names ? codex.capabilities.effort : { ...codex.capabilities.effort, declaredOnlyOptions: {} };
+    for (const modelId of ['relay', 'shallow']) for (const recorded of ['persistent', 'xhigh', 'medium']) {
+      const ref = { kind: 'custom' as const, connectionId: saved.id, modelId };
+      expect(shownCustomEffort({ customModels, ref, agent, effortCapability, recorded }))
+        .toBe(await customModelArmedEffort('codex', ref, recorded) ?? undefined);
+    }
+  }
+});
+
 it('starts Pi with the readable models while another saved key cannot be read', async () => {
   const locked = await saveCustomModel({ name: 'Locked', apiKey: KEY, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [{ id: 'm' }] });
   const open = await saveCustomModel({ name: 'Open', apiKey: ROTATED, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://open.example.test/v1' }], models: [{ id: 'n' }] });
@@ -506,4 +530,14 @@ it('starts Pi with the readable models while another saved key cannot be read', 
   expect(await offered()).toEqual(['m', 'n']);
   refuseKeyOf(locked.credentialRef);
   expect(await offered()).toEqual(['n']);
+});
+
+it('hands an engine that reads its level from the launch file the level the chat shows', async () => {
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-chat-completions', baseUrl: ACME }], models: [{ id: 'relay', efforts: ['low', 'medium'] }] });
+  const ref = { kind: 'custom' as const, connectionId: saved.id, modelId: 'relay' };
+  state.fixture!.db.insert(sessions).values({ id: 'recorded-high', projectId: 'project', provider: 'opencode', runtime: 'pty',
+    config: { version: '1', type: 'pty', model: customModelOptionId(ref), effort: 'high' } }).run();
+  expect((await resolveCustomModel('opencode', 'recorded-high'))?.effort).toBe('medium');
+  expect(await customModelArmedEffort('opencode', ref, 'high')).toBe('medium');
 });

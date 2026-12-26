@@ -20,6 +20,13 @@ export class VaultFile {
     this.disk = new VaultDisk(dependencies.root, dependencies.assertPrivateStorageReady)
   }
   private get path(): string { return `${this.owner}/vault.json` }
+  /** Beside the account in `owners` once its vault.json was in place: without that file it then has lost its passwords,
+   * whatever else is gone with it. An entry of `owners` because every released Gugu keeps those it does not know. */
+  private get finished(): string { return hash(this.dependencies.accountId + ':finished') }
+  /** ❌ thrown: the vault is there and opens. The next opening writes it then. */
+  private async finish(installation: Installation): Promise<void> {
+    if (!installation.owners.includes(this.finished)) await this.register({ ...installation, owners: [...installation.owners, this.finished] }).catch(() => undefined)
+  }
   assertInstallationIdentity(id: string): void {
     if (this.#identityFailed || this.#installationId !== id) throw new VaultError('WRONG_INSTALLATION')
   }
@@ -41,7 +48,7 @@ export class VaultFile {
       this.#installationId = value.id; this.#installationPersisted = true
       return value
     }
-    if (this.#installationPersisted) { this.#identityFailed = true; throw new VaultError('DATA_MISSING') }
+    if (this.#installationPersisted) throw new VaultError('DATA_MISSING')
     if (!create) throw new VaultError('NOT_INITIALIZED')
     if (await this.traces('.')) throw new VaultError('DATA_DAMAGED')
     this.#installationId ??= randomUUID()
@@ -62,10 +69,10 @@ export class VaultFile {
   private async traces(folder: string): Promise<boolean> { return (await this.disk.list(folder)).some(file => /^[0-9a-f]{64}$|^audit$|\.json/i.test(file)) }
   /** Whether this account ever had a vault here, asked when vault.json is not there. The registration alone does not say:
    * it is written first, and a process that stopped before vault.json was in place left it with nothing. That is a setup
-   * to do again, with nothing in it to lose. A finished vault has an audit directory beside vault.json, so one whose
-   * vault.json is gone is missing data. */
+   * to do again, with nothing in it to lose. A vault last opened by a Gugu that did not write `finished` is told by the
+   * audit directory it has beside vault.json. */
   private async created(installation: Installation): Promise<boolean> {
-    return installation.owners.includes(this.owner) && await this.traces(this.owner)
+    return installation.owners.includes(this.finished) || installation.owners.includes(this.owner) && await this.traces(this.owner)
   }
   async assertEmpty(): Promise<Installation> {
     const installation = await this.installation(true)
@@ -81,6 +88,7 @@ export class VaultFile {
     if (!installation.owners.includes(this.owner)) throw new VaultError('DATA_DAMAGED')
     if (document.owner !== this.owner) throw new VaultError('WRONG_ACCOUNT')
     if (document.installationId !== installation.id) throw new VaultError('WRONG_INSTALLATION')
+    await this.finish(installation)
     return document
   }
   payload(document: VaultDocument, key: Buffer): VaultPayload {
@@ -88,14 +96,15 @@ export class VaultFile {
   }
   async create(document: VaultDocument): Promise<void> {
     const installation = await this.assertEmpty()
-    if (!installation.owners.includes(this.owner)) await this.register({ ...installation, owners: [...installation.owners, this.owner] })
+    if (!installation.owners.includes(this.owner)) { installation.owners.push(this.owner); await this.register(installation) }
     await this.persist(document)
+    await this.finish(installation)
   }
   /** The only writer of vault.json. Where the account's whole folder is gone, its registration goes back too: without it the
    * next start could not open this. */
   async persist(document: VaultDocument): Promise<void> {
     const registered = await this.disk.read('installation.json')
-    if (!registered) await this.register({ schema: 1, id: document.installationId, binding: hash(this.dependencies.installationBinding), owners: [this.owner] })
+    if (!registered) await this.register({ schema: 1, id: document.installationId, binding: hash(this.dependencies.installationBinding), owners: [this.owner, this.finished] })
     registered?.fill(0)
     await this.disk.write(this.path, serialize(document), () => this.assertKept(document))
   }

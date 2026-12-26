@@ -8,10 +8,11 @@ import { seal, unseal } from '../../../apps/desktop/electron/password-vault/cryp
 import { createDesktopClosureService } from '../../../apps/desktop/electron/account-closure/service'
 import { eraseClosedAccountPasswordData } from '../../../apps/desktop/electron/account-closure/password-data'
 import { privatePasswordVaultDirectory } from '@gugu/core/local/state/protectedPrivateStorage'
-import { SyncError, VaultSync, syncDirectory } from '../../../apps/desktop/electron/password-vault/sync'
+import { SyncError, VaultSync, syncDirectory, type SyncRpc } from '../../../apps/desktop/electron/password-vault/sync'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { BetaPasswordRuns } from '../../../apps/desktop/electron/password-vault/beta-run'
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
+import { passwordCloud } from './passwordCloud'
 
 const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, owner: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector, logged: vi.fn() }))
 vi.mock('../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info() {}, warn() {}, debug() {}, error: h.logged }) }))
@@ -28,7 +29,7 @@ import { closePasswordVaultForAccountClosure, installPasswordBetaHost, PASSWORD_
 
 const owners: string[] = [], releases: Array<() => void> = []
 const mainFrame = {}, webContents = { mainFrame, send: vi.fn() }
-let currentHost: { owner(): string; rpc(): Promise<unknown> }
+let currentHost: { owner(): string; rpc: SyncRpc }
 beforeEach(async () => {
   h.logged.mockClear()
   h.root = await mkdtemp(join(await realpath(tmpdir()), 'beta-host-closure-'))
@@ -53,7 +54,7 @@ function host() {
   installPasswordBetaHost({ window: () => ({ webContents, isDestroyed: () => false }) as never,
     account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, runCommand: async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }), runRefusal: async () => null, deliverRun: async () => {}, deliverSave: async () => {},
     readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
-    changes: async () => async () => {}, atMachine: () => () => {}, rpc: () => currentHost.rpc() })
+    changes: async () => async () => {}, atMachine: () => () => {}, rpc: (name, args) => currentHost.rpc(name, args) })
   const block = (id: string) => {
     const start = Promise.withResolvers<void>(), pending = Promise.withResolvers<unknown>(); entered.set(id, start); held.set(id, pending)
     releases.push(() => pending.resolve({ initialized: false }))
@@ -141,6 +142,48 @@ describe('an account whose vault does not end cleanly', () => {
     else { const ending = BetaPasswordRuns.prototype.invalidate; let times = 0; vi.spyOn(BetaPasswordRuns.prototype, 'invalidate').mockImplementation(function (this: BetaPasswordRuns, ...args) { if (++times === 2) throw new Error('a page was not cleaned'); return ending.apply(this, args) }) }
     await expect(closePasswordVaultForAccountClosure(A)).rejects.toMatchObject({ code: 'AUDIT_FAILED' })
     expect(closed).toHaveBeenCalled(); expect(h.logged).not.toHaveBeenCalled()
+  })
+})
+
+describe('passwords whose files are gone from this computer', () => {
+  /** An account with one password saved, signed out; its files go; signed in again. */
+  const gone = async (cloud?: ReturnType<typeof passwordCloud>, meanwhile = () => {}) => {
+    const f = host(), A = f.owner(), folder = join(privatePasswordVaultDirectory(), A)
+    if (cloud) currentHost.rpc = cloud.rpc
+    expect(await f.save()).toMatchObject({ ok: true }); await f.invoke({ type: 'retry' })
+    await passwordVaultOwnerChanged(null)
+    for (const name of await readdir(folder)) if (name !== 'installation.json') await rm(join(folder, name), { recursive: true })
+    meanwhile(); await passwordVaultOwnerChanged(A)
+    return f
+  }
+  const saved = { ok: true, snapshot: { items: [expect.objectContaining({ origin: 'https://controlled.invalid' })] } }
+  it('says so where the cloud never had them, and goes on without them only when told', async () => {
+    const f = await gone()
+    expect(await f.snapshot()).toEqual({ ok: false, code: 'DATA_MISSING' }); expect(await f.save()).toEqual({ ok: false, code: 'DATA_MISSING' })
+    expect(await f.invoke({ type: 'retry' })).toEqual({ ok: false, code: 'DATA_MISSING' })
+    expect(await f.invoke({ type: 'start-empty' })).toMatchObject({ ok: true, snapshot: { items: [] } })
+    expect(await f.save()).toMatchObject(saved)
+  })
+  it('asks the cloud once more before it starts empty, and does not when the answer is another one now', async () => {
+    const f = await gone(), asked = vi.spyOn(VaultSync.prototype, 'refresh'), copy = vi.spyOn(VaultSync.prototype, 'cloudCopy')
+    expect(await f.snapshot()).toEqual({ ok: false, code: 'DATA_MISSING' })
+    asked.mockClear(); copy.mockImplementation(async () => { expect(asked).toHaveBeenCalled(); return 'unreached' })
+    expect(await f.invoke({ type: 'start-empty' })).toEqual({ ok: false, code: 'DATA_MISSING_SYNCED' })
+    copy.mockRestore()
+    expect(await f.snapshot()).toEqual({ ok: false, code: 'DATA_MISSING' })
+  })
+  it('answers with them at once where the cloud has them', async () => {
+    const f = await gone(passwordCloud())
+    expect(await f.snapshot()).toMatchObject(saved)
+  })
+  it('says that the cloud will bring them back while it cannot be reached, does not start empty then, and has them at a retry', async () => {
+    const cloud = passwordCloud(), f = await gone(cloud, () => { cloud.net.offline = true })
+    expect(await f.snapshot()).toEqual({ ok: false, code: 'DATA_MISSING_SYNCED' })
+    webContents.send.mockClear()
+    expect(await f.snapshot()).toEqual({ ok: false, code: 'DATA_MISSING_SYNCED' }); expect(webContents.send).not.toHaveBeenCalled()
+    expect(await f.invoke({ type: 'start-empty' })).toEqual({ ok: false, code: 'DATA_MISSING_SYNCED' })
+    cloud.net.offline = false
+    expect(await f.invoke({ type: 'retry' })).toMatchObject(saved)
   })
 })
 
