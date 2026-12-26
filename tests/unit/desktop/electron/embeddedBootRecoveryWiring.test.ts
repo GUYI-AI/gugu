@@ -23,7 +23,7 @@ function setup(held = false) {
     agentStatusWriter: { settleAfterRestart: vi.fn(async () => ['interrupted']) },
     commitLeftRunningTurns: vi.fn(),
     reconcileSurvivorsWithPresence: vi.fn(() => { order.push('presence'); return presence.promise }),
-    claimInterruptedDeferredMessages: vi.fn(),
+    requeueInterruptedDeferredMessages: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-recovery.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {

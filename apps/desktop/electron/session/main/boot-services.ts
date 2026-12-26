@@ -126,7 +126,7 @@ export function connectSessionHostServices({
   // must read the corrected snapshot (or the retained stored reading after the scan's deadline).
   void presenceReconciliation.then(() => {
     sessionBootTasks.runSync('deferred-install', '', () => installDeferredMessageDelivery(agentStatusWriter, {
-      enqueue: ({ sessionId, messageId, text }) => sessionLife().enqueue({ sessionId, messageId, text, kind: 'session-direct' }).state,
+      enqueue: ({ sessionId, messageId, text }) => { sessionLife().enqueue({ sessionId, messageId, text, kind: 'session-direct' }) },
     }))
   })
   // spec idle-reclaim:同一条输出的第三个订阅者 —— 空闲满 10 分钟、不在屏上的会话停掉进程,任务放回重启后的样子。

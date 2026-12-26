@@ -6,7 +6,7 @@ import { takeLastExit } from '../../foundation/lib/exit-reason'
 import { reconcileSurvivorsWithPresence } from '@main/core/agent-hooks/presence-interrupt'
 import { closeInterruptedRunIntervals } from '@main/core/usage/run-interval-recorder'
 import { claimDataDir, dataDirHeldByAnotherHost } from '@main/core/data-dir-occupancy'
-import { claimInterruptedDeferredMessages } from '@main/core/sessions/session-deferred-messages'
+import { requeueInterruptedDeferredMessages } from '@main/core/sessions/session-deferred-messages'
 import { commitLeftRunningTurns } from '@main/core/sessions/session-journal'
 import { listTmuxSessionNames } from '@main/core/pty/tmux-session-name'
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context'
@@ -45,6 +45,6 @@ export async function recoverInterruptedSessionHostWork() {
     await sessionBootTasks.run('running-turn-sweep', '', commitLeftRunningTurns)
     presenceReconciliation = reconcileSurvivorsWithPresence(tmuxSessionNames)
   }
-  sessionBootTasks.runSync('deferred-sweep', '', claimInterruptedDeferredMessages)
+  sessionBootTasks.runSync('deferred-sweep', '', requeueInterruptedDeferredMessages)
   return { updateInterrupted, lastExit, presenceReconciliation }
 }

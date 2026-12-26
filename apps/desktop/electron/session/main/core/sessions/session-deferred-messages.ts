@@ -15,12 +15,12 @@ import { sessionRuntime } from './session-row-readers';
  *
  * - 唯一的原文是 `messages` 表里的一行:content = 发送时拼好的整个信封,metadata `state: 'deferred'`(待附带)、
  *   `defer: true`、按发信方加过前缀的 `key`。会话删了它随外键级联走;归档的会话不跑,所以不发,取消归档、再跑起来照发。
- * - ACP 首次请求前先认领，收到该请求的准入收据才确认；不确定失败不自动重放。
+ * - ACP 首次请求前先认领，收到该请求的准入收据才确认。
  * - 进入运行中 = 状态写入者的一次 `非 working → working`(ACP 的回合、终端的 CLI 钩子、宿主适配器都写进这一个写入者)。
  *   那一刻按普通发送投出(默认:忙时插进当前这一轮;插不进的家排到这一轮之后)。
  * - 一行一行:`deferred → dispatching`(同一笔条件更新,同一行认领不了两次)→ 投 → `accepted`;没投进去退回
- *   `deferred`,等下一次进入运行中。进程在「收下」与「落盘」之间没了的那一行,开机认领为 `outcome-unknown`
- *   (与普通投递同一条规则:❌ 重投,宁可如实说不知道)。
+ *   `deferred`,等下一次进入运行中。进程在「收下」与「落盘」之间没了的那一行,开机也退回 `deferred`。
+ * - 没有「结果未知」这一态:附带是给对方的上下文,说不清送没送到就再送一次,代价是可能说两遍;停在原地等于静默丢掉。
  */
 
 type DeferredMetadata = { kind: 'session-direct'; state: string; defer: true; key?: string; nativeReceiptId?: string };
@@ -30,7 +30,7 @@ type DeferredMetadata = { kind: 'session-direct'; state: string; defer: true; ke
  * enqueue is handed in at install, so a flush passes such a row to session-life like any session-direct send. Its state
  * there says what became of it. Not installed (headless tests) = the row stays deferred.
  */
-type LifeEnqueue = (input: { sessionId: string; messageId: string; text: string }) => 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown';
+type LifeEnqueue = (input: { sessionId: string; messageId: string; text: string }) => void;
 let lifeEnqueue: LifeEnqueue | null = null;
 
 const flushes = new Map<string, Promise<void>>();
@@ -121,32 +121,27 @@ async function flushNow(sessionId: string): Promise<boolean> {
       log.info('deferred message not delivered on entering working; kept for the next time', { sessionId, messageId: row.id, reason: receipt.reason ?? null });
       return true;
     } catch (error) {
-      const state = rejectedBeforeAdmission(error) ? 'deferred' : 'outcome-unknown';
-      setState(row.id, 'dispatching', state);
-      log.warn('deferred message delivery failed', { sessionId, messageId: row.id, state, error: String(error) });
-      return true;
+      setState(row.id, 'dispatching', 'deferred');
+      log.warn('deferred message delivery failed; kept for the next time', { sessionId, messageId: row.id, error: String(error) });
+      // A refusal took no byte and is tried again while the session is still working. Anything else may have typed some,
+      // so it waits for the next time the session starts working instead of going again on every status.
+      return rejectedBeforeAdmission(error);
     }
   }
   return false;
 }
 
-/** ACP: each waiting row goes to session-life under a fresh message id (session-life writes its own message row). */
+/** ACP: each waiting row goes to session-life under a fresh message id; session-life keeps and shows it from there. */
 function handToLife(sessionId: string, pending: ReturnType<typeof waitingDeferredMessages>): boolean {
   if (!lifeEnqueue) return pending.length > 0;
   for (const row of pending) {
     if (!setState(row.id, 'deferred', 'dispatching')) continue;
-    let state: ReturnType<LifeEnqueue>;
     try {
-      state = lifeEnqueue({ sessionId, messageId: randomUUID(), text: row.content });
+      lifeEnqueue({ sessionId, messageId: randomUUID(), text: row.content });
     } catch (error) {
       // Refused before anything was written: it waits for the next time.
       setState(row.id, 'dispatching', 'deferred');
       log.warn('deferred message hand-off to session-life refused; kept for the next time', { sessionId, messageId: row.id, error: String(error) });
-      return true;
-    }
-    if (state === 'failed' || state === 'unknown') {
-      setState(row.id, 'dispatching', 'outcome-unknown');
-      log.warn('deferred message hand-off to session-life did not land', { sessionId, messageId: row.id, state });
       return true;
     }
     setState(row.id, 'dispatching', 'accepted');
@@ -201,9 +196,8 @@ export async function withDeferredMessagesBeforeAdmission<T extends { declined: 
         receipt.declined ? {} : { nativeReceiptId: receipt.requestId });
       return receipt;
     } catch (error) {
-      const rejected = rejectedBeforeAdmission(error);
-      for (const row of claimed) setState(row.id, 'dispatching', rejected ? 'deferred' : 'outcome-unknown');
-      if (claimed.length) log.warn('deferred context admission failed', { sessionId, count: claimed.length, state: rejected ? 'deferred' : 'outcome-unknown' });
+      for (const row of claimed) setState(row.id, 'dispatching', 'deferred');
+      if (claimed.length) log.warn('deferred context admission failed; kept for the next request', { sessionId, count: claimed.length, error: String(error) });
       throw error;
     }
   });
@@ -219,15 +213,15 @@ export function sessionIsWorking(sessionId: string): boolean {
   return row?.status === 'working';
 }
 
-/** 开机收残那一步(与 session-life 认领投到一半的消息同一条规则):上一个进程投到一半的附带认领为 `outcome-unknown`。 */
-export function claimInterruptedDeferredMessages(): number {
+/** 开机收残那一步:上一个进程投到一半的附带退回待附带。 */
+export function requeueInterruptedDeferredMessages(): number {
   const interrupted = db.select({ id: messages.id, sessionId: messages.sessionId })
     .from(messages)
     .where(and(sql`json_extract(${messages.metadata}, '$.defer') = 1`, sql`json_extract(${messages.metadata}, '$.state') = 'dispatching'`))
     .all();
-  const claimed = interrupted.filter((row) => sessionBootTasks.runSync('deferred-recovery', row.sessionId, () => setState(row.id, 'dispatching', 'outcome-unknown'))).length;
-  if (claimed) log.warn('claimed interrupted deferred-message dispatches as outcome-unknown', { count: claimed });
-  return claimed;
+  const requeued = interrupted.filter((row) => sessionBootTasks.runSync('deferred-recovery', row.sessionId, () => setState(row.id, 'dispatching', 'deferred'))).length;
+  if (requeued) log.warn('returned interrupted deferred-message dispatches to waiting', { count: requeued });
+  return requeued;
 }
 
 /**
