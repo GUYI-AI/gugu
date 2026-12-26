@@ -44,8 +44,10 @@ const CAME = '收到一条消息';
 const UNNAMED_CALL = '调用了工具';
 /** The sender of words that need no looking up: typed into the session, or sent from one of the owner's own sessions. */
 const OWNER = 'owner';
+/** Stands where the history before it was summed up. */
+const CONTINUED = 'This session is being continued';
 /** Text a harness puts in the user's place that nobody asked of the agent. */
-const NOT_AN_INSTRUCTION = ['<', '[SYSTEM NOTIFICATION', 'This session is being continued', 'Caveat:', '[Request interrupted'];
+const NOT_AN_INSTRUCTION = ['<', '[SYSTEM NOTIFICATION', CONTINUED, 'Caveat:', '[Request interrupted'];
 const ENVELOPE_MARK = /<gugu_deliver|\[gugu_session/;
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 const LEADING_REMINDER = /^<system-reminder>[\s\S]*?<\/system-reminder>/;
@@ -109,7 +111,8 @@ function heardIn(text: string): Heard[] {
       if (facts?.route === 'system' && facts.mode !== 'task') return [];
       if (!facts?.fromId || facts.whisperTo != null) return [passedOver];
       // Only the owner's own sessions can write to a session directly, on this computer or another.
-      return body.trim() ? [{ from: facts.route === 'session-direct' ? OWNER : facts.fromId, words: body }] : [];
+      // A message with no words still came: it is its sender's.
+      return [{ from: facts.route === 'session-direct' ? OWNER : facts.fromId, words: body }];
     });
   }
   // An envelope beside other text cannot be told apart from it.
@@ -117,6 +120,28 @@ function heardIn(text: string): Heard[] {
   const typed = written.replace(REMINDER, '').trim();
   if (!typed || NOT_AN_INSTRUCTION.some((start) => typed.startsWith(start))) return [];
   return [{ from: OWNER, words: typed }];
+}
+
+/**
+ * The first message that came to the session, among turns given oldest first; null = none among them. It names the
+ * session, so the name is shown only if this was the owner's or the owner's own.
+ */
+export function firstHeard(turns: readonly TranscriptTurn[]): Heard | null {
+  for (const turn of turns) {
+    for (const item of turn.items) {
+      if (item.kind !== 'message' || item.role !== 'user') continue;
+      // Whose words began what was summed up cannot be told.
+      if (unwrapped(item.text).startsWith(CONTINUED)) return passedOver;
+      const [first] = heardIn(item.text);
+      if (first) return first;
+    }
+  }
+  return null;
+}
+
+/** `own`: those of `statusSenders` that are the owner or the owner's own. */
+export function isFromOwner(one: Heard, own: ReadonlySet<string>): boolean {
+  return !!one.from && (one.from === OWNER || own.has(one.from));
 }
 
 /** The senders whose ownership has to be looked up. */
@@ -130,10 +155,10 @@ export function statusSenders(heard: readonly Heard[]): string[] {
  */
 export function statusInstructions(heard: readonly Heard[], own: ReadonlySet<string>): { instructions: string[]; asked: boolean } {
   const words = heard
-    .flatMap((one) => (one.from && (one.from === OWNER || own.has(one.from)) ? [head(redactForStatus(one.words), INSTRUCTION_CHARS)] : []))
+    .flatMap((one) => (one.from && isFromOwner(one, own) ? [head(redactForStatus(one.words), INSTRUCTION_CHARS)] : []))
     .filter(Boolean)
     .slice(-MAX_INSTRUCTIONS);
-  const others = heard.some((one) => !one.from || (one.from !== OWNER && !own.has(one.from)));
+  const others = heard.some((one) => !isFromOwner(one, own));
   return { instructions: [...words, ...(others ? [CAME] : [])], asked: words.length > 0 };
 }
 

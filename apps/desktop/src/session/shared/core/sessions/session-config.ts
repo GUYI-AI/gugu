@@ -123,6 +123,8 @@ const sessionLaunchFields = {
    * gets an identity. Optional only for rows written before 0043; the migration filled every one.
    */
   agentDisplayName: z.string().optional(),
+  /** A person renamed the task: unlike a name taken from its first message, others may be shown it (session-status-line.ts). */
+  namedByPerson: z.literal(true).optional(),
   providerSessionState: providerSessionStateSchema.optional(),
   pendingRestart: pendingRestartSchema.optional(),
   /**

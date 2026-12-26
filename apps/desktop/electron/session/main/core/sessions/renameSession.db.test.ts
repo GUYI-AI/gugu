@@ -38,10 +38,11 @@ import { createAgent, listAgents, removeAgents, updateAgent, writeAgentName } fr
 describe('task name renames', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
 
-  const nameOf = (id: string) => {
+  const configOf = (id: string) => {
     const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(id) as { config: string };
-    return JSON.parse(row.config).agentDisplayName as string;
+    return JSON.parse(row.config) as { agentDisplayName?: string; namedByPerson?: true };
   };
+  const nameOf = (id: string) => configOf(id).agentDisplayName as string;
 
   beforeEach(async () => {
     fixture = await openFixture('empty');
@@ -76,6 +77,7 @@ describe('task name renames', () => {
       sessionId: 'default', projectId: 'project-1', changes: { title: 'Explain gugu briefly' },
     });
     // The first automatic name wins: neither the harness nor gugu renames it again.
+    expect(configOf('default').namedByPerson).toBeUndefined();
     expect(sessionTitleIsFallback('default').fallback).toBe(false);
     expect(await applyHarnessTitle('default', 'Something else')).toBe(false);
     expect(await applyGeneratedTitle('default', 'Generated')).toBe(false);
@@ -90,6 +92,7 @@ describe('task name renames', () => {
     await renameSession('default', 'Pinned');
     expect(await applyGeneratedTitle('default', 'Generated')).toBe(false);
     expect(nameOf('default')).toBe('Pinned');
+    expect(configOf('default').namedByPerson).toBe(true);
   });
 
   it('a name given now is capped at 40 characters, a typed one and a harness title alike', async () => {
@@ -123,6 +126,7 @@ describe('task name renames', () => {
       await renameSession('named', 'Parser');
       expect(renameBound).toHaveBeenCalledWith('named', 'agent-7', 'Parser', 'manual');
       expect(nameOf('named')).toBeUndefined();
+      expect(configOf('named').namedByPerson).toBe(true);
     } finally {
       await rm(env.GUGU_HOME, { recursive: true, force: true });
       await setSessionNameOwner(null, env); // an empty roster: no binding leaks into the next test

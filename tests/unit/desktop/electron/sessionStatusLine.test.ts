@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import {
+  firstHeard,
   parseSessionStatusReply,
   readStatusActivity,
   sessionStatusRequestBody,
   statusInstructions,
+  type Heard,
 } from '../../../../apps/desktop/src/session/shared/core/sessions/session-status-line'
 import type { SessionStatusLineDeps } from '../../../../apps/desktop/electron/session-status-line'
 
@@ -152,6 +154,8 @@ describe('when a line is written', () => {
   let wanted = true
   let model: string | null = 'gpt-6-luna'
   let title = '修登录页'
+  let renamedByPerson = false
+  let opening: Heard | null = null
   let push: ((turns: readonly TranscriptTurn[]) => void) | null = null
   const stop = vi.fn()
   const follow = vi.fn<SessionStatusLineDeps['follow']>()
@@ -170,7 +174,8 @@ describe('when a line is written', () => {
       english: () => false,
       own: async (senders) => new Set(senders.filter((sender) => sender === 'user:mine')),
       follow,
-      title: () => title,
+      name: () => ({ name: title, byPerson: renamedByPerson }),
+      opener: async () => opening,
       generate,
       publish,
       now: () => clock,
@@ -190,6 +195,8 @@ describe('when a line is written', () => {
     wanted = true
     model = 'gpt-6-luna'
     title = '修登录页'
+    renamedByPerson = false
+    opening = firstHeard([turn(1, [said('修一下登录页')])])
     push = null
     bodies.length = 0
     stop.mockReset()
@@ -218,6 +225,52 @@ describe('when a line is written', () => {
     await settle()
     expect(told(0)).toContain('上一版状态：（无，刚开始）\n新指令：查日志\n工具调用：\n- Bash: grep login')
     expect(publish).toHaveBeenLastCalledWith('agent-1', '修登录页', '查第1处')
+  })
+
+  const opened = (text: string) => firstHeard([turn(1, [said(text)])])
+
+  it('shows the title only when the first message was the owner’s or the owner’s agent’s', async () => {
+    for (const text of [
+      delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: 'THEIRS' }),
+      delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: '' }),
+      delivery({ route: 'scheduled', fromId: undefined, content: 'unknown' }),
+      'This session is being continued from a previous conversation that ran out of context.',
+    ]) {
+      opening = opened(text)
+      publish.mockClear()
+      await working()
+      expect(publish.mock.calls).toEqual([['agent-1', null, null]])
+      push!([turn(1, [said('查日志'), ran('first')])])
+      await settle()
+      expect(publish).toHaveBeenLastCalledWith('agent-1', null, expect.stringContaining('查第'))
+    }
+    for (const text of ['修登录页', delivery({ route: 'chat', chat: '100', fromId: 'user:mine', content: 'mine' }), delivery({ content: 'from a session of my own' })]) {
+      opening = opened(text)
+      publish.mockClear()
+      await working()
+      expect(publish.mock.calls).toEqual([['agent-1', '修登录页', null]])
+    }
+  })
+
+  it('shows a title the owner chose, whoever wrote first', async () => {
+    opening = opened(delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: 'THEIRS' }))
+    const host = await working()
+    expect(publish).toHaveBeenLastCalledWith('agent-1', null, null)
+    title = '周报'
+    renamedByPerson = true
+    host.renamed('session-1')
+    await settle()
+    expect(publish).toHaveBeenLastCalledWith('agent-1', '周报', null)
+  })
+
+  it('looks again while the first message cannot be read', async () => {
+    opening = null
+    const host = await working()
+    expect(publish).toHaveBeenLastCalledWith('agent-1', null, null)
+    opening = opened('修登录页')
+    host.renamed('session-1')
+    await settle()
+    expect(publish).toHaveBeenLastCalledWith('agent-1', '修登录页', null)
   })
 
   it('takes finished turns read first as history', async () => {

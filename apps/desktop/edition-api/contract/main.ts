@@ -20,14 +20,15 @@ export interface EditionStatusLines {
   wanted(accessToken: string): boolean
   /**
    * Stores what one of this account's own Agents is doing: the title of its session, and the line.
-   * `line` null keeps the stored one, '' removes it (and stores nothing for an Agent that has none).
+   * `title` null: the session's title is not to be shown, and a stored one goes. `line` null keeps the stored one,
+   * '' removes it. Nothing is stored for an Agent that has none when there is neither a title nor a line.
    */
   publish(input: {
     supabaseUrl: string
     anonKey: string
     auth: RuntimeAuth
     agentUserId: string
-    title: string
+    title: string | null
     line: string | null
     signal: AbortSignal
   }): Promise<void>

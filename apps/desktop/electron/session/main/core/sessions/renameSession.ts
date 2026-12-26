@@ -77,14 +77,17 @@ async function writeSessionName(sessionId: string, rawName: string, source: 'man
   const current = sessionName(row);
   if (current === name) return false;
   if (source === 'auto' && !isAgentDefaultName(current, row.provider)) return false;
+  // Written first: whoever hears of the new name reads this with it.
+  const config = source === 'manual' && row.config ? { ...row.config, namedByPerson: true as const } : row.config;
   const bound = boundSessionName(sessionId);
   if (bound) {
+    if (config !== row.config) db.update(sessions).set({ config }).where(eq(sessions.id, sessionId)).run();
     // The roster write announces the new name (onTaskNamesChanged); publication follows.
     await sessionNamer().renameBound(sessionId, bound.agentUserId, name, source);
     return true;
   }
   db.update(sessions)
-    .set({ config: { ...row.config!, agentDisplayName: name } })
+    .set({ config: { ...config!, agentDisplayName: name } })
     .where(eq(sessions.id, sessionId))
     .run();
   announceSessionName(sessionId, row.projectId, name);

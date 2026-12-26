@@ -10,7 +10,7 @@ import { callUtilityModel } from '../platform-utility-model'
 import { createSessionStatusLines, type SessionStatusLineDeps } from '../session-status-line'
 import { agentStatusFeed } from './agent-status-feed'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage-agent-identity'
-import { redactForStatus } from '@shared/core/sessions/session-status-line'
+import { firstHeard, redactForStatus, type Heard } from '@shared/core/sessions/session-status-line'
 import { appSettingsService, knownSessionName, readSessionRow, sessionEvents, sessionHostLocale } from './host-api/session-state'
 
 const log = createLogger('session-status-line')
@@ -78,6 +78,21 @@ function followTimeline(sessionId: string, read: (turns: readonly TranscriptTurn
   }
 }
 
+/** 从记录开头往后读,找第一条消息;记录还没有、开头已经读不到 = null。 */
+async function firstMessage(sessionId: string): Promise<Heard | null> {
+  const { readTurnPages } = await import('@main/core/session-timeline/service')
+  let first: Heard | null = null
+  let atStart = true
+  await readTurnPages(sessionId, (turns) => {
+    if (!turns.length) return true
+    if (atStart && turns[0]!.seq !== 0) return false
+    atStart = false
+    first = firstHeard(turns)
+    return !first
+  }, { record: true, slim: true })
+  return first
+}
+
 /** 主人本人和主人名下的智能体;查不到的一律当别人。自己会话直发来的不用查,见 `readStatusActivity`。 */
 async function ownSenders(auth: { accessToken: string; userId: string }, senders: readonly string[]): Promise<ReadonlySet<string>> {
   const own = new Set<string>()
@@ -115,10 +130,12 @@ function sessionStatusLineDeps(
       return auth ? ownSenders(auth, senders) : new Set<string>()
     },
     follow: followTimeline,
-    title: (sessionId) => {
+    name: (sessionId) => {
       const row = readSessionRow(sessionId)
-      return (row && knownSessionName(row)) || null
+      const name = row && knownSessionName(row)
+      return name ? { name, byPerson: !!row.config?.namedByPerson } : null
     },
+    opener: firstMessage,
     generate: async (input) => {
       const authProvider = desktopAuthProvider()
       if (!authProvider) return { outcome: 'signed-out' }
@@ -140,7 +157,7 @@ function sessionStatusLineDeps(
         anonKey: getSupabaseAnonKey(),
         auth: await requireRuntimeAuth(authProvider, 'session status'),
         agentUserId,
-        title: sliceWholeCharacters(redactForStatus(title), 0, TITLE_CHARS),
+        title: title === null ? null : sliceWholeCharacters(redactForStatus(title), 0, TITLE_CHARS) || null,
         line,
         signal: AbortSignal.timeout(PUBLISH_TIMEOUT_MS),
       })

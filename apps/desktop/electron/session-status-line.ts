@@ -12,6 +12,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { createLogger } from './lib/logger'
 import type { UtilityModelAnswer } from './platform-utility-model'
 import {
+  isFromOwner,
   parseSessionStatusReply,
   readStatusActivity,
   sessionStatusRequestBody,
@@ -22,6 +23,7 @@ import {
   STATUS_MIN_ROUNDS,
   statusInstructions,
   statusSenders,
+  type Heard,
   type StatusActivity,
 } from '../src/session/shared/core/sessions/session-status-line'
 
@@ -40,15 +42,18 @@ export interface SessionStatusLineDeps {
   own: (senders: readonly string[]) => Promise<ReadonlySet<string>>
   /** 现在读一次这条会话最新的几轮,之后每有改动再读;返回停止。 */
   follow: (sessionId: string, read: (turns: readonly TranscriptTurn[]) => void) => () => void
-  title: (sessionId: string) => string | null
+  /** 这条会话现在的名字;`byPerson` = 主人自己改的。还没有名字 = null。 */
+  name: (sessionId: string) => { name: string; byPerson: boolean } | null
+  /** 发给这条会话的第一条消息;还没有、读不到开头 = null。 */
+  opener: (sessionId: string) => Promise<Heard | null>
   generate: (input: {
     agentUserId: string
     sessionId: string
     modelId: string
     body: (route: string, reasoningEfforts: readonly string[]) => Record<string, unknown>
   }) => Promise<UtilityModelAnswer>
-  /** `line` null = 保留存着的那一句,'' = 撤掉。 */
-  publish: (agentUserId: string, title: string, line: string | null) => Promise<void>
+  /** `title` null = 这个标题不给别人看;`line` null = 保留存着的那一句,'' = 撤掉。 */
+  publish: (agentUserId: string, title: string | null, line: string | null) => Promise<void>
   now?: () => number
 }
 
@@ -73,7 +78,9 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   const now = deps.now ?? Date.now
   const records = new Map<string, Followed>()
   /** 每个 agent 最后交出去的那一份;交付按 agent 排队,后发的不会先到。 */
-  const published = new Map<string, { sessionId: string; title: string; line: string | null }>()
+  const published = new Map<string, { sessionId: string; title: string | null; line: string | null }>()
+  /** 第一条消息是主人这边发的会话:认定过就不再读,第一条不会变。 */
+  const openedByOwner = new Set<string>()
   const publishing = new Map<string, Promise<void>>()
 
   const current = (record: Followed) => records.get(record.agentUserId) === record
@@ -87,11 +94,25 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     record.stop = null
   }
 
+  /** 能给别人看的标题:主人改过的名,或第一条消息是主人、主人自己的智能体发的;认不出 = null。 */
+  async function titleOf(sessionId: string): Promise<string | null> {
+    const named = deps.name(sessionId)
+    if (!named) return null
+    if (named.byPerson || openedByOwner.has(sessionId)) return named.name
+    const first = await deps.opener(sessionId)
+    if (!first || !isFromOwner(first, first.from ? await deps.own(statusSenders([first])) : new Set())) return null
+    openedByOwner.add(sessionId)
+    return named.name
+  }
+
   function publish(record: Followed, line: string | null): Promise<void> {
     const { agentUserId, sessionId } = record
     const next = (publishing.get(agentUserId) ?? Promise.resolve()).then(async () => {
-      const title = deps.title(sessionId)
-      if (!title) return
+      // 标题认不出也不能挡住撤那一句。
+      const title = await titleOf(sessionId).catch((error: unknown) => {
+        log.warn({ sessionId, err: error }, 'session status: could not tell whether the title may be shown')
+        return null
+      })
       const sent = published.get(agentUserId)
       // 换了会话:存着的那一句说的是上一条。
       const said = line === null && sent && sent.sessionId !== sessionId ? '' : line
