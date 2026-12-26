@@ -32,7 +32,7 @@ import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file
 import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
-import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { killAllProgramsSync } from './foundation/run-program'
 import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
@@ -1096,7 +1096,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['opencode-serve-attach', () => opencodeServeAttachSessionDelivery.disposeSync()],
     ['droid-daemon', () => droidDaemonSessionDelivery.disposeSync()],
     ['extension-programs', () => state.emdashBridge?.emdashAppPrograms().killAllSync()],
-    ['mise', killAllMiseProcessesSync],
+    ['programs', killAllProgramsSync],
     ['remote-tunnel', () => {
       state.closeTunnelMachines?.()
       serverTunnelHost.currentEndpoint()?.stop()

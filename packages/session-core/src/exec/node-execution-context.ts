@@ -16,12 +16,15 @@ export class NodeExecutionContext implements IExecutionContext {
 
   private readonly lifetime = new AbortController();
 
-  constructor(options: { root?: string; env?: NodeJS.ProcessEnv } = {}) {
+  /** `runInGroup`: how a process-group command is run; the app's main process hands in its own (`runProgram`). */
+  constructor(options: { root?: string; env?: NodeJS.ProcessEnv; runInGroup?: typeof execInProcessGroup } = {}) {
     this.root = options.root ?? '';
     this.env = options.env;
+    this.runInGroup = options.runInGroup ?? execInProcessGroup;
   }
 
   private readonly env: NodeJS.ProcessEnv | undefined;
+  private readonly runInGroup: typeof execInProcessGroup;
 
   async findWindowsCommandPaths(command: string, env?: Record<string, string>): Promise<string[] | null> {
     if (process.platform !== 'win32') return null;
@@ -40,7 +43,7 @@ export class NodeExecutionContext implements IExecutionContext {
     const launch = planDirectSpawn(command, args, { env });
     // execFile 的超时/中止只杀得到壳:包了壳的执行交给整树停的那条路。
     if (opts.processGroup || launch.wrapsShell) {
-      return execInProcessGroup(command, args, {
+      return this.runInGroup(command, args, {
         cwd: this.root || undefined,
         env,
         timeout: opts.timeout,

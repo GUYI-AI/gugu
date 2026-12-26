@@ -1,5 +1,6 @@
 import type { ExecResult } from './types'
-import { spawnOwnedChild } from './owned-child'
+// `.ts` paths: the run-program worker is started by node as it is in tests.
+import { spawnOwnedChild } from './owned-child.ts'
 
 const PROCESS_GROUP_KILL_GRACE_MS = 100
 const DEFAULT_MAX_BUFFER = 10 * 1024 * 1024
@@ -10,11 +11,14 @@ type ProcessGroupExecOptions = {
   timeout?: number
   maxBuffer?: number
   signal?: AbortSignal
+  onSpawn?: (pid: number) => void
+  onStderr?: (chunk: string) => void
 }
 
 /**
  * Buffer a child command while owning a dedicated process group. This is used by
  * one-shot probes whose wrappers may fork descendants that must die with the probe.
+ * An abort settles once that whole tree has stopped.
  */
 export function execInProcessGroup(
   command: string,
@@ -34,13 +38,14 @@ export function execInProcessGroup(
     const stderr: string[] = []
     const maxBuffer = options.maxBuffer ?? DEFAULT_MAX_BUFFER
     const pgid = child.pid
+    if (pgid) options.onSpawn?.(pgid)
     let settled = false
     let timedOut = false
     let maxBufferExceeded = false
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined
     let killHandle: ReturnType<typeof setTimeout> | undefined
     let closed = false
-    let abortReason: unknown
+    let aborted = false
 
     const stdoutText = (): string => stdout.join('')
     const stderrText = (): string => stderr.join('')
@@ -78,13 +83,9 @@ export function execInProcessGroup(
         processGroupResidualCount: residualCount()
       }) as unknown as Error & Record<string, unknown>
     const onAbort = (): void => {
-      terminateGroup('SIGTERM')
-      abortReason = options.signal?.reason ?? new DOMException('Aborted', 'AbortError')
-      killHandle = setTimeout(() => {
-        killHandle = undefined
-        terminateGroup('SIGKILL')
-        if (closed) rejectWith(abortReason)
-      }, PROCESS_GROUP_KILL_GRACE_MS)
+      aborted = true
+      const reason: unknown = options.signal?.reason ?? new DOMException('Aborted', 'AbortError')
+      owned.stop({ graceMs: PROCESS_GROUP_KILL_GRACE_MS }).then(() => rejectWith(reason), rejectWith)
     }
 
     if (options.signal?.aborted) {
@@ -95,10 +96,13 @@ export function execInProcessGroup(
     options.signal?.addEventListener('abort', onAbort, { once: true })
     child.stdout?.setEncoding('utf8')
     child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
-      stdout.push(chunk)
-      if (Buffer.byteLength(stdoutText()) > maxBuffer) {
-        if (maxBufferExceeded) return
+    const collect = (chunks: string[], seen?: (chunk: string) => void) => {
+      let bytes = 0
+      return (chunk: string): void => {
+        chunks.push(chunk)
+        seen?.(chunk)
+        bytes += Buffer.byteLength(chunk)
+        if (bytes <= maxBuffer || maxBufferExceeded) return
         maxBufferExceeded = true
         terminateGroup('SIGTERM')
         killHandle = setTimeout(() => {
@@ -107,20 +111,9 @@ export function execInProcessGroup(
           if (closed) rejectWith(maxBufferError())
         }, PROCESS_GROUP_KILL_GRACE_MS)
       }
-    })
-    child.stderr?.on('data', (chunk: string) => {
-      stderr.push(chunk)
-      if (Buffer.byteLength(stderrText()) > maxBuffer) {
-        if (maxBufferExceeded) return
-        maxBufferExceeded = true
-        terminateGroup('SIGTERM')
-        killHandle = setTimeout(() => {
-          killHandle = undefined
-          terminateGroup('SIGKILL')
-          if (closed) rejectWith(maxBufferError())
-        }, PROCESS_GROUP_KILL_GRACE_MS)
-      }
-    })
+    }
+    child.stdout?.on('data', collect(stdout))
+    child.stderr?.on('data', collect(stderr, options.onStderr))
     // spawn 失败,或停不下来的树(比这次执行本身的失败更要紧):以它结束。
     const onChildError = (error: Error): void => {
       options.signal?.removeEventListener('abort', onAbort)
@@ -141,12 +134,7 @@ export function execInProcessGroup(
         rejectWith(timeoutError())
         return
       }
-      if (abortReason) {
-        closed = true
-        if (killHandle) return
-        rejectWith(abortReason)
-        return
-      }
+      if (aborted) return
       if (maxBufferExceeded) {
         closed = true
         if (killHandle) return

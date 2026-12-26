@@ -146,6 +146,16 @@ export function spawnOwnedChild(
   };
 }
 
+/** For an app that is going away: end the tree of a `detached` spawn, known only by its pid, and do not wait for it. */
+export function killTreeNow(pid: number): void {
+  if (process.platform === 'win32') {
+    taskkillTree(pid).catch(() => { /* already gone, or Windows ends it with this process (its job object) */ });
+    return;
+  }
+  try { process.kill(-pid, 'SIGKILL'); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+}
+
 function taskkillTree(pid: number): Promise<void> {
   const taskkill = windowsSystemProgram('taskkill.exe');
   return new Promise((resolve, reject) => {

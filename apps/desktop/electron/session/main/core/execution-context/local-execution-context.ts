@@ -7,8 +7,9 @@ import {
   isMissingGitExecutableError,
   missingGitExecutableError,
 } from '@main/core/utils/exec';
-import { execInProcessGroup, findWindowsCommandPaths, planDirectSpawn, spawnOwnedChild } from '@gugu/session-core/exec';
+import { findWindowsCommandPaths, planDirectSpawn, spawnOwnedChild } from '@gugu/session-core/exec';
 import { NON_INTERACTIVE_GIT_ENV } from './non-interactive-git-env';
+import { runProgram } from '../../../../foundation/run-program';
 import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import { refreshUserPath } from '@main/utils/userEnv';
 import type { ExecContextOptions, ExecResult, IExecutionContext } from '@gugu/session-core/exec';
@@ -73,7 +74,7 @@ export class LocalExecutionContext implements IExecutionContext {
     const launch = planDirectSpawn(resolved, args, { env });
     // execFile 的超时/中止只杀得到壳:包了壳的执行交给整树停的那条路。
     if (opts.processGroup || launch.wrapsShell) {
-      return execInProcessGroup(resolved, args, {
+      return runProgram(resolved, args, {
         cwd: this.root || undefined,
         env,
         timeout,
