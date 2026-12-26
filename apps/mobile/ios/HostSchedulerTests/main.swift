@@ -9,8 +9,11 @@ private func awaitResult<T>(_ work: (@escaping (T) -> Void) -> Void) throws -> T
     work { value = $0; wait.signal() }; try require(wait.wait(timeout: .now() + 10) == .success, "Native scheduler callback timed out"); return value!
 }
 private final class CalendarFixture: GuguNativeToolExecutor {
-    var writes = 0
-    func validateAccess(_ control: GuguNativeToolControl) throws { try control.checkActive() }
+    var writes = 0, granted = true
+    func validateAccess(_ control: GuguNativeToolControl) throws {
+        try control.checkActive()
+        guard granted else { throw GuguHostFailure(code: "not_granted", message: "Fixture calendar is not connected") }
+    }
     func execute(_ request: GuguNativeToolRequest, control: GuguNativeToolControl, completion: @escaping ([String: Any]) -> Void) {
         do {
             try control.checkActive()
@@ -20,11 +23,11 @@ private final class CalendarFixture: GuguNativeToolExecutor {
     }
 }
 private final class ModelFixture: GuguModelCompleting {
-    var calls = 0, held = false, write = false
+    var calls = 0, held = false, write = false, asked: [String] = []
     let started = DispatchSemaphore(value: 0)
     var heldReply: (([String: Any]) -> Void)?
     func complete(id: String, context: GuguHostContext, body: [String: Any], completion: @escaping ([String: Any]) -> Void) {
-        calls += 1
+        calls += 1; asked.append((try? GuguJavaScriptRuntime.json(body)) ?? "unreadable")
         if held { heldReply = completion; started.signal(); return }
         let messages = body["messages"] as! [[String: Any]], hasTool = messages.contains { $0["role"] as? String == "tool" }
         let message: [String: Any] = write && !hasTool ? ["role": "assistant", "content": NSNull(), "tool_calls": [["id": "fixture-exact-call", "type": "function", "function": ["name": "calendar_create", "arguments": "{\"title\":\"Fixture only\",\"start\":\"2026-11-08T12:00:00+08:00\"}"]]]] : ["role": "assistant", "content": "Fixture Pi completed"]
@@ -353,6 +356,53 @@ private final class Fixture {
         let heldStop: Result<Void, Error> = try awaitResult { heldScheduler.stop(completion: $0) }; _ = try heldStop.get()
         try require(try held.lifecycle.journal(binding: held.binding).job(heldId)["status"] as? String == "cancelled", "Stop did not persist native cancellation")
         cases.append("same_root_facade_reuses_live_custody_and_stop_cancels_real_Pi")
+
+        // Disconnecting the calendar (or reconnecting it, or iOS taking it away) ends what the agent may still read, not the session.
+        for observed in [true, false] {
+            let lost = try Fixture(root.appendingPathComponent("calendar-lost-\(observed)"), asset: asset); lost.model.write = true
+            var scheduler = try lost.scheduler()
+            func say(_ text: String, as agent: [String: Any]? = nil) throws -> String {
+                let id = UUID().uuidString.lowercased()
+                let accepted: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! agent ?? lost.agent, text: text, id: id, clientMessageId: id, completion: $0) }
+                try accepted.get(); return id
+            }
+            func shown() throws -> String {
+                let timeline: [String: Any] = try awaitResult { scheduler.timeline(agent: try! lost.agent, method: "snapshot", input: ["trim": false], completion: $0) }
+                try require(timeline["ok"] as? Bool == true, "The owner could not read their own session: \(timeline)")
+                return try GuguJavaScriptRuntime.json(timeline)
+            }
+            let booked = try say("book the private dinner"); try lost.waitStatus(booked, "needs_user")
+            let request = try lost.lifecycle.journal(binding: lost.binding).calls(jobId: booked).first!["requestId"] as! String
+            let approve: Result<[String: Any], Error> = try awaitResult { scheduler.respond(agent: try! lost.agent, requestId: request, option: "approve", completion: $0) }; _ = try approve.get()
+            try lost.waitStatus(booked, "done")
+            let before = try lost.agent, asked = lost.model.asked.count
+            lost.model.write = false
+            if observed { try lost.lifecycle.revokeCalendarAccess(binding: lost.binding) } else { lost.calendar.granted = false }
+            let afterLoss = try shown()
+            try require(afterLoss.contains("book the private dinner") && afterLoss.contains("calendarAccessChanged"), "The owner lost their own record, or was not told")
+            try scheduler.available(agent: before)
+            lost.calendar.granted = true
+            // Two sends that both started before the context was renewed.
+            scheduler.holdTurns()
+            let first = try say("first word after", as: before), second = try say("second word after", as: before)
+            scheduler.releaseTurns()
+            try lost.waitStatus(first, "done"); try lost.waitStatus(second, "done")
+            let late = try say("third word after", as: before); try lost.waitStatus(late, "done")
+            let sent = Array(lost.model.asked.dropFirst(asked))
+            try require(sent.count == 3 && sent.allSatisfy { body in !["private dinner", "synthetic-event", "Fixture only", "fixture-exact-call"].contains { body.contains($0) } }, "What was said before the calendar was lost reached the model")
+            try require(sent[2].contains("first word after") && sent[2].contains("second word after"), "The new context does not continue itself")
+            try require((try lost.agent["endedEpochs"] as? [String]) == [before["contextEpoch"] as! String], "The context was renewed more than once")
+            let again: Result<Void, Error> = try awaitResult { scheduler.admit(agent: before, text: "first word after", id: first, clientMessageId: first, completion: $0) }; try again.get()
+            try require(lost.model.asked.count == asked + 3, "A repeated send ran again")
+            let whole = try shown()
+            try require(["book the private dinner", "calendarAccessChanged", "first word after", "third word after"].allSatisfy(whole.contains), "The session lost a part of itself")
+            let stopped: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try stopped.get()
+            scheduler = try lost.scheduler()
+            let restarted = try say("after a restart"); try lost.waitStatus(restarted, "done")
+            try require((try lost.agent["endedEpochs"] as? [String])?.count == 1 && lost.model.asked.last!.contains("third word after") && !lost.model.asked.last!.contains("private dinner"), "A restart renewed the context again or revived the ended one")
+            let closed: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try closed.get()
+        }
+        cases.append("losing_the_calendar_starts_one_new_context_with_nothing_earlier_while_the_owner_keeps_the_whole_session")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["kind": "actual_macOS_Pi_JSC_scheduler_APFS_synthetic_cloud_model_calendar", "result": "pass", "cases": cases, "realModelCalls": 0, "realCloudHTTPCalls": 0, "realEventKitCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }
 }
