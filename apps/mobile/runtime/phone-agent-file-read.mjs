@@ -1,10 +1,10 @@
 import { createReadStream } from 'node:fs'
-import { stat, realpath, readFile } from 'node:fs/promises'
+import { open, stat, realpath, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { extname } from 'node:path'
 import { parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { phoneImagePreview } from './image-preview.mjs'
-import { FILE_LINK_ARGUMENT, phoneFileRead, textPage, textPageAnswer } from './phone-file-text.mjs'
+import { FILE_LINK_ARGUMENT, phoneFileRead, readText, textPage, textPageAnswer } from './phone-file-text.mjs'
 
 const fail = (code, message) => Object.assign(new Error(message), { code })
 const textTypes = /^(?:text\/|application\/(?:json|xml|javascript|x-yaml|yaml|toml)(?:[;+]|$))/i
@@ -32,11 +32,11 @@ async function readImagePreview({ job, store, authorize, file }) {
   if (await realpath(file.file_path) !== file.file_path) throw fail('file_changed', 'The registered file path changed; not read')
   const before = await stat(file.file_path)
   if (!before.isFile() || before.size !== file.size) throw fail('file_changed', 'The registered file size changed; not read')
-  if (before.size > IMAGE_PREVIEW_MAX_BYTES) throw fail('unsupported', `This phone tool reads only UTF-8 text and does not parse this binary file (also too large to preview as an image: over ${IMAGE_PREVIEW_MAX_BYTES / (1024 * 1024)} MB)`)
+  if (before.size > IMAGE_PREVIEW_MAX_BYTES) throw fail('unsupported', `This phone tool reads only text and does not parse this binary file (also too large to preview as an image: over ${IMAGE_PREVIEW_MAX_BYTES / (1024 * 1024)} MB)`)
   const bytes = await readFile(file.file_path)
   if (bytes.length !== before.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw fail('file_changed', 'The registered file content changed; not read')
   const mimeType = sniffImageMime(bytes)
-  if (!mimeType) throw fail('unsupported', 'This phone tool reads only UTF-8 text and does not parse this binary file')
+  if (!mimeType) throw fail('unsupported', 'This phone tool reads only text and does not parse this binary file')
   let preview
   try { preview = await phoneImagePreview(new Blob([bytes], { type: mimeType }), mimeType) }
   catch (error) { throw fail('unsupported', `This image could not be decoded for a preview, so this phone tool cannot show it: ${error instanceof Error ? error.message : String(error)}`) }
@@ -74,7 +74,32 @@ export function phoneArtifactListTool({ agent, job, store, authorize }) {
   }
 }
 
-/** Bounded UTF-8 pages from an already registered artifact. Full-file hash/size checks and
+/** One page of a file on this phone and its whole length and hash, read in one encoding; null when the bytes are not text in it. */
+async function readPage(path, encoding, { offset, limit }, signal) {
+  const hash = createHash('sha256')
+  const decoder = new TextDecoder(encoding, { fatal: true })
+  let total = 0
+  let text = ''
+  const take = (piece) => {
+    const characters = Array.from(piece)
+    const from = Math.max(0, offset - total)
+    const until = Math.min(characters.length, offset + limit - total)
+    if (until > from) text += characters.slice(from, until).join('')
+    total += characters.length
+    return !piece.includes('\0')
+  }
+  try {
+    for await (const chunk of createReadStream(path, { ...(signal ? { signal } : {}) })) { signal?.throwIfAborted(); hash.update(chunk); if (!take(decoder.decode(chunk, { stream: true }))) return null }
+    return take(decoder.decode()) ? { text, total, sha256: hash.digest('hex') } : null
+  } catch (error) { if (error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return null; throw error }
+}
+
+async function firstBytesOf(path) {
+  const file = await open(path)
+  try { return (await file.read(Buffer.alloc(2), 0, 2, 0)).buffer } finally { await file.close() }
+}
+
+/** Bounded pages of text from an already registered artifact. Full-file hash/size checks and
  * permission checks surround reading; no arbitrary file path or binary parser is exposed. */
 export function phoneTextFileTool({ agent, job, store, authorize, download }) {
   return { ...phoneFileRead(`uploaded in this task, downloaded from a chat attachment, or registered by a phone tool. ${FILE_LINK_ARGUMENT}, or the full registered private path; arbitrary phone files cannot be read.`,
@@ -90,29 +115,14 @@ export function phoneTextFileTool({ agent, job, store, authorize, download }) {
       if (await realpath(file.file_path) !== file.file_path) throw fail('file_changed', 'The registered file path changed; not read')
       const before = await stat(file.file_path)
       if (!before.isFile() || before.size !== file.size) throw fail('file_changed', 'The registered file size changed; not read')
-      const hash = createHash('sha256')
-      const decoder = new TextDecoder('utf-8', { fatal: true })
-      let total = 0
-      let selected = ''
-      const take = (text) => {
-        if (text.includes('\0')) throw fail('unsupported', 'This file contains binary content, which this phone tool does not parse')
-        const characters = Array.from(text)
-        const from = Math.max(0, offset - total)
-        const until = Math.min(characters.length, offset + limit - total)
-        if (until > from) selected += characters.slice(from, until).join('')
-        total += characters.length
-      }
-      try {
-        for await (const chunk of createReadStream(file.file_path, { ...(signal ? { signal } : {}) })) { signal?.throwIfAborted(); hash.update(chunk); take(decoder.decode(chunk, { stream: true })) }
-        take(decoder.decode())
-      } catch (error) { if (error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') throw fail('unsupported', 'This file is not UTF-8 text, which this phone tool does not parse'); throw error }
-      if (hash.digest('hex') !== file.sha256 || (await stat(file.file_path)).size !== file.size || await realpath(file.file_path) !== file.file_path) throw fail('file_changed', 'The registered file content changed; text not delivered')
+      const page = await readText(await firstBytesOf(file.file_path), (encoding) => readPage(file.file_path, encoding, { offset, limit }, signal))
+      if (page.sha256 !== file.sha256 || (await stat(file.file_path)).size !== file.size || await realpath(file.file_path) !== file.file_path) throw fail('file_changed', 'The registered file content changed; text not delivered')
       await authorize(groups, file)
       job.usedGroups = groups
       job.permissionRequirements = [...new Map([...(job.permissionRequirements ?? []), ...(file.permissionRequirements ?? [])].map((proof) => [JSON.stringify(proof), proof])).values()]
       await store.save()
       await authorize(groups, file)
-      return textPageAnswer({ file_path: file.file_path, sha256: file.sha256 }, { text: selected, offset, limit, total })
+      return textPageAnswer({ file_path: file.file_path, sha256: file.sha256 }, { text: page.text, offset, limit, total: page.total })
     },
   }
 }

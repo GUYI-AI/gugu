@@ -86,6 +86,15 @@ final class GuguIOSCloudBroker {
         } catch { completion(.failure(error)) }
     }
 
+    /// The bytes behind the signed link of a stored file. The link is the permission: the owner's credentials are not sent along.
+    func storedBytes(_ link: String, completion: @escaping (Result<Data, Error>) -> Void) {
+        guard let url = URL(string: link), url.scheme == "https" || url.scheme == root.scheme else { completion(.failure(Self.failure("cloud_protocol_error", "The file has no usable link"))); return }
+        send(URLRequest(url: url, timeoutInterval: 30)) { bytes, response, _ in
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let bytes else { completion(.failure(Self.failure("cloud_transport_uncertain", "The file could not be downloaded"))); return }
+            completion(.success(bytes))
+        }
+    }
+
     /// Internal model-access transport; its credential-bearing result must never
     /// be returned to the generic host-call adapter or written to the journal.
     func modelAccess(binding: GuguIOSHostBinding, body: [String: Any], completion: @escaping (Result<Any, Error>) -> Void) {

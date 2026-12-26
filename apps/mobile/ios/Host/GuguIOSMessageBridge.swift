@@ -264,8 +264,17 @@ final class GuguIOSMessageBridge {
                 let file = try response.get() as? [String: Any] ?? [:]
                 guard file["status"] as? String == "ready", let chat = file["chat_id"] as? String else { throw Self.failure("not_granted", "This file is deleted or not visible") }
                 try self.usedChat(context, chat)
-                guard let text = file["text"] as? String else { throw Self.failure("unsupported", "This file is not UTF-8 text of up to 1 MB, which is all this phone tool reads") }
-                done(.success(["text": text, "sha256": file["sha256"] ?? NSNull()]))
+                let sha256 = file["sha256"] ?? NSNull()
+                if let text = file["text"] as? String { done(.success(["text": text, "sha256": sha256])); return }
+                guard let size = file["size_bytes"] as? Int, size <= 1 << 20, let link = file["url"] as? String else { throw Self.failure("unsupported", "This phone tool reads text files of up to 1 MB") }
+                self.broker.storedBytes(link) { stored in self.queue.async {
+                    do {
+                        try self.check(); try authorize()
+                        let bytes = try stored.get()
+                        guard bytes.count == size else { throw Self.failure("file_changed", "The file changed while it was read") }
+                        done(.success(["bytes": bytes.base64EncodedString(), "firstBytes": bytes.prefix(2).map(Int.init), "sha256": sha256]))
+                    } catch { done(.failure(error)) }
+                } }
             } catch { done(.failure(error)) }
         } }
     }

@@ -1,4 +1,4 @@
-/* global __guguMonotonic, __guguUUID, __guguNativeCancel, __guguNativeRequest, __guguNativeEvent, __guguNativeProjection */
+/* global __guguMonotonic, __guguUUID, __guguDecode, __guguNativeCancel, __guguNativeRequest, __guguNativeEvent, __guguNativeProjection */
 import 'core-js/actual/url/index.js'
 import { agentsForOwner } from '../../../../packages/core/src/local/state/agentOwner.ts'
 import { createAgentRuntimeStateWriter } from '../../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
@@ -142,7 +142,7 @@ async function run(command) {
   const communicate = (name, args, toolCallId, signal) => native('communication.invoke', { context, name, args, toolCallId }, signal)
   const tools = [
     ...calendarTools(command.tools, (toolCallId, actionName, args, signal, confirmation) => native('tool.execute', { context, toolCallId, actionName, args, confirmation }, signal)),
-    ...(command.communicationTools === true ? [...communicationTools(communicate), phoneLinkedTextTool(communicate)] : []),
+    ...(command.communicationTools === true ? [...communicationTools(communicate), phoneLinkedTextTool(communicate, __guguDecode)] : []),
   ]
   const model = { id: command.modelId, api: 'openai-completions', provider: 'gugu' }
   const agent = new Agent({ initialState: { model, systemPrompt: command.systemPrompt, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
