@@ -157,6 +157,7 @@ export default {
   "account": {
     "switch": "切换账号",
     "switchNote": "退出当前账号，使用其他账号登录。",
+    "switchKeptNote": "换一个账号使用，当前账号保持登录。",
     "occupation": "身份",
     "occupationRequired": "选择「其他」时，请填写你的职业",
     "occupationReadFailed": "无法读取身份信息，请检查网络后重试",
@@ -526,10 +527,7 @@ export default {
       "healthForegroundOnly": "当前系统版本仅支持在咕咕打开时读取健康数据。",
       "healthBackgroundHint": "如需在咕咕处于后台时读取，请在 Health Connect 中打开「在后台读取」",
       "restrictedHint": "如通过安装包安装且系统开关无法打开，请在系统「应用信息」右上角菜单中选择「允许受限制的设置」。",
-      "settingsUnreachable": "无法打开系统设置。请手动打开系统设置，找到咕咕，并开启「{{name}}」。",
-      "noticeText": "手机上的智能体可在后台继续",
-      "noticeReady": "手机上的智能体已就绪",
-      "noticeCalling": "正在执行：{{action}}"
+      "settingsUnreachable": "无法打开系统设置。请手动打开系统设置，找到咕咕，并开启「{{name}}」。"
     },
     "deviceActions": {
       "entryTitle": "这台电脑能做的事",

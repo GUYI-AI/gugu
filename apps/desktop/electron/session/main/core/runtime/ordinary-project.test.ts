@@ -17,6 +17,8 @@ import { hostCatalog } from '../../../../../shared/host-localization';
 const EXPECTED = join(import.meta.dirname, 'ordinary-project.txt');
 const mocks = vi.hoisted(() => ({ db: undefined as unknown, boxedGit: vi.fn(), port: undefined as unknown as import('node:events').EventEmitter & { postMessage: (message: unknown) => void } }));
 vi.mock('@main/db/client', () => ({ get db() { return mocks.db; } }));
+// On macOS the runtime asks the app where its native parts are, for the file watcher stubbed below.
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere' }, BrowserWindow: { getAllWindows: () => [] } }));
 vi.mock('@gugu/session-runtime/box', () => ({ boxedGit: mocks.boxedGit }));
 vi.mock('node:worker_threads', async (original) => ({ ...await original<object>(), get parentPort() { return mocks.port; } }));
 vi.mock('@main/core/dependencies/dependency-managers', () => ({ getDependencyManager: async () => ({ probe: async () => undefined }) }));

@@ -19,6 +19,8 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import '../../i18n/registerMainCatalog'
 import { rendererLogger } from '../../lib/log'
 import { useCapability } from '../../lib/installationCapabilities'
+import { spaces } from '../../features/accounts/spaces'
+import { SwitchAccountSheet } from '../me/SwitchAccountSheet'
 import { GuguSubscriptionRow } from '../../session/renderer/features/settings/subscriptions/GuguSubscriptionRow'
 import { AccountLoginMethods } from './AccountLoginMethods'
 import { PasswordRecoveryGroup } from '../password/PasswordRecovery'
@@ -77,6 +79,9 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
 
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  // The account the switcher was opened over: it is gone once another one shows.
+  const [switchingFrom, setSwitchingFrom] = useState<string | null>(null)
+  const keepsAccounts = spaces.available()
 
   // Occupation uses the same private settings row as onboarding. A failed read cannot open the editor.
   const settingsRow = useReplica(ownSettings, user?.id ? ['user'] : null)
@@ -163,6 +168,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     if (event.key === 'Enter' && !isImeComposing(event)) void handleSave()
   }
   const requestLogout = () => { void handleLogout() }
+  // Where only one account can be signed in, taking another means signing this one out.
+  const switchAccount = () => { if (!keepsAccounts) requestLogout(); else if (user) setSwitchingFrom(user.id) }
   const occupationField = () => <SettingsRow
     className="gg-phone-account-occupation"
     stack={!mobile}
@@ -301,10 +308,11 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           </Button>
         )}
       />
-      <SettingsRow title={t('account.switch')} description={t('account.switchNote')}
-        control={<Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut}>{t('account.switch')}</Button>} />
+      <SettingsRow title={t('account.switch')} description={t(keepsAccounts ? 'account.switchKeptNote' : 'account.switchNote')}
+        control={<Button variant="ghost" size="sm" onClick={switchAccount} disabled={loggingOut}>{t('account.switch')}</Button>} />
       {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
     </SettingsGroup>
+    {switchingFrom && switchingFrom === user?.id && <SwitchAccountSheet shownId={switchingFrom} onClose={() => setSwitchingFrom(null)} />}
   </SettingsPage>
   return page()
 }

@@ -52,7 +52,7 @@ import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
 import { phoneDeviceId, phoneInstallId } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
-import { backgroundWatchLabel, backgroundWatchText, claimBackgroundWatch } from '../../../../apps/desktop/src/mobile/backgroundWatchClaims'
+import { backgroundWatchFacts, claimBackgroundWatch } from '../../../../apps/desktop/src/mobile/backgroundWatchClaims'
 
 const ALL_ON: PhoneGroupGrants = { calendar: true, contacts: true, location: true, notifications: true, alarm: true, health: true, sms: true, recordings: true, photos: true }
 const ALL_OFF: PhoneGroupGrants = { calendar: false, contacts: false, location: false, notifications: false, alarm: false, health: false, sms: false, recordings: false, photos: false }
@@ -453,41 +453,27 @@ describe('设置页:这一组还缺什么', () => {
 
 describe('「后台守着」常驻通知两家共用', () => {
   beforeEach(() => platformMock.setBackgroundWatch.mockClear())
+  const facts = (part: object) => ({ computers: 0, messages: false, phone: false, action: null, ...part })
 
-  it('两句都在时并排写,看管机器在前', () => {
-    expect(backgroundWatchLabel(new Map([['phoneDevice', { label: 'B' }], ['agentWatch', { label: 'A' }]]))).toBe('A，B')
-    expect(backgroundWatchLabel(new Map())).toBeNull()
+  it('各家的事实合成一份', () => {
+    expect(backgroundWatchFacts(new Map([['phoneDevice', { phone: true }], ['agentWatch', { computers: 2 }]]))).toEqual(facts({ computers: 2, phone: true }))
+    expect(backgroundWatchFacts(new Map())).toBeNull()
   })
 
   it('一家放手不关掉另一家;最后一个放手才关', () => {
-    const releaseWatch = claimBackgroundWatch('agentWatch', '咕咕正在看管 1 台机器')
-    const releasePhone = claimBackgroundWatch('phoneDevice', '助理可以用这台手机')
+    const releaseWatch = claimBackgroundWatch('agentWatch', { computers: 1 })
+    const releasePhone = claimBackgroundWatch('phoneDevice', { phone: true, action: null })
     releaseWatch()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('助理可以用这台手机', undefined)
+    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(facts({ phone: true }))
     releasePhone()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(null, undefined)
+    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(null)
   })
 
-  it('uses one quiet line for chat notifications and keeps the device claim when chat is turned off', () => {
-    const releaseChat = claimBackgroundWatch('chatNotifications', '咕咕正在接收新消息', '')
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('咕咕正在接收新消息', '')
-    const releasePhone = claimBackgroundWatch('phoneDevice', '助理可以用这台手机')
-    releaseChat()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('助理可以用这台手机', undefined)
-    releasePhone()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(null, undefined)
-  })
-
-  it('同一家改字:旧的放手是空操作,❌ 把新的关掉', () => {
-    const releaseOld = claimBackgroundWatch('phoneDevice', '助理可以用这台手机', '切到后台，助理也能调这台手机')
-    const releaseNew = claimBackgroundWatch('phoneDevice', '云端助理正在调用:查日程', '切到后台，助理也能调这台手机')
+  it('同一家改内容:旧的放手是空操作,❌ 把新的关掉', () => {
+    const releaseOld = claimBackgroundWatch('phoneDevice', { phone: true, action: null })
+    const releaseNew = claimBackgroundWatch('phoneDevice', { phone: true, action: '查日程' })
     releaseOld()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('云端助理正在调用:查日程', '切到后台，助理也能调这台手机')
+    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(facts({ phone: true, action: '查日程' }))
     releaseNew()
-  })
-
-  it('正文:只有手机当设备时用它自己那句;看管机器也在时用看管那句(宿主默认)', () => {
-    expect(backgroundWatchText(new Map([['phoneDevice', { label: 'B', text: '手机那句' }]]))).toBe('手机那句')
-    expect(backgroundWatchText(new Map([['agentWatch', { label: 'A' }], ['phoneDevice', { label: 'B', text: '手机那句' }]]))).toBeUndefined()
   })
 })

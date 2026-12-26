@@ -60,7 +60,7 @@ function deferred<T = void>() {
   const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
   return { promise, resolve, reject }
 }
-const start = (hostEnabled: boolean) => startPhoneDevice({ userId: test.ownerId, hostEnabled, noticeLabel: () => 'test', claimNotice: () => () => {} })
+const start = (hostEnabled: boolean) => startPhoneDevice({ userId: test.ownerId, hostEnabled, noticeAction: () => '', claimNotice: () => () => {} })
 let stop: (() => void) | null = null
 beforeEach(() => {
   vi.clearAllMocks()
