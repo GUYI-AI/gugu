@@ -1,7 +1,6 @@
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { requireRuntimeAuth } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { EditionStatusLines } from '@gugu/edition-api/contract/main'
 import { edition } from '@gugu/edition/main'
@@ -10,8 +9,7 @@ import { callUtilityModel } from '../platform-utility-model'
 import { createSessionStatusLines, type OwnSenders, type SessionStatusLineDeps } from '../session-status-line'
 import { agentStatusFeed } from './agent-status-feed'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage-agent-identity'
-import { firstHeard, nameGivenBy, redactForStatus, type Heard } from '@shared/core/sessions/session-status-line'
-import { appSettingsService, knownSessionName, readSessionRow, sessionEvents, sessionHostLocale } from './host-api/session-state'
+import { appSettingsService, sessionHostLocale } from './host-api/session-state'
 
 const log = createLogger('session-status-line')
 
@@ -21,8 +19,6 @@ const MODEL_TIMEOUT_MS = 30_000
 const PUBLISH_TIMEOUT_MS = 15_000
 /** 时间线一直在动时,最多这么久读一次。 */
 const READ_COALESCE_MS = 3_000
-/** 后端收的标题上限。 */
-const TITLE_CHARS = 200
 
 let readers = 0
 
@@ -78,24 +74,6 @@ function followTimeline(sessionId: string, read: (turns: readonly TranscriptTurn
   }
 }
 
-/** 从记录开头往后读,找第一条消息;记录还没有、还没有消息 = null;开头已经读不到 = 认不出是谁的。 */
-async function firstMessage(sessionId: string): Promise<Heard | null> {
-  const { readTurnPages } = await import('@main/core/session-timeline/service')
-  let first: Heard | null = null
-  let atStart = true
-  await readTurnPages(sessionId, (turns) => {
-    if (!turns.length) return true
-    if (atStart && turns[0]!.seq !== 0) {
-      first = { from: null, words: null }
-      return false
-    }
-    atStart = false
-    first = firstHeard(turns)
-    return !first
-  }, { record: true, slim: true })
-  return first
-}
-
 /** 主人本人和主人名下的智能体;查不到的一律当别人。自己会话直发来的不用查,见 `readStatusActivity`。 */
 async function ownSenders(auth: { accessToken: string; userId: string }, senders: readonly string[]): Promise<OwnSenders> {
   const own = new Set<string>()
@@ -135,13 +113,6 @@ function sessionStatusLineDeps(
       return auth ? ownSenders(auth, senders) : { ids: new Set<string>(), complete: false }
     },
     follow: followTimeline,
-    name: (sessionId) => {
-      const row = readSessionRow(sessionId)
-      const name = row && knownSessionName(row)
-      const by = name ? nameGivenBy(name, row.config?.givenName) : null
-      return name && by ? { name, by } : null
-    },
-    opener: firstMessage,
     generate: async (input) => {
       const authProvider = desktopAuthProvider()
       if (!authProvider) return { outcome: 'signed-out' }
@@ -155,7 +126,7 @@ function sessionStatusLineDeps(
         kept: '',
       })
     },
-    publish: async (agentUserId, title, line) => {
+    publish: async (agentUserId, line) => {
       const authProvider = desktopAuthProvider()
       if (!authProvider) return
       await statusLines.publish({
@@ -163,7 +134,6 @@ function sessionStatusLineDeps(
         anonKey: getSupabaseAnonKey(),
         auth: await requireRuntimeAuth(authProvider, 'session status'),
         agentUserId,
-        title: title === null ? null : sliceWholeCharacters(redactForStatus(title), 0, TITLE_CHARS) || null,
         line,
         signal: AbortSignal.timeout(PUBLISH_TIMEOUT_MS),
       })
@@ -181,7 +151,6 @@ export function installSessionStatusLines(desktopAuthProvider: () => RuntimeAuth
     const status = entry?.reading?.status
     lines.observe(agentUserId, bound.sessionId, status === 'working' || status === 'needs_user')
   })
-  sessionEvents.on('session:renamed', (sessionId) => lines.renamed(sessionId))
   appSettingsService.onChange((key) => {
     if (key !== 'sessions') return
     void lines.settingsChanged().catch((error: unknown) => log.warn({ err: error }, 'session status: could not take the lines down'))

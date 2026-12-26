@@ -10,6 +10,7 @@ import { createServer } from 'node:net'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { NodeExecutionContext, spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec'
+import { runProgram } from '../foundation/run-program'
 import { opencodeFamilyUpdatedTitle, pluginRegistry } from '@gugu/session-plugins/agents'
 import { assertSessionRuntimeCompatible, versionProbeEnv } from '@main/core/agents/session-runtime-compatibility'
 import type { SessionpageTurnReceipt } from './session-injection'
@@ -107,7 +108,7 @@ async function runOpencodeVersion(
     descriptor: plugin.capabilities.sessionBundle,
     executable: command,
     versionLine: plugin.capabilities.hostDependency.versionLine,
-    executionContext: new NodeExecutionContext({ root: cwd, env: probeEnv }),
+    executionContext: new NodeExecutionContext({ root: cwd, env: probeEnv, runInGroup: runProgram }),
     env: probeEnv,
   })
 }

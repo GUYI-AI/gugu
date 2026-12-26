@@ -403,7 +403,6 @@ export const chatService = {
     const projectPath = normalizeAgentProjectPath(options.projectPath, i18n.t('group.settings.agentWorkingFolderError', { ns: 'messaging' }))
     const avatar = options.avatar?.trim() || null
 
-    const specialFocus = options.specialFocus?.trim() || null
     const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<{
       id: string
       gugu_number?: number | null
@@ -417,9 +416,8 @@ export const chatService = {
       p_device_id: options.deviceId,
       p_local_path: projectPath,
       p_prompt_path: null,
-      // @@@1390 继承记忆(缺省 true) + 具体目标 真落库。
-      p_inherit_memory: options.inheritMemory ?? true,
-      p_special_focus: specialFocus
+      // @@@1390 继承记忆(缺省 true)真落库。
+      p_inherit_memory: options.inheritMemory ?? true
     })
     if (error) throw new Error(error.message)
     const rows = data ?? []
