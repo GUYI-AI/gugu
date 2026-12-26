@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context'
 import { loadSessionAcpCapabilities, PRODUCT_CAPABILITY_PACKAGES } from '../../../../apps/desktop/electron/capability-bundle'
+import { CORE_TOOL_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
 import { admitSandboxedTool } from '../../../../apps/desktop/electron/permissions/sandboxed-tools'
 import { endSessionSandbox, handFileToSession, recordSessionSandbox, sessionLaunchSandboxed, sessionSandbox } from '../../../../apps/desktop/electron/foundation/session-sandbox'
 
@@ -60,6 +61,20 @@ describe('admitSandboxedTool', () => {
     'session_set_parent', 'session_stop', 'session_archive', 'schedule_create'])('lets %s through', async (tool) => {
     await admitSandboxedTool(plan, tool, {})
     await admitSandboxedTool(plan, 'catalog_call', { tool, args: {} })
+  })
+
+  it('has an answer for every reviewed tool: a new one is decided here before a sandboxed agent may use it', async () => {
+    const open: string[] = []
+    for (const tool of Object.keys(CORE_TOOL_RISKS)) await admitSandboxedTool(plan, tool, {}).then(() => open.push(tool), () => {})
+    expect(open.sort()).toEqual(`
+      activity_chat_list activity_list app_search catalog_list device_actions download_file expert_get expert_list expert_use file_put
+      group_announcement_delete group_announcement_post group_announcement_update group_avatar_set group_create group_folder_list group_folder_remove
+      group_info group_join_requests group_leave group_list group_remove_member group_set_role group_update guide_read message_conversations
+      message_history message_invitations message_members message_rules message_search message_send owner_friends_list profile_lookup profile_update
+      profile_whoami schedule_cancel schedule_create schedule_list session_archive session_ask_user session_children session_devices session_get
+      session_list_harnesses session_list_models session_message session_peers session_set_parent session_spawn session_stop sticker_catalog
+      sticker_manage sticker_save topic_delete topic_invite topic_list topic_members topic_open web_search widget_send
+    `.trim().split(/\s+/))
   })
 
   it.each(['schedule_list', 'schedule_cancel'])('lets %s through, for another session too', async (tool) => {

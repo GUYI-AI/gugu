@@ -26,7 +26,7 @@ export async function openChecked(path: string, allowed: (path: string) => Promi
 /** A sandboxed session's own folder, the first one in the path: the agent can make more of that name inside it. */
 const OWN_FOLDER = /^.*?\/sandbox-homes\/[^/]+(?=\/)/
 /** A sandboxed session's record beyond this is not read: its agent can write anything there. */
-const LARGEST_RECORD = 256 * 1024 * 1024
+export const LARGEST_RECORD = 256 * 1024 * 1024
 
 /**
  * Opens an engine's record. One of a sandboxed session is read only as an ordinary file of its own folder and of a

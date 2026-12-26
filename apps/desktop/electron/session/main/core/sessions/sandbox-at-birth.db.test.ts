@@ -154,9 +154,9 @@ it('what a killed Gugu left in the place of a file goes at the next start, and n
     return async () => (await readdir(join(root, id))).sort();
   };
   try {
-    // 'left' also has an empty-folder .git (a killed sandbox's sub-folder-project placeholder): it goes too.
-    const left = await place('left', 'boxed', async (file) => { await mkdir(file); await mkdir(join(root, 'left', '.git')); });
-    const filled = await place('filled', 'boxed', async (file) => { await mkdir(file); await writeFile(join(file, 'a'), ''); });
+    // 'left' also has one for each folder that was missing, `.git` of a sub-folder project among them: they go too.
+    const left = await place('left', 'boxed', async (file) => { await mkdir(file); for (const name of ['.git', '.agents', '.claude', '.codex']) await mkdir(join(root, 'left', name)); });
+    const filled = await place('filled', 'boxed', async (file) => { await mkdir(file); await writeFile(join(file, 'a'), ''); await mkdir(join(root, 'filled', '.agents/skills'), { recursive: true }); });
     // 'real' has a .git with content (a real repo): rmdir cannot take it, so it stays; its seeded commondir of just '.'
     // is the one thing swept now (nothing is bound to it at startup), leaving the rest of .git alone.
     const real = await place('real', 'boxed', async (file) => { await writeFile(file, ''); await mkdir(join(root, 'real', '.git')); await writeFile(join(root, 'real', '.git', 'HEAD'), ''); await writeFile(join(root, 'real', '.git', 'commondir'), '.'); });
@@ -166,7 +166,8 @@ it('what a killed Gugu left in the place of a file goes at the next start, and n
     expect(await real()).toEqual(['.git', '.mcp.json', '.x']);
     expect(existsSync(join(root, 'real', '.git', 'commondir'))).toBe(false);
     expect(await readFile(join(root, 'real', '.git', 'HEAD'), 'utf8')).toBe('');
-    for (const kept of [filled, never]) expect(await kept()).toEqual(['.mcp.json', '.x']);
+    expect(await filled()).toEqual(['.agents', '.mcp.json', '.x']);
+    expect(await never()).toEqual(['.mcp.json', '.x']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

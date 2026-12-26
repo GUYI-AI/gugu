@@ -105,14 +105,14 @@ async function clearSeededCommondir(project: string): Promise<void> {
 
 /**
  * A Gugu that was killed leaves the empty folders srt put where a kept path was missing (`sandbox-acp-spawn.ts`). One in
- * the place of a file keeps anyone from making that file. A folder by such a name is only ever that one, and goes only if empty.
+ * the place of a file keeps anyone from making that file. Only empty ones go: a folder with something in it is the person's.
  */
 export async function clearSandboxLeftovers(): Promise<void> {
   const boxed = await db.selectDistinct({ path: workspaces.path }).from(sessions)
     .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId)).where(sql`json_extract(${sessions.config}, '$.sandbox') = 1`);
   // `.git` is one of these: a sub-folder project with no repo of its own gets an empty-folder `.git` placeholder, and
   // rmdir takes it only while empty — a real repo's `.git` has content, a linked-worktree `.git` is a file, both stay.
-  const files = [...projectOrders().filter((name) => name.endsWith('.json')), '.git'];
+  const files = [...projectOrders(), '.git'];
   for (const { path } of boxed) {
     if (!path) continue;
     for (const file of files) await rmdir(join(path, file)).catch(() => {});

@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HarnessStartupError } from '@gugu/session-core/agents/plugins';
 import { openRecord } from '@gugu/core/local/files/openChecked';
 import { dropSandboxHome, prepareSandboxHome, sandboxConfigRoot } from './sandbox-home';
 
@@ -74,6 +75,34 @@ describe('a sandboxed session\'s config folder', () => {
     expect(await readdir(join(config, 'projects/p'))).toEqual(['a.jsonl']);
     expect(await readFile(join(config, 'projects/p/a.jsonl'), 'utf8')).toBe('said');
     expect(await readdir(dirname(config))).toEqual(['config']);
+  });
+
+  it.each([
+    ['the folder of its records', async (source: string) => symlink(join(root, 'outside'), join(source, 'projects'))],
+    ['a folder in them', async (source: string) => { await mkdir(join(source, 'projects')); await symlink(join(root, 'outside'), join(source, 'projects/p')); }],
+  ])('of a fork takes nothing, not even names, from behind a link in the place of %s', async (_what, change) => {
+    const source = await prepareSandboxHome('source', bring());
+    await write(join(root, 'outside/named/a.jsonl'), 'secret');
+    await change(source);
+    const config = await prepareSandboxHome('fork', bring(), { source: 'source', records: ['projects'] });
+    expect((await readdir(config, { recursive: true })).filter((name) => /named|a\.jsonl|projects.p/.test(name))).toEqual([]);
+  });
+
+  it.each([
+    ['is too large', async (file: string) => truncate(file, 257 * 1024 * 1024), '不能从这个会话分叉：它的记录太大了（超过 256 MB）。请新建一个会话，把需要的内容告诉它。'],
+    ['cannot be read', async (file: string) => chmod(file, 0), '不能从这个会话分叉：它的记录有一份读不了。请再试一次，还是不行就新建一个会话。'],
+  ])('of a fork is refused in plain words when a record %s, and the next try starts over', async (_what, change, said) => {
+    const source = await prepareSandboxHome('source', bring());
+    const record = join(source, 'projects/p/a.jsonl');
+    await write(join(source, 'projects/p/0.jsonl'), 'fine');
+    await write(record, 'said');
+    await change(record);
+    const fork = () => prepareSandboxHome('fork', bring(), { source: 'source', records: ['projects'] });
+    await expect(fork()).rejects.toThrow(new HarnessStartupError(said));
+    expect(await readdir(sandboxConfigRoot('fork'))).not.toContain('projects');
+    await rm(record, { force: true });
+    await write(record, 'said');
+    expect(await readFile(join(await fork(), 'projects/p/a.jsonl'), 'utf8')).toBe('said');
   });
 
   it('takes no name that is not a session id', () => {
