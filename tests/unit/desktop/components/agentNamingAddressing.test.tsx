@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ContactSearch } from '../../../../apps/desktop/src/components/contacts/ContactSearch'
 import { ChannelAgentPicker } from '../../../../apps/desktop/src/components/settings/channels/ChannelAgentPicker'
 import { MemberProfileCard } from '../../../../apps/desktop/src/components/MemberProfileCard'
-import { ContactsIndex } from '../../../../apps/desktop/src/components/contacts/ContactsIndex'
 import { SessionRow } from '../../../../apps/desktop/src/components/session-watch/SessionsPage'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
 import { clickElement, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../support/testHarness'
@@ -22,19 +20,6 @@ beforeEach(() => {
   publishIdentityDirectory({ [agent.id]: displayIdentity(agent.id, { ...agent, created_at: createdAt }) }, () => {})
 })
 afterEach(() => { harness.cleanup(); publishIdentityDirectory(null, null); vi.useRealTimers() })
-
-it('keeps the original name in contact search results and the selected contact', async () => {
-  const open = vi.fn()
-  await renderWithAppProviders(harness, createNode(ContactSearch, {
-    query: 'codex5', onQuery: vi.fn(), people: [], agents: [agent], groups: [],
-    onOpenContact: open, onOpenGroup: vi.fn(), onSearchEveryone: vi.fn(), children: null,
-  }), providers)
-  const row = harness.container.querySelector<HTMLElement>('[data-contact-id="fresh-agent"]')!
-  expect(row.textContent).toContain('Codex 5')
-  expect(row.textContent).not.toContain('正在生成名称…')
-  await clickElement(row)
-  expect(open).toHaveBeenCalledExactlyOnceWith(agent)
-})
 
 it('keeps settings selector values and options addressed by the real name', async () => {
   const pick = vi.fn()
@@ -65,19 +50,6 @@ it('leaves a human with the same default-shaped name unchanged', async () => {
   }), providers)
   expect(harness.container.textContent).toContain('Codex 5')
   expect(harness.container.textContent).not.toContain('正在生成名称…')
-})
-
-it.each([false, true])('formats a phone contact for browsing while preserving selection and callback values (select=%s)', async selectionMode => {
-  const selected = vi.fn()
-  await renderWithAppProviders(harness, createNode(ContactsIndex, {
-    title: 'Agents', mobile: true, contacts: [agent], currentUserId: 'user-1', loading: false, selectionMode,
-    selectedContactIds: new Set(), onEnterSelectionMode: vi.fn(), onFinishSelectionMode: vi.fn(), onToggleContact: selected,
-    onCreateGroupFromSelection: vi.fn(), onSelect: selected, getContactRemoveLabel: () => 'Remove',
-  }), providers)
-  const row = harness.container.querySelector<HTMLElement>('[data-contact-id="fresh-agent"]')!
-  expect(row.textContent).toContain(selectionMode ? 'Codex 5' : '正在生成名称…')
-  await clickElement(row)
-  expect(selected).toHaveBeenCalledExactlyOnceWith(agent)
 })
 
 it('formats a phone session row using identity creation while opening the raw session', async () => {

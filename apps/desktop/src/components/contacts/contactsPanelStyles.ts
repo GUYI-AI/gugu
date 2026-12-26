@@ -13,6 +13,9 @@ export const profileBodyClass = 'flex flex-1 items-start justify-center overflow
 // 详情面里的说明/分节标题(内容读文,--font-body)。
 export const detailCaptionClass = 'text-[length:var(--font-body)] text-[var(--muted-fg)]'
 export const detailBlockClass = '!mt-6 max-w-[620px]'
+// 详情面里的一行提示条(加载中/为空/出错):控件高一档,圆角与卡片同 --r。
+export const detailNoticeClass =
+  'flex min-h-[var(--control-h-lg)] items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)] !px-3 text-[length:var(--font-body)] text-[var(--muted-fg)]'
 export const detailPlaceholderClass = 'flex flex-1 items-center justify-center text-sm text-[var(--muted-fg)]'
 export const detailBodyClass = 'flex-1 overflow-y-auto overflow-x-hidden !px-4 !pt-4 !pb-[max(24px,env(safe-area-inset-bottom))]'
 
