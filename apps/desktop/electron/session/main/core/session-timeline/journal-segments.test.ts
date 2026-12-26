@@ -557,3 +557,26 @@ it('inspects journal references against the right source line without touching t
   await expect(readFile(request.checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(inspectJournal('../S', dir, [], true, () => {})).rejects.toThrow('Invalid session id');
 });
+
+it('inspects the last revision in the base unless the main journal replaces that turn', async () => {
+  const { inspectJournal } = await import('@tooling/inspect-journal');
+  const { rollouts, commit, request } = await session();
+  await appendFile(rollouts[0]!, lines(1) + lines(2));
+  await commit(0, turn(1));
+  await commit(0, turn(2));
+  const [head, source, first, second] = await v2();
+  const base = { k: 'base', file: 'S.v2base.jsonl', from: { v1: 'S.jsonl', size: 10 } };
+  const dir = request.journal.roots[0]!;
+  const jsonl = (rows: unknown[]) => rows.map(row => JSON.stringify(row) + '\n').join('');
+  await writeFile(join(dir, base.file), jsonl([{ ...first, turn: encodeJournalTurn(turn(1), false) }, first, second]));
+  await writeFile(journalFile(), jsonl([head, base, source, { ...second, turn: encodeJournalTurn(turn(2, true), false) }]));
+
+  const report: string[] = [];
+  await inspectJournal('S', dir, [], true, line => report.push(line));
+  expect(report).toHaveLength(2);
+  expect(report[0]).toContain('S.v2base.jsonl:2');
+  expect(report[0]).toContain('message:msg_1/text" resolved');
+  expect(report[1]).toContain('S.v2.jsonl:4');
+  expect(report[1]).toContain('q2 (revised)');
+  expect(report[1]).not.toContain('message:msg_2');
+});

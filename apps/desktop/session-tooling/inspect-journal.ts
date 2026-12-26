@@ -48,18 +48,18 @@ async function journalIndex(path: string, sessionId: string, bounds: ReadBounds)
   const sources = new Map<number, Source>();
   const turns = new Map<string, Origin>();
   let base: string | undefined;
-  const read = (file: string) => scan(file, bounds, (raw, number) => {
+  const read = (file: string, mainIds?: ReadonlySet<string>) => scan(file, bounds, (raw, number) => {
     const row = parseJournalLine(raw);
     if (row?.k === 'head' && row.sessionId !== sessionId) throw new Error('Journal belongs to another session');
     if (row?.k === 'source') sources.set(row.seq, row);
     if (row?.k === 'base') base = join(dirname(file), basename(row.file));
     if (row?.k !== 'turn' || !Array.isArray(row.turn?.items)) return;
     const id = row.turn.referenceId === undefined ? row.key : row.turn.id;
-    if (file !== path && turns.has(id)) return;
+    if (mainIds?.has(id)) return;
     turns.set(id, { source: row.src, line: basename(file) + ':' + number, refs: references(row.turn.items) });
   });
   await read(path);
-  if (base) await read(base);
+  if (base) await read(base, new Set(turns.keys()));
   for (const turn of turns.values()) {
     if (turn.source !== undefined && !sources.has(turn.source)) {
       throw new Error(turn.line + ' refers to unknown record ' + turn.source);
