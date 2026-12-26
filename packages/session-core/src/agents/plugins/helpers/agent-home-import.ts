@@ -21,7 +21,7 @@ export * from './agent-home-migration';
 export * from './agent-home-history';
 import { directoryLinkType } from './directory-link';
 import { disk, FILE_LIMIT, linkType, makeDirectory, missing, noLinks, object, parseDocument, replaceFile, snapshot, sorted, stable } from './agent-home-files';
-import { disabledPlugin, missingPluginFiles, pluginContains, pluginHash, pluginItemId, pluginItemName, readPlugins, switchedOn, switchState, writePlugin, writePluginRecords, type PluginPart, type PluginRoot } from './agent-home-plugins';
+import { disabledPlugin, missingPluginFiles, pluginContains, pluginHash, pluginItemId, pluginItemName, readPlugins, switchedOn, switchState, writePlugin, type PluginPart, type PluginRoot } from './agent-home-plugins';
 import { AGENT_HOME_NOT_IMPORTED } from '../../../workspace-server/agent-config/homes';
 
 export const AGENT_HOME_MARKER = '.gugu-agent-home.json';
@@ -486,7 +486,7 @@ async function switchOff(home: ResolvedAgentHome, marker: AgentHomeMarker, name:
   const declarations = pluginDeclarations(home).filter(({ spec }) => spec.enablement);
   const held = await managedPlugin(home, name);
   const disabled = disabledPlugin(declarations, held);
-  await writePluginRecords(home, declarations, name, disabled);
+  await writePlugin(home, declarations, name, disabled, held);
   marker.switches = { ...marker.switches, [name]: false };
   const id = pluginItemId(name);
   if (uninstalled) marker.files[id] = UNINSTALLED;
@@ -612,7 +612,7 @@ async function writePluginItem(
   if (before === item.hash) return;
   if (before && mode !== 'reimport' && !pluginContains(parts, held))
     throw new ManagedConfigurationDiffers('Managed configuration already differs at ' + item.path);
-  await writePlugin(home, managedPlugins(home), pluginDeclarations(home), item.path, parts, signal);
+  await writePlugin(home, pluginDeclarations(home), item.path, parts, held, signal);
 }
 /** What Gugu holds of a plugin, and whether the terminal's has all of it: writing that over it only adds. */
 async function managedPluginState(home: ResolvedAgentHome, name: string, parts: PluginPart[] | undefined, marker: AgentHomeMarker) {

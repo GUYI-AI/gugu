@@ -262,22 +262,22 @@ async function copyTree(files: Files, destination: string, signal?: AbortSignal)
   }
 }
 
-/** The new directory is complete before it takes the old one's place; without `files` the old one goes. */
-async function replaceDirectory(home: ResolvedAgentHome, target: string, files: Files | undefined, signal?: AbortSignal) {
-  const staged = join(home.shadowHome, `.gugu-import-${randomUUID()}`), previous = `${staged}.previous`;
+type PluginWrite = { stage: string; undo: (() => Promise<void>)[] };
+
+async function move(write: PluginWrite, from: string, to: string) {
+  await disk.rename(from, to);
+  write.undo.push(() => disk.rename(to, from));
+}
+
+/** Keep the old tree until all the records for this plugin have been published. */
+async function replaceDirectory(
+  write: PluginWrite, home: ResolvedAgentHome, target: string, files: Files, signal?: AbortSignal,
+) {
+  const staged = join(write.stage, randomUUID());
   await makeDirectory(home, dirname(target));
-  try {
-    if (files) await copyTree(files, staged, signal);
-    const existing = await statOrNull(target);
-    if (existing) await disk.rename(target, previous);
-    try { if (files) await disk.rename(staged, target); }
-    catch (error) {
-      if (existing) await disk.rename(previous, target);
-      throw error;
-    }
-  } finally {
-    for (const path of [staged, previous]) await disk.rm(path, { recursive: true, force: true });
-  }
+  await copyTree(files, staged, signal);
+  if (await statOrNull(target)) await move(write, target, staged + '.previous');
+  await move(write, staged, target);
 }
 
 /** Puts `value` in a registry under `name`, in the shape `members` reads; undefined takes the member out. */
@@ -302,7 +302,7 @@ function setMember(document: Record<string, unknown>, { entries, nameField }: Pl
 }
 
 async function writeRegistry(
-  home: ResolvedAgentHome, path: string, declarations: readonly PluginDeclaration[], name: string, parts: readonly PluginPart[],
+  write: PluginWrite, home: ResolvedAgentHome, path: string, declarations: readonly PluginDeclaration[], name: string, parts: readonly PluginPart[],
 ) {
   const target = join(home.configRoot, path);
   await makeDirectory(home, dirname(target));
@@ -322,39 +322,60 @@ async function writeRegistry(
   // @@@verbatim - when Gugu's copy comes out equal to the terminal's whole file, keep that file's own bytes.
   const bytes = source && stable(source.document) === stable(document) ? source.bytes
     : path.endsWith('.toml') ? toml.stringify(document) : `${JSON.stringify(document, null, 2)}\n`;
-  await replaceFile(home, target, existing, bytes, 0o600);
+  const published = Buffer.from(bytes);
+  const backup = join(write.stage, randomUUID());
+  if (existing) await disk.writeFile(backup, existing, { mode: 0o600, flag: 'wx' });
+  await replaceFile(home, target, existing, published, 0o600);
+  write.undo.push(async () => {
+    const current = await snapshot(home.configRoot, target);
+    if (!current?.equals(published)) throw new Error('Plugin registry changed during rollback');
+    if (existing) await disk.rename(backup, target);
+    else await disk.unlink(target);
+  });
 }
 
-/**
- * Brings Gugu's records of one plugin to the terminal's (`parts`) in the registries of `declarations` only, taking out
- * those the terminal no longer has. No file is copied or removed.
- */
-export async function writePluginRecords(
-  home: ResolvedAgentHome, declarations: readonly PluginDeclaration[], name: string, parts: readonly PluginPart[],
-): Promise<void> {
-  const registries = declarations.filter(({ spec }) => spec.entries !== undefined);
-  for (const path of new Set(registries.map((declaration) => declaration.path))) {
-    await writeRegistry(home, path, registries.filter((declaration) => declaration.path === path), name, parts);
-  }
-}
-
-/**
- * Makes what Gugu holds of one plugin equal to `parts`. Files land before the records that point at them; records of
- * other plugins in the same registry are left as they are.
- */
-export async function writePlugin(
-  home: ResolvedAgentHome, managed: PluginRoot, declarations: readonly PluginDeclaration[], name: string,
-  parts: readonly PluginPart[], signal?: AbortSignal,
-): Promise<void> {
-  const held = (await readPlugins(managed, declarations, { name, signal })).plugins.get(name) ?? [];
+async function publishPlugin(
+  write: PluginWrite, home: ResolvedAgentHome, declarations: readonly PluginDeclaration[], name: string,
+  parts: readonly PluginPart[], held: readonly PluginPart[], signal?: AbortSignal,
+) {
+  const obsolete: string[] = [];
   for (const declaration of declarations.filter(({ spec }) => spec.directories)) {
     const mine = (part: PluginPart): part is Files => part.kind === 'files' && part.key === partKey(declaration);
     const files = parts.find(mine), current = held.find(mine);
-    // A record may name another directory for the newer copy: the old one goes once the new one is there.
     const moved = !!current && files?.at.join('/') !== current.at.join('/');
     if (files && current && !moved && digest(files) === digest(current)) continue;
-    if (files) await replaceDirectory(home, join(home.configRoot, declaration.path, ...files.at), files, signal);
-    if (moved) await replaceDirectory(home, current.root, undefined, signal);
+    if (files) await replaceDirectory(write, home, join(home.configRoot, declaration.path, ...files.at), files, signal);
+    if (moved) obsolete.push(current.root);
   }
-  await writePluginRecords(home, declarations, name, parts);
+  const registries = declarations.filter(({ spec }) => spec.entries !== undefined);
+  for (const path of new Set(registries.map((declaration) => declaration.path))) {
+    await writeRegistry(write, home, path, registries.filter((declaration) => declaration.path === path), name, parts);
+  }
+  // Retire a moved folder only after its registry points at the new one.
+  for (const path of obsolete) {
+    await makeDirectory(home, dirname(path));
+    await move(write, path, join(write.stage, randomUUID()));
+  }
+}
+
+/** Undo this plugin's changes in reverse order so a failed update can be retried from the same baseline. */
+export async function writePlugin(
+  home: ResolvedAgentHome, declarations: readonly PluginDeclaration[], name: string,
+  parts: readonly PluginPart[], held: readonly PluginPart[], signal?: AbortSignal,
+): Promise<void> {
+  const stage = await disk.mkdtemp(join(home.shadowHome, '.gugu-import-'));
+  const write: PluginWrite = { stage, undo: [] };
+  try {
+    await publishPlugin(write, home, declarations, name, parts, held, signal);
+  } catch (error) {
+    const failures: unknown[] = [];
+    for (const undo of write.undo.reverse()) {
+      try { await undo(); } catch (failure) { failures.push(failure); }
+    }
+    // On rollback failure the staged directory may hold the last good copy.
+    if (failures.length) throw new AggregateError([error, ...failures], 'Plugin rollback failed. Backups retained at ' + stage);
+    await disk.rm(stage, { recursive: true, force: true });
+    throw error;
+  }
+  await disk.rm(stage, { recursive: true, force: true });
 }

@@ -97,10 +97,16 @@ export function linkType(source: string, target: string) {
 /** The new content takes the file's place in one step, and only while the file still is what `existing` was read from. */
 export async function replaceFile(home: ResolvedAgentHome, target: string, existing: Buffer | null, bytes: Buffer | string, mode: number): Promise<void> {
   const temporary = `${target}.${randomUUID()}`;
-  await disk.writeFile(temporary, bytes, { mode, flag: 'wx' });
+  let written = false;
   try {
+    await disk.writeFile(temporary, bytes, { mode, flag: 'wx' });
+    written = true;
     const current = await snapshot(home.configRoot, target);
     if (existing ? !current?.equals(existing) : current) throw new Error('Managed configuration changed; review the differences before importing');
     await disk.rename(temporary, target);
-  } finally { await disk.rm(temporary, { force: true }); }
+  } catch (error) {
+    // A failed write can leave a partial file. An exclusive create that met an existing file owns nothing.
+    if (written || (error as NodeJS.ErrnoException).code !== 'EEXIST') await disk.rm(temporary, { force: true });
+    throw error;
+  }
 }

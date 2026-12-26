@@ -1002,3 +1002,87 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     expect(await loaded(home, 'claude')).toEqual(['tool']);
   });
 });
+
+async function failRegistryWrite(home: ResolvedAgentHome, registry: string) {
+  const target = join(home.configRoot, registry);
+  const move = disk.rename;
+  const fault = vi.spyOn(disk, 'rename').mockImplementation(async (from, to) => {
+    if (to === target) throw new Error('registry write failed');
+    await move(from, to);
+  });
+  try { await expect(follow(home)).rejects.toThrow('registry write failed'); }
+  finally { fault.mockRestore(); }
+}
+
+describe('a failed plugin update remains eligible for automatic sync', () => {
+  it.each([false, true])('restores the complete Claude plugin when the registry fails (also disable: %s)', async disable => {
+    const home = await agentHome('claude'), user = home.userConfigRoot, managed = home.configRoot;
+    const registry = 'plugins/installed_plugins.json', key = 'tool@market';
+    const old = 'plugins/cache/market/tool/1.0.0', next = 'plugins/cache/market/tool/2.0.0';
+    await claudePlugins(user, { [key]: '1.0.0' });
+    await importAgentHome(home, everything);
+    const settings = await text(managed, 'settings.json');
+    const installed = await text(managed, registry);
+    await put(user, old + '/.orphaned_at', '1');
+    await claudePlugins(user, { [key]: '2.0.0' });
+    if (disable) await put(user, 'settings.json', { theme: 'dark', enabledPlugins: { [key]: false } });
+
+    await failRegistryWrite(home, registry);
+
+    expect(await text(managed, registry)).toBe(installed);
+    expect(await text(managed, 'settings.json')).toBe(settings);
+    expect(await text(managed, old + '/skills/use/SKILL.md')).toBe('tool@market 1.0.0');
+    expect(await exists(managed, next)).toBe(false);
+    expect(await pluginStates(home)).toEqual({ [key]: 'userChanged' });
+    await follow(home);
+    expect((await json(managed, registry)).plugins[key][0].installPath).toBe(join(managed, next));
+    expect(await text(managed, next + '/skills/use/SKILL.md')).toBe('tool@market 2.0.0');
+    expect((await json(managed, 'settings.json')).enabledPlugins[key]).toBe(!disable);
+    expect(await pluginStates(home)).toEqual({ [key]: 'unchanged' });
+  });
+
+  it('removes a partial registry write and follows the next version without manual intervention', async () => {
+    const home = await agentHome('claude'), user = home.userConfigRoot, managed = home.configRoot;
+    const registry = join(managed, 'plugins/installed_plugins.json');
+    await claudePlugins(user, { 'tool@market': '1.0.0' });
+    await importAgentHome(home, everything);
+    await put(user, 'plugins/cache/market/tool/1.0.0/.orphaned_at', '1');
+    await claudePlugins(user, { 'tool@market': '2.0.0' });
+    const write = disk.writeFile;
+    const fault = vi.spyOn(disk, 'writeFile').mockImplementation(async (path, bytes, options) => {
+      if (!String(path).startsWith(registry + '.')) return write(path, bytes, options);
+      await write(path, '{', options);
+      throw new Error('partial registry write');
+    });
+    try { await expect(follow(home)).rejects.toThrow('partial registry write'); }
+    finally { fault.mockRestore(); }
+
+    expect(await disk.readdir(dirname(registry))).not.toContainEqual(expect.stringMatching(/^installed_plugins[.]json[.]/));
+    expect(await text(managed, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md')).toBe('tool@market 1.0.0');
+    await put(user, 'plugins/cache/market/tool/2.0.0/.orphaned_at', '1');
+    await claudePlugins(user, { 'tool@market': '3.0.0' });
+    await follow(home);
+    expect((await json(managed, 'plugins/installed_plugins.json')).plugins['tool@market'][0].version).toBe('3.0.0');
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'unchanged' });
+  });
+
+  it('keeps the old Kimi folder and removes the unregistered copy when the install path changes', async () => {
+    const home = await agentHome('kimi'), user = home.userConfigRoot, managed = home.configRoot;
+    const registry = 'plugins/installed.json', old = 'plugins/managed/tool', next = old + '~1a2b3c4d';
+    await layouts.kimi.install(user, 'tool', '1.0.0');
+    await importAgentHome(home, everything);
+    await put(user, next + '/skills/use/SKILL.md', '2.0.0');
+    await put(user, registry, { version: 1, plugins: [{ id: 'tool', root: join(user, next), enabled: true }] });
+
+    await failRegistryWrite(home, registry);
+
+    expect((await json(managed, registry)).plugins[0].root).toBe(join(managed, old));
+    expect(await text(managed, old + '/skills/use/SKILL.md')).toBe('1.0.0');
+    expect(await exists(managed, next)).toBe(false);
+    expect(await pluginStates(home)).toEqual({ tool: 'userChanged' });
+    await follow(home);
+    expect(await text(managed, next + '/skills/use/SKILL.md')).toBe('2.0.0');
+    expect(await exists(managed, old)).toBe(false);
+    expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
+  });
+});
