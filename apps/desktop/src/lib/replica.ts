@@ -118,6 +118,8 @@ type Definition<A extends unknown[], V> = {
    * already hold a value are read again when it starts: what changed while nobody listened.
    */
   watch?: {
+    /** A surface replacing another in the same commit can keep this feed. Its start already revalidates stored entries. */
+    shareDuringCommit?: boolean
     group?: (...args: Later<A>) => unknown
     start: (owner: string, ...args: Later<A>) => () => void
   }
@@ -328,13 +330,16 @@ const feedsOf = new WeakMap<Query, string[]>()
 
 function followWatch(query: Query, delta: 1 | -1): void {
   const [name, owner, ...args] = query.queryKey as [string, string, ...unknown[]]
-  if (!definitions.get(name)?.watch) return
+  const watch = definitions.get(name)?.watch
+  if (!watch) return
   if (delta > 0) {
     const id = holdFeed(name, owner, args)
     feedsOf.set(query, [...(feedsOf.get(query) ?? []), id])
   } else {
     const id = feedsOf.get(query)?.pop()
-    if (id) releaseFeed(id)
+    if (!id) return
+    if (watch.shareDuringCommit) queueMicrotask(() => releaseFeed(id))
+    else releaseFeed(id)
   }
 }
 
@@ -821,6 +826,10 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
   const options = (key: QueryKey) => ({
     queryKey: key,
     staleTime: definition.fresh ?? 0,
+    // The first observer starts the feed and revalidates the group (holdFeed). A second surface joins it.
+    ...(definition.watch?.shareDuringCommit ? {
+      refetchOnMount: (query: Query) => query.state.isInvalidated || query.state.status === 'error',
+    } : {}),
     gcTime: keepOf(key),
     retry: mayTryAgain(definition, key),
     ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),

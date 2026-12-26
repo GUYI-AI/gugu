@@ -52,7 +52,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   /** My list as it is drawn (@@@list-view); the ref is ahead of the render by at most one. */
   const [chats, setChats] = useState<ChatItem[]>([])
   const chatsRef = useRef<ChatItem[]>(chats)
-  const publishChats = useCallback((rows: ChatItem[]) => { chatsRef.current = rows; setChats(rows) }, [])
   const [identitiesById, setIdentitiesById] = useState<ReturnType<typeof imSelectors.identitiesById>>({})
   const [profilesById, setProfilesById] = useState<ReturnType<typeof imSelectors.profilesById>>({})
   const [activeChatId, setActiveChatIdState] = useActiveChatTransitionState()
@@ -66,6 +65,11 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const unreadNavigationRef = useRef<ReturnType<typeof useChatUnreadStreamNavigation> | null>(null)
   // Account facts/read ownership are shared; history and navigation belong to each presenter.
   const { cache } = useChatWindowCache(userId, chatsRef)
+  const publishChats = useCallback((rows: ChatItem[]) => {
+    chatsRef.current = rows
+    cache.releaseIfUnlisted()
+    setChats(rows)
+  }, [cache])
   const startConversationRef = useRef<(chatId: string) => () => void>(() => () => undefined)
   const subscribeChatWindow = useCallback<ChatConversationAccess['subscribe']>((chatId, listener, viewport) =>
     cache.subscribe(chatId, listener, () => startConversationRef.current(chatId), viewport), [cache])
@@ -108,10 +112,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }, [cache])
   const memberReadPorts = useCallback((chatId: string) => ({
     setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, joins?: (prev: Record<string, number>) => Record<string, number>) => {
+      // An off-screen channel keeps only messages current. The roster seed follows the account's seat events.
+      if (!cache.isObserved(chatId)) return
       const view = cache.view(chatId)
       cache.patchView(chatId, { memberReadSeqs: update(view.memberReadSeqs), ...(joins ? { memberJoinSeqs: joins(view.memberJoinSeqs) } : {}) })
     },
-    readMemberReadSeqs: () => cache.view(chatId).memberReadSeqs,
+    readMemberReadSeqs: () => cache.isObserved(chatId) ? cache.view(chatId).memberReadSeqs : {},
   }), [cache])
   const getImRepository = useCallback(async (): Promise<AccountImRepository> => {
     if (!userId) throw new Error('Cannot open IM repository without an account')
@@ -158,6 +164,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const stopOffering = userId ? provideImRepositoryOpener(userId, { open: getImRepository, now: () => imRepositoryRef.current }) : undefined
     return () => {
       imRepositoryScope.disposed = true
+      chatsRef.current = []
       stopOffering?.()
       requests.done('account open')
       accountRef.current?.stop()
@@ -327,13 +334,14 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     }
     const stop = attachChatLine({
       userId, chatId, ready: getImRepository, noteCommittedMessages: inView, current: () => inView(chatId), ...memberReadPorts(chatId),
-      open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
+      open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled && cache.isObserved(chatId),
         painted: () => cache.patchView(chatId, { loading: false }), ready: () => {
           if (stored && !cancelled && generation) void openingCalls.refresh(chatId, undefined, generation)
           stored = false
           ready()
         } })),
       failed: (error) => {
+        cache.releasePrevious(chatId)
         if (!isLifecycleCancellation(error)) console.error('[ChatStore] conversation line error', error)
         ready(error instanceof Error ? error : new Error(String(error)))
       },
@@ -357,6 +365,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }, [readChatWindow, setActiveChatIdState])
 
   onRemovedRef.current = (chatId) => {
+    cache.releasePrevious(chatId)
     dropTextDraft(chatId)
     dropDraftAttachments(chatId) // @@@draft-attachment (#1872) - drop queued attachments alongside the draft
     if (activeChatIdRef.current === chatId) setActiveChatId(null)

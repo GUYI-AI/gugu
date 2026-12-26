@@ -76,7 +76,8 @@ export function OneLineQuote({ sender, senderPrivate, text, label, onOpen, end, 
       snapCutName(name)
       seen = keyOf()
     }
-    resnap(true)
+    // The initial resize is delivered after layout, before paint. Measuring each name during the React
+    // commit instead forces layout of the entire message list while its rows are still being installed.
     // The name's own box changes height with its font size, so observing it catches a new text scale.
     const observer = new ResizeObserver(() => resnap(false))
     observer.observe(line)
