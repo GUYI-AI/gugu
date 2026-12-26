@@ -8,7 +8,6 @@ vi.mock('../session-extension-services', () => ({
 vi.mock('./live-window-sources', () => ({
   readLiveWindowSources: async () => [{ id: 'page', type: 'task-page' }],
 }));
-vi.mock('../browser/held-task-page', () => ({ heldTaskPage: vi.fn() }));
 vi.mock('./projection-remote-admit', () => ({ admitRemoteProjection: vi.fn() }));
 vi.mock('./session-app-page-host', () => ({
   sessionTaskPage: vi.fn(),
@@ -19,7 +18,6 @@ import { events, nativeSessionScreen } from '../session-extension-services';
 import { liveWindowController } from './live-window-controller';
 import { answerTaskPageRequest, setTaskPageWindow } from './task-page-window';
 import { sessionTaskPage } from './session-app-page-host';
-import { heldTaskPage } from '../browser/held-task-page';
 
 it('does not connect a task page if its lease ends while loading the connector', async () => {
   const lease = new AbortController();
@@ -46,7 +44,6 @@ it('does not connect a task page if its lease ends while loading the connector',
 it('has the window draw a page the account process does not hold', async () => {
   const asked: string[] = [];
   setTaskPageWindow(async request => { asked.push(request.op); return null; });
-  vi.mocked(heldTaskPage).mockReturnValue({ id: 'page', signal: new AbortController().signal });
   vi.mocked(sessionTaskPage).mockReturnValue({ id: 'page', signal: new AbortController().signal });
   vi.mocked(nativeSessionScreen).mockClear();
   try {
@@ -56,6 +53,28 @@ it('has the window draw a page the account process does not hold', async () => {
     await vi.waitFor(() => expect(asked).toEqual(['watch', 'send', 'unwatch']));
     expect(nativeSessionScreen).not.toHaveBeenCalled();
   } finally { setTaskPageWindow(null); }
+});
+
+it('keeps what a viewer elsewhere is sent for the account process to fetch', async () => {
+  const close = vi.fn();
+  let draw: (packet: unknown) => void = () => {};
+  vi.mocked(nativeSessionScreen).mockResolvedValue((async (_session: string, _page: unknown, packet: (value: unknown) => void) => {
+    draw = packet;
+    return { receive: vi.fn(), close, control: vi.fn() };
+  }) as never);
+  vi.mocked(events.emit).mockClear();
+
+  await answerTaskPageRequest({ op: 'watch', watchId: 'away', sessionId: 'task', elsewhere: { presentation: false } }, 'account-a');
+  const first = answerTaskPageRequest({ op: 'next', watchId: 'away' }, 'account-a');
+  draw('frame');
+  expect(await first).toEqual([{ packet: 'frame' }]);
+  const last = answerTaskPageRequest({ op: 'next', watchId: 'away' }, 'account-a');
+  await answerTaskPageRequest({ op: 'unwatch', watchId: 'away' }, 'account-a');
+
+  expect(await last).toEqual([]);
+  expect(await answerTaskPageRequest({ op: 'next', watchId: 'away' }, 'account-a')).toBeNull();
+  expect(events.emit).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it('sends the picture from the window to its own renderer until it is given up', async () => {
