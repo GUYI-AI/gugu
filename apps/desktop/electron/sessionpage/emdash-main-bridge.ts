@@ -15,14 +15,9 @@ export { resolveLocalAcpSpawnContext } from '../session/main/core/acp/transport/
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
-export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult } from './password-beta-delivery'
+export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult, tellLapsedPasswordRequests } from './password-beta-delivery'
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
-/** A session of this process was archived or deleted. */
-export function onSessionGone(listener: (sessionId: string) => void): void {
-  sessionEvents.on('session:archived', listener)
-  sessionEvents.on('session:deleted', listener)
-}
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
@@ -52,7 +47,6 @@ import type { AppAccountRequest } from '@main/core/apps/app-workspace-account'
 import { mayRunPasswordCommand } from '../password-vault/account-runs'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { events } from '@main/lib/events'
-import { sessionEvents } from '@main/core/sessions/session-events'
 import type { EventDefinition } from '@shared/lib/ipc/events'
 // The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
 // In an account's own process the host binds the window's instead (password-vault/desktop-host-wiring.ts).
@@ -162,8 +156,6 @@ export {
   // function`。#3873 把动作接进 main.ts 时没同步这里,于是打包版的 app_* 从那天起就
   // 全是坏的(dev 上实证)。
   runEmdashExtensionAction,
-  // #6387 系统交给咕咕的 gugu://ext/… 链接。同上一条教训:漏在这里只会在有人点链接时才发现。
-  openEmdashLink,
   // #6387 每条会话开场时读:已启用扩展带来的 MCP 程序与 skill。
   emdashAppAgentContributions,
   // #6615 扩展网关经它调 main 托管的扩展程序。

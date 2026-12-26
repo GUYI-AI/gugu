@@ -136,7 +136,7 @@ type CommonEnvelopeFacts = {
   viaApp?: string | null
   /** 已安排到点（route `scheduled`，#7221）：是它自己排的哪一条 —— 那条的标题。人看的投递卡上也写它。 */
   schedule?: string | null
-  /** App 的事(route `app`):这件事在 App 工具里的名字。系统通知(route `system`):`branch` = 文件夹换了分支,对话里画成一行(BranchNotice)。 */
+  /** App 的事(route `app`):这件事在 App 工具里的名字。系统通知(route `system`):`branch` = 文件夹换了分支,对话里画成一行(BranchNotice);`ask` = 这条会话向本人提的请求有了结局,之后的回复是对本人说的。 */
   ref?: string | null
   /** App 的事(route `app`):怎么回,App 自己写。 */
   arrival?: string | null
@@ -975,7 +975,7 @@ export function buildExtensionEnvelope(input: {
  * 咕咕系统 adapter（#6593）：咕咕自己要告诉这条会话的一件事。发信方就是咕咕，与聊天里的系统消息同一个
  * 名字与锚（`Gugu` / `system:gugu`）；它不来自任何聊天，所以没有 chat 那几格。
  */
-export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; context?: string; at: string; ref?: 'branch' }): string {
+export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; context?: string; at: string; ref?: 'branch' | 'ask' }): string {
   return renderDeliveryEnvelope({
     route: 'system',
     ...(input.ref ? { ref: input.ref } : {}),
@@ -993,9 +993,10 @@ export function buildSystemNoticeEnvelope(input: { messageId: string; content: s
  * 与锚），不挂聊天、没有人可回；与通知不同，它**是**要做的事 ⇒ `mode="task"`，arrival 写「照做」，❌ 沿用通知那句「不是请求」。
  * `context` 放这件事要用到的现场事实（比如和主人的私聊 id），放在信封那一格，❌ 拼进正文。
  */
-export function buildSystemTaskEnvelope(input: { messageId: string; content: string; context?: string; at: string }): string {
+export function buildSystemTaskEnvelope(input: { messageId: string; content: string; context?: string; at: string; ref?: 'ask' }): string {
   return renderDeliveryEnvelope({
     route: 'system',
+    ...(input.ref ? { ref: input.ref } : {}),
     from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),

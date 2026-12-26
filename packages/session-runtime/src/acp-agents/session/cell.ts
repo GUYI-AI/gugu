@@ -39,6 +39,7 @@ import type {
   TranscriptTurn,
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp';
+import { helpLinkSchema } from '@gugu/session-core/acp';
 import {
   providerRejectedMissingSession,
   AcpTranscriptParser,
@@ -1878,12 +1879,15 @@ export class SessionCell {
     // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
     // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
     const requeued = this.requeuedAfterTokenBoundary;
+    // The link is kept once, on the outcome: the turn keeps the rest of the end event.
+    const { helpLink, ...meta } = event._meta ?? {};
+    const foreground = event._meta ? { ...event, _meta: meta } : event;
     const classified = classifyTurnFailure({ at: 'prompt', providerId: this.deps.providerId,
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-      credentialRefusal: this.credentialRefusal });
+      credentialRefusal: this.credentialRefusal, helpLink: helpLinkSchema.safeParse(helpLink).data });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-    if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+    if (this.endWork(classified.outcome, { foreground, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }
 

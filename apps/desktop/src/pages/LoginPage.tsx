@@ -7,6 +7,7 @@ import { authService } from '../lib/auth'
 import { AccountKeptError } from '../lib/accountKeptError'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
+import type { GoogleLoginFailure } from '../lib/account/googleLoginFlow'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import loginIllustration from '@/assets/illustrations/buddy-48.svg'
@@ -59,13 +60,18 @@ function loginFormError({ askingEmail, showExpiry, error, sendError, expiryMessa
   return error || (showExpiry ? expiryMessage : '')
 }
 
+function showLoginExpiry(status: string, registering: boolean) {
+  return status === 'expired' && !registering
+}
+
+/** A suspended account is said the same way however it signed in. */
+function googleFailureCopy(failure: Exclude<GoogleLoginFailure, 'cancelled'>) {
+  return failure === 'suspended' ? 'auth.accountSuspended' as const : `auth.google.${failure}` as const
+}
+
 function selectField(input: HTMLInputElement | null) {
   input?.focus()
   input?.select()
-}
-
-function showPhoneLoginExpiry(mobile: boolean, status: string, registering: boolean) {
-  return mobile && status === 'expired' && !registering
 }
 
 /** `overWindow`: the dialog over a signed-in window, which signs in on the server in use and cannot change it. No
@@ -189,7 +195,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
           <GoogleMark />{t(googleRunning && !googleFinishing ? 'auth.google.cancel' : 'auth.google.signIn')}
       </Button>}
       {googleRunning && <p role="status" className="gugu-auth-status">{t(google.phase === 'authorizing' ? 'auth.google.waiting' : 'auth.google.exchanging')}</p>}
-      {google.failure && google.failure !== 'cancelled' && <LoginError message={t(`auth.google.${google.failure}`)} />}
+      {google.failure && google.failure !== 'cancelled' && <LoginError message={t(googleFailureCopy(google.failure))} />}
       {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
       {offersGoogle && <AuthDivider />}
       </Fold>
@@ -208,7 +214,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const form = () => {
     const askingEmail = step === 'email'
     const formError = loginFormError({
-      askingEmail, showExpiry: showPhoneLoginExpiry(mobile, authStatus, registering),
+      askingEmail, showExpiry: showLoginExpiry(authStatus, registering),
       error, sendError: otpSend.error, expiryMessage: t('auth.sessionExpired'),
     })
     const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !email : otpSend.phase !== 'sent' || otpCode.length !== 6)
@@ -252,7 +258,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     </div>}
     {!own.addressing && !own.server && officialNotes()}
     {!overWindow && step === 'email' && !registering && <OwnServerEntry disabled={otpBlocked || own.joining} />}
-    {!own.addressing && !own.server && other.footer}
+    {!own.addressing && other.footer}
   </div>
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'

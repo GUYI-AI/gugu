@@ -45,13 +45,14 @@ private func read(_ runtime: GuguJavaScriptRuntime, _ input: [String: Any]) thro
             try require(rejected["ok"] as? Bool == false && rejected["code"] as? String == "cloud_protocol_error", "Older/incomplete inbox row fabricated source facts")
         }
         cases.append("missing_client_message_id_identity_or_private_file_columns_are_not_silently_fabricated")
-        // An attachment is delivered as what was sent (name, type, caption) and that this phone cannot open it: never as bytes,
+        // An attachment is delivered as what was sent (name, type, caption) and the link phone_file_read takes: never as bytes,
         // and never refused, since a refused row stays unread and holds every later row of this agent's inbox.
         var file = row; file["content_type"] = "attachment"; file["file_item_id"] = UUID().uuidString.lowercased()
+        let item = file["file_item_id"] as! String
         file["content"] = "[附件] jacket.png"
         let projectedFile = try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": file])
         let fileEnvelope = (projectedFile["data"] as? [String: Any])?["envelope"] as? String ?? ""
-        try require(projectedFile["ok"] as? Bool == true && fileEnvelope.contains("jacket.png") && fileEnvelope.contains("This iPhone cannot open files"), "An attachment row was not delivered with what this phone can say about it")
+        try require(projectedFile["ok"] as? Bool == true && fileEnvelope.contains("jacket.png") && fileEnvelope.contains("gugu-file://\(item)"), "An attachment row was not delivered with what this phone can say about it")
         _ = try GuguIOSInboxDelivery(row: file, projection: projectedFile)
         cases.append("attachment_rows_are_delivered_by_name_without_bytes")
         // A webhook post has no sender: its webhook speaks for it, as the shared reader delivers it.

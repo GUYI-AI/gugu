@@ -13,8 +13,8 @@ import { defaultPermissionPolicy } from '../../../apps/desktop/electron/permissi
 const h = vi.hoisted(() => {
   vi.stubGlobal('__GUGU_TIER__', 'beta')
   return { root: '', keys: undefined as unknown as VaultKeyProtector, person: undefined as unknown as (...args: unknown[]) => Promise<PasswordUiReply>,
-    asks: [] as { view: PasswordRequestView; reject: () => Promise<void>; unanswered: () => boolean }[],
-    mayRun: undefined as unknown as (run: { requestId: string; sessionId: string; start: boolean }) => Promise<unknown>, logged: [] as unknown[] }
+    asks: [] as { view: PasswordRequestView; reject: () => Promise<void>; unanswered: () => boolean; gone: () => Promise<void> }[],
+    mayRun: undefined as unknown as (run: { requestId: string; sessionId: string; start: boolean }) => Promise<unknown>, logged: [] as unknown[], starting: [] as string[], unremembered: false, stopping: undefined as Promise<void> | undefined }
 })
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (_channel: string, answer: typeof h.person) => { h.person = answer } } }))
 vi.mock('../../../apps/desktop/electron/password-vault/system-keys', () => ({ systemVaultKeyProtector: () => h.keys }))
@@ -27,8 +27,10 @@ vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault', ()
   passwordGrantSubjects: () => { throw new Error('no such session') }, passwordRequestPresentation: () => { throw new Error('no such session') },
   windowWorkspaceRequest: () => ({ passwordRun: h.mayRun }),
 }))
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({
-  openPasswordRequest: async (view: PasswordRequestView, reject: () => Promise<void>, unanswered: () => boolean) => { h.asks.push({ view, reject, unanswered }) } }))
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => h.stopping,
+  RUN_RESULT_LOST: '它可能已经跑了一部分',
+  passwordRunStarting: async (_sessionId: string, requestId: string) => { if (h.unremembered) throw new Error('database is locked'); h.starting.push(requestId) },
+  openPasswordRequest: async (view: PasswordRequestView, reject: () => Promise<void>, unanswered: () => boolean, gone: () => Promise<void>) => { h.asks.push({ view, reject, unanswered, gone }) } }))
 import * as window from '../../../apps/desktop/electron/password-vault/beta-host'
 import { mayRunPasswordCommand } from '../../../apps/desktop/electron/password-vault/account-runs'
 import { createServerPasswordAgent } from '../../../apps/desktop/electron/password-vault/server-agent'
@@ -41,7 +43,7 @@ const page = { webContents: { mainFrame: {}, send() {} }, isDestroyed: () => fal
 type Told = { result: RunEnded; output?: RunOutput | { error: string } }
 let shown: string | null, linked: boolean, told: Told[], refused: string | null, sent: string[], runs: string[]
 let slow: (payload: unknown) => Promise<void> | undefined, asking: () => Promise<void> | undefined
-let broken: PromiseWithResolvers<never>, gone: (sessionId: string) => void, execute: BetaRunHost['execute']
+let broken: PromiseWithResolvers<never>, execute: BetaRunHost['execute']
 
 /** The link: JSON both ways, and what waits on it fails when it closes. */
 const callWindow = async (payload: unknown) => {
@@ -56,7 +58,7 @@ function breakLink() { linked = false; broken.promise.catch(() => {}); broken.re
 const agent = () => createServerPasswordAgent({
   ownerId: async () => a, thisDevice: async () => device, desktops: async () => [device], call: (_device, payload) => callWindow(payload),
   describe: () => ({ agentName: '研究助理', sessionTitle: '查用量' }), deliver: async () => {}, deliverSave: async () => {}, home: () => h.root, privateLogin: null,
-  runs: { refusal: async () => { await asking(); return refused }, deliver: async (result, output) => { told.push({ result, ...(output ? { output } : {}) }) }, onSessionGone: listener => { gone = listener } },
+  runs: { refusal: async () => { await asking(); return refused }, deliver: async (result, output) => { told.push({ result, ...(output ? { output } : {}) }) } },
 })
 const person = (command: PasswordUiCommand) => h.person({ sender: page.webContents, senderFrame: page.webContents.mainFrame }, shown, command)
 const cards = async () => { const reply = await person({ type: 'snapshot' }); return reply.ok ? reply.snapshot.runs ?? [] : [] }
@@ -76,7 +78,7 @@ async function onCard(process = agent(), command?: string) {
 beforeEach(async () => {
   slow = asking = () => undefined
   shown = a; linked = true; told = []; refused = null; sent = []; runs = []; broken = Promise.withResolvers<never>()
-  h.asks.length = h.logged.length = 0
+  h.asks.length = h.logged.length = h.starting.length = 0; h.unremembered = false; h.stopping = undefined
   h.mayRun = run => mayRunPasswordCommand(run)
   execute = async (command, _cwd, env, _signal, started) => { started(); runs.push(command); return { exitCode: 0, signal: null, stdout: `got ${env.KEY}`, stderr: env.KEY! } }
   h.root = await mkdtemp(join(await realpath(tmpdir()), 'password-window-run-'))
@@ -107,6 +109,15 @@ describe('password_run of an Agent whose account has its own process: the window
     expect(await allow(requestId)).toMatchObject({ ok: true })
     expect(await heard()).toMatchObject({ result: { decision: 'allowed', request: { requestId, sessionId } }, output: { exitCode: 0, stdout: 'got ••••', stderr: '••••' } })
     expect(await cards()).toEqual([])
+    expect(h.starting).toEqual([requestId])
+  })
+
+  it('runs nothing that could not first be remembered as started', async () => {
+    const { requestId } = await onCard()
+    h.unremembered = true
+    await allow(requestId)
+    expect(await heard()).toMatchObject({ output: { error: expect.any(String) as string } })
+    expect(runs).toEqual([])
   })
 
   it('keeps the value out of the link, the logs, the errors and the disk of the account', async () => {
@@ -131,7 +142,7 @@ describe('password_run of an Agent whose account has its own process: the window
     refused = 'This session no longer exists.'
     await allow(requestId)
     expect(await heard()).toMatchObject({ result: { decision: 'allowed', notRun: true }, output: { error: refused } })
-    expect(runs).toEqual([])
+    expect([runs, h.starting]).toEqual([[], []])
   })
 
   it('takes one yes once, however often it is given while the session is asked', async () => {
@@ -191,7 +202,7 @@ describe('password_run of an Agent whose account has its own process: the window
   // What the window is told may still be on its way when the person says yes there.
   it.each([
     ['a no where the session is', () => h.asks.at(-1)!.reject(), 'rejected'],
-    ['the session archived', async () => { gone(sessionId) }, 'invalidated'],
+    ['the session archived', () => h.asks.at(-1)!.gone(), 'invalidated'],
   ] as const)('starts nothing after %s, even when the yes on the card comes before the window hears of it', async (_name, endHere, decision) => {
     const { requestId } = await onCard(), late = Promise.withResolvers<void>()
     slow = payload => (payload as { op?: string }).op === 'runEnd' ? late.promise : undefined
@@ -209,13 +220,13 @@ describe('password_run of an Agent whose account has its own process: the window
     asking = () => looked.promise
     await allow(requestId)
     expect(h.asks[0]!.unanswered()).toBe(false)
-    gone(sessionId)
+    void h.asks[0]!.gone()
     looked.resolve()
     expect(await heard()).toMatchObject({ result: { decision: 'invalidated' } })
     expect(runs).toEqual([])
   })
 
-  it('does not call a running command ended when its session is archived, nor when the link then breaks', async () => {
+  it('does not call a running command ended by a no that came too late, nor when the link then breaks', async () => {
     execute = async (command, _cwd, _env, signal, started) => {
       started(); runs.push(command)
       await new Promise(resolve => signal.addEventListener('abort', resolve))
@@ -224,20 +235,16 @@ describe('password_run of an Agent whose account has its own process: the window
     const { requestId } = await onCard()
     await allow(requestId)
     await vi.waitFor(() => expect(runs).toHaveLength(1))
-    gone(sessionId)
     await h.asks[0]!.reject()
     breakLink()
     const { result, output } = await heard()
     expect(result).toMatchObject({ decision: 'allowed' })
-    expect((output as { error: string }).error).toMatch(/part of it may have run/)
+    expect((output as { error: string }).error).toMatch(/可能已经跑了一部分/)
   })
 
-  it('takes the card away when the session is archived or deleted, and only that session\'s', async () => {
+  it('takes the card away when the session is archived or deleted', async () => {
     await onCard()
-    gone(randomUUID())
-    await new Promise(resolve => setImmediate(resolve))
-    expect(await cards()).toHaveLength(1)
-    gone(sessionId)
+    await h.asks[0]!.gone()
     expect(await heard()).toMatchObject({ result: { decision: 'invalidated' } })
     expect(await cards()).toEqual([])
   })
@@ -250,8 +257,10 @@ describe('password_run of an Agent whose account has its own process: the window
     expect(runs).toEqual([])
   })
 
-  it.each([['the link breaks', async () => breakLink()], ['another account is shown', async () => { shown = b; await window.passwordVaultOwnerChanged(b) }]])(
-    'stops a running command with what it started when %s', async (_name, change) => {
+  it.each([['the link breaks', async () => breakLink(), 'allowed'], ['another account is shown', async () => { shown = b; await window.passwordVaultOwnerChanged(b) }, 'allowed'],
+    // Restored within the moment that takes, the session hears it: part of the command may have run.
+    ['its session is archived or deleted', () => h.asks[0]!.gone(), 'allowed']] as const)(
+    'stops a running command with what it started when %s', async (_name, change, decision) => {
       const pids = join(h.root, 'pids')
       execute = runPasswordCommand
       const { requestId } = await onCard(agent(), `sleep 60 & echo $! $$ > ${pids}; wait`)
@@ -261,9 +270,21 @@ describe('password_run of an Agent whose account has its own process: the window
       const alive = () => running.filter(pid => { try { return process.kill(pid, 0) } catch { return false } })
       await vi.waitFor(() => expect(alive()).toEqual([]), { timeout: 10_000 })
       const { result, output } = await heard()
-      expect(result).toMatchObject({ decision: 'allowed' })
+      expect(result).toMatchObject({ decision })
       expect(result.notRun).toBeUndefined()
-      expect((output as { error: string }).error).toMatch(/part of it may have run|was stopped/)
+      if (decision === 'allowed') expect((output as { error: string }).error).toMatch(/可能已经跑了一部分|was stopped/)
+    })
+
+  it.each([['the link breaks', async () => breakLink()], ['another account is shown', async () => { shown = b; await window.passwordVaultOwnerChanged(b) }]])(
+    'leaves the telling to the next start when %s because the process is stopping', async (_name, change) => {
+      const stays = Promise.withResolvers<void>()
+      h.stopping = stays.promise
+      await onCard()
+      await change()
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(told).toEqual([])
+      stays.resolve()
+      expect(await heard()).toMatchObject({ result: { decision: 'invalidated' } })
     })
 
   it('masks a value printed in two pieces and on stderr, and cuts what is too long for the Agent', async () => {

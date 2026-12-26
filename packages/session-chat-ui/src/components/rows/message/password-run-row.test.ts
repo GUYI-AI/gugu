@@ -154,4 +154,28 @@ it('says first that an allowed command did not run', () => {
   expect(says({})).toBe('Allowed');
   expect(says({ notRun: true })).toBe('The command did not run · Allowed');
   expect(says({ notRun: true, note: 'go on' })).toBe('The command did not run · Allowed: go on');
+  expect(says({ ran: 'completed' })).toBe('Completed · Allowed');
+  expect(says({ ran: 'failed', note: 'go on' })).toBe('Failed · Allowed: go on');
+});
+
+it('shows the command without being asked, and where the vault is not only offers to turn the request down', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const onRefuse = vi.fn(async () => {});
+  const dispose = render(() => createComponent(PasswordRunCard, { request: { ...result.request, requestId: 'r' }, onRefuse }), host);
+  expect(host.querySelector('[data-run-command]')!.textContent).toContain('echo "$KEY"');
+  expect(host.querySelector('[role=status]')!.textContent).toBe('Answer on the computer that runs it');
+  const answers = [...host.querySelectorAll<HTMLButtonElement>('.gg-ask-answers button')];
+  expect(answers.map(button => button.textContent)).toEqual(['Deny']);
+  answers[0]!.click();
+  expect(onRefuse).toHaveBeenCalledOnce();
+  dispose(); host.remove();
+});
+
+it('says a run is running, with nothing left to answer', () => {
+  const host = document.createElement('div');
+  const dispose = render(() => createComponent(PasswordRunCard, { request: { ...result.request, requestId: 'r', running: true }, onRefuse: async () => {} }), host);
+  expect(host.querySelector('[role=status]')!.textContent).toBe('Running');
+  expect(host.querySelector('.gg-ask-answers')).toBeNull();
+  dispose();
 });
