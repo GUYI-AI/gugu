@@ -4,6 +4,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
 import { Avatar } from '@/components/Avatar'
 import { TopicMark } from '@/components/chat/TopicMark'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
@@ -103,6 +104,7 @@ describe('the assistant', () => {
 })
 
 it('uses the source group disc and initials for topics, following renames and custom pictures', async () => {
+  await page.viewport(1280, 800) // the desktop face; a narrow web window is the phone
   const group = { id: 'design', kind: 'group', name: '设计工作室', first_unread: null, calls: 0 }
   publishChatSummaries([group])
   try {

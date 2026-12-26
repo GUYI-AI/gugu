@@ -39,7 +39,7 @@ function groupAvatarTextLines(text: string): string[] {
 
 const SIZE = 208
 const STROKE = 6.5
-// Below this size the phone uses the group mark.
+// Keep the existing text/mark threshold; two characters fit on one readable line at every text size.
 const TEXT_FROM_PX = 24
 // Color-emoji fallback fonts have wider advances and taller glyph boxes than the text face.
 const fontSizeFor = (text: string, count: number, desktop: boolean) => /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(text)
@@ -56,7 +56,7 @@ const escapeXml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${ch
  */
 export function groupAvatarSvg({ color, strokeColor = color, disc, text = '', px, label }: { color: string; strokeColor?: string; disc?: string; text?: string; px: number; label?: string }): string {
   const desktop = disc !== undefined
-  const lines = !desktop && px < TEXT_FROM_PX ? [] : groupAvatarTextLines(text)
+  const lines = px < TEXT_FROM_PX ? [] : groupAvatarTextLines(text)
   const count = lines.reduce((sum, line) => sum + Array.from(segmenter.segment(line)).length, 0)
   const fontSize = fontSizeFor(lines.join(''), count, desktop)
   const stroke = Math.max(STROKE, (SIZE / px) * (desktop ? 0.875 : 1.5))
