@@ -20,6 +20,11 @@ const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCred
   'team-credits-exhausted': 'serviceUnavailable',
 }
 
+function unavailableKind(reason: ModelAccessFailureReason, cause: unknown): PlatformCredentialUnavailableKind {
+  const cannotPurchase = (cause as { cannotPurchase?: boolean } | null)?.cannotPurchase
+  return reason === 'membership-required' && cannotPurchase ? 'membershipUnbuyable' : CREDENTIAL_UNAVAILABLE_COPY[reason]
+}
+
 export class PlatformCredentialUnavailableError extends Error {
   readonly kind: PlatformCredentialUnavailableKind
   readonly code?: 'credits_exhausted'
@@ -27,7 +32,7 @@ export class PlatformCredentialUnavailableError extends Error {
   constructor(readonly reason: ModelAccessFailureReason, cause: unknown) {
     super(`platform runtime credential could not be reissued: ${reason}`, { cause })
     this.name = 'PlatformCredentialUnavailableError'
-    this.kind = CREDENTIAL_UNAVAILABLE_COPY[reason]
+    this.kind = unavailableKind(reason, cause)
     const stop = edition.funding.stop(cause)
     if (stop) { this.code = 'credits_exhausted'; this.reason_code = stop.reasonCode }
   }
@@ -35,7 +40,7 @@ export class PlatformCredentialUnavailableError extends Error {
 
 /** 一次签发失败对用户意味着什么。控制面的原话只进日志,❌ 不送到 agent 界面上。 */
 export function classifyCredentialIssueFailure(error: unknown): PlatformCredentialUnavailableKind {
-  return CREDENTIAL_UNAVAILABLE_COPY[modelAccessFailureReason(error)]
+  return unavailableKind(modelAccessFailureReason(error), error)
 }
 
 /**
