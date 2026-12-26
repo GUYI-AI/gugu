@@ -157,6 +157,7 @@ export default {
   "account": {
     "switch": "切换账号",
     "switchNote": "退出当前账号，使用其他账号登录。",
+    "switchKeptNote": "换一个账号使用，当前账号保持登录。",
     "occupation": "身份",
     "occupationRequired": "选择「其他」时，请填写你的职业",
     "occupationReadFailed": "无法读取身份信息，请检查网络后重试",

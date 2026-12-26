@@ -157,6 +157,7 @@ export default {
   "account": {
     "switch": "Switch account",
     "switchNote": "Sign out and sign in with another account.",
+    "switchKeptNote": "Use another account. This one stays signed in.",
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",

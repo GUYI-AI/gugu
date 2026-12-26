@@ -939,6 +939,7 @@ export default {
     "spaceKept": "还在原来的账号。刚登录的账号已放进账号菜单，任务结束后可以从那里切换。",
     "spaceList": "这台电脑上登录的账号",
     "spaceSwitch": "切换账号",
+    "spaceSignInAnother": "登录另一个账号",
     "back": "返回",
     "chats": "对话",
     "contacts": "联系人",

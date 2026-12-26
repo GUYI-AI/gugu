@@ -959,6 +959,7 @@ export default {
     "spaceKept": "You are still on the same account. The one you just signed in to is in the account menu: switch to it once your tasks are done.",
     "spaceList": "Accounts signed in on this computer",
     "spaceSwitch": "Switch account",
+    "spaceSignInAnother": "Sign in to another account",
     "back": "Back",
     "chats": "Chats",
     "contacts": "Contacts",
