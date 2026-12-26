@@ -177,7 +177,11 @@ async function launchChild(
     log.error('spawned session did not start; it stays for retry', { sessionId, code: launched.code, error: launched.detail });
     return launched.detail;
   });
-  if (!input.awaitStart) return;
+  if (!input.awaitStart) {
+    // Nobody waits for this start, and it can end after the database closed (quit): a reason that cannot be recorded is logged.
+    void failure.catch((error: unknown) => log.error('could not record why a spawned session did not start', { sessionId, error: String(error) }));
+    return;
+  }
   const reason = await failure;
   // Without an identity there is nothing to answer an App with: it is taken back, not left as an agent the App cannot name.
   if (reason && !await localAgentForSession(sessionId, process.env)) throw new Error(reason);
