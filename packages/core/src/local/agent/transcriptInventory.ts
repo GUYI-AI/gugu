@@ -4,6 +4,7 @@ import { open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises
 import { basename, join, sep } from 'node:path'
 import type { JsonlSearchResult } from './runtimeInfo'
 import { readDeliveryEnvelope } from './deliveryEnvelope'
+import { readQuestionAnswerDelivery } from '../../shared/questionAnswer'
 import { TranscriptAccessError } from './transcriptAccessError'
 import { asRecord, clipTitle, scanRootsOf, type TranscriptFrame, type TranscriptScanOptions, type TranscriptSourceSpec } from './transcriptSource'
 import { allTranscriptSourceSpecs, requireTranscriptSourceSpec } from './transcriptSources'
@@ -147,9 +148,13 @@ export function absorbFrame(digest: TranscriptDigest, frame: TranscriptFrame): v
   }
 }
 
-/** 投递进来的那一轮只取正文:信封是写给 agent 的现场事实,摘句标题、预览与导入要的是这一轮说了什么。 */
+/**
+ * 投递进来的那一轮只取正文:信封是写给 agent 的现场事实,摘句标题、预览与导入要的是这一轮说了什么。
+ * 提问卡的回答块在这里整轮不收:这条路不画回执,收了就是把信封原文当成人说的话。
+ */
 export function readFrame(spec: TranscriptSourceSpec, entry: Record<string, unknown>, view?: 'context'): TranscriptFrame | null {
   const frame = spec.readFrame(entry, view)
+  if (frame?.turn?.role === 'user' && readQuestionAnswerDelivery(frame.turn.content)) return { ...frame, turn: undefined }
   const delivery = frame?.turn?.role === 'user' ? readDeliveryEnvelope(frame.turn.content) : null
   return delivery ? { ...frame, turn: { ...frame!.turn!, content: delivery.body } } : frame
 }
