@@ -77,8 +77,8 @@ function createFollow(first: FollowParams): SessionFollow {
   const id = sessionStreamKey(key)
   const copies = first.client.keeps ? kept : unkept
   let state = initialFollow(newLocalId(), sessionStreams.get()[id] ?? copies.first(key), { reconcileOnSubscribe: first.client.reconcileOnSubscribe })
-  /** What a run holds open: its push listeners, its timers, its reads. Released when the run ends. */
-  const runs = new Map<number, { abort: AbortController; release: Array<() => void>; listening: boolean }>()
+  /** What a run holds open: its push listeners, its one retry, its reads. Released when the run ends. */
+  const runs = new Map<number, { abort: AbortController; release: Array<() => void>; listening: boolean; retry?: ReturnType<typeof setTimeout> }>()
   const runOf = (run: number) => {
     let held = runs.get(run)
     if (!held) runs.set(run, (held = { abort: new AbortController(), release: [], listening: false }))
@@ -160,8 +160,7 @@ function createFollow(first: FollowParams): SessionFollow {
         if (!held.listening) {
           held.listening = true
           held.release.push(client.subscribeSessionEvents(deviceId, subscriptionId, (result) => follow.dispatch({ kind: 'pushed', run, result })))
-          const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) }))
-          if (stopErrors) held.release.push(stopErrors)
+          held.release.push(client.subscribeSessionErrors(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) })))
         }
         return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), (reply) => ({ kind: 'subscribed', run, current: reply?.current === true }), 'loadFailed')
       }
@@ -169,6 +168,7 @@ function createFollow(first: FollowParams): SessionFollow {
         const held = runs.get(effect.run)
         runs.delete(effect.run)
         held?.abort.abort()
+        clearTimeout(held?.retry)
         for (const release of held?.release ?? []) release()
         // 退订是尽力而为:页面已经走了,退订失败只会让宿主多推一会儿给没人听的 subscriptionId。
         void client.unsubscribeSession(deviceId, effect.subscriptionId).catch(() => undefined)
@@ -181,8 +181,11 @@ function createFollow(first: FollowParams): SessionFollow {
           (result) => ({ kind: 'after', run, asked: cursor, result }), 'afterFailed')
       }
       case 'timer': {
-        const timer = setTimeout(() => follow.dispatch({ kind: 'retry', run: effect.run }), effect.ms)
-        runOf(effect.run).release.push(() => clearTimeout(timer))
+        const held = runOf(effect.run)
+        clearTimeout(held.retry)
+        held.retry = setTimeout(() => {
+          if (!effect.seen || document.visibilityState === 'visible') follow.dispatch({ kind: 'retry', run: effect.run })
+        }, effect.ms)
         return
       }
       case 'keep':
