@@ -204,15 +204,6 @@ export interface ProvisionedSessionpageAgent {
   guguAgentUserId: string
   /** Canonical owner-agent DM. Group membership is a separate collaboration fact. */
   chatId: string
-  /**
-   * #5323 这个身份的**会话系统块所需字段**,在铸它的那一步就已经全知道。
-   *
-   * 只在**刚铸出来**的那条路上给:persona 那时必然为空(会话页从不设 persona)。
-   * 复用既有身份的那条路给 `undefined` —— 它的 persona 可能被别处改过,调用方仍需去读一次。
-   * ❌ 别为一个自己 0.4 秒前刚写进库的字段再走一趟网络(真机实测 416 ms,与 #4320 同一类)。
-   * 显示名不在这里(#6490):系统块不写名字,agent 要知道就调 profile_whoami。
-   */
-  agentIdentityFacts?: { specialFocus: string | null }
   /** Dynamic facts for the session system bootstrap: the chat this session belongs to; absent when it belongs to none. */
   chatContext?: SessionpageChatContext
   /**
@@ -579,7 +570,6 @@ async function readBindingOf(
   const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
   return {
     guguAgentUserId: row.gugu_user_id, chatId: directChatId, ...(seat ? { chatContext: seat } : {}),
-    ...(cloudStateByAgent.get(row.gugu_user_id) === 'pending' ? { agentIdentityFacts: { specialFocus: null } } : {}),
     event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
   }
 }
@@ -897,8 +887,6 @@ async function provisionNewSessionpageAgentBinding(
   return {
     guguAgentUserId,
     chatId: directChatId,
-    // 刚铸的身份:persona 必然为空 —— 不必再去库里读。
-    ...(identityCreated ? { agentIdentityFacts: { specialFocus: null } } : {}),
     // The chat answers in the background (admission); until then the seat is unconfirmed.
     ...(birth ? { chatContext: { chatId: birth.chatId, membership: 'unconfirmed' as const } } : {}),
     ...(admission ? { admission } : {}),
