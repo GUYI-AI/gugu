@@ -13,6 +13,8 @@ import type { SessionAppPageFilePayload } from '@shared/extensions/session-app-p
 export type SessionAppPageRect = { x: number; y: number; width: number; height: number };
 
 export interface SessionAppPageNative {
+  /** The lease's id where another process already knows the page by it (task-page-lease-window.ts). */
+  id?: string;
   projectId: string;
   title: string;
   url: string;
@@ -26,6 +28,11 @@ export interface SessionAppPageNative {
   onPresentation?(listener: (value: SessionAppPagePresentation | null) => void): () => void;
   mount?(caller: BridgeCaller, rect: SessionAppPageRect): { layout(rect: SessionAppPageRect): void; close(): void };
 }
+/** What `mount` needs of a leased page. */
+type MountablePage = {
+  id: string; extensionId: string; sessionId: string; closed: boolean; access: { signal: AbortSignal };
+  native: Pick<SessionAppPageNative, 'mount'>; unmount?(): void;
+};
 type RecordOfPage = {
   id: string; owner: number; extensionId: string; sessionId: string; watchId: string;
   native: SessionAppPageNative; closed: boolean; lifetime: AbortController;
@@ -43,6 +50,8 @@ type RecordOfPage = {
 /** App-owned, task-scoped raw page leases. No browser tools or driver policy here. */
 export class SessionAppPages {
   private readonly pages = new Map<string, RecordOfPage>();
+  /** In the window: pages it leases for an account's process, whose App pages are mounted here. */
+  private readonly held = new Map<string, MountablePage>();
   private readonly owners = new Map<number, { live: boolean; controller: AbortController; pending: Set<Promise<void>>; release(): void }>();
   private readonly sessionEpochs = new Map<string, number>();
   private readonly deletedProjects = new Set<string>();
@@ -50,7 +59,7 @@ export class SessionAppPages {
   private readonly closing = new Map<number, Set<Promise<void>>>();
 
   constructor(private readonly authorize: (appId: string) => void,
-    private readonly select: (input: { sessionId: string; url?: string; tab?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
+    private readonly select: (input: { appId: string; sessionId: string; url?: string; tab?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
     private readonly report: (error: unknown) => void = error => log.error('App task page cleanup failed', { error: error instanceof Error ? error.message : String(error) }),
     private readonly files?: (caller: BridgeCaller, refs: unknown, signal: AbortSignal) => Promise<SessionAppPageFilePayload[]>) {}
 
@@ -124,14 +133,14 @@ export class SessionAppPages {
     let admitted: RecordOfPage | undefined;
     try {
       signal.throwIfAborted();
-      native = await this.select({ sessionId: from.sessionId, ...(args.url === undefined ? {} : { url: args.url as string }),
+      native = await this.select({ appId: caller.extensionId, sessionId: from.sessionId, ...(args.url === undefined ? {} : { url: args.url as string }),
         ...(args.tab === undefined ? {} : { tab: args.tab as string }), signal, lifetime: access.signal });
       signal.throwIfAborted();
       if (!owner.live || epoch !== (this.sessionEpochs.get(from.sessionId) ?? 0) || this.deletedProjects.has(native.projectId)) {
         throw new Error('The task page owner changed while acquiring the page');
       }
       const page: RecordOfPage = {
-        id: randomUUID(), owner: caller.pageId, extensionId: caller.extensionId, sessionId: from.sessionId,
+        id: native.id ?? randomUUID(), owner: caller.pageId, extensionId: caller.extensionId, sessionId: from.sessionId,
         watchId: args.watchId, native, access, closed: false, active: 0, calls: new Set(), shownActive: false, lifetime: new AbortController(),
         hear: event => caller.hear({ type: 'taskPage', event }), off: () => {}, listen: () => {},
       };
@@ -268,10 +277,15 @@ export class SessionAppPages {
     if (closePage) await native.closePage!();
   }
 
+  hold(page: MountablePage): () => void {
+    this.held.set(page.id, page);
+    return () => { this.held.delete(page.id); page.unmount?.(); };
+  }
+
   mount(caller: BridgeCaller, args: Record<string, unknown>): void {
     if (caller.kind !== 'page' || !workspaceSession(caller.binding)) throw new Error('A task page mount needs a bound App page');
     this.authorize(caller.extensionId);
-    const page = typeof args.id === 'string' ? this.pages.get(args.id) : undefined;
+    const page: MountablePage | undefined = typeof args.id === 'string' ? this.pages.get(args.id) ?? this.held.get(args.id) : undefined;
     if (!page || page.closed || page.extensionId !== caller.extensionId || page.sessionId !== workspaceSession(caller.binding)) throw new Error('This page is not in the App task');
     page.access.signal.throwIfAborted();
     const rect = args.rect as SessionAppPageRect | undefined;
