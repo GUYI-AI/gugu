@@ -32,6 +32,7 @@ function setup(SERVER_MODE: boolean) {
   if (start < 0 || end < 0) throw new Error('Missing server authentication wiring')
   const { outputText } = ts.transpileModule(`
     const state = { authProvider: null, serverAuth: null }
+    const mainAccount = { adoptSource: (source) => { state.authProvider = source } }
     ${source.slice(start, end)}
     ;state
   `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
