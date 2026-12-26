@@ -23,7 +23,7 @@ export class DirectoryGit {
     private readonly path: string,
     private readonly gitDir: string,
     private readonly git: Pick<IGitRuntime, 'openRepository'>,
-    private readonly files: Pick<IFileSystem, 'stat'>,
+    private readonly files: Pick<IFileSystem, 'stat' | 'readDirectory'>,
     private readonly settings: ProjectSettingsProvider,
     /** Runs when the repository opens; what it returns runs when it closes. */
     private readonly onOpen: (repository: IGitRepository) => (() => void) | void = () => {}
@@ -43,6 +43,9 @@ export class DirectoryGit {
       return undefined;
     }
     if (this.held) return this.held.unit;
+    // git does not see an empty `.git`; a sandbox has one in the project while it runs (`@@@stand-ins`).
+    const entries = await this.files.readDirectory(this.gitDir);
+    if (entries.success && !entries.data.length) return undefined;
     const lease = await this.git.openRepository(this.path);
     const repository = new GitRepositoryService(lease.value, this.settings);
     const fetch = new GitRepositoryFetchService(repository, () => repository.getBaseRemote(), () => sandboxRunsIn(this.path));
