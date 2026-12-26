@@ -10,6 +10,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async (importOriginal) => (
 }))
 
 import { publishRendererSession } from '@/lib/sessionPublication'
+import { billingLinksAvailable } from '@/lib/session/appLinks'
 import '@/lib/billing/purchase'
 import { accountCannotPurchase, accountCanPurchase } from '@/lib/billing/purchaseFact'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -33,11 +34,13 @@ describe('whether the signed-in account is offered a purchase', () => {
     await vi.waitFor(() => expect(accountCannotPurchase()).toBe(true))
     expect(accountCanPurchase()).toBe(false)
     const refused = upsell()
+    expect(billingLinksAvailable()).toBe(false)
 
     answers(true)
     signIn('personal-account')
     await vi.waitFor(() => expect(accountCanPurchase()).toBe(true))
     expect(accountCannotPurchase()).toBe(false)
+    expect(billingLinksAvailable()).toBe(true)
     expect(upsell()).not.toBe(refused)
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(['can_purchase', 'can_purchase'])
   })

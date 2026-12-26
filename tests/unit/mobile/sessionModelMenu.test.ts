@@ -6,6 +6,8 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { PLATFORM_RATE_KEY } from '@/session/shared/platform-model-labels'
 import { createModelName, createModelOptions, sessionModelView } from '@/components/session-watch/session-model-menu'
 
+vi.mock('@/lib/billing/purchase', () => ({ useAccountCanPurchase: () => true }))
+
 // 手机与桌面都用咕咕模型在前的单列表。咕咕条目使用目录名称和倍率，切换仍共用 planModelSwitch。
 
 const codexModelSetting: LiveSettingCapability = {

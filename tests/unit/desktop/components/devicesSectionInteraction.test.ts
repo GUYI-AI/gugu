@@ -15,6 +15,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallStartResponse, type ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
 const retryMatch = vi.hoisted(() => vi.fn(async (_deviceId: string) => true))
 const restartNow = vi.hoisted(() => vi.fn(async (_deviceId: string, _version: string, _confirmedRpc: boolean) => ({ requested: true })))
+vi.mock('@/lib/billing/purchase', () => ({ useAccountCanPurchase: () => true }))
 vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch, restartServerVersionNow: restartNow, readServerVersionSwitchBusyAgents: async () => undefined }))
 const archiveBoundAgent = vi.hoisted(() => vi.fn())
 const hostSessions = vi.hoisted(() => ({

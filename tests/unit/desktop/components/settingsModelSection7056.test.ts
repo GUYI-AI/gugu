@@ -4,6 +4,7 @@ import { notifyManager as readModelNotify } from '@tanstack/react-query'
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { clickElement, createNode, createReactHarness, typeInto, waitForCondition } from '../../../support/testHarness'
 
+vi.mock('@/lib/billing/purchase', () => ({ useAccountCanPurchase: () => true }))
 vi.mock('../../../../apps/desktop/src/components/sessionpage/SessionSettingsSection', () => ({
   SessionSettingsSection: () => createNode('div', { 'data-testid': 'settings-auxiliary-models' }),
 }))
