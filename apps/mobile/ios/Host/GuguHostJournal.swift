@@ -398,6 +398,10 @@ final class GuguHostJournal {
                     "details": ["source": "native_journal_recovery", "requestId": call?["requestId"] ?? NSNull()]])
             }
         }
+        // Nothing is saved after a stop, so the reply it cut off is missing here. The runtime tells the model what this record means.
+        if job["status"] as? String == "cancelled", let last = result.last, last["role"] as? String != "assistant" {
+            result.append(["role": "assistant", "content": [[String: Any]](), "stopReason": "aborted", "timestamp": Int64(Date().timeIntervalSince1970 * 1000)])
+        }
         return result
     }
 
