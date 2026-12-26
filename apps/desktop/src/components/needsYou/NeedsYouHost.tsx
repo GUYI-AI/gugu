@@ -52,11 +52,11 @@ const bellOrder = (a: NotificationEntry, b: NotificationEntry) => b.at - a.at
 
 /**
  * Whether the host says this very occurrence is over (the only way it changes an entry: unread to read). An error: its
- * session was seen there and is still that failure (the same time). A wait: its session has done something since. A
- * session not listed says nothing.
+ * session was seen there and is still that failure (the same time). A wait: its session has done something since. Either:
+ * its session was archived or deleted, so a list newer than the entry (`relisted`) does not have it.
  */
-function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary | undefined): boolean {
-  if (!session) return false
+function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary | undefined, relisted: boolean): boolean {
+  if (!session) return relisted
   const status = sessionReading(session)?.status
   const at = Date.parse(session.lastInteractedAt ?? '') || 0
   return entry.tone === 'error' ? session.unseen === false && status === 'error' && at === entry.at : at > entry.at
@@ -69,9 +69,11 @@ function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary
 function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
   const seen = useRef(new Map<string, readonly SessionpageSessionSummary[]>())
   useEffect(() => {
+    const relisted = new Set<string>()
     for (const host of hosts) {
       if (!host.journal || seen.current.get(host.deviceId) === host.sessions) continue
       seen.current.set(host.deviceId, host.sessions)
+      relisted.add(host.deviceId)
       refreshAgentEvents(host.deviceId, host.machine, after => host.phoneHost
         ? invokePhoneHost<AttentionPage>(host.deviceId, 'sessions.attentionEvents', [after])
         : machineRpc(host.deviceId, host.local).sessions.attentionEvents(after))
@@ -81,7 +83,7 @@ function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
     batchEntries(() => {
       for (const entry of readEntries()) {
         if (entry.kind !== 'agent' || entry.read || !entry.agent || !listed.has(entry.agent.deviceId)) continue
-        if (overOnHost(entry, byKey.get(`${entry.agent.deviceId}/${entry.agent.sessionId}`))) markEntryRead(entry.key)
+        if (overOnHost(entry, byKey.get(`${entry.agent.deviceId}/${entry.agent.sessionId}`), relisted.has(entry.agent.deviceId))) markEntryRead(entry.key)
       }
     })
   })

@@ -377,6 +377,29 @@ it('a wait is read once its task has moved on, and still says what it was', asyn
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
 })
 
+it('the wait and the failure of a session that was archived or deleted are read: its host no longer lists it', async () => {
+  const stays = sessionRow('stays')
+  state.sessions = [sessionRow('waits'), sessionRow('failed', 'error'), stays]
+  await mount(); await open()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('3')
+  state.sessions = [stays]
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+  expect(rows().map(line => line.dataset.sessionLine).sort()).toEqual(['failed', 'stays', 'waits'])
+})
+
+it('a wait the host recorded after the list it gave last stays unread: that list does not know its session yet', async () => {
+  journal.events = [{ event_id: 'new', seq: 1, at: Date.now(), session_id: 'new', status: 'needs_user', detail: 'approval', unseen: true, title: 'new', agentUserId: 'new' }]
+  state.sessions = []
+  await mount()
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+  state.sessions = [sessionRow('new')]
+  journal.recorded.add('new/needs_user/0')
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+})
+
 // The bell's opening and closing re-render the two slots that swap places, not the conversation list (it is the frame's
 // biggest component on a busy account); its keyboard walk reads the bell when a key comes.
 it('opening and closing the phone bell does not re-render the conversation list', async () => {
