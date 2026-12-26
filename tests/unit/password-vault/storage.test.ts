@@ -170,7 +170,6 @@ describe('local encrypted vault: storage and lifecycle', () => {
     expect(() => vault.list(stranger)).toThrow(VaultError)
     await setup(vault)
     expect(() => vault.readAudit({ kind: 'person', ownerId: owner })).toThrow(VaultError)
-    expect(() => vault.clearAudit(stranger)).toThrow(VaultError)
   })
   it('refuses authenticated-ciphertext corruption and does not overwrite it', async () => {
     const { vault, dependencies } = await fixture(); await setup(vault); await vault.lock()
@@ -212,14 +211,13 @@ describe('local encrypted vault: storage and lifecycle', () => {
 })
 
 describe('private encrypted audit and failure receipts', () => {
-  it('records only structured metadata, encrypted on disk, for owner-only read/clear', async () => {
+  it('records only structured metadata, encrypted on disk, for the owner only to read', async () => {
     const { vault, root } = await fixture(); await setup(vault)
     const receipt = await vault.appendAudit(event(), { effectPossible: false }); expect(receipt.status).toBe('recorded')
     const records = await vault.readAudit(person); expect(records.some(record => record.action === 'request')).toBe(true)
     expect((await bytesUnder(root)).some(bytes => bytes.includes('"action":"request"'))).toBe(false)
-    await vault.clearAudit(person); expect((await vault.readAudit(person)).map(record => record.action)).toEqual(['clear'])
     // Lock drops in-memory keys only; the owner's next read reopens without a person step.
-    await vault.lock(); expect((await vault.readAudit(person)).map(record => record.action)).toEqual(['clear', 'lock'])
+    await vault.lock(); expect((await vault.readAudit(person)).map(record => record.action).sort()).toEqual(['lock', 'request', 'setup'])
   })
   it('makes repeated audit event ids idempotent and rejects changed-event reuse', async () => {
     const { vault } = await fixture(); await setup(vault)
@@ -228,21 +226,13 @@ describe('private encrypted audit and failure receipts', () => {
     expect((await vault.readAudit(person)).filter(item => item.id === input.id).length).toBe(1)
     expect((await vault.appendAudit({ ...input, outcome: 'cancelled' }, { effectPossible: false })).status).toBe('unavailable')
   })
-  it('lets only the local owner clear damaged encrypted audit', async () => {
-    const { vault, dependencies } = await fixture(); await setup(vault); await vault.lock()
-    const directory = join(dependencies.root, hash(owner), 'audit'), files = await readdir(directory)
-    await writeFile(join(directory, files[0]), '{broken', { mode: 0o600 })
-    expect(await vault.readAudit(person)).toHaveLength(files.length - 1)
-    expect(() => vault.clearAudit(stranger)).toThrow(VaultError)
-    await vault.clearAudit(person)
-    expect((await vault.readAudit(person)).map(record => record.action)).toEqual(['clear'])
-  })
   it('does not write a record over a damaged one of the same id, and other damaged ones keep nothing from being saved', async () => {
     const { vault, dependencies } = await fixture(); await setup(vault)
     const input = event(); expect((await vault.appendAudit(input, { effectPossible: false })).status).toBe('recorded')
     const directory = join(dependencies.root, hash(owner), 'audit'), own = (await readdir(directory)).find(file => file.includes(input.id))!
     await writeFile(join(directory, own), '{broken', { mode: 0o600 })
     await vault.save(person, randomUUID(), canaryInput())
+    expect(new Set((await vault.readAudit(person)).map(record => record.action))).toEqual(new Set(['setup', 'add']))
     expect((await vault.appendAudit(input, { effectPossible: false })).status).toBe('unavailable')
     expect(await readFile(join(directory, own), 'utf8')).toBe('{broken')
   })
@@ -267,6 +257,16 @@ describe('private encrypted audit and failure receipts', () => {
     await mine.vault.appendAudit(event(), { effectPossible: false })
     expect((await mine.vault.readAudit(person)).map(record => record.action)).toEqual(['request'])
     expect(await readdir(records(mine))).toEqual(expect.arrayContaining(copies)); expect(await readdir(records(mine))).toHaveLength(3)
+  })
+  it('cleans up once for all that one sync brings', async () => {
+    const mine = await fixture(), other = await fixture(); await setup(mine.vault); await setup(other.vault)
+    const records = (one: typeof mine) => join(one.dependencies.root, hash(owner), 'audit'), [theirs] = await readdir(records(other))
+    const old = theirs!.replace(/^\d{13}/, '1500000000000')
+    await writeFile(join(records(mine), old), await readFile(join(records(other), theirs!)), { mode: 0o600 })
+    const read = vi.spyOn(VaultDisk.prototype, 'read')
+    await mine.vault.syncApply(person, Array.from({ length: 5 }, () => ({ id: randomUUID(), value: { ...canaryInput(), name: '', accountSecret: false, fields: [], grants: [], sites: [] } })))
+    expect(read.mock.calls.filter(([path]) => path.endsWith(old))).toHaveLength(1)
+    expect((await mine.vault.readAudit(person)).filter(record => record.action === 'add')).toHaveLength(5)
   })
   it('rejects page/error/query payloads rather than persisting them in encrypted or generic logs', async () => {
     const { vault } = await fixture(); await setup(vault)

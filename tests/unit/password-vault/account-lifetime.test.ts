@@ -27,6 +27,14 @@ describe('password vault native account lifetime', () => {
     expect(f.dispose).toHaveBeenCalledExactlyOnceWith({ ownerId: 'A' })
     expect(f.lifetime.current).toBe(value)
   })
+  it('ends the account opened in between when a slow opening of the one before it comes back', async () => {
+    const f = fixture(), a = get(f.lifetime); await f.entered.get('A')!.promise
+    f.owner('B'); const b = { ownerId: 'B' }; f.pending.get('B')!.resolve(b); expect(await get(f.lifetime)).toBe(b)
+    f.owner('A'); const value = { ownerId: 'A' }; f.pending.get('A')!.resolve(value)
+    expect(await a).toBe(value)
+    expect(f.dispose).toHaveBeenCalledExactlyOnceWith(b)
+    expect(f.lifetime.current).toBe(value)
+  })
   it('closure waits for an unpublished A and its disposal while allowing B to finish independently', async () => {
     const f = fixture(), a = get(f.lifetime), disposal = Promise.withResolvers<void>()
     const rejectedA = expect(a).rejects.toThrow('unavailable')

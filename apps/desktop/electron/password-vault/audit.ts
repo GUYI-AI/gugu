@@ -54,10 +54,4 @@ export class EncryptedVaultAudit {
       return record
     } finally { bytes.fill(0) }
   }
-  async clear(): Promise<void> {
-    // Validate every entry before the first removal. Clearing cannot imply secure erase of filesystem backups.
-    const files = await this.files()
-    for (const file of files) { const bytes = await this.disk.read(`${this.owner}/audit/${file}`); bytes?.fill(0) }
-    for (const file of files) await this.disk.remove(`${this.owner}/audit/${file}`)
-  }
 }
