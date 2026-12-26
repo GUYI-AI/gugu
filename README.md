@@ -128,7 +128,7 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
 
 **Can I self-host Gugu?**
-Yes; for now you build the client from source. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+Yes. Install the backend, then choose **Connect to your own Gugu** on the app's sign-in screen. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
 
 **Where do agents run? Do I need a public IP?**
 On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.
