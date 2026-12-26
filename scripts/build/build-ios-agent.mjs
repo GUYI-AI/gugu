@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { copyMobileRuntimeNotices } from './mobile-runtime-notices.mjs'
 import { assertRegionInput, regionAliases } from '../region/region.mjs'
+import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../packages/core/src/cloud/serverMachineHealth.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const tooling = resolve(process.env.GUGU_IOS_TOOLING_ROOT ?? root)
@@ -49,7 +50,8 @@ for (const notice of notices) {
   if (!notice.files.length) throw new Error(`${notice.name}: packaged runtime has no license body`)
 }
 await writeFile(join(out, 'licenses/npm-packages.json'), JSON.stringify(notices, null, 2) + '\n')
-const manifest = { protocolVersion: 1, piVersion: '1.4.0', sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length,
+const manifest = { protocolVersion: 1, piVersion: '1.4.0', remoteProtocol: REMOTE_PROTOCOL_VERSION, minimumClientProtocol: MIN_CLIENT_PROTOCOL,
+  sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length,
   entrypoint: 'apps/mobile/runtime/ios/agent.mjs', inputs }
 await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
 console.log(JSON.stringify({ ...manifest, inputs: inputs.length }))
