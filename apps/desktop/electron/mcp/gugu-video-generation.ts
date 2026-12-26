@@ -9,7 +9,7 @@ export const videoGenerationArgs = z.object({
   model: z.string().trim().min(1).max(128).optional()
     .describe('From session_list_models with output_modalities video; omit for the default. Name another only when asked.'),
   options: z.record(z.string(), z.unknown()).optional()
-    .describe('Model-specific fields, passed as they are; not resolution or duration.'),
+    .describe('Model-specific fields, passed as they are; not resolution, size or duration. Portrait: { ratio: "9:16" }.'),
 }).strict()
 
 export const videoArtifact = z.object({
