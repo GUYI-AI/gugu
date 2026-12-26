@@ -549,7 +549,7 @@ function workspaceFilesFromRpc() {
   const exports = {} as { workspace: typeof import('../../rpc').rpcRouter.workspace };
   runInNewContext(outputText, {
     exports, createRPCNamespace, createWorkspaceFileSystemController,
-    gitWorktreeController: {}, editorBufferController: {},
+    gitWorktreeController: {}, editorBufferController: {}, heldScriptsController: {},
     require: (specifier: string) => {
       if (specifier === './core/apps/app-files') return chatFiles;
       throw new Error(`Unexpected workspace RPC dependency: ${specifier}`);

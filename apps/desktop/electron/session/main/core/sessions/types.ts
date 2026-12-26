@@ -10,7 +10,9 @@ export interface SessionProvider {
     initialPrompt?: string,
     /** spec session-fork-share: source provider session id, passed only to the initial
      * fork spawn. Later spawns resume the forked child session. */
-    forkFromProviderSessionId?: string
+    forkFromProviderSessionId?: string,
+    /** A person asked for this very start (Retry), not a page that is there or a message that came. */
+    byPerson?: boolean
   ): Promise<void>;
   /** Accept an exact ordinary-message command; not-ready proves that no bytes were accepted. */
   sendMessage?(

@@ -5,8 +5,11 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HarnessStartupError } from '@gugu/session-core/agents/plugins';
 import { openRecord } from '@gugu/core/local/files/openChecked';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
 import { dropSandboxHome, prepareSandboxHome, sandboxConfigRoot } from './sandbox-home';
 
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 let root: string, shared: string;
 const bring = () => ['CLAUDE.md', 'skills'].map((name) => join(shared, name));
 const write = async (file: string, text = '') => { await mkdir(dirname(file), { recursive: true }); await writeFile(file, text); };

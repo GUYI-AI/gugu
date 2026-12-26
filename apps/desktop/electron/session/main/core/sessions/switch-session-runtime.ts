@@ -14,7 +14,7 @@ import {
   type SessionRuntime,
 } from '@shared/core/sessions/sessions';
 import { sessionRowInProject } from './session-row-in-project';
-import { SANDBOX_CHAT_ONLY } from '../../../../foundation/session-sandbox';
+import { sessionHostCopy } from '../host-copy';
 
 /**
  * 把**已经存在的这条会话**换成另一种展示重开(spec session-runtime-switch):
@@ -66,7 +66,7 @@ export async function switchSessionRuntime(
     );
   }
 
-  if (row.config.sandbox && runtime === 'pty') throw new Error(SANDBOX_CHAT_ONLY);
+  if (row.config.sandbox && runtime === 'pty') throw new Error(sessionHostCopy().sandbox.chatOnly);
 
   // spawn 时同一道闸,提前到这里:这一家有没有目标那条腿。
   // 连 harness 都没记下的会话直接抛 —— 那种记录连「起哪条腿」都答不上来,❌ 不猜一个默认家。

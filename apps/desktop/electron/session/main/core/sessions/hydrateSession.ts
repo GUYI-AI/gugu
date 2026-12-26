@@ -12,6 +12,9 @@ import { sessionLife } from './session-life';
 import { recordAbsent } from '../session-timeline/session-rows';
 import { sessionEngine } from './session-process';
 
+/** Sessions a person asks to start right now: Retry is the only `origin` a page sends. */
+const askedByPerson = new Set<string>();
+
 /**
  * Bring a session up for whoever asked (a page opening it, a restart, a delivery waking it). Life owns the start of a
  * session it owns: this asks Life and waits for the run to come up or fail; ACP never waits here (its page reads Life).
@@ -23,6 +26,7 @@ export async function hydrateSession(
 ): Promise<void> {
   const row = await sessionRowInProject(projectId, sessionId);
   if (row.runtime === 'acp') return;
+  if (origin) askedByPerson.add(sessionId);
   try {
     await sessionLife().startAndAwait(sessionId, origin === 'retry' ? 'retry' : 'user-open');
   } catch (error) {
@@ -32,6 +36,8 @@ export async function hydrateSession(
       throw new Error(guguCatalogReasonCode('previous-terminal-stopped'));
     }
     throw error;
+  } finally {
+    askedByPerson.delete(sessionId);
   }
 }
 
@@ -89,7 +95,8 @@ export async function spawnPtySession(
       undefined,
       isResuming,
       opening ? config?.initialPrompt : undefined,
-      forkSource
+      forkSource,
+      askedByPerson.has(sessionId)
     );
     // It resumed, so the record is there: a "missing" mark from an earlier start no longer holds (the ACP host does the
     // same once its session id comes back).

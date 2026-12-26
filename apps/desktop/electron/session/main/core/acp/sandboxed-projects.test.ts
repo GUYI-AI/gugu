@@ -6,8 +6,11 @@ import { join } from 'node:path';
 import { gitErrorMessage } from '@gugu/session-core/git';
 import { createGitExec } from '@gugu/session-core/git/git-env';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
 import { rememberSandboxedProject, requireTrustedGit, sandboxedAround } from './sandboxed-projects';
 
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 const STATUS = ['status', '--porcelain'];
 let root: string, project: string, program: string;
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -87,7 +90,7 @@ describe('git in a project a sandbox has run in', () => {
     const folder = await make();
     await run(folder, STATUS, false).catch(() => {});
     expect(ran()).toBe(true);
-    await expect(run(folder, STATUS)).rejects.toThrow(/咕咕没有跑这条 git.*单独的 git 设置/);
+    await expect(run(folder, STATUS)).rejects.toThrow(/咕咕没有运行这条 git 命令.*单独的 git 设置/);
     expect(ran()).toBe(false);
   });
 
@@ -101,7 +104,7 @@ describe('git in a project a sandbox has run in', () => {
     await make(other);
     await run(other, STATUS, false).catch(() => {});
     expect(ran()).toBe(true);
-    await expect(run(other, STATUS)).rejects.toThrow('不是普通的文件夹');
+    await expect(run(other, STATUS)).rejects.toThrow('不是普通文件夹');
     expect(ran()).toBe(false);
   });
 
@@ -120,7 +123,7 @@ describe('git in a project a sandbox has run in', () => {
     git(app, 'init', '-q', 'n');
     git(join(app, 'n'), 'commit', '-q', '--allow-empty', '-m', 'one');
     git(join(root, 'big'), 'add', 'app/n');
-    await expect(run(join(root, 'big'), ['add', '-A'])).rejects.toThrow(`${app}/n 用的是单独的 git 设置`);
+    await expect(run(join(root, 'big'), ['add', '-A'])).rejects.toThrow(`${app}/n 有自己单独的 git 设置`);
   });
 
   it('is refused for what a person starts while a submodule named in the index has settings of its own', async () => {
@@ -131,7 +134,7 @@ describe('git in a project a sandbox has run in', () => {
     git(n(), 'config', 'filter.z.clean', program);
     await run(project, STATUS);
     for (const args of [['add', '-A'], ['commit', '-m', 'x'], ['switch', '-c', 'other'], ['pull']]) {
-      await expect(run(project, args)).rejects.toThrow(`${n()} 用的是单独的 git 设置`);
+      await expect(run(project, args)).rejects.toThrow(`${n()} 有自己单独的 git 设置`);
     }
     expect(ran()).toBe(false);
   });
@@ -162,7 +165,7 @@ describe('a link in the git folder of such a project', () => {
     const before = await readFile(outside());
     await link(name);
     await writeFile(join(project, 'a.txt'), 'changed\n');
-    await expect(run(project, args)).rejects.toThrow(new RegExp(`${name} 是一个链接，指向 ${outside()}`));
+    await expect(run(project, args)).rejects.toThrow(new RegExp(`${name} 是指向 ${outside()} 的链接`));
     expect(await readFile(outside())).toEqual(before);
     await run(project, args, false).catch(() => {});
     expect(await readFile(outside())).not.toEqual(before);
@@ -178,7 +181,7 @@ describe('a link in the git folder of such a project', () => {
     await unlink(join(old, '.git/description'));
     await symlink(outside(), join(old, '.git/description'));
     await rememberSandboxedProject(old);
-    await expect(run(old, STATUS)).rejects.toThrow('description 是一个链接');
+    await expect(run(old, STATUS)).rejects.toThrow('description 是指向');
   });
 });
 

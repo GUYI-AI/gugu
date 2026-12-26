@@ -37,6 +37,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
     tmp,
     handed,
     tmpEnv: ['CLAUDE_CODE_TMPDIR'],
+    failed: { missing: 'MISSING {detail}', ubuntu: 'NOT ALLOWED {command} ({detail})', denied: 'NOT ALLOWED ({detail})', linkedFolder: 'LINKED {file}' },
   };
 }
 
@@ -70,13 +71,13 @@ describe('sandboxAcpSpawn', () => {
   // Before the next case: srt is started once per process, and a failed start is not kept.
   it('fails the launch when the computer lacks what the sandbox needs', async () => {
     const { srt, load } = fakeSrt(['bubblewrap (bwrap) not installed']);
-    await expect(sandboxAcpSpawn(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow('bubblewrap');
+    await expect(sandboxAcpSpawn(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow(/^MISSING .*bubblewrap/);
     expect(srt.wrapWithSandboxArgv).not.toHaveBeenCalled();
   });
 
   it('says the computer cannot run a sandbox when a first try fails, as in a container', async () => {
     const { load } = fakeSrt([], ['/bin/sh', '-c', 'echo "cannot mount proc" >&2; exit 1']);
-    await expect(sandboxAcpSpawn(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow(/不让程序建立沙盒[^]*容器[^]*cannot mount proc/);
+    await expect(sandboxAcpSpawn(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow(/^NOT ALLOWED [^]*cannot mount proc/);
   });
 
   it('gives srt the plan as it is, and cleans up with the session', async () => {
@@ -197,6 +198,6 @@ describe('sandboxAcpSpawn', () => {
     await writeFile(join(root, 'v2/bin/claude'), 'binary');
     await symlink(join(root, 'v2'), join(root, 'current'));
     await expect(sandboxAcpSpawn({ ...launch(), executable: join(root, 'current/bin/claude') }, await sandboxPlan(), createScope(), load))
-      .rejects.toThrow(/找不到引擎要用的程序 .*current\/bin\/claude/);
+      .rejects.toThrow(/^LINKED .*current\/bin\/claude$/);
   });
 });

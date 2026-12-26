@@ -5,6 +5,8 @@ import { homePath } from '@gugu/core/local/state/localData';
 import { agentHomesHome } from '@gugu/session-core/agents/plugins';
 import type { BoundExec } from '@gugu/session-core/exec';
 import { startedByPerson } from '@gugu/session-core/git/git-env';
+import { sessionHostCopy } from '@main/core/host-copy';
+import { hostText } from '../../../../../shared/host-localization';
 
 /**
  * @@@sandboxed-projects - the projects a sandbox has run in, on this computer, whichever account's. What the agent left there
@@ -97,10 +99,8 @@ async function isKept(git: BoundExec, project: string, folder: string): Promise<
 /** These neither write nor run anything, whatever the settings say. */
 const HARMLESS = /^(rev-parse |symbolic-ref |branch --show-current$|remote( -v)?$)/;
 
-const refused = (what: string) => new Error(`咕咕没有跑这条 git。${what}`);
-const notKept = (folder: string, project: string) => refused(folder === project
-  ? `在 ${project} 开过沙盒的智能体能改这里的 git 设置：它的 .git 不是普通的文件夹。请在终端里自己跑。`
-  : `${folder} 用的是单独的 git 设置，在 ${project} 开过沙盒的智能体能改它。要用它，请把它移到 ${project} 外面，或者在终端里自己跑。`);
+const refused = (why: keyof ReturnType<typeof sessionHostCopy>['gitNotRun'], names: Record<string, string>) =>
+  new Error(hostText(sessionHostCopy().gitNotRun[why], names));
 
 /**
  * Asked before any git Gugu runs, with that very git; true when a sandbox has run in this repository, or in a folder of it.
@@ -119,10 +119,10 @@ export async function requireTrustedGit(git: BoundExec, args: readonly string[])
   if (!here.length || HARMLESS.test(named.join(' '))) return here.length > 0;
   const submodules = startedByPerson(named) ? await submodulePaths(git.withCwd(at)) : [];
   for (const { project, links } of here) {
-    for (const folder of [at, ...submodules]) if (under(folder, project) && !await isKept(git, project, folder)) throw notKept(folder, project);
+    for (const folder of [at, ...submodules]) if (under(folder, project) && !await isKept(git, project, folder)) throw refused(folder === project ? 'project' : 'folder', { folder, project });
     const { common } = await gitDirs(git, at);
     const added = under(common, project) ? Object.entries(await linksIn(common)).find(([path, to]) => links[path] !== to) : undefined;
-    if (added) throw refused(`${added[0]} 是一个链接，指向 ${added[1]}；第一次在这里开沙盒之前没有它，git 会顺着它写到那边。不是你放的就删掉它，再试一次。`);
+    if (added) throw refused('link', { link: added[0], to: added[1] });
   }
   return true;
 }

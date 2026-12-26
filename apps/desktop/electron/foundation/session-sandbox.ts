@@ -50,7 +50,6 @@ export const sandboxServices = (): string[] => [...services]
 export const SANDBOX_STAYS_ON = '这个智能体开着沙盒，它开的会话也必须开，不能关。'
 export const SANDBOX_SAME_FOLDER = '这个智能体开着沙盒，它开的会话只能在它自己的文件夹里，也不能开在别的电脑上。'
 export const SANDBOX_SEAT_UNKNOWN = '这个智能体开着沙盒，没查到它在不在那个群，所以没有开会话。请稍后再试，或者请主人来开。'
-export const SANDBOX_CHAT_ONLY = '终端还不支持沙盒，开着沙盒的会话只能用聊天。'
 
 /** A new place for a file of this name in the folder a sandboxed session can read and never write. */
 export const handedPlace = async (plan: AgentSandboxPlan, file: string): Promise<string> => join(await mkdtemp(join(plan.handed, 'file-')), basename(file))

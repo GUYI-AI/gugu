@@ -216,7 +216,7 @@ describe('the extension gateway (#6615)', () => {
     hosts.push(host)
     const { servers } = await buildAppGateway(host, { grantKey: 'taskpage:boxed', ownerUserId: 'owner-1', subjectId: 'agent-boxed', agentId: 'boxed' }, [notes], (message) => { throw new Error(message) })
     const client = await connect(servers[0]!)
-    recordSessionSandbox('boxed', { write: ['/project'], read: [], keep: [], hide: [], standIns: '/s', loopback: [], tmp: '/t', handed: '/h', tmpEnv: [] }, {})
+    recordSessionSandbox('boxed', { write: ['/project'], read: [], keep: [], hide: [], standIns: '/s', loopback: [], tmp: '/t', handed: '/h', tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }, {})
     expect(await client.callTool({ name: 'add_note', arguments: {} })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('它在沙盒外运行') }] })
     expect(calls).toHaveLength(0)
     recordSessionSandbox('boxed', 'open', {})

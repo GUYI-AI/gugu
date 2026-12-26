@@ -15,7 +15,9 @@ import { projects, sessions, workspaces } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { projectGuard } from './project-guard';
 import { rememberSandboxedProject } from './sandboxed-projects';
-import { SANDBOX_CHAT_ONLY, SANDBOX_STAYS_ON, sandboxServices } from '../../../../foundation/session-sandbox';
+import { sessionHostCopy } from '@main/core/host-copy';
+import { SANDBOX_STAYS_ON, sandboxServices } from '../../../../foundation/session-sandbox';
+import { hostText } from '../../../../../shared/host-localization';
 
 /** Whether any of these sessions runs in the sandbox: its own config says, as decided when it was created (`sandboxAtBirth`). */
 export async function sessionSandboxed(...sessionIds: readonly (string | null | undefined)[]): Promise<boolean> {
@@ -36,9 +38,9 @@ export const harnessSandbox = (providerId: string): HarnessSandbox | undefined =
 
 export function requireHarnessSandbox(providerId: string): HarnessSandbox {
   const declared = harnessSandbox(providerId);
-  if (!declared) throw new HarnessStartupError(`${getPlugin(providerId).metadata.name} 还没在沙盒里测过，不能在沙盒里运行。`);
+  if (!declared) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.untested, { agent: getPlugin(providerId).metadata.name }));
   // Root reads what file permissions keep from everyone else, all over the system folders the sandbox leaves readable.
-  if (process.getuid?.() === 0) throw new HarnessStartupError('咕咕现在是用 root 运行的，沙盒挡不住只有 root 能读的系统文件，所以不能开。请用普通用户运行咕咕，或者先关掉沙盒。');
+  if (process.getuid?.() === 0) throw new HarnessStartupError(sessionHostCopy().sandbox.root);
   return declared;
 }
 
@@ -58,8 +60,7 @@ export async function sandboxAtBirth(input: {
   if (!inherited && !(input.asked ?? (!input.imported && (await readProviderSettings(input.providerId))?.sandbox))) return undefined;
   requireHarnessSandbox(input.providerId);
   if (input.runtime !== 'acp') {
-    throw new Error(inherited || input.asked ? SANDBOX_CHAT_ONLY
-      : '终端还不支持沙盒，请改用聊天，或在 市场 → 智能体 → 高级 里关掉这个引擎的默认沙盒。');
+    throw new Error(sessionHostCopy().sandbox[inherited || input.asked ? 'chatOnly' : 'terminalDefault']);
   }
   return true;
 }
@@ -114,11 +115,11 @@ export async function planSandbox(
   const declared = requireHarnessSandbox(input.providerId);
   const model = runContext.customModel?.endpoint;
   if (!model && !platformModel) {
-    throw new HarnessStartupError('沙盒还不支持账号登录。请给这个会话换成咕咕额度或自己添加的模型。要不带沙盒，在 市场 → 智能体 → 高级 里关掉后新建一个会话。');
+    throw new HarnessStartupError(sessionHostCopy().sandbox.account);
   }
   const [project, home] = await Promise.all([realpath(input.cwd), realpath(homedir())]);
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
-    throw new HarnessStartupError('这个会话的文件夹包含你的整个主目录，不能在沙盒里运行。请换一个项目文件夹。');
+    throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
   const shared = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
@@ -137,6 +138,7 @@ export async function planSandbox(
     tmp: tmp!,
     handed: handed!,
     tmpEnv: [...(declared.tmpEnv ?? [])],
+    failed: { ...sessionHostCopy().sandbox.start },
   };
   return { sandbox, configRootEnv: Object.fromEntries(Object.keys(runContext.configRootEnv).map((name) => [name, config])) };
 }

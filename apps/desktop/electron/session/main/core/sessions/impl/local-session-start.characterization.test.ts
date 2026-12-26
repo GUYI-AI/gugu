@@ -18,8 +18,12 @@ import { stopSessionByPerson } from '../session-transport-stop';
 import { createSessionpagePlatformHooks } from '../../../../../sessionpage/sessionpage-platform-hooks';
 import * as platform from '../../../../../sessionpage/sessionpage-platform-model';
 import { customModelArmedEffort } from '@main/core/agents/custom-models';
+import { sandboxedAround } from '@main/core/acp/sandboxed-projects';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../../shared/host-localization';
 import { LocalSessionProvider } from './local-session';
 
+vi.mock('@main/core/acp/sandboxed-projects', () => ({ sandboxedAround: vi.fn(async () => null) }));
 vi.mock('@main/core/acp/sandbox-plan', () => ({ sessionSandboxed: async () => false }));
 vi.mock('@gugu/session-core/agents/plugins', async (importOriginal) => ({
   ...await importOriginal<typeof import('@gugu/session-core/agents/plugins')>(),
@@ -66,7 +70,7 @@ vi.mock('@main/core/pty/tmux-session-name', async (original) => ({
 }));
 vi.mock('@main/core/agents/custom-models', () => ({ customModelArmedEffort: vi.fn() }));
 vi.mock('../session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn() }) }));
-vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { settleSessionExited: vi.fn() } }));
+vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { settleSessionExited: vi.fn(async () => {}), currentReading: () => null } }));
 vi.mock('@main/db/client', () => ({
   db: { select: () => ({ from: () => ({ where: () => ({ limit: () => [{ ...session, runtime: 'pty' }] }) }) }) },
 }));
@@ -75,9 +79,10 @@ vi.mock('../../../../../sessionpage/sessionpage-platform-model', async (original
   platformRelaySessionsRestored: vi.fn(), platformModelIsExpired: vi.fn(),
 }));
 
-function provider(tmux = false) {
+function provider(tmux = false, shellSetup?: string) {
   return new LocalSessionProvider({
     tmux,
+    shellSetup,
     projectId: session.projectId,
     sessionPath: '/fixtures/local-start',
     workspaceId: 'local-start-workspace',
@@ -266,4 +271,22 @@ it.each(['native-session', undefined])('only a manual stop lets a detached legac
   await expect(open()).rejects.toBe(atSpawn);
   expect(launches).toEqual([['fresh', nativeId, false], ['reattach', nativeId, true]]);
   expect(platform.platformModelForSession).toHaveBeenCalledTimes(1);
+});
+
+// `@@@scripts-by-hand`: a page that is there, or a message, starts a session that was there before; nobody asked for that.
+it.each([
+  ['in any project', null, true, false, true],
+  ['where a sandbox has run', '/fixtures', true, false, false],
+  ['where a sandbox has run, asked by a person', '/fixtures', true, true, true],
+  ['where a sandbox has run, a new session', '/fixtures', false, false, true],
+] as const)('a session %s: shellSetup runs', async (_, around, resuming, byPerson, runs) => {
+  setSessionHostCopy(hostCatalog('en-US').sessionHost);
+  vi.mocked(sandboxedAround).mockResolvedValue(around);
+  vi.mocked(spawnLocalPty).mockReturnValue({ isWritable: () => true, write: () => {}, resize: () => {}, kill: () => {}, onData: () => {}, onExit: (end) => { setTimeout(() => end({ exitCode: 127 })); } });
+  await provider(false, 'prepare-shell').startSession({ ...session, providerSessionId: 'native' }, undefined, resuming, undefined, undefined, byPerson).catch(() => {});
+  expect(vi.mocked(spawnLocalPty).mock.calls[0]![0].args.join(' ').includes('prepare-shell')).toBe(runs);
+  // What the person reads when it does not come up says so, and what to do.
+  const said = vi.mocked(events.emit).mock.calls.map(([, payload]) => (payload as { message?: string }).message).find(Boolean);
+  if (runs) expect(said).not.toContain('shellSetup');
+  else expect(said).toMatch(/exit code 127.*shellSetup was not run.*choose Retry, which runs it/);
 });

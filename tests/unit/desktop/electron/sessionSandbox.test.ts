@@ -7,7 +7,7 @@ import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-conte
 import { loadSessionAcpCapabilities, PRODUCT_CAPABILITY_PACKAGES } from '../../../../apps/desktop/electron/capability-bundle'
 import { CORE_TOOL_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
 import { admitSandboxedTool } from '../../../../apps/desktop/electron/permissions/sandboxed-tools'
-import { endSessionSandbox, handFileToSession, recordSessionSandbox, sessionLaunchSandboxed, sessionSandbox } from '../../../../apps/desktop/electron/foundation/session-sandbox'
+import { endSessionSandbox, handFileToSession, recordSessionSandbox, sandboxRunsIn, sessionLaunchSandboxed, sessionSandbox } from '../../../../apps/desktop/electron/foundation/session-sandbox'
 
 /** Runs once, right after the next path was looked up and found allowed: what the agent does in that moment. */
 const race = vi.hoisted(() => ({ now: undefined as (() => Promise<void>) | undefined }))
@@ -33,7 +33,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'shared/auth.json'), '{}')
   await writeFile(join(root, 'secret.txt'), 's')
   await symlink(join(root, 'secret.txt'), join(project, 'link.txt'))
-  plan = { write: [project, config], read: [], keep: [], hide: [join(root, 'shared')], standIns: join(root, 'stand-ins.json'), loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [] }
+  plan = { write: [project, config], read: [], keep: [], hide: [join(root, 'shared')], standIns: join(root, 'stand-ins.json'), loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }
   await mkdir(plan.handed)
   plan.read.push(plan.handed)
 })
@@ -200,6 +200,18 @@ it('hands a sandboxed session a copy of the one file, and any other session the 
   expect(await readFile(copy, 'utf8')).toBe('s')
   await admitSandboxedTool(plan, 'message_send', { file_path: copy })
   recordSessionSandbox('session-3', 'open', {})
+})
+
+it('a sandbox runs in its project and the folders in it, from its plan until it ends', () => {
+  const launch = {}, inside = join(plan.write[0]!, 'src')
+  recordSessionSandbox('w', 'starting', launch)
+  expect(sandboxRunsIn(inside)).toBe(false)
+  recordSessionSandbox('w', plan, launch)
+  expect([plan.write[0]!, inside, `${plan.write[0]}-other`].map(sandboxRunsIn)).toEqual([true, true, false])
+  endSessionSandbox('w', launch)
+  expect(sandboxRunsIn(inside)).toBe(false)
+  recordSessionSandbox('w', 'open', launch)
+  expect(sandboxRunsIn(inside)).toBe(false)
 })
 
 describe('sessionLaunchSandboxed', () => {

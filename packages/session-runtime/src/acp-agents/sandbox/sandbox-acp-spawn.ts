@@ -29,11 +29,14 @@ const loadSrt: SrtLoader = async () => (await import('@anthropic-ai/sandbox-runt
 
 let ready: Promise<Srt> | undefined;
 
-function startSrt(load: SrtLoader): Promise<Srt> {
+type Words = AgentSandboxPlan['failed'];
+const failure = (text: string, values: Readonly<Record<string, string>>) => new HarnessStartupError(text.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole));
+
+function startSrt(load: SrtLoader, words: Words): Promise<Srt> {
   ready ??= (async () => {
     const srt = await load();
     const missing = srt.isSupportedPlatform() ? srt.checkDependencies().errors : [process.platform];
-    if (missing.length) throw new HarnessStartupError(`沙盒没能启动，这台电脑缺少它要的东西：${missing.join('；')}`);
+    if (missing.length) throw failure(words.missing, { detail: missing.join('; ') });
     await srt.initialize(
       {
         // Only local ports are ever allowed: none of them goes through the person's own proxy.
@@ -44,7 +47,7 @@ function startSrt(load: SrtLoader): Promise<Srt> {
       // No prompt: an address that is not on this launch's list is refused.
       async () => false
     );
-    await tryOnce(srt);
+    await tryOnce(srt, words);
     return srt;
   })();
   ready.catch(() => { ready = undefined; });
@@ -55,16 +58,14 @@ function startSrt(load: SrtLoader): Promise<Srt> {
 const ALLOW_BWRAP = String.raw`printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap`;
 
 /** A container, or a Linux that keeps programs from making their own sandbox, has all srt asks for and still cannot start one. */
-async function tryOnce(srt: Srt): Promise<void> {
+async function tryOnce(srt: Srt, words: Words): Promise<void> {
   const { argv } = await srt.wrapWithSandboxArgv('true');
   try {
     await promisify(execFile)(argv[0]!, argv.slice(1));
   } catch (error) {
     const said = String((error as { stderr?: unknown }).stderr ?? error).trim();
     const ubuntu = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').then((on) => on.trim() === '1', () => false);
-    throw new HarnessStartupError(ubuntu
-      ? `沙盒没能启动：这台 Ubuntu 默认不让程序建立沙盒。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行沙盒用的 bwrap，代价是别的程序也能借 bwrap 建立隔离环境。\n\n${ALLOW_BWRAP}\n\n如果这是容器，要由管理容器的人放开。（${said}）`
-      : `沙盒没能启动：系统不让程序建立沙盒。这在容器里常见，要由管理容器的人放开。（${said}）`);
+    throw failure(ubuntu ? words.ubuntu : words.denied, { command: ALLOW_BWRAP, detail: said });
   } finally {
     srt.cleanupAfterCommand();
   }
@@ -100,7 +101,7 @@ function programFolder(file: string, home: string): string {
 }
 
 /** Both the named path's folder (a version manager keeps `node` beside `codex`) and where it really lives. */
-async function programFolders(files: readonly (string | undefined)[], home: string): Promise<string[]> {
+async function programFolders(files: readonly (string | undefined)[], home: string, words: Words): Promise<string[]> {
   const named = files.filter((file): file is string => !!file && isAbsolute(file));
   // Gugu's launcher is a script that runs the engine it installed elsewhere: that engine is the program.
   const programs = named.flatMap((file) => {
@@ -110,7 +111,7 @@ async function programFolders(files: readonly (string | undefined)[], home: stri
   // On Linux what is hidden is mounted over, links with it: a program named through a linked folder would not be found.
   for (const file of process.platform === 'linux' ? new Set([...named, ...programs]) : []) {
     const folder = await realpath(dirname(file));
-    if (folder !== dirname(file) && !SYSTEM.has(file.split(sep)[1]!)) throw new Error(`沙盒里找不到引擎要用的程序 ${file}：它所在的文件夹是软链接。请把它装在普通文件夹里，或者在不开沙盒的会话里用。`);
+    if (folder !== dirname(file) && !SYSTEM.has(file.split(sep)[1]!)) throw failure(words.linkedFolder, { file });
   }
   const real = await Promise.all(programs.map((file) => realpath(file)));
   const folders = [...[...named, ...programs].map((file) => dirname(file)), ...real.map((file) => programFolder(file, home))];
@@ -144,7 +145,7 @@ export async function sandboxAcpSpawn(
 ): Promise<AgentHostAcpSpawn> {
   if (!plan) return spawn;
   scope.add(async () => { await Promise.all([plan.tmp, plan.handed].map((folder) => rm(folder, { recursive: true, force: true }))); });
-  const srt = await startSrt(load);
+  const srt = await startSrt(load, plan.failed);
   const home = await realpath(homedir());
 
   const commandId = randomBytes(16).toString('base64url');
@@ -155,7 +156,7 @@ export async function sandboxAcpSpawn(
   const srtEntry = createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime');
   const srtOwn = [srtEntry.slice(0, srtEntry.lastIndexOf(`${sep}dist${sep}`)), srt.getLinuxHttpSocketPath(), srt.getLinuxSocksSocketPath()]
     .filter((path): path is string => !!path);
-  const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home);
+  const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home, plan.failed);
 
   // macOS refuses by path, there or not; Linux mounts, so what is missing gets a stand-in (`@@@stand-ins`) until the engine has exited.
   const { kept, release } = process.platform === 'linux' ? await holdStandIns(plan.standIns, plan.write[0]!, plan.keep) : { kept: plan.keep, release: async () => {} };

@@ -8,8 +8,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { sessions } from '@main/db/schema';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
 import { setSessionNamer } from './session-name';
 
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 // Whether a session runs in the sandbox is decided when it is created and kept in its row, on every way to make one.
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -118,7 +121,7 @@ describe('a new session', () => {
 
   it('that should be sandboxed is refused where Gugu runs as root', async () => {
     vi.spyOn(process, 'getuid').mockReturnValue(0);
-    expect(await create({ sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('用 root 运行') } });
+    expect(await create({ sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('以 root 身份运行') } });
     expect(await create({})).toMatchObject({ success: true });
   });
 

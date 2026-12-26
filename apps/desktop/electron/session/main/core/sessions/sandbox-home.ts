@@ -6,6 +6,8 @@ import { resolveGuguHome } from '@gugu/core';
 import { LARGEST_RECORD, openRecord } from '@gugu/core/local/files/openChecked';
 import { homePath } from '@gugu/core/local/state/localData';
 import { HarnessStartupError } from '@gugu/session-core/agents/plugins';
+import { sessionHostCopy } from '@main/core/host-copy';
+import { hostText } from '../../../../../shared/host-localization';
 
 /**
  * @@@sandbox-home - every sandboxed session has a config folder of its own, for its engine's settings, state and records.
@@ -38,19 +40,16 @@ async function linkTo(from: string, to: string): Promise<boolean> {
   return true;
 }
 
-const NO_FORK = '不能从这个会话分叉';
-
 async function copyRecord(from: string, to: string): Promise<void> {
   const size = (await lstat(from).catch(missing))?.size;
   if (size === undefined) return;
-  if (size > LARGEST_RECORD) throw new HarnessStartupError(`${NO_FORK}：它的记录太大了（超过 ${LARGEST_RECORD / 1024 / 1024} MB）。请新建一个会话，把需要的内容告诉它。`);
+  if (size > LARGEST_RECORD) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.recordTooLarge, { size: String(LARGEST_RECORD / 1024 / 1024) }));
   try {
     const file = await openRecord(from);
     try { await pipeline(file.createReadStream({ autoClose: false }), createWriteStream(to, { mode: 0o600 })); }
     finally { await file.close(); }
   } catch (error) {
-    throw new HarnessStartupError((error as NodeJS.ErrnoException).code === 'ENOSPC' ? `${NO_FORK}：磁盘空间不够，放不下它的记录。请清出一些空间再试。`
-      : `${NO_FORK}：它的记录有一份读不了。请再试一次，还是不行就新建一个会话。`, { cause: error });
+    throw new HarnessStartupError(sessionHostCopy().sandbox[(error as NodeJS.ErrnoException).code === 'ENOSPC' ? 'diskFull' : 'recordUnreadable'], { cause: error });
   }
 }
 

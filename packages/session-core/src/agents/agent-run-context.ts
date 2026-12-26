@@ -42,6 +42,8 @@ export const agentSandboxPlanSchema = z.object({
   handed: z.string(),
   /** Variables besides TMPDIR this harness takes its temp folder from. */
   tmpEnv: z.array(z.string()),
+  /** What a person reads when the sandbox does not start, in the host's language; `{name}` is filled in where it fails. */
+  failed: z.object({ missing: z.string(), ubuntu: z.string(), denied: z.string(), linkedFolder: z.string() }),
 });
 export type AgentSandboxPlan = z.infer<typeof agentSandboxPlanSchema>;
 
