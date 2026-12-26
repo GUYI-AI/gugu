@@ -46,9 +46,6 @@
 .gg-me-credits[data-low] { color: var(--warn-fg); font-weight: var(--font-weight-medium); }
 /* An organization's note (my month against my cap), on the text column. */
 .gg-me-note { padding: 0 12px 6px 42px; color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
-.gg-me-settings { display: flex; align-items: center; }
-.gg-me-settings > .gg-me-row { flex: 1; min-width: 0; }
-.gg-me-feedback { flex: none; width: auto; min-height: 32px; margin-inline-end: 4px; padding: 4px 8px; color: var(--muted-fg); font-size: var(--font-caption); }
 /* The Apps' icons start under the word 市场: the text column (42) less what a 32px tile leaves beside its 22px icon. */
 .gg-me-apps { display: grid; grid-template-columns: repeat(7, 32px); padding: 0 0 4px 37px; }
 .gg-me-apps .gg-sidebar-item { width: 32px; height: 32px; }
