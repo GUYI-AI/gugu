@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { getConfiguredTmuxSocketLabel, tmuxExecArgs } from './tmux-session-name'
-import { isProcessGroupAliveReal } from '../../../../foundation/enginePidReap'
+import { isProcessGroupAliveReal, killWindowsProcessTreeReal } from '../../../../foundation/enginePidReap'
 import { ensurePrivateSocketDir } from '../../utils/private-socket-dir'
 
 const execFileAsync = promisify(execFile)
@@ -39,9 +39,11 @@ export const defaultTmuxBackendDeps: TmuxBackendDeps = {
   isGroupAlive: isProcessGroupAliveReal,
   signalGroup: (pgid, signal) => {
     try {
-      process.kill(-pgid, signal)
+      // Windows has no process groups: a negative pid is only ever "no such process" there.
+      if (process.platform === 'win32') killWindowsProcessTreeReal(pgid)
+      else process.kill(-pgid, signal)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      if (isProcessGroupAliveReal(pgid)) throw error
     }
   },
   scratchDir: () => {

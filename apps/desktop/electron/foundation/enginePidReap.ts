@@ -428,7 +428,7 @@ export async function listLiveProcesses(platform: NodeJS.Platform = process.plat
   throw new Error(`No process table reader for ${platform}`)
 }
 
-function killWindowsProcessTreeReal(pid: number): void {
+export function killWindowsProcessTreeReal(pid: number): void {
   execFileSync(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
 }
 
