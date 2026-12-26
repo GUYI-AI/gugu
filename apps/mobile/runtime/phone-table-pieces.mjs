@@ -21,14 +21,20 @@ function stepName(step, zh, years) {
     : new Date(Date.UTC(year, month - 1, day ?? 1)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', ...(day ? { day: 'numeric' } : {}), ...(years ? { year: 'numeric' } : {}) })
 }
 
-/** What a chart says under it of what its table lacks: a month covered only in part, rows that could not be counted, a name without data. */
-function lacks({ partial = [], rows_left_out: rows, total: { no_change_or_trend_because_missing: gaps = [] } }, name, zh, left) {
+/** Who has no data in a compared step, which stands wherever the whole's change or line would. */
+function absent({ total: { no_change_or_trend_because_missing: gaps = [] } }, name, zh) {
   const some = gaps.slice(0, 3), more = gaps.length - some.length
+  return [...some.map((x) => { const steps = x.no_data_in.slice(0, 3).map(name).join(zh ? '、' : ', ') + (x.no_data_in.length > 3 ? '…' : ''); return zh ? `${steps}没有${x.name}的数据` : `no data for ${x.name} in ${steps}` }),
+    ...(more ? [zh ? `另有 ${more} 个也缺数据` : `${more} more lack data`] : [])].join(zh ? '；' : '; ')
+}
+
+/** What a chart says under it of what its table lacks: a month covered only in part, a name without data, rows that could not be counted. */
+function lacks(answer, name, zh, left) {
+  const { partial = [], rows_left_out: rows } = answer, gone = absent(answer, name, zh)
   return [...partial.map(({ step, from_day, to_day, compared }) => zh
     ? `${name(step)}只${from_day ? `从 ${from_day} 日起` : `到 ${to_day} 日`}${compared ? '，不是整月' : `，${left}`}`
     : `${name(step)} has data only ${from_day ? `from day ${from_day}` : `to day ${to_day}`}${compared ? '' : `, so it is ${left}`}`),
-  ...some.map((x) => { const steps = x.no_data_in.slice(0, 3).map(name).join(zh ? '、' : ', ') + (x.no_data_in.length > 3 ? '…' : ''); return zh ? `${steps}没有 ${x.name} 的数据` : `no data for ${x.name} in ${steps}` }),
-  ...(more ? [zh ? `另有 ${more} 个也缺数据` : `${more} more lack data`] : []),
+  ...(gone ? [gone] : []),
   ...(rows ? [zh ? `有 ${rows.count} 行没算进去，例如“${rows.example}”` : `${rows.count} ${rows.count === 1 ? 'row was' : 'rows were'} not counted, such as “${rows.example}”`] : [])].join(zh ? '；' : '; ')
 }
 
@@ -68,12 +74,12 @@ function writing(answer) {
     const missing = [from, to].filter((i) => g.values[i] === null).map((i) => name(steps[i])).join(zh ? '、' : ', ')
     return zh ? `${missing}没有数据` : `no data for ${missing}`
   }
-  return { zh, plain, move, from, to, names: steps.slice(from, to + 1).map(name), words: across ? changed : (g) => plain(g.sum), size: (g) => across ? g.change : g.sum, note: (left) => { const lacking = lacks(answer, name, zh, left); return lacking && grey(esc(lacking)) } }
+  return { zh, plain, move, from, to, gone: esc(absent(answer, name, zh)), names: steps.slice(from, to + 1).map(name), words: across ? changed : (g) => plain(g.sum), size: (g) => across ? g.change : g.sum, note: (left) => { const lacking = lacks(answer, name, zh, left); return lacking && grey(esc(lacking)) } }
 }
 
 /** Every piece one answer of `phone_table` offers, by what its mark says, and its changes written out to be quoted. */
 export function drawTable(answer, by, file) {
-  const { value, across, groups, total } = answer, { zh, plain, move, from, to, names, words, size, note } = writing(answer), clean = (s) => s.replace(/--+|[<>]/g, ' '), subject = clean(value), mine = file ? ` @${file}` : '', pieces = {}
+  const { value, across, groups, total } = answer, { zh, plain, move, from, to, gone, names, words, size, note } = writing(answer), clean = (s) => s.replace(/--+|[<>]/g, ' '), subject = clean(value), mine = file ? ` @${file}` : '', pieces = {}
   if (groups) {
     const { shown, rest } = most(groups, size, zh), widest = Math.max(...shown.map((g) => Math.abs(size(g)))) || 1, of = `${subject} / ${clean(by)}${across ? ` over ${clean(across)}` : ''}${mine}`
     pieces[`bars ${of}`] = piece(shown.map((g) => bar(g.name, words(g), size(g), widest)).join('') + (rest && grey(rest)) + note(zh ? '没算进涨跌' : 'not compared'))
@@ -85,7 +91,9 @@ export function drawTable(answer, by, file) {
     const course = total.values.slice(from, to + 1)
     if (!course.includes(null) && Math.min(...course) >= 0 && Math.max(...course) > 0) pieces[`line ${subject}${mine}`] = piece(line(course, names, plain) + note(zh ? '没画进来' : 'not shown'))
   }
+  if (gone) pieces[`line ${subject}${mine}`] = piece(note(''))
   if (total.first !== undefined) Object.assign(pieces, { [`first ${subject}${mine}`]: plain(total.first), [`last ${subject}${mine}`]: plain(total.last) })
+  if (gone) pieces[`change ${subject}${mine}`] = gone
   if (total.values) Object.assign(pieces, { [`change ${subject}${mine}`]: move(total.change), [`percent ${subject}${mine}`]: percent(total.change_percent) })
   return { pieces, say: across && groups ? groups.map((g) => `${g.name} ${words(g)}`) : undefined }
 }

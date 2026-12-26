@@ -135,8 +135,10 @@ test('two tables with the same columns keep their own numbers', async () => {
 test('a product without a row in a compared month: the whole gets no change, no line, and the page says who is missing', () => {
   const { answer, pieces } = tableAnswer('月份,产品,销售额\n2026-07,A,100\n2026-07,B,100\n2026-08,A,120\n', {})
   assert.deepEqual(answer.results[0].total, { sum: 320, first: 200, last: 120, no_change_or_trend_because_missing: [{ name: 'B', no_data_in: ['2026-08'] }] })
-  assert.deepEqual(Object.keys(pieces), ['bars 销售额 / 产品 over 月份', 'table 销售额 / 产品 over 月份', 'sum 销售额', 'first 销售额', 'last 销售额'])
-  assert.match(pieces['bars 销售额 / 产品 over 月份'], /8月没有 B 的数据<\/div>/)
+  assert.deepEqual(Object.keys(pieces), ['bars 销售额 / 产品 over 月份', 'table 销售额 / 产品 over 月份', 'sum 销售额', 'line 销售额', 'first 销售额', 'last 销售额', 'change 销售额'])
+  assert.equal(pieces['change 销售额'], '8月没有B的数据')
+  for (const kind of ['bars 销售额 / 产品 over 月份', 'line 销售额']) assert.match(pieces[kind], />8月没有B的数据<\/div>/)
+  assert.doesNotMatch(pieces['line 销售额'], /<svg/)
   // Customers who order now and then are no gaps.
   const orders = tableAnswer('Month,Customer,Sales\n2026-07,a,5\n2026-07,b,5\n2026-07,c,5\n2026-08,a,4\n2026-08,d,4\n', {}).answer.results[0].total
   assert.deepEqual([orders.change, orders.trend], [-7, 'fell in 2026-08'])
