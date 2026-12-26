@@ -572,7 +572,8 @@ final class GuguIOSTaskScheduler {
         let epoch = UUID().uuidString.lowercased()
         try store.transaction { state in
             var agents = state["agents"] as? [String: [String: Any]] ?? [:], rows = state["inputs"] as? [String: [String: Any]] ?? [:]
-            agents[ended.agentUserId]?["endedEpochs"] = (agents[ended.agentUserId]?["endedEpochs"] as? [String] ?? []) + [ended.contextEpoch]
+            let endedEpochs = agents[ended.agentUserId]?["endedEpochs"] as? [String] ?? []
+            agents[ended.agentUserId]?["endedEpochs"] = endedEpochs + [ended.contextEpoch]
             agents[ended.agentUserId]?["contextEpoch"] = epoch
             for (id, row) in rows where row["agentId"] as? String == ended.agentUserId && (id == ended.jobId || row["status"] as? String == "queued") { rows[id]?["contextEpoch"] = epoch }
             state["agents"] = agents; state["inputs"] = rows
