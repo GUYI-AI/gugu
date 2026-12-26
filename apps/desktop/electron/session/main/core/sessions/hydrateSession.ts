@@ -49,8 +49,8 @@ export async function releaseUnusedClaim(sessionId: string): Promise<void> {
 
 /**
  * A first start whose engine ended by itself, its channel up or not. An engine that names its own sessions and takes
- * no other id (OpenCode's `ses_`) named none while the claim stands, so the startup prompt began no turn: released,
- * the retry sends it.
+ * no other id (OpenCode's `ses_`) named none while the claim stands, so there is no session to resume: released, the
+ * retry is a first start and sends the startup prompt. It sends it again if the engine took it and ended unreported.
  */
 export async function releaseUnreportedClaim(sessionId: string): Promise<void> {
   const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
