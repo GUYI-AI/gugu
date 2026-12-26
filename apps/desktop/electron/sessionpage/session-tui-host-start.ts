@@ -5,7 +5,7 @@ import { resolveSessionTuiHostAdapter, resolveSessionTuiStartupPolicy } from '@g
 import { getPlugin } from '@main/core/agents/plugin-registry'
 import { createLogger } from '../lib/logger'
 import type { AcpEngineRuntimeContext, BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
-import { buildAgentIdentityBootstrap } from '../acp-engine-utils'
+import { buildAgentIdentityBlock } from '@gugu/core/local/agent/deviceCommandRuntime'
 import {
   buildSessionBundle,
   buildSessionTuiSessionBundle,
@@ -167,15 +167,7 @@ const startClaudeRendezvous: HostStart = async (ctx, info, platformPromise, { st
         platform: GUGU_TERMINAL_PLATFORM_BLOCK,
         ...(info.resumeProviderSessionId
           ? {}
-          : {
-              identity: await buildAgentIdentityBootstrap(
-                runtime,
-                provisioned.guguAgentUserId,
-                // #5331 与 ACP 腿同一笔:刚铸出来的身份,persona 就在手里,
-                // ❌ 别回头再读一趟 `identity.users`(实测 416 ms,挡在用户面前)。
-                provisioned.agentIdentityFacts,
-              ),
-            }),
+          : { identity: buildAgentIdentityBlock(provisioned.guguAgentUserId) }),
       },
       socialBridgeDeps,
     })
@@ -322,7 +314,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       agentUserId: provisioned.guguAgentUserId,
       promptBlocks: lifecycle === 'resume'
         ? {}
-        : { identity: await buildAgentIdentityBootstrap(runtime, provisioned.guguAgentUserId, provisioned.agentIdentityFacts) },
+        : { identity: buildAgentIdentityBlock(provisioned.guguAgentUserId) },
       socialBridgeDeps: ctx.socialBridge(info, mcpHost),
     },
   })
@@ -486,7 +478,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
       // (`replayPromptBlocksOnResume`)续跑也得递,否则续跑起来就没了身份。
       promptBlocks: lifecycle === 'resume' && !startupPolicy.replayPromptBlocksOnResume
         ? {}
-        : { identity: await buildAgentIdentityBootstrap(runtime, provisioned.guguAgentUserId, provisioned.agentIdentityFacts) },
+        : { identity: buildAgentIdentityBlock(provisioned.guguAgentUserId) },
       socialBridgeDeps: ctx.socialBridge(info, mcpHost),
     }
   }
@@ -548,7 +540,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
     { ...info, ...(platformForCodex.model ? { model: platformForCodex.model } : {}), serviceTier },
     {
       ...ctx.provisionDeps,
-      loadCapabilities: async (agentUserId, chatId, model, autonomy, includePromptBlocks, chatContext, identityFacts) => {
+      loadCapabilities: async (agentUserId, chatId, model, autonomy, includePromptBlocks, chatContext) => {
         const runtime = ctx.runtime('[sessionpage] PTY divert')
         const mcpHost = ctx.mcpHost('[sessionpage] PTY divert')
         const bundle = await buildSessionBundle({
@@ -569,7 +561,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
           promptBlocks: includePromptBlocks
             ? {
                 platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(chatContext)}`,
-                identity: await buildAgentIdentityBootstrap(runtime, agentUserId, identityFacts),
+                identity: buildAgentIdentityBlock(agentUserId),
               }
             : {},
           socialBridgeDeps: ctx.socialBridge(info, mcpHost),

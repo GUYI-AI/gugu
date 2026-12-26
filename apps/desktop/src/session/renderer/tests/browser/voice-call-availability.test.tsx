@@ -174,7 +174,7 @@ it('asks at every press, says why a call cannot start, and starts one as soon as
   expect(await refusal()).toEqual(['打不了电话', '开通会员后可用', '开通会员'])
   mocks.available.mockResolvedValue({ available: false, reason: 'forbidden' })
   await press()
-  expect(await refusal()).toEqual(['打不了电话', '请切换到个人身份后通话。', undefined])
+  expect(await refusal()).toEqual(['打不了电话', '这个账号现在不能通话。团队账号请联系管理员。', undefined])
   mocks.available.mockRejectedValue(new Error('offline'))
   await press()
   expect(await refusal()).toEqual(['打不了电话', '无法连接咕咕，请检查网络。', undefined])

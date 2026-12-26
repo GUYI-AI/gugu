@@ -786,7 +786,8 @@ async function applyContext(ctx) {
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
-    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
+    // The top is null. A tab kept from before `openFolderInTab` said so names it ''.
+    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) || null : null
     state.filter = typeof restored.filter === 'string' ? restored.filter : ''
     if (KINDS.includes(restored.kind)) state.kind = restored.kind
     if (SORTS.includes(restored.sort)) state.sort = restored.sort

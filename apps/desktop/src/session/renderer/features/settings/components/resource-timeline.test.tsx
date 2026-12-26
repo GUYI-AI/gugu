@@ -16,7 +16,7 @@ type ChartProps = {
   options: unknown;
   onDimensionClick: (event: { dimensionInfo: { data: { datum: { id: number }[] }[] }[] }) => void;
 };
-const rig = vi.hoisted(() => ({ charts: [] as ChartProps[], history: vi.fn(), point: vi.fn(), snapshot: null as ResourceSnapshot | null, failure: null as ResourceSamplingFailure | null }));
+const rig = vi.hoisted(() => ({ charts: [] as ChartProps[], history: vi.fn(), point: vi.fn(), askSavePath: vi.fn(), exportHistory: vi.fn(), snapshot: null as ResourceSnapshot | null, failure: null as ResourceSamplingFailure | null }));
 vi.mock('mobx-react-lite', () => ({ observer: (component: unknown) => component }));
 vi.mock('@visactor/react-vchart', () => ({ VChart: (props: ChartProps) => { rig.charts.push(props); return <div />; } }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { resourceMonitor: { get snapshot() { return rig.snapshot; }, get samplingFailure() { return rig.failure; } } } }));
@@ -25,7 +25,7 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await im
 vi.mock('@renderer/features/command-palette/resource-monitor-view', () => ({
   ResourceMonitorView: ({ live, header }: { live: boolean; header: ReactNode }) => <div data-testid="process-table" data-live={String(live)}>{header}</div>,
 }));
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { resourceMonitor: { history: rig.history, point: rig.point } } }));
+vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { askSavePath: rig.askSavePath }, resourceMonitor: { history: rig.history, point: rig.point, exportHistory: rig.exportHistory } } }));
 vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: vi.fn() }) }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 
@@ -66,6 +66,18 @@ it.each([
   rig.failure = null;
   await render(compact);
   expect(harness.container.querySelector('[data-resource-sampling-error]')).toBeNull();
+});
+
+it('exports to the place the person picked in the window, and nothing when they cancel', async () => {
+  await render();
+  const press = () => act(async () => { [...harness.container.querySelectorAll('button')].find((b) => b.textContent === 'resourceMonitor.export')!.click(); });
+  rig.askSavePath.mockResolvedValueOnce(undefined);
+  await press();
+  expect(rig.askSavePath).toHaveBeenCalledWith({ title: 'resourceMonitor.export', defaultPath: expect.stringMatching(/^gugu-resource-history-\d+\.json$/) });
+  expect(rig.exportHistory).not.toHaveBeenCalled();
+  rig.askSavePath.mockResolvedValueOnce('/picked/history.json');
+  await press();
+  expect(rig.exportHistory).toHaveBeenCalledExactlyOnceWith('/picked/history.json');
 });
 
 it.each([false, true])('states the limited Windows scope in page and popup (compact=%s)', async (compact) => {

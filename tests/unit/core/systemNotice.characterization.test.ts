@@ -21,7 +21,7 @@ it('uses the latest notice per thread even when incoming rows are out of order',
     notice('old-main', 9, 'undelivered'), notice('topic-wait', 10, 'undelivered', 'topic')]
   const wakes = new Map([main, reply].map(row => [row.id, new Set(['agent'])]))
 
-  expect([...deliveryWaits(messages, {}, wakes)]).toEqual([
+  expect([...deliveryWaits(messages, {}, wakes, new Set())]).toEqual([
     ['reply', { wait: 'undelivered', undeliveredTo: ['agent'] }],
   ])
 })
@@ -39,6 +39,7 @@ it('keeps waits only for unread, unblocked messages in the affected line', () =>
   const wakes = new Map(messages.map(row => [row.id, new Set(['agent'])]))
   const held = { wait: 'undelivered', undeliveredTo: ['agent'] }
 
-  expect([...deliveryWaits(messages, { agent: 1 }, wakes)]).toEqual([['before', held], ['after', held]])
-  expect([...deliveryWaits(messages, { agent: 4 }, wakes)]).toEqual([])
+  expect([...deliveryWaits(messages, { agent: 1 }, wakes, new Set())]).toEqual([['before', held], ['after', held]])
+  expect([...deliveryWaits(messages, { agent: 4 }, wakes, new Set())]).toEqual([])
+    expect([...deliveryWaits(messages, { agent: 1 }, wakes, new Set(['agent']))]).toEqual([])
 })

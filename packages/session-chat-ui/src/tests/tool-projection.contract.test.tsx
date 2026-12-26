@@ -31,6 +31,22 @@ describe('tool row projection', () => {
     expect(project(call, new Set(['other'])).awaitingPermission).toBe(false);
   });
 
+  it("names a phone agent's file read by the file it opened", () => {
+    const call = { ...fixture, kind: 'mcp-tool-call', server: 'gugu', tool: 'phone_file_read', rawInput: '{"file_path":"sales.csv"}' } as ToolNode;
+    expect(project(call)).toMatchObject({ name: translate('transcript.read'), inputSummary: 'sales.csv' });
+    // A chat file's link is not shown: the row asks the host for the file's name.
+    const link = 'gugu-file://0b6f0c1e-7a52-4c1b-9d0e-2f3a4b5c6d7e';
+    const linked = project({ ...call, rawInput: JSON.stringify({ file_path: link, offset: 8192 }) } as ToolNode);
+    expect(linked.file).toBe(link);
+    expect(linked.inputSummary).toBeUndefined();
+  });
+
+  it("names Gugu's own guide by what it is and its topic, and another server's tool of that name as an MCP tool", () => {
+    const call = (server: string): ToolNode => ({ ...fixture, kind: 'mcp-tool-call', server, tool: 'guide_read', rawInput: '{"topic":"pages"}' });
+    expect(project(call('gugu'))).toMatchObject({ name: translate('transcript.guide'), inputSummary: 'pages' });
+    expect(project(call('other'))).toMatchObject({ name: translate('transcript.mcp'), inputSummary: 'other, guide_read' });
+  });
+
   it('keeps provider summary and output ahead of raw fallbacks while retaining the raw request', () => {
     const call: ToolNode = {
       ...fixture, kind: 'unknown-tool-call', name: '', toolKind: 'other', inputSummary: 'provider summary',

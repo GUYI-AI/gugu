@@ -1,4 +1,6 @@
+import { getLocaleSnapshot } from '@/i18n/runtime'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
+import type { SupportedLocale } from '../../../shared/locale'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { redactSecrets } from '@gugu/session-shared/logger'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
@@ -92,7 +94,7 @@ function stateReply(value: unknown, binding: IOSOwnerBinding): IOSHostState {
     error: reply.error as string | null, errorCode: reply.errorCode as string | null }
 }
 const native = registerPlugin<{
-  configure(input: { expectedBinding: IOSOwnerBinding; device?: { label: string } }): Promise<unknown>
+  configure(input: { expectedBinding: IOSOwnerBinding; device?: { label: string }; locale: SupportedLocale }): Promise<unknown>
   hostState(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
   hostCall(input: { expectedBinding: IOSOwnerBinding; id: string; channel: IOSHostChannel; args: readonly unknown[] }): Promise<unknown>
   stopHost(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
@@ -111,7 +113,7 @@ export const iosAgentClient: IOSAgentClient = {
   async configure(input, label) {
     const binding = requireBinding(input)
     if (label !== undefined && (!label.trim() || new TextEncoder().encode(label).length > 256)) throw invalid()
-    return stateReply(await native.configure({ expectedBinding: binding, ...(label === undefined ? {} : { device: { label } }) }), binding)
+    return stateReply(await native.configure({ expectedBinding: binding, locale: getLocaleSnapshot().resolvedLocale, ...(label === undefined ? {} : { device: { label } }) }), binding)
   },
   async state(input) {
     const binding = requireBinding(input)

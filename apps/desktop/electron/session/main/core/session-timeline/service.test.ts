@@ -121,18 +121,19 @@ vi.mock('../sessions/agent-question-store', () => ({
   },
 }));
 
-vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationUnread: () => state.nativeUnread, nativeConversationAliases: () => ({}), nativeOwnerNotificationUnread: () => [] }));
+vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationReadSummary: () => ({ nativeUnreadKeys: state.nativeUnread, nativeUnreadAliases: {}, nativeOwnerNotificationUnreadCount: 0, nativeOwnerNotifications: [] }) }));
 const notificationFiles = vi.hoisted(() => new Map<string, string[]>());
 vi.mock('../sessions/owner-notifications', () => ({ ownerNotificationFile: async (sessionId: string, path: string) => notificationFiles.get(sessionId)?.includes(path) ?? false }));
 vi.mock('../sessions/session-conversation-activity', () => ({ nativeConversationActivity: () => null }));
 
 
 // The session index has tests of its own (session-index.db.test.ts); here the timelines it follows are fakes.
-const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0) }));
+const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0), fold: vi.fn(async () => {}) }));
 vi.mock('../session-index/session-index', () => ({
   followSessionIndex: () => () => {},
   prepareSessionIndex: index.prepare,
   indexedTurnCount: index.count,
+  indexFoldedRecord: index.fold,
 }));
 vi.mock('@main/db/client', () => ({
   db: {
@@ -549,6 +550,21 @@ describe('session timeline service', () => {
     await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
   });
 
+  it('an open timeline without a turn asks the record as it is now, and a record that cannot be read is not "never ran"', async () => {
+    const { timeline } = makeTimeline();
+    const base = await timeline.getSnapshot();
+    timeline.getSnapshot = async () => ({ ...base, turns: [] });
+    service.setSessionTimelineFactory(async () => timeline);
+    expect((await service.snapshot({ conversationId: 'conv-1' })).ok).toBe(true);
+
+    index.count.mockReturnValue(0);
+    index.fold.mockImplementationOnce(async () => { index.count.mockReturnValue(1); });
+    await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+    index.count.mockReturnValue(0);
+    index.fold.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(service.sessionHasRecordedTurn('conv-1')).rejects.toThrow('database is locked');
+  });
+
   it('a reader that merges terminals by id gets only the changed ones and ends up holding what the whole list says', async () => {
     const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
     const { applyBatch, applySnapshot, emptyAgentWatchTimeline } = await import('../../../../../src/components/session-watch/agent-watch-store');
@@ -674,13 +690,6 @@ describe('session timeline service', () => {
     // P4: the row says its conversation (the person's private chat with its agent) — what every machine and the phone read
     // for the task's Apps; a session with no agent has none.
     expect([byId.get('conv-1')?.chatId, byId.get('conv-2')?.chatId]).toEqual(['dm-1', undefined]);
-  });
-
-  it('a session this Gugu home cannot name is left out of the machine\'s list, and the others load (@@@session-outside-home)', async () => {
-    // Bound elsewhere: its own name was cleared at binding and this home's roster has no record for it.
-    state.rows = [row(), row({ id: 'conv-orphan', config: { agentDisplayName: undefined } })];
-    expect((await service.listSessions()).sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
-    expect(service.listSessionStates().sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
   });
 
   it('心跳摘要那一份(listSessionStates)不读名录、不报 agent', () => {

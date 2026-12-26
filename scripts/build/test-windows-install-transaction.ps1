@@ -44,8 +44,6 @@ function Payload($dir, $text) {
   New-Item -ItemType Directory -Path (Join-Path $dir 'resources\app') -Force | Out-Null
   [IO.File]::WriteAllText((Join-Path $dir 'fixture.exe'), $text)
   [IO.File]::WriteAllText((Join-Path $dir 'resources\app\package.json'), '{}')
-  New-Item -ItemType Directory -Force -Path (Join-Path $dir 'resources\mise-bundle\mise\bin') | Out-Null
-  [IO.File]::WriteAllText((Join-Path $dir 'resources\mise-bundle\mise\bin\mise.exe'), 'mise')
 }
 function Registration($version) {
   New-Item -Path "HKCU:\$key" -Force | Out-Null

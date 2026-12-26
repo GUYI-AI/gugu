@@ -13,6 +13,8 @@ import { platformModelIdFromRuntimeOption } from '@shared/platform-model-id'
 import { resolveWorkspace } from '@main/core/projects/utils'
 import { getSessions } from '@main/core/sessions/getSessions'
 import { recordedSessionModelOption } from '@main/core/sessions/utils'
+import { withoutFirstLine } from '@main/core/sessions/first-line'
+import { sessionHasRecordedTurn } from '@main/core/session-timeline/recorded-turn'
 import { clearProviderSessionId, setProviderSessionId } from '@main/core/sessions/set-session-id'
 import {
   type SessionPlatformModel,
@@ -273,6 +275,12 @@ async function reloadEmdashSessionNow(input: {
       // Life rests the run and starts it again on the new settings; a replaced provider session is forgotten first.
       await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' })
       if (replaceProviderSession && providerSessionId) {
+        // Asked once the engine has stopped, so its record is final. A session still on its own claim (`spawnPtySession`)
+        // never had an engine session: its first line is still to be delivered.
+        if (providerSessionId !== sessionId && await sessionHasRecordedTurn(sessionId)) {
+          const [row] = await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId))
+          if (row?.config) await db.update(sessions).set({ config: withoutFirstLine(row.config) }).where(eq(sessions.id, sessionId))
+        }
         await clearProviderSessionId(sessionId, providerSessionId)
         replacedProviderSession = true
       }

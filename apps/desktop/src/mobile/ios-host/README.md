@@ -37,7 +37,7 @@ result.
 
 | Method | Exact request fields |
 | --- | --- |
-| `configure` | `expectedBinding`, optional `device: { label }` |
+| `configure` | `expectedBinding`, `locale` (the App language), optional `device: { label }` |
 | `hostState` | `expectedBinding` |
 | `hostCall` | `expectedBinding`, `id`, `channel`, `args` |
 | `stopHost` | `expectedBinding` |

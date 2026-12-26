@@ -16,7 +16,7 @@ import { AcpTranscriptParser } from '../acp/reducer';
 import { forEachImage, toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, recentActionName } from '../acp/recent-actions';
-import { upstreamSaid } from '../acp/upstream-said';
+import { isReplyCut, upstreamSaid } from '../acp/upstream-said';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import { questionAnswered, readQuestion } from './sources/question-tools';
 import type {
@@ -91,7 +91,7 @@ export type FoldCheckpoint = {
   readonly stored: StoredTurns;
   /** What the journal turns that left last cover (`StoredCover`): a late record copy of one is not drawn again. */
   readonly cover: readonly StoredCover[];
-  /** Every stored journal turn's line key and its place in the store: a line of it read later replaces it there. */
+  /** Stored journal line keys and positions. A named record awaiting its first line uses a record: key. */
   readonly storedLines: readonly (readonly [string, number])[];
   /** Stored turns whose call still runs (`Parked`), written again as their record goes on. */
   readonly parked: readonly Parked[];
@@ -922,6 +922,26 @@ export class TurnFold {
     this.changed({});
   }
 
+  /** A named record may have left memory before its first journal line. Adopt that position
+   * for this line and all revisions. Counted ids restart with a runtime and cannot be matched. */
+  private storedLinePosition(key: string, turn: TranscriptTurn): number | undefined {
+    if (this.journalKeys.has(key)) return undefined;
+    const existing = this.storedLines.get(key);
+    if (existing !== undefined || turn.referenceId === undefined) return existing;
+    const record = `record:${turn.id}`;
+    const position = this.storedLines.get(record);
+    if (position !== undefined) {
+      this.storedLines.delete(record);
+      this.storedLines.set(key, position);
+    }
+    return position;
+  }
+
+  private rememberStoredLine(turn: TranscriptTurn, line: JournalTurn | null): void {
+    if (line) this.storedLines.set(line.key, turn.seq);
+    else if (this.journalSource && turn.referenceId !== undefined) this.storedLines.set(`record:${turn.id}`, turn.seq);
+  }
+
   private applyJournal(entries: RecordEntry[]): void {
     if (this.disposed) return;
     let changed = false;
@@ -934,7 +954,7 @@ export class TurnFold {
       if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
       if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.goingOn(entry.src); continue; }
-      const stored = this.journalKeys.has(entry.key) ? undefined : this.storedLines.get(entry.key);
+      const stored = this.storedLinePosition(entry.key, entry.committed);
       if (stored !== undefined) { this.replaceStored(stored, entry.committed, entry.imageOrigins); continue; }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
@@ -1283,8 +1303,8 @@ export class TurnFold {
       const parts = leaving.slice(first, until).map(({ rows, line }, offset) =>
         ({ turn: tail[first + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
       const readingBack = new Map<JournalTurn, Parked>();
-      for (const { turn, line } of parts) if (line) this.storedLines.set(line.key, turn.seq);
       for (const { turn, line, records } of parts) {
+        this.rememberStoredLine(turn, line);
         if (records.length === 0 || !hasRunningItem(turn.items)) continue;
         const one: Parked = { seq: turn.seq, rows: records.map((row) => row.id), journal: line?.turn ?? null, written: records, ...(line && !line.whole ? { reading: true as const } : {}) };
         parking.push(one);
@@ -1864,7 +1884,7 @@ function outcomeOf(boundary: RecordBoundary): TranscriptTurnOutcome {
     // A rebuilt transcript says the same as the live one: the recorded words, read by the one shared parser.
     const detail = boundary.detail && redactSecrets(boundary.detail);
     const said = boundary.detail ? upstreamSaid(boundary.detail, boundary.status ? { statusCode: boundary.status } : undefined) : undefined;
-    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}), ...(boundary.replyCut ? { replyCut: true } : {}) };
+    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}), ...(isReplyCut(boundary.detail) ? { replyCut: true } : {}) };
   }
   return { kind: 'done', reason: boundary.stopReason ?? 'end_turn' };
 }

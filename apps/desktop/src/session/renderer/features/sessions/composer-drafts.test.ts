@@ -40,9 +40,35 @@ describe('composerDrafts', () => {
     composerDrafts.set('new-session', 'unsent words');
     composerDrafts.set('project-new:one', 'more words');
 
-    composerDrafts.discardAll();
+    composerDrafts.leaveAccount(null);
+    composerDrafts.returnTo('b');
+    expect([composerDrafts.get('new-session'), composerDrafts.get('project-new:one')]).toEqual(['', '']);
 
+    // Signed out with its page already away, as from the login page: nothing is kept for its own return either.
+    composerDrafts.set('new-session', 'b’s words');
+    composerDrafts.leaveAccount('b');
+    composerDrafts.forgetAccount('b');
+    composerDrafts.returnTo('b');
     expect(composerDrafts.get('new-session')).toBe('');
-    expect(composerDrafts.get('project-new:one')).toBe('');
+  });
+
+  it('has an account’s own again when it is shown again after another, but for what was being sent', () => {
+    composerDrafts.returnTo('a');
+    composerDrafts.set('new-session', 'a’s words');
+    composerDrafts.set('project-new:one', 'on their way');
+    composerDrafts.forKey('project-new:one').setCreating(true);
+
+    composerDrafts.leaveAccount('a');
+    composerDrafts.returnTo('b');
+    expect([composerDrafts.get('new-session'), composerDrafts.get('project-new:one')]).toEqual(['', '']);
+    composerDrafts.set('new-session', 'b’s words');
+
+    composerDrafts.leaveAccount('b');
+    composerDrafts.returnTo('a');
+    expect([composerDrafts.get('new-session'), composerDrafts.get('project-new:one')]).toEqual(['a’s words', '']);
+    composerDrafts.leaveAccount(null);
+    composerDrafts.returnTo('b');
+    expect(composerDrafts.get('new-session')).toBe('b’s words');
+    composerDrafts.leaveAccount(null);
   });
 });

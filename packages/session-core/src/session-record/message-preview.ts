@@ -5,7 +5,7 @@ import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
 import { z } from 'zod';
-import { compareTurns, transcriptTurnOutcomeSchema } from '../acp/models/turns';
+import { compareTurns, transcriptTurnOutcomeSchema, withoutHelpLink } from '../acp/models/turns';
 import { previewActivitySourceSchema } from './preview-activity';
 import type { PreviewActivity, PreviewActivitySources } from './preview-activity';
 
@@ -189,6 +189,6 @@ export function projectMessagePreview(
   const windowed = entries.slice(-MESSAGE_PREVIEW_MAX_ENTRIES);
   const lastPrompt = entries.findLast((entry) => entry.kind === 'prompt');
   if (lastPrompt && !windowed.includes(lastPrompt)) windowed[0] = lastPrompt;
-  return { running, now: previewNow(running, lastItem), ended: last?.outcome ?? null, entries: windowed,
+  return { running, now: previewNow(running, lastItem), ended: last ? withoutHelpLink(last).outcome ?? null : null, entries: windowed,
     ...(activitySources ? { activityVersion: 1 as const } : {}) };
 }

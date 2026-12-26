@@ -6,7 +6,6 @@ import {
   type PlatformModelLoad,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
-import { ownAccounts } from '@gugu/core/region';
 import { claudePlatformModelOption } from '@gugu/session-core/acp/platform-model-address';
 import { harnessPlatform } from './platform';
 import { CLAUDE_REVIEWER_MODEL, claudeReviewSettings } from './auto-review';
@@ -76,7 +75,7 @@ function claudeSettingsOverride(
   platformSettingsEnv: Record<string, string> | undefined,
   selectedModel: string,
   platformModels?: readonly { id: string; displayName: string; contextWindow?: number | null }[],
-  selectedWindow?: number | null,
+  modelWindow?: number | null,
   callableRoutes?: PlatformCallableRoutes,
   sessionSettings: Record<string, boolean> = {},
   reviewer: string | null = CLAUDE_REVIEWER_MODEL,
@@ -92,7 +91,7 @@ function claudeSettingsOverride(
     {
       model: selectedModel,
       label: normalizedModels.find((entry) => entry.model === selectedModel)?.label ?? selectedModel,
-      window: selectedWindow,
+      window: modelWindow,
     },
     ...normalizedModels.filter((entry) => entry.model !== selectedModel),
   ].filter((entry, index, all) => all.findIndex((candidate) => candidate.model === entry.model) === index)
@@ -130,10 +129,7 @@ function claudeSettingsOverride(
       // page). Only platform sessions get this document, so a user's own Claude account keeps its own setting.
       skipWebFetchPreflight: true,
       ...(Object.keys(deny).length > 0 || reviewer === null ? { permissions: { ...deny, ...autoMode } } : {}),
-      env: {
-        ...ownAccounts.settingsEnv,
-        ...(reviewer === null ? platformSettingsEnv : claudeReviewSettings({ env: platformSettingsEnv }, reviewer).env as Record<string, string>),
-      },
+      env: reviewer === null ? { ...platformSettingsEnv } : claudeReviewSettings({ env: platformSettingsEnv }, reviewer).env,
     },
   }
 }
@@ -208,6 +204,15 @@ function claudeKeyFromCommand(env: Record<string, string>, keyCommand: string | 
   return keyCommand ? { ...env, ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '' } : env
 }
 
+/**
+ * The selected model's own window, which decides the `[1m]` spelling: without it Claude Code runs a `claude-*` id in
+ * 200K whatever it is told. `model.contextWindow` is the context tier chosen for this session, and a tier only moves
+ * auto-compaction.
+ */
+export function claudeModelWindow(model: Pick<SessionModelCapability, 'platformModels' | 'contextWindow'>, id: string) {
+  return model.platformModels?.find((entry) => entry.id.trim() === id)?.contextWindow ?? model.contextWindow
+}
+
 export const platformModel: IPlatformModelBehavior = {
   declare: (input) => ({
     dialect: harnessPlatform.dialect,
@@ -240,8 +245,9 @@ export const platformModel: IPlatformModelBehavior = {
     // 平台模型交给 Claude Code 的写法(1M 的 `claude-*` 带 `[1m]`,见 claudePlatformModelOption)。
     // 凡是告诉 Claude Code「这是哪个模型」的地方都用它:后台档若用规范 id,result.modelUsage 里就有
     // 两个键,适配器按前缀挑中 200K 那个去显示。
+    const modelWindow = claudeModelWindow(model, selectedModel)
     const selectedOption = model.platformProvider
-      ? claudePlatformModelOption(selectedModel, model.contextWindow)
+      ? claudePlatformModelOption(selectedModel, modelWindow)
       : selectedModel
     const spawnEnv: Record<string, string> = { ANTHROPIC_MODEL: selectedOption }
     // Claude Code's ANTHROPIC_BASE_URL "determines where requests go, but not which model
@@ -291,7 +297,7 @@ export const platformModel: IPlatformModelBehavior = {
       settingsEnv,
       selectedModel,
       model.platformModels,
-      model.contextWindow,
+      modelWindow,
       model.platformCallableRoutes,
       sessionSettings,
       model.autoReviewModel === null ? null : model.autoReviewModel?.trim() || CLAUDE_REVIEWER_MODEL,

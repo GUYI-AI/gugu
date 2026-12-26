@@ -7,6 +7,7 @@ import { pasteText } from '../../../../../../../tests/support/composerEditor'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
+import type { OpenedFiles } from '@gugu/core/cloud/devices'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/i18n'
 import { publishRendererSession } from '@/lib/sessionPublication'
@@ -73,7 +74,7 @@ afterEach(async () => {
   document.body.replaceChildren()
 })
 
-async function show(onBeforeSend?: () => void, opensFiles?: boolean) {
+async function show(onBeforeSend?: () => void, opensFiles?: OpenedFiles) {
   const onSend = vi.fn(async (_text: string, _annotations?: unknown[]) => {})
   harness = createReactHarness()
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="device" sessionId="task" agentName="Test agent" agentUserId="agent" sessionRuntime="acp"
@@ -194,7 +195,7 @@ it('retains the full draft and pending attachment when the old host cannot hand 
 })
 
 it('to an agent that opens no file, a long paste goes as words', async () => {
-  const onSend = await show(undefined, false)
+  const onSend = await show(undefined, 'none')
   const long = 'x'.repeat(PASTED_TEXT_AS_FILE_MIN_CHARS + 1)
   await act(async () => pasteText(page.getByTestId('prompt-editor').element(), long))
   await until('the words are in the box', () => document.querySelector('[data-testid="prompt-editor"]')?.textContent === long)
@@ -202,6 +203,21 @@ it('to an agent that opens no file, a long paste goes as words', async () => {
   await send()
   await until('they went', () => onSend.mock.calls.length === 1)
   expect(onSend.mock.calls[0]![0]).toBe(long)
+})
+
+it('to an agent that opens text only, a picture stays in the box unsent, and a text file goes', async () => {
+  const onSend = await show(undefined, 'text')
+  await pick(new File(['picture'], 'photo.png', { type: 'image/png' }))
+  await until('the picture is in the box', () => !!document.querySelector('[data-slot="composer-attachment"]'))
+  await send()
+  expect(onSend).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-slot="composer-attachment"]')).not.toBeNull()
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-slot="composer-attachment"] button[aria-label]')!.click() })
+  await until('the picture is gone', () => !document.querySelector('[data-slot="composer-attachment"]'))
+  await pick(new File(['a,b'], 'sales.csv', { type: 'text/csv' }))
+  await until('the table is in the box', () => !!document.querySelector('[data-slot="composer-attachment"]'))
+  await send()
+  await until('it went', () => onSend.mock.calls.length === 1)
 })
 
 it('an agent born in a group: the composer\'s files go into that group\'s folder, ❌ the agent\'s DM', async () => {

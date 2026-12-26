@@ -15,27 +15,25 @@ export { resolveLocalAcpSpawnContext } from '../session/main/core/acp/transport/
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
-export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult } from './password-beta-delivery'
+export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult, tellLapsedPasswordRequests } from './password-beta-delivery'
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
-/** A session of this process was archived or deleted. */
-export function onSessionGone(listener: (sessionId: string) => void): void {
-  sessionEvents.on('session:archived', listener)
-  sessionEvents.on('session:deleted', listener)
-}
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
-import { answerComputerPageRequest, giveBackAccountPages, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { takeBack } from '@main/core/lent-to-account'
 import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
+import { answerAppSurfaceRequest, answerAppWindow, answerPageLink } from '@main/core/apps/app-link-answers'
+import type { AppSurfaceRequest } from '@main/core/apps/app-surface-window'
+export { resumePageLinks } from '@main/core/apps/app-link-answers'
+export { setAppSurfaceWindow } from '@main/core/apps/app-surface-window'
 import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
 export { setNotificationWindow } from '@main/core/apps/app-notification-window'
 import { answerAppLink } from '@main/core/apps/app-link-events'
 export { setAppLinkWindow } from '@main/core/apps/app-link-events'
-import { answerPageLink } from '@main/core/apps/app-page-link'
-export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
+export { setPageLink } from '@main/core/apps/app-page-link'
 export { syncAppBackgrounds } from '@main/core/apps/app-background'
-import { answerAppWindow } from '@main/core/apps/app-window'
 export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
 export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
 export { setTaskPageWindow } from '@main/core/apps/task-page-window'
@@ -49,7 +47,6 @@ import type { AppAccountRequest } from '@main/core/apps/app-workspace-account'
 import { mayRunPasswordCommand } from '../password-vault/account-runs'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { events } from '@main/lib/events'
-import { sessionEvents } from '@main/core/sessions/session-events'
 import type { EventDefinition } from '@shared/lib/ipc/events'
 // The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
 // In an account's own process the host binds the window's instead (password-vault/desktop-host-wiring.ts).
@@ -159,8 +156,6 @@ export {
   // function`。#3873 把动作接进 main.ts 时没同步这里,于是打包版的 app_* 从那天起就
   // 全是坏的(dev 上实证)。
   runEmdashExtensionAction,
-  // #6387 系统交给咕咕的 gugu://ext/… 链接。同上一条教训:漏在这里只会在有人点链接时才发现。
-  openEmdashLink,
   // #6387 每条会话开场时读:已启用扩展带来的 MCP 程序与 skill。
   emdashAppAgentContributions,
   // #6615 扩展网关经它调 main 托管的扩展程序。
@@ -264,8 +259,6 @@ export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
 export const accountAppWorkspace = async (input: AppAccountRequest): Promise<unknown> =>
   input?.kind === 'passwordRun' ? mayRunPasswordCommand(input) : answerAccountWorkspace(input)
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
-// @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
-export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
 // @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
 export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
   if (method === 'appNotification') return answerNotificationWindow(params, account)
@@ -273,14 +266,15 @@ export function answerWindowCall(method: string, params: unknown, account: strin
   if (method === 'appBridge') return answerPageLink(params, account)
   if (method === 'appPage') return answerAppWindow(params, account)
   if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
-  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest)
+  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest, account)
+  if (method === 'appSurface') return answerAppSurfaceRequest(params as AppSurfaceRequest, account)
   if (method === 'appIcon') return answerAppIconCall(params)
   if (method === 'scaleImage') return answerScaleImage(params, account)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
 /** The link to an account's process of this computer is gone: what it held or waited for in this window ends. */
 export function accountLinkLost(account: string): void {
-  giveBackAccountPages(account)
+  takeBack(account)
   passwordAccountProcessLost(account)
 }
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。

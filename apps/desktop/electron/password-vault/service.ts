@@ -155,6 +155,9 @@ export class LocalPasswordVault {
       finally { if (key) this.#transientKeys.delete(key) }
       return
     }
+    await this.create(epoch, held)
+  }
+  private async create(epoch: string, held?: VaultFeatureOperation): Promise<void> {
     const feature = held ?? await this.feature('save')
     const key = randomBytes(32)
     try {
@@ -193,6 +196,15 @@ export class LocalPasswordVault {
       const payload = this.#file.payload(document, key)
       try { return payload.credentials.map(value => summary(value, epoch)) }
       finally { for (const item of payload.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' } }
+    })
+  }
+  /** The password files are gone (`DATA_MISSING`), and it goes on without them: a new, empty vault. Nothing where one is there. */
+  startEmpty(context: object): Promise<void> {
+    this.person(context)
+    return this.run(async () => {
+      await this.gates(); this.#file.forget()
+      try { await this.open(undefined, true) }
+      catch (error) { if (safe(error).code !== 'DATA_MISSING') throw error; await this.create(this.#epoch) }
     })
   }
   private check(reference: CredentialReference, payload: VaultPayload, managing = false) {
@@ -326,13 +338,17 @@ export class LocalPasswordVault {
       finally { runtime?.release(); for (const revocation of revocations) revocation.release() }
     })
   }
+  /** Whether this computer can check who is at it, and so show a kept value. */
+  get canReveal() { return !!this.#dependencies.keys.verifyPerson }
   /** Person-only plaintext for the settings eye button, after local system verification (Touch ID or login password). */
   reveal(context: object, reference: CredentialReference): Promise<CredentialSecrets> {
     this.person(context)
     return this.run(async () => {
       await this.gates(); await this.open(undefined, true)
       const epoch = this.#epoch
-      await this.#dependencies.keys.verifyPerson(); this.current(epoch)
+      const { keys } = this.#dependencies
+      if (!keys.verifyPerson) throw new VaultError('UNAVAILABLE')
+      await keys.verifyPerson(); this.current(epoch)
       const { key, document } = this.unlocked(), payload = this.#file.payload(document, key)
       try {
         const value = this.check(reference, payload, true)

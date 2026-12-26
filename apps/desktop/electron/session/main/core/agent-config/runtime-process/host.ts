@@ -1,4 +1,3 @@
-import { ownAccounts } from '@gugu/core/region';
 import {
   agentConfigContract,
   agentConfigRuntimeContract,
@@ -197,8 +196,13 @@ export async function readAgentAuthStatus(providerId: string, connectionId?: str
 export async function markAgentAuthExpired(providerId: string, sessionId?: string): Promise<void> {
   const connectionId = await sessionHarnessConnectionId(sessionId);
   if (sessionId && !connectionId) return;
-  const reading = await (await getAgentConfigRuntimeClient()).refreshAuthStatus({ providerId, connectionId });
-  if (reading.success && reading.data.kind === 'unauthenticated' && reading.data.reason !== 'expired') return;
+  const client = await getAgentConfigRuntimeClient();
+  const reading = await client.refreshAuthStatus({ providerId, connectionId });
+  if (reading.success && reading.data.kind === 'unauthenticated' && reading.data.reason !== 'expired') {
+    // The conversation reads the agent's sign-in, not one connection's: it says "not signed in" from this same reading.
+    if (connectionId) await client.refreshAuthStatus({ providerId });
+    return;
+  }
   // #1163 凭据是**用户自己递进来的**(API key / 中转令牌)时更没有「登录」可续:被拒的是他手上那把钥匙
   // (或它指的那台服务),不是这家的账号登录。❌ 标上 —— 标了的后果不只是措辞:界面把唯一动作换成
   // 「重新登录」(一条他根本没有的路),他自家的模型清单也一起被顶掉(见 renderer 的 `withAuthExpiry`)。
@@ -266,11 +270,11 @@ export function withHostResolvedCli(
     listConnections: (input) => connectionOperation(() => listHarnessConnections(input.providerId)),
     listCustomModels: () => connectionOperation(listCustomModels),
     lookupCustomModelEfforts: ({ ids }) => connectionOperation(() => lookupCustomModelEfforts(ids)),
-    saveCustomModel: (input) => ownAccountOperation(() => saveCustomModel(input)),
+    saveCustomModel: (input) => connectionOperation(() => saveCustomModel(input)),
     removeCustomModel: ({ connectionId }) => connectionOperation(() => removeCustomModel(connectionId)),
     testCustomModel: (input) => connectionOperation(() => testCustomModel(input)),
     detectCustomModelProtocols: (input) => connectionOperation(() => detectCustomModelProtocols(input)),
-    createConnection: (input) => ownAccountOperation(() =>
+    createConnection: (input) => connectionOperation(() =>
       input.providerId === 'codex' ? beginCodexAccountLogin(input) : createHarnessConnection(input)),
     renameConnection: (input) => connectionOperation(() => renameHarnessConnection(input)),
     // 读模型清单在宿主里做:key 只发给那个地址本身(#2507)。
@@ -334,7 +338,6 @@ export function withHostResolvedCli(
     startLogin: async (input, options) => {
       const { providerId, connectionId } = input;
       const starting = (async () => {
-        ownAccounts.assertAllowed();
         const runContext = await runContextFor({ ...input, connectionId: harnessLoginConnectionId(providerId, connectionId), forLogin: true });
         if (providerId === 'codex') log.info('Codex subscription sign-in started', { connectionId: runContext.connectionId });
         return client.startLogin({ ...input, runContext }, options);
@@ -396,11 +399,6 @@ export function withHostResolvedCli(
     },
   };
 }
-
-const ownAccountOperation = <T>(operation: () => Promise<T>) => connectionOperation(async () => {
-  ownAccounts.assertAllowed();
-  return operation();
-});
 
 async function connectionOperation<T>(operation: () => Promise<T>): Promise<Result<T, AgentConfigAuthError>> {
   try { return ok(await operation()); }

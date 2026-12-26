@@ -1,4 +1,3 @@
-import type { RuntimeAuth } from '@gugu/core'
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
 
 /**
@@ -9,11 +8,6 @@ import type { ConfirmedSleep } from './session/main/core/activity/confirmed-slee
  */
 export type AccountReadiness = { ready: true; socket: string } | { ready: false; error: string }
 
-let auth: (() => Promise<RuntimeAuth | null>) | null = null
-/** The account process's own sign-in (main.ts, server mode): what it grants the window's page a sign-in with (server-entry.ts). */
-export function serveAccountAuth(read: () => Promise<RuntimeAuth | null>): void { auth = read }
-export function accountAuth(): Promise<RuntimeAuth | null> { return auth ? auth() : Promise.resolve(null) }
-
 export type VoiceCallAnnouncement = { sessionId: string; active: boolean; callId: string; prompt?: string }
 
 /**
@@ -21,8 +15,11 @@ export type VoiceCallAnnouncement = { sessionId: string; active: boolean; callId
  * (server/server-electron-shim.ts ServerPowerMonitor). The window does (main.ts).
  */
 export type AccountWindowCalls = {
-  /** Tells the session that a voice call started, goes on or ended; false when the session did not take it. */
-  announceVoiceCall(call: VoiceCallAnnouncement): Promise<boolean>
+  /**
+   * Tells the session that a voice call started, goes on or ended: false when the session did not take it, `replaced`
+   * when another call on this computer took its place.
+   */
+  announceVoiceCall(call: VoiceCallAnnouncement): Promise<boolean | 'replaced'>
   /** The computer was asleep for this interval. */
   deviceSlept(sleep: ConfirmedSleep): void
   /** The computer woke up. */
@@ -66,19 +63,4 @@ export function reportAccountDevice(deviceId: string): void {
 export function onAccountDevice(sink: (deviceId: string) => void): void {
   deviceSink = sink
   if (knownDevice) sink(knownDevice)
-}
-
-let unreadSink: ((count: number) => void) | null = null
-let knownUnread: number | null = null
-
-/** This account's unread badge, counted in its own process (server/account-unread.ts). */
-export function reportAccountUnread(count: number): void {
-  knownUnread = count
-  unreadSink?.(count)
-}
-
-/** Where the badge goes (the desktop account process: to the window, server-entry.ts); one counted before is given at once. */
-export function onAccountUnread(sink: (count: number) => void): void {
-  unreadSink = sink
-  if (knownUnread !== null) sink(knownUnread)
 }

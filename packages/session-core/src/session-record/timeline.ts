@@ -207,13 +207,14 @@ export function createFeedTimeline(feed: TurnFeed, deps: Omit<SessionTimelineDep
   return new RecordTimeline(feed, deps);
 }
 
+type BatchOptions = { terminalPatch?: boolean; wholeTurns?: boolean };
+
 type Subscriber = {
   cursor: RecordCursor;
   /** A delivery that reads the store, not done yet: the next one goes after it. */
   delivering: Promise<void> | null;
   listener: (result: TimelineAfterResult) => void;
-  /** Merges terminals by id: batches carry only the changed ones (`TimelineBatch.terminalIds`). */
-  terminalPatch: boolean;
+  options: BatchOptions;
 };
 
 type PublishedItem = { item: TranscriptItem; seq: number };
@@ -590,11 +591,10 @@ class RecordTimeline implements SessionTimeline {
     return undefined;
   }
 
-  async getAfter(cursor: RecordCursor, options: { terminalPatch?: boolean } = {}): Promise<TimelineAfterResult> {
-    const terminalPatch = options.terminalPatch === true;
+  async getAfter(cursor: RecordCursor, options: BatchOptions = {}): Promise<TimelineAfterResult> {
     const reason = this.resetFor(cursor);
     if (reason) return { ok: false, reset: reason, snapshot: await this.getSnapshot() };
-    const batch = this.batchAfter(cursor.seq, terminalPatch);
+    const batch = this.batchAfter(cursor.seq, options);
     // Turns that left the tail after the cursor, read back from the store as they were written.
     const left = [...this.leftAt].filter(([id, { at }]) => at > cursor.seq && !this.published.has(id));
     const read = left.length ? await this.storedTurns(left.map(([, { seq }]) => seq)) : [];
@@ -609,10 +609,10 @@ class RecordTimeline implements SessionTimeline {
    * What a reader at `cursor` is sent now, when nothing needs reading from the store: null when it does (a reset's
    * snapshot, turns that left the tail since).
    */
-  private afterNow(cursor: RecordCursor, terminalPatch: boolean): TimelineAfterResult | null {
+  private afterNow(cursor: RecordCursor, options: BatchOptions): TimelineAfterResult | null {
     if (this.resetFor(cursor)) return null;
     for (const [id, { at }] of this.leftAt) if (at > cursor.seq && !this.published.has(id)) return null;
-    const batch = this.batchAfter(cursor.seq, terminalPatch);
+    const batch = this.batchAfter(cursor.seq, options);
     return batch.turns.length > this.defaultLimit ? null : { ok: true, batch };
   }
 
@@ -639,10 +639,10 @@ class RecordTimeline implements SessionTimeline {
   subscribe(
     cursor: RecordCursor | null,
     listener: (result: TimelineAfterResult) => void,
-    options: { terminalPatch?: boolean } = {}
+    options: BatchOptions = {}
   ): () => void {
     const start = cursor ?? { epoch: this.epochValue, seq: 0 };
-    const subscriber: Subscriber = { cursor: start, listener, terminalPatch: options.terminalPatch === true, delivering: null };
+    const subscriber: Subscriber = { cursor: start, listener, options, delivering: null };
     this.subscribers.add(subscriber);
     // 订阅那一刻先补缺口：不补的话订阅者要一直等到下一条记录才看得到任何东西。
     this.deliver(subscriber);
@@ -1257,12 +1257,12 @@ class RecordTimeline implements SessionTimeline {
    */
   private deliver(subscriber: Subscriber): void {
     if (!subscriber.delivering) {
-      const now = this.afterNow(subscriber.cursor, subscriber.terminalPatch);
+      const now = this.afterNow(subscriber.cursor, subscriber.options);
       if (now) { this.send(subscriber, now); return; }
     }
     const delivering = (subscriber.delivering ?? Promise.resolve()).then(async () => {
       if (this.disposed || !this.subscribers.has(subscriber)) return;
-      this.send(subscriber, await this.getAfter(subscriber.cursor, { terminalPatch: subscriber.terminalPatch }));
+      this.send(subscriber, await this.getAfter(subscriber.cursor, subscriber.options));
     }).catch((error: unknown) => this.deps.onError?.(error)).finally(() => {
       if (subscriber.delivering === delivering) subscriber.delivering = null;
     });
@@ -1276,10 +1276,11 @@ class RecordTimeline implements SessionTimeline {
     subscriber.listener(result);
   }
 
-  private batchAfter(seq: number, terminalPatch: boolean): TimelineBatch {
+  private batchAfter(seq: number, { terminalPatch, wholeTurns }: BatchOptions): TimelineBatch {
     const turns: TurnPatch[] = [];
     for (const entry of this.published.values()) {
       if (entry.touchedSeq <= seq) continue;
+      if (wholeTurns) { turns.push(wholePatch(entry.turn)); continue; }
       const { items: _items, ...meta } = entry.turn;
       const itemIds = entry.turn.items.map((item) => item.id);
       const changedItems: TranscriptItem[] = [];

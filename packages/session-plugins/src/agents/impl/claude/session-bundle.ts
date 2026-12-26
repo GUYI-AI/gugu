@@ -1,7 +1,7 @@
-import { ownAccounts } from '@gugu/core/region';
 import { CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
 import { harnessPlatform } from './platform';
+import { claudeModelWindow } from './platform-model';
 import {
   createHash,
 } from 'node:crypto';
@@ -96,14 +96,14 @@ export const claudeSessionBundleDescriptor = {
   configRoot: {
     ...CLAUDE_NATIVE_HOME,
     credentialPaths: [{ path: '.credentials.json', evidence: 'Claude file credential store; macOS uses a root-specific keychain item.' }],
-    importGroups: ownAccounts.importGroups([
+    importGroups: [
       { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, { path: 'settings.local.json', omitKeys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/settings#settings-files' },
       { id: 'hooks', paths: [{ path: 'settings.json', keys: ['hooks'] }, { path: 'settings.local.json', keys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/hooks#configuration' },
       { id: 'mcp', paths: [{ path: '../.claude.json', keys: ['mcpServers'], target: '.claude.json' }], evidence: 'Claude CLI mcp list with an isolated CLAUDE_CONFIG_DIR reads <root>/.claude.json.' },
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
       { id: 'agents', paths: ['agents/', 'commands/', 'plugins/'], evidence: 'https://code.claude.com/docs/en/sub-agents and /plugins' },
-    ]),
+    ],
     historySession: (path: string) => {
       const parts = path.split('/');
       const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -624,7 +624,7 @@ function materializeModel(bundle: SessionCapabilityBundle, env: Record<string, s
   }
   const selected = model.model?.trim();
   if (!selected) return;
-  const option = model.platformProvider ? claudePlatformModelOption(selected, model.contextWindow) : selected;
+  const option = model.platformProvider ? claudePlatformModelOption(selected, claudeModelWindow(model, selected)) : selected;
   env.ANTHROPIC_MODEL = option;
   if (!model.platformProvider) return;
   env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = '1';

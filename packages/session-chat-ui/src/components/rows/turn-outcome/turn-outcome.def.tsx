@@ -200,6 +200,7 @@ function measureOutcomeActions(data: TurnOutcomeItem, ctx: MeasureCtx, t: ChatTr
   const actions: number[] = [];
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
   if (refusalLabel !== undefined) actions.push(actionWidth(refusalLabel));
+  if (outcome.kind === 'error' && outcome.helpLink) actions.push(actionWidth(outcome.helpLink.label));
   if (topUp(outcome, commands)) actions.push(actionWidth(t('transcript.rechargeCredits')));
   if (phoneRetry(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
   if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
@@ -279,6 +280,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const detail = () => lane().detail;
     const [retryingJob, setRetryingJob] = createSignal<string | null>(null);
     const retryablePhone = () => phoneRetry(props.data.outcome, commands());
+    const helpLink = () => props.data.outcome.kind === 'error' ? props.data.outcome.helpLink : undefined;
 
     /**
      * 两个门都得开：宿主接了回调 **且** 这一轮真有一条可还的用户指令。
@@ -383,6 +385,10 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
                 {action().label}
               </button>
             )}
+          </Show>
+          <Show when={helpLink()}>
+            {(link) => <a data-slot="turn-outcome-help" class={outcomeActionPrimary} style={{ 'text-decoration': 'none' }}
+              href={link().url} target="_blank" rel="noreferrer">{link().label}</a>}
           </Show>
           <Show when={topUp(props.data.outcome, commands())}>
             {(recharge) => <button type="button" data-slot="credit-recharge" class={outcomeActionPrimary}

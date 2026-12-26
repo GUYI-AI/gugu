@@ -12,6 +12,7 @@ import { CustomModelRouteRepairHost } from '@/components/settings/CustomModelRou
 import { Sheet } from '@/components/ui/Sheet';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { hostCatalog } from '../../../../../shared/host-localization';
 import { ChatComposer } from '@gugu/session-ui/react/components';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { CUSTOM_MODEL_KEY_CHANNEL, type CustomModelConnection, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model';
@@ -1059,7 +1060,8 @@ it('sorts case-insensitive matches by prefix, word boundary and substring, then 
     .toEqual(['MiniMax-M2', 'A Mini', 'gpt-5-mini', 'gpt-4.1-mini', 'gemini-3-mini', 'gemini-4-hydrogen']);
 });
 
-it.each(['NSOSStatusErrorDomain Code=-25308', 'Secure secret storage is unavailable on this system.'])('explains how to save a key after a storage failure (%s)', async message => {
+it.each(['NSOSStatusErrorDomain Code=-25308', 'Secure secret storage is unavailable on this system.',
+  hostCatalog('en-US').hostErrors.noKeychain, hostCatalog('zh-CN').hostErrors.noKeychain])('explains how to save a key after a storage failure (%s)', async message => {
   state.saveError = message;
   const connection = { ...record(), keySaved: true, models: [{ id: 'model' }] };
   state.probe = { ...emptyCatalog, endpoints: connection.endpoints };

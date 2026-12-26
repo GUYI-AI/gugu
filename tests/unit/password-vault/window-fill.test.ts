@@ -17,7 +17,7 @@ const h = vi.hoisted(() => {
   return { root: '', keys: undefined as unknown as VaultKeyProtector, person: undefined as unknown as (...args: unknown[]) => Promise<PasswordUiReply>,
     tabs: [] as { browserId: string; sessionId: string; tab: unknown }[], filled: [] as { tab: unknown; values: string[] }[],
     inFront: [] as string[], typing: undefined as Promise<void> | undefined, asks: [] as { view: PasswordRequestView; reject: () => unknown }[],
-    callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown> }
+    callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown>, stopping: undefined as Promise<void> | undefined }
 })
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (_channel: string, answer: typeof h.person) => { h.person = answer } } }))
 vi.mock('../../../apps/desktop/electron/server/window-calls', () => ({ callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }))
@@ -40,7 +40,7 @@ vi.mock('../../../apps/desktop/electron/password-vault/credential/vault-agent-pa
   fill = async (_review: unknown, _fills: string[], values: Buffer[]) => { h.filled.push({ tab: this.tab, values: values.map(value => value.toString('utf8')) }); await h.typing; return true }
   passwordPresent = async () => undefined
 } } })
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: PasswordRequestView, reject: () => unknown) => { h.asks.push({ view, reject }) } }))
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => h.stopping, openPasswordRequest: async (view: PasswordRequestView, reject: () => unknown) => { h.asks.push({ view, reject }) } }))
 import * as window from '../../../apps/desktop/electron/password-vault/beta-host'
 import { createServerPasswordAgent } from '../../../apps/desktop/electron/password-vault/server-agent'
 import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from '../../../apps/desktop/electron/password-vault/server-delivery'
@@ -90,7 +90,7 @@ const poll = () => vi.advanceTimersByTimeAsync(3_100)
 async function show(account: string | null) { shown = account; await window.passwordVaultOwnerChanged(account) }
 
 beforeEach(async () => {
-  shown = a; linked = true; told = []; toldByWindow = []; h.callWindow = callWindow
+  shown = a; linked = true; told = []; toldByWindow = []; h.callWindow = callWindow; h.stopping = undefined
   h.tabs.length = h.filled.length = h.asks.length = h.inFront.length = 0
   h.root = await mkdtemp(join(await realpath(tmpdir()), 'password-window-fill-'))
   vi.stubEnv('GUGU_HOME', h.root)
@@ -262,7 +262,13 @@ describe('a request nobody can answer any more ends at once, and the Agent is to
     openTab()
     const process = agent(), { requestId } = await ask(process)
     const saving = await process.save(context, { origin: site, account: 'new' }) as { requestId: string }
+    const stays = Promise.withResolvers<void>()
+    h.stopping = stays.promise
     await show(b)
+    await poll()
+    // The account's process is most likely stopping: then its next start tells.
+    expect(told).toEqual([])
+    stays.resolve()
     await poll()
     expect(told.sort()).toEqual([`${requestId}:invalidated`, `${saving.requestId}:invalidated`].sort())
     await show(a)

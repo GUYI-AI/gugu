@@ -102,6 +102,16 @@ describe('initial ACP authentication — Q395 signed-out receipts', () => {
     expect(initialAuthAction(failure, providerId, false)).toBe('model-settings');
   });
 
+  it.each([
+    ['its sign-in was removed', { code: -32000, message: 'Authentication required: run codex login', data: { signIn: 'gone' } }, 'gone'],
+    ['its sign-in was refused', { code: -32603, message: 'workspace routing discovery unauthorized (401)' }, 'expired'],
+    ['another client took its sign-in over', { code: -32603, message: 'Codex refresh token was revoked' }, 'revoked'],
+    ['nobody has signed in', { code: -32000, message: 'Authentication required: sign in to Codex' }, undefined],
+  ])('tells why Codex needs a sign-in: %s', (_why, cause, signInReason) => {
+    expect(toLoadError(new AcpStartError({ type: 'auth_required', cause: { name: 'ProviderError', ...cause } })))
+      .toEqual({ kind: 'auth_required', message: cause.message, ...(signInReason ? { signInReason } : {}) });
+  });
+
   it('keeps a real sign-in action and does not reinterpret revoked or unrelated failures', () => {
     const good = { kind: 'auth_required', message: 'Authentication required' } as const;
     const revoked = { ...good, signInReason: 'revoked' } as const;

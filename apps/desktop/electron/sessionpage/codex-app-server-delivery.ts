@@ -23,6 +23,7 @@ import type WebSocket from 'ws'
 import { loopbackWebSocket } from '@gugu/core/local/loopback'
 import { pluginRegistry, resolveSessionTuiDeliveryToolNames } from '@gugu/session-plugins/agents'
 import { NodeExecutionContext, spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec'
+import { runProgram } from '../foundation/run-program'
 import { harnessSelfUpdateLaunch, HarnessStartupError } from '@gugu/session-core/agents/plugins'
 import {
   assertSessionRuntimeCompatible,
@@ -1706,7 +1707,7 @@ export class CodexAppServerSession {
       descriptor: codexPlugin.capabilities.sessionBundle,
       executable: this.codexBin,
       versionLine: codexPlugin.capabilities.hostDependency.versionLine,
-      executionContext: new NodeExecutionContext({ root: cwd, env: childEnv }),
+      executionContext: new NodeExecutionContext({ root: cwd, env: childEnv, runInGroup: runProgram }),
       env: versionProbeEnv(childEnv),
     })
     // 平台模型的 codex 元数据(#5635):物化器把网关目录的事实放进 env,这里写成本会话自有的

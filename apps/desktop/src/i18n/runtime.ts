@@ -56,7 +56,8 @@ void i18n.use(initReactI18next).init({
   supportedLngs: ['zh-CN', 'en-US'],
   defaultNS: 'common',
   ns: ['common'],
-  interpolation: { escapeValue: false },
+  // No sentence nests another, and a filled-in value may hold any text: the nesting mark is one nobody can type.
+  interpolation: { escapeValue: false, nestingPrefix: '\u0000$t(' },
   returnNull: false,
   initAsync: false,
   react: { useSuspense: false },

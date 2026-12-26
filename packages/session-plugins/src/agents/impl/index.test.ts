@@ -1113,7 +1113,7 @@ describe('pluginRegistry', () => {
   it('resumes the OpenCode chat session when its billing source changes', () => {
     const descriptor = pluginRegistry.get('opencode')!.capabilities.sessionBundle;
     expect(descriptor.credentialLifecycle?.acp?.sourceChangeSession).toBe('preserve');
-    expect(descriptor.credentialLifecycle?.tui?.sourceChangeSession).toBe('replace');
+    expect(descriptor.credentialLifecycle?.tui?.sourceChangeSession).toBe('preserve');
   });
 
   it('declares MiMo Code as an OpenCode-family serve/attach adapter without workspace plugin delivery', () => {

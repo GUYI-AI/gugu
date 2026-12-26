@@ -26,7 +26,6 @@ import { openLink, setSessionOpening } from './core/apps/gugu-links'
 import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
-import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
 import { deviceKind } from '../../../shared/device-kind'
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
@@ -188,7 +187,7 @@ import './core/sessions/subscription-migration' // load order only: used by ./bo
 import '@main/core/session-timeline/write-bridge' // load order only: used by ./boot-services
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
-import { hasPendingSessionNames, loadSessionNames, reportSessionsOutsideHome, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
+import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
@@ -410,7 +409,6 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadSessionNames()
-  await reportSessionsOutsideHome()
   await loadAcpForkHandshakes()
   await initializeSessionHostProxy()
 
@@ -454,15 +452,7 @@ const { runEmdashExtensionAction } = createHostAppManagement(HEADLESS_SERVER)
 export { runEmdashExtensionAction }
 export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
-/**
- * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
- * 宿主据此不理它;失败带原因回去,由宿主按用户语言告诉人 —— 人点了链接正在等。
- */
 export { setSessionOpening }
-
-export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
-  return await openLink(url)
-}
 
 const { cancelSessionTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,

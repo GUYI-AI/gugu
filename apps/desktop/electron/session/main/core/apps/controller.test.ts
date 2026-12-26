@@ -730,20 +730,16 @@ process.stdin.on('end', () => process.exit(0));
     expect(appsService().list().extensions).toEqual([]);
   });
 
-  it('packs an installed extension to forward, and exports the same bytes where a test names the file (#6646)', async () => {
+  it('packs an installed extension to forward, and exports the same bytes to the file the person picked (#6646)', async () => {
     await installViaController([]);
     const packed = await appsController.packInstalled({ extensionId: APP_ID });
     expect(packed.success, packed.error).toBe(true);
-    const { bytes, sha256, fileName, mimeType, saved } = packed.data!;
-    expect([fileName, mimeType, saved]).toEqual(['demo-ext-1.0.0.guguext', 'application/vnd.gugu.extension+zip', null]);
+    const { bytes, sha256, fileName, mimeType } = packed.data!;
+    expect([fileName, mimeType]).toEqual(['demo-ext-1.0.0.guguext', 'application/vnd.gugu.extension+zip']);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha256);
 
-    const target = join(mkdtempSync(join(tmpdir(), 'gugu-export-hook-')), 'out.guguext');
-    vi.stubEnv('GUGU_SESSION_TEST_HOOKS', '1');
-    vi.stubEnv('GUGU_EXTENSION_EXPORT_PATH', target);
-    const exported = await appsController.packInstalled({ extensionId: APP_ID, save: true });
-    vi.unstubAllEnvs();
-    expect([exported.data?.saved, exported.data?.sha256]).toEqual([target, sha256]);
+    const target = join(mkdtempSync(join(tmpdir(), 'gugu-export-')), 'out.guguext');
+    expect(await appsController.exportInstalled({ extensionId: APP_ID, path: target })).toEqual({ success: true });
     expect(createHash('sha256').update(readFileSync(target)).digest('hex')).toBe(sha256);
   });
 

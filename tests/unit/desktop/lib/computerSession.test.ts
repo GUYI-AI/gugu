@@ -136,6 +136,19 @@ describe('the js tool’s session', () => {
     expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)
   })
 
+  it('tells the agent what the App says with a picture, once a call, and leaves out the driver’s own lines', async () => {
+    let words = 'window_id=7 pid=5 size=8x8\nScreenshot only: snapshot s1 keeps its rows, and its element_tokens (s1:N) stay valid.'
+    const use = vi.fn<ComputerUse>(async (tool) => tool === 'list_windows'
+      ? { content: [], structuredContent: { windows: [{ window_id: 7, pid: 5, title: 'Notes', is_on_screen: true }] } }
+      : { content: [{ type: 'text', text: words }, { type: 'image', data: 'cG5n', mimeType: 'image/png' }] })
+    const { js } = session(undefined, use)
+    await js('const app = await cua.getApp({ windowId: 7 })')
+    expect(said(await js('String(await app.getScreenshot())'))).toBe('png')
+    words += '\nSomething about this picture.'
+    expect(said(await js('await app.getScreenshot(); String(await app.getScreenshot())'))).toBe('Something about this picture.\npng')
+    expect(said(await js('String((await app.getAXStateAndScreenshot()).screenshot)'))).toBe('Something about this picture.\npng')
+  })
+
   it('says that a window names no parts, rather than that nothing changed', async () => {
     const { js } = session(undefined, vi.fn<ComputerUse>(async tool => ({ content: [], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's1' }
       : { windows: [{ window_id: 3, pid: 44, title: 'A prompt' }] } })))

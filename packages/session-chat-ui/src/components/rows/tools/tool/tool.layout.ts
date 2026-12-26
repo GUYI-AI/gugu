@@ -168,6 +168,10 @@ function toolFailureReason(text: string): string | undefined {
   return readFailureReason(parsed, 0);
 }
 
+/** The words beside the tool's name: the opened file's name once the host has read it, else the synopsis. Drawn and searched. */
+export const toolRowSummary = (item: Pick<ChatToolCall, 'file' | 'inputSummary'>, caches: { fileName(href: string): string | undefined }) =>
+  item.file ? caches.fileName(item.file) : item.inputSummary;
+
 /**
  * The text explaining why this call failed, or undefined when it did not fail.
  *

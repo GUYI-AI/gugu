@@ -482,7 +482,8 @@ export type HostDependencyInstallation = {
   updatingMethod: InstallMethod | undefined;
   /** The install method currently being uninstalled, if any. */
   uninstallingMethod: InstallMethod | undefined;
-  install(method: InstallMethod, registry?: string): Promise<void>;
+  /** Resolves true when the install succeeded; a failure is reported by the operation itself. */
+  install(method: InstallMethod, registry?: string): Promise<boolean>;
   update(method?: InstallMethod, registry?: string): Promise<void>;
   uninstall(method?: InstallMethod): Promise<void>;
   setUsed(selection: HostDependencySelection): Promise<void>;
@@ -504,7 +505,7 @@ export function useAgentInstallationStatus(
   const host = useLibraryHost();
   const {
     reading: statusesReading,
-    install: installMutate,
+    installAsync,
     update: updateMutate,
     uninstallAsync,
     setUsedInstallation,
@@ -585,13 +586,8 @@ export function useAgentInstallationStatus(
 
   const install = useCallback(
     (method: InstallMethod, registry?: string) =>
-      new Promise<void>((resolve) => {
-        installMutate(
-          { id: id as AgentProviderId, method, registry },
-          { onSettled: () => resolve() },
-        );
-      }),
-    [installMutate, id],
+      installAsync({ id: id as AgentProviderId, method, registry }).then((result) => result.success, () => false),
+    [installAsync, id],
   );
 
   const update = useCallback(

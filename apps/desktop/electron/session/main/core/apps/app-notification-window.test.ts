@@ -48,8 +48,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
 async function setup(remote = true) {
-  const { showAppNotification } = await import('./app-notifications');
-  const { answerNotificationWindow, setNotificationWindow } = await import('./app-notification-window');
+  const { answerNotificationWindow, setNotificationWindow, showAppNotification } = await import('./app-notification-window');
   const call = vi.fn((input: unknown) => answerNotificationWindow(JSON.parse(JSON.stringify(input)), 'a'));
   if (remote) setNotificationWindow(call);
   const notify = (open?: unknown) => showAppNotification({ extensionId: app, request: { title: ' Due ', body: 'Now', tag: 'due', data: event.data, open } }, f.background);

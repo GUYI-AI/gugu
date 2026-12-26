@@ -3,7 +3,8 @@
 // the chat list draws (the identity directory, the chat row's `avatar`) — no second identity rule, and never from
 // parsing a title. Pictures arrive as drawn bitmaps (chatNotificationFaces.ts); this file only decides whose.
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
-import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { shownAs } from '../contactDisplayName'
 import { rendererLogger } from '@/lib/log'
 import type { Identity } from '../displayIdentity'
@@ -49,7 +50,7 @@ export async function presentChatMessage(
   input: {
     accountId: string
     chat: ChatItem
-    message: Pick<MessageItem, 'id' | 'created_at' | 'sender_user_id'>
+    message: Pick<MessageArrival, 'id' | 'created_at' | 'sender_user_id' | 'ownerNotice'>
     title: string
     /** What the chat calls a member it cannot name (memberFallbackName.ts); never the conversation's own name. */
     unknownAuthorName: string
@@ -84,7 +85,7 @@ export async function presentChatMessage(
   ])
   const present = (s: Settled, update: boolean): ChatNotificationPresentation => ({
     accountId,
-    messageId: message.id,
+    ...(message.ownerNotice ? { noticeId: message.id } : { messageId: message.id }),
     sentAt: Date.parse(message.created_at),
     conversation: { id: chat.id, kind: room ? 'group' : 'dm', name: title, avatar: s.conversationFace },
     author: { id: authorId, name: s.authorName, avatar: s.authorFace },

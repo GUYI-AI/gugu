@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -12,7 +12,10 @@ import { buildSystemTaskEnvelope } from '../../../packages/core/src/local/agent/
 import { PASSWORD_RUN_RESULT_PREFIX, passwordRunVisible, type PasswordItem, type PasswordRunResult } from '../../../packages/core/src/shared/passwordBetaProtocol'
 import { passwordRunResult } from '../../../packages/session-chat-ui/src/state/message-presentation'
 
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async () => {} }))
+const asks = vi.hoisted(() => [] as { reject: () => void; gone: () => void }[])
+const order = vi.hoisted(() => [] as string[])
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => {},
+  openPasswordRequest: async (_view: unknown, reject: () => void, _unanswered: unknown, gone: () => void) => { asks.push({ reject, gone }) }, passwordRunStarting: async () => { order.push('remembered') } }))
 
 const caller = { agentId: 'agent-1', sessionId: 'session-1', toolScope: 'scope-1' }
 const keyField = '33333333-3333-4333-8333-333333333333'
@@ -47,6 +50,15 @@ describe('password_run', () => {
     expect(delivered[0]![1]).toMatchObject({ stdout: 'got ••••', stderr: '••••' })
     expect(JSON.stringify(delivered)).not.toContain('canary-value')
   })
+  it('is remembered as started before the command starts, and only then', async () => {
+    order.length = 0
+    const { value, delivered } = runs(async () => { order.push('runs'); return { exitCode: 0, signal: null, stdout: '', stderr: '' } })
+    await value.request(caller, [item], input)
+    expect(order).toEqual([])
+    value.decide(value.pending()[0]!.requestId, 'allow_once')
+    await vi.waitFor(() => expect(delivered).toHaveLength(1))
+    expect(order).toEqual(['remembered', 'runs'])
+  })
   it('opens no card for a session that is not in Full access', async () => {
     const refusal = vi.fn(async () => 'password_run is only for sessions in Full access, and this one is in edit.')
     const { value, delivered } = runs(undefined, refusal)
@@ -60,7 +72,7 @@ describe('password_run', () => {
     const execute = vi.fn<BetaRunHost['execute']>()
     const { value, release, delivered } = runs(execute, async () => refused)
     await value.request(caller, [item], input)
-    refused = 'password_run is not available while Claude Code\'s sandbox is on.'
+    refused = 'password_run is only for sessions in Full access, and this one is in edit.'
     value.decide(value.pending()[0]!.requestId, 'allow_once')
     await vi.waitFor(() => expect(delivered).toHaveLength(1))
     expect(release).not.toHaveBeenCalled()
@@ -68,6 +80,35 @@ describe('password_run', () => {
     // What the card says: allowed, and nothing ran.
     expect(delivered[0]![0]).toMatchObject({ decision: 'allowed', notRun: true })
     expect(delivered[0]![1]).toEqual({ error: refused })
+  })
+  it('stops the command and what it started when its session is archived or deleted', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'password-run-gone-')), pids = join(folder, 'pids')
+    const { value, delivered } = runs(runPasswordCommand)
+    await value.request(caller, [item], { ...input, command: `sleep 60 & echo $! $$ > ${pids}; wait` })
+    value.decide(value.pending()[0]!.requestId, 'allow_once')
+    const running = await vi.waitFor(async () => { const found = (await readFile(pids, 'utf8')).trim().split(' ').map(Number); expect(found).toHaveLength(2); return found })
+    asks.at(-1)!.gone()
+    await vi.waitFor(() => expect(running.filter(pid => { try { return process.kill(pid, 0) } catch { return false } })).toEqual([]), { timeout: 10_000 })
+    await vi.waitFor(() => expect(delivered).toHaveLength(1))
+    // It had started, and is told so: not that nothing ran.
+    expect(delivered[0]![0]).toMatchObject({ decision: 'allowed' })
+    expect(delivered[0]![0].notRun).toBeUndefined()
+    await rm(folder, { recursive: true })
+  })
+  it('starts nothing for a session archived or deleted before the yes, or while the value is being read', async () => {
+    const execute = vi.fn<BetaRunHost['execute']>(runPasswordCommand), started = vi.fn()
+    const read = Promise.withResolvers<string>()
+    const { value, delivered } = runs((command, cwd, env, signal) => execute(command, cwd, env, signal, started), undefined, { release: () => read.promise })
+    await value.request(caller, [item], input)
+    asks.at(-1)!.gone()
+    expect([value.pending(), delivered[0]![0].decision]).toEqual([[], 'invalidated'])
+    await value.request(caller, [item], input)
+    value.decide(value.pending()[0]!.requestId, 'allow_once')
+    asks.at(-1)!.gone()
+    read.resolve('canary-value')
+    await vi.waitFor(() => expect(delivered).toHaveLength(2))
+    expect(delivered[1]![0]).toMatchObject({ notRun: true })
+    expect(started).not.toHaveBeenCalled()
   })
   it('tells a command that never started from one that was stopped', async () => {
     const ended = async (execute: BetaRunHost['execute']) => {

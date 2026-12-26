@@ -42,7 +42,7 @@ describe('a connection through the format converter', () => {
   });
 });
 
-describe('declared levels on a model codex already knows', () => {
+describe('declared levels in the installed Codex catalog', () => {
   const ladder = (...efforts: string[]) => efforts.map((effort) => ({ effort, description: effort }));
   const listed = (slug: string, efforts: string[], table: { slug: string; supported_reasoning_levels: unknown }[]) =>
     codexModelCatalog([{ id: slug, displayName: slug, contextWindow: null, efforts }], table)
@@ -51,6 +51,20 @@ describe('declared levels on a model codex already knows', () => {
   it('adds none, which no ladder lists, so thinking can be switched off', () => {
     const table = [{ slug: 'gpt-5.6-terra', supported_reasoning_levels: ladder('low', 'high') }];
     expect(listed('gpt-5.6-terra', ['none', 'low', 'high'], table)).toEqual(['low', 'high', 'none']);
+  });
+
+  it('writes the legacy summary field and only readable efforts for a gateway alias', () => {
+    const old = [{ slug: 'gpt-5.5', supports_reasoning_summaries: true, supported_reasoning_levels: ladder('low', 'high') }];
+    const efforts = ['none', 'low', 'high', 'max'];
+    const facts = ['relay-model', 'gpt-5.5'].map(id => ({ id, displayName: id, contextWindow: null, efforts }));
+    const { models } = codexModelCatalog(facts, old);
+    expect(models[0]).toMatchObject({ slug: 'relay-model', supports_reasoning_summaries: true });
+    expect(models[1]).toMatchObject({ slug: 'gpt-5.5', supports_reasoning_summaries: true });
+    expect(listed('relay-model', efforts, old)).toEqual(['none', 'low', 'high']);
+    const unsupported = codexModelCatalog([{ ...facts[0]!, efforts: ['max'] }], old);
+    expect(unsupported.models[0]).toMatchObject({ supports_reasoning_summaries: false, supported_reasoning_levels: [] });
+    expect(listed('relay-model', efforts, [...old, { slug: 'new-model', supported_reasoning_levels: ladder('max') }]))
+      .toEqual(efforts);
   });
 
   it('leaves out a level this codex does not know: 0.136.0 does not start on a ladder naming max', () => {

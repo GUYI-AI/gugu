@@ -4,7 +4,7 @@ import { MAIN_PKCE_STORAGE_KEY, OAUTH_PENDING_STORAGE_KEY } from '../../../share
 import { isOAuthAttemptId, oauthAttemptRedirect, readOAuthAttempt } from '../../../shared/oauth-attempt'
 
 const GOOGLE_LOGIN_TIMEOUT_MS = 5 * 60_000
-export type GoogleLoginFailure = 'cancelled' | 'timeout' | 'invalidCallback' | 'invalidCode' | 'provider' | 'browser' | 'exchange' | 'storage' | 'callbackUnavailable'
+export type GoogleLoginFailure = 'cancelled' | 'timeout' | 'invalidCallback' | 'invalidCode' | 'provider' | 'browser' | 'exchange' | 'storage' | 'callbackUnavailable' | 'suspended'
 export type GoogleLoginState = {
   phase: 'idle' | 'restoring' | 'authorizing' | 'exchanging' | 'accepting' | 'succeeded' | 'failed'
   failure?: GoogleLoginFailure
@@ -26,6 +26,7 @@ export async function clearOAuthTemporaryStorage(storage: Pick<GoogleLoginDeps['
   const results = await Promise.allSettled([storage.removeItem(OAUTH_PENDING_STORAGE_KEY), storage.removeItem(MAIN_PKCE_STORAGE_KEY)])
   for (const result of results) if (result.status === 'rejected') throw result.reason
 }
+const suspended = (error: unknown): boolean => (error as { code?: string } | null)?.code === 'user_banned'
 const invalidCode = (error: unknown): boolean => {
   const code = (error as { code?: string } | null)?.code
   return code !== undefined && ['bad_code_verifier', 'flow_state_expired', 'flow_state_not_found', 'validation_failed',
@@ -161,7 +162,8 @@ export class GoogleLoginFlow {
     if (this.now() >= this.expiresAt) { await this.end('timeout'); return }
     if (callback.kind === 'cancelled') { await this.end('cancelled'); return }
     if (callback.kind === 'error') {
-      await this.end(['bad_oauth_state', 'flow_state_expired', 'flow_state_not_found'].includes(callback.code) ? 'invalidCode' : 'provider'); return
+      await this.end(callback.code === 'user_banned' ? 'suspended'
+        : ['bad_oauth_state', 'flow_state_expired', 'flow_state_not_found'].includes(callback.code) ? 'invalidCode' : 'provider'); return
     }
     // Claim synchronously, before native storage awaits: a same-turn browserFinished cannot cancel
     // a callback which has already arrived, and duplicate OS intents cannot exchange the code twice.
@@ -181,7 +183,7 @@ export class GoogleLoginFlow {
       failure = 'exchange'
       const { data, error } = await this.deps.exchange(callback.code)
       if (!this.current(generation)) return
-      if (error || !data.session) { await this.end(invalidCode(error) || !error ? 'invalidCode' : 'exchange'); return }
+      if (error || !data.session) { await this.end(suspended(error) ? 'suspended' : invalidCode(error) || !error ? 'invalidCode' : 'exchange'); return }
       failure = 'storage'
       await this.clearKeys()
       if (!this.current(generation)) return

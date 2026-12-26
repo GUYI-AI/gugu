@@ -24,7 +24,7 @@ extension GuguIOSNativeBackend {
                 let project = try project(call.binding), rows = try activeRecords()
                 let summaries = rows.map { row -> [String: Any] in
                     var summary = GuguIOSProvisioner.summary(row, projectId: project["id"] as! String)
-                    do { try schedulerOrThrow().authorize(agent: row) }
+                    do { try schedulerOrThrow().available(agent: row) }
                     catch { summary["supported"] = false; summary["unsupportedReason"] = Self.safe(error).message }
                     return summary
                 }
@@ -34,7 +34,7 @@ extension GuguIOSNativeBackend {
                 let id = raw.hasPrefix("user:") ? String(raw.dropFirst(5)) : raw
                 if let row = try store?.record("agents", id: id) { result(["projectId": try project(call.binding)["id"]!, "sessionId": row["sessionId"]!]) } else { result(NSNull()) }
             case "sessionTimeline.sessionCreateOptions":
-                result(["projects": [try project(call.binding)], "harnesses": [["id": "pi", "name": "手机智能体", "status": "available", "sessionViews": ["general"], "permissionModes": [], "watchable": true, "chatAvailable": false]], "lastUsed": NSNull()])
+                result(["projects": [try project(call.binding)], "harnesses": [["id": "pi", "name": GuguPhoneText.say("agentName"), "status": "available", "sessionViews": ["general"], "permissionModes": [], "watchable": true, "chatAvailable": false]], "lastUsed": NSNull()])
             case "sessionTimeline.sessionCreateModels":
                 let input = call.arguments.first as? [String: Any] ?? [:]
                 guard input["harness"] as? String == "pi" else { throw Self.failure("unsupported", "This phone provides only its native Pi runtime") }
@@ -147,7 +147,7 @@ extension GuguIOSNativeBackend {
             result(["accepted": true, "messageId": id, "admission": "accepted"]); return
         }
         // `CONTEXT_COMMAND` in commands.ts. Refused before custody, so the running turn is not stopped for it.
-        if ["/compact", "/clear"].contains(String(prompt.prefix { !$0.isWhitespace })) { throw Self.failure("unsupported", "手机智能体还不支持这个命令") }
+        if ["/compact", "/clear"].contains(String(prompt.prefix { !$0.isWhitespace })) { throw Self.failure("unsupported", GuguPhoneText.say("commandUnsupported")) }
         let row = try agent(session)
         verify(row, binding: call.binding) { verified in self.queue.async {
             do {
@@ -176,7 +176,7 @@ extension GuguIOSNativeBackend {
             do {
                 let models = try response.get()
                 result(["mode": NSNull(), "effort": NSNull(), "model": ["selected": modelId, "available": models.map { ["id": $0["id"] as? String ?? "", "name": $0["display_name"] ?? $0["id"] ?? ""] }],
-                    "modelMenu": ["conversationSelection": ["modelId": modelId], "agentName": "手机智能体", "platformModels": models.map { row -> [String: Any] in
+                    "modelMenu": ["conversationSelection": ["modelId": modelId], "agentName": GuguPhoneText.say("agentName"), "platformModels": models.map { row -> [String: Any] in
                         ["id": row["id"] ?? "", "displayName": row["display_name"] ?? row["id"] ?? "", "creditMultiplier": row["credit_multiplier"] ?? NSNull(), "contextWindow": row["context_window"] ?? NSNull(), "reasoningEfforts": NSNull(), "requiresMembership": row["requires_membership"] as? Bool == true, "hidden": row["hidden"] as? Bool == true]
                     }, "ownCatalog": NSNull(), "ownAuth": NSNull(), "liveSetting": ["channel": "acp-config-option", "ack": "ack-read-back", "reloadRequired": false, "recovery": "none"]]])
             } catch { failed(error) }

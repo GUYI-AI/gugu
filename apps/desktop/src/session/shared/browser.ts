@@ -16,8 +16,6 @@ export const DEFAULT_BROWSER_PROFILES: BrowserProfile[] = [
 
 export type BrowserProfileSelection = string;
 
-const BROWSER_PROFILE_PARTITION = `${BROWSER_PARTITION_PREFIX}-profile`;
-
 type BrowserNavigationProtocol = 'about:' | 'file:' | 'http:' | 'https:';
 
 type BrowserUrlNormalizeResult =
@@ -290,12 +288,21 @@ export function makeBrowserSessionIdentity(input: {
   };
 }
 
-export function browserProfilePartition(profileId: string): string {
-  if (profileId === DEFAULT_BROWSER_PROFILE_ID) return BROWSER_PROFILE_PARTITION;
-  return `${BROWSER_PARTITION_PREFIX}-profile-${profileId}`;
+/** Every partition of an account's built-in browser starts with this and the account. */
+export const ACCOUNT_BROWSER_PREFIX = `${BROWSER_PARTITION_PREFIX}-account-`;
+export const accountBrowserPrefix = (accountId: string): string => `${ACCOUNT_BROWSER_PREFIX}${accountId}-`;
+
+/** `accountId`: whose sign-ins; null: the computer's, while the accounts' sessions run in the window. */
+export function browserProfilePartition(profileId: string, accountId: string | null): string {
+  const base = accountId === null ? `${BROWSER_PARTITION_PREFIX}-profile` : `${accountBrowserPrefix(accountId)}profile`;
+  return profileId === DEFAULT_BROWSER_PROFILE_ID ? base : `${base}-${profileId}`;
 }
 
-function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity): string {
+/** An account's: by the session, or the chat; Windows allows a path only so long. */
+export const isolatedBrowserPartition = (accountId: string, place: string): string => `${accountBrowserPrefix(accountId)}isolated-${place}`;
+
+function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity, accountId: string | null): string {
+  if (accountId !== null) return isolatedBrowserPartition(accountId, partitionComponent(identity.sessionId || identity.workspaceId));
   return [
     BROWSER_PARTITION_PREFIX,
     'isolated',
@@ -307,10 +314,11 @@ function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity): string 
 
 export function browserPartitionForProfile(
   identity: BrowserSessionIdentity,
-  profileId: BrowserProfileSelection
+  profileId: BrowserProfileSelection,
+  accountId: string | null
 ): string {
-  if (profileId === BROWSER_ISOLATED_PROFILE_ID) return makeIsolatedBrowserPartition(identity);
-  return browserProfilePartition(profileId);
+  if (profileId === BROWSER_ISOLATED_PROFILE_ID) return makeIsolatedBrowserPartition(identity, accountId);
+  return browserProfilePartition(profileId, accountId);
 }
 
 export function isNamedBrowserProfileId(value: string): boolean {
@@ -344,6 +352,7 @@ export function browserProfileLabel(
 
 export function createBrowserSessionSnapshot(input: {
   identity: BrowserSessionIdentity;
+  accountId: string | null;
   profileId?: BrowserProfileSelection;
   currentUrl?: string;
   now?: number;
@@ -357,7 +366,7 @@ export function createBrowserSessionSnapshot(input: {
   return {
     ...input.identity,
     profileId,
-    partition: browserPartitionForProfile(input.identity, profileId),
+    partition: browserPartitionForProfile(input.identity, profileId, input.accountId),
     currentUrl: normalized.ok ? normalized.url : BROWSER_DEFAULT_URL,
     title: '',
     isLoading: false,

@@ -33,8 +33,8 @@ export type SessionpageTimelineClient = {
   subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage): Promise<{ subscriptionId: string; current: boolean } | void | null>
   unsubscribeSession(deviceId: string, subscriptionId: string): Promise<unknown>
   subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void
-  /** A transport that reads incrementally itself can expose a precise read failure. */
-  subscribeSessionErrors?(deviceId: string, subscriptionId: string, onError: (error: unknown) => void): () => void
+  /** The host ended a subscription it could not read on for, and why. */
+  subscribeSessionErrors(deviceId: string, subscriptionId: string, onError: (error: unknown) => void): () => void
   /** The cached cursor can be reconciled over a request independent of the subscription window. */
   reconcileOnSubscribe?: boolean
   /** 到那台机器的窗口断了 / 又通了。又通 = 那边已拆了这条窗口上的订阅,要重订。 */

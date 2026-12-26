@@ -10,6 +10,18 @@ export class VoiceCallIngressError extends Error {
   }
 }
 
+/** Where the wait for one spoken batch went: `acceptedMs` covers the ticket check, `firstAudioMs` the provider's start. */
+export function speechTiming(requestId: string, characters: number) {
+  const at = Date.now()
+  let acceptedMs: number | undefined
+  let firstAudioMs: number | undefined
+  return {
+    accepted() { acceptedMs = Date.now() - at },
+    audio() { firstAudioMs ??= Date.now() - at },
+    done() { log.info({ requestId, at, characters, acceptedMs, firstAudioMs, doneMs: Date.now() - at }, 'Voice call speech finished') },
+  }
+}
+
 // Never serialize provider errors, request bodies, audio or credentials.
 export function voiceFailure(operation: string, id: string = randomUUID()) {
   const started = Date.now()

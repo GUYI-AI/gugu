@@ -4,7 +4,6 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { copyMobileRuntimeNotices } from './mobile-runtime-notices.mjs'
-import { assertRegionInput, regionAliases } from '../region/region.mjs'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../packages/core/src/cloud/serverMachineHealth.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -16,12 +15,11 @@ await mkdir(out, { recursive: true })
 const bootstrap = await readFile(join(root, 'apps/mobile/runtime/ios/bootstrap.js'), 'utf8')
 const built = await build({ banner: { js: bootstrap }, entryPoints: [join(root, 'apps/mobile/runtime/ios/agent.mjs')],
   outfile: join(out, 'agent.js'), bundle: true, platform: 'browser', target: 'safari15', format: 'iife', minify: true,
-  alias: { ...regionAliases(), '@capacitor/core': join(root, 'apps/mobile/runtime/ios/calendar-bridge.mjs'),
+  alias: { '@capacitor/core': join(root, 'apps/mobile/runtime/ios/calendar-bridge.mjs'),
     '@gugu/session-shared/logger': join(root, 'packages/session-shared/src/logger/redact.ts') },
   nodePaths: [join(root, 'apps/mobile/node_modules'), join(tooling, 'node_modules')], metafile: true })
 const bytes = await readFile(join(out, 'agent.js'))
 const inputs = Object.keys(built.metafile.inputs)
-for (const input of inputs) assertRegionInput(input)
 if (inputs.some((path) => path.startsWith('node:') || path.includes('pi-coding-agent/'))) throw new Error('iOS runtime contains a Node-only input')
 const packages = new Map()
 for (const input of inputs.filter((path) => path.includes('node_modules/'))) {
@@ -50,6 +48,13 @@ for (const notice of notices) {
   if (!notice.files.length) throw new Error(`${notice.name}: packaged runtime has no license body`)
 }
 await writeFile(join(out, 'licenses/npm-packages.json'), JSON.stringify(notices, null, 2) + '\n')
+// What the native host says itself, in both languages (GuguPhoneText.swift).
+const catalog = await build({ entryPoints: [join(root, 'apps/desktop/shared/host-localization.ts')], bundle: true, write: false, format: 'esm', platform: 'node' })
+const { hostCatalog } = await import(`data:text/javascript;base64,${Buffer.from(catalog.outputFiles[0].contents).toString('base64')}`)
+await writeFile(join(out, 'phone-text.json'), JSON.stringify(Object.fromEntries(['zh-CN', 'en-US'].map((locale) => {
+  const { questions, ...texts } = hostCatalog(locale).phoneHost
+  return [locale, { ...texts, approveOnce: questions.approve, cancel: questions.cancel }]
+}))) + '\n')
 const manifest = { protocolVersion: 1, piVersion: '1.4.0', remoteProtocol: REMOTE_PROTOCOL_VERSION, minimumClientProtocol: MIN_CLIENT_PROTOCOL,
   sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length,
   entrypoint: 'apps/mobile/runtime/ios/agent.mjs', inputs }

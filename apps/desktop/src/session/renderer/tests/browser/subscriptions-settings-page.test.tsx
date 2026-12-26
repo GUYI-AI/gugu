@@ -56,6 +56,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       capabilities: {
         hostDependency: { updates: { kind: 'none' }, uninstall: { kind: 'none' } },
         hooks: { kind: 'none' },
+        effort: { kind: 'none' },
         sessions: { kind: 'stateless' },
         ...agent.capabilities,
       },

@@ -10,10 +10,11 @@ import { registerAppBridge, unbindAppSurfaces } from './core/apps/app-bridge';
 import { installAppBridgeRelay } from './core/apps/app-bridge-relay';
 import { endBanners } from './core/apps/app-notifications';
 import { selectWindowApps } from './core/apps/apps-root';
-import { showWindowBackgrounds, stopAllAppBackgrounds } from './core/apps/app-background';
+import { stopAllAppBackgrounds } from './core/apps/app-background';
 import { releaseAppSession } from './core/apps/app-session';
 import { configuredAppIds } from './core/app-pages/partitions';
-import { unshowTaskPages } from './core/apps/task-page-window';
+import { takeBack } from './core/lent-to-account';
+import { closePortForwards } from './core/pty/direct-terminal/port-forward-controller';
 import { rpcRouter } from './rpc';
 
 type RouterTree = Record<string, Record<string, unknown>>;
@@ -41,13 +42,13 @@ export function windowRouter(router: object, channels: readonly string[]): Route
 export function setWindowAppAccount(accountId: string | null): void {
   if (!selectWindowApps(accountId)) return;
   endBanners();
+  takeBack();
+  closePortForwards();
   for (const id of configuredAppIds()) {
     unbindAppSurfaces(id);
     releaseAppSession(id);
   }
-  unshowTaskPages();
   stopAllAppBackgrounds();
-  if (accountId) showWindowBackgrounds(accountId);
 }
 
 export function bootWindowHost(ipcMain: IpcMain): void {

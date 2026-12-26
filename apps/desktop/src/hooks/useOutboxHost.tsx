@@ -15,11 +15,9 @@ import { getRendererSession } from '@/lib/sessionPublication'
 import { platform } from '@/platform'
 import { type SessionInput, SessionInputFailureError } from '@/lib/sessionInput'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { rendererLogger } from '@/lib/log'
 import { liveDeviceSessions, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { ensureKind, outbox } from '@/lib/outbox'
 import { readOutboxKind } from '@/lib/outbox/kinds/read'
-import { importLegacyWrites } from '@/lib/outbox/legacy'
 import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
 import { linkedPictureSizes } from '@/components/markdown/pictureBox'
@@ -140,8 +138,6 @@ export function OutboxHost({ accountId }: { accountId: string }) {
       box.subscribe(publishRows),
       subscribeDeviceSessions(checkHosts.current),
     ]
-    void importLegacyWrites(accountId).then(publishRows, error =>
-      rendererLogger('session/input-outbox').error({ error: String(error) }, 'Writes queued by the previous build could not be moved'))
     publishRows()
     return () => {
       active = false

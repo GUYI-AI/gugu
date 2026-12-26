@@ -19,6 +19,7 @@ import { VaultError, type CredentialGrant } from './contracts'
 import { httpsOrigin } from './schema'
 import { passwordGrantSubjects, passwordRequestPresentation, windowWorkspaceRequest } from '../sessionpage/host-api/password-vault'
 import { BetaPasswordLogin } from './beta-login'
+import { unlessStopping } from './beta-messages'
 import { BetaPasswordSaves, type SaveProposal, type SaveResult } from './beta-save'
 import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
@@ -92,8 +93,13 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const deviceId = await host.device()
   if (!deviceId) throw unavailable()
   const describe = (agentId: string, sessionId: string) => passwordRequestPresentation(ownerId, agentId, sessionId)
+  /** This vault closing ends what is open: that is told only by a process that stays. */
+  const told = <A extends unknown[]>(deliver: (...outcome: A) => Promise<void>) => async (...outcome: A) => {
+    if (controller.signal.aborted) await unlessStopping()
+    await deliver(...outcome)
+  }
   const login = new BetaPasswordLogin({ ownerId, deviceId, signal: controller.signal, access, assertCurrent, changed, describe,
-    subjects: (agentId, sessionId) => passwordGrantSubjects(ownerId, agentId, sessionId), denied: () => false, deliver: host.deliver,
+    subjects: (agentId, sessionId) => passwordGrantSubjects(ownerId, agentId, sessionId), denied: () => false, deliver: told(host.deliver),
     remember: async ({ credentialId, origin, subject, values }) => {
       const items = await vault.list(person)
       const item = items.find(entry => entry.reference.id === credentialId)
@@ -113,9 +119,9 @@ async function createAccount(ownerId: string, host: NativeHost) {
       if (item && grant && !saved.grants.some(entry => entry.subject === grant.subject)) await vault.setGrants(person, saved.reference, [...saved.grants, grant])
       changed()
     } })
-  const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: host.deliverSave })
+  const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: told(host.deliverSave) })
   const remote = new BetaRemoteLogins({ deviceId, changed })
-  const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, refusal: host.runRefusal, deliver: host.deliverRun,
+  const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, refusal: host.runRefusal, deliver: told(host.deliverRun),
     release: (reference, name, audit) => vault.releaseForRun(reference, name, audit),
     // The owner's rules for password use, read fresh each time, as filling a page reads them.
     denied: async ({ agentId, sessionId, toolScope }) => {
@@ -130,7 +136,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     },
     undelivered: (result, error) => createLogger('password-vault').error({ decision: result.decision, code: error instanceof Error ? error.message : 'unknown' },
       'password run result not delivered: the Agent was not told how its request ended') })
-  const keys = systemVaultKeyProtector(process.platform === 'darwin' ? reason => host.verifyOwner(reason) : null)
+  const keys = systemVaultKeyProtector(reason => host.verifyOwner(reason))
   // The vault publishes through this port before each local commit; the engine exists once the vault does.
   const port: { sync?: VaultSync } = {}
   const assertPerson = (value: unknown) => { assertCurrent(); if (value !== person) throw unavailable() }
@@ -148,7 +154,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
   login.bindVault(vault)
   const sync = port.sync = new VaultSync({ root: syncDirectory(privatePasswordVaultDirectory(), ownerId), ownerId, deviceId, keys, changed,
     rpc: async (name, args) => { assertCurrent(); const currentOwner = await host.account(); assertCurrent(); if (currentOwner !== ownerId) throw unavailable(); return host.rpc(name, args) },
-    vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
+    vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
   return { ownerId, deviceId, vault, login, saves, remote, runs, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
     presence: () => host.presence(), notify: (title, body) => host.notify(title, body), changes: changed => host.changes(ownerId, changed),
     atMachine: listener => host.atMachine(listener),
@@ -158,8 +164,19 @@ async function createAccount(ownerId: string, host: NativeHost) {
 export function closePasswordVaultForAccountClosure(ownerId: string): Promise<void> {
   return accounts.close(ownerId)
 }
+const MISSING = { none: 'DATA_MISSING', unreached: 'DATA_MISSING_SYNCED', unopened: 'DATA_MISSING_UNOPENED' } as const
+/** What is saved here. Where the files are gone and the cloud has them, they are brought back first. */
+async function credentials({ vault, sync }: Account) {
+  const missing = (error: unknown) => error instanceof VaultError && error.code === 'DATA_MISSING'
+  try { return await vault.list(person) }
+  catch (error) {
+    if (!missing(error)) throw error
+    const copy = await sync.cloudCopy()
+    return vault.list(person).catch((again: unknown) => { throw missing(again) ? new VaultError(MISSING[copy]) : again })
+  }
+}
 async function snapshot(value: Account): Promise<PasswordSnapshot> {
-  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), deviceId: value.deviceId, sync: value.sync.view() }
+  return { items: await credentials(value), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), deviceId: value.deviceId, canReveal: value.vault.canReveal, sync: value.sync.view() }
 }
 /** A dedicated native renderer IPC. Never uses generic action logging, transcript or device RPC. */
 export function installPasswordBetaHost(host: NativeHost): void {
@@ -186,6 +203,8 @@ async function invokePasswordCommand(value: Account, command: PasswordUiCommand)
       case 'reject-save': value.saves.reject(command.requestId); break
       case 'delete': await value.vault.delete(person, randomUUID(), command.reference); break
       case 'reveal': return { ok: true, snapshot: await snapshot(value), secrets: await value.vault.reveal(person, command.reference) }
+      case 'retry': await value.sync.refresh().catch(() => undefined); break
+      case 'start-empty': await startEmpty(value); break
       case 'grants': await value.vault.setGrants(person, command.reference, command.grants); break
       case 'decide': decidePasswordLogin(value, command); break
       default: return await invokePasswordSyncCommand(value, command)
@@ -197,6 +216,14 @@ async function invokePasswordCommand(value: Account, command: PasswordUiCommand)
     // Keep command data and underlying errors out of both the renderer and logs.
     return { ok: false, code: error instanceof VaultError ? error.code : error instanceof SyncError && error.code === 'STALE' ? 'STALE_REFERENCE' : 'UNAVAILABLE' }
   }
+}
+
+async function startEmpty({ sync, vault, pull }: Account) {
+  // The page shows an earlier answer: the cloud is asked once more before an empty one is made.
+  await sync.refresh().catch(() => undefined)
+  const copy = await sync.cloudCopy()
+  if (copy !== 'none') throw new VaultError(MISSING[copy])
+  await vault.startEmpty(person); pull.now()
 }
 
 async function savePasswordPerson(value: Account, command: Extract<PasswordUiCommand, { type: 'save' }>) {
@@ -242,8 +269,8 @@ async function invokePasswordSyncCommand(value: Account, command: Extract<Passwo
   return { ok: true, snapshot: await snapshot(value), ...recovery }
 }
 
-async function findCredential({ vault }: Account, id: string) {
-  return (await vault.list(person)).find(item => item.reference.id === id)
+async function findCredential(value: Account, id: string) {
+  return (await credentials(value)).find(item => item.reference.id === id)
 }
 
 // For an existing credential, only an authorized write that preserves secret fields can bypass the person's form.
@@ -266,7 +293,7 @@ async function agentSave(value: Account, caller: { agentId: string; sessionId: s
 /** password_fill for one Agent: which credential it is, then the request on its own tab (beta-login.ts). */
 async function agentFill(value: Account, who: () => PasswordIdentity | undefined, subjects: string[], signal: AbortSignal, input: FillInput,
   remote?: { agentName: string; sessionTitle: string }) {
-  const items = await value.vault.list(person)
+  const items = await credentials(value)
   let item = input.credentialId ? items.find(entry => entry.reference.id === input.credentialId) : undefined
   if (input.credentialId && !item) throw unavailable()
   if (!item) {
@@ -292,7 +319,7 @@ function asCaller<R>(context: GuguMcpContext, operation: (caller: Caller) => Pro
 export const passwordBetaAgent = Object.freeze({
   start: (context: GuguMcpContext, requestId: string) => accounts.use(async value => value.login.start(context, requestId)),
   list: (context: GuguMcpContext, search: CredentialSearch = {}) => asCaller(context, async ({ value, subjects }) =>
-    searchCredentials((await value.vault.list(person)).map(item => agentCredential(item, subjects)), search)),
+    searchCredentials((await credentials(value)).map(item => agentCredential(item, subjects)), search)),
   request: (context: GuguMcpContext, signal: AbortSignal, input: FillInput) => asCaller(context, ({ value, subjects }) =>
     agentFill(value, () => passwordNativeMcpIdentity(context), subjects, signal, input)),
   status: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
@@ -334,15 +361,20 @@ const RUN_CHECK_MS = 10_000
  * Agents had, but its session is there. So there it is asked whether it may run, when it asks and once the person allowed it. */
 function answerWindowRun(asked: WindowRun, account: string): Promise<unknown> {
   const { requestId, caller: { sessionId, agentId, agentName, sessionTitle } } = asked
-  return accounts.use(async ({ runs, vault }) => {
+  return accounts.use(async ({ runs, vault, controller }) => {
     switch (asked.op) {
       case 'run': {
         const { op: _op, requestId: _requestId, caller: _caller, toolScope, ...input } = asked
         const refusal = (start: boolean) => settledWithin(windowWorkspaceRequest()?.passwordRun({ requestId, sessionId, start }), RUN_CHECK_MS)
         return runs.request({ agentId, sessionId, toolScope }, await vault.list(person), input, { requestId, agentName, sessionTitle, refusal })
       }
-      case 'runResult': return runs.ended(requestId, sessionId)
-      case 'runEnd': runs.endPending(requestId, sessionId, asked.decision); return {}
+      case 'runResult': {
+        const ended = await runs.ended(requestId, sessionId)
+        // Ended by this vault closing: the Agent's process says so itself, if it stays.
+        if (controller.signal.aborted) throw unavailable()
+        return ended
+      }
+      case 'runEnd': runs.endRemote(requestId, sessionId, asked.decision); return {}
     }
   }, account)
 }

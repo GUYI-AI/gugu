@@ -46,6 +46,8 @@ const sessionSettingsSchema = z.object({
   titleModel: z.string().min(1).nullable(),
   /** 起名时追加给模型的风格要求(「用英文」「前面带项目名」);改不了输出格式与「首轮当数据」那两条硬规则。 */
   titleInstructions: z.string().max(SESSION_TITLE_INSTRUCTIONS_MAX),
+  /** 写「智能体在干什么」那一句用的平台模型(按积分计费,记在那个 agent 名下);null = 不写。只有 edition 要这一句的账号用得到。 */
+  statusModel: z.string().min(1).nullable(),
 });
 
 const terminalSettingsSchema = z.object({

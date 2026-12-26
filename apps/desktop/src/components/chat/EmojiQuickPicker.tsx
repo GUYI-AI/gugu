@@ -28,8 +28,6 @@ function usePick({ onPick, onClose }: PickProps) {
   return (emoji: string) => {
     const frequency = readFrequency()
     localStorage.setItem(FREQUENCY_KEY, JSON.stringify({ ...frequency, [emoji]: (frequency[emoji] ?? 0) + 1 }))
-    localStorage.removeItem('emoji-mart.frequently')
-    localStorage.removeItem('emoji-mart.last')
     onPick(emoji); onClose()
   }
 }

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, isValidExtensionId } from '@shared/extensions/manifest';
+import { isWorkspace, workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
-import { appSessionPane, log, notificationFocus } from '../session-extension-services';
+import { appSessionPane, log, notificationFocus, notificationPreferences, sessionActions, sessionHostLocale } from '../session-extension-services';
 import { systemNotificationsUsable } from '../agent-hooks/system-notifications';
-import { windowAppSelection } from './apps-root';
-import { showAgentBanner, showAppBanner } from './app-notifications';
+import { appsService, windowAppSelection } from './apps-root';
+import { parse, showAgentBanner, showAppBanner, type BannerOpen } from './app-notifications';
 import type { deliverToApp } from './app-surface-events';
 
 const id = z.string().min(1);
@@ -161,4 +163,67 @@ export async function agentBannerClicked(input: AgentBanner): Promise<boolean> {
   }
   if (process.env.GUGU_SERVER_MODE === '1') return false;
   return (await raiseAgent(input, windowAppSelection())).clicked;
+}
+
+async function targetOf(open: BannerOpen | null): Promise<NotificationTarget> {
+  if (!open) return { kind: 'own' };
+  if ('chat' in open) return { kind: 'chat', chatId: open.chat };
+  if ('file' in open) {
+    const { file } = open;
+    if (isWorkspace(file)) {
+      const sessionId = workspaceSession(file)!;
+      return { kind: 'sessionFile', projectId: await projectOf(sessionId), sessionId, path: file.id };
+    }
+    const { chatOfItem } = await import('./app-files');
+    const chatId = await chatOfItem(file.id);
+    if (file.chat && file.chat !== chatId) throw new Error('The file does not belong to this chat');
+    return { kind: 'chatFile', chatId, itemId: file.id };
+  }
+  return { kind: 'tab', projectId: await projectOf(open.session), sessionId: open.session, tab: open.tab };
+}
+
+async function projectOf(sessionId: string) {
+  const { agentSessionContext } = await import('./app-agent-context');
+  const projectId = (await agentSessionContext(sessionId))?.projectId;
+  if (!projectId) throw new Error(`No session ${sessionId} on this computer`);
+  return projectId;
+}
+
+/** The account authorizes the App and resolves its destination before asking the window to show anything. */
+export async function showAppNotification(
+  { extensionId, request }: { extensionId: string; request: Record<string, unknown> },
+  deliver: (...args: Parameters<typeof deliverToApp>) => void,
+): Promise<{ shown: true }> {
+  const preferences = await notificationPreferences();
+  const service = appsService();
+  const manifest = service.get(extensionId).manifest;
+  const parsed = parse(manifest, request);
+  const { enabled, sound } = await preferences.notificationSettings();
+  if (!enabled) throw new Error('system notifications are turned off in gugu settings');
+  const target = await targetOf(parsed.open);
+  if (service !== appsService() || !service.isEnabled(extensionId) || !service.hasCapability(extensionId, 'notifications')) {
+    throw new Error('This App cannot post notifications');
+  }
+  const event = {
+    type: 'notificationClicked' as const,
+    ...(parsed.tag === undefined ? {} : { tag: parsed.tag }),
+    ...(parsed.data === undefined ? {} : { data: parsed.data }),
+  };
+  const click = await notifyInWindow({
+    appId: extensionId, title: `${localizedManifestText(manifest, sessionHostLocale()).name}: ${parsed.title}`,
+    body: parsed.body, silent: !sound, target, event,
+  }, deliver);
+  // Session file opens also record the output in the account's database. Only the background hears file clicks.
+  void click.clicked.then(async (clicked) => {
+    if (!clicked) return;
+    try {
+      if (target.kind === 'sessionFile') {
+        const { projectId, sessionId, path } = target;
+        await (await sessionActions()).openSessionFileForApp({ projectId, sessionId, path, ask: false });
+      }
+    } finally {
+      if (click.remote || target.kind === 'sessionFile') deliver(extensionId, event, null);
+    }
+  }).catch((error: unknown) => log.warn('extension banner: click failed', { error: String(error) }));
+  return { shown: true };
 }

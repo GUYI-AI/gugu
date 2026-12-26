@@ -14,7 +14,7 @@ import '@renderer/lib/stores/app-state'
 
 /*
  * A phone task conversation while the agent works with one background subagent: the process header
- * 「执行中 · 4s · 1 步」, the pill 「后台 · 1 个子智能体 ›」 and the row 「跑了 1 条命令」 under it. The pill was drawn over the
+ * 「执行中 · 4s · 1 步」, the pill 「1 个后台子智能体 ›」 and the row 「跑了 1 条命令」 under it. The pill was drawn over the
  * header (same y, its last glyph wrapped onto a second line) and the row below was placed as if it had no height.
  */
 
@@ -55,10 +55,10 @@ async function mount(width: number, turns: TranscriptTurn[]) {
 
 function read() {
   const q = (selector: string) => h.container.querySelector<HTMLElement>(selector)!
-  const pill = q('[data-slot="background-tasks-pill"]')
   const processRow = q('[data-slot="turn-process"]')
+  const pill = processRow.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!
   const row = processRow.getBoundingClientRect()
-  const proc = q('[data-conversation-process]').getBoundingClientRect()
+  const proc = processRow.querySelector('[data-conversation-process]')!.getBoundingClientRect()
   const text = pill.firstElementChild!.getBoundingClientRect()
   const below = q('[data-row-kind="tool-run"]').getBoundingClientRect()
   let bottom = 0
@@ -69,18 +69,19 @@ function read() {
     textLines: Math.round(text.height / 22),
     textOnProcess: overlap(text, proc),
     pillOnProcess: overlap(pill.getBoundingClientRect(), proc),
+    pillBelowProcess: half(pill.getBoundingClientRect().top - proc.top),
     paintBelowRow: half(Math.max(0, bottom - row.bottom)),
     rowOnBelow: half(Math.max(0, row.bottom - below.top)),
   }
 }
 
-const sound = { textLines: 1, textOnProcess: 0, pillOnProcess: 0, paintBelowRow: 0, rowOnBelow: 0 }
+const sound = { textLines: 1, pillBelowProcess: 0, textOnProcess: 0, pillOnProcess: 0, paintBelowRow: 0, rowOnBelow: 0 }
 
 for (const width of [340, 360, 375, 390, 412, 430]) {
   for (const [label, turns] of [['a first turn', () => [working()]], ['a continued conversation', () => [earlier(), working()]]] as const) {
-    it(`draws the background pill under the process header, not over it, on ${label} at ${width}px`, async () => {
+    it(`draws the background pill beside the process header, not over it or under it, on ${label} at ${width}px`, async () => {
       await mount(width, turns())
-      expect(read()).toMatchObject({ text: '后台任务（1 个子智能体）›', ...sound })
+      expect(read()).toMatchObject({ text: '1 个后台子智能体›', ...sound })
     })
   }
 

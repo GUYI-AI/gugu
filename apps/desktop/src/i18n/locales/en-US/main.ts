@@ -11,7 +11,9 @@ export default {
   "usagePopover": {
     "readFailed": "Could not read usage. Try again.",
     "signedOut": "Not signed in",
-    "credits": "Remaining credits",
+    "credits": "Credits left",
+    "low": "Low · {{credits}}",
+    "readFailedShort": "Couldn't load",
     "fullUsage": "View full usage"
   },
   "referrals": {
@@ -588,6 +590,7 @@ export default {
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
+    "accountSuspended": "This account has been suspended and can’t sign in. If you have questions, contact your administrator, or use “Contact us” on the Gugu website.",
     "sessionUnverified": "Your sign-in could not be verified. Try again, or sign out and sign in again.",
     "sessionStorageFailed": "Your local sign-in state could not be updated. Please try again.",
     "notSignedIn": "You are not signed in.",
@@ -954,6 +957,7 @@ export default {
     "spaceSwitchFailed": "Could not switch accounts",
     "spaceKept": "You are still on the same account. The one you just signed in to is in the account menu: switch to it once your tasks are done.",
     "spaceList": "Accounts signed in on this computer",
+    "spaceSwitch": "Switch account",
     "back": "Back",
     "chats": "Chats",
     "contacts": "Contacts",
@@ -963,6 +967,7 @@ export default {
       "taskBridgeUnavailable": "The Agents page cannot be opened in this environment"
     },
     "feedback": "Send feedback",
+    "feedbackShort": "Feedback",
     "imagePreview": {
       "thumbnails": "Thumbnails",
       "fit": "Fit to window",

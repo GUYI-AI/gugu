@@ -396,8 +396,7 @@ try {
   } elseif ($Phase -eq 'commit') {
     $s = Load-State
     if (-not (Test-Path -LiteralPath (Join-Path $stage $Executable)) -or
-        -not (Test-Path -LiteralPath (Join-Path $stage 'resources\app\package.json')) -or
-        -not (Test-Path -LiteralPath (Join-Path $stage 'resources\mise-bundle\mise\bin\mise.exe'))) { throw 'Incomplete staged application' }
+        -not (Test-Path -LiteralPath (Join-Path $stage 'resources\app\package.json'))) { throw 'Incomplete staged application' }
     [IO.File]::WriteAllText((Join-Path $stage '.gugu-install-transaction'), $s.token)
     # Persist intent before the first rename. Recovery inspects actual paths, so a
     # crash between any two renames cannot lose the untouched old installation.

@@ -4,6 +4,8 @@ import { copyFile, link, lstat, mkdir, readdir, rename, rm, statfs } from 'node:
 import path from 'node:path'
 import { agentOwnerUserId, readDeviceRuntimeOwner } from '@gugu/core'
 import { dataPath, homePath, type DataName } from '@gugu/core/local/state/localData'
+import { accountBrowserPrefix, BROWSER_PARTITION_PREFIX, isolatedBrowserPartition } from '../../src/session/shared/browser'
+import { APP_PARTITION_PREFIX, appPartition } from '../../src/session/shared/extensions/partition'
 import { BROUGHT_APP_SOURCES, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR } from '../../shared/session-layout'
 import {
   ANTIGRAVITY_TOKEN, antigravitySignInSaved, APP_INSTALL_DIRECTORIES, APP_INSTALL_DIRECTORY, BACKEND_SESSION_PREFIX, claudeIdentityAt,
@@ -15,15 +17,16 @@ import { ACCOUNT_ID, carriedAt, carry, carryEntry, CarryStoppedError, flush, MAC
 /**
  * @@@window-data-carry - The other half of what an account had while its sessions ran in the window: what the window kept
  * in its own data folder (its Apps with their data and sources, the attachments of its sessions, the sign-ins of its
- * connections), and the machine's files store. An account's process reads only `accounts/<id>`. Whatever the account has
- * stays; what it lacks is copied; the window's stays as it was.
- * - Only an account that used this computer before its accounts had processes gets any (`usedBefore`).
+ * connections, what pages saved in the built-in browser and in Apps), and the machine's files store. An account's process
+ * reads only `accounts/<id>`. Whatever the account has stays; what it lacks is copied; the window's stays as it was.
+ * - Only an account that used this computer before its accounts had processes gets any (`usedBefore`); of what pages saved,
+ *   also one that came after: they were the computer's for longer.
  * - Nothing here keeps the account from starting, or one thing from the next. What could not be brought (an unreadable file
  *   or folder, a full disk) is named in the marker by its path, and only that is tried again at the next starts: nothing
  *   the person removes later comes back.
  * - Apps and the files store were everyone's on the computer: each account gets them. A connection's sign-in goes to the
- *   account whose sessions list it, and the terminal's to the one the window last ran for: of two copies, the first one
- *   renewed ends the other.
+ *   account whose sessions list it, the terminal's to the one the window last ran for, and the websites' to the one signed
+ *   in when they were separated: of two copies, the first one renewed ends the other.
  */
 const CARRIED = '.window-data-carried'
 const CARRYING = '.window-data-carrying'
@@ -31,6 +34,7 @@ const BEFORE = 'accounts-before.json'
 /** Put in every new account by itself (first-run-apps.ts); its record does not say which, only that all of them went in. */
 const FIRST_RUN_APPS = ['computer-use', 'office', 'workspace']
 const TERMINAL = 'managed-native'
+const PERSIST = 'persist:'
 const MB = 1024 * 1024
 
 async function namesIn(directory: string): Promise<string[]> {
@@ -48,7 +52,8 @@ const there = (file: string): boolean => statSync(file, { throwIfNoEntry: false 
 /** When a folder was made; null where the disk does not say. */
 const madeAt = (folder: string): number | null => statSync(folder, { throwIfNoEntry: false })?.birthtimeMs || null
 
-type Before = { accounts: string[], since: number | null }
+/** `signedIn`: when this build first started; '' for none. Not in a record of a build whose accounts shared what pages saved. */
+type Before = { accounts: string[], since: number | null, signedIn?: string }
 /** What this start found, for when the disk took no record of it. */
 let found: { windowData: string, before: Before } | null = null
 function accountsBefore(windowData: string): Before | null {
@@ -67,14 +72,18 @@ function accountsBefore(windowData: string): Before | null {
  */
 export function keepAccountsBefore(windowData: string, signedIn: string): boolean {
   const file = dataPath(windowData, BEFORE)
-  if (Array.isArray(recordAt<Before>(file)?.accounts)) return false
+  const kept = recordAt<Before>(file)
+  if (Array.isArray(kept?.accounts)) {
+    if (kept.signedIn === undefined) writeWhole(file, JSON.stringify({ ...kept, signedIn }))
+    return false
+  }
   const folder = dataPath(windowData, 'accounts'), folders = there(folder) ? readdirSync(folder).filter(name => ACCOUNT_ID.test(name)) : []
   const homes = folders.map(id => path.join(folder, id, 'home')).filter(home => there(path.join(home, MARKER)))
   const since = homes.length ? Math.min(...homes.map(home => Math.min(carriedAt(home), madeAt(home) ?? Infinity))) : null
   const accounts = folders.filter(id => databaseIn(path.join(folder, id)))
   const bySignIn = signedIn !== '' && !folders.includes(signedIn) && !accounts.length
   if (bySignIn) accounts.push(signedIn)
-  found = { windowData, before: { accounts, since } }
+  found = { windowData, before: { accounts, since, signedIn } }
   writeWhole(file, JSON.stringify(found.before))
   return bySignIn
 }
@@ -168,10 +177,13 @@ export async function endWindowTerminals(accountData: string, tmux = defaultTmux
 export async function carryWindowData(from: From): Promise<{ carried: string[], left: string[], ms: number } | null> {
   const started = Date.now(), { windowData, accountData, machineHome, accountId } = from, marker = path.join(accountData, CARRIED)
   // A damaged marker says it was done, not what was left: nothing is, or what the person removed would come back.
-  const before = existsSync(marker) ? recordAt<{ left: string[] }>(marker)?.left ?? [] : null
-  if (before?.length === 0) return null
+  const kept = existsSync(marker) ? recordAt<{ left: string[], pages?: true }>(marker) ?? { left: [], pages: true } : null
+  if (kept?.left.length === 0 && kept.pages) return null
+  const older = !kept && usedBefore(windowData, machineHome, accountId)
+  // Whoever ran here without this mark used the computer's pages, a newer account too: one new to this build has no database.
+  const pages = !kept?.pages && (older || databaseIn(accountData) !== undefined)
+  const before = kept && [...kept.left, ...pages ? ['Partitions'] : []]
   const by = carrier(from, before)
-  const older = !before && usedBefore(windowData, machineHome, accountId)
   if (older === null) {
     from.warn('nothing brought, nothing taken out and nothing marked: whether this account was here before is not known; the next start tries again', { name: BEFORE })
     return null
@@ -182,9 +194,10 @@ export async function carryWindowData(from: From): Promise<{ carried: string[], 
     await bringAttachments(by)
     await by.attempt('file-store', () => bringFiles(by))
   }
+  if (before || pages) await bringPages(by)
   if (!older) await by.attempt('others', () => dropOthersSignIns(by))
   await by.attempt('vault', () => dropOthersVaultSync(by))
-  writeWhole(marker, JSON.stringify({ at: new Date().toISOString(), left: by.left }))
+  writeWhole(marker, JSON.stringify({ at: new Date().toISOString(), left: by.left, pages: true }))
   return { carried: by.carried, left: by.left, ms: Date.now() - started }
 }
 
@@ -403,6 +416,34 @@ async function bringFiles(by: Carrier): Promise<boolean> {
   if (all.largest.file && await link(all.largest.file, by.partial).then(() => false, () => true)) await by.roomFor(all)
   await carryEntry({ ...by.copy, durable: false, hardLink, skip }, files, target)
   return all.stamps.size > 0
+}
+
+/**
+ * What pages saved, copied to where the account's own pages save (browser.ts, partition.ts): an App's as its data, for each
+ * account; a website's sign-ins for the one signed in then; an isolated page's with its session. No page is open: they are
+ * drawn once the account's process serves. What Chromium only caches stays behind.
+ */
+async function bringPages(by: Carrier): Promise<void> {
+  const sessions = new Set(await by.listed('Partitions', () => readDatabase(by.accountData, (db, has) => has('sessions') ? db.prepare('SELECT id FROM sessions').pluck().all() as string[] : []) ?? []))
+  const [browser, app] = [BROWSER_PARTITION_PREFIX, APP_PARTITION_PREFIX].map(prefix => prefix.slice(PERSIST.length)) as [string, string]
+  const signedIn = accountsBefore(by.windowData)?.signedIn
+  const target = (name: string): string | null => {
+    if (name.startsWith(app)) return name.includes('.') ? null : appPartition(name.slice(app.length), by.accountId)
+    const isolated = name.startsWith(`${browser}-isolated-`), place = name.replace(/-unknown$/, '').slice(-36)
+    // A chat's page (`-unknown`: no session) goes as the websites' do.
+    if (isolated && !name.endsWith('-unknown')) return sessions.has(place) ? isolatedBrowserPartition(by.accountId, place) : null
+    if (!isolated && !name.startsWith(`${browser}-profile`)) return null
+    if (signedIn === undefined) throw new Error('Who was signed in could not be kept')
+    if (signedIn !== by.accountId) return null
+    return isolated ? isolatedBrowserPartition(by.accountId, place) : `${accountBrowserPrefix(by.accountId)}${name.slice(browser.length + 1)}`
+  }
+  for (const name of await by.listed('Partitions', () => namesIn(by.inWindow('Partitions')))) {
+    const from = by.inWindow('Partitions', name)
+    await by.attempt(`Partitions/${name}`, async () => {
+      const to = target(name)
+      return to !== null && by.whole(from, by.inWindow('Partitions', to.slice(PERSIST.length)), { skip: file => path.dirname(file) === from && file.endsWith('Cache') })
+    })
+  }
 }
 
 /** An earlier carry took the other accounts' vault sync along; it goes where the machine's home has it. */

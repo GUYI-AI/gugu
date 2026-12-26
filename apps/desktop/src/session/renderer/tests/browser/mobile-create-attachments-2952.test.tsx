@@ -120,7 +120,7 @@ class CreationVoiceSocket implements VoiceSocket {
 }
 
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
-const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task' }
+const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task', session: { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task', supported: true } }
 const folderFile = (file: File) => ({ itemId: file.name, name: file.name })
 /** The turn's words with its files linked after them (`fileLinkLines`): here no words, only the links. */
 const links = (...files: File[]) => files.map(file => `[${file.name}](gugu-file://${file.name})`).join('\n')
@@ -133,7 +133,7 @@ const originalModels = {
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
-  fixture.empty = false; fixture.offline = false; fixture.onPhone = false; fixture.phone.platform = 'android'; fixture.photos = false
+  fixture.empty = false; fixture.offline = false; fixture.onPhone = false; fixture.phone.platform = 'android'; Reflect.deleteProperty(fixture.phone.capabilities, 'text_attachments'); fixture.photos = false
   fixture.photo.mockReset().mockImplementation(async () => new File(['recent photo bytes'], 'recent.png', { type: 'image/png' }))
   fixture.mount.mockReset().mockResolvedValue(undefined)
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
@@ -511,7 +511,23 @@ it('on a phone, a first turn with files goes under the id its creation carried, 
   expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.phone.device_id, sessionId: created.conversationId, text: `Which products fall?\n\n${links(file)}`, queued: false, id: initialMessageId })
 })
 
-it('on an iPhone, whose agent opens no files, a first turn with files says so before a session is made and keeps its words and files', async () => {
+it('on an iPhone whose agent reads text, a table goes with the first turn and a picture is refused before a session is made', async () => {
+  fixture.onPhone = true; fixture.empty = true; fixture.phone.platform = 'ios'; Object.assign(fixture.phone.capabilities, { text_attachments: 1 })
+  fixture.create.mockResolvedValue({ ...created, chatId: 'phone-dm', session: { conversationId: created.conversationId, supported: true } })
+  await mount('dark')
+  const file = new File(['sales'], 'sales.csv', { type: 'text/csv' }), photo = new File(['photo'], 'photo.png', { type: 'image/png' })
+  await choose(file); await choose(photo); writeComposer(host!.querySelector<HTMLElement>('[contenteditable]')!, 'Which products fall?'); await send()
+  await until('the reason is said', () => !!host?.querySelector('[role="alert"]')?.textContent?.includes(sessionFlowText('errors.phoneReadsTextOnly')))
+  expect(fixture.create).not.toHaveBeenCalled()
+  await until('both files are back', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+  await act(async () => { [...host!.querySelectorAll('[data-slot="composer-attachment"]')].at(-1)!.querySelector<HTMLButtonElement>('button[aria-label]')!.click() })
+  await until('the picture is gone', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 1)
+  await send()
+  await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.enqueue.mock.calls[0]![0].text).toBe(`Which products fall?\n\n${links(file)}`)
+})
+
+it('on an iPhone from before its agent read files, a first turn with files says so before a session is made and keeps its words and files', async () => {
   fixture.onPhone = true; fixture.empty = true; fixture.phone.platform = 'ios'
   await mount('dark')
   await choose(new File(['sales'], 'sales.csv', { type: 'text/csv' })); writeComposer(host!.querySelector<HTMLElement>('[contenteditable]')!, 'Which products fall?'); await send()

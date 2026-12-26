@@ -134,6 +134,12 @@ const INTERRUPTED_LABEL = {
   unclean: 'transcript.condition.turnInterruptedUnclean',
 } as const satisfies Record<InterruptedBy, SessionMessageKey>;
 
+const SIGN_IN_LEADS = {
+  revoked: 'chat.signInRevokedLead',
+  expired: 'chat.signInExpiredLead',
+  gone: 'chat.signInGoneLead',
+} as const satisfies Record<string, SessionMessageKey>;
+
 export const AcpChatPanel = observer(function AcpChatPanel({
   tabKind = 'acp-chat',
 }: {
@@ -447,15 +453,16 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           return { code: 'harness-updating', detail: error.message };
         case 'auth_required': {
           const primary = initialAuthAction(error, providerId, cliAuthMethod !== null);
+          const again = error.signInReason === 'revoked' || error.signInReason === 'expired';
           const recovery = {
-            'sign-in': { label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
-              run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount },
+            'sign-in': { label: translate(again ? 'chat.signInAgain' : 'transcript.condition.signIn'),
+              run: again && agent ? () => connections.signIn(agent, machine) : openAgentAccount },
             'model-settings': { label: translate('chat.recoveryOpenModelSettings'), run: () => openShellSettings('model', undefined, machine) },
           };
           // 两颗都不能少(#4900):「去登录」与「我登好了」是两个动作,后者 ❌ 不能用「重试」顶替。
           return {
             code: 'auth-required',
-            ...(error.signInReason === 'revoked' ? { label: translate('chat.signInRevokedLead', { agent: agent?.name ?? providerId ?? '' }) } : {}),
+            ...(error.signInReason ? { label: translate(SIGN_IN_LEADS[error.signInReason], { agent: agent?.name ?? providerId ?? '' }) } : {}),
             detail: error.message,
             actions: [
               ...(primary ? [recovery[primary]] : []),

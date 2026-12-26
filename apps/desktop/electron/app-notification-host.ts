@@ -71,7 +71,7 @@ function awaitNotificationOutcome(notification: Notification): Promise<Notificat
 
 export async function showAppNotification(params: unknown, deps: AppNotificationHostDeps): Promise<ShowAppNotificationResult> {
   const { notificationGate, isTestMode, clickNotification, notificationLogger } = deps
-  const input = params as { title?: unknown; body?: unknown; chatId?: unknown; silent?: unknown } | null
+  const input = params as { title?: unknown; body?: unknown; chatId?: unknown; silent?: unknown; replaces?: unknown } | null
   if (typeof input?.title !== 'string' || !input.title.trim()) throw new Error('Notification title is required')
 
   const payload: AppNotification = {
@@ -85,7 +85,9 @@ export async function showAppNotification(params: unknown, deps: AppNotification
   if (isTestMode) return { success: true, displayed: false }
 
   // @@@5301 Omitting silent used to let the OS play a sound even when the person turned it off in the app.
-  const notification = new Notification({ title: payload.title, body: payload.body, silent: input.silent === true })
+  // `replaces`: macOS and Windows put a banner in the place of the earlier one with the same id; Linux ignores it.
+  const notification = new Notification({ title: payload.title, body: payload.body, silent: input.silent === true,
+    ...(typeof input.replaces === 'string' && input.replaces ? { id: input.replaces } : {}) })
   notification.on('click', () => clickNotification(payload))
   const result = await awaitNotificationOutcome(notification)
   if (result.error !== undefined) {

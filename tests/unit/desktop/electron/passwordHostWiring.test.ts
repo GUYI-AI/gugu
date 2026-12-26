@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { createServerPasswordAgent, type ServerPasswordHost } from '../../../../apps/desktop/electron/password-vault/server-agent'
 
-vi.mock('../../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => {}, openPasswordRequest: vi.fn() }))
 
 function install(serverMode: boolean, closureReady = true, kind: 'server' | 'desktop' = 'server', accountProcesses = false) {
   const emdash = {
@@ -21,7 +21,7 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
     bindHostPasswordVault: vi.fn(),
     passwordBetaAgent: 'desktop-agent',
     serverSessionPrivateLogin: vi.fn(),
-    passwordRunRefusal: vi.fn(async (sessionId: string) => `asked ${sessionId}`), deliverPasswordRunResult: vi.fn(), onSessionGone: vi.fn(),
+    passwordRunRefusal: vi.fn(async (sessionId: string) => `asked ${sessionId}`), deliverPasswordRunResult: vi.fn(),
     passwordRequestPresentation: () => ({ agentName: 'Agent', sessionTitle: 'Session' }),
   }
   const getSessionpageAuth = vi.fn<() => Promise<{ userId: string; accessToken: string } | null>>()

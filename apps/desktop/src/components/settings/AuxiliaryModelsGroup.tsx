@@ -14,7 +14,8 @@ import { autoReviewModelOptions, platformAutoReviewModelOptions, type AutoReview
 import { platformModels } from '@/lib/agentModelReplicas';
 import { followSettingsFocus } from './settings-focus';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
-import { SessionTitleModelRow } from '@renderer/features/settings/components/SessionSettingsRows';
+import { SessionStatusModelRow, SessionTitleModelRow } from '@renderer/features/settings/components/SessionSettingsRows';
+import { edition } from '@gugu/edition/renderer';
 import { SettingValue } from '@renderer/features/settings/components/SettingControls';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -102,6 +103,7 @@ function AvailableAuxiliaryModelsGroup() {
   const models = useReplica(customModels, [null]);
   const catalog = useReplica(platformModels, []);
   const reviewer = useAppSettingsKey('autoReviewModel');
+  const { StatusLineSetting } = edition.settings;
   // Opened from a greyed Auto mode ("choose a review model"): bring this row into view and focus its picker.
   useEffect(() => followSettingsFocus('review-model', () => requestAnimationFrame(() => {
     const row = document.querySelector<HTMLElement>('[data-settings-anchor="review-model"]');
@@ -129,6 +131,7 @@ function AvailableAuxiliaryModelsGroup() {
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
     title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
     <SessionTitleModelRow auxiliary />
+    {StatusLineSetting && <StatusLineSetting><SessionStatusModelRow /></StatusLineSetting>}
     <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
       control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">
       {() => {

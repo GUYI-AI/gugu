@@ -8,6 +8,7 @@ import { transcriptMessageSchema } from './messages';
 import { transcriptSessionNoticeSchema } from './session-notice';
 import { transcriptThinkingSchema } from './thinking';
 import { toolNodeSchema } from './tool-calls';
+import { helpLinkSchema } from '../help-link';
 
 export const transcriptItemSchema = z.union([
   transcriptMessageSchema,
@@ -135,6 +136,8 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 由 session-runtime 的 `classifyTurnFailure` 定。老版本剥掉它,照旧显示「回合未能完成」。
      */
     said: z.string().optional(),
+    /** The page the refusing side gave for lifting this refusal; the failed row offers it as a button. Older readers drop it. */
+    helpLink: helpLinkSchema.optional(),
   }),
 ]);
 export type TranscriptTurnOutcome = z.infer<typeof transcriptTurnOutcomeSchema>;
@@ -190,6 +193,24 @@ export const transcriptTurnSchema = z.object({
   hostEnd: z.object({ at: z.number() }).optional(),
 });
 export type TranscriptTurn = z.infer<typeof transcriptTurnSchema>;
+
+/**
+ * The turn as it leaves the person's interface: the page that lifts a refusal is addressed to their account. The cell
+ * keeps it on `outcome` only; turns written before that hold it in `foreground._meta` as well.
+ */
+export function withoutHelpLink(turn: TranscriptTurn): TranscriptTurn {
+  const { outcome, foreground } = turn;
+  const sent = { ...turn };
+  if (outcome?.kind === 'error') {
+    const { helpLink: _, ...shown } = outcome;
+    sent.outcome = shown;
+  }
+  if (foreground?._meta) {
+    const { helpLink: _, ...meta } = foreground._meta;
+    sent.foreground = { ...foreground, _meta: meta };
+  }
+  return sent;
+}
 
 /** Where a turn stands among a session's turns. */
 export type TurnPlace = Pick<TranscriptTurn, 'seq' | 'ahead'>;

@@ -11,13 +11,14 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useSessionRestart } from './useSessionRestart'
 import { useTimelineFailureNotice } from './useTimelineFailureNotice'
+import { unanswered } from './read-retry'
 import { useEffect, useMemo, useState } from 'react'
 import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
@@ -134,16 +135,16 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     errorCode === 'journal_unreachable' && error ? { link: error, device: local ? null : machineLabel(device), reload } : null)
   // The directory says a crashed / unplugged machine is online until its lease runs out (about two minutes): its not
   // answering is the earlier fact: the header says 「连接中」 (❌ 「设备离线」); the reads keep trying and the page comes back by itself.
-  const hostSilent = !local && online && link === 'lost'
-    && (!error || remoteFailureKind(errorCode) === 'machine-unreachable')
-  const answering = online && !hostSilent && !(error && remoteFailureKind(errorCode) === 'machine-unreachable')
+  // This phone's own host says so only once its quick tries ran out (`error`).
+  const hostSilent = online && link === 'lost' && (error ? unanswered(errorCode) : !local)
+  const answering = online && !hostSilent && !(error && unanswered(errorCode))
   // Header state (owner 11-08: 「连接中」/「设备离线」 in the header, ❌ a banner, ❌ 「未连接」). The directory saying
   // the machine is off and this page's link not answering are separate facts: only the first is 「设备离线」.
   const wakeCredit = wakeCreditPrompt(wakeIssue?.kind, answering)
   const wakeFailed = cloudAsleep && wakeIssue !== null
-  const connection = local ? 'online' as const : connectionStateOf({
+  const connection = local && !hostSilent ? 'online' as const : connectionStateOf({
     answering,
-    deviceOnline: device.is_online,
+    deviceOnline: local || device.is_online,
     networkOnline,
     cloudWaking: cloudAsleep,
     cloudWakeFailed: wakeFailed,

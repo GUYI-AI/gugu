@@ -102,9 +102,11 @@ export type NotificationTap = { chatId: string | null; messageId?: string }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
 export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
 
-export type ChatNotificationPresentation = {
+export type ChatNotificationPresentation = (
+  | { messageId: string; noticeId?: never }
+  | { noticeId: string; messageId?: never }
+) & {
   accountId: string
-  messageId: string
   /** The message's own time, epoch ms. */
   sentAt: number
   conversation: { id: string; kind: 'dm' | 'group'; name: string; avatar: string | null }
@@ -202,7 +204,7 @@ export interface AppPlatform {
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).
   scanQrCode: () => Promise<string | null>
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation; replaces?: string }) => Promise<unknown>
   /** iPhone only: how a notification shows while the phone is in use; 'none' = no banner. */
   readBannerStyle?: () => Promise<'banner' | 'alert' | 'none'>
   androidNotificationSettings?: {
@@ -240,7 +242,7 @@ export interface AppPlatform {
   shareToApps: (payload: ShareToAppsPayload) => Promise<void>
   /** 别的 App 分享进来的内容;订阅前收到的那一份在订阅时补发。只有安卓壳有这个口。 */
   subscribeIncomingShares?: (listener: (share: IncomingShare) => void) => () => void
-  /** 系统交给 App 打开的 https 链接(安卓 App Links);拉起 App 的那一条在第一次订阅时补发。只有安卓壳有这个口。 */
+  /** 系统交给 App 打开的链接(安卓 App Links、桌面 gugu://),登录回调除外;拉起 App 的那一条在第一次订阅时补发。安卓壳和桌面有这个口。 */
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
   subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void
@@ -260,8 +262,6 @@ export interface AppPlatform {
   describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
   /** Accounts kept signed in: the sign-in kept for that account, for a switch to it; null when there is none. */
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
-  /** Accounts kept signed in: a fresh sign-in for one whose kept one no longer renews, granted by its process; a phone has none and rejects. */
-  renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
   /** The phone keeps its sign-ins itself (the desktop's are kept by main as the mirror is written): each sign-in taken. */
   keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
   /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */

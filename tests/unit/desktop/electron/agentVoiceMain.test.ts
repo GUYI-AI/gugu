@@ -44,7 +44,7 @@ function fakeGateway() {
     revoke: vi.fn(async () => {}),
   }
 }
-function setup(gateway = fakeGateway(), announce = vi.fn(async () => true)) {
+function setup(gateway = fakeGateway(), announce = vi.fn(async (..._call: unknown[]): Promise<boolean | 'replaced'> => true)) {
   const ws = new Socket()
   socket.mockReturnValue(ws)
   const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false, send: vi.fn() })
@@ -66,7 +66,6 @@ it('isolates accounts, devices and streams and closes an expired phone lease', a
   const { phone, ipc, ws } = setup()
   expect(await phone(state, 'phone', 'other')).toMatchObject({ error: { code: 'forbidden' } })
   expect(await phone(state)).toEqual({ result: true })
-  expect(await phone(state, 'second')).toEqual({ result: false })
   const ready = phone(remote)
   ws.connect()
   await ready
@@ -89,6 +88,43 @@ it('gives each call its own gateway ticket, keeps it with every report and revok
   expect(await phone({ ...state, active: false })).toEqual({ result: true })
   expect(gateway.revoke).toHaveBeenCalledExactlyOnceWith(ticket)
   expect(announce).toHaveBeenLastCalledWith('session', false, id, undefined)
+})
+
+it('lets a new call replace the live one, which stays replaced however often it reports', async () => {
+  const { phone, gateway, announce } = setup()
+  expect(await phone(state)).toEqual({ result: true })
+  const first = await gateway.issue.mock.results[0].value
+  // A new call without a ticket leaves the live one alone.
+  const second = { ...state, sessionId: 'other-session', id: crypto.randomUUID() }
+  gateway.issue.mockRejectedValueOnce(new Error('credits_exhausted'))
+  await expect(phone(second, 'second')).rejects.toThrow('credits_exhausted')
+  expect(await phone(state)).toEqual({ result: true })
+  expect(gateway.revoke).not.toHaveBeenCalled()
+
+  expect(await phone(second, 'second')).toEqual({ result: true })
+  expect(gateway.revoke).toHaveBeenCalledExactlyOnceWith(first)
+  const issued = gateway.issue.mock.calls.length
+  announce.mockClear()
+  // Longer than its lease, as from a phone that slept: never a new call while the other one is live.
+  for (let report = 0; report < 6; report += 1) {
+    vi.advanceTimersByTime(4_000)
+    expect(await phone(state)).toEqual({ result: 'replaced' })
+    expect(await phone(second, 'second')).toEqual({ result: true })
+  }
+  expect(await phone({ ...state, active: false })).toEqual({ result: true })
+  expect(gateway.issue).toHaveBeenCalledTimes(issued)
+  expect(announce.mock.calls.map(call => call[2])).toEqual(Array(6).fill(second.id))
+  expect(gateway.revoke).toHaveBeenCalledOnce()
+  expect(await phone(second, 'second')).toEqual({ result: true })
+})
+
+it('ends a call that another process of this computer replaced, and returns its ticket at hangup', async () => {
+  const { ipc, gateway, announce } = setup(undefined, vi.fn(async (..._call: unknown[]): Promise<boolean | 'replaced'> => true))
+  expect(await ipc(state, voiceCallChannel)).toBe(true)
+  announce.mockResolvedValue('replaced')
+  expect(await ipc(state, voiceCallChannel)).toBe('replaced')
+  expect(await ipc({ ...state, active: false }, voiceCallChannel)).toBe('replaced')
+  expect(gateway.revoke).toHaveBeenCalledExactlyOnceWith(await gateway.issue.mock.results[0].value)
 })
 
 it('returns the ticket when the reports stop, the window goes away or the Agent is gone at hangup', async () => {

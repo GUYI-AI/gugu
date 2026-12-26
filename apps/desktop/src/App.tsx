@@ -20,6 +20,7 @@ import { ImagePreviewProvider } from './components/ImagePreviewProvider'
 import { ComposerLinkNames } from './components/chat/ComposerLinkNames'
 import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
 import { FullScreenLoader } from './components/FullScreenLoader'
+import { PageWait } from './lib/loading/PageWait'
 import { AgentInstallHost } from './components/firstRun/AgentInstallHost'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
@@ -42,6 +43,8 @@ import { startAndroidPush } from './mobile/android-push/startAndroidPush'
 import { startPhoneFreeCredits } from './mobile/phone-free-credits/startPhoneFreeCredits'
 import { startIOSPush } from './mobile/ios-push/startIOSPush'
 import { useCapability } from './lib/installationCapabilities'
+import './lib/billing/purchase'
+import { useAccountCanPurchase } from './lib/billing/purchaseFact'
 import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
@@ -108,6 +111,14 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 }
 
 export default function App() {
+  return <>
+    <AppScreens />
+    {/* Outside every screen, so it stays the same mark while they replace each other (@@@one-page-wait). */}
+    <PageWait />
+  </>
+}
+
+function AppScreens() {
   usePhoneImeDismiss()
 
   const session = useSyncExternalStore(
@@ -143,6 +154,8 @@ export default function App() {
   }, [])
   const mobilePush = useCapability('mobile_push')
   const billing = useCapability('billing')
+  // Read at sign-in, with the membership, so it is here before any upgrade entry is drawn.
+  useAccountCanPurchase()
   useEffect(() => (mobilePush ? startIOSPush() : undefined), [mobilePush])
   useEffect(() => (mobilePush ? startAndroidPush() : undefined), [mobilePush])
   useEffect(() => (billing ? startPhoneFreeCredits() : undefined), [billing])

@@ -4,6 +4,7 @@ import type {
   SubscriptionUsageUnavailableReason,
   SubscriptionUsageWindow,
 } from '@gugu/session-core/agents/plugins';
+import type { HelpLink } from '@gugu/session-core/acp';
 
 /**
  * 各家「订阅」读数(product spec)共用的几样小工具。读法本身在各家插件里 —— 每家的出处不同。
@@ -11,7 +12,7 @@ import type {
 
 export function usageUnavailable(
   reason: SubscriptionUsageUnavailableReason,
-  extra: { consoleUrl?: string; message?: string; replacesPrevious?: true; currentPlan?: { plan: string; tierUnknown?: boolean } } = {}
+  extra: { consoleUrl?: string; message?: string; helpLink?: HelpLink; replacesPrevious?: true; currentPlan?: { plan: string; tierUnknown?: boolean } } = {}
 ): SubscriptionUsageReading {
   return { kind: 'unavailable', reason, ...extra, readAt: Date.now() };
 }

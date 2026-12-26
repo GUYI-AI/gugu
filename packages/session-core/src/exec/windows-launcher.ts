@@ -80,6 +80,11 @@ export function planShellLine(
   };
 }
 
+/** Whether running `command` means reading a Windows script first (`planDirectSpawn`): told from its name, without the disk. */
+export function isWindowsScript(command: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform === 'win32' && ['.cmd', '.bat', '.ps1'].includes(path.win32.extname(command).toLowerCase());
+}
+
 /**
  * 把「跑这个程序」翻译成这台机器上真跑得起来的 argv。
  *

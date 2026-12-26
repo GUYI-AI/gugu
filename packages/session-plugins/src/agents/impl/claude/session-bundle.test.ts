@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { SessionCapabilityBundle } from '@gugu/session-core/agents/plugins';
 import { describe, expect, it } from 'vitest';
+import { platformModel } from './platform-model';
 import { CLAUDE_GUGU_CAPABILITY_PACKAGE, materializeClaudeSessionBundle } from './session-bundle';
 
 const home = join('fixtures', 'gugu-home');
@@ -68,6 +69,25 @@ describe('Claude bundle materialization', () => {
     expect(run({ GUGU_MODEL_CONTEXT_WINDOW: '300000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
     expect(run({ GUGU_MODEL_CONTEXT_WINDOW: '300000', GUGU_MODEL_CONTEXT_THRESHOLD: '200000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('200000');
     expect(run({}).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+  });
+
+  // A tier picked in the composer arrives as `contextWindow`; the model's own window is in the switchable list.
+  it.each([
+    ['claude-opus-5-6', 1_000_000, 200_000, 'claude-opus-5-6[1m]'],
+    ['claude-opus-5-6', 1_000_000, 600_000, 'claude-opus-5-6[1m]'],
+    ['claude-opus-5-6', 1_000_000, 1_000_000, 'claude-opus-5-6[1m]'],
+    ['claude-haiku-4-5', 200_000, 200_000, 'claude-haiku-4-5'],
+  ])('spells %s (own window %i) with a %i tier as %s', (id, own, chosen, spelled) => {
+    const model = {
+      dialect: 'provider-env' as const, model: id, contextWindow: chosen,
+      platformProvider: { baseUrl: 'https://relay.example/v1', apiKey: 'ticket' },
+      platformModels: [{ id, displayName: id, contextWindow: own }],
+      platformSettingsEnv: { ANTHROPIC_BASE_URL: 'https://relay.example' },
+    };
+    const loaded = platformModel.load(model);
+    expect(loaded.spawnEnv?.ANTHROPIC_MODEL).toBe(spelled);
+    expect(loaded.settingsOverride).toMatchObject({ modelPicker: { options: [{ model: spelled }] } });
+    expect(materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, bundle({ model })).env.ANTHROPIC_MODEL).toBe(spelled);
   });
 
   it('rejects a reviewer without a host settings directory and an unsupported surface', () => {

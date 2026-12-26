@@ -36,7 +36,7 @@ export function installWindowKeys(write: (line: string) => void, timeoutMs = 10_
     try {
       write(`${JSON.stringify({ event: 'keys', id, method, value })}\n`);
       const { result, error } = await promise;
-      if (error?.name === 'SecureStorageUnavailableError') throw new SecureStorageUnavailableError('Secure secret storage is unavailable on this system.');
+      if (error?.name === 'SecureStorageUnavailableError') throw new SecureStorageUnavailableError();
       if (error?.name === 'SecretUnreadableError') throw new SecretUnreadableError('A saved secret cannot be decrypted on this computer.');
       if (error || typeof result !== 'string') throw new SecretsAwayError();
       return result;

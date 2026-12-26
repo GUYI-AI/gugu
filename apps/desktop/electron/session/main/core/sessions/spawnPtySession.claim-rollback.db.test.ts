@@ -35,7 +35,7 @@ vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));
 
-import { releaseUnusedClaim, spawnPtySession } from './hydrateSession';
+import { releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 
 const providerSessionIdOf = (fixture: Awaited<ReturnType<typeof openFixture>>, id: string) =>
   (
@@ -210,6 +210,35 @@ describe('spawnPtySession 的启动认领', () => {
       fixture.sqlite.exec(`UPDATE sessions SET provider = 'hermes' WHERE id = 'started'`);
       await releaseUnusedClaim('started');
       expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it.each(['opencode', 'kilocode', 'mimocode'])('gives the claim back when %s ended before it reported a session, and the retry carries the startup prompt', async (provider) => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = '${provider}' WHERE id = 'fresh'`);
+      await spawnPtySession('project-1', 'fresh');
+      await releaseUnreportedClaim('fresh');
+      expect(providerSessionIdOf(fixture, 'fresh')).toBeNull();
+      await spawnPtySession('project-1', 'fresh');
+      expect(mocks.startSession.mock.calls.at(-1)?.slice(2, 4)).toEqual([false, 'hi']);
+    });
+
+    it('keeps the session OpenCode reported before it ended', async () => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'opencode' WHERE id = 'fresh'`);
+      await spawnPtySession('project-1', 'fresh');
+      fixture.sqlite.exec(`UPDATE sessions SET provider_session_id = 'ses_1' WHERE id = 'fresh'`);
+      await releaseUnreportedClaim('fresh');
+      expect(providerSessionIdOf(fixture, 'fresh')).toBe('ses_1');
+    });
+
+    it('keeps the id of an engine that takes the one Gugu gives it', async () => {
+      await releaseUnreportedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it('does not send the startup prompt of a session an earlier version left on its claim', async () => {
+      // Whether that engine ran the prompt before it ended is not on record: doing the work twice is the worse guess.
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'opencode', provider_session_id = 'fresh' WHERE id = 'fresh'`);
+      await spawnPtySession('project-1', 'fresh');
+      expect(mocks.startSession.mock.calls.at(-1)?.slice(2, 4)).toEqual([true, undefined]);
     });
 
     // Root reads every folder, whatever its mode.

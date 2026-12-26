@@ -113,7 +113,7 @@ describe('bringing what the window kept into an account', () => {
     // The pages' storage is separated by account where it is; new tasks use the account's folder, older ones their recorded path;
     // the key file is each process's own.
     // What a terminal that outlives the app was started with is made anew: the terminals are ended before the copy.
-    const forTerminals = ['endpoints.json', 'extension-gateway-grants.json', 'gugu-mcp-grants.json', 'hook-sources.json', 'integration-mcp-grants.json',
+    const forTerminals = ['custom-model-secret.json', 'endpoints.json', 'extension-gateway-grants.json', 'gugu-mcp-grants.json', 'hook-sources.json', 'integration-mcp-grants.json',
       'platform-relay-secret.json', 'platform-relay-sessions.json']
     const elsewhere = ['Partitions', ...forTerminals, 'task-home', 'task-host-secret.key'].sort()
     for (const name of Object.keys(DATA).filter(name => !existsSync(path.join(root, name)))) write({ from: 'window' }, root, name)
@@ -587,6 +587,81 @@ describe('bringing what the window kept into an account', () => {
       store(C, []); store(D, [])
       await start(C); await start(D)
       expect([apps(C).length, apps(D).length]).toEqual([5, 0])
+    })
+  })
+
+  describe('what pages saved', () => {
+    const MINE = 'dddddddd-0000-4000-8000-000000000001', THEIR = 'dddddddd-0000-4000-8000-000000000002'
+    const page = (name: string, ...rest: string[]) => path.join(root, 'Partitions', name, ...rest)
+    const had = ['gugu-extension-notes', 'gugu-browser-profile', 'gugu-browser-profile-work', `gugu-browser-isolated-p-w-${MINE}`, `gugu-browser-isolated-p-w-${THEIR}`]
+    /** An account's own, by the name its pages open, and whose words are in it. */
+    const of = (id: string) => Object.fromEntries(readdirSync(path.join(root, 'Partitions')).filter(name => name.includes(id)).sort()
+      .map(name => [name.replace(`gugu-extension-${id}.`, 'app ').replace(`gugu-browser-account-${id}-`, ''), text(page(name, 'Local Storage', 'words'))]))
+    const lastInUse = { 'app notes': 'gugu-extension-notes', profile: 'gugu-browser-profile', 'profile-work': 'gugu-browser-profile-work', [`isolated-${MINE}`]: had[3] }
+    beforeEach(() => {
+      store(A, [{ id: MINE }]); store(B, [{ id: THEIR }])
+      for (const name of had) write(name, page(name, 'Local Storage', 'words'))
+    })
+
+    it('an App’s is each older account’s, a website’s the one’s signed in then, an isolated page’s its session’s; what was there stays', async () => {
+      write('pictures', page('gugu-extension-notes', 'Cache', 'f_0001'))
+      write('worker', page('gugu-extension-notes', 'Service Worker', 'ScriptCache', 'index'))
+      const C = '9967eb6a-0000-4000-8000-000000000000'
+      await start(A); await start(B)
+      // One new to this computer has no sessions yet when it first starts.
+      await start(C)
+      expect(of(A)).toEqual(lastInUse)
+      expect(of(B)).toEqual({ 'app notes': 'gugu-extension-notes', [`isolated-${THEIR}`]: had[4] })
+      expect(of(C)).toEqual({})
+      expect(readdirSync(page(`gugu-extension-${A}.notes`)).sort()).toEqual(['Local Storage', 'Service Worker'])
+      expect(text(page(`gugu-extension-${A}.notes`, 'Service Worker', 'ScriptCache', 'index'))).toBe('worker')
+      expect(had.map(name => text(page(name, 'Local Storage', 'words')))).toEqual(had)
+    })
+
+    it('are brought to every account that ran while they were the computer’s, and websites’ to the one signed in at the update; to none that comes after', async () => {
+      const [C, NEW] = ['9967eb6a-0000-4000-8000-000000000000', 'a967eb6a-0000-4000-8000-000000000000']
+      // A record and marks of a build whose accounts shared the pages; C came with it, and was the last one shown.
+      write({ accounts: [A, B], since: null }, root, 'accounts-before.json')
+      store(C, [])
+      for (const id of [A, C]) write({ at: '2026-12-26', left: [] }, account(id), '.window-data-carried')
+      keepAccountsBefore(root, C)
+      keepAccountsBefore(root, A)
+      await start(A); await start(C); await start(NEW)
+      const { 'app notes': notes, [`isolated-${MINE}`]: mine, ...websites } = lastInUse
+      expect([of(A), of(C), of(NEW)]).toEqual([{ 'app notes': notes, [`isolated-${MINE}`]: mine }, { 'app notes': notes, ...websites }, {}])
+      expect([apps(A), apps(C)]).toEqual([[], []])
+      // Done: what the person clears later does not come back.
+      rmSync(page(`gugu-browser-account-${C}-profile`), { recursive: true })
+      expect(await start(C)).toBeNull()
+      expect(of(C)).not.toHaveProperty('profile')
+    })
+
+    it('websites’ wait for the record of who was signed in', async () => {
+      write({ accounts: [A, B], since: null }, root, 'accounts-before.json')
+      expect((await start(A))!.left).toEqual(['Partitions/gugu-browser-profile', 'Partitions/gugu-browser-profile-work'])
+      keepAccountsBefore(root, A)
+      await start(A)
+      expect(of(A)).toEqual(lastInUse)
+    })
+
+    it('cut short: the next start brings the rest before any page is drawn, and keeps what an account saved since', async () => {
+      disk.onCopy = (from) => { if (from.includes('gugu-extension-notes')) appendFileSync(from, '+') }
+      expect(await start(A)).toMatchObject({ left: ['Partitions/gugu-extension-notes'] })
+      expect(of(A)).not.toHaveProperty('app notes')
+      write('since', page(`gugu-browser-account-${A}-profile`, 'Local Storage', 'words'))
+      disk.onCopy = null
+      expect(await start(A)).toMatchObject({ carried: ['Partitions/gugu-extension-notes'], left: [] })
+      expect(of(A)).toMatchObject({ 'app notes': 'gugu-extension-notes+', profile: 'since' })
+    })
+
+    it('do not fit on the disk: the account opens all the same, and has them once they do', async () => {
+      disk.free = 0
+      write('x'.repeat(11 * 1024 * 1024), page('gugu-browser-profile', 'IndexedDB', 'big'))
+      expect((await start(A))!.left).toContain('Partitions/gugu-browser-profile')
+      expect(of(A)).not.toHaveProperty('profile')
+      disk.free = null
+      await start(A)
+      expect(of(A)).toEqual(lastInUse)
     })
   })
 

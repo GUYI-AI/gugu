@@ -63,5 +63,5 @@ it('keeps the accounts this computer has at the first start with account process
   await start()
   signedIn(C)
   await start()
-  expect(JSON.parse(readFileSync(before, 'utf8'))).toEqual({ accounts: [A, B], since: null })
+  expect(JSON.parse(readFileSync(before, 'utf8'))).toEqual({ accounts: [A, B], since: null, signedIn: B })
 })

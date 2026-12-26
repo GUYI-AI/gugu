@@ -11,6 +11,7 @@ import { handlesServerLogin } from './inAppLinks'
 import { resolveShareLinkRoute, type QrScanRoute } from './qrScanRoute'
 import { isOwnLink } from '@gugu/core/shared/siteOrigin'
 import { edition } from '@gugu/edition/shared'
+import type { LinkOpenOutcome } from '../../session/shared/extensions/open-link'
 import { readMobileShell } from '../../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
@@ -121,13 +122,23 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
         const { i18n } = await import('../../i18n')
         throw new Error(i18n.t('messaging:agent.turnFailure.reply.sessionUnavailable'))
       }
-      throw new Error(`${outcome.name}: ${outcome.detail ?? outcome.reason}`)
+      throw new Error(await openFailureMessage(outcome))
     }
     return true
   } catch (error) {
     if (target.kind === 'file') throw new Error(await fileFailureMessage(target), { cause: error })
     throw error
   }
+}
+
+const OPEN_FAILURE = {
+  'not-installed': 'appNotInstalled', disabled: 'appDisabled', 'no-such-tab': 'appNoSuchTab', 'no-session': 'appNoSession',
+} as const
+
+async function openFailureMessage({ reason, name, detail }: Extract<LinkOpenOutcome, { kind: 'failed' }>): Promise<string> {
+  if (reason === 'open-failed') return `${name}: ${detail ?? reason}`
+  const [{ i18n }] = await Promise.all([import('../../i18n'), import('../../i18n/registerLinksCatalog')])
+  return i18n.t(`links:${OPEN_FAILURE[reason]}`, { name })
 }
 
 async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file' }>): Promise<string> {
@@ -161,4 +172,13 @@ export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, '
   const asked = ++followed
   void opened.catch((error: unknown) => { if (asked === followed) notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }) })
   return true
+}
+
+/**
+ * A link the OS handed the app: any web page can, so only what names a place in this app is opened; nothing is said of
+ * any other. Sign-in answers and invitations never come here (opened-link-mailbox.ts).
+ */
+export function followOpenedLink(raw: string): void {
+  const target = parseGuguLink(raw)
+  if (target) followLink(target)
 }

@@ -1,5 +1,6 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
+import { oneVoiceCall } from './agent-voice-call/one-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
@@ -32,7 +33,7 @@ import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file
 import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
-import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { endHeldThreads, killAllProgramsSync } from './foundation/run-program'
 import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
@@ -72,8 +73,8 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountAuth, serveAccountWindowCalls } from './account-ready'
-import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
+import { serveAccountWindowCalls } from './account-ready'
+import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -172,6 +173,7 @@ import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessi
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { installSessionBackendRecovery } from './sessionpage/backend-outage-recovery-host'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
+import { installSessionStatusLines } from './sessionpage/session-status-line'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
 import './sessionpage/desktop-delivery-lifecycle' // load order only: used by ./sessionpage-ready-stages
@@ -486,7 +488,6 @@ const projectionDeviceRuntime = createDesktopProjectionHost({
 if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   mainAccount.adoptSource(state.serverAuth)
-  serveAccountAuth(readAuth)
   serveAccountWindowCalls({
     announceVoiceCall: ({ sessionId, active, callId, prompt }) => announceVoiceCallHere(sessionId, active, callId, prompt),
     deviceSlept: sleep => recordDeviceSleep(sleep),
@@ -502,11 +503,9 @@ function sessionBridge() {
   return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
-// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
+// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): the signed-in account's sessions in a
 // process of its own (account-process/account-processes.ts). That process is the account's device; the window then
 // starts no device runtime of its own, so no two processes write one device row.
-/** account id → its unread badge, as its process last reported it (an account whose process runs and has counted). */
-const accountUnread = new Map<string, number>()
 const accountProcessHost = createDesktopAccountProcessHost({
   accountId,
   // Resolving it announces the device the account process just reported to whoever waits (local-device-identity.ts).
@@ -520,18 +519,9 @@ const accountProcessHost = createDesktopAccountProcessHost({
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
-  unreadReported: (account, count) => {
-    createLogger('account-unread').info({ account, count }, 'unread badge from the account process')
-    if (count === null) accountUnread.delete(account)
-    else accountUnread.set(account, count)
-    const window = state.mainWindow
-    if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_UNREAD_CHANNEL, Object.fromEntries(accountUnread))
-  },
   appearance: () => ({ locale: currentHostLocale(), dark: readWindowTone() === 'dark' }),
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
-// Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
-ipcMain.handle(ACCOUNT_UNREAD_CHANNEL, () => Object.fromEntries(accountUnread))
 // Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
 const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'))
 
@@ -807,9 +797,11 @@ const {
   appActionsFor,
 })
 
-/** A voice call told to a session this process hosts. */
-async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
-  return await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false
+// The window's calls and the ones phones make through this computer are all announced here, so here a new one replaces the last.
+const voiceCalls = oneVoiceCall()
+/** A voice call told to a session this process hosts. A replaced call no longer speaks for its session. */
+async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean | 'replaced'> {
+  return voiceCalls.announce(callId, active, async () => await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false)
 }
 // An account's process of this desktop answers it too: it is the device a phone calls (no window there, so no window IPC).
 const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(
@@ -1017,8 +1009,7 @@ installSshMachines({
   requireAuth,
   windowDeviceActions,
   crossMachine,
-  localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
-  localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
+  localAccount: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
 })
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
@@ -1065,8 +1056,10 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
     // The hard exit below skips will-quit, so the owned-process reap runs here too: whatever the bounded stop left
     // running (a worker past its grace, with the agent CLIs under it) goes now instead of outliving the app.
     killEnginesOnCrash('quit')
-    const hardExit = (): never =>
-      (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
+    const hardExit = (): never => {
+      endHeldThreads()
+      return (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
+    }
     squirrelHandoff.exit(updateQuit.forUpdate, hardExit)
   },
   warn: (message) => console.warn(message),
@@ -1096,7 +1089,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['opencode-serve-attach', () => opencodeServeAttachSessionDelivery.disposeSync()],
     ['droid-daemon', () => droidDaemonSessionDelivery.disposeSync()],
     ['extension-programs', () => state.emdashBridge?.emdashAppPrograms().killAllSync()],
-    ['mise', killAllMiseProcessesSync],
+    ['programs', killAllProgramsSync],
     ['remote-tunnel', () => {
       state.closeTunnelMachines?.()
       serverTunnelHost.currentEndpoint()?.stop()
@@ -1156,7 +1149,7 @@ app.on('will-quit', () => {
 })
 
 // #6387 Registers second-instance and open-url, so it stays before app ready (macOS hands a cold-start link to open-url).
-const { GUGU_LINK_SCHEME, openedLinks, flushPendingGuguLinks } = installDeepLinkHost({
+const { GUGU_LINK_SCHEME, openedLinks } = installDeepLinkHost({
   state,
   focusMainWindow,
 })
@@ -1181,7 +1174,7 @@ setScriptDeviceTarget((deviceId) => sshTargetOfDevice(deviceId, { requireAuth, f
 
 function linkReaches(deviceId: string): Promise<boolean> {
   // This computer's own account process: reached over the local link, as an SSH machine is over its link.
-  if (accountProcessHost?.localSocket(deviceId)) return Promise.resolve(true)
+  if (accountProcessHost?.localAccount(deviceId)) return Promise.resolve(true)
   return linkReachesDevice(deviceId, {
     requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, state,
   })
@@ -1207,7 +1200,7 @@ const resumeAccountMessaging = createAccountResumeHandler({
   notifyCommands: () => state.deviceRuntimeHost?.notifyCommandsChanged(),
 })
 
-// With accounts in their own processes, the sessions and their activity are there: each is told of a sleep and a wake.
+// With accounts in their own processes, the sessions and their activity are in the account's: it is told of a sleep and a wake.
 const recordDeviceSleep = accountProcessHost?.deviceSlept ?? createDesktopSleepRecorder(loadEmdashBridge)
 const resumeFromNativeSleep = accountProcessHost
   ? (source: string): void => { resumeAccountMessaging(source); accountProcessHost.hostResumed() }
@@ -1243,7 +1236,7 @@ async function ensureSessionpageSessionReady(
 /** Ask the process of the account this window shows, over the link the window has to it. */
 function askAccountProcess(request: Parameters<typeof callAccountApp>[2]): Promise<unknown> {
   const home = accountProcessHost?.home()
-  if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
+  if (!home?.deviceId || !accountProcessHost?.localAccount(home.deviceId)) throw new Error('No local App account')
   return callAccountApp(state.sshLinks, home, request)
 }
 const ownedAgentsChanged = createOwnedAgentsChanged({
@@ -1269,6 +1262,7 @@ function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? 
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
 installSessionTitleNaming(desktopAuthProvider)
+installSessionStatusLines(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   emdashBridge: () => state.emdashBridge,
   onSessionpageSessionLive,
@@ -1346,7 +1340,7 @@ const startDesktop = createDesktopReadyStages({
 })
 
 const sessionpageReady = createSessionpageReadyStages({
-  SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+  SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
   rendererAccountKnown: rendererAccountKnown.promise,
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
@@ -1364,8 +1358,7 @@ const sessionpageReady = createSessionpageReadyStages({
   continuation: {
     sessionpageAgentRehydration: () => state.sessionpageAgentRehydration,
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
-    ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => state.tunnelMachines, flushPendingGuguLinks,
-    GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
+    ensureServerTunnelEndpoint, GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
     sessionpageActivityLogger, localDeviceId: () => localDeviceId(), ownedAgentsChanged,
   },
 })

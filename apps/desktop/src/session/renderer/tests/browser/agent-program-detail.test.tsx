@@ -33,6 +33,7 @@ const fixtures = vi.hoisted(() => ({
   managed: false,
   officeLocalOnly: false,
   install: vi.fn(),
+  setUsed: vi.fn(),
   update: vi.fn(),
   settings: vi.fn(),
   reset: vi.fn(),
@@ -86,6 +87,7 @@ vi.mock('@renderer/lib/ipc', async original => {
       getDefaultSettings: async () => fixtures.reset(machine),
       updateSettings: async (_id: string, config: unknown) => fixtures.settings(machine, config),
       install: (...args: unknown[]) => fixtures.install(machine, ...args),
+      setUsedInstallation: async (...args: unknown[]) => fixtures.setUsed(machine, ...args),
       update: (...args: unknown[]) => fixtures.update(machine, ...args),
     },
   });
@@ -138,7 +140,7 @@ async function mount() {
   await expect.element(page.getByRole('dialog', { name: 'Codex', exact: true })).toBeVisible();
 }
 
-it('upgrades a user-installed copy through the managed install, and waits for the reported selection', async () => {
+it('switches from a user-installed copy only after asking, and waits for the reported selection', async () => {
   await page.viewport(1100, 760);
   await mount();
   const localCopy = page.getByRole('radio', { name: /Installed on this computer/ });
@@ -147,7 +149,11 @@ it('upgrades a user-installed copy through the managed install, and waits for th
   await expect.element(managedCopy).toBeEnabled();
   const install = Promise.withResolvers<unknown>();
   fixtures.install.mockReturnValueOnce(install.promise);
-  await page.getByRole('button', { name: 'Upgrade', exact: true }).click();
+  await page.getByRole('button', { name: 'Install and switch', exact: true }).click();
+  const ask = page.getByTestId('agent-switch-confirmation');
+  await expect.element(ask).toHaveTextContent('Switch to Gugu’s Codex v0.173.0?');
+  expect(fixtures.install).not.toHaveBeenCalled();
+  await ask.getByRole('button', { name: 'Install and switch' }).click();
   await expect.element(page.getByTestId('market-detail-install-progress')).toBeVisible();
   expect(fixtures.install).toHaveBeenCalledExactlyOnceWith(null, 'codex', 'mise', undefined);
   expect(fixtures.update).not.toHaveBeenCalled();
@@ -155,6 +161,7 @@ it('upgrades a user-installed copy through the managed install, and waits for th
   await expect.element(managedCopy).not.toBeChecked();
   fixtures.managed = true;
   install.resolve({ success: true });
+  await expect.poll(() => fixtures.setUsed.mock.calls).toEqual([[null, 'codex', { kind: 'method', method: 'mise' }]]);
   await expect.element(managedCopy).toBeChecked();
   await expect.element(localCopy).not.toBeChecked();
   expect(localCopy.element().parentElement?.textContent).toContain('v0.162.0');

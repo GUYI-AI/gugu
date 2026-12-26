@@ -71,19 +71,19 @@ export function cancelCookieImport(): void {
   running?.cancel.abort();
 }
 
-export async function importDefaultBrowserCookies(profileId: string): Promise<CookieImportResult> {
+export async function importDefaultBrowserCookies(profileId: string, accountId: string | null): Promise<CookieImportResult> {
   if (!isNamedBrowserProfileId(profileId)) throw new Error(`not a browser profile you can import into: ${profileId}`);
   if (running) throw new Error('A login import is already running');
   const cancel = new AbortController();
   running = { cancel, keychain: keychainReads(cancel.signal) };
   try {
-    return await importWith(profileId, running.keychain, cancel.signal);
+    return await importWith(browserProfilePartition(profileId, accountId), running.keychain, cancel.signal);
   } finally {
     running = null;
   }
 }
 
-async function importWith(profileId: string, keychain: ReturnType<typeof keychainReads>, cancel: AbortSignal): Promise<CookieImportResult> {
+async function importWith(partition: string, keychain: ReturnType<typeof keychainReads>, cancel: AbortSignal): Promise<CookieImportResult> {
   const { name } = defaultBrowser();
   const source = name ? cookieSourceForBrowserName(name) : null;
   if (!source) return { ok: false, browser: name, reason: 'unsupported-browser' };
@@ -115,7 +115,7 @@ async function importWith(profileId: string, keychain: ReturnType<typeof keychai
 
   if (cancel.aborted) return { ok: false, browser: name, reason: 'cancelled' };
 
-  const session = configureBrowserProfileSession(browserProfilePartition(profileId));
+  const session = configureBrowserProfileSession(partition);
   let imported = 0;
   let skipped = 0;
   for (const cookie of cookies) {
@@ -133,6 +133,6 @@ async function importWith(profileId: string, keychain: ReturnType<typeof keychai
   }
   await session.cookies.flushStore();
   const partial = partialReadFailure(warnings);
-  log.info('Cookie import: done', { browser: name, profileId, imported, skipped, partial });
+  log.info('Cookie import: done', { browser: name, partition, imported, skipped, partial });
   return { ok: true, browser: name, imported, skipped, partial };
 }

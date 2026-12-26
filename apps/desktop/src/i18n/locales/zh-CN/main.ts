@@ -12,6 +12,8 @@ export default {
     "readFailed": "无法读取用量，请重试。",
     "signedOut": "尚未登录",
     "credits": "剩余积分",
+    "low": "不多了 · {{credits}}",
+    "readFailedShort": "没读到",
     "fullUsage": "查看完整用量"
   },
   "referrals": {
@@ -571,6 +573,7 @@ export default {
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
+    "accountSuspended": "这个账号已被停用，无法登录。如有疑问，请联系你的管理员，或到咕咕官网“联系我们”。",
     "sessionUnverified": "无法确认当前登录，请重试或退出后重新登录。",
     "sessionStorageFailed": "无法更新本机登录状态，请重试。",
     "notSignedIn": "未登录",
@@ -934,6 +937,7 @@ export default {
     "spaceSwitchFailed": "没能切换账号",
     "spaceKept": "还在原来的账号。刚登录的账号已放进账号菜单，任务结束后可以从那里切换。",
     "spaceList": "这台电脑上登录的账号",
+    "spaceSwitch": "切换账号",
     "back": "返回",
     "chats": "对话",
     "contacts": "联系人",
@@ -943,6 +947,7 @@ export default {
       "taskBridgeUnavailable": "当前环境无法打开智能体页"
     },
     "feedback": "问题反馈",
+    "feedbackShort": "反馈",
     "imagePreview": {
       "thumbnails": "缩略图",
       "fit": "适应窗口",

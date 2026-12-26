@@ -53,7 +53,7 @@ const diagnosticNames = new Set([
 const diagnosticCodes = new Set([
   'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'ENOSPC', 'EIO', 'EEXIST', 'EBUSY', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED',
   'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'ERR_NETWORK', 'ERR_CANCELED', 'ABORT_ERR',
-  'host_call_timeout', 'host_update_required', 'device_offline', 'unreachable', 'timeout', 'method_not_found',
+  'host_call_timeout', 'device_offline', 'unreachable', 'timeout', 'method_not_found',
   'harness_install_failed', 'harness_runtime_missing', 'permission_denied', 'invalid_request', 'unauthenticated',
 ])
 const stableDiagnosticCode = /^(?:(?:[0-9][0-9A-Z]|F0|HV|P0|XX)[0-9A-Z]{3}|PGRST[0-9]{3})$/

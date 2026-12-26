@@ -1,8 +1,3 @@
-# @@@installer-compressed-mise - applies to what the installer carries beside the application ZIP, which is stored
-# as it is: mise.exe (216 MB, 67 MB as ZIP, 40 MB here). A window smaller than this gives most of that back.
-SetCompressor lzma
-SetCompressorDictSize 64
-
 !ifndef BUILD_UNINSTALLER
 Var guguStage
 Var guguPowerShell
@@ -301,8 +296,6 @@ FunctionEnd
   !ifdef UNINSTALLER_ICON
     File /oname=uninstallerIcon.ico "${UNINSTALLER_ICON}"
   !endif
-  SetOutPath "$guguStage\resources\mise-bundle\mise\bin"
-  File "${PROJECT_DIR}\mise-bundle\win-x64\mise\bin\mise.exe"
   # Release NSIS's current-directory handle before renaming the staged tree.
   SetOutPath "$PLUGINSDIR"
   !insertmacro guguTransaction commit

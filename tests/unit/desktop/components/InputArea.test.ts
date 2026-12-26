@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act, createElement, Fragment, Profiler, useCallback, useMemo, useState, type SetStateAction } from 'react'
+import { act, createElement, Fragment, Profiler, type ComponentProps, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
 import { useMessageQuote } from '../../../../apps/desktop/src/hooks/useMessageQuote'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
-import { ChatStoreProvider, useDraftStore, type DraftAttachment, type DraftMention } from '../../../../apps/desktop/src/store/chatContext'
+import { ChatStoreProvider, useDraftAttachmentsStore, useDraftStore, type ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { chatStore, createReactHarness, holdContacts, message } from '../../../support/testHarness'
 import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
@@ -48,6 +48,13 @@ afterEach(() => {
   setLocalePreference('zh-CN')
   vi.useRealTimers()
 })
+// A draft's words, @s and files live in the chat store: the composer holds none without one.
+function Drafts({ value, children }: { value?: Partial<ChatContextValue>; children?: ReactNode }) {
+  return createElement(ChatStoreProvider, { value: { ...chatStore(), ...useDraftStore(), ...useDraftAttachmentsStore(), ...value } }, children)
+}
+/** The composer of one chat, over its draft. */
+const composer = (props: ComponentProps<typeof ChatMessageComposer>, value?: Partial<ChatContextValue>) =>
+  createElement(Drafts, { value }, createElement(ChatMessageComposer, { chatId: 'chat', ...props }))
 describe('ChatMessageComposer', () => {
   it.each([true, false])('focuses the composer when a quote is attached (phone=%s)', async (mobile) => {
     mobileShellState.enabled = mobile
@@ -83,7 +90,7 @@ describe('ChatMessageComposer', () => {
     const onSend = vi.fn(async () => {})
     const onSendAttachments = vi.fn(async () => {})
     const onQuoteConsumed = vi.fn()
-    await harness.render(createElement(ChatMessageComposer, { onSend, onSendAttachments, onQuoteConsumed,
+    await harness.render(composer({ onSend, onSendAttachments, onQuoteConsumed,
       chatId: 'group-1', isGroupChat: true, currentUserId: 'me',
       quoteContent: { messageId: 'source-image', senderName: 'Ada', content: '[Attachment]', source: message({ id: 'source-image' }) },
     }))
@@ -156,14 +163,14 @@ describe('ChatMessageComposer', () => {
       })
       await flush()
       perKey.push(keepDraft.mock.calls.length - saved)
-      expect(keepDraft).toHaveBeenLastCalledWith('chat', { text: value })
+      expect(keepDraft).toHaveBeenLastCalledWith('chat', value)
       expect(commits - before).toBeLessThanOrEqual(1)
     }
     expect(perKey).toEqual([1, 1, 1, 1, 1])
     expect(readComposer(textarea)).toBe('hello')
   })
   it('revokes pending image preview urls when unmounted', async () => {
-    await harness.render(createElement(ChatMessageComposer, { onSend: vi.fn(async () => {}) }))
+    await harness.render(composer({ onSend: vi.fn(async () => {}) }))
     const input = container.querySelector('input[type="file"]') as HTMLInputElement | null
     expect(input).not.toBeNull()
     const file = new File(['image'], 'avatar.png', { type: 'image/png' })
@@ -185,7 +192,7 @@ describe('ChatMessageComposer', () => {
     const onSendAttachments = vi.fn(async () => {
       throw new Error('upload denied /Users/test/private sk-synthetic-secret\nstack detail')
     })
-    await harness.render(createElement(ChatMessageComposer, {
+    await harness.render(composer({
       onSend: vi.fn(async () => {}),
       onSendAttachments,
     }))
@@ -222,7 +229,7 @@ describe('ChatMessageComposer', () => {
     const files = Array.from({ length: 4 }, (_, index) => new File(['png'], `screen-${index}.png`, { type: 'image/png' }))
     const onSendAttachments = vi.fn(async (_files: File[], _opts?: unknown) => 'last-file-row')
     const onSend = vi.fn(async () => {})
-    await harness.render(createElement(ChatMessageComposer, { onSend, onSendAttachments, chatId: 'group-1', isGroupChat: true, currentUserId: 'me' }))
+    await harness.render(composer({ onSend, onSendAttachments, chatId: 'group-1', isGroupChat: true, currentUserId: 'me' }))
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
     Object.defineProperty(input, 'files', { configurable: true, value: files })
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
@@ -241,7 +248,7 @@ describe('ChatMessageComposer', () => {
     const second = new File(['b'], 'second.txt', { type: 'text/plain' })
     const onSendAttachments = vi.fn<(files: File[], opts?: unknown) => Promise<string | undefined>>(async () => { throw new Error('staging refused') })
     const onSend = vi.fn(async () => {})
-    await harness.render(createElement(ChatMessageComposer, { onSend, onSendAttachments }))
+    await harness.render(composer({ onSend, onSendAttachments }))
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
     Object.defineProperty(input, 'files', { configurable: true, value: [first, second] })
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
@@ -280,34 +287,9 @@ describe('ChatMessageComposer', () => {
     expect(sendButton?.disabled).toBe(true)
     expect(sendButton?.getAttribute('aria-label')).toBe('发送消息')
   })
-  // @@@at-mention-draft (#951) - a stateful ChatContext provider so draft TEXT + @-mention targets actually
-  function StatefulHost({ chatId, onSend, onSendAttachments, groupMembers = [] }: { chatId: string | null; onSend: (c: string, o?: unknown) => Promise<void>; onSendAttachments?: (files: File[], opts?: unknown) => Promise<void>; groupMembers?: GroupRosterCandidate[] }) {
-    const [drafts, setDrafts] = useState<Record<string, string>>({})
-    const [draftMentions, setDM] = useState<Record<string, DraftMention[]>>({})
-    // @@@draft-attachment (#1872) - also round-trip queued attachments through the store, parallel to text.
-    const [draftAttachments, setDA] = useState<Record<string, DraftAttachment[]>>({})
-    const setDraft = useCallback((id: string, update: SetStateAction<string>) => setDrafts((p) => ({
-      ...p,
-      [id]: typeof update === 'function' ? update(p[id] ?? '') : update,
-    })), [])
-    const setDraftMentions = useCallback((id: string, m: SetStateAction<DraftMention[]>) => setDM((p) => ({ ...p, [id]: typeof m === 'function' ? m(p[id] ?? []) : m })), [])
-    const setDraftAttachments = useCallback((id: string, a: SetStateAction<DraftAttachment[]>) => setDA((p) => ({ ...p, [id]: typeof a === 'function' ? a(p[id] ?? []) : a })), [])
-    const value = useMemo(() => ({
-      ...chatStore(),
-      drafts,
-      draftMentions,
-      draftAttachments,
-      setDraft,
-      setDraftMentions,
-      setDraftAttachments,
-    }), [drafts, draftMentions, draftAttachments, setDraft, setDraftMentions, setDraftAttachments])
-    return createElement(ChatStoreProvider, { value }, createElement(ChatMessageComposer, {
-      onSend,
-      onSendAttachments,
-      chatId,
-      isGroupChat: true,
-      groupMembers,
-    }))
+  // @@@at-mention-draft (#951) / @@@draft-attachment (#1872) - words, @s and queued files round-trip through the draft store.
+  function StatefulHost({ chatId, onSend, onSendAttachments, groupMembers = [] }: { chatId: string; onSend: (c: string, o?: unknown) => Promise<void>; onSendAttachments?: (files: File[], opts?: unknown) => Promise<void>; groupMembers?: GroupRosterCandidate[] }) {
+    return composer({ onSend, onSendAttachments, chatId, isGroupChat: true, groupMembers })
   }
   function rosterMember(id: string, name: string, type: 'human' | 'agent' = 'human'): GroupRosterCandidate {
     return { id, name, type }
@@ -346,7 +328,7 @@ describe('ChatMessageComposer', () => {
     let finish: () => void = () => {}
     const beforeSend = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
     const onSendAttachments = vi.fn(async () => {})
-    await harness.render(createElement(ChatMessageComposer, { onSend: vi.fn(async () => {}), onSendAttachments, beforeSend }))
+    await harness.render(composer({ onSend: vi.fn(async () => {}), onSendAttachments, beforeSend }))
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
     Object.defineProperty(input, 'files', { configurable: true, value: [new File(['a'], 'a.txt', { type: 'text/plain' })] })
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
@@ -360,7 +342,7 @@ describe('ChatMessageComposer', () => {
   it('a failed send merges back into a draft typed while it was in flight instead of overwriting it', async () => {
     let rejectSend: (e: Error) => void = () => {}
     const onSendAttachments = vi.fn(() => new Promise<void>((_, reject) => { rejectSend = reject }))
-    await harness.render(createElement(ChatMessageComposer, { onSend: vi.fn(async () => {}), onSendAttachments }))
+    await harness.render(composer({ onSend: vi.fn(async () => {}), onSendAttachments }))
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
     Object.defineProperty(input, 'files', { configurable: true, value: [new File(['a'], 'first.txt', { type: 'text/plain' })] })
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
@@ -852,7 +834,7 @@ describe('ChatMessageComposer', () => {
     expect(document.body.querySelector('[role="listbox"]')).toBeNull()
   })
   it('shares attachment chips and preserves the whisper / quote close controls', async () => {
-    await harness.render(createElement(ChatStoreProvider, { value: { ...chatStore(), draftWhispers: { 'group-1': 'u-1' } } }, createElement(ChatMessageComposer, {
+    await harness.render(createElement(Drafts, { value: { draftWhispers: { 'group-1': 'u-1' } } }, createElement(ChatMessageComposer, {
       onSend: vi.fn(async () => {}), chatId: 'group-1',
       quoteContent: { messageId: 'm-1', senderName: 'Ada', content: 'hi' }, onQuoteConsumed: vi.fn(),
     })))

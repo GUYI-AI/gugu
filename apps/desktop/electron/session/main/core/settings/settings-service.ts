@@ -20,6 +20,18 @@ type SettingsMeta<K extends AppSettingsKey> = {
 
 export class SettingsStore implements IInitializable {
   private cache: Partial<AppSettings> = {};
+  private readonly listeners = new Set<(key: AppSettingsKey) => void>();
+
+  /** Told after a key is written or reset, whoever wrote it. */
+  onChange(listener: (key: AppSettingsKey) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed(key: AppSettingsKey): void {
+    delete this.cache[key];
+    for (const listener of this.listeners) listener(key);
+  }
 
   readRaw(key: AppSettingsKey): unknown {
     const [row] = db.select().from(appSettings).where(eq(appSettings.key, key)).all();
@@ -115,12 +127,12 @@ export class SettingsStore implements IInitializable {
       this.storeRaw(key, validated);
     }
 
-    delete this.cache[key];
+    this.changed(key);
   }
 
   async reset<K extends AppSettingsKey>(key: K): Promise<void> {
     this.deleteRow(key);
-    delete this.cache[key];
+    this.changed(key);
   }
 
   async resetField<K extends AppSettingsKey>(key: K, field: keyof AppSettings[K]): Promise<void> {
@@ -135,7 +147,7 @@ export class SettingsStore implements IInitializable {
     } else {
       this.storeRaw(key, delta);
     }
-    delete this.cache[key];
+    this.changed(key);
   }
 
   async getAll(): Promise<AppSettings> {

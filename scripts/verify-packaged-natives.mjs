@@ -6,8 +6,11 @@
 // 显式经 Rosetta(`arch -x86_64`),Rosetta 不可用即 fail-loud——x64 产物没验过就不得发布
 // (workflow 里 publish 步在本脚本之后,两架构全过才发)。
 // 用法: node scripts/verify-packaged-natives.mjs <releaseDir> <arch,arch>   例: release x64,arm64
+// @@@probe-every-platform - Windows and Linux packages run the same probe on their own build machine (x64 there).
+// Only two checks are macOS-only, because the faults they guard are: exported C++ symbols that another addon can
+// interpose, and the posix_spawn error that has to come back as a JavaScript error.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
@@ -25,15 +28,37 @@ if (!releaseDir || !archListRaw) {
   throw new Error('[verify-packaged-natives] 用法: node scripts/verify-packaged-natives.mjs <releaseDir> <arch,arch>')
 }
 const archs = archListRaw.split(',').map((s) => s.trim()).filter(Boolean)
-const APP_SUBDIR = { x64: 'mac', arm64: 'mac-arm64' }
+const APP_SUBDIR = {
+  darwin: { x64: 'mac', arm64: 'mac-arm64' },
+  win32: { x64: 'win-unpacked' },
+  linux: { x64: 'linux-unpacked' },
+}[process.platform]
 const ARCH_CMD_FLAG = { x64: '-x86_64', arm64: '-arm64' }
 
 // 期望值 = 本仓已安装的 electron **解析版**(node_modules,lockfile 的事实来源;devDeps 的 ^range 不是
 // pin——electron-rebuild 与 electron-builder 打包用的都是这个解析版,断言必须对同一事实源)。
 const require_ = createRequire(import.meta.url)
+const { ARCHIVE_NAME: NPM_ARCHIVE } = require_('../apps/desktop/electron/foundation/bundled-npm/format.cjs')
 const electronPin = JSON.parse(
   readFileSync(join(dirname(require_.resolve('electron')), 'package.json'), 'utf8'),
 ).version
+
+/** The packaged app's executable and resources directory; electron-builder lays each platform out differently. */
+function packagedApp(dir, arch) {
+  const names = existsSync(dir) ? readdirSync(dir) : []
+  const only = (matches, what) => {
+    if (matches.length !== 1) throw new Error(`[verify-packaged-natives] ${dir}: expected one ${what} for ${arch}, found ${matches.length}`)
+    return matches[0]
+  }
+  if (process.platform === 'darwin') {
+    const contents = join(dir, only(names.filter((f) => f.endsWith('.app')), '.app'), 'Contents')
+    return { bin: join(contents, 'MacOS', readdirSync(join(contents, 'MacOS'))[0]), resourcesDir: join(contents, 'Resources') }
+  }
+  const executables = process.platform === 'win32'
+    ? names.filter((f) => f.endsWith('.exe'))
+    : names.filter((f) => !f.includes('.') && !f.startsWith('chrome') && statSync(join(dir, f)).isFile() && statSync(join(dir, f)).mode & 0o111)
+  return { bin: join(dir, only(executables, 'executable')), resourcesDir: join(dir, 'resources') }
+}
 
 function assertPtySymbolIsolation(appModulesDir, arch) {
   const ptyNative = join(appModulesDir, 'node-pty', 'build', 'Release', 'pty.node')
@@ -59,6 +84,7 @@ const expectedElectron = process.argv[3]
 const expectedArch = process.argv[4]
 const bridgeExternals = process.argv[5].split(',').filter(Boolean)
 const workerFiles = process.argv[6].split(',').filter(Boolean)
+const npmArchive = process.argv[7]
 // @@@probe-steps (#4357) — 同 scripts/build/verify-dev-native-probe.cjs:每步开始前往 stderr 报一行,
 // 不设墙钟预算;真挂住由最外层(job 的 timeout-minutes)收场,日志最后一行 step= 就是卡住的位置。
 let currentStep = 'start'
@@ -94,12 +120,16 @@ function probeNativePtyErrorBoundary(label, req) {
 }
 function probeNormalPtySpawn(label, pty) {
   return new Promise((resolve, reject) => {
-    const child = pty.spawn('/bin/sh', ['-c', 'printf GUGU_PTY_OK'], {
+    // Windows: through the ConPTY that ships beside the addon, as the app does (useConptyDll).
+    const windows = process.platform === 'win32'
+    const [shell, args] = windows ? ['cmd.exe', ['/d', '/c', 'echo GUGU_PTY_OK']] : ['/bin/sh', ['-c', 'printf GUGU_PTY_OK']]
+    const child = pty.spawn(shell, args, {
       name: 'xterm-256color',
       cols: 80,
       rows: 24,
       cwd: os.tmpdir(),
-      env: { HOME: os.homedir(), PATH: process.env.PATH || '', TERM: 'xterm-256color' },
+      env: windows ? process.env : { HOME: os.homedir(), PATH: process.env.PATH || '', TERM: 'xterm-256color' },
+      useConptyDll: true,
     })
     let output = ''
     child.onData((data) => { output += data })
@@ -139,8 +169,10 @@ async function probeAnchor(label, req) {
   step(label, 'load-node-pty')
   const pty = req('node-pty')
   if (typeof pty.spawn !== 'function') throw new Error(label + ': node-pty native 加载后无 spawn')
-  step(label, 'pty-native-error-boundary')
-  probeNativePtyErrorBoundary(label, req)
+  if (process.platform === 'darwin') {
+    step(label, 'pty-native-error-boundary')
+    probeNativePtyErrorBoundary(label, req)
+  }
   step(label, 'normal-pty-spawn (waiting for the child to exit)')
   await probeNormalPtySpawn(label, pty)
   step(label, 'require-bridge-externals')
@@ -187,7 +219,10 @@ async function probeAnchor(label, req) {
       throw new Error(label + ': playwright-core 解析到包外 ' + core)
     }
   }
-  const npmCli = path.join(resourcesReal, 'app', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  // Windows carries npm as one archive (scripts/build/archive-packed-npm.cjs), unpacked at first use.
+  const npmCli = process.platform === 'win32'
+    ? path.join(resourcesReal, 'npm-bundle', npmArchive)
+    : path.join(resourcesReal, 'app', 'node_modules', 'npm', 'bin', 'npm-cli.js')
   if (!fs.existsSync(npmCli)) {
     throw new Error(label + ': 缺 ' + npmCli + ' —— engine-downloader 用它装引擎(npm 必须留在根 dependencies)')
   }
@@ -207,7 +242,8 @@ async function main() {
     fs.accessSync(path.join(distElectron, sibling))
   }
   await probeAnchor('app-anchor', createRequire(mainPath))
-  console.log('[probe] OK electron=' + process.versions.electron + ' arch=' + process.arch + ' abi=' + process.versions.modules + ' anchor=app')
+  // Exit explicitly: node-pty keeps the worker of a bundled-ConPTY terminal alive after its process is gone.
+  process.stdout.write('[probe] OK electron=' + process.versions.electron + ' arch=' + process.arch + ' abi=' + process.versions.modules + ' anchor=app\\n', () => process.exit(0))
 }
 main().catch((err) => { console.error('[verify-packaged-natives] failed at step=' + currentStep); console.error(err); process.exit(1) })
 `,
@@ -215,25 +251,20 @@ main().catch((err) => { console.error('[verify-packaged-natives] failed at step=
 
 try {
   for (const arch of archs) {
-    const sub = APP_SUBDIR[arch]
-    if (!sub) throw new Error(`[verify-packaged-natives] 未知 arch: ${arch}`)
+    const sub = APP_SUBDIR?.[arch]
+    if (!sub) throw new Error(`[verify-packaged-natives] ${process.platform} 上未知 arch: ${arch}`)
     // 绝对路径:probe 在 electron 进程里 require,相对路径会被当 bare specifier。
     const dir = resolve(releaseDir, sub)
-    const appName = existsSync(dir) ? readdirSync(dir).find((f) => f.endsWith('.app')) : null
-    if (!appName) throw new Error(`[verify-packaged-natives] ${dir} 下找不到 .app(${arch} 产物缺失)`)
-    const appPath = join(dir, appName)
-    const macosDir = join(appPath, 'Contents/MacOS')
-    const bin = join(macosDir, readdirSync(macosDir)[0])
-    const resourcesDir = join(appPath, 'Contents/Resources')
+    const { bin, resourcesDir } = packagedApp(dir, arch)
     const appModulesDir = join(resourcesDir, 'app/node_modules')
     for (const m of ['better-sqlite3', 'node-pty']) {
       if (!existsSync(join(appModulesDir, m))) {
         throw new Error(`[verify-packaged-natives] ${arch}: app/node_modules 缺 ${m}`)
       }
     }
-    assertPtySymbolIsolation(appModulesDir, arch)
+    if (process.platform === 'darwin') assertPtySymbolIsolation(appModulesDir, arch)
     let cmd = bin
-    let args = [probe, resourcesDir, electronPin, arch, EMDASH_EXTERNAL.join(','), workerFiles.join(',')]
+    let args = [probe, resourcesDir, electronPin, arch, EMDASH_EXTERNAL.join(','), workerFiles.join(','), NPM_ARCHIVE]
     if (arch !== process.arch) {
       // 跨架构执行:先 fail-loud 验证翻译层(arm64 宿主验 x64 = Rosetta)可用,再显式 arch 前缀运行。
       try {
@@ -266,7 +297,7 @@ try {
     }
     const out = run.stdout
     process.stdout.write(out)
-    console.log(`[verify-packaged-natives] ${arch} OK — ${appPath}`)
+    console.log(`[verify-packaged-natives] ${arch} OK — ${bin}`)
   }
   console.log(`[verify-packaged-natives] 全部架构通过: ${archs.join(', ')}`)
 } finally {

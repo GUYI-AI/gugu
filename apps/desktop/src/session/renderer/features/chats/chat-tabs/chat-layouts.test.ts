@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { folderItem, groupPageSlot, type PanelItem } from './chat-panel-item';
-import { askChat, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
+import { askChat, forgetChatLayouts, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
 import { openChatWorkspaceNewTab } from '../../tabs/chat-workspace-new-tab';
 import { browserSessionStore } from '../../browser/browser-session-store';
 import type { BrowserState } from '../../browser/browser-tab-provider';
 import { recentToolPanel, trackRecentTools } from '../../browser/workspace-recent-tools';
 import { readViewState } from '@/lib/viewStateTable';
+import { followRendererSession } from '@/lib/replica';
+import { readWorkspace } from '@/lib/workspace/workspace';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { appSurfaceStore } from '../../apps/app-surface-store';
 import { tabFullscreen } from '../../tabs/tab-fullscreen';
@@ -257,6 +259,37 @@ describe('chat tool state is scoped to the conversation ID', () => {
   });
 
 
+});
+
+it('a page one account opened in a chat is not in that chat’s strip for the next account, and is back on its return', () => {
+  const chat = 'a-chat-both-are-in';
+  const strip = () => {
+    const layout = chatLayoutOf(chat), stop = layout.attachChatWorkspace();
+    const pages = () => layout.groups.flatMap(({ pane }) => [...pane.entries.values()].flatMap(entry => entry.kind === 'browser' ? [(entry.state as BrowserState).session.currentUrl] : []));
+    return { layout, stop, pages };
+  };
+  // Closing a page tells the window's process.
+  vi.stubGlobal('electronAPI', { invoke: async () => ({ success: true }), eventOn: () => () => {} });
+  const show = (account: string) => { forgetChatLayouts(); followRendererSession('SIGNED_IN', account); return strip(); };
+  try {
+    const a = show('account-a');
+    const tab = openChatWorkspaceNewTab(a.layout)!;
+    const state = a.layout.groups.map(({ pane }) => pane.entries.get(tab)).find(Boolean)!.state as BrowserState;
+    browserSessionStore.updateSession(state.browserId, { currentUrl: 'https://site.test/of-a' });
+    const saved = readWorkspace(['chats', chat], 'tabs', 'account-a');
+    expect(JSON.stringify(saved)).toContain('of-a');
+
+    // The account moves before its page is taken down: what still changes in it is not written to the next one's.
+    followRendererSession('SIGNED_IN', 'account-b');
+    browserSessionStore.updateSession(state.browserId, { currentUrl: 'https://site.test/late' });
+    const b = show('account-b');
+    expect(b.pages()).toEqual([]);
+    expect(readWorkspace(['chats', chat], 'tabs', 'account-b')).toBeUndefined();
+    expect(browserSessionStore.getSession(state.browserId)).toBeUndefined();
+    expect(readWorkspace(['chats', chat], 'tabs', 'account-a')).toEqual(saved);
+
+    expect(show('account-a').pages()).toEqual(['https://site.test/of-a']);
+  } finally { forgetChatLayouts(); vi.unstubAllGlobals(); }
 });
 
 it('opens actual new browser tabs independently and reveals the explicitly selected group workspace', () => {

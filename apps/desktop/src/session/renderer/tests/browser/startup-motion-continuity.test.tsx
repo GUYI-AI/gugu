@@ -6,6 +6,7 @@ import indexDocument from '../../../../../index.html?raw'
 import poster from '../../../../lib/startup-motion-poster.svg?raw'
 import { startStartupMotion, deferStartupMotion, discardStartupMotion, retainStartupMotion, commitStartupContent } from '../../../../lib/startup-motion'
 import { FullScreenLoader } from '../../../../components/FullScreenLoader'
+import { PageWait } from '../../../../lib/loading/PageWait'
 import { StartupMotionBoundary } from '../../../../components/StartupMotionBoundary'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
@@ -79,7 +80,7 @@ for (const theme of ['light', 'dark']) it(`retains one real iframe from HTML thr
   await page.viewport(1280, 840); await media(false)
   const boot = mountHtml(theme)
   const handle = startStartupMotion()!, frame = handle.frame, context = frame.contentWindow
-  root!.render(<StartupMotionBoundary><FullScreenLoader /></StartupMotionBoundary>)
+  root!.render(<StartupMotionBoundary><FullScreenLoader /><PageWait /></StartupMotionBoundary>)
   await handle.frameReady
   const first = await snapshot(frame)
   expect(first.canvasCount).toBe(1); expect(first.scriptCount).toBe(1); expect(first.pixels).toBeGreaterThan(0)
@@ -199,7 +200,7 @@ it('finishes a held frame as the existing wide login brand when content wins bef
   await page.viewport(1280, 840); await media(false); mountHtml('light')
   deferStartupMotion()
   const handle = startStartupMotion({ hold: true, attemptId: 'wide-content-wins' })!
-  root!.render(<StartupMotionBoundary><FullScreenLoader /></StartupMotionBoundary>)
+  root!.render(<StartupMotionBoundary><FullScreenLoader /><PageWait /></StartupMotionBoundary>)
   await handle.frameReady
   const first = await snapshot(handle.frame)
   expect(first.phase).toBe('entering')
@@ -217,7 +218,7 @@ it('finishes a held frame as the existing wide login brand when content wins bef
 it('restores the ordinary loader after the real sandbox reports a runtime error even after frame readiness', async () => {
   await page.viewport(1280, 840); await media(false); const boot = mountHtml('light')
   const handle = startStartupMotion()!
-  root!.render(<StartupMotionBoundary><FullScreenLoader /></StartupMotionBoundary>)
+  root!.render(<StartupMotionBoundary><FullScreenLoader /><PageWait /></StartupMotionBoundary>)
   await handle.frameReady
   await session().send('Runtime.evaluate', {
     contextId: await world(handle.frame),

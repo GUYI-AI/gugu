@@ -13,8 +13,8 @@ import type { ComposerFolder } from './composer-device-folder-pickers';
 
 /**
  * An agent whose first message never went: its words are back in the box and the next send makes another.
- * The outbox can refuse a message it already stored only when the account changes, and that drops every draft
- * (`discardAll`) with this list: ❌ a draft kept across accounts, its words would go twice.
+ * The outbox can refuse a message it already stored only when the account changes, and that drops the draft with this
+ * list (`leaveAccount`): ❌ such a draft kept for the account's return, its words would go twice.
  */
 export type UnsentAgent = { projectId: string; sessionId: string };
 
@@ -164,6 +164,8 @@ export class ComposerDraft {
 }
 
 const drafts = observable.map<string, ComposerDraft>({}, { deep: false });
+/** The drafts of the accounts not shown now. */
+const away = new Map<string, ReadonlyMap<string, ComposerDraft>>();
 
 /** 新建会话页(home / new-task 两个视图、手机全屏新建)共用一格:换机器、换项目都带着走。 */
 export const NEW_SESSION_DRAFT_KEY = 'new-session';
@@ -187,10 +189,29 @@ export const composerDrafts = {
     draft.setDeliveryError(null);
     drafts.delete(key);
   }),
-  /** The account's page went away: nothing typed or attached under it is shown to the next one. */
-  discardAll(): void {
+  /**
+   * The account's page went away: nothing typed or attached under it is shown to the next one. While it is signed in it has
+   * its own again when it is shown again, but for what was being sent. `account` null: it signed out.
+   */
+  leaveAccount: action((account: string | null): void => {
+    const staying = new Map([...drafts].filter(([, draft]) => account !== null && !draft.creating && !draft.unsent.length && !draft.unanswered.length));
+    for (const [key, draft] of staying) {
+      if (draft.handoff) draft.setHandoff({ ...draft.handoff, sendWhenReady: false });
+      drafts.delete(key);
+    }
     for (const key of [...drafts.keys()]) composerDrafts.discard(key);
-  },
+    if (account !== null) away.set(account, staying);
+  }),
+  returnTo: action((account: string | null): void => {
+    for (const [key, draft] of away.get(account ?? '') ?? []) drafts.set(key, draft);
+    away.delete(account ?? '');
+  }),
+  /** It signed out while its page was away. */
+  forgetAccount: action((account: string): void => {
+    const kept = [...away.get(account)?.keys() ?? []];
+    composerDrafts.returnTo(account);
+    for (const key of kept) composerDrafts.discard(key);
+  }),
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
   /** Unsent words or files are in this box. */
   hasInput: (key: string): boolean => Boolean(drafts.get(key)?.prompt || drafts.get(key)?.pending.length),

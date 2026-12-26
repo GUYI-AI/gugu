@@ -90,8 +90,6 @@ export const customModelEntrySchema = z.object({
    * default. Its own key because 0.3.31 cannot save a connection whose `efforts` holds a value it does not know.
    */
   persistent: z.boolean().optional(),
-  /** An explicitly selected models.dev ID for a relay ID that cannot be resolved directly. */
-  modelsDevId: z.string().trim().min(1).max(200).optional(),
   contextWindow: z.number().int().positive().optional(),
   contextLengths: z.array(z.number().int().positive()).max(20).optional(),
   defaultContextLength: z.number().int().positive().optional(),
@@ -205,6 +203,36 @@ export function customModelDefaultEffort(
   levels: readonly string[] | null,
 ): string | undefined {
   return entry?.defaultEffort && levels?.includes(entry.defaultEffort) ? entry.defaultEffort : undefined;
+}
+
+/** Thinking switched off, as the engines name it. */
+const OFF = ['none', 'off'];
+/** The levels that think, lowest first; off is deliberately not one. */
+const THINKING_LADDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
+/**
+ * The level a session on this model runs at when `recorded` is asked for: what a start sends and what a stopped chat
+ * shows. A recorded level the model cannot be given (unchecked since, or Persistent on a CLI that does not name it)
+ * becomes the chosen default, else High, else the highest below High, else the lowest above it; a recorded off becomes
+ * the lowest level. Thinking is never
+ * switched off, and Persistent never chosen, for the person. Null: the model offers no levels.
+ */
+export function customModelSentEffort(
+  entry: Parameters<typeof customModelEfforts>[0] & Parameters<typeof customModelDefaultEffort>[0],
+  harnessEffort: HarnessEffort | undefined,
+  recorded: string,
+): string | null {
+  const levels = customModelEfforts(entry, harnessEffort);
+  if (!levels) return null;
+  // `default` is the engine's own level, not one of the model's (what OpenCode's and Kilo's reset records).
+  if (recorded === 'default' || levels.includes(recorded)) return recorded;
+  const high = THINKING_LADDER.indexOf('high') + 1;
+  return (OFF.includes(recorded) ? THINKING_LADDER.find((level) => levels.includes(level)) : undefined)
+    ?? customModelDefaultEffort(entry, levels)
+    ?? THINKING_LADDER.slice(0, high).reverse().find((level) => levels.includes(level))
+    ?? THINKING_LADDER.slice(high).find((level) => levels.includes(level))
+    ?? levels.find((level) => level !== PERSISTENT)
+    ?? null;
 }
 
 /** The protocols whose requests can carry `service_tier`. */

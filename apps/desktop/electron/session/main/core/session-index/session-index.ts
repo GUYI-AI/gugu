@@ -126,12 +126,16 @@ export type IndexSources = { plain(): IndexSource; folded(): Promise<IndexSource
  * The record indexed from the fold's archive, the fold asked for only when the record changed since it was indexed:
  * the worker compares the record's stamp first, and a fold for an index already current would be wasted.
  */
-export async function indexFoldedRecord(sessionId: string, sources: IndexSources, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+export async function indexFoldedRecord(sessionId: string, sources: IndexSources, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }, signal?: AbortSignal): Promise<IndexResult> {
   if (!options?.force) {
     const checked = await run({ kind: 'read', sessionId, source: sources.plain(), ...options, check: true });
     if (checked !== 'stale') return checked;
   }
-  return indexSessionRecord(sessionId, await sources.folded(), options);
+  // A follower can close while the fold waits in the background queue. Its result no longer
+  // belongs to a live subscription and must not start another worker after shutdown.
+  if (signal?.aborted) return 'unchanged';
+  const source = await sources.folded();
+  return signal?.aborted ? 'unchanged' : indexSessionRecord(sessionId, source, options);
 }
 
 const FLUSH_MS = 500;
@@ -143,9 +147,8 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reset = false;
   let initial = true;
-  let opening: string | undefined;
+  const lifetime = new AbortController();
   const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
-  const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
   // What came since the last flush is taken at once: batches that come while a snapshot is read go to the next one.
   const flush = () => {
     timer = undefined;
@@ -160,31 +163,25 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
     void flushed(turns, gone, whole, force).catch(report);
   };
   const flushed = async (turns: Map<string, TranscriptTurn>, gone: Set<string>, whole: boolean, force: boolean) => {
-    let complete = false;
-    if (whole) {
-      // Before the first journal commit a folded read sees the native name of the active turn. The live
-      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
-      const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
-      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
-        opening = first.id;
-        turns.clear();
-        turns.set(first.id, first);
-        complete = true;
-      } else {
-        opening = undefined;
-        void requestSnapshot(force).catch(report);
-      }
+    // Submit this batch before yielding. Closing while getSnapshot waits cancels only the snapshot.
+    if (turns.size || gone.size) {
+      await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete: false });
     }
-    if (opening && turns.get(opening)?.outcome) {
-      // The closing patch can be just an outcome; retain the opening messages under the same name.
-      const first = (await timeline.getSnapshot()).turns.find(turn => turn.id === opening);
-      if (first) turns.set(opening, first);
-      opening = undefined;
+    if (!whole || lifetime.signal.aborted) return;
+    const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
+    if (lifetime.signal.aborted) return;
+    // Before the first journal commit a folded read sees the native name of the active turn. The live
+    // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
+    if (first && !hasOlder && first.id === runtime?.activeTurnId) {
+      await run({ kind: 'update', sessionId, turns: [first], removed: [], complete: true });
+    } else {
+      await indexFoldedRecord(sessionId, sources, { force, backfill: true }, lifetime.signal);
     }
-    if (turns.size || gone.size) await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete });
   };
   timer = setTimeout(flush, FLUSH_MS);
+  // The store replaces all of a turn's text rows. Even an outcome-only patch needs its unchanged messages.
   const stop = timeline.subscribe(timeline.getCursor(), result => {
+    if (lifetime.signal.aborted) return;
     if (!result.ok) {
       reset = true;
       changed.clear();
@@ -194,9 +191,10 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
       for (const turn of result.batch.turns) { changed.set(turn.id, turn); removed.delete(turn.id); }
     }
     timer ??= setTimeout(flush, FLUSH_MS);
-  });
+  }, { wholeTurns: true });
   const unfollow = () => {
     if (!followers.delete(unfollow)) return;
+    lifetime.abort();
     stop();
     if (timer) { clearTimeout(timer); flush(); }
   };

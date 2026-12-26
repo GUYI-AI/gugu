@@ -29,6 +29,13 @@ export function createAccountRestart(deps: {
   }
 }
 
+let startArgs = (): string[] => process.argv.slice(1)
+
+/** The arguments the app starts again with, when they are not simply those of this start (deep-link-host.ts). */
+export function setRelaunchArgs(read: () => string[]): void {
+  startArgs = read
+}
+
 export function scheduleDesktopRelaunch(relaunchLogger: ReturnType<typeof createLogger>): Promise<void> {
   // 让当前 IPC 应答先返回。
   // Let the invoke return before exiting. Otherwise the renderer waits on a dead request and the logs cannot distinguish a restart from a crash.
@@ -52,7 +59,7 @@ function relaunchDesktop(relaunchLogger: ReturnType<typeof createLogger>): void 
   }
   relaunchLogger.info({}, 'relaunching')
   if (devRelaunchFile) writeFileSync(devRelaunchFile, '')
-  else app.relaunch()
+  else app.relaunch({ args: startArgs() })
   // before-quit 收尾后经 reallyExit 退出，避开活 PTY 在 Node finalize 里的 pthread_join 卡死。
   app.quit()
   // 限制退出时间，同时让正常退出不被看门狗拖住。

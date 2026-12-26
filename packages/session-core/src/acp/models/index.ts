@@ -1,6 +1,7 @@
 export * from './agents';
 export * from './attachments';
 export * from './config';
+export * from './help-link';
 export * from './model-visibility';
 export * from './review-mode';
 export * from './permissions';

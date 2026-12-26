@@ -67,10 +67,10 @@ it('sends the picture from the window to its own renderer until it is given up',
   }) as never);
   vi.mocked(events.emit).mockClear();
 
-  await answerTaskPageRequest({ op: 'watch', watchId: 'window', sessionId: 'task' });
+  await answerTaskPageRequest({ op: 'watch', watchId: 'window', sessionId: 'task' }, 'account-a');
   draw('frame');
-  await answerTaskPageRequest({ op: 'send', watchId: 'window', packet: 'click' });
-  await answerTaskPageRequest({ op: 'unwatch', watchId: 'window' });
+  await answerTaskPageRequest({ op: 'send', watchId: 'window', packet: 'click' }, 'account-a');
+  await answerTaskPageRequest({ op: 'unwatch', watchId: 'window' }, 'account-a');
   draw('late frame');
 
   expect(vi.mocked(events.emit).mock.calls.map(call => call[1])).toEqual([{ watchId: 'window', packet: 'frame' }]);

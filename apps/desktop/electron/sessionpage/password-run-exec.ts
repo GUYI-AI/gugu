@@ -7,7 +7,7 @@ const RUN_MS = 5 * 60_000
 const OUTPUT_BYTES = 4 * 1024 * 1024
 /** After bash exits: time for its last output to arrive. */
 const DRAIN_MS = 500
-const LOCKED = 'the vault was locked, the account changed or its credential was edited.'
+const LOCKED = 'the vault was locked, the account changed, its credential was edited or its session is gone.'
 
 /** One approved command in bash, with the person's own shell environment and the released values on top. */
 export function runPasswordCommand(command: string, cwd: string, secrets: Record<string, string>, signal: AbortSignal, started: () => void): Promise<RunOutput> {

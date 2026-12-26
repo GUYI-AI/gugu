@@ -84,6 +84,7 @@ const failureCopy = {
   'browser-timeout': 'agentsPage.loginFailureTimeout',
   'native-login-refused': 'agentsPage.loginFailureNative',
   'already-signed-in': 'agentsPage.loginFailureAlreadySignedIn',
+  'not-installed': 'agentsPage.loginFailureNotInstalled',
 } as const satisfies Record<LoginFailureReason, Parameters<SessionTranslate>[0]>;
 
 /** Start/confirm refusals are deliberate UX messages; transport diagnostics stay in the log. */
@@ -91,13 +92,14 @@ export function loginStartFailure(error: unknown): LoginFailure {
   return error instanceof LoginRefusedError ? error : { message: '' };
 }
 
-export function loginFailureText(failure: LoginFailure, translate: SessionTranslate): string {
-  return failure.reason ? translate(failureCopy[failure.reason]) : failure.message;
+/** `name`: the agent's. */
+export function loginFailureText(failure: LoginFailure, translate: SessionTranslate, name: string): string {
+  return failure.reason ? translate(failureCopy[failure.reason], { name }) : failure.message;
 }
 
-export function signInFailureDetail(translate: SessionTranslate, startFailure: LoginFailure | null, outcome: NonNullable<AuthStatusModelState['login']>['outcome'], exitTail?: string): string | null {
-  if (startFailure?.message || startFailure?.reason) return loginFailureText(startFailure, translate);
-  return outcome?.kind === 'failed' ? loginFailureText(outcome, translate) : exitTail || null;
+export function signInFailureDetail(translate: SessionTranslate, name: string, startFailure: LoginFailure | null, outcome: NonNullable<AuthStatusModelState['login']>['outcome'], exitTail?: string): string | null {
+  if (startFailure?.message || startFailure?.reason) return loginFailureText(startFailure, translate, name);
+  return outcome?.kind === 'failed' ? loginFailureText(outcome, translate, name) : exitTail || null;
 }
 
 export function acpLoginView(state: AuthStatusModelState): AcpLoginView {

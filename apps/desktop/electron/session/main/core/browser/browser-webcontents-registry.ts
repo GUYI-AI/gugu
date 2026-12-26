@@ -292,9 +292,9 @@ export class BrowserWebContentsRegistry {
     return true;
   }
 
-  async clearProfileStorage(profileId: string): Promise<boolean> {
+  async clearProfileStorage(profileId: string, accountId: string | null): Promise<boolean> {
     if (!isNamedBrowserProfileId(profileId)) return false;
-    await session.fromPartition(browserProfilePartition(profileId)).clearData();
+    await session.fromPartition(browserProfilePartition(profileId, accountId)).clearData();
     return true;
   }
 

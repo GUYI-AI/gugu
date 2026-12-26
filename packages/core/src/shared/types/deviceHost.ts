@@ -90,14 +90,14 @@ export interface DeviceHostInfo {
    */
   tunnel_active_at?: string
   /**
-   * #7199 这台是个人助理住的云端宿主(管家启动 server 时设 `GUGU_CLOUD_COMPUTER=1`)。各端认它不必先问到管家:
-   * 设备行一出现就知道,任何时候都 ❌ 把它当一台机器给人看(owner 10-15「用户只知道个人助理」)。不是 / 老宿主 = 缺席。
+   * #7199 这台是个人助理住过的云端宿主,❌ 把它当一台机器给人看(owner 10-15「用户只知道个人助理」)。助理已下线:
+   * 现在的 server 不再报,只有还没升级的老宿主会报。
    */
   assistant_home?: true
-  /** Account process implements durable first assistant setup and remote home cleanup. */
-  assistant_home_setup?: 1
   /** This host takes a task input's `annotations` as their own field (shown as cards, sent to the agent as their text). */
   task_annotations?: 1
+  /** This iPhone's agent reads text attachments; one from before reads no file. */
+  text_attachments?: 1
   /** This host keeps the bell's journal (`sessions.attentionEvents`): each failure and wait of its sessions, once. */
   attention_events?: 1
   /**

@@ -159,25 +159,26 @@ export type RequestNotification = {
 }
 
 /**
- * The contacts store's request lists are the sole permission-checked source. Their unknown/revoked view (null)
- * suppresses requests entirely, including after disk restore, and a request no longer on them is not drawn. Realtime
- * packets are only wake-ups.
+ * The contacts store's request lists are the sole permission-checked source. A list whose view is unknown or revoked
+ * (its source in `unread`) shows none of its requests, including after disk restore, and keeps their read marks; a
+ * request no longer on a list that was read is not drawn. Realtime packets are only wake-ups.
  */
-export function setRequestNotifications(account: string, source: readonly RequestNotification[] | null, now = Date.now()): void {
-  replaceRequests(account, source, now, key => !ofOrganization(key))
+export function setRequestNotifications(account: string, source: readonly RequestNotification[], unread: readonly string[] = [], now = Date.now()): void {
+  replaceRequests(account, source, now, key => !ofOrganization(key), key => unread.some(name => key.startsWith(`${name}:`)))
 }
 
-/** The organization's requests, under the same rules as 「新的请求」; every key starts with `organization-request:`. */
+/** The organization's requests, one list under the same rules (`null`: not read); every key starts with `organization-request:`. */
 export function setOrganizationRequestNotifications(account: string, source: readonly RequestNotification[] | null, now = Date.now()): void {
-  replaceRequests(account, source, now, ofOrganization)
+  replaceRequests(account, source ?? [], now, ofOrganization, () => source === null)
 }
 
-function replaceRequests(account: string, source: readonly RequestNotification[] | null, now: number, mine: (key: string) => boolean): void {
+function replaceRequests(account: string, source: readonly RequestNotification[], now: number, mine: (key: string) => boolean,
+  unreadKey: (key: string) => boolean): void {
   const state = centre()
   if (state.account !== account) return
   const keys = new Set<string>()
   const rows: NotificationEntry[] = []
-  for (const item of source ?? []) {
+  for (const item of source) {
     const { key } = item
     if (keys.has(key) || !keeps(item.at, now)) continue
     keys.add(key)
@@ -186,10 +187,8 @@ function replaceRequests(account: string, source: readonly RequestNotification[]
       section: item.section, read: item.outcome !== null || (mark?.at === item.at && mark.read) })
   }
   let discarded = false
-  if (source !== null) {
-    for (const key of state.requestReadMarks.keys()) {
-      if (mine(key) && !keys.has(key)) { state.requestReadMarks.delete(key); discarded = true }
-    }
+  for (const key of state.requestReadMarks.keys()) {
+    if (mine(key) && !keys.has(key) && !unreadKey(key)) { state.requestReadMarks.delete(key); discarded = true }
   }
   const replaced = (entry: NotificationEntry) => entry.kind === REQUEST_KIND && mine(entry.key)
   const previousRows = state.entries.filter(replaced)

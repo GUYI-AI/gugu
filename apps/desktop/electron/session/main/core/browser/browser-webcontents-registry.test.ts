@@ -599,13 +599,20 @@ describe('BrowserWebContentsRegistry', () => {
   it('clears storage for a named profile without requiring an open browser', async () => {
     const registry = new BrowserWebContentsRegistry();
 
-    await expect(registry.clearProfileStorage('work')).resolves.toBe(true);
-    await expect(registry.clearProfileStorage('isolated-per-session')).resolves.toBe(false);
+    await expect(registry.clearProfileStorage('work', null)).resolves.toBe(true);
+    await expect(registry.clearProfileStorage('isolated-per-session', null)).resolves.toBe(false);
 
     const profileSession = sessionsByPartition.get('persist:gugu-browser-profile-work') as
       | { clearData: ReturnType<typeof vi.fn> }
       | undefined;
     expect(profileSession?.clearData).toHaveBeenCalled();
+  });
+
+  it('clears the profile of the account it is asked for, and no other', async () => {
+    const cleared = (account: string) => (sessionsByPartition.get(`persist:gugu-browser-account-${account}-profile-own`) as { clearData: ReturnType<typeof vi.fn> } | undefined)?.clearData;
+    await expect(new BrowserWebContentsRegistry().clearProfileStorage('own', 'a')).resolves.toBe(true);
+    expect(cleared('a')).toHaveBeenCalledOnce();
+    expect([cleared('b'), sessionsByPartition.get('persist:gugu-browser-profile-own')]).toEqual([undefined, undefined]);
   });
 
   it('clears the requested browsing data category across every passed partition', async () => {

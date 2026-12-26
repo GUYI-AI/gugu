@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NewFriendsPanel } from '../../../../apps/desktop/src/components/NewFriendsPanel'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import type { ManagedGroupJoinRequest } from '../../../../apps/desktop/src/lib/groupJoinRequests'
+import type { RequestLists } from '../../../support/requestLists'
+import type { ContactsContextValue } from '../../../../apps/desktop/src/store/contactsContext'
 import { clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../support/testHarness'
 
 // 手机整页(传 onBack);桌面是同一张表 + 抽屉,见 NewFriendsPanelDesktop.test.tsx。
@@ -35,10 +37,10 @@ function joinRequest(overrides: Partial<ManagedGroupJoinRequest> = {}): ManagedG
   }
 }
 
-async function renderPanel(contacts: Record<string, unknown>) {
+async function renderPanel(requests: RequestLists, contacts: Partial<ContactsContextValue> = {}) {
   await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onBack: phone }), {
     chat: { identitiesById: { 'applicant-1': displayIdentity('applicant-1', { display_name: '申请人甲' }) } },
-    contacts,
+    contacts, requests,
   })
 }
 const joinRow = () => harness.container.querySelector('[data-testid="group-join-request"]') as HTMLElement | null
@@ -47,7 +49,7 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
   it('出现在列表里:谁、申请加入哪个群、附言;打开面板什么都不读', async () => {
     const refreshRequests = vi.fn(async () => {})
     const refreshGroupJoinRequests = vi.fn(async () => {})
-    await renderPanel({ groupJoinRequests: [joinRequest()], refreshRequests, refreshGroupJoinRequests })
+    await renderPanel({ groupJoinRequests: [joinRequest()], refreshGroupJoinRequests }, { refreshRequests })
     expect(refreshRequests).not.toHaveBeenCalled()
     expect(refreshGroupJoinRequests).not.toHaveBeenCalled()
     const row = joinRow()
@@ -57,7 +59,7 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
   })
 
   it('反例:什么请求都没有时只有一句空态,没有入群申请那一行', async () => {
-    await renderPanel({ groupJoinRequests: [], requestsStatus: 'ready' })
+    await renderPanel({ groupJoinRequests: [] })
     expect(joinRow()).toBeNull()
     expect(harness.container.textContent).toContain('没有新的请求')
   })
@@ -99,7 +101,7 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
   })
 
   it('我给申请人设过备注:这一行和点开的详情都用备注名', async () => {
-    await renderPanel({ groupJoinRequests: [joinRequest()], contacts: [{ id: 'applicant-1', display_name: '申请人甲', avatar: null, alias: '老同事' }] })
+    await renderPanel({ groupJoinRequests: [joinRequest()] }, { contacts: [{ id: 'applicant-1', display_name: '申请人甲', avatar: null, alias: '老同事' }] })
     expect(joinRow()?.textContent).toContain('老同事')
     expect(joinRow()?.textContent).not.toContain('申请人甲')
     await clickElement(joinRow()!.querySelector('[role="button"]') as HTMLElement)
@@ -114,7 +116,7 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
         'agent-1': displayIdentity('agent-1', { type: 'agent', display_name: '写代码的' }),
         'member-1': displayIdentity('member-1', { display_name: '成员乙' }),
       } },
-      contacts: { groupJoinRequests: [joinRequest({ requester_user_id: 'agent-1', requester_type: 'agent', requested_by_user_id: 'member-1', message: null })] },
+      requests: { groupJoinRequests: [joinRequest({ requester_user_id: 'agent-1', requester_type: 'agent', requested_by_user_id: 'member-1', message: null })] },
     })
     expect(joinRow()?.textContent).toContain('写代码的')
     expect(joinRow()?.textContent).toContain('成员乙 申请将该智能体加入「产品组」')

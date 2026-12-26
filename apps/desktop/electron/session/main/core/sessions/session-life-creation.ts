@@ -8,7 +8,6 @@ import { sessionLife } from './session-life';
 import { mapSessionRowToSession } from './utils';
 import { nativePublicationContext } from './native-publication-host';
 import type { NativePublicationContext } from './native-publication-journal';
-import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * A new ACP session's creation turns are admitted at its launch, once per creation entry: the launch of a session made
@@ -37,7 +36,7 @@ type CreationTurns = Pick<Session, 'id' | 'initialQueue' | 'initialMessageId' | 
 export async function admitFirstMessages(sessionId: string, start = false): Promise<void> {
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
-  const session = mapSessionRowToSession(row, false, sessionName(row));
+  const session = mapSessionRowToSession(row);
   // `start`: createAndProvision starts it now, before its workspace is awaited, so a stop pressed meanwhile holds it.
   if (session.runtime === 'acp' && (start || session.initialQueue?.length)) await admitCreationTurns(session);
   else if (start) sessionLife().start(session.id, 'user-open');

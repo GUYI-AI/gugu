@@ -56,7 +56,7 @@ const extrasHeight = (request: PasswordRequestView) => !addingOf(request) ? 0
   : extrasOf(request.requestId).length * (INPUT_GAP + INPUT) + (request.kind === 'save' ? INPUT_GAP + ADD : 0)
 /** What the Agent said to enter (`hint`, up to three lines) replaces the vault's line; `help` follows it as a link. */
 const descriptionHeight = (request: Extract<PasswordRequestView, { kind: 'save' }>) => request.hint ? HINT_LINE * HINT_LINES : DESC
-export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown, width = RUN_WIDTH, t = defaultChatTranslator, open = false): number {
+export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown, width = RUN_WIDTH, t = defaultChatTranslator, open = true): number {
   if (request.kind === 'run') return passwordRunCardHeight(request, width, t, open)
   if (request.kind === 'save') {
     const inputs = request.inputs?.length ?? 2
@@ -168,9 +168,9 @@ function outcomeText(result: string, keep: PasswordFillOutcome['keep'], storing:
 }
 
 /** Metadata is visible on replay; acting requires the same native process's actual pending request. */
-export function PasswordRequestCard(props: { request: PasswordRequestView }) {
+export function PasswordRequestCard(props: { request: PasswordRequestView; onRefuse?: () => Promise<unknown> }) {
   // One card per request (every caller keys it): its kind never changes while it is drawn.
-  if (props.request.kind === 'run') return <PasswordRunCard request={props.request} />
+  if (props.request.kind === 'run') return <PasswordRunCard request={props.request} onRefuse={props.onRefuse} />
   return <PasswordCredentialCard request={props.request} />
 }
 function PasswordCredentialCard(props: { request: Exclude<PasswordRequestView, PasswordRunRequest> }) {

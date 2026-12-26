@@ -17,7 +17,7 @@ import type { PasswordItem } from '../../../packages/core/src/shared/passwordBet
 // The request opens as an Ask of the Agent's session on this server (beta-messages.ts).
 let opened: string[] = []
 const refusals: (() => unknown)[] = []
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: unknown, reject: () => unknown) => {
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => {}, openPasswordRequest: async (view: unknown, reject: () => unknown) => {
   opened.push(JSON.stringify(view)); refusals.push(reject) } }))
 const tab = vi.hoisted(() => ({ browserOfTab: vi.fn(async (_sessionId: string, link: string): Promise<string | undefined> => link.endsWith('/tab/second') ? 'browser-2' : undefined) }))
 vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault-asks', () => ({ loadSessionTabs: async () => tab }))

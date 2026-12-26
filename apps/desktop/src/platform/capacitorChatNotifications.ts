@@ -12,7 +12,8 @@ const native = registerPlugin<{
     body: string
     silent: boolean
     accountId: string
-    messageId: string
+    messageId?: string
+    noticeId?: string
     sentAt: number
     update: boolean
     conversation: ChatNotificationPresentation['conversation']
@@ -38,7 +39,7 @@ export async function showConversationNotification(
     body: payload.body ?? '',
     silent: payload.silent === true,
     accountId: presentation.accountId,
-    messageId: presentation.messageId,
+    ...(presentation.noticeId ? { noticeId: presentation.noticeId } : { messageId: presentation.messageId }),
     sentAt: presentation.sentAt,
     update: presentation.update === true,
     conversation: presentation.conversation,

@@ -9,7 +9,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { desktopIpc } from '@/platform/desktopIpc'
-import { agentConversationOf, installOwnedAgentEntry, isMissingConversation, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
+import { agentConversationOf, installOwnedAgentEntry, isMissingConversation, isOwnedAgent, OpeningSuperseded, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
 import { parseSessionpageAgentContext } from '@/lib/sessionpageAgentProjection'
 import { openTarget, type SenderFile } from '@/lib/guguLinks'
 import { notify } from '@/lib/notices'
@@ -33,6 +33,13 @@ async function openFileInSession(target: Awaited<ReturnType<typeof ownedAgentCon
 /** A plain sidebar open may raise a window; carrying content or opening group resources must run its normal flow. */
 function isPlainSidebarOpen(mobile: boolean, place: OwnedAgentPlace | undefined, sourceChatId: string | undefined, purpose: string | undefined, file: SenderFile | undefined, text: string, attachments: number): boolean {
   return !mobile && !place && !sourceChatId && !purpose && !file && !text && attachments === 0
+}
+
+async function showBlockOf(chatId: string, place: OwnedAgentPlace | undefined, onOpen: () => void, isCurrent: () => boolean): Promise<void> {
+  const { showBesideOnScreen, showOnScreen } = await import('@renderer/app/screen-layout-actions')
+  if (!isCurrent()) return
+  onOpen()
+  ;(place === 'beside' ? showBesideOnScreen : showOnScreen)({ kind: 'chat', chatId })
 }
 
 /** 详情 goes beside the conversation that was just opened; a phone draws its own page and asks for none. */
@@ -82,7 +89,7 @@ export function useOwnedAgentConversationEntry(input: {
       localContext: async () => api ? parseSessionpageAgentContext(await api.invoke(AGENT_CONTEXT_CHANNEL, agentId)) : null,
       onPhone: () => readIsPhoneAgent(agentId, store.getImRepository),
     }).then(async target => {
-      const superseded = () => receipt?.reject?.(new Error('The conversation opening was superseded'))
+      const superseded = () => receipt?.reject?.(new OpeningSuperseded('The conversation opening was superseded'))
       if (!isCurrent()) return superseded()
       const destination = target.kind === 'local' ? target : { projectId: target.session.projectId, sessionId: target.session.conversationId }
       const groupArgs = (): [] | [string] => {
@@ -146,8 +153,11 @@ export function useOwnedAgentConversationEntry(input: {
     }).catch(error => {
       if (isLatest()) cancelGroupRequest.current?.()
       if (purpose && chatId && isLatest()) resumeOwnedAgentResources(state.ownerId, chatId)
-      if (receipt?.missing && isCurrent() && isMissingConversation(error)) receipt.missing()
+      const missing = isCurrent() && isMissingConversation(error)
+      if (receipt?.missing && missing) receipt.missing(error)
       else if (receipt?.reject) receipt.reject(error)
+      // Its row is what the person chose: its block says there is nothing to open (OwnedAgentChatBoundary). A phone draws no blocks.
+      else if (missing && chatId && !sourceChatId && !state.mobile) void showBlockOf(chatId, place, state.onOpen, isCurrent)
       else if (isCurrent()) notify({ tier: 'error', title: messageForUser(error) })
     })
     return true

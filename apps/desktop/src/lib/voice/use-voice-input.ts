@@ -40,6 +40,13 @@ interface Run {
 const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
 const LEVELS = 600
+/** The refusals that say more than "it failed". */
+const REFUSAL_COPY = new Map<string | undefined, Parameters<typeof translate>[0]>([
+  ['signed_out', 'guguCatalog.reason.signed-out'],
+  ['membership_required', 'guguCatalog.reason.membership-required'],
+  ['team-monthly-cap-reached', 'transcript.allowanceReached'],
+  ['team-credits-exhausted', 'transcript.sharedCreditsExhausted'],
+])
 
 /** What a refused microphone says and where it is changed. */
 export const microphoneDeniedNotice = { title: () => translate('voice.denied'), description: () => translate('voice.deniedDescription'),
@@ -121,10 +128,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       notify({ key: 'voice-input', ongoing: true, tier: 'error', title: text, action })
       return
     }
-    const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
-      : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'
-      : reason === 'membership_required' ? 'guguCatalog.reason.membership-required'
-      : reason === 'forbidden' ? 'voice.personalIdentity' : 'voice.failedDescription'
+    const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout' : REFUSAL_COPY.get(reason) ?? 'voice.failedDescription'
     notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
       description: () => translate(descriptionKey) })
   }, [cancel])

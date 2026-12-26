@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createVoiceCallGateway, openRecognition, synthesize, transcribe, type CallTicket } from '../../../../apps/desktop/electron/agent-voice-call/gateway'
 
-const { fetch, webSocket, invoke, warn, serverNow } = vi.hoisted(() => ({ fetch: vi.fn(), webSocket: vi.fn(), invoke: vi.fn(), warn: vi.fn(), serverNow: vi.fn() }))
+const { fetch, webSocket, invoke, warn, info, serverNow } = vi.hoisted(() => ({ fetch: vi.fn(), webSocket: vi.fn(), invoke: vi.fn(), warn: vi.fn(), info: vi.fn(), serverNow: vi.fn() }))
 vi.mock('@gugu/core/shared/serverClock', () => ({ serverNow }))
 vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch, webSocket } }))
 vi.mock('@gugu/core', () => ({ requireRuntimeAuth: async () => ({ accessToken: 'login' }) }))
-vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ warn }) }))
+vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ warn, info }) }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({
   invokeVoiceCallTicket: invoke,
   ModelAccessHttpError: class extends Error {
@@ -118,6 +118,10 @@ it('plays synthesized audio in order and succeeds only on the matching done', as
   await synthesize(ticket(), '你好', 'vivi', -25, 1 << 20, AbortSignal.timeout(1000), pcm => { chunks.push(pcm) })
   expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual({ request_id: requestId(), text: '你好', voice: 'vivi', speed: -25 })
   expect(chunks).toEqual([Buffer.alloc(4, 1), Buffer.alloc(4, 2)])
+  // How long each part took, and never what was said.
+  const ms = expect.any(Number)
+  expect(info.mock.calls.map(call => call[0])).toEqual([
+    { requestId: requestId(), at: ms, characters: 2, acceptedMs: ms, firstAudioMs: ms, doneMs: ms }])
 
   for (const ending of [
     (id: string) => sse(audio(0, id)),
@@ -129,6 +133,7 @@ it('plays synthesized audio in order and succeeds only on the matching done', as
     await expect(synthesize(ticket(), '你好', 'default', 0, 1 << 20, AbortSignal.timeout(1000), () => {}))
       .rejects.toMatchObject({ code: expect.stringMatching(/stream_interrupted|upstream_unavailable/) })
   }
+  expect(info).toHaveBeenCalledOnce()
 })
 
 class Socket extends EventTarget {

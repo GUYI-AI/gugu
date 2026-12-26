@@ -19,7 +19,7 @@ function api(): ExpertMarketApi | null {
 }
 
 /** The experts in the market's index, as the App market's catalog is read (`marketChanged` reads them again with it). */
-export const marketExperts = replica({
+const marketExperts = replica({
   name: 'marketExperts',
   tags: [MARKET],
   scope: 'device',
@@ -68,7 +68,7 @@ export function useExpertCatalog(): ExpertCatalog | undefined {
 }
 
 /** The market's version of an expert, whole. */
-export async function marketExpertDocument(marketId: string) {
+async function marketExpertDocument(marketId: string) {
   const market = api();
   if (!market) throw new Error('This device does not read the market');
   return unwrap(await market.marketExpert({ id: marketId }), 'The expert');

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordGrantCandidates, passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
+import { passwordGrantCandidates, passwordSaveDraft, passwordVault, PasswordVaultFailure } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { ReadingSlot } from '../ui/ReadingSlot'
@@ -17,8 +17,8 @@ import { IconButton } from '../ui/IconButton'
 import { SearchField } from '../ui/SearchField'
 import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
-import { usePasswordCommand } from '../password/passwordModel'
-import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { isMissing, usePasswordCommand } from '../password/passwordModel'
+import { PasswordsMissing, PasswordUnlockGate } from '../password/PasswordUnlockGate'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 
@@ -98,11 +98,13 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} />
   })()
   if (screen) return <>{screen}{offer}</>
+  const failure = refreshFailure(vault)
+  const missing = failure instanceof PasswordVaultFailure ? failure.code : ''
+  if (isMissing(missing)) return <PasswordsMissing code={missing} busy={busy} error={error} run={run} clearError={clear} />
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
   const slot = actionsHost?.()
   const hasItems = !!snapshot?.items.length
   const listed = snapshot?.items.filter(value => !query.trim() || matches(value, query))
-  const failure = refreshFailure(vault)
   return <SettingsPage data-testid="password-settings">
     <div className="flex items-center justify-between gap-3">
       <SettingsNote>{t('passwords.intro')}</SettingsNote>
@@ -237,7 +239,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   </SettingsPage>
 }
 
-function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: PasswordItem }) {
+function CredentialDetail({ snapshot, item, busy, run, go, error }: ScreenProps & { item: PasswordItem }) {
   const { t } = useTranslation('settings')
   useSettingsDetail(`password:${item.reference.id}`, title(item), () => go({ kind: 'list' }))
   const [secrets, setSecrets] = useState<PasswordSecrets>()
@@ -253,10 +255,13 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
   const hidden = <span className="tracking-widest text-[var(--text-secondary)]">••••••••</span>
   // Once revealed, keep the eye visible so the person can hide the value again.
   const value = (text: string | undefined, secret?: boolean) => <div className="flex items-center gap-1">
-    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
+    {secret && snapshot?.canReveal && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
     <span className="select-text">{text ?? hidden}</span></div>
   const named = (name: string, secret: boolean) => secret
     ? <span className="flex items-center gap-1">{name}<Lock size={13} aria-label={t('passwords.secret')} className="text-[var(--text-secondary)]" /></span> : name
+  // Dots with no way to see what is behind them are explained once: at the password, or at the first kept value without one.
+  const explained = snapshot?.canReveal ? undefined : item.hasPassword ? 'password' : item.accountSecret && item.maskedAccount ? 'account' : item.fields.find(field => field.secret)?.id
+  const where = (key: string) => key === explained ? t('passwords.showOnMac') : undefined
   const authorized = item.grants.length
   return <SettingsPage data-testid="password-detail">
     <SettingsGroup>
@@ -265,9 +270,9 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
         control={<Button variant="ghost" size="sm" onClick={() => go({ kind: 'form', id: item.reference.id })}>{t('passwords.edit')}</Button>} />
     </SettingsGroup>
     <SettingsGroup>
-      {(item.account || item.maskedAccount) && <SettingsRow className={ROW} title={named(t('passwords.account'), item.accountSecret)} control={value(item.account ?? secrets?.account ?? item.maskedAccount, item.accountSecret)} />}
-      {item.hasPassword && <SettingsRow className={ROW} title={named(t('passwords.password'), true)} control={value(secrets?.password, true)} />}
-      {item.fields.map(field => <SettingsRow key={field.id} className={ROW} title={named(field.name, field.secret)}
+      {(item.account || item.maskedAccount) && <SettingsRow className={ROW} title={named(t('passwords.account'), item.accountSecret)} description={where('account')} control={value(item.account ?? secrets?.account ?? item.maskedAccount, item.accountSecret)} />}
+      {item.hasPassword && <SettingsRow className={ROW} title={named(t('passwords.password'), true)} description={where('password')} control={value(secrets?.password, true)} />}
+      {item.fields.map(field => <SettingsRow key={field.id} className={ROW} title={named(field.name, field.secret)} description={where(field.id)}
         control={value(field.value ?? secrets?.fields.find(entry => entry.id === field.id)?.value, field.secret)} />)}
     </SettingsGroup>
     <SettingsGroup presentation="navigation">

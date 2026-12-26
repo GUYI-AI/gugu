@@ -86,7 +86,7 @@ export const opencodeSessionBundleDescriptor = {
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
-      sourceChangeSession: 'replace',
+      sourceChangeSession: 'preserve',
     },
   },
   /**

@@ -79,8 +79,8 @@ const TOKEN_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
 const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   ...assignmentPatterns(`${SECRET_KEY_NAMES}|${PREFIXED_SECRET_NAMES}`, 'gi'),
   ...assignmentPatterns(ENV_KEY_NAMES, 'g'),
-  // A query parameter named just `key` carries a credential.
-  [/([?&]key=)[^&#\s"'\\]+/gi, '$1[REDACTED]'],
+  // A query parameter named just `key` carries a credential; `plt` is the one on a page Google addresses to one account.
+  [/([?&](?:key|plt)=)[^&#\s"'\\]+/gi, '$1[REDACTED]'],
   ...TOKEN_PATTERNS,
 ];
 

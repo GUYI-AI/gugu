@@ -54,7 +54,7 @@ function ItemTile({ item, selected, managing, onSelect }: {
               if (item.busy) return
               void Promise.resolve(item.update?.()).catch((error: unknown) => notify({ tier: 'error', title: messageForUser(error) }))
             }}>
-            {item.busyLabel ?? (item.updateError ? t('staleRead.retry', { ns: 'common' }) : t('installedManager.update'))}
+            {item.busyLabel ?? (item.updateError ? t('staleRead.retry', { ns: 'common' }) : item.updateLabel ?? t('installedManager.update'))}
           </Button>}
           {item.setEnabled && (
             <Switch checked={item.enabled === true} aria-label={item.name} disabled={item.busy}

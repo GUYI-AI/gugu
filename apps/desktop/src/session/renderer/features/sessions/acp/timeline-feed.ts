@@ -81,7 +81,7 @@ export class TimelineFeed {
         if (!settled && stream.phase !== 'loading') {
           settled = true;
           if (stream.phase === 'ready') resolve(); else reject(streamError(stream));
-        } else if (settled && stream.error && stream.error !== error) this.failed(streamError(stream));
+        } else if (settled && stream.error && error === null) this.failed(streamError(stream));
         error = stream.error;
       };
       this.stopWatch = sessionStreams.subscribe(look);

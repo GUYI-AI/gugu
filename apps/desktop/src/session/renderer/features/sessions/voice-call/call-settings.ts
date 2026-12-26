@@ -1,8 +1,17 @@
+import { replicaAccount } from '@/lib/replica'
 import { voiceCallSpeakers, type VoiceCallPreferences, defaultRealtimeVoicePrompt, defaultSingleVoicePrompt, realtimeVoicePromptMaxLength } from '../../../../../../shared/agent-voice-call'
 
-const key = 'gugu.agentVoiceCall.settings'
+const shared = 'gugu.agentVoiceCall.settings', keyOf = (account: string) => `${shared}.${account}`
 type CallSettings = { greetOnConnect: boolean; prompt: string; singlePrompt: string }
-let settings: CallSettings = { greetOnConnect: true, prompt: defaultRealtimeVoicePrompt, singlePrompt: defaultSingleVoicePrompt }
+const inMemory = new Map<string, CallSettings>()
+
+/** Every account had the same ones: they become those of the first one shown, the last in use when the app was updated. */
+export function takeSharedCallSettings(account: string): void {
+  try {
+    const older = localStorage.getItem(shared)
+    if (older && !Object.keys(localStorage).some(key => key.startsWith(keyOf('')))) localStorage.setItem(keyOf(account), older)
+  } catch { /* Storage is unavailable: the account starts with the defaults. */ }
+}
 
 function normalizePrompt(value: unknown): string {
   const prompt = typeof value === 'string' ? value.trim() : ''
@@ -10,8 +19,10 @@ function normalizePrompt(value: unknown): string {
 }
 
 export function readCallSettings(): CallSettings {
+  const account = replicaAccount().id ?? ''
+  let settings = inMemory.get(account) ?? { greetOnConnect: true, prompt: defaultRealtimeVoicePrompt, singlePrompt: defaultSingleVoicePrompt }
   try {
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(keyOf(account))
     if (raw) {
       const stored = JSON.parse(raw)
       const prompt = normalizePrompt(stored?.prompt)
@@ -27,8 +38,9 @@ export function readCallSettings(): CallSettings {
 }
 
 export function updateCallSettings(patch: Partial<CallSettings>): CallSettings {
-  settings = { ...readCallSettings(), ...patch }
-  try { localStorage.setItem(key, JSON.stringify(settings)) }
+  const account = replicaAccount().id ?? '', settings = { ...readCallSettings(), ...patch }
+  inMemory.set(account, settings)
+  try { localStorage.setItem(keyOf(account), JSON.stringify(settings)) }
   catch { /* Keep the in-memory settings if storage is unavailable. */ }
   return settings
 }
