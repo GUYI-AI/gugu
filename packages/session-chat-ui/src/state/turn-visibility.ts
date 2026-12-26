@@ -1,4 +1,3 @@
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { TranscriptTurn } from '@session-chat/model';
 
 /** Inputs are retained separately. Reasoning alone is not a reply, tool or card. */
@@ -8,6 +7,6 @@ export function isEmptyAgentTurn(turn: TranscriptTurn): boolean {
     if (item.kind === 'thinking') return true;
     if (item.kind !== 'message') return false;
     if (item.role === 'user') return true;
-    return !item.attachments?.length && (!item.text.trim() || isGuguSilence(item.text));
+    return !item.attachments?.length && !item.text.trim();
   });
 }

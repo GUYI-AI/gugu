@@ -140,7 +140,7 @@ export const qwenSessionBundleDescriptor = {
     // 这条腿开着，判据是 `e2e/agent/qwen-acp-delivery-4530.spec.ts`(#6270 已删) 的产品闭环。
     //
     // ⚠️ 此前这里写着「exact-head YATU returned [NO_REPLY]」并据此关闭。那次读数**不成立**：
-    //    `[NO_REPLY]` 是 `<gugu_silence>` 自己教给 agent 的沉默哨兵，模型说出它恰恰证明消息**到了**
+    //    `[NO_REPLY]` 是 `<gugu_silence>` 当时教给 agent 的沉默哨兵，模型说出它恰恰证明消息**到了**
     //    （qwen 自己的会话文件里逐字记着那次的暗号）。把同一段 11k 字正文原样重放 5 次，
     //    `[NO_REPLY]` 复现 0/5，其中 4 轮还调了工具 —— 那是一次抽样，不是这条腿的性质。
     //

@@ -1,5 +1,4 @@
 import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
@@ -121,7 +120,7 @@ export function joinContinuedTurns(turns: readonly TranscriptTurn[], cache?: Con
 
 function conversationSpoken(item: ChatItem): item is ChatMessage {
   return item.kind === 'message' && item.role === 'assistant' && !!item.text.trim()
-    && !isGuguSilence(item.text) && !processHookNotice(item);
+    && !processHookNotice(item);
 }
 
 /** Authentic event clocks only. Older provider replays deliberately have no wall clock. */
@@ -240,15 +239,15 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     const at = conversationEventAt(item);
     const hook = processHookNotice(item);
     if (hook?.hookName === 'Stop') {
-      // A send may have closed before its silence marker. At this Stop boundary
-      // the marker belongs to that sent reply, not to a new empty Stop owner.
-      const beforeSilence = blocks.at(-2);
+      // A send may have closed before an empty last message. At this Stop boundary
+      // that message belongs to the sent reply, not to a new empty Stop owner.
+      const beforeEmpty = blocks.at(-2);
       if (segment?.items.length && segment.items.every(part => part.kind === 'message' && part.role === 'assistant'
-        && (!part.text.trim() || isGuguSilence(part.text))) && beforeSilence?.kind === 'segment'
-        && beforeSilence.items.some(part => part.kind === 'message' && (part.id.includes(':sent:') || part.ownerNotification))) {
-        beforeSilence.items.push(...segment.items);
+        && !part.text.trim()) && beforeEmpty?.kind === 'segment'
+        && beforeEmpty.items.some(part => part.kind === 'message' && (part.id.includes(':sent:') || part.ownerNotification))) {
+        beforeEmpty.items.push(...segment.items);
         blocks.pop();
-        segment = beforeSilence;
+        segment = beforeEmpty;
       }
       const previous = blocks.at(-1);
       const owner = pendingStop?.owner ?? segment ?? (previous?.kind === 'segment' && !pendingInput ? previous : open());

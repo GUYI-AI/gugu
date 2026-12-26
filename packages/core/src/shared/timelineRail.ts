@@ -16,9 +16,8 @@ interface TimelineRailMessage {
   sender: DeliveryReadFacts | null
 }
 
-/** The silence control token is never preview copy, including when adjacent to reply text. */
 export function timelineRailPreviewText(text: string): string {
-  return text.replaceAll('[NO_REPLY]', '').trim()
+  return text.trim()
 }
 
 /**

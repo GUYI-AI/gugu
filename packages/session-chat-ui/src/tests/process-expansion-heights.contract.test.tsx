@@ -34,7 +34,6 @@ it.each([390, 1024])('only moves content below the opened process by its new bod
         tool: 'message_send', server: 'gugu', status: 'done',
         rawInput: JSON.stringify({ chat_id: 'group', to_user_ids: [peer], text: `Update ${n}` }),
         outputText: 'Delivery could not be confirmed.' },
-      { kind: 'message', id: `silence-${n}`, seq: 2, role: 'assistant', text: '[NO_REPLY]' },
     ],
   }));
   state.transcript.history.seed(history);

@@ -184,7 +184,6 @@ const fallbackMessages = {
   'transcript.processStepsOne': '{count} step',
   'transcript.processSteps': '{count} steps',
   'transcript.processEarlierParts': '{count} earlier parts',
-  'transcript.processSilent': 'This segment chose not to reply',
   'transcript.turnElapsed': 'Working for {elapsed}',
   'transcript.turnTook': 'Worked for {elapsed}',
   'transcript.turnInterruptedAfter': 'Interrupted after {elapsed}',

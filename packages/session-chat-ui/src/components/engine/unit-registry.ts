@@ -60,7 +60,6 @@ import { toolCallName } from '@gugu/session-core/acp/client';
 import { isPlanApprovalToolName, isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import type { GroupChrome, ItemSegmenter, SegmentCtx, SegmentItem, UnitDef } from '@session-chat/core/units';
 import { unit } from '@session-chat/core/units';
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ItemNode } from '@session-chat/state/flatten';
 import type {
   AgentSendItem,
@@ -134,9 +133,6 @@ const messageSegmenter: ItemSegmenter = {
   // cannot overwrite the per-role value we assigned.
   segment: (item, ctx) => {
     const data = messageFromItem(item as ChatMessage, ctx);
-    // Only the agent's own voice can decline a turn; the marker inside a user
-    // message is text a person typed, and quoting it is not declining anything.
-    if (data.role === 'assistant' && isGuguSilence(data.text, { streaming: data.streaming })) return [];
     // 对话布局里回复的头那一行(名字 + 过程行)不带正文,正文在下面的气泡行里。
     if (!ctx.active && data.role === 'assistant' && !data.text.trim() && !data.attachments?.length && !data.sentMessages?.length && data.conversationPart !== 'head') return [];
     const u = unit('message', item, data, { key: 'self' });

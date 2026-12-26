@@ -33,7 +33,7 @@ private final class LoopModel: GuguModelCompleting {
         fixture.toolNames = (body["tools"] as? [[String: Any]] ?? []).compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
         let hasTool = (body["messages"] as? [[String: Any]] ?? []).contains { $0["role"] as? String == "tool" }
         var message: [String: Any] = ["role": "assistant", "content": "Synthetic result for \(context.agentUserId)"]
-        if fixture.toolMode != "none", !hasTool {
+        if !hasTool {
             let calendar = fixture.toolMode == "calendar"
             let args: [String: Any] = calendar ? ["title": "Synthetic fixture only", "start": "2026-11-15T10:00:00+08:00"]
                 : ["chat_id": fixture.chat, "text": "Explicit synthetic reply", "to_user_ids": ["user:\(fixture.sender)"], "reply_to_message_id": "msg:\(fixture.source)"]
@@ -51,7 +51,7 @@ private final class LoopFixture {
     let chat = UUID().uuidString.lowercased(), sender = UUID().uuidString.lowercased(), source = UUID().uuidString.lowercased()
     let rules = "Preserve original source and recipient privacy."
     let lock = NSRecursiveLock(), changed = DispatchSemaphore(value: 0), calendar = LoopCalendar()
-    var allowed = true, offline = false, loseReadACK = false, loseSendACK = false, failSendBeforeWrite = false, toolMode = "none"
+    var allowed = true, offline = false, loseReadACK = false, loseSendACK = false, failSendBeforeWrite = false, toolMode = "message"
     var command: [String: Any]?, commandLeaseValid = true
     var pending: Set<String>, modelCalls: [String: Int] = [:], toolNames: [String] = [], ackAgents: [String] = [], sent: [[String: Any]] = [], effects: Set<String> = []
     var schedulerStorage: GuguIOSTaskScheduler?
@@ -207,7 +207,7 @@ final class IOSHostLoopTests: XCTestCase {
         let b = try f.store.inboxJobID(agentId: f.agentB, sourceMessageId: f.source); try f.wait(b, equals: "settled")
         _ = try f.pull(pump, f.agentA).get()
         XCTAssertNotEqual(a, b); XCTAssertNotEqual(a, f.source); XCTAssertNotEqual(b, f.source)
-        XCTAssertEqual(f.modelCalls[f.agentA], 1); XCTAssertEqual(f.modelCalls[f.agentB], 1)
+        XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertEqual(f.modelCalls[f.agentB], 2)
         XCTAssertEqual(f.effects.count, 2); XCTAssertEqual(f.sent.count, 2)
         XCTAssertEqual(f.ackAgents.filter { $0 == f.agentA }.count, 2)
         XCTAssertEqual(f.pending, [])
@@ -221,7 +221,7 @@ final class IOSHostLoopTests: XCTestCase {
             XCTAssertEqual(try reopened.inboxJobID(agentId: f.agentA, sourceMessageId: f.source), f.source)
             let pump = try f.pump(); _ = try f.pull(pump, f.agentA).get(); _ = try f.pull(pump, f.agentB).get()
             let b = try f.store.inboxJobID(agentId: f.agentB, sourceMessageId: f.source); try f.wait(b, equals: "settled")
-            XCTAssertNil(f.modelCalls[f.agentA]); XCTAssertEqual(f.modelCalls[f.agentB], 1)
+            XCTAssertNil(f.modelCalls[f.agentA]); XCTAssertEqual(f.modelCalls[f.agentB], 2)
             XCTAssertEqual(try reopened.record("inputs", id: f.source)?["status"] as? String, status == "running" ? "interrupted" : status)
             XCTAssertEqual(try reopened.record("inputs", id: f.source)?["prompt"] as? String, "Original legacy input must stay unchanged")
             XCTAssertEqual(f.effects.count, 1)
@@ -238,10 +238,10 @@ final class IOSHostLoopTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         _ = try f.pull(pump, f.agentA).get()
         let id = try f.store.inboxJobID(agentId: f.agentA, sourceMessageId: f.source); try f.wait(id, equals: "settled")
-        XCTAssertEqual(f.modelCalls[f.agentA], 1); XCTAssertEqual(f.effects.count, 1)
+        XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertEqual(f.effects.count, 1)
     }
     func testPiCommunicationToolsAndFinalAnswerShareOneOutbox() throws {
-        let f = try fixture("communication"); f.toolMode = "message"
+        let f = try fixture("communication")
         _ = try f.pull(f.pump(), f.agentA).get()
         let id = try f.store.inboxJobID(agentId: f.agentA, sourceMessageId: f.source); try f.wait(id, equals: "settled")
         XCTAssertTrue(Set(["profile_whoami", "message_conversations", "message_rules", "message_members", "message_history", "message_send", "guide_read"]).isSubset(of: Set(f.toolNames)))
@@ -249,7 +249,7 @@ final class IOSHostLoopTests: XCTestCase {
         let saved = String(decoding: try JSONSerialization.data(withJSONObject: f.store.snapshot()), as: UTF8.self)
         XCTAssertFalse(saved.contains("synthetic-human-never-journaled")); XCTAssertFalse(saved.contains("synthetic-short-never-journaled"))
     }
-    func testCalendarApprovalThenResultReturnsToOriginalChat() throws {
+    func testCalendarApprovalSettlesWithoutPostingTheFinalText() throws {
         let f = try fixture("calendar-loop"); f.toolMode = "calendar"
         let scheduler = try f.scheduler(); _ = try f.pull(f.pump(), f.agentA).get()
         let id = try f.store.inboxJobID(agentId: f.agentA, sourceMessageId: f.source); try f.wait(id, key: "status", equals: "needs_user")
@@ -260,7 +260,7 @@ final class IOSHostLoopTests: XCTestCase {
         let item = try XCTUnwrap(pending["itemId"] as? String)
         let approved: Result<[String: Any], Error> = try loopWait { scheduler.respond(agent: try! f.agent(f.agentA), requestId: item, option: "approve", completion: $0) }
         _ = try approved.get(); try f.wait(id, equals: "settled")
-        XCTAssertEqual(f.calendar.writes, 1); XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertEqual(f.effects.count, 1)
+        XCTAssertEqual(f.calendar.writes, 1); XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertTrue(f.effects.isEmpty)
         let repeated: Result<[String: Any], Error> = try loopWait { scheduler.respond(agent: try! f.agent(f.agentA), requestId: item, option: "approve", completion: $0) }
         XCTAssertEqual(try repeated.get()["accepted"] as? Bool, false); XCTAssertEqual(f.calendar.writes, 1)
     }
@@ -289,19 +289,19 @@ final class IOSHostLoopTests: XCTestCase {
         XCTAssertEqual(try f.store.record("requests", id: "command:\(commandID)")?["status"] as? String, "completed")
         XCTAssertFalse((try f.store.record("inputs", id: jobID)?["prompt"] as? String ?? "").contains("UNTRUSTED_COMMAND_BODY"))
         let replay: Result<Void, Error> = try loopWait { adapter.execute(id: commandID, completion: $0) }; try replay.get()
-        XCTAssertEqual(f.modelCalls[f.agentA], 1); XCTAssertEqual(f.effects.count, 1)
+        XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertEqual(f.effects.count, 1)
     }
     func testLostResultACKAndColdReopenNeverSendOrExecuteAgain() throws {
         let f = try fixture("lost-result"); f.loseSendACK = true
         _ = try f.pull(f.pump(), f.agentA).get()
         let id = try f.store.inboxJobID(agentId: f.agentA, sourceMessageId: f.source); try f.wait(id, equals: "uncertain")
-        XCTAssertEqual(f.effects.count, 1); XCTAssertEqual(f.modelCalls[f.agentA], 1)
+        XCTAssertEqual(f.effects.count, 1); XCTAssertEqual(f.modelCalls[f.agentA], 2)
         try f.stop(); f.schedulerStorage = nil; try f.lifecycle.activate(binding: f.binding)
         let reopened = try GuguIOSBackendStore(root: f.root.appendingPathComponent("backend"), binding: f.binding)
         XCTAssertEqual(try reopened.record("inputs", id: id)?["replyStatus"] as? String, "uncertain")
         // The cloud re-pulls an old source after restart; native custody wins.
         f.pending.insert(f.agentA); _ = try f.pull(f.pump(), f.agentA).get()
-        XCTAssertEqual(f.sent.count, 1); XCTAssertEqual(f.effects.count, 1); XCTAssertEqual(f.modelCalls[f.agentA], 1)
+        XCTAssertEqual(f.sent.count, 1); XCTAssertEqual(f.effects.count, 1); XCTAssertEqual(f.modelCalls[f.agentA], 2)
         XCTAssertEqual(try reopened.record("inputs", id: id)?["replyStatus"] as? String, "uncertain")
     }
     func testOfflineInboxRecoversOnlyAfterConfirmedDurableAdmission() throws {
@@ -312,7 +312,7 @@ final class IOSHostLoopTests: XCTestCase {
         f.offline = false; _ = try f.pull(pump, f.agentA).get()
         let id = try f.store.inboxJobID(agentId: f.agentA, sourceMessageId: f.source); try f.wait(id, equals: "settled")
         _ = try f.pull(pump, f.agentA).get()
-        XCTAssertEqual(f.modelCalls[f.agentA], 1); XCTAssertEqual(f.effects.count, 1)
+        XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertEqual(f.effects.count, 1)
         XCTAssertEqual(f.ackAgents.filter { $0 == f.agentA }.count, 1)
     }
     func testUnknownSendBeforeWriteDoesNotReplayOnReconnect() throws {
@@ -323,7 +323,7 @@ final class IOSHostLoopTests: XCTestCase {
         // The server did not commit in this fixture. The client has no receipt
         // and cannot infer that absence, so reconnection must not replay it.
         f.pending.insert(f.agentA); _ = try f.pull(f.pump(), f.agentA).get()
-        XCTAssertEqual(f.modelCalls[f.agentA], 1); XCTAssertTrue(f.effects.isEmpty)
+        XCTAssertEqual(f.modelCalls[f.agentA], 2); XCTAssertTrue(f.effects.isEmpty)
         let rows = try f.store.snapshot()["outbox"] as? [String: [String: Any]] ?? [:]
         XCTAssertEqual(rows.count, 1); XCTAssertEqual(rows.values.first?["status"] as? String, "pending")
         XCTAssertEqual(try f.store.record("inputs", id: id)?["replyStatus"] as? String, "uncertain")
