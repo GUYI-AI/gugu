@@ -110,6 +110,17 @@ describe('working a page', () => {
     expect(await view.act({ kind: 'ax', full: true }, soon)).toContain('button "Pour"')
   })
 
+  it('ends a call the dialog cut short only once the dialog is held', async () => {
+    const held = { open: undefined as string | undefined, waiting: () => held.open, answer: vi.fn() }
+    const view = open({ 'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => setTimeout(() => {
+      heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Sure?' })
+      // The browser's own turn goes on after what it told has been heard.
+      void Promise.resolve().then(() => Promise.resolve()).then(() => setTimeout(() => {})).then(() => { held.open = 'confirm "Sure?"' })
+    })) : {} }, false, held)
+    await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Sure?"')
+    expect(held.waiting()).toBe('confirm "Sure?"')
+  })
+
   it('goes on when the person answered the dialog first', async () => {
     const { held, view, soon } = waitsOn('confirm "Sure?"')
     await expect(view.act({ kind: 'ax', full: true }, soon)).rejects.toThrow('answerDialog')

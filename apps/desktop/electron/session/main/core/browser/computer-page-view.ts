@@ -131,7 +131,8 @@ export function computerPageView(page: WebContents, options: {
       // A prompt is cancelled by the browser itself.
       else if (method === 'Page.javascriptDialogOpening' && params.type !== 'prompt') {
         told = dialogWords(String(params.type), String(params.message))
-        interrupt?.(asks(told))
+        // The browser asks its person later in this same turn: a call that ended before would let the next one miss the dialog.
+        setImmediate((stop, said) => stop?.(said), interrupt, asks(told))
       }
     })
     return Promise.all([protocol.send('Page.enable'), reach(),
