@@ -131,10 +131,10 @@ export default {
     "guguNumberValue": "Gugu ID {{number}}",
     "myGuguId": "Your Gugu ID",
     "noResultsFor": "No one matches “{{query}}”",
-    "noResultsHint": "Check the spelling, or ask them for their Gugu ID. Not on Gugu yet? Invite them.",
+    "noResultsHint": "Check the spelling, or ask them for their Gugu ID. Not on {{brand}} yet? Invite them.",
     "noteHint": "The note is optional",
     "notePlaceholder": "Add a note explaining your request (optional)",
-    "qrSubtitle": "Gugu",
+    "qrSubtitle": "{{brand}}",
     "requestSent": "Request sent",
     "requestTitle": "Send friend request",
     "searchAnother": "Search someone else",
@@ -238,7 +238,7 @@ export default {
     "count_other": "{{count}} results",
     "empty": "Nothing found for “{{query}}”",
     "emptyHint": "Nobody in your contacts matches. Looking for someone new?",
-    "searchEveryone": "Search everyone on Gugu",
+    "searchEveryone": "Search everyone on {{brand}}",
     "title": "Search “{{query}}”"
   },
   "sectionPane": {
@@ -357,7 +357,7 @@ export default {
   },
   "sharing": {
     "closePoster": "Close share poster",
-    "connectCta": "Connect your AI collaboration network with Gugu",
+    "connectCta": "Connect your AI collaboration network with {{brand}}",
     "copied": "Copied",
     "copyImage": "Copy image",
     "copying": "Copying…",
@@ -367,7 +367,7 @@ export default {
     "generatingQr": "Generating…",
     "posterFailed": "Could not generate the poster. Try again.",
     "posterTitle": "Share poster",
-    "scanToJoinGugu": "Scan to join Gugu"
+    "scanToJoinGugu": "Scan to join {{brand}}"
   },
   "tags": {
     "countSummary": "{{count}} entries total",

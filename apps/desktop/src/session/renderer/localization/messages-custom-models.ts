@@ -17,7 +17,7 @@ export const enUSCustomModelMessages = {
   'customModels.noPendingImports': 'No pending confirmations',
   'customModels.importProgress': '{current} of {total}',
   'customModels.importDescription': 'From {source}’s {file}. Review and save to Your models; it will not appear in model menus until saved.',
-  'customModels.reviewDescription': 'Automatically added by Gugu from {source}’s {file}, already in use. Review and save; it remains available before review.',
+  'customModels.reviewDescription': 'Automatically added by {brand} from {source}’s {file}, already in use. Review and save; it remains available before review.',
   'customModels.importCounts': '{pending} awaiting confirmation, {review} awaiting review',
 
   'customModels.desktopOnly': 'Coding plans, API keys and custom models can currently only be configured on a computer.',
@@ -225,7 +225,7 @@ export const zhCNCustomModelMessages: Record<keyof typeof enUSCustomModelMessage
   'customModels.noPendingImports': '无待确认',
   'customModels.importProgress': '第 {current} 个，共 {total} 个',
   'customModels.importDescription': '来自 {source} 的 {file}。核对后保存到「你的模型」，保存前不会出现在模型菜单中。',
-  'customModels.reviewDescription': '由咕咕从 {source} 的 {file} 自动添加，正在使用。核对后可保存，核对前仍可使用。',
+  'customModels.reviewDescription': '由{brand}从 {source} 的 {file} 自动添加，正在使用。核对后可保存，核对前仍可使用。',
   'customModels.importCounts': '{pending} 个待确认，{review} 个待核对',
 
   'customModels.desktopOnly': 'Coding Plan、API Key 和自定义模型目前只能在电脑上设置。',

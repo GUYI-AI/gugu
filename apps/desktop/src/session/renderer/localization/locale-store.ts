@@ -16,7 +16,7 @@ export function registerSessionLocaleResources(): void {
     'zh-CN': { ...zhCNMessages, ...edition.sessionCopy['zh-CN'] },
     'en-US': { ...enUSMessages, ...edition.sessionCopy['en-US'] },
   });
-  // An edition can change words with the language unchanged (an organization's name put on or taken off), and says so this way.
+  // Said for a new language and for a new product name (i18n/runtime.ts).
   i18n.on('languageChanged', () => { plain = null; });
   registered = true;
 }

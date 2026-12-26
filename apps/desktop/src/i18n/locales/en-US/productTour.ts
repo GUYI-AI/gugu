@@ -41,7 +41,7 @@ export default {
     "installingOnDevice": "Installing {{name}} on {{device}}. Creation will continue when it’s ready."
   },
   "firstAgent": {
-    "offline": {"title": "Waiting for the computer", "body": "The computer is offline. It will pick up automatically when the computer is on and Gugu is open."},
+    "offline": {"title": "Waiting for the computer", "body": "The computer is offline. It will pick up automatically when the computer is on and {{brand}} is open."},
     "task": {"title": "Send to create your agent", "body": "We wrote the first task for you. Pick a folder above and send. This creates an agent that will work on the task."},
     "working": {"title": "Your agent is working", "body": "This is the agent you just created. It’s working on your request and will reply in the group."},
     "result": {"title": "The result is here", "body": "The result is in this reply. Mention @ {{name}} in the group to give it something else to do.", "fileBody": "Open {{file}} in this reply. Mention @ {{name}} in the group to give it something else to do."},

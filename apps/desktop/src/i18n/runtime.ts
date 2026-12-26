@@ -2,6 +2,7 @@ import { createInstance, type Resource, type ResourceKey } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import enUSCommon from './locales/en-US/common'
 import zhCNCommon from './locales/zh-CN/common'
+import { brand, inLanguage, subscribeBrand } from '../lib/brand'
 import { firstDevicePreferences } from '../../shared/device-preferences'
 import {
   FALLBACK_LOCALE,
@@ -56,11 +57,16 @@ void i18n.use(initReactI18next).init({
   supportedLngs: ['zh-CN', 'en-US'],
   defaultNS: 'common',
   ns: ['common'],
-  interpolation: { escapeValue: false },
+  // @@@product-name - a sentence that means the app itself says {{brand}} (session messages: {brand}), read at each lookup.
+  // One about our own services or the installed program writes 咕咕 / Gugu out: those keep their name under any brand.
+  interpolation: { escapeValue: false, defaultVariables: { get brand() { return inLanguage(brand().name, i18n.language) } } },
   returnNull: false,
   initAsync: false,
   react: { useSuspense: false },
 })
+
+// The words change with the language unchanged: whoever draws them draws again.
+subscribeBrand(() => { i18n.emit('languageChanged', i18n.language) })
 
 const listeners = new Set<() => void>()
 

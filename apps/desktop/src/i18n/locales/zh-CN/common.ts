@@ -75,8 +75,8 @@ export default {
     }
   },
   "connection": {
-    "checkDevice": "请在「{{device}}」打开咕咕并检查网络。",
-    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
+    "checkDevice": "请在「{{device}}」打开{{brand}}并检查网络。",
+    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录{{brand}}，原智能体随后可继续。",
     "signInSsh": "「{{device}}」需要重新验证 SSH 身份。在顶部「需要登录」里登录后，原智能体可继续。",
     "online": "在线",
     "connecting": "连接中",
