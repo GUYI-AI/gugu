@@ -13,13 +13,13 @@ export function Code({ value }: { value: string }) {
   return <span className="font-mono text-[length:var(--font-title)] font-semibold tracking-[0.2em] text-[var(--fg)]" aria-label={t('passwords.codeLabel', { digits: value.split('').join(' ') })}>
     {value.slice(0, 3)} {value.slice(3)}</span>
 }
-/** A small confirm sheet in the same shape as the credential delete confirm. */
-export function Confirm({ title, label = title, body, action, busy, onConfirm, onClose, testId }: { title: string; label?: string; body: string; action: string; busy: boolean; onConfirm(): void; onClose(): void; testId: string }) {
+/** A small confirm sheet in the same shape as the credential delete confirm. `variant`: `danger` where something is removed. */
+export function Confirm({ title, label = title, body, action, variant = 'danger', busy, onConfirm, onClose, testId }: { title: string; label?: string; body: string; action: string; variant?: 'danger' | 'primary'; busy: boolean; onConfirm(): void; onClose(): void; testId: string }) {
   const { t } = useTranslation('settings')
   return <AskSheet onClose={onClose} title={title} ariaLabel={label} testId={testId} zIndex="var(--z-settings-modal)"
     actions={<>
       <Button onClick={onClose}>{t('passwords.cancel')}</Button>
-      <Button variant="danger" disabled={busy} onClick={onConfirm}>{action}</Button>
+      <Button variant={variant} disabled={busy} onClick={onConfirm}>{action}</Button>
     </>}><AskText>{body}</AskText></AskSheet>
 }
 /** Shown once, right after the code is made. Where to keep it is said here, the only place it matters. */

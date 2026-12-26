@@ -53,6 +53,8 @@ async function computer() {
   }
   return { root, vault: join(root, hash(owner)), run, first }
 }
+/** What installation.json notes once a vault was finished. */
+const finished = hash(owner + ':finished')
 const login = { origin: 'https://login.example', account: 'someone', password: 'canary' }
 
 describe('a computer whose first vault was interrupted', () => {
@@ -65,7 +67,7 @@ describe('a computer whose first vault was interrupted', () => {
       const where = `stopped before change ${at} (${before})`
       expect(await pc.run(async vault => { await vault.list(person); await vault.save(person, randomUUID(), login); return (await vault.list(person)).length }), where).toBe(1)
       expect((await pc.run(vault => vault.list(person))).map(item => item.origin), where).toEqual([login.origin])
-      expect((JSON.parse(await readFile(join(pc.root, 'installation.json'), 'utf8')) as { owners: string[] }).owners, where).toEqual([hash(owner)])
+      expect((JSON.parse(await readFile(join(pc.root, 'installation.json'), 'utf8')) as { owners: string[] }).owners, where).toEqual([hash(owner), finished])
     }
     // Every kind of change was stopped, and each file a first vault writes was stopped just before it was in place.
     expect(new Set(stopped)).toEqual(new Set(['mkdir', 'create', 'write', 'sync', 'unlink', 'rename to installation.json', 'rename to vault.json', 'rename to .audit']))
@@ -82,16 +84,17 @@ describe('a computer whose first vault was interrupted', () => {
 })
 
 describe('a finished vault that lost something is still reported, not set up again', () => {
-  const finished = async () => { const pc = await computer(); await pc.run(vault => vault.save(person, randomUUID(), login)); return pc }
+  const complete = async () => { const pc = await computer(); await pc.run(vault => vault.save(person, randomUUID(), login)); return pc }
   it.each([
     ['its passwords', 'DATA_MISSING', async (pc: Awaited<ReturnType<typeof computer>>) => rm(join(pc.vault, 'vault.json'))],
     ['its passwords, with an unfinished write of them beside it', 'DATA_MISSING', async (pc: Awaited<ReturnType<typeof computer>>) => {
       await writeFile(join(pc.vault, `vault.json.${randomUUID()}.tmp`), await readFile(join(pc.vault, 'vault.json')), { mode: 0o600 }); await rm(join(pc.vault, 'vault.json')) }],
     ['its passwords and its records, whose directory is still there', 'DATA_MISSING', async (pc: Awaited<ReturnType<typeof computer>>) => {
       await rm(join(pc.vault, 'vault.json')); for (const record of await readdir(join(pc.vault, 'audit'))) await rm(join(pc.vault, 'audit', record)) }],
+    ['its whole folder', 'DATA_MISSING', async (pc: Awaited<ReturnType<typeof computer>>) => rm(pc.vault, { recursive: true })],
     ['its registration', 'DATA_DAMAGED', async (pc: Awaited<ReturnType<typeof computer>>) => rm(join(pc.root, 'installation.json'))],
   ] as const)('%s', async (_what, code, lose) => {
-    const pc = await finished(); await lose(pc)
+    const pc = await complete(); await lose(pc)
     const before = await readdir(pc.root, { recursive: true })
     await expect(pc.run(vault => vault.list(person))).rejects.toMatchObject({ code })
     await expect(pc.run(vault => vault.save(person, randomUUID(), login))).rejects.toMatchObject({ code })
@@ -99,12 +102,71 @@ describe('a finished vault that lost something is still reported, not set up aga
   })
   // Whatever became of its name, a file of ours is not set up over: it may be the passwords.
   it.each(['installation.json.tmp', `installation.json.${randomUUID()}`, 'installation (1).json', 'vault.json.bak', '.vault.json.icloud', '._vault.json'])('nor beside a copy of its files (%s)', async name => {
-    const first = await computer(), later = await finished()
+    const first = await computer(), later = await complete()
     await mkdir(first.root, { mode: 0o700 }); await writeFile(join(first.root, name), 'x', { mode: 0o600 })
     await expect(first.run(vault => vault.list(person))).rejects.toMatchObject({ code: 'DATA_DAMAGED' })
     await rm(join(later.vault, 'audit'), { recursive: true }); await rename(join(later.vault, 'vault.json'), join(later.vault, name))
     await expect(later.run(vault => vault.save(person, randomUUID(), login))).rejects.toMatchObject({ code: 'DATA_MISSING' })
     expect(await readdir(later.vault)).toEqual([name])
+  })
+})
+
+describe('passwords that are gone', () => {
+  const list = (pc: Awaited<ReturnType<typeof computer>>) => pc.run(async vault => (await vault.list(person)).map(item => item.origin))
+  const add = (pc: Awaited<ReturnType<typeof computer>>, name: string) => pc.run(vault => vault.save(person, randomUUID(), { ...login, origin: `https://${name}.example` }))
+  const empty = (pc: Awaited<ReturnType<typeof computer>>) => pc.run(vault => vault.startEmpty(person))
+  const registration = async (pc: Awaited<ReturnType<typeof computer>>) => JSON.parse(await readFile(join(pc.root, 'installation.json'), 'utf8')) as { owners: string[] }
+  /** As every Gugu before `finished` was noted leaves it. */
+  const older = async (pc: Awaited<ReturnType<typeof computer>>) => writeFile(join(pc.root, 'installation.json'), JSON.stringify({ ...await registration(pc), owners: [hash(owner)] }), { mode: 0o600 })
+  it('are told from a first use for a vault of an older Gugu too, once it was opened', async () => {
+    const pc = await computer(); await add(pc, 'old'); await older(pc)
+    expect(await list(pc)).toEqual(['https://old.example'])
+    await rm(pc.vault, { recursive: true })
+    await expect(list(pc)).rejects.toMatchObject({ code: 'DATA_MISSING' })
+  })
+  it('are read all the same when that cannot be noted', async () => {
+    const pc = await computer(); await add(pc, 'old'); await older(pc)
+    Object.assign(stop, { at: 1, changes: 0 })
+    expect(await list(pc)).toEqual(['https://old.example'])
+    stop.at = 0
+    expect((await registration(pc)).owners).toEqual([hash(owner)])
+    await list(pc)
+    expect((await registration(pc)).owners).toEqual([hash(owner), finished])
+  })
+  describe.each<string>(['vault.json', 'folder'])('(%s)', what => {
+    const lose = (pc: Awaited<ReturnType<typeof computer>>) => rm(what === 'folder' ? pc.vault : join(pc.vault, what), { recursive: true })
+    it('are gone on without when the person says so, and come back when their folder does', async () => {
+      const pc = await computer(), copy = `${pc.root}-copy`; await add(pc, 'old'); await cp(pc.root, copy, { recursive: true }); await lose(pc)
+      const left = await readdir(pc.root, { recursive: true })
+      await empty(pc)
+      expect(await list(pc)).toEqual([])
+      expect(await readdir(pc.root, { recursive: true })).toEqual(expect.arrayContaining(left))
+      await add(pc, 'new'); await empty(pc)
+      expect(await list(pc)).toEqual(['https://new.example'])
+      await rm(pc.root, { recursive: true }); await rename(copy, pc.root)
+      expect(await list(pc)).toEqual(['https://old.example'])
+    })
+    it('are gone on without in an App that had them open, and is locked again', async () => {
+      const pc = await computer(); await add(pc, 'old')
+      await pc.run(async vault => {
+        await vault.list(person); await vault.lock(); await (what === 'folder' ? rm(pc.root, { recursive: true }) : lose(pc))
+        for (let i = 0; i < 2; i++) await expect(vault.list(person)).rejects.toMatchObject({ code: 'DATA_MISSING' })
+        await vault.startEmpty(person); expect(await vault.list(person)).toEqual([])
+        await vault.save(person, randomUUID(), login)
+      })
+      expect(await list(pc)).toEqual([login.origin])
+    })
+    it('are still reported when it stopped while starting empty', async () => {
+      for (let at = 1; ; at++) {
+        const pc = await computer(); await add(pc, 'old'); await lose(pc)
+        Object.assign(stop, { at, changes: 0, before: '' }); await empty(pc).catch(() => undefined); stop.at = 0
+        if (!stop.before) break
+        const where = `stopped before change ${at} (${stop.before})`
+        const made = (await readdir(pc.vault).catch((): string[] => [])).includes('vault.json')
+        expect(await list(pc).catch((error: { code: string }) => error.code), where).toEqual(made ? [] : 'DATA_MISSING')
+        await empty(pc); expect(await list(pc), where).toEqual([])
+      }
+    })
   })
 })
 
