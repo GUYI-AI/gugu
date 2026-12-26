@@ -388,6 +388,7 @@ export function ChatListPanel({
   // Keep the tray there even when its last line is off-screen or the only pins are agents without chats.
   const lastPin = pinnedRows.length - 1
   const trayEnd = lastPin >= 0 ? lineWindow.measurementsCache[lastPin]?.end : head.length ? windowMargin : 0
+  const trayStyle: React.CSSProperties = { top: -windowMargin, height: trayEnd }
   const showChatRow = (chatId: string) => {
     setFocusedChatId(chatId)
     // An off-screen line has no node in the sidebar window: bring its line in by index first (a topic rides its source line).
@@ -616,7 +617,7 @@ export function ChatListPanel({
 
       {showWindow && (
         <div ref={windowRef} style={windowStyle}>
-          {!!trayEnd && <div data-pinned-tray="" style={{ top: -windowMargin, height: trayEnd }} />}
+          {!!trayEnd && <div data-pinned-tray="" style={trayStyle} />}
           {lineWindow.getVirtualItems().map((item) => {
             const line = sidebarLines[item.index]!
             return (
