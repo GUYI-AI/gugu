@@ -88,6 +88,10 @@ describe('admitSandboxedTool', () => {
       await expect(admitSandboxedTool(plan, 'catalog_call', { tool, args: JSON.stringify({ [name]: ['x'] }) })).rejects.toThrow(instead)
     })
 
+  it('lets group_create through with an empty list of members', async () => {
+    await admitSandboxedTool(plan, 'group_create', { name: 'x', members: [] })
+  })
+
   it('reads arguments that come as JSON text', async () => {
     const outside = { file_path: join(root, 'secret.txt') }
     await expect(admitSandboxedTool(plan, 'catalog_call', { tool: 'file_put', args: JSON.stringify(outside) })).rejects.toThrow('只能用项目文件夹')

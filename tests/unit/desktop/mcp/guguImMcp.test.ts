@@ -8,12 +8,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { z } from 'zod'
 import { afterAll, describe, expect, test, vi } from 'vitest'
 import { getOwnerTimeZoneContext, setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { GUGU_LISTED_TOOLS, registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
+import { WIDGET_SEND_ARGS } from '../../../../apps/desktop/electron/mcp/gugu-widget-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 vi.mock('@gugu/core/shared/mapWithConcurrency', async importOriginal => {
   const actual = await importOriginal<typeof import('@gugu/core/shared/mapWithConcurrency')>()
@@ -33,7 +35,7 @@ vi.hoisted(() => {
 })
 import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
-import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, appApprovalChatOf, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, appApprovalChatOf, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, sendWidgetOf, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
@@ -4528,46 +4530,136 @@ describe('topic receipts reflect the authenticated agent and the database result
 
   describe('a sandboxed agent brings no one into a group, itself included', () => {
     const [group, topic] = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b1']
-    /** `seated`: who is in the group now; the topic grew from it, and its own list says nothing here. */
-    const boxed = (seated: string[] | Error) => {
+    /** `seated`: who is in the group now; the topic grew from it, and its own list says nothing here. `left`: who is still in it once a file's bytes are up. */
+    const boxed = (seated: string[] | Error, left = seated) => {
       const h = harness(['agent-1', 'alice', 'agent-2'])
       const wrote: string[] = []
       const { context, injected } = splitTestDeps({ ...h.deps, restRpc: async (name: string, body: Record<string, unknown>) => {
         if (name === 'chat_facts') return [{ id: body.p_chat_id, kind: body.p_chat_id === topic ? 'topic' : 'group', source_chat_id: body.p_chat_id === topic ? group : null }]
-        if (name === 'list_member_ids' && body.p_chat_id === group) { if (seated instanceof Error) throw seated; return seated.map((user_id) => ({ user_id })) }
+        if (name === 'list_member_ids' && body.p_chat_id === group) {
+          const now = h.calls.uploads.length ? left : seated
+          if (now instanceof Error) throw now
+          return now.map((user_id) => ({ user_id }))
+        }
         if (name === 'create_topic') { wrote.push(name); return [{ chat_id: topic }] }
+        if (name === 'send_widget') { wrote.push(name); return [{ message_id: W_NEW, widget_id: W_OTHER }] }
         return h.deps.restRpc(name, body)
       } })
-      return { wrote, commits: h.calls.inserts, call: (sandboxed: boolean, name: string, args: Record<string, unknown>) =>
-        callToolImpl({ ...context, sandboxed: () => sandboxed }, name, args, injected) }
+      return { h, wrote: () => [...wrote, ...h.calls.inserts, ...h.placeBodies, ...h.shareBodies, ...h.commitBodies],
+        call: (sandboxed: boolean, name: string, args: Record<string, unknown>) => {
+          const caller = { ...context, sandboxed: () => sandboxed }
+          return name === 'widget_send' ? sendWidgetOf(caller, args, JSON.stringify({ v: 2, text: 'x', app: 'a', view: 'v' }), injected)
+            : callToolImpl(caller, name, args, injected)
+        } }
     }
+    const FILE = `gugu-file://${W_FILE}`
     const TRIES = [
       ['message_send', { chat_id: topic, text: 'hi', to_user_ids: [] }],
+      ['message_send', { chat_id: topic, text: 'a file of the folder', to_user_ids: [], file: FILE }],
+      ['message_send', { chat_id: topic, text: 'two of them', to_user_ids: [], files: [{ file: FILE }, { file: FILE }] }],
+      ['message_send', { chat_id: topic, text: 'a new file', to_user_ids: [], file_path: fixtureFile('a.pdf') }],
+      ['message_send', { chat_id: topic, text: 'to one of them', to_user_ids: ['user:alice'], whisper: true, file_path: fixtureFile('b.pdf') }],
+      ['widget_send', { chat_id: topic }],
       ['topic_invite', { chat_id: topic, text: 'come', to_user_ids: ['user:alice'] }],
       ['topic_open', { chat_id: group, name: 'x' }],
-      ['file_put', { chat_id: topic, file_path: '/nowhere/none.txt' }],
+      ['file_put', { chat_id: topic, file_path: fixtureFile('c.pdf') }],
     ] as const
 
-    test.each(TRIES)('%s is refused where only its owner is, with what to do', async (name, args) => {
+    test.each(TRIES)('%s %j is refused where only its owner is, with what to do', async (name, args) => {
       const room = boxed(['owner-1', 'alice'])
       await expect(room.call(true, name, args)).rejects.toThrow('请主人先把它拉进那个群')
-      expect([...room.wrote, ...room.commits]).toEqual([])
+      expect(room.wrote()).toEqual([])
+      await boxed(['agent-1', 'alice']).call(true, name, args)
     })
 
-    test.each(TRIES)('%s is refused when that cannot be told', async (name, args) => {
+    test.each(TRIES)('%s %j is refused when that cannot be told', async (name, args) => {
       const room = boxed(new Error('timed out'))
       await expect(room.call(true, name, args)).rejects.toThrow('没查到那个群里有谁')
-      expect([...room.wrote, ...room.commits]).toEqual([])
+      expect(room.wrote()).toEqual([])
+    })
+
+    test.each(TRIES.filter(([, args]) => 'file_path' in args && !('whisper' in args)))('%s %j is refused when it is taken out of the group while the file goes up', async (name, args) => {
+      const room = boxed(['agent-1', 'alice'], ['alice'])
+      await expect(room.call(true, name, args)).rejects.toThrow('请主人先把它拉进那个群')
+      expect(room.h.calls.uploads).toHaveLength(1)
+      expect(room.wrote()).toEqual([])
     })
 
     test('topic_open names only who is in the group already', async () => {
       const args = { chat_id: group, name: 'x', to_user_ids: ['user:alice', 'user:agent-2'] }
       const room = boxed(['agent-1', 'alice'])
       await expect(room.call(true, 'topic_open', args)).rejects.toThrow(/这些不在：agent-2/)
-      expect(room.wrote).toEqual([])
+      expect(room.wrote()).toEqual([])
       await room.call(false, 'topic_open', args)
       await boxed(['agent-1', 'alice', 'agent-2']).call(true, 'topic_open', args)
-      expect(room.wrote).toEqual(['create_topic'])
+      expect(room.wrote()).toEqual(['create_topic'])
+    })
+
+    describe('and leaves who may come into one to its owner', () => {
+      const info = { id: group, my_role: 'admin', can_manage: true, can_dissolve: false, can_archive_topic: true, join_mode: 'open', join_token: 'k' }
+      const admin = () => {
+        const h = harness()
+        const asked = vi.fn(async (name: string, body: Record<string, unknown>) => {
+          if (name === 'group_info_as' || name === 'update_group_as') return info
+          if (name === 'list_owner_groups_as') return [{ chat_id: group, name: 'x', join_token: 'k' }]
+          return h.deps.restRpc(name, body)
+        })
+        const { context, injected } = splitTestDeps({ ...h.deps, restRpc: asked })
+        return { asked, call: (sandboxed: boolean, name: string, args: Record<string, unknown>) =>
+          callToolImpl({ ...context, sandboxed: () => sandboxed }, name, args, injected) }
+      }
+
+      test.each([['join_mode', 'open'], ['invite_link_enabled', true], ['allow_member_invite', true], ['agent_join_approval', false]])(
+        'group_update with %s changes nothing, and says who can', async (setting, value) => {
+          const room = admin()
+          const args = { chat_id: group, changes: { name: 'y', [setting]: value } }
+          await expect(room.call(true, 'group_update', args)).rejects.toThrow(new RegExp(`不能改谁能进群（${setting}）.*请主人自己在群设置里改`))
+          expect(room.asked.mock.calls.map(([name]) => name)).not.toContain('update_group_as')
+          await room.call(false, 'group_update', args)
+          expect(room.asked.mock.calls.map(([name]) => name)).toContain('update_group_as')
+        })
+
+      test.each([
+        ['group_update', { chat_id: group, changes: { name: 'y', description: 'd', rules: 'r' } }],
+        ['group_info', { chat_id: group }],
+        ['group_list', {}],
+      ])('%s answers without the group\'s join token', async (name, args) => {
+        const [inside, outside] = [await admin().call(true, name, args), await admin().call(false, name, args)]
+        expect(outside).toContain('join_token')
+        expect(inside).not.toContain('join_token')
+        const drop = (key: string, value: unknown) => key === 'join_token' ? undefined : value
+        expect(JSON.parse(inside)).toEqual(JSON.parse(outside, drop))
+      })
+    })
+
+    // A new parameter here may be one more way into a group: decide what a sandboxed agent may do with it, then list it.
+    test('has looked at every parameter of the tools that could bring someone into a group', () => {
+      type Shape = { properties?: Record<string, Shape>; anyOf?: Shape[]; oneOf?: Shape[]; items?: Shape }
+      const names = (schema: z.ZodType): string[] => {
+        const walk = (node: Shape, at: string): string[] => [
+          ...Object.entries(node.properties ?? {}).flatMap(([name, child]) => [`${at}${name}`, ...walk(child, `${at}${name}.`)]),
+          ...[...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.items ? [node.items] : [])].flatMap((child) => walk(child, at)),
+        ]
+        return [...new Set(walk(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as Shape, ''))]
+      }
+      const schemas = new Map<string, z.ZodType>([...TOOL_DEFS, ...SESSION_TOOL_DEFS].map((def: { name: string; schema: z.ZodType }) => [def.name, def.schema]))
+      schemas.set('widget_send', WIDGET_SEND_ARGS)
+      const looked = Object.fromEntries(['group_create', 'group_update', 'group_set_role', 'topic_open', 'topic_invite', 'message_send', 'file_put', 'widget_send',
+        'session_spawn', 'session_set_parent'].map((name) => [name, names(schemas.get(name)!).join(' ')]))
+      expect(looked).toEqual({
+        group_create: 'name members',
+        group_update: 'chat_id changes changes.name changes.description changes.rules changes.join_mode changes.allow_member_invite changes.agent_join_approval '
+          + 'changes.invite_link_enabled changes.max_members changes.hide_history changes.agent_flood_threshold',
+        group_set_role: 'chat_id member role listen_mode',
+        topic_open: 'chat_id source_message_id name to_user_ids',
+        topic_invite: 'chat_id to_user_ids text',
+        message_send: 'chat_id to_user_ids reply_to_message_id whisper text reuse_sticker_from sticker_name file_path file_name mime_type folder read_only '
+          + 'temporary file stamp files files.file files.file_path files.file_name files.mime_type',
+        file_put: 'chat_id file_path file_name mime_type folder read_only temporary file stamp',
+        widget_send: 'chat_id app view text height data pin reply_to_message_id',
+        session_spawn: 'prompt source_link title device cwd parent_session_id transport harness model thinking sandbox chat_id',
+        session_set_parent: 'session_id parent_session_id',
+      })
     })
   })
 

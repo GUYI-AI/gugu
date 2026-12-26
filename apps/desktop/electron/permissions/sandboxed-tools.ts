@@ -35,7 +35,7 @@ const REFUSED: Readonly<Record<string, string>> = Object.fromEntries(([
 ] as const).flatMap(([tools, why]) => tools.split(' ').map((tool) => [tool, why])))
 /** Reviewed, and not in the inventory: what they make goes through Gugu. */
 const MEDIA = new Set(['generate_image', 'generate_video', 'transcribe_audio'])
-/** Allowed without this argument. */
+/** Allowed without this argument, or with an empty list. */
 const REFUSED_WITH: Readonly<Record<string, readonly [name: string, why: string]>> = {
   session_get: ['session_id', '会看到别的会话说过的话。名字和状态可以用 session_peers 看'],
   session_children: ['session_id', '会看到别的会话说过的话。名字和状态可以用 session_peers 看'],
@@ -45,7 +45,7 @@ const REFUSED_WITH: Readonly<Record<string, readonly [name: string, why: string]
 function requireAllowed(tool: string, args: Record<string, unknown>): void {
   const why = Object.hasOwn(REFUSED, tool) ? REFUSED[tool]
     : !Object.hasOwn(CORE_TOOL_RISKS, tool) && !MEDIA.has(tool) ? '它在沙盒外运行。请主人自己来做，或者交给没开沙盒的智能体'
-      : Object.hasOwn(REFUSED_WITH, tool) && args[REFUSED_WITH[tool]![0]] !== undefined ? `带 ${REFUSED_WITH[tool]!.join(' ')}` : undefined
+      : Object.hasOwn(REFUSED_WITH, tool) && ![undefined, '[]'].includes(JSON.stringify(args[REFUSED_WITH[tool]![0]])) ? `带 ${REFUSED_WITH[tool]!.join(' ')}` : undefined
   if (why) throw new Error(`这个智能体开着沙盒，不能这样用 ${tool}：${why}。`)
 }
 

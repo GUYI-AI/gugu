@@ -1839,6 +1839,37 @@ describe('session orchestration', () => {
         const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', requireSeat, ...ask }) as { session_id: string };
         expect(workspaceOf(child.session_id)).toBe('workspace-1');
       });
+
+      // Whether it runs in the sandbox is in its row, decided when it is made (`sandboxAtBirth`).
+      describe('in the sandbox too', () => {
+        beforeEach(() => {
+          insertSession('elsewhere', { birthChatId: 'chat-8' });
+          fixture.sqlite.exec(`UPDATE sessions SET config = json_set(config, '$.sandbox', json('true')) WHERE id = 'caller'`);
+          mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
+        });
+        const spawn = (ask: object) => runSessionAction(context, { action: 'spawn', prompt: 'inspect', requireSeat, ...ask }) as Promise<{ session_id: string }>;
+
+        it.each([
+          ['nothing said', {}],
+          ['another harness', { harness: 'claude' }],
+          ['another parent', { parent_session_id: 'elsewhere' }],
+          ['no parent', { parent_session_id: null, chat_id: 'chat-8' }],
+          ['another harness under another parent', { harness: 'claude', parent_session_id: 'elsewhere' }],
+        ])('with %s', async (_what, ask) => {
+          const { session_id } = await spawn(ask);
+          expect(fixture.sqlite.prepare(`SELECT json_extract(config, '$.sandbox') AS sandbox FROM sessions WHERE id = ?`).get(session_id)).toEqual({ sandbox: 1 });
+        });
+
+        it.each([
+          ['to stay out of it', { sandbox: false }, '它开的会话也必须开'],
+          ['to stay out of it, under another parent', { sandbox: false, parent_session_id: 'elsewhere' }, '它开的会话也必须开'],
+          ['a terminal', { transport: 'pty' }, '终端还不支持沙盒'],
+        ])('and none when it asks for %s', async (_what, ask, why) => {
+          const before = childRows();
+          await expect(spawn(ask)).rejects.toThrow(why);
+          expect(childRows()).toEqual(before);
+        });
+      });
     });
   });
 
