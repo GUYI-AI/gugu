@@ -120,7 +120,7 @@ class CreationVoiceSocket implements VoiceSocket {
 }
 
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
-const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task' }
+const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task', session: { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task', supported: true } }
 const folderFile = (file: File) => ({ itemId: file.name, name: file.name })
 /** The turn's words with its files linked after them (`fileLinkLines`): here no words, only the links. */
 const links = (...files: File[]) => files.map(file => `[${file.name}](gugu-file://${file.name})`).join('\n')

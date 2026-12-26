@@ -34,13 +34,12 @@ export async function sessionMachine(sessionId: string): Promise<SessionMachine 
   owner.check();
   const { found, unreached } = await otherMachines().sessionHome(sessionId);
   owner.check();
-  if (found?.listsAgents) {
+  if (found) {
     const { deviceId, label, session } = found;
     const machine = { deviceId, deviceLabel: label, projectId: session.projectId || null, chatId: session.bornInChatId ?? null, agentId: session.agent ? `user:${session.agent.userId}` : null };
     owner.machines.set(sessionId, machine);
     return machine;
   }
-  if (found) unreached.push({ deviceId: found.deviceId, label: found.label, detail: `"${found.label}" (device:${found.deviceId}) runs a gugu too old to list its agents; it updates itself when idle` });
   const tail = unreached.length ? ` (not asked: ${unreached.map((machine) => machine.label ?? machine.detail).join(', ')})` : '';
   throw Object.assign(new Error(`Session ${sessionId} is not on this computer or on your other online computers${tail}`), {
     code: unreached.length ? 'unavailable' : 'not-found',
