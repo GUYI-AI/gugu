@@ -278,6 +278,42 @@ test('the owner reads every context of a session in order; what ran in an ended 
   } finally { await f.close() }
 })
 
+for (const [damage, spoil, kept] of [
+  ['gone', (path) => rm(path), []],
+  ['not a record', (path) => writeFile(path, 'garbage\n'), []],
+  ['unreadable', async (path) => { await rm(path); await mkdir(path) }, []],
+  ['missing its last turn', async (path) => writeFile(path, (await readFile(path, 'utf8')).split('\n').slice(0, 3).join('\n') + '\n'), ['lunch at noon', 'added']],
+]) test(`an ended context whose record is ${damage} says so in its place; the current chat reads on, and its own loss still fails`, async () => {
+  const f = await fixture()
+  const at = 1_700_000_000_000
+  const job = (contextEpoch, prompt, inputRecordId, createdAt) => {
+    const id = randomUUID()
+    f.store.state.jobs[id] = { id, agentUserId: f.agent.agentUserId, contextEpoch, prompt, inputRecordId, status: 'done', createdAt: stamp(createdAt), startedAt: stamp(createdAt), finishedAt: stamp(createdAt + 2) }
+  }
+  try {
+    const first = f.agent.contextEpoch, old = f.path
+    await f.write([row('u1', null, at, { role: 'user', content: 'lunch at noon' }), row('a1', 'u1', at + 1, assistant('added')), row('u2', 'a1', at + 10, { role: 'user', content: 'and dinner' }), row('a2', 'u2', at + 11, assistant('added too'))])
+    job(first, 'lunch at noon', 'u1', at)
+    job(first, 'and dinner', 'u2', at + 10)
+    f.agent.contextEpoch = randomUUID()
+    const next = join(f.root, f.agent.sessionId, f.agent.contextEpoch, 'sessions')
+    await mkdir(next, { recursive: true })
+    const path = join(next, 'next.jsonl')
+    await writeFile(path, [{ type: 'session', version: 3, id: randomUUID(), cwd: next, timestamp: stamp(at + 20) }, row('u3', null, at + 20, { role: 'user', content: 'hello again' }), row('a3', 'u3', at + 21, assistant('hi'))].map((entry) => `${JSON.stringify(entry)}\n`).join(''))
+    f.agent.record = { path, contextEpoch: f.agent.contextEpoch }
+    job(f.agent.contextEpoch, 'hello again', 'u3', at + 20)
+    await spoil(old)
+    const shown = await f.api.snapshot(f.agent, {})
+    assert.deepEqual(shown.turns.flatMap((turn) => turn.items).map((item) => item.text ?? item.title),
+      [...kept, '这里有一段对话的记录读不出来了。', '手机数据的授权有变动，智能体看不到上面的对话了。可以接着发消息。', 'hello again', 'hi'])
+    await appendFile(path, `${JSON.stringify(row('u4', 'a3', at + 30, { role: 'user', content: 'and on' }))}\n`)
+    assert.match(JSON.stringify((await f.api.after(f.agent, { cursor: shown.cursor })).batch.turns), /and on/)
+    await rm(path)
+    await f.reopen()
+    await assert.rejects(f.api.snapshot(f.agent, {}), { code: 'record_unreadable' })
+  } finally { await f.close() }
+})
+
 test('unexpected authorization errors still fail instead of being mistaken for revoked data', async () => {
   const f = await fixture()
   try {

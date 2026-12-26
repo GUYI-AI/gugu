@@ -81,12 +81,17 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     entries.push(...(job.runtimeNotices ?? []).map((notice) => ({ key: notice.key, at: notice.at, ...(end && notice.at >= (end.at ?? 0) ? { before: end.key } : {}), event: { kind: 'session_notice', code: 'provider-notice', title: notice.title, detail: notice.description ?? notice.title } })))
     return entries
   })
-  /** `contexts`: `{epoch, path, seen}`, oldest first; the owner reads them all, whichever the agent still sees. */
+  const jobsIn = (agent, epoch) => jobsOf(agent).filter((job) => epochOf(agent, job) === epoch)
+  /** A turn that ended is in its record: one that is not there was lost with it. */
+  const recordLost = (jobs, piEntries) => jobs.some((job) => job.status === 'done' && !piEntries.some((entry) => !job.inputRecordId || piRecordId(entry) === job.inputRecordId))
+  const line = (key, reason, title) => ({ key, event: { kind: 'context_reset', reason, title } })
+  /** `contexts`: `{epoch, path, seen, broken}`, oldest first; the owner reads them all, whichever the agent still sees. */
   const sourceFor = (agent, contexts) => {
     let sink
     let published = []
     let starting = false
-    const parts = contexts.map((context) => ({ ...context, piEntries: [], pi: null }))
+    let pi = null
+    const parts = contexts.map((context) => ({ ...context, piEntries: [] }))
     const entriesOf = ({ epoch, piEntries }) => {
       const visible = piEntries.flatMap(entry => {
         if (entry.event?.kind !== 'message' || entry.event.role !== 'user') return [entry]
@@ -98,7 +103,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       const projected = epoch === agent.contextEpoch ? live.project(agent, visible) : { base: visible, pending: [] }
       const before = new Map()
       const chronological = []
-      for (const { before: boundary, ...entry } of [...hostEntries(jobsOf(agent).filter((job) => epochOf(agent, job) === epoch), piEntries), ...projected.pending]) {
+      for (const { before: boundary, ...entry } of [...hostEntries(jobsIn(agent, epoch), piEntries), ...projected.pending]) {
         if (!boundary) chronological.push(entry)
         else before.set(boundary, [...(before.get(boundary) ?? []), entry])
       }
@@ -116,8 +121,10 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       if (!sink || starting) return
       const merged = parts.flatMap((part) => {
         const entries = entriesOf(part)
+        // An ended context whose record is gone says so in its place, and the rest of the chat still opens.
+        if (part.broken) entries.push(line(`phone-record:${part.epoch}`, 'Record unreadable', phoneText().earlierUnreadable))
         return part.seen || !entries.length ? entries : [...entries,
-          { key: `phone-access:${part.epoch}`, event: { kind: 'context_reset', reason: 'Phone data access changed', title: phoneText().accessChanged } },
+          line(`phone-access:${part.epoch}`, 'Phone data access changed', phoneText().accessChanged),
           { key: `phone-access:${part.epoch}:end`, boundary: { kind: 'turn_end', stopReason: 'end_turn' } }]
       })
       const prefix = published.length <= merged.length && published.every((entry, i) => JSON.stringify(entry) === JSON.stringify(merged[i]))
@@ -130,14 +137,18 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       locator: { harness: 'pi', providerSessionId: parts.at(-1).path ?? agent.sessionId, roots: parts.map((part) => directoryOf(agent, part.epoch)), toolNames: PHONE_TOOL_NAMES },
       async start(events) {
         sink = events; starting = true
-        for (const part of parts) if (part.path) {
-          part.pi = createPiJsonlSource({ harness: 'pi', providerSessionId: part.path, roots: [directoryOf(agent, part.epoch)] })
-          await part.pi.start({ onEntries: (entries) => { part.piEntries.push(...entries); materialize() }, onReset: (reason) => { part.piEntries = []; published = []; sink.onReset(reason) } })
+        for (const part of parts) {
+          if (!part.path) { part.broken ||= part !== parts.at(-1) && recordLost(jobsIn(agent, part.epoch), []); continue }
+          const source = createPiJsonlSource({ harness: 'pi', providerSessionId: part.path, roots: [directoryOf(agent, part.epoch)] })
+          const reading = source.start({ onEntries: (entries) => { part.piEntries.push(...entries); materialize() }, onReset: (reason) => { part.piEntries = []; published = []; sink.onReset(reason) } })
+          if (part === parts.at(-1)) { pi = source; await reading; continue }
+          // Nothing is added to an ended context: read once.
+          try { await reading; part.broken = recordLost(jobsIn(agent, part.epoch), part.piEntries) } catch { part.broken = true } finally { source.stop() }
         }
         starting = false; materialize()
       },
-      async catchUp() { for (const part of parts) await part.pi?.catchUp(); materialize() },
-      stop() { for (const part of parts) part.pi?.stop(); sink = null },
+      async catchUp() { await pi?.catchUp(); materialize() },
+      stop() { pi?.stop(); sink = null },
     }
   }
   const load = async (agent) => {
@@ -145,9 +156,10 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     const seen = await agentSees(agent)
     const contexts = []
     for (const epoch of epochsOf(agent)) {
+      if (epoch !== agent.contextEpoch) { contexts.push(await recordOf(agent, epoch).then((path) => ({ epoch, path, seen: false }), () => ({ epoch, path: null, seen: false, broken: true }))); continue }
       const path = await recordOf(agent, epoch)
-      if (!path && jobsOf(agent).some((job) => epochOf(agent, job) === epoch && job.status === 'done')) throw failure('record_unreadable', phoneText().recordUnreadable)
-      contexts.push({ epoch, path, seen: seen && epoch === agent.contextEpoch })
+      if (!path && jobsIn(agent, epoch).some((job) => job.status === 'done')) throw failure('record_unreadable', phoneText().recordUnreadable)
+      contexts.push({ epoch, path, seen })
     }
     const key = JSON.stringify([contexts, phoneInterruptionRevision(jobsOf(agent))])
     let cached = open.get(agent.sessionId)
