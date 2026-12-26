@@ -1,10 +1,10 @@
 /**
  * 智能体「在干什么」的那一句(要不要由 edition 定,`edition.statusLines`):看着干活中的会话的时间线,够了一段就让设置里选的
- * 平台模型写一句,连同会话标题交给 edition 存起来,给看得到这个智能体活动的别人看。
+ * 平台模型写一句,交给 edition 存起来,给看得到这个智能体活动的别人看。
  *
  * - 时机:上次之后 ≥5 轮工具调用且 ≥5 分钟;收到新消息后的第一轮(与上次至少隔 1 分钟)。只在时间线有动静时判,❌ 定时器。
  * - 模型回的另一段「状态」只喂给下一次,不给任何人看;主人(或主人自己的智能体)有新指令就从头写。只留在内存里。
- * - 关掉(设置里模型为空)、换模型、没积分、模型要会员 = 撤掉那一句,别人看到的就是会话标题。
+ * - 关掉(设置里模型为空)、换模型、没积分、模型要会员 = 撤掉那一句。
  * - 模型回了用不上的内容 = 这一段丢掉(钱已经花了,❌ 拿同样的再问)。没回上话 = 留着,隔够 5 分钟下次一起喂。
  * - 一个 agent 只绑一条会话:换了会话,旧的那一句撤掉,新会话没在干活也撤。
  */
@@ -12,7 +12,6 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { createLogger } from './lib/logger'
 import type { UtilityModelAnswer } from './platform-utility-model'
 import {
-  isFromOwner,
   parseSessionStatusReply,
   readStatusActivity,
   sessionStatusRequestBody,
@@ -23,7 +22,6 @@ import {
   STATUS_MIN_ROUNDS,
   statusInstructions,
   statusSenders,
-  type Heard,
   type StatusActivity,
 } from '../src/session/shared/core/sessions/session-status-line'
 
@@ -45,18 +43,14 @@ export interface SessionStatusLineDeps {
   own: (senders: readonly string[]) => Promise<OwnSenders>
   /** 现在读一次这条会话最新的几轮,之后每有改动再读;返回停止。 */
   follow: (sessionId: string, read: (turns: readonly TranscriptTurn[]) => void) => () => void
-  /** 这条会话现在的名字和它的来历:主人改的,或由第一条消息起的。还没有名字、来历说不清 = null。 */
-  name: (sessionId: string) => { name: string; by: 'person' | 'opening' } | null
-  /** 发给这条会话的第一条消息;还没有、读不到开头 = null。 */
-  opener: (sessionId: string) => Promise<Heard | null>
   generate: (input: {
     agentUserId: string
     sessionId: string
     modelId: string
     body: (route: string, reasoningEfforts: readonly string[]) => Record<string, unknown>
   }) => Promise<UtilityModelAnswer>
-  /** `title` null = 这个标题不给别人看;`line` null = 保留存着的那一句,'' = 撤掉。 */
-  publish: (agentUserId: string, title: string | null, line: string | null) => Promise<void>
+  /** `line` '' = 撤掉存着的那一句。 */
+  publish: (agentUserId: string, line: string) => Promise<void>
   now?: () => number
 }
 
@@ -64,8 +58,8 @@ interface Followed extends StatusActivity {
   agentUserId: string
   sessionId: string
   working: boolean
-  /** 刚从别的会话换过来,存着的那一句还没撤。 */
-  moved: boolean
+  /** 存着的那一句已经不算数(换了会话、设置改了),还没撤成。 */
+  stale: boolean
   /** 时间线上已经算过的调用与消息。 */
   seen: Set<string>
   /** 第一次读到的历史不算新的。 */
@@ -82,10 +76,8 @@ interface Followed extends StatusActivity {
 export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   const now = deps.now ?? Date.now
   const records = new Map<string, Followed>()
-  /** 每个 agent 最后交出去的那一份;交付按 agent 排队,后发的不会先到。 */
-  const published = new Map<string, { sessionId: string; title: string | null; line: string | null }>()
-  /** 各会话的第一条消息是不是主人这边发的:认出来就记着,是不是都记,第一条不会变。 */
-  const openedByOwner = new Map<string, boolean>()
+  /** 每个 agent 最后交出去的那一句;交付按 agent 排队,后发的不会先到。 */
+  const published = new Map<string, string>()
   const publishing = new Map<string, Promise<void>>()
 
   const current = (record: Followed) => records.get(record.agentUserId) === record
@@ -99,38 +91,16 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     record.stop = null
   }
 
-  /** 能给别人看的标题:主人改过的名;或由第一条消息起的名,而那条消息是主人、主人自己的智能体发的。其余 = null。 */
-  async function titleOf(sessionId: string): Promise<string | null> {
-    const named = deps.name(sessionId)
-    if (!named) return null
-    if (named.by === 'person') return named.name
-    let ours = openedByOwner.get(sessionId)
-    if (ours === undefined) {
-      const first = await deps.opener(sessionId)
-      if (!first) return null
-      const senders = statusSenders([first])
-      const { ids, complete } = senders.length ? await deps.own(senders) : { ids: new Set<string>(), complete: true }
-      ours = isFromOwner(first, ids)
-      if (ours || complete) openedByOwner.set(sessionId, ours)
-    }
-    return ours ? named.name : null
-  }
-
-  function publish(record: Followed, line: string | null): Promise<void> {
+  function publish(record: Followed, line: string): Promise<void> {
     const { agentUserId, sessionId } = record
     const next = (publishing.get(agentUserId) ?? Promise.resolve()).then(async () => {
-      // 标题认不出也不能挡住撤那一句。
-      const title = await titleOf(sessionId).catch((error: unknown) => {
-        log.warn({ sessionId, err: error }, 'session status: could not tell whether the title may be shown')
-        return null
-      })
-      const sent = published.get(agentUserId)
-      // 换了会话:存着的那一句说的是上一条。
-      const said = line === null && sent && sent.sessionId !== sessionId ? '' : line
-      if (sent && sent.title === title && sent.sessionId === sessionId && (said === null || (said === '' && sent.line === ''))) return
-      await deps.publish(agentUserId, title, said)
-      published.set(agentUserId, { sessionId, title, line: said ?? sent?.line ?? null })
+      if (line !== '' || published.get(agentUserId) !== '') {
+        await deps.publish(agentUserId, line)
+        published.set(agentUserId, line)
+      }
+      record.stale = false
     }).catch((error: unknown) => {
+      if (line === '') record.stale = true
       log.warn({ agentUserId, sessionId, err: error }, 'session status: could not store the line')
     })
     publishing.set(agentUserId, next)
@@ -207,10 +177,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     if (!current(record)) return
     const off = !(await deps.model())
     if (!current(record)) return
-    const stale = record.moved
-    record.moved = false
-    void publish(record, off || stale ? '' : null)
-    if (!current(record)) return
+    if (off || record.stale) void publish(record, '')
     if (!record.stop && record.working) record.stop = deps.follow(record.sessionId, (turns) => read(record, turns))
   }
 
@@ -221,7 +188,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       if (record?.sessionId !== sessionId) {
         if (record) unfollow(record)
         record = {
-          agentUserId, sessionId, working, moved: !!record, seen: new Set(), baselined: false, state: '',
+          agentUserId, sessionId, working, stale: !!record, seen: new Set(), baselined: false, state: '',
           heard: [], rounds: [], firedAt: null, retryAt: 0, busy: false, stop: null, release: null,
         }
         records.set(agentUserId, record)
@@ -235,7 +202,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
           record.release = setTimeout(() => unfollow(followed), RELEASE_AFTER_IDLE_MS)
           record.release.unref?.()
         }
-        if (record.moved) run()
+        if (record.stale) run()
         return
       }
       if (record.release) clearTimeout(record.release)
@@ -253,12 +220,6 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       for (const record of records.values()) {
         record.firedAt = null
         void publish(record, '')
-      }
-    },
-    /** 会话改了名:已经交出过标题的那个 agent 跟着改。 */
-    renamed(sessionId: string): void {
-      for (const record of records.values()) {
-        if (record.sessionId === sessionId && published.has(record.agentUserId)) void publish(record, null)
       }
     },
     dispose(): void {
