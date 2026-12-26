@@ -5,6 +5,7 @@ import { appPlacementStore } from '@renderer/features/apps/app-placement-store';
 import type { PaneEdge } from '@renderer/features/tabs/pane-layout-tree';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
+import type { HistoryEntry } from '@renderer/lib/stores/navigation-history-store';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { peekInstalledAppsTracked } from '@renderer/features/apps/installed-apps';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
@@ -170,7 +171,12 @@ function chatsInLayout(): string[] {
 function pruneGoneChats(): void {
   let restored = chatsInLayout();
   onViewStateAccount(() => { restored = chatsInLayout(); });
-  subscribeChatRemovals(chatsInLayout, forgetChatOnScreen, () => restored);
+  // Its steps of the back stack go too: Back would land on a chat nothing draws.
+  const stepAt = (entry: HistoryEntry) => (entry.kind === 'view' && entry.viewId === 'chat' ? (entry.params as { chatId?: string }).chatId : undefined);
+  subscribeChatRemovals(() => [...chatsInLayout(), ...appState.history.entries.flatMap((entry) => stepAt(entry) ?? [])], (chatId) => {
+    forgetChatOnScreen(chatId);
+    appState.history.prune((entry) => stepAt(entry) === chatId);
+  }, () => restored);
 }
 
 /**

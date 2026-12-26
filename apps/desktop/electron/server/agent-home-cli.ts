@@ -1,9 +1,10 @@
 import { agentHomeOperationSchema } from '@gugu/session-core/workspace-server/agent-config'
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { AGENT_HOME_CALL, ATTACH_EXIT } from '../foundation/server/attach-protocol'
 import { accountRequestError, callAccountProcess } from './account-call'
 import { readServerAccount } from './server-layout'
 
-const usage = 'Usage: gugu-server agent-home status | import <provider> [--groups settings,mcp,...] | skip <provider>'
+const usage = `Usage: ${serverCommand()} agent-home status | import <provider> [--groups settings,mcp,...] | skip <provider>`
 
 export async function runAgentHome(
   args: readonly string[],
@@ -22,7 +23,7 @@ export async function runAgentHome(
   const account = deps.account()
   const accountError = accountRequestError(account, process.env.GUGU_SERVER_ACCOUNT?.trim() ?? null)
   if (accountError || !account) {
-    io.stderr.write(`${accountError} Run gugu-server login and gugu-server start.\n`)
+    io.stderr.write(`${accountError} Run ${serverCommand()} login and ${serverCommand()} start.\n`)
     return ATTACH_EXIT.notSignedIn
   }
   const outcome = await deps.call(account, { type: AGENT_HOME_CALL, payload: request.data })

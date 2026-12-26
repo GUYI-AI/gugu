@@ -1,3 +1,4 @@
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { metadataSeparator } from '@/i18n/format'
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '@/lib/log';
@@ -59,7 +60,7 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
   'connectTimeout',
 ])
 
-/** A retry hits the same refusal: another account holds the machine, or the download site serves another backend. */
+/** A retry hits the same refusal: another account holds the machine, or the download site serves the wrong thing. */
 const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend', 'noDownloadSite'])
 
 export function InstallProgress({
@@ -261,7 +262,7 @@ export function InstallProgress({
               ? t('devices.addServer.warnings.lingerMissing')
               : warning.kind === 'runsAsRoot'
                 ? t('devices.addServer.warnings.runsAsRoot')
-                : t('devices.addServer.warnings.noReboot')}
+                : t('devices.addServer.warnings.noReboot', { command: serverCommand() })}
           </div>
           {warning.kind === 'lingerMissing' && <CommandBlock command={lingerCommand(warning.user)} />}
         </div>
