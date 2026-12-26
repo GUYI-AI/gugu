@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import type { ChatCallPreview } from '@gugu/core/shared/types/chat'
 import { CallBadge } from './chat/CallBadge'
 import { Chip } from './ui/Chip'
@@ -9,10 +10,11 @@ type UnreadProps = { calls: number; news: boolean; marked?: boolean; latest?: Ch
 /** Only a real count can point to a message. A manual reminder shows one until a real count replaces it. */
 export function UnreadMark({ calls, news, marked, latest, at, className }: UnreadProps & { at?: boolean; className?: string }) {
   const { t } = useTranslation('messaging')
-  if (calls > 0) return <CallBadge count={calls} latest={latest} at={at} className={className} />
+  const mobile = useMobileShell()
+  if (calls > 0) return <CallBadge mobile={mobile} count={calls} latest={latest} at={at} className={className} />
   if (!marked && !news) return null
   const label = t(marked ? 'chatList.markedUnread' : 'chatList.newsNotCallingYou')
-  return <Chip shape={marked ? 'count' : 'dot'} tone={marked ? 'danger' : 'default'} role="img" aria-label={label} title={label} className={className}>
+  return <Chip data-chat-count={!mobile && marked ? '' : undefined} shape={marked ? 'count' : 'dot'} tone={marked ? 'danger' : 'default'} role="img" aria-label={label} title={label} className={className}>
     {marked ? '1' : null}
   </Chip>
 }
