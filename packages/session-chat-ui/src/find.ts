@@ -7,7 +7,7 @@ import { toolStepDetail } from '@session-chat/lib/tool-step-detail';
 import { diffUnitDef } from '@session-chat/components/rows/tools/diff/diff.def';
 import { selectPreview } from '@session-chat/components/rows/tools/diff/diff-lines';
 import { createExecuteLines, executeCommandChipText } from '@session-chat/components/rows/tools/execute/execute.layout';
-import { toolDisclosedResult, toolFailureText } from '@session-chat/components/rows/tools/tool/tool.layout';
+import { toolDisclosedResult, toolFailureText, toolRowSummary } from '@session-chat/components/rows/tools/tool/tool.layout';
 import type { ChatContext } from '@session-chat/chat-context';
 import type { EngineControls } from '@session-chat/ChatRoot';
 import type { ChatCaches } from '@session-chat/core/caches';
@@ -26,7 +26,7 @@ export type ChatFindStatus = { currentIndex: number; total: number };
 type Part = { text: string; gates: readonly FoldGate[] };
 type Entry = { unit: RenderUnit; order: number; parts: Part[]; userCard: boolean };
 type Match = { entry: Entry; part: number; start: number };
-type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff'> & {
+type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff' | 'fileName'> & {
   /** A settled text's reader words: every row of the transcript, whether its blocks are kept or not. */
   plainText(id: string, markdown: string): string;
 };
@@ -53,7 +53,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
     switch (item.kind) {
       case 'tool': {
         const tool = item as ChatToolCall;
-        return [...part(tool.name, outer), ...part(tool.inputSummary, outer), ...payload(tool, outer)];
+        return [...part(tool.name, outer), ...part(toolRowSummary(tool, caches), outer), ...payload(tool, outer)];
       }
       case 'execute': {
         const exec = item as ChatExecute;

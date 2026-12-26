@@ -18,6 +18,7 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import {
   hasToolPayload,
   layoutToolPayload,
+  toolRowSummary,
   toolDisclosedResult,
   toolFailureText,
   toolPayloadGeometry,
@@ -180,7 +181,7 @@ function ToolUnitRender(props: { data: ChatToolCall; ctx: RenderCtx; vars: ToolV
     >
       <Tool
         item={props.data}
-        summary={props.data.file ? caches.fileName(props.data.file) : props.data.inputSummary}
+        summary={toolRowSummary(props.data, caches)}
         collapsible={hasToolPayload(props.data)}
         expanded={isExpanded()}
         payload={payload()}

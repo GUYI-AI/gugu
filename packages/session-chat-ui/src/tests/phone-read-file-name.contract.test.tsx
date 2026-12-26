@@ -33,6 +33,7 @@ it("shows the name of the file a phone agent opened, once the host has read it, 
   expect(host.querySelector('[data-slot="tool-call-query"]')).toBeNull();
   state.session.setFileReading(link, { name: 'sales.csv', reason: null });
   await until('the name is drawn', () => host.querySelector('[data-slot="tool-call-query"]')?.textContent?.trim() === 'sales.csv');
+  expect(await view.find('sales.csv')).toEqual({ currentIndex: 1, total: 1 });
   view.dispose();
   expect(release).toHaveBeenCalledOnce();
 });
