@@ -94,7 +94,7 @@ export function AboutSection() {
     <SettingsPage>
       <div className="gg-about">
         {/* @@@1323-m6 图标 76/20 是品牌资产的固定几何(#2964 e2e 钉死 76×76),不进入通用头像/圆角梯。 */}
-        <img src={inTheme(worn.icon)} alt={t('about.iconAlt', { name })} draggable={false} className="gg-about-icon" style={{ width: 76, height: 76, borderRadius: 20 }} />
+        <img src={inTheme(worn.icon)} alt={t('about.iconAlt')} draggable={false} className="gg-about-icon" style={{ width: 76, height: 76, borderRadius: 20 }} />
         <div className="gg-about-brand">{name}</div>
         <div className="gg-about-text">{t('about.tagline')}</div>
         <div className="gg-about-version">

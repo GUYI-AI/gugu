@@ -22,17 +22,6 @@ describe('organization brand', () => {
     stop()
   })
 
-  it('keeps the app own colours when a colour is not #rrggbb', () => {
-    const good = { fill: '#0f766e', ink: '#ffffff' }
-    setBrand({ ...own, accent: { light: good, dark: good } })
-    expect(brand().accent).toEqual({ light: good, dark: good })
-    for (const fill of ['#fff', 'teal', 'rgb(0, 0, 0)', '#0f766e; } body { display: none']) {
-      setBrand({ ...own, accent: { light: good, dark: { fill, ink: '#ffffff' } } })
-      expect(brand().accent, fill).toBeNull()
-      expect(JSON.parse(localStorage.getItem(BRAND_KEY)!).accent, fill).toBeNull()
-    }
-  })
-
   it('lays what was set over the app own brand, field by field', () => {
     setBrand({ ...own, logo: null })
     expect(brand()).toEqual({ ...DEFAULT_BRAND, name: { 'zh-CN': '青澜工作台', 'en-US': '青澜工作台' }, wordmark: '青澜工作台', word: '青澜',

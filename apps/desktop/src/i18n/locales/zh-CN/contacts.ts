@@ -357,7 +357,7 @@ export default {
   },
   "sharing": {
     "closePoster": "关闭分享海报",
-    "connectCta": "用 {{name}} 连接你的 AI 协作网络",
+    "connectCta": "用 咕咕 连接你的 AI 协作网络",
     "copied": "已复制",
     "copyImage": "复制图片",
     "copying": "复制中…",
@@ -367,7 +367,7 @@ export default {
     "generatingQr": "生成中…",
     "posterFailed": "海报生成失败，请重试",
     "posterTitle": "分享海报",
-    "scanToJoinGugu": "扫码加入 {{name}}"
+    "scanToJoinGugu": "扫码加入 咕咕"
   },
   "tags": {
     "countSummary": "共 {{count}} 个对象",

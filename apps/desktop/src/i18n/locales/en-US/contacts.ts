@@ -357,7 +357,7 @@ export default {
   },
   "sharing": {
     "closePoster": "Close share poster",
-    "connectCta": "Connect your AI collaboration network with {{name}}",
+    "connectCta": "Connect your AI collaboration network with Gugu",
     "copied": "Copied",
     "copyImage": "Copy image",
     "copying": "Copying…",
@@ -367,7 +367,7 @@ export default {
     "generatingQr": "Generating…",
     "posterFailed": "Could not generate the poster. Try again.",
     "posterTitle": "Share poster",
-    "scanToJoinGugu": "Scan to join {{name}}"
+    "scanToJoinGugu": "Scan to join Gugu"
   },
   "tags": {
     "countSummary": "{{count}} entries total",

@@ -7,8 +7,6 @@ import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useQrCode } from '../lib/qrCode'
-import { i18n } from '../i18n'
-import { brand, inLanguage } from '../lib/brand'
 import { useToast } from './toastContext'
 
 // @@@share-poster (#903): sharePosterCanvas composes the QR code and branding for copy/download.
@@ -56,15 +54,14 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
     setGenError(null)
     // The effect depends on this primitive key, not on a new members array on every render.
     const members = JSON.parse(memberKey) as Array<string | null>
-    const name = inLanguage(brand().name, i18n.language)
     createSharePosterCanvas({
       title,
       subtitle,
       qrDataUrl,
       memberAvatarUrls: members.length ? members : undefined,
       totalMemberCount,
-      qrCaption: qrCaption ?? t('sharing.scanToJoinGugu', { name }),
-      ctaText: ctaText ?? t('sharing.connectCta', { name }),
+      qrCaption: qrCaption ?? t('sharing.scanToJoinGugu'),
+      ctaText: ctaText ?? t('sharing.connectCta'),
       variant: posterVariant,
     })
       .then((canvas) => {

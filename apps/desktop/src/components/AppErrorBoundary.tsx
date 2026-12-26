@@ -2,7 +2,6 @@ import React from 'react'
 import { i18n } from '../i18n/runtime'
 import { brand, inLanguage, inTheme } from '../lib/brand'
 
-
 interface AppErrorBoundaryState {
   error: Error | null
 }
