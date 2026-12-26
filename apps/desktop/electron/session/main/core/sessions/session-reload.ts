@@ -456,87 +456,88 @@ async function reloadEmdashSessionNow(input: {
     }
   }
 
-  let stopped: boolean
-  try {
-    stopped = await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId }))
-  } catch (error) {
-    const message = `could not stop its running reply for reload (${reason}): ${error instanceof Error ? error.message : String(error)}`
-    throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
-  }
   // session-life reconfigures (contract v3.1 #13): stop without a barrier, patch the record, start again. The
   // attempt's channel reports preserved/replaced in the LifeView; this call returns once the reload is issued.
   const life = sessionLife()
-  await life.interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' })
-  if (life.read(sessionId).kind === 'failed') {
-    const message = `could not be stopped for reload (${reason})`
-    throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
-  }
-  if (sourceChanged || needsNewThread) {
-    // Clear transient provider state before the source-change reload. The descriptor decides
-    // whether the provider session id is retained or replaced by the new billing route.
-    if (configAfterPatch) {
-      const { providerSessionState: _cleared, ...configWithoutProviderState } = configAfterPatch
-      // `fork`:原生会话 id 不动,只记下「下一次起要把它分叉到新路上」。起不来也留着 —— 重试仍得分叉。
-      // 起不来时的 `restoreConfig` 写回的是重开前那一份(没有这一格),与把模型选择写回原样同一个回滚。
-      if (needsNewThread && providerSessionIdBeforeReload) {
-        if (configWithoutProviderState.type !== 'acp') {
-          const message = `has no ACP record to fork its provider session from (${reason})`
-          throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+  await life.reconfigure(sessionId, {
+    continueWith: input.continueWith,
+    endReply: async () => {
+      try {
+        return await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId, beforeStop: true }))
+      } catch (error) {
+        const message = `could not stop its running reply for reload (${reason}): ${error instanceof Error ? error.message : String(error)}`
+        throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+      }
+    },
+    record: async () => {
+      if (life.read(sessionId).kind === 'failed') {
+        const message = `could not be stopped for reload (${reason})`
+        throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+      }
+      if (sourceChanged || needsNewThread) {
+        // Clear transient provider state before the source-change reload. The descriptor decides
+        // whether the provider session id is retained or replaced by the new billing route.
+        if (configAfterPatch) {
+          const { providerSessionState: _cleared, ...configWithoutProviderState } = configAfterPatch
+          // `fork`:原生会话 id 不动,只记下「下一次起要把它分叉到新路上」。起不来也留着 —— 重试仍得分叉。
+          // 起不来时的 `restoreConfig` 写回的是重开前那一份(没有这一格),与把模型选择写回原样同一个回滚。
+          if (needsNewThread && providerSessionIdBeforeReload) {
+            if (configWithoutProviderState.type !== 'acp') {
+              const message = `has no ACP record to fork its provider session from (${reason})`
+              throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+            }
+            configWithoutProviderState.forkOnStartProviderSessionId = providerSessionIdBeforeReload
+          }
+          await db.update(sessions)
+            .set({ config: configWithoutProviderState })
+            .where(eq(sessions.id, sessionId))
+          // ⚠️ provider 会话 id **单独经 `clearSessionId` 写**,不跟着上面那次 config 一起落
+          // (#5869):这一格渲染进程手里也留着一份,而全仓只有 `set-session-id.ts` 那两个写口会把
+          // 改动广播出去。跟着 config 一起裸写的话,记录里已经没有可续的会话,渲染端却还以为有 ——
+          // 两边都不报错,只是下一次它会拿一个作废的 id 去续。
+          // `preserve` 与 `fork` 都留着原值,所以只有「换掉」这一支要动。
+          if (sourceChangeSession === 'replace' && providerSessionIdBeforeReload) {
+            await clearProviderSessionId(sessionId, providerSessionIdBeforeReload)
+          }
         }
-        configWithoutProviderState.forkOnStartProviderSessionId = providerSessionIdBeforeReload
       }
-      await db.update(sessions)
-        .set({ config: configWithoutProviderState })
-        .where(eq(sessions.id, sessionId))
-      // ⚠️ provider 会话 id **单独经 `clearSessionId` 写**,不跟着上面那次 config 一起落
-      // (#5869):这一格渲染进程手里也留着一份,而全仓只有 `set-session-id.ts` 那两个写口会把
-      // 改动广播出去。跟着 config 一起裸写的话,记录里已经没有可续的会话,渲染端却还以为有 ——
-      // 两边都不报错,只是下一次它会拿一个作废的 id 去续。
-      // `preserve` 与 `fork` 都留着原值,所以只有「换掉」这一支要动。
-      if (sourceChangeSession === 'replace' && providerSessionIdBeforeReload) {
-        await clearProviderSessionId(sessionId, providerSessionIdBeforeReload)
+      // ⚠️ **重读**会话记录:上面那次写之后,函数开头读到的那份就是旧的了。
+      //    拿旧的去 start = 带着旧模型重开,而界面会显示「重开成功」—— 白重开比报错更坏。
+      const fresh = (await getSessions()).find((candidate) => candidate.id === sessionId)
+      if (!fresh) {
+        const message = `session vanished during reload (${reason})`
+        throw new Error(
+          `session ${sessionId} ${message}`
+          + await restoreConfig(message),
+        )
       }
-    }
-  }
-  // ⚠️ **重读**会话记录:上面那次写之后,函数开头读到的那份就是旧的了。
-  //    拿旧的去 start = 带着旧模型重开,而界面会显示「重开成功」—— 白重开比报错更坏。
-  const fresh = (await getSessions()).find((candidate) => candidate.id === sessionId)
-  if (!fresh) {
-    const message = `session vanished during reload (${reason})`
-    throw new Error(
-      `session ${sessionId} ${message}`
-      + await restoreConfig(message),
-    )
-  }
-  const recordedModel = recordedSessionModelOption(fresh)
-  if (input.resetModel && recordedModel) {
-    // #5276 清模型:写了删键却读回来还有 = 记录层没生效。响亮停,❌ 带着旧模型重开。
-    const message = `did not drop its model (${reason}): record still says ${recordedModel}`
-    throw new Error(
-      `session ${sessionId} ${message}`
-      + await restoreConfig(message),
-    )
-  }
-  const modelRecordMatches = input.modelSource === 'platform'
-    ? !recordedModel
-    : recordedModel === nextModel
-  if (nextModel && !modelRecordMatches) {
-    // 写进去了却读不回来 = 记录层没生效。响亮停,❌ 不带着旧模型重开。
-    // getSessions splits a custom option into model + customModel; compare the complete choice,
-    // not its native model ID, or every successful custom switch is rolled back before start.
-    const message = `did not take the new model (${reason}): asked ${nextModel} via ${input.modelSource}, record still says ${String(recordedModel)}`
-    throw new Error(
-      `session ${sessionId} ${message}`
-      + await restoreConfig(message),
-    )
-  }
-  if (nextModel || input.resetModel) {
-    announceSessionModel(sessionId, session.projectId, recordedModel, fresh.effort ?? null)
-  }
-  life.start(sessionId, 'reconfigure')
-  if (stopped && input.continueWith) {
-    life.enqueue({ sessionId, ...input.continueWith, kind: 'ordinary', turn: { kind: 'prompt', origin: 'manual' } })
-  }
+      const recordedModel = recordedSessionModelOption(fresh)
+      if (input.resetModel && recordedModel) {
+        // #5276 清模型:写了删键却读回来还有 = 记录层没生效。响亮停,❌ 带着旧模型重开。
+        const message = `did not drop its model (${reason}): record still says ${recordedModel}`
+        throw new Error(
+          `session ${sessionId} ${message}`
+          + await restoreConfig(message),
+        )
+      }
+      const modelRecordMatches = input.modelSource === 'platform'
+        ? !recordedModel
+        : recordedModel === nextModel
+      if (nextModel && !modelRecordMatches) {
+        // 写进去了却读不回来 = 记录层没生效。响亮停,❌ 不带着旧模型重开。
+        // getSessions splits a custom option into model + customModel; compare the complete choice,
+        // not its native model ID, or every successful custom switch is rolled back before start.
+        const message = `did not take the new model (${reason}): asked ${nextModel} via ${input.modelSource}, record still says ${String(recordedModel)}`
+        throw new Error(
+          `session ${sessionId} ${message}`
+          + await restoreConfig(message),
+        )
+      }
+      if (nextModel || input.resetModel) {
+        announceSessionModel(sessionId, session.projectId, recordedModel, fresh.effort ?? null)
+      }
+    },
+  })
   const currentConfigRows = await db.select({ config: sessions.config })
     .from(sessions).where(eq(sessions.id, sessionId))
   const currentConfig = currentConfigRows[0]?.config

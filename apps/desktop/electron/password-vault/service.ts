@@ -115,14 +115,15 @@ export class LocalPasswordVault {
     this.#transientKeys.clear()
     this.#key?.fill(0); this.#key = undefined; this.#document = undefined
   }
-  /** `fresh`: its id was made just now, so the records there need not be read for it. */
-  private async record(input: AuditInput, fresh = false): Promise<string> {
+  /** `prune`: false for all but the first of several written in one go. */
+  private async record(input: AuditInput, prune = true): Promise<string> {
     const { key, document, epoch } = this.unlocked()
     try {
       await this.kept()
-      const existing = !fresh && await this.#audit.existing(document, key, this.#dependencies.accountId, input)
+      const existing = await this.#audit.existing(document, key, this.#dependencies.accountId, input)
       this.current(epoch)
       if (existing) return existing
+      if (prune) await this.#audit.prune(document, key, this.#dependencies.accountId)
       const entry = this.#audit.prepare(document, key, this.#dependencies.accountId, input)
       await this.#audit.persist(entry, () => this.#file.assertKept(document))
       this.current(epoch)
@@ -320,7 +321,7 @@ export class LocalPasswordVault {
             credential: { id: change.id, version: parsed?.data.version ?? old!.version }, origin: parsed?.data.origin ?? old!.origin })
         }
         await runtime.persist(payload)
-        for (const event of events) await this.record(event, true)
+        for (const [index, event] of events.entries()) await this.record(event, index === 0)
       } catch (error) { if (['STORAGE_FAILED', 'DATA_DAMAGED', 'AUDIT_FAILED'].includes(safe(error).code)) await this.fail(); throw safe(error) }
       finally { runtime?.release(); for (const revocation of revocations) revocation.release() }
     })
@@ -476,17 +477,6 @@ export class LocalPasswordVault {
   readAudit(context: object): Promise<AuditRecord[]> {
     this.person(context)
     return this.run(async () => { await this.gates(); await this.open(undefined, true); const { document, key, epoch } = this.unlocked(); const records = await this.#audit.read(document, key, this.#dependencies.accountId); this.current(epoch); return records })
-  }
-  clearAudit(context: object): Promise<void> {
-    this.person(context)
-    return this.run(async () => {
-      const epoch = this.#epoch
-      try {
-        await this.gates(); await this.open(undefined, true); await this.kept()
-        this.unlocked(); await this.#audit.clear(); this.#outcomes.clear(); this.current(epoch)
-        await this.record({ id: randomUUID(), action: 'clear', source: 'local-person', outcome: 'completed' })
-      } catch (error) { if (replaced(error)) throw error; await this.fail(); throw new VaultError('AUDIT_FAILED') }
-    })
   }
   /** Before a change begins, so that none of it (its cloud copy goes first) is sent when it cannot be written here. */
   private async kept(): Promise<void> { if (this.#document) await this.#file.assertKept(this.#document) }
