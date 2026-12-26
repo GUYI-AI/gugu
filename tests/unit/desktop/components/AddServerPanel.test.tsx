@@ -12,7 +12,6 @@ import type { Device } from '@gugu/core/shared/types/chat'
 // 远程隧道暂不开放(packages/core/src/cloud/remoteTunnel.ts)。它那套界面留着等开放,下面带「远程隧道」的几条照旧守着它,
 // 所以这里把开关做成可拨的、默认拨到「开」;关着时的样子单独一组(「远程隧道暂不开放」)。
 const tunnel = vi.hoisted(() => ({ open: true }))
-vi.mock('@/lib/billing/purchase', () => ({ useAccountCanPurchase: () => true }))
 vi.mock('@gugu/core/cloud/remoteTunnel', () => ({
   get REMOTE_TUNNEL_OPEN() {
     return tunnel.open

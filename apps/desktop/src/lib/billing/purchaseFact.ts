@@ -1,8 +1,11 @@
-// @@@purchase-fact - whether the signed-in account can buy, as far as it is known. It imports nothing: the upgrade gate and
-// the session copy sit low in the module graph. lib/billing/purchase answers once loaded; until then nothing is asked.
-type PurchaseFact = { offered(): boolean; refused(): boolean }
+// @@@purchase-fact - whether the signed-in account can buy, as far as it is known. The upgrade gate, the session copy and
+// every surface that draws a purchase entry ask here, so it imports only React: they sit low in the module graph.
+// lib/billing/purchase answers once an entry point loaded it; until then nothing is asked and purchases are as ever.
+import { useSyncExternalStore } from 'react'
 
-let fact: PurchaseFact = { offered: () => true, refused: () => false }
+type PurchaseFact = { offered(): boolean; refused(): boolean; subscribe(changed: () => void): () => void }
+
+let fact: PurchaseFact = { offered: () => true, refused: () => false, subscribe: () => () => {} }
 
 export function providePurchaseFact(next: PurchaseFact): void {
   fact = next
@@ -13,3 +16,10 @@ export const accountCanPurchase = (): boolean => fact.offered()
 
 /** The service said this account cannot buy: what sentences that would send a person to buy are chosen by. */
 export const accountCannotPurchase = (): boolean => fact.refused()
+
+const subscribe = (changed: () => void) => fact.subscribe(changed)
+
+/** For a surface that draws a purchase entry: draws again when the answer arrives or the account changes. */
+export function useAccountCanPurchase(): boolean {
+  return useSyncExternalStore(subscribe, accountCanPurchase)
+}

@@ -18,7 +18,7 @@ import { platformModelIdFromOption, platformOptionId } from '@/session/shared/pl
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
 import { billingLinksAvailable } from '@/lib/appLinks';
-import { useAccountCanPurchase } from '@/lib/billing/purchase';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import { openDashboard } from '@/lib/session/openDashboard';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';

@@ -20,7 +20,7 @@ import { DeviceSettingsNotice } from './DeviceSettingsScope';
 import { ResetToDefaultButton } from './ResetToDefaultButton';
 import { SettingSwitch, SettingValue } from './SettingControls';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
-import { useAccountCanPurchase } from '@/lib/billing/purchase';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 
 export const AutoGenerateSessionNamesRow: React.FC = () => {
   const sessions = useAppSettingsKey('sessions');
