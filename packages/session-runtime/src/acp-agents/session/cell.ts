@@ -1422,7 +1422,11 @@ export class SessionCell {
       }
       // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
       const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
-      this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
+      const reason = causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`;
+      // "Model 'x' not found" alone reads as a wrong name; where it was asked tells a wrong path from a missing model.
+      const { modelCheckedAt } = this.deps;
+      this.settingsBlockedReasons.set(dimension, dimension === 'model' && modelCheckedAt
+        ? reason.replace(/Model '[^']*' not found/, (refusal) => `${refusal} at ${modelCheckedAt}`) : reason);
       return result;
     }
     this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);

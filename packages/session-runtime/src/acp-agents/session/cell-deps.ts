@@ -96,6 +96,8 @@ export interface SessionCellDeps {
   /** The tier this process was launched in; with the map's `atLaunch` tier it says whether that argument is on. */
   launchedPermissionMode?: GuguPermissionMode;
   permissionReloadTarget?: string;
+  /** `runContext.customModel.checkedAt`: named in the sentence that says a model was not found. */
+  modelCheckedAt?: string;
   resolveAttachment: ResolvePromptAttachment;
   /**
    * 这条会话的 agent 收不收 image 块(连接期 `initialize` 报的)。缺省 false = 协议默认。

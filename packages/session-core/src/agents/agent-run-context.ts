@@ -64,6 +64,8 @@ export const agentRunContextSchema = z.object({
     model: z.string().optional(),
     // Exact ACP option for providers whose model ID is qualified by the connection.
     runtimeOption: z.string().optional(),
+    /** Host and path the engine's model check reaches at the provider, for the sentence that says the model was not found there. */
+    checkedAt: z.string().optional(),
   }).optional(),
   vendorKeyAccount: z.boolean().optional(),
   /** Host admission can disable native review for an unresolved custom main model. */

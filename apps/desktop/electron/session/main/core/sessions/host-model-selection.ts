@@ -1,4 +1,4 @@
-import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
+import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId, type CustomModelRef } from '@gugu/session-core/models/custom-model'
 import { peekAcpRuntimeClient } from '@main/core/acp/controller'
 import { readSessionOptions, SessionOptionsError } from '@main/core/session-timeline/live-options'
 import { db } from '@main/db/client'
@@ -17,6 +17,13 @@ async function liveWireValue(sessionId: string, modelId: string, source: 'platfo
   })
   const advertised = options?.model?.available.map((choice) => choice.id) ?? []
   return runtimeOptionForPlatformModelId(modelId, advertised) ?? modelId
+}
+
+// @@@listed-models - An engine on a saved connection lists the models of the route it was started on. One it does not list
+// may be served on another path, so it is not handed over live: the reload below starts the engine for it, as the composer does.
+async function listedCustomValue(sessionId: string, running: CustomModelRef, modelId: string): Promise<string | undefined> {
+  const { model } = await readSessionOptions(sessionId)
+  return customModelRuntimeOption(running, modelId, model?.selected, model?.available.map((choice) => choice.id) ?? [])
 }
 
 type ModelSelectionOutcome = {
@@ -48,14 +55,12 @@ export async function applyEmdashSessionModelSelection(input: {
   const requestedCustom = customModelRefFromOption(modelId)
   if (target === input.runningOn && runningCustom?.connectionId === requestedCustom?.connectionId) {
     const client = await peekAcpRuntimeClient()
-    const hot = client
-      ? await client.setModelOption({
-          sessionId,
-          dimension: 'model',
-          value: requestedCustom && runningCustom
-            ? customModelRuntimeOption(runningCustom, requestedCustom.modelId ?? '', (await readSessionOptions(sessionId)).model?.selected, (await readSessionOptions(sessionId)).model?.available.map((choice) => choice.id) ?? []) ?? runtimeModelId(modelId) ?? ''
-            : await liveWireValue(sessionId, modelId, target),
-        })
+    const value = !client ? undefined
+      : requestedCustom && runningCustom
+        ? await listedCustomValue(sessionId, runningCustom, requestedCustom.modelId ?? '')
+        : await liveWireValue(sessionId, modelId, target)
+    const hot = client && value !== undefined
+      ? await client.setModelOption({ sessionId, dimension: 'model', value })
       : null
     // Only applied is confirmed; a successful provider response can also request a restart or defer.
     // Recording a pending change as applied would say the model switched while the next turn may still use the old one.

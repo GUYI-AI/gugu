@@ -102,6 +102,15 @@ describe('session host model selection', () => {
     }
   })
 
+  it.each([[['model-a', 'model-b'], 'hot'], [['model-a'], 'reload']] as const)('switches a connection model live only when the engine lists it: %s', async (listed, applied) => {
+    const connection = 'custom:11111111-1111-4111-8111-111111111111'
+    const f = loadSelectionForTest(`${connection}:model-a`)
+    f.readSessionOptions.mockResolvedValue({ model: { available: listed.map((id) => ({ id })) } })
+    await expect(f.selectModel({ sessionId: 'session', runningOn: 'own', selection: { source: 'byok', modelId: `${connection}:model-b` } })).resolves.toMatchObject({ applied })
+    expect(f.setModelOption).toHaveBeenCalledTimes(applied === 'hot' ? 1 : 0)
+    expect(f.reloadEmdashSession).toHaveBeenCalledTimes(applied === 'hot' ? 0 : 1)
+  })
+
   it('still reloads when the same model is requested on a different explicit connection', async () => {
     const f = loadSelectionForTest('custom:11111111-1111-4111-8111-111111111111:gpt-6.2-sol')
     const modelId = 'custom:22222222-2222-4222-8222-222222222222:gpt-6.2-sol'
