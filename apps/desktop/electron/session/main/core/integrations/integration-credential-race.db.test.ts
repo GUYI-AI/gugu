@@ -22,6 +22,11 @@ const doubles = vi.hoisted(() => ({
   verify: null as null | ((credentials: unknown) => Promise<unknown>),
 }));
 vi.mock('./integration-credential-store-instance', () => ({ get integrationCredentialStore() { return doubles.store; } }));
+// The renewal asks the shared store whether it can save; the credentials below go to this test's own store.
+vi.mock('../secrets/encrypted-app-secrets-store', async original => ({
+  ...(await original<typeof import('../secrets/encrypted-app-secrets-store')>()),
+  encryptedAppSecretsStore: { readyToSave: async () => {} },
+}));
 vi.mock('./platform-credentials-instance', () => ({ platformCredentials: { isPlatformProvider: () => false, custody: () => 'local' } }));
 vi.mock('./mcp-oauth-flow', async original => ({
   ...(await original<typeof import('./mcp-oauth-flow')>()),

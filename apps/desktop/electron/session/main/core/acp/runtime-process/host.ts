@@ -158,7 +158,8 @@ export async function readSessionInjectionFacts(input: {
     residentNeverRun,
     platformModel,
     agentDisplayName,
-    // 这一格交给 runtime 的 `set_config_option`,原样是记录里那一档(#6447)。按模型收窄在两处:
+    // 这一格交给 runtime 的 `set_config_option`,原样是记录里那一档(#6447);自定义模型除外,上面已按它给得出的档收过。
+    // 平台模型按模型收窄在两处:
     // 选档时(composer = harness 清单 ∩ 目录里该模型的档),与签发之后的注入边界(物化进配置文档的那一档,
     // `platformArmedEffort`)。这里拿不到签发结果;活会话不认这一档时 runtime 已有「确认当前档、转录里说一行」
     // 的路径,codex 按目录逐模型的 catalog 就近落档。#6199 曾在这里按一张全局三档表过滤 —— 那会把用户在

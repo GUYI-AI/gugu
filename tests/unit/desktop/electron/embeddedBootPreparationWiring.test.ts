@@ -22,7 +22,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const installAppBridgeRelay = vi.fn(mark('extension-relay'))
   const releaseSubscriptionsOf = vi.fn()
   const setSessionAcpSessionStopper = vi.fn<(stopper: Stopper) => void>()
-  const interrupt = vi.fn(async () => {})
+  const stopForTeardown = vi.fn(async () => {})
   const sessionRuntime = vi.fn((): string | null => 'acp')
   const warn = vi.fn()
   const globals = {
@@ -36,7 +36,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
     captureAgentHomeUpgradeProfile, firstRunAtBoot, migrateAppInstallDirectory: mark('app-directory'), installClearDataPolyfill, registerWebviewAttachPolicy,
     setupPreviewProtocol, registerAppBridge, setSessionAcpSessionStopper, installAppBridgeRelay,
     sessionRuntime,
-    sessionLife: () => ({ interrupt }),
+    sessionLife: () => ({ stopForTeardown }),
     clearTerminalStarts: vi.fn(), guguNodeTarget: vi.fn(), installGuguNode: vi.fn(mark('bundled-node')),
     log: { info: vi.fn(), warn }, process: { env: {}, execPath: '/app/binary' },
   }
@@ -49,7 +49,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   })
   runInNewContext(outputText, { exports, process: globals.process, require: () => globals })
   const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server, installAppBridgeRelay)
-  return { ...globals, run, originalIpc, hostIpc, order, firstRun, interrupt, warn }
+  return { ...globals, run, originalIpc, hostIpc, order, firstRun, stopForTeardown, warn }
 }
 
 describe('embedded session host preparation', () => {
@@ -88,8 +88,8 @@ describe('embedded session host preparation', () => {
     await stop({ sessionId: 'session' }, 'archive')
     f.sessionRuntime.mockReturnValueOnce('pty')
     await stop({ sessionId: 'session' }, 'stop')
-    expect(f.interrupt).not.toHaveBeenCalled()
+    expect(f.stopForTeardown).not.toHaveBeenCalled()
     await stop({ sessionId: 'session' }, 'stop')
-    expect(f.interrupt).toHaveBeenCalledExactlyOnceWith('session', { k: 'interrupt', reason: 'user-stop' })
+    expect(f.stopForTeardown).toHaveBeenCalledExactlyOnceWith('session')
   })
 })

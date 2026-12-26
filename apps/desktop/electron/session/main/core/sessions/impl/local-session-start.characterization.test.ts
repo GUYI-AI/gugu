@@ -17,6 +17,7 @@ import { sessionPlatformModel } from '../platform-model-selection';
 import { stopSessionByPerson } from '../session-transport-stop';
 import { createSessionpagePlatformHooks } from '../../../../../sessionpage/sessionpage-platform-hooks';
 import * as platform from '../../../../../sessionpage/sessionpage-platform-model';
+import { customModelArmedEffort } from '@main/core/agents/custom-models';
 import { LocalSessionProvider } from './local-session';
 
 vi.mock('@main/core/acp/sandbox-plan', () => ({ sessionSandboxed: async () => false }));
@@ -63,6 +64,7 @@ vi.mock('@main/core/pty/tmux-session-name', async (original) => ({
   ...await original<typeof import('@main/core/pty/tmux-session-name')>(),
   listTmuxSessionNames: vi.fn(), killTmuxSession: vi.fn(), assertTmuxAvailable: vi.fn(),
 }));
+vi.mock('@main/core/agents/custom-models', () => ({ customModelArmedEffort: vi.fn() }));
 vi.mock('../session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn() }) }));
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { settleSessionExited: vi.fn() } }));
 vi.mock('@main/db/client', () => ({
@@ -142,6 +144,22 @@ describe('local session startup through the terminal provider', () => {
       const build = vi.spyOn(pluginRegistry.get('claude')!.behavior.prompt!, 'buildCommand');
       await expect(provider().startSession({ ...session, providerId: 'claude' })).rejects.toBe(boundary);
       expect(build).toHaveBeenCalledWith(expect.objectContaining({ ownAccount }));
+    });
+
+  it.each([['persistent', 'persistent', 'persistent'], [null, '', undefined]])(
+    'a custom model that answers %s starts the terminal command with %j and its session host with %s',
+    async (armed, commanded, hosted) => {
+      vi.mocked(customModelArmedEffort).mockResolvedValue(armed);
+      const boundary = new Error('Stop before fixture PTY spawn');
+      const hook = vi.fn(async (_info: { effort?: string }) => { throw boundary; });
+      setEmdashPtySessionpageHook(hook);
+      const build = vi.spyOn(pluginRegistry.get('codex')!.behavior.prompt!, 'buildCommand');
+      const customModel = { kind: 'custom' as const, connectionId: 'relay', modelId: 'relay-model' };
+      await expect(provider().startSession({ ...session, providerId: 'codex', customModel, effort: 'persistent' }))
+        .rejects.toBe(boundary);
+      expect(customModelArmedEffort).toHaveBeenCalledWith('codex', customModel, 'persistent');
+      expect(build).toHaveBeenCalledWith(expect.objectContaining({ effort: commanded }));
+      expect(hook.mock.calls[0]![0].effort).toBe(hosted);
     });
 
   it('clears the checking stage and allows a second attempt after a failed version probe', async () => {

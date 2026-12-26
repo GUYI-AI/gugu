@@ -36,7 +36,7 @@ import {
   makeCodexNotifyConfigOverride,
 } from './hooks';
 import { icon } from './icon';
-import { CODEX_EFFORT_OPTIONS } from './efforts';
+import { CODEX_DECLARED_EFFORT_OPTIONS, CODEX_EFFORT_OPTIONS } from './efforts';
 import { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './platform-models';
 import { codexPlatformProviderConfigArgs } from './platform-provider-args';
 import { CODEX_PERMISSION_MODES } from './permission-modes';
@@ -188,6 +188,7 @@ const plugin = definePlugin(
       kind: 'selectable',
       // 词表与平台模型 catalog 共用一份(见 ./efforts.ts)。
       effortOptions: CODEX_EFFORT_OPTIONS,
+      declaredOnlyOptions: CODEX_DECLARED_EFFORT_OPTIONS,
     },
     models: {
       kind: 'selectable',

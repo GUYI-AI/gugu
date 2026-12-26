@@ -54,7 +54,8 @@ describe('a status write the cloud refuses', () => {
       client.presence.set(TEST_AGENT_USER_ID, { status: 'unauthorized' })
       works()
       await vi.waitFor(async () => expect(await listAgents(env)).toEqual([]))
-      expect(onAgentRosterRemoved.mock.calls).toEqual([[expect.objectContaining({ gugu_user_id: TEST_AGENT_USER_ID }), 'cloud-gone']])
+      // The row goes first; the host is told a moment later.
+      await vi.waitFor(() => expect(onAgentRosterRemoved.mock.calls).toEqual([[expect.objectContaining({ gugu_user_id: TEST_AGENT_USER_ID }), 'cloud-gone']]))
     } finally { await host.stop() }
   })
 

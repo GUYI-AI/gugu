@@ -741,8 +741,11 @@ export class LocalSessionProvider implements SessionProvider {
   private async preparePtyLaunch(attempt: LocalStart, preparation: LocalStartPreparation): Promise<PtyLaunch> {
     const { session, ptySessionId, tmuxEnabled, mark } = attempt;
     const { agentSession, sessionpageHook } = preparation;
-    // Keep the recorded effort for the command and let the host narrow it when arming the platform model.
-    const launchEffort = session.effort;
+    // Keep the recorded effort for the command and let the host narrow it when arming the platform model. A custom
+    // model's is narrowed here: the command and a resumed thread's settings pass this value on as written.
+    const launchEffort = session.customModel && session.effort
+      ? await (await import('@main/core/agents/custom-models')).customModelArmedEffort(session.providerId, session.customModel, session.effort) ?? undefined
+      : session.effort;
     const permissionMode = resolveSessionPermissionMode(session);
     if (permissionMode === 'ai-review') await this.ensureAiReviewAvailable(attempt, preparation);
     let agentCommand = this.buildTuiCommand(attempt, preparation, { launchEffort, permissionMode });

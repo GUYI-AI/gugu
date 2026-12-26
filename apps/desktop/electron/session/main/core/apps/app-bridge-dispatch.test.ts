@@ -823,7 +823,7 @@ describe('extension host method routing', () => {
     hooks.openSessionAppPages.mockResolvedValueOnce(['notes']);
     expect(await answerCall(caller, 'showTaskPages', {})).toEqual(ok(['notes']));
     expect(hooks.sessionProject).toHaveBeenCalledExactlyOnceWith(SESSION);
-    expect(hooks.openSessionAppPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP, signal);
+    expect(hooks.openSessionAppPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP);
 
     hooks.sessionProject.mockImplementationOnce(async () => {
       hooks.enabled = false;
