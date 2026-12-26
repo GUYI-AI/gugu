@@ -134,6 +134,7 @@ it('returns a newly created phone task to the group when approval is pending', a
     projectId: session.projectId,
     title: session.title,
     birthGroup: { chatId: 'group', status: 'pending_approval' },
+    session,
   }))
   expect(openGroup).toHaveBeenCalledExactlyOnceWith('group')
   expect(fixtures.toast).toHaveBeenCalledWith(expect.any(String), 'success')

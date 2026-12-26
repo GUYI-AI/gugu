@@ -287,7 +287,7 @@ function deferred<T>() {
 
 /** Sessions on another machine that call this one (runRemoteSessionAction), living in chat-7. */
 const REMOTE_CALLERS = ['remote-caller', 'remote-spawner'].map((conversationId) => ({
-  deviceId: 'device-a', label: 'mac1', listsAgents: true,
+  deviceId: 'device-a', label: 'mac1',
   session: { conversationId, projectId: 'remote-project', parentConversationId: null, bornInChatId: 'chat-7' } as SessionpageSessionSummary,
 }));
 
@@ -2046,6 +2046,20 @@ describe('session orchestration', () => {
       expect(childRows().map((child) => child.id)).toEqual([answer.session_id]);
     });
 
+    it('a start nobody waits for that fails after the database closed raises nothing', async () => {
+      let fail!: (error: Error) => void;
+      mocks.ptyStartSession.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+      await spawn({ transport: 'pty', harness: 'codex' });
+      await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalled());
+      const open = mocks.db;
+      mocks.db = undefined;
+      try {
+        fail(new Error('codex exited with 127'));
+        // An unhandled rejection fails the run; give it the turns it needs to happen here.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally { mocks.db = open; }
+    });
+
     it.each(['acp', 'pty'] as const)('its spawner is told, once and with the reason, that a child did not start (%s)', async (transport) => {
       const { session_id } = await spawn({ transport, harness: 'claude' });
       const [first] = transport === 'acp' ? admittedTurns(session_id) : [];
@@ -2397,7 +2411,7 @@ describe('session orchestration', () => {
       action: 'spawn',
       prompt: 'Members-only model.',
       model: 'platform:glm-5.3',
-    })).rejects.toThrow(/needs a Gugu membership/);
+    })).rejects.toThrow(/'platform:glm-5\.3' is not available to this account/);
     expect(childRows()).toEqual([]);
   });
 
@@ -2816,7 +2830,7 @@ describe('session orchestration', () => {
     const list = vi.fn<OtherMachines['sessions']>(async (_since, options) => {
       const root = options?.fresh ? 'new-root' : 'old-root';
       const remote = (conversationId: string, parentConversationId: string | null, bornInChatId: string) => ({
-        deviceId: 'device-c', label: 'Third computer', listsAgents: true,
+        deviceId: 'device-c', label: 'Third computer',
         session: { conversationId, projectId: 'remote-project', parentConversationId, bornInChatId } as SessionpageSessionSummary,
       });
       return {
@@ -2854,7 +2868,7 @@ describe('session orchestration', () => {
     setOtherMachines({
       devices: async () => [], isThisDevice: async () => false, groupFolders: async () => ['/repo/ws-1'], runScript: vi.fn(), appSpawn: vi.fn(),
       sessions: async () => ({
-        sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary, listsAgents: true }],
+        sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary }],
         unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
       }),
       archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
@@ -2959,7 +2973,7 @@ describe('session orchestration', () => {
       const caller: RemoteSessionCaller = { deviceId: 'device-a', deviceLabel: 'mac1', sessionId: 'remote-loose', agentUserId: null, name: null, harness: 'codex', transport: 'acp', model: null, platformModel: null };
       setOtherMachines({
         groupFolders: mocks.groupFolders,
-        sessions: async () => ({ sessions: [{ deviceId: 'device-a', label: 'mac1', listsAgents: true, session: { conversationId: 'remote-loose', projectId: 'remote-project', parentConversationId: null, bornInChatId: null } as SessionpageSessionSummary }], unreached: [] }),
+        sessions: async () => ({ sessions: [{ deviceId: 'device-a', label: 'mac1', session: { conversationId: 'remote-loose', projectId: 'remote-project', parentConversationId: null, bornInChatId: null } as SessionpageSessionSummary }], unreached: [] }),
       } as unknown as OtherMachines);
       await expect(runRemoteSessionAction(caller, { action: 'spawn', prompt: 'x' })).rejects.toThrow('session:remote-loose is not in any group, so a child cannot be placed under it.');
       await expect(runRemoteSessionAction(caller, { action: 'spawn', prompt: 'x', parent_session_id: 'caller', chat_id: 'chat-9' }))
@@ -3661,7 +3675,7 @@ describe('session_set_parent', () => {
     seed('visitor', null, null, { version: '1', type: 'acp', spawnedByRemote: { deviceId: 'dev-old', sessionId: 'old-parent', nested: true } });
     setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
       sessions: async () => ({
-        sessions: [{ deviceId: 'dev-far', label: 'far box', session: { conversationId: 'far', projectId: 'p-far', parentConversationId: null } as SessionpageSessionSummary, listsAgents: true }],
+        sessions: [{ deviceId: 'dev-far', label: 'far box', session: { conversationId: 'far', projectId: 'p-far', parentConversationId: null } as SessionpageSessionSummary }],
         unreached: [],
       }),
       archive: async () => undefined,

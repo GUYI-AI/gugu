@@ -136,7 +136,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     },
     undelivered: (result, error) => createLogger('password-vault').error({ decision: result.decision, code: error instanceof Error ? error.message : 'unknown' },
       'password run result not delivered: the Agent was not told how its request ended') })
-  const keys = systemVaultKeyProtector(process.platform === 'darwin' ? reason => host.verifyOwner(reason) : null)
+  const keys = systemVaultKeyProtector(reason => host.verifyOwner(reason))
   // The vault publishes through this port before each local commit; the engine exists once the vault does.
   const port: { sync?: VaultSync } = {}
   const assertPerson = (value: unknown) => { assertCurrent(); if (value !== person) throw unavailable() }
@@ -176,7 +176,7 @@ async function credentials({ vault, sync }: Account) {
   }
 }
 async function snapshot(value: Account): Promise<PasswordSnapshot> {
-  return { items: await credentials(value), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), deviceId: value.deviceId, sync: value.sync.view() }
+  return { items: await credentials(value), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), deviceId: value.deviceId, canReveal: value.vault.canReveal, sync: value.sync.view() }
 }
 /** A dedicated native renderer IPC. Never uses generic action logging, transcript or device RPC. */
 export function installPasswordBetaHost(host: NativeHost): void {

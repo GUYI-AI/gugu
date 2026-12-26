@@ -5,7 +5,8 @@ import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake
 import { ownDatabases } from '../../../../support/ownIndexedDb'
 import { olderDatabase, olderRow } from './olderBuild'
 import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
-import { PAGE, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
+import { PAGE } from '@gugu/core/shared/accountLog'
+import { PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
 
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({

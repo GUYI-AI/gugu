@@ -227,10 +227,17 @@ describe('account processes', () => {
   // Review (P1-b): a process killed for outstaying its stop leaves its sign-in on disk; the sign-out still removes it.
   it('signs out a process that had to be killed', async () => {
     deps.env = { ...deps.env, FAKE_IGNORE_EOF: '1' }
-    deps.stopTimeoutMs = 200
     const stubborn = createAccountProcesses(deps)
     await stubborn.ensure(A, mint)
-    await stubborn.signOut(A)
+    // Only the wait for the stuck process is skipped: its sign-out is a new process, with the whole limit to come up.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const signedOut = stubborn.signOut(A)
+    try {
+      await vi.advanceTimersByTimeAsync(ACCOUNT_STOP_TIMEOUT_MS)
+    } finally {
+      vi.useRealTimers()
+    }
+    await signedOut
     expect(stubborn.running()).toEqual([])
     expect(existsSync(session(A))).toBe(false)
     expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
