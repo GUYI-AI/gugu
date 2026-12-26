@@ -28,7 +28,7 @@ const tabVariants = cva(
         // #7333 视觉规范:分段是小控件档圆角(8)+ 中性实底色块(--muted)指出选中项,❌ 墨色反白。
         // 与列表行的选中(--selected 半透明叠色)仍是两种写法:一个是实底色块,一个是叠色。
         pill: cn(
-          'rounded-[var(--radius-control)] px-3 py-[5px]',
+          'rounded-[var(--radius-control)] px-3 py-[5px] min-[720px]:py-[6px]',
           '[&:hover:not([data-selected])]:bg-[var(--hover)]',
           '[&:hover:not([data-selected])]:text-[var(--fg)]',
           'data-[selected]:bg-[var(--muted)] data-[selected]:text-[var(--fg)]',

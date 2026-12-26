@@ -1,8 +1,7 @@
 import { shellAvailability } from '../../sessions/terminals/terminal-shell-availability';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { isMacHost } from '@shared/host-os';
-import { ChevronsUpDownIcon, Plus } from '@/lib/icons'
-import { Minus } from '@/lib/icons'
+import { Minus, Plus } from '@/lib/icons'
 import React, { useCallback, useMemo, useState } from 'react';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { cn } from '@renderer/utils/utils';
@@ -26,6 +25,7 @@ import {
   ComboboxTrigger,
   ComboboxValue,
 } from '@renderer/lib/ui/combobox';
+import { InputGroup } from '@renderer/lib/ui/input-group';
 import {
   Select,
   SelectContent,
@@ -218,7 +218,7 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
             onValueChange={(next) => applyDefaultShell(next as TerminalShellId)}
             disabled={saving}
           >
-            <SelectTrigger className={cn(CONTROL_COLUMN_WIDTH, 'shrink-0 gap-2 [&>span]:line-clamp-none')}>
+            <SelectTrigger className={cn(CONTROL_COLUMN_WIDTH, 'shrink-0 [&>span]:line-clamp-none')}>
               <SelectValue>
                 {selectedShell ? (
                   <TerminalShellOptionLabel entry={selectedShell} showSystemBadge={false} />
@@ -229,7 +229,7 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
                 )}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent align="end" className="min-w-max">
+            <SelectContent align="end">
               {shells.state === 'unknown' ? <Unknown className="m-2 w-24" /> : shells.state === 'error' ? (
                 <div className="p-2 text-sm text-foreground-muted">{translate('terminal.shellsLoadFailed')}</div>
               ) : shells.value.map((entry) => (
@@ -270,21 +270,10 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
               filter={null}
               autoHighlight
             >
-              <ComboboxTrigger
-                render={
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className="flex h-9 w-full items-center justify-between rounded-md border border-border bg-transparent px-2.5 py-1 text-left text-sm font-normal outline-none disabled:opacity-50"
-                  >
-                    {/* 单行兜底:装着的字体名可以任意长,长了省略号收尾,❌ 不许折行把 36px 的按钮撑破。 */}
-                    <span className="min-w-0 truncate">
-                      <ComboboxValue placeholder={defaultFontOption.label} />
-                    </span>
-                    <ChevronsUpDownIcon className="ml-2 size-4 shrink-0 text-foreground-muted" />
-                  </button>
-                }
-              />
+              <ComboboxTrigger variant="select" className="w-full" disabled={saving}>
+                {/* 字体名可以任意长:外壳给的单行省略号收尾,❌ 不许折行。 */}
+                <span className="min-w-0 truncate"><ComboboxValue placeholder={defaultFontOption.label} /></span>
+              </ComboboxTrigger>
               <ComboboxContent>
                 <ComboboxInput
                   showTrigger={false}
@@ -339,14 +328,14 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
       <SettingsRow
         title={translate('terminal.fontSize')}
         control={
-          <div className={cn('flex h-9 flex-shrink-0 items-center justify-between rounded-md border border-border bg-background px-1', CONTROL_COLUMN_WIDTH)}>
+          <InputGroup className={cn('justify-between px-1', CONTROL_COLUMN_WIDTH)} aria-label={translate('terminal.fontSize')}>
             {resize(-1)}
             <div className="flex min-w-14 items-baseline justify-center gap-1 text-sm text-foreground tabular-nums">
               <span>{fontSize}</span>
               <span className="text-foreground-muted text-xs">px</span>
             </div>
             {resize(1)}
-          </div>
+          </InputGroup>
         }
       />
       <SettingsRow

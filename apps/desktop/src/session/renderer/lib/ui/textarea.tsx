@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { controlShell, controlShellFocus } from '@/components/ui/variants';
 import { cn } from '@renderer/utils/utils';
 
 function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
@@ -6,7 +7,7 @@ function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
     <textarea
       data-slot="textarea"
       className={cn(
-        'flex field-sizing-content min-h-16 w-full rounded-md border border-border-1 bg-transparent px-2.5 py-2 text-sm transition-[color,box-shadow] outline-none placeholder:text-foreground-muted hover:border-border-2 focus-visible:border focus-visible:border-border-primary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-border-destructive md:text-sm',
+        controlShell, controlShellFocus, 'flex field-sizing-content h-auto min-h-16 w-full py-1.5 max-[719px]:bg-transparent max-[719px]:py-2',
         className
       )}
       {...props}

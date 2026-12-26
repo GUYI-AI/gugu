@@ -66,7 +66,7 @@ export const PhoneSessionBrowser = observer(function PhoneSessionBrowser({ devic
       <BrowserPictureFrame viewport={size} frame={frame}>
         <div ref={picture} className="absolute inset-0" />{annotations.overlay}
       </BrowserPictureFrame>
-      {state === 'live' && error && <p role="alert" className="absolute bottom-4 left-4 rounded-lg bg-background p-2 text-sm">{error}</p>}
+      {state === 'live' && error && <p role="alert" className="absolute bottom-4 left-4 rounded-xl border border-border bg-background p-2 text-sm">{error}</p>}
       {state !== 'live' && <div role={error ? 'alert' : 'status'} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-foreground-muted">
         {error ?? translate(state === 'closed' ? 'browser.sessionUnavailable' : 'browser.preparingSession')}
       </div>}

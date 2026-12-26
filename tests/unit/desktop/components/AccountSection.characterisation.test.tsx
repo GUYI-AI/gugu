@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { clickElement, createReactHarness, selectValue, typeInto } from '../../../support/testHarness'
+import { clickElement, createReactHarness, chooseOption, typeInto } from '../../../support/testHarness'
 import type { AuthUser } from '@/store/auth'
 import { i18n } from '@/i18n'
 import { clearViewState } from '@/lib/viewStateTable'
@@ -126,9 +126,7 @@ it('shows the personal sign-in methods unless the edition puts others in their p
 
 it('requires a description before saving a custom occupation', async () => {
   await harness.render(<Editor />)
-  const occupation = harness.container.querySelector<HTMLSelectElement>('#settings-account-occupation')
-  if (!occupation) throw new Error('Missing occupation editor')
-  await selectValue(occupation, 'other')
+  await chooseOption(i18n.t('account.occupation', { ns: 'settings' }), i18n.t('firstRun.occupation.other', { ns: 'main' }))
   const other = input('[data-testid="settings-account-occupation-other"]')
   expect(other.getAttribute('aria-invalid')).toBe('true')
   await clickElement(button('account.save'))

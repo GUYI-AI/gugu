@@ -1,4 +1,4 @@
-import { ChevronDown, FolderClosed } from '@/lib/icons'
+import { FolderClosed } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import React, { useState } from 'react';
 import {
@@ -80,10 +80,9 @@ export const ProjectSelector = observer(function ProjectSelector({
       autoHighlight
     >
       {trigger ?? (
-        <ComboboxTrigger className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-transparent px-2.5 py-2 text-sm outline-none hover:bg-row-hover data-popup-open:bg-row-selected">
+        <ComboboxTrigger variant="select" className="w-full min-w-0">
           {selectedOption && <ProjectIcon />}
           <ComboboxValue placeholder={translate('createSession.selectProject')} />
-          <ChevronDown className="ml-auto size-4 shrink-0 text-foreground-passive" />
         </ComboboxTrigger>
       )}
       <ComboboxContent className="w-auto min-w-(--anchor-width)">

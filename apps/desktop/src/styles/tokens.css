@@ -2266,6 +2266,7 @@ body.barcode-scanner-active #root {
 /* 图标钮:一种实现。颜色三态来自 .gg-ghost(必须同时挂),这里只定尺寸(sm 28 / md 32 / lg 36;手机上 md / lg 为触控 44)。
    取代 chatPresentation.ICON_BTN(28,4px 圆角)、GHOST_BTN(30,药丸)、mheadIconClass(32 网格)三份副本。 */
 .gg-icon-btn {
+  --button-inset: calc((var(--control-h-md) - var(--icon-md)) / 2);
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
@@ -2274,7 +2275,7 @@ body.barcode-scanner-active #root {
   padding: 0;
   border: 0;
 }
-.gg-icon-btn[data-size='sm'] { width: var(--control-h-sm); height: var(--control-h-sm); }
+.gg-icon-btn[data-size='sm'] { --button-inset: calc((var(--control-h-sm) - var(--icon-sm)) / 2); width: var(--control-h-sm); height: var(--control-h-sm); }
 .gg-icon-btn[data-size='lg'] { width: var(--control-h-lg); height: var(--control-h-lg); }
 /* 手机壳里(IconButton 自己读 useMobileShell,和页面分形态是同一个判断):md / lg 长到触控高度;sm 是行内的
    (附件药丸、卡片角的移除钮),样子不变,点击区由 ::after 撑到触控高度。❌ 再让调用方逐个传「这是手机」——漏一处就是一颗 28px 的钮。

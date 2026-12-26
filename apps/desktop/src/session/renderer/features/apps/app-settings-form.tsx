@@ -77,7 +77,7 @@ export function AppSettingsForm({ manifest, active, hostKey, save: write, id, hi
         </div>;
         return <div key={field.key} className="tool-app-field">
           <label htmlFor={fieldId}>{field.title}</label>
-          {!values ? <Unknown className="h-9 w-full" /> : field.type === 'select' ? <Select items={field.options.map((option) => ({ value: option.value, label: option.title }))}
+          {!values ? <Unknown className="h-8 w-full" /> : field.type === 'select' ? <Select items={field.options.map((option) => ({ value: option.value, label: option.title }))}
             value={typeof values?.[field.key] === 'string' ? values[field.key] as string : null}
             onValueChange={(value) => { if (value !== null) change(field.key, value); }} disabled={saving || !values}>
             <SelectTrigger id={fieldId} aria-describedby={about}><SelectValue /></SelectTrigger>

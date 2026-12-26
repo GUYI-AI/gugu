@@ -869,7 +869,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 render={
                   <Button
                     variant="outline"
-                    className="w-36 justify-start font-normal text-foreground"
+                    className="w-36 justify-start border-[var(--border-strong)] bg-[var(--card)] font-normal text-foreground"
                     data-testid="session-history-filter"
                   />
                 }
@@ -927,7 +927,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 render={
                   <Button
                     variant="outline"
-                    className="w-40 justify-start font-normal text-foreground"
+                    className="w-40 justify-start border-[var(--border-strong)] bg-[var(--card)] font-normal text-foreground"
                     aria-label={translate('sessionHistory.machineFilter')}
                     data-testid="session-history-machine"
                   />

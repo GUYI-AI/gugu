@@ -230,17 +230,6 @@ const GUGU_SKIN_BRIDGE_CSS = `
 .gugu-skin .bg-background-tertiary {
   background-color: var(--sidebar);
 }
-
-/* Home 入口的「卡片式」行(ActionListItem:rounded-lg + bg-background + p-4)以及仓库里
-   同款「卡片行」惯用法(设置页各行、GitHub 连接卡等同一 rounded-lg+bg-background 组合)
-   统一放大到 gugu 的卡片圆角 + 1px 描边,读出「卡片」而不是「按钮」的质感。 */
-.gugu-skin .rounded-lg.bg-background {
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--border-color);
-}
-.gugu-skin .rounded-lg.bg-background:hover {
-  background-color: var(--hover);
-}
 `
 
 // @@@task-web-host — 会话页宿主桥的安装。桌面版:preload 已把 electronAPI 注入 window,什么都不做;

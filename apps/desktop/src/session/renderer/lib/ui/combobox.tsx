@@ -1,6 +1,6 @@
 import { Autocomplete as AutocompletePrimitive } from '@base-ui/react/autocomplete';
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
-import { CheckIcon, XIcon } from '@/lib/icons'
+import { CheckIcon, ChevronDown, XIcon } from '@/lib/icons'
 import * as React from 'react';
 import { useUiPortalContainer, OpenLayer } from '@gugu/session-ui/react/primitives';
 import { Button } from '@renderer/lib/ui/button';
@@ -11,6 +11,7 @@ import {
   InputGroupInput,
 } from '@renderer/lib/ui/input-group';
 import { cn } from '@/lib/cn';
+import { controlShell, controlShellFocusWithin, selectTriggerClassName } from '@/components/ui/variants';
 import { menuRowClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu';
 import { useProbedRef } from '@/lib/overlayOcclusion';
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu';
@@ -24,14 +25,20 @@ function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
   return <ComboboxPrimitive.Value data-slot="combobox-value" {...props} />;
 }
 
-function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Trigger.Props) {
+/** `variant="select"`: a form control, drawn as the closed Select is; without it the caller draws the trigger. */
+function ComboboxTrigger({ className, children, variant, ...props }: ComboboxPrimitive.Trigger.Props & { variant?: 'select' }) {
   return (
     <ComboboxPrimitive.Trigger
       data-slot="combobox-trigger"
-      className={cn("[&_svg:not([class*='size-'])]:size-4", className)}
+      className={cn(variant === 'select' && selectTriggerClassName, "[&_svg:not([class*='size-'])]:size-4", className)}
       {...props}
     >
-      {children}
+      {variant === 'select' ? (
+        <>
+          <span className="flex min-w-0 flex-1 items-center gap-2 truncate text-left">{children}</span>
+          <ChevronDown aria-hidden className="size-4 text-foreground-muted" />
+        </>
+      ) : children}
     </ComboboxPrimitive.Trigger>
   );
 }
@@ -69,7 +76,8 @@ function ComboboxInput({
   return (
     <InputGroup
       className={cn(
-        'w-auto bg-[var(--card)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 has-[[data-slot=input-group-control]:focus-visible]:border-border',
+        // At the head of a popup it is a strip, not a box: its one line is the list's divider and never changes.
+        'w-auto in-data-[slot=combobox-content]:border-[var(--border)]! in-data-[slot=combobox-content]:outline-none!',
         className
       )}
     >
@@ -228,7 +236,8 @@ function ComboboxChips({
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
-        'flex min-h-9 flex-wrap items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--card)] bg-clip-padding px-2.5 py-1.5 text-sm transition-[color,box-shadow] focus-within:border-border-primary has-aria-invalid:border-border-destructive has-data-[slot=combobox-chip]:px-1.5',
+        controlShell, controlShellFocusWithin,
+        'flex h-auto min-h-[var(--control-h-md)] flex-wrap items-center gap-1.5 py-1 has-aria-invalid:border-[var(--danger)] has-data-[slot=combobox-chip]:px-1.5',
         className
       )}
       {...props}

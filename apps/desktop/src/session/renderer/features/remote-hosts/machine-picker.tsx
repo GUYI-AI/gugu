@@ -145,7 +145,7 @@ function MachineLines({ label, meta, muted }: { label: string; meta: ReactNode; 
 
 // 页标题旁那一格:就是托盘里项目选择器那条触发器样式(ghost + 叠色三件套),只把字号放到页面的 text-sm、
 // 高度对齐标题的 28px 行高、字色取页面上的 muted。❌ 另拍一套边框 / 底色。
-const titleTriggerClassName = `${sessionComposerTrayTriggerClassName} h-7 text-sm text-foreground-muted data-popup-open:text-foreground`;
+const titleTriggerClassName = `${sessionComposerTrayTriggerClassName} [--button-inset:8px] h-7 text-sm text-foreground-muted data-popup-open:text-foreground`;
 
 /** The trigger's text: the chosen row's name (the account or a machine), else why nothing is chosen. */
 function triggerLabel(chosen: { label: string } | null | undefined, machineCount: number, translate: ReturnType<typeof useSessionMessages>['translate']) {
@@ -301,7 +301,7 @@ export function MachinePicker({
       className={cn(sidebar
         ? 'flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none hover:bg-row-hover active:bg-row-press focus-visible:bg-row-hover data-popup-open:bg-row-selected'
         : compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName,
-        outlined && 'border border-border bg-background px-3 text-foreground')}
+        outlined && 'border border-[var(--border-strong)] bg-[var(--card)] px-3 text-foreground')}
       data-testid={testId}
       data-size={sidebar ? 'sidebar' : size}
       data-selected-id={selected?.id ?? ''}

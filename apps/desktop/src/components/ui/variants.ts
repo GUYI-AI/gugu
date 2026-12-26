@@ -42,6 +42,31 @@ export const disabledState =
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.58] data-[disabled]:pointer-events-none'
 
 /**
+ * @@@control-shell - the one resting look of everything that holds a value: a select, a searchable select, a text or
+ * number field, a stepper, a search box. Height, surface, edge, corner, text and padding come from here; a call site
+ * only gives the width.
+ */
+export const controlShell = [
+  'box-border h-[var(--control-h-md)] rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--card)] px-2.5',
+  'text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)] placeholder:text-[var(--text-secondary)]',
+  'transition-[border-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none',
+  'hover:border-[color-mix(in_srgb,var(--primary)_45%,var(--border-strong))]',
+  'disabled:cursor-not-allowed disabled:opacity-[0.58] disabled:hover:border-[var(--border-strong)]',
+  'aria-invalid:border-[var(--danger)]',
+].join(' ')
+
+/**
+ * @@@control-focus - a text field being edited has a dark edge, however it was reached. Reached by keyboard it also has
+ * the ring every other control has (tokens.css @@@focus-visible-7333 leaves text inputs out; these put it back).
+ */
+export const controlShellFocus = 'outline-none focus:border-[var(--primary)] aria-invalid:focus:border-[var(--danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus-ring)]'
+/** The same on a shell drawn around the input (a prefix, chips, a clear button beside it). */
+export const controlShellFocusWithin = 'has-[input:focus]:border-[var(--primary)] has-[input:focus-visible:not([data-pointer-focus])]:outline-2 has-[input:focus-visible:not([data-pointer-focus])]:outline-offset-2 has-[input:focus-visible:not([data-pointer-focus])]:outline-solid has-[input:focus-visible:not([data-pointer-focus])]:outline-[var(--focus-ring)]'
+
+/** A closed select, searchable or not: the shell, the value, one chevron at the end. */
+export const selectTriggerClassName = `${controlShell} flex w-fit items-center justify-between gap-[6px] whitespace-nowrap data-placeholder:text-[var(--text-secondary)] [&_svg]:pointer-events-none [&_svg]:shrink-0`
+
+/**
  * 控件通用转场。只动颜色/透明度/亮度,`motion-reduce` 下整体静止。
  *
  * @@@button-transition-unlayered - 这里的 `!` 不是偷懒:tokens.css 的

@@ -6,6 +6,7 @@ import { Avatar } from '../Avatar'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { SettingsChoice } from './SettingsChoice'
 import { Button } from '../ui/Button'
+import { Field } from '../ui/Field'
 import { LogOut } from '@/lib/icons'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { useTranslation } from 'react-i18next'
@@ -48,10 +49,10 @@ function AccountBioField({ mobile, value, placeholder, onChange, onKeyDown }: {
   onChange: (value: string) => void
   onKeyDown: React.KeyboardEventHandler<HTMLInputElement>
 }) {
-  const field = { id: 'settings-account-bio', className: 'gg-settings-input window-no-drag-region', value, placeholder }
+  const field = { id: 'settings-account-bio', className: 'window-no-drag-region', value, placeholder }
   return mobile
     ? <textarea {...field} rows={2} onChange={event => onChange(event.target.value)} />
-    : <input {...field} data-field="wide" onKeyDown={onKeyDown} onChange={event => onChange(event.target.value)} />
+    : <Field.Input {...field} data-field="wide" onKeyDown={onKeyDown} onChange={event => onChange(event.target.value)} />
 }
 
 export function AccountSection({ user, updateUser, logout, mobile = false }: AccountSectionProps) {
@@ -170,7 +171,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     title={<label htmlFor="settings-account-occupation">{t('account.occupation')}</label>}
     description={occupation.kind === 'ready' && refreshFailure(settingsRow) ? <RefreshFailed reading={settingsRow} /> : undefined}
     control={occupation.kind !== 'ready' ? (
-      occupation.kind === 'unknown' ? <Unknown className="h-8 w-full max-w-xs" /> : (
+      occupation.kind === 'unknown' ? <Unknown className="h-8 w-full" /> : (
         <ReadFailed kind="item" className="min-h-9 items-center" message={t('account.occupationUnread')} onRetry={retryOf(settingsRow)} />
       )
     ) : (
@@ -193,8 +194,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           }}
         />
         {occupation.draft?.key === 'other' ? (
-          <input
-            className="gg-settings-input window-no-drag-region"
+          <Field.Input
+            className="window-no-drag-region"
             data-field="wide"
             data-testid="settings-account-occupation-other"
             maxLength={OCCUPATION_OTHER_MAX}
@@ -248,9 +249,9 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
         layout="field"
         title={<label htmlFor="settings-account-name">{t('account.name')}</label>}
         control={(
-          <input
+          <Field.Input
             id="settings-account-name"
-            className="gg-settings-input window-no-drag-region"
+            className="window-no-drag-region"
             data-field="wide"
             value={nickname}
             onChange={e => updateDraft({ nickname: e.target.value })}

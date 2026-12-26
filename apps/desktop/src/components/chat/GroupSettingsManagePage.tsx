@@ -1,3 +1,5 @@
+import { cn } from '@/lib/cn'
+import { controlShell, controlShellFocus } from '../ui/variants'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -8,7 +10,6 @@ import { SettingsNavRow, SettingsSelectRow, SettingsToggleRow } from './groupSet
 import { Unknown } from '../ui/Unknown'
 import {
   settingsCenteredRowStyle,
-  settingsInputStyle,
   settingsMutedTextStyle,
   settingsRowLabelStyle,
   settingsSectionLabelStyle,
@@ -102,11 +103,10 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
             aria-label={t('group.settings.memberLimit')}
             value={maxMembersDraft}
             onChange={(event) => setMaxMembersDraft(event.target.value)}
-            className="gg-room-number"
+            className={cn('gg-room-number w-16 text-right', controlShell, controlShellFocus)}
             aria-invalid={limitInvalid || undefined}
             onBlur={commitMaxMembers}
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
-            style={settingsInputStyle}
           />
         </div>
       </div>

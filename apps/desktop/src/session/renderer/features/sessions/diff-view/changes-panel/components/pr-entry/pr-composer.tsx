@@ -231,7 +231,7 @@ export const PrComposer = observer(function PrComposer({
           <Input
             aria-label={translate('pr.title')}
             placeholder={translate('pr.titlePlaceholder')}
-            className="text-xs font-medium"
+            className="font-medium"
             value={title}
             disabled={composer.creating}
             onChange={(event) => composer.setTitle(event.target.value)}
@@ -239,7 +239,7 @@ export const PrComposer = observer(function PrComposer({
           <Textarea
             aria-label={translate('pr.description')}
             placeholder={translate('pr.composer.descriptionPlaceholder')}
-            className="max-h-60 min-h-28 resize-y text-xs"
+            className="max-h-60 min-h-28 resize-y"
             rows={6}
             value={composer.body}
             disabled={composer.creating}

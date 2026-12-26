@@ -225,8 +225,8 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
               secretMark(t, label, secret, value => updateField(index, { secret: value })),
               <IconButton key="remove" size="sm" aria-label={t('passwords.removeField', { name: label })} onClick={() => setFields(list => list.filter((_, at) => at !== index))}><Trash /></IconButton>)} />
         })}
-        <SettingsRow title={<div className="-ml-2 flex gap-1">
-          <Button variant="ghost" size="sm" onClick={() => setFields(list => [...list, { id: crypto.randomUUID(), name: '', value: '', secret: true }])}><Plus size={14} aria-hidden="true" />{t('passwords.addField')}</Button>
+        <SettingsRow title={<div className="flex gap-1">
+          <Button variant="ghost" size="sm" className="ml-[calc(-1*var(--button-inset))]" onClick={() => setFields(list => [...list, { id: crypto.randomUUID(), name: '', value: '', secret: true }])}><Plus size={14} aria-hidden="true" />{t('passwords.addField')}</Button>
           {!login && <Button variant="ghost" size="sm" onClick={() => setLogin(true)}><Plus size={14} aria-hidden="true" />{t('passwords.addLogin')}</Button>}
         </div>} />
       </SettingsGroup>

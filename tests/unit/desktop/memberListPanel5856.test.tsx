@@ -21,7 +21,7 @@ import type { DisplayIdentity } from '../../../apps/desktop/src/lib/displayIdent
 import type { ContactUser } from '../../../packages/core/src/shared/types/contacts'
 import type { AccountRevisionListener } from '../../../apps/desktop/src/lib/account/accountLog'
 import type { ChatContextValue } from '../../../apps/desktop/src/store/chatContext'
-import { createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto } from '../../support/testHarness'
+import { chooseOption, createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto } from '../../support/testHarness'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { setAgentDisplayStatusOverride, clearAgentDisplayStatusOverrides } from '../../support/agentDisplayStatusTestDouble'
 import { setAgentModelNameOverride, setAgentEngineOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
@@ -425,7 +425,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     seedSettings()
     await renderSettings(true)
     expect(inputs()).toHaveLength(1)
-    expect(harness.container.querySelector('select')).toBeNull()
+    expect(harness.container.querySelector('[role="combobox"]')).toBeNull()
     expect(harness.container.textContent).not.toContain('话题阈值')
     expect(listTopics).not.toHaveBeenCalled()
     expect(getSettings).not.toHaveBeenCalledWith('topic-1')
@@ -543,8 +543,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
   it('服务端拒绝管理的话题只读，但能读取独立值', async () => {
     seedSettings()
     await renderSettings()
-    const select = harness.container.querySelector('select')!
-    await act(async () => { select.value = 'topic-2'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+    await chooseOption('话题阈值', '发布讨论')
     expect(inputs()).toHaveLength(0)
     expect(harness.container.querySelector('[data-agent-flood-effective="4"]')).toBeTruthy()
     expect(updateSettings).not.toHaveBeenCalled()

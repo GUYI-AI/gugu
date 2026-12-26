@@ -61,7 +61,7 @@ const AutomationSettingsDetailView = observer(function AutomationSettingsDetailV
     <div className="flex h-full flex-col" data-testid="automation-detail-pending">
       <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={props.onClose} />
       <div className="flex flex-col gap-2 px-4">
-        <Unknown className="h-9 w-full" />
+        <Unknown className="h-8 w-full" />
         <Unknown className="h-8 w-full rounded-lg" />
         <Unknown className="my-2 h-8 w-48" />
       </div>

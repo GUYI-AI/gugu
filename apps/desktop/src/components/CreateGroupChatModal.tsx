@@ -59,7 +59,7 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   const members = draft.step === 'members'
   const groupNameInput = <Field.Input value={draft.name} onChange={(event) => setDraft((d) => ({ ...d, name: event.target.value }))} autoFocus={!mobile}
     onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); next() } }}
-    className="min-h-[var(--control-h-xl)] flex-1" data-testid="create-group-name" />
+    className="flex-1" data-testid="create-group-name" />
   return (
     <Sheet open={open} onClose={onClose} focusFrame={mobile} onClosed={() => { setDraft(freshDraft()); onClosed?.() }}
       {...(members ? MEMBER_PICKER_SHEET : NAME_SHEET)} testId="create-group-modal" ariaLabel={t('createGroup.title')}>

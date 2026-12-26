@@ -41,7 +41,7 @@ import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
 import { Unknown } from '@/components/ui/Unknown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
-import { Check, ChevronDownIcon, ChevronRightIcon, Eye, EyeOff, Sparkles, X } from '@/lib/icons';
+import { Check, ChevronRightIcon, Eye, EyeOff, Sparkles, X } from '@/lib/icons';
 import { IconButton } from '@/components/ui/IconButton';
 import { SettingsNote } from './SettingsPrimitives';
 import './ModelSettings.css';
@@ -722,9 +722,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       <Combobox value={presetId || null} disabled={busy} items={[{ label: null, items: providerIds }]}
         itemToStringLabel={labelOf} onValueChange={id => { if (id && id !== presetId) chooseProvider(id); }}>
         <ComboboxTrigger data-testid="custom-model-provider" aria-label={label}
-          className="gg-model-select-trigger flex w-full items-center justify-between rounded-md border border-border-1 bg-transparent text-left text-sm hover:border-border-2">
+          variant="select" className="w-full">
           {providerLabel(presetId)}
-          <ChevronDownIcon aria-hidden="true" className="pointer-events-none size-4 text-foreground-muted" />
         </ComboboxTrigger>
         <ComboboxContent className="min-w-(--anchor-width)">
           <ComboboxInput showTrigger={false} placeholder={translate('customModels.searchProviders')} />

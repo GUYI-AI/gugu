@@ -106,14 +106,11 @@ export function GeneralSection() {
         />
         {/* Appearance: the label on top, its options below (designer 12-12).
             The choice follows the preference: a system preference that resolves to light still selects System. */}
-        <SettingsRow className="gg-phone-appearance" title={themeLabel} stack control={mobile ? (
-          <div className="w-full min-w-0 [&_.gg-segtabs]:flex-wrap [&_.gg-segtab]:min-h-[var(--control-h-touch)]">
+        <SettingsRow className="gg-phone-appearance" title={themeLabel} stack control={
+          <div className={mobile ? 'w-full min-w-0 [&_.gg-segtabs]:flex-wrap [&_.gg-segtab]:min-h-[var(--control-h-touch)]' : undefined}>
             <SegmentedTabs ariaLabel={themeLabel} value={themePreference} onChange={setTheme} items={themeChoices} />
           </div>
-        ) : <div role="radiogroup" aria-label={themeLabel} className="flex gap-[var(--spacing-xs)]">
-          {themeChoices.map(item => <Button key={item.value} variant="option" size="sm" role="radio"
-            aria-checked={themePreference === item.value} onClick={() => setTheme(item.value)}>{item.label}</Button>)}
-        </div>} />
+        } />
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.general.composerHints')} data-testid="settings-general-hints">
