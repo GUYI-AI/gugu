@@ -12,9 +12,6 @@ import { codexSessionBundleDescriptor } from './codex/session-bundle';
 import { kimiSessionBundleDescriptor } from './kimi/session-bundle';
 import { qwenSessionBundleDescriptor } from './qwen/session-bundle';
 
-// The expectations include the person's settings being copied, which the China build leaves out.
-vi.mock('@gugu/core/shared/region', () => ({ CN_BUILD: false }));
-
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
@@ -893,6 +890,38 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     await install(home, engine, { tool: true });
     await sync(home);
     expect(await loaded(home, engine)).toEqual(['tool']);
+  });
+
+  it.each(['claude', 'codex', 'kimi'] as const)('keeps a reinstalled %s plugin for review after a prior disable', async engine => {
+    const home = await current(engine);
+    await install(home, engine, { tool: false });
+    await sync(home);
+    await install(home, engine, {});
+    await sync(home);
+    await install(home, engine, { tool: true });
+    await sync(home);
+    expect(await loaded(home, engine)).toEqual([]);
+    expect(Object.values(await pluginStates(home))).toEqual(['bothChanged']);
+    const entry = (await diffAgentHome(home)).entries.find(row => row.group === 'plugins')!;
+    await reimportAgentHome(home, new Set([entry.id]), new Map([[entry.id, entry.revision]]));
+    expect(await loaded(home, engine)).toEqual(['tool']);
+  });
+
+  it.each(['folder', 'version', 'content'])('keeps the installed files until the terminal %s is available again', async part => {
+    const home = await current('codex');
+    const directory = 'plugins/cache/market/tool';
+    const file = directory + '/1.0.0/skills/use/SKILL.md';
+    const target = part === 'folder' ? directory : part === 'version' ? directory + '/1.0.0' : file;
+    const original = await text(home.configRoot, file);
+    const from = join(home.userConfigRoot, target), away = join(dirname(home.userConfigRoot), 'away');
+    await rename(from, away);
+    await sync(home);
+    expect(await text(home.configRoot, file)).toBe(original);
+    expect((await diffAgentHome(home)).issues).toContainEqual({ path: 'tool@market', reason: 'unreadable' });
+    await rename(away, from);
+    await put(home.userConfigRoot, file, 'updated');
+    await sync(home);
+    expect(await text(home.configRoot, file)).toBe('updated');
   });
 
   describe.each(rows)('%s', (_name, engine, imported) => {

@@ -112,6 +112,16 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
   return provider
 }
 
+/** The page may include remote homes. Automatic sync supplies this computer's inventory only. */
+export function additionalTerminalApps(homes: readonly Pick<AgentHomeScan, 'providerId' | 'name'>[], providers: readonly ImportProvider[]) {
+  const covered = new Set(providers.flatMap(({ agentHome }) => agentHome ? [agentHome] : []))
+  const names = new Map<string, string>()
+  for (const { providerId, name } of homes) {
+    if (!covered.has(providerId) && !names.has(providerId)) names.set(providerId, name)
+  }
+  return [...names].sort()
+}
+
 /**
  * A CLI whose only importable part here is its terminal configuration (Kimi, Qwen): an app row of its own, with that one
  * category. One provider per CLI, so the groups its last scan offered stay with it.

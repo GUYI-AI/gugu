@@ -3,12 +3,30 @@ import { i18n } from '@/i18n'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client'
 import { rendererLogger } from '@/lib/log'
-import { importProviders } from './import-providers'
+import { agentConfigImportHomes } from '@renderer/features/settings/subscriptions/ensure-agent-home'
+import { importProviders, type ImportProvider } from './import-providers'
+import { additionalTerminalApps, terminalAppProvider } from './terminal-configuration-provider'
 import { enqueueImport } from './import-queue'
 
 const INTERVAL = 10 * 60_000
 const log = rendererLogger('data-import-sync')
 const activeScans = new Set<string>()
+
+function connected(sources: readonly string[], provider: ImportProvider): boolean {
+  return sources.includes(provider.id) || !!provider.sourceId && sources.includes(provider.sourceId)
+}
+
+async function localProviders(sources: readonly string[], configuration: boolean) {
+  if (!configuration || sources.every(id => importProviders.some(provider => provider.id === id || provider.sourceId === id))) return importProviders
+  try {
+    const homes = await agentConfigImportHomes.reread(null)
+    const apps = additionalTerminalApps(homes, importProviders).map(([cli, name]) => terminalAppProvider(cli, name))
+    return [...importProviders, ...apps]
+  } catch (error) {
+    log.warn({ error }, 'Could not read local terminal import sources')
+    return importProviders
+  }
+}
 
 export async function syncImports(ownerId: string, signal?: AbortSignal): Promise<void> {
   const stillSignedIn = () => !signal?.aborted && sessionCoordinator.getSnapshot().user?.id === ownerId
@@ -19,11 +37,11 @@ export async function syncImports(ownerId: string, signal?: AbortSignal): Promis
     const preferences = settings.owners[ownerId]
     if (!preferences?.automatic || !stillSignedIn()) return
     const t = i18n.getFixedT(null, 'main')
-    for (const provider of importProviders) {
+    const providers = await localProviders(preferences.sources, syncCategoryEnabled(preferences.categories, 'configuration'))
+    for (const provider of providers) {
       if (!stillSignedIn()) break
-      const connected = preferences.sources.includes(provider.id) || !!provider.sourceId && preferences.sources.includes(provider.sourceId)
       const selected = syncCategoryEnabled(preferences.categories, provider.category)
-      if (!provider.supportsAutomaticSync || !connected || !selected) continue
+      if (!provider.supportsAutomaticSync || !connected(preferences.sources, provider) || !selected) continue
       try {
         let reading = await provider.scan(null)
         while (reading?.pending && stillSignedIn()) {
@@ -34,7 +52,7 @@ export async function syncImports(ownerId: string, signal?: AbortSignal): Promis
         const latest = await fetchAppSettingValue('dataImport')
         const latestPreferences = latest.owners[ownerId]
         if (!latestPreferences?.automatic || !stillSignedIn()) break
-        if (!syncCategoryEnabled(latestPreferences.categories, provider.category)) continue
+        if (!connected(latestPreferences.sources, provider) || !syncCategoryEnabled(latestPreferences.categories, provider.category)) continue
         if (reading?.count && !reading.manualOnly) enqueueImport(ownerId, {
           provider, automatic: true, seen: latestPreferences.categoryAttempts?.[provider.id],
           devices: [{ deviceId: null, deviceName: t('settings.dataImport.thisComputer'), count: reading.count }],

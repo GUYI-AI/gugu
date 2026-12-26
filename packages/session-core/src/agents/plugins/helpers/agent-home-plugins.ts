@@ -69,6 +69,12 @@ export const pluginHash = (parts: readonly PluginPart[]) =>
 export const pluginContains = (parts: readonly PluginPart[], held: readonly PluginPart[]) =>
   held.every((mine) => parts.some((part) => part.key === mine.key && digest(part) === digest(mine)));
 
+/** A registered plugin can be between downloads. A folder with only empty directories has no payload either. */
+export function missingPluginFiles(parts: readonly PluginPart[], held: readonly PluginPart[]): boolean {
+  const populated = (part: PluginPart) => part.kind === 'files' && compared(part.entries).some(entry => entry.hash !== 'directory');
+  return held.some(current => populated(current) && !parts.some(part => part.key === current.key && populated(part)));
+}
+
 function repoint(value: unknown, moves: PluginRoot['moves']): unknown {
   if (typeof value === 'string') {
     const move = moves.find(([from]) => value === from || value.startsWith(from + sep));

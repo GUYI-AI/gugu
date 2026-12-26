@@ -21,7 +21,7 @@ export * from './agent-home-migration';
 export * from './agent-home-history';
 import { directoryLinkType } from './directory-link';
 import { disk, FILE_LIMIT, linkType, makeDirectory, missing, noLinks, object, parseDocument, replaceFile, snapshot, sorted, stable } from './agent-home-files';
-import { pluginContains, pluginHash, pluginItemId, pluginItemName, readPlugins, switchedOn, switchState, writePlugin, writePluginRecords, type PluginPart, type PluginRoot } from './agent-home-plugins';
+import { missingPluginFiles, pluginContains, pluginHash, pluginItemId, pluginItemName, readPlugins, switchedOn, switchState, writePlugin, writePluginRecords, type PluginPart, type PluginRoot } from './agent-home-plugins';
 import { AGENT_HOME_NOT_IMPORTED } from '../../../workspace-server/agent-config/homes';
 
 export const AGENT_HOME_MARKER = '.gugu-agent-home.json';
@@ -471,9 +471,10 @@ const UNINSTALLED = hash('uninstalled');
  * @@@switch-off - what the terminal switches off or uninstalls is switched off in Gugu too while the switch Gugu last
  * agreed with it was on, whatever else was changed there; the files and what was changed in them stay.
  */
-function switchesOff(marker: AgentHomeMarker, name: string, state: AgentHomeDiffState): boolean {
-  // A change that already follows replaces the plugin whole, switched off with it.
-  return marker.switches?.[name] === true && state !== 'userChanged';
+function switchesOff(marker: AgentHomeMarker, name: string, state: AgentHomeDiffState,
+  parts: PluginPart[] | undefined, held: PluginPart[]): boolean {
+  // A complete update includes the switch. Otherwise apply just the switch and keep the installed files.
+  return marker.switches?.[name] === true && (state !== 'userChanged' || !!parts && missingPluginFiles(parts, held));
 }
 
 const enablementDeclarations = (home: ResolvedAgentHome) => pluginDeclarations(home).filter(({ spec }) => spec.enablement);
@@ -613,6 +614,9 @@ async function managedPluginState(home: ResolvedAgentHome, name: string, parts: 
   // Records an earlier import left naming the terminal's directories are no difference.
   // Nor is one switched on on both sides that Gugu has no files of: it never loaded there.
   const declarations = pluginDeclarations(home);
+  if (parts && switchedOn(declarations, parts) && missingPluginFiles(parts, held)) {
+    throw new Error('Plugin files are not available for ' + name);
+  }
   const onlyAdds = !!parts && (pluginContains(parts, await managedPlugin(home, name, await pluginMoves(home)))
     || !held.some((part) => part.kind === 'files') && switchedOn(declarations, held) && switchedOn(declarations, parts));
   return { managedHash: pluginHash(held), onlyAdds, held };
@@ -1092,12 +1096,14 @@ function diffEntry(
   },
 ): AgentHomeDiffEntry | undefined {
   let base = marker.files[id];
+  // The registry was read successfully. Remember the uninstall even if the previous sync already turned it off.
+  if (plugin && !item && base && marker.switches?.[path] === false) base = marker.files[id] = UNINSTALLED;
   const uncertain = !base && marker.legacyBaseline === true;
   const declarations = pluginDeclarations(home);
   const turnedOff = plugin && switchedOn(declarations, managed.held) && !switchedOn(declarations, item?.parts ?? []);
   const state = entryState(item?.hash, base, managed, uncertain);
   if (plugin && state === 'bothChanged' && !base && marker.groups.includes(group)) base = marker.files[id] = NOT_AGREED;
-  const off = turnedOff && switchesOff(marker, path, state);
+  const off = turnedOff && switchesOff(marker, path, state, item?.parts, managed.held);
   // With none of these the plugin is only remembered as switched on: there is nothing to compare.
   if (!item && !base && !off) return;
   return { id, path, group, ...(off ? { state: 'userChanged', switchOff: true, ...(item ? {} : { uninstalled: true as const }) } : { state }),

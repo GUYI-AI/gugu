@@ -9,7 +9,7 @@ import { DataImportSection } from './DataImportSection'
 import { agentConfigImportHomes } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { useExternalImportProviders } from './use-external-import-providers'
 import { importProviders } from './import-providers'
-import { terminalAppProvider } from './terminal-configuration-provider'
+import { additionalTerminalApps, terminalAppProvider } from './terminal-configuration-provider'
 import { LOCAL_DEVICE_SCOPE, settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import { machineRoster } from '@renderer/features/remote-hosts/device-scope-picker'
 
@@ -43,11 +43,7 @@ export const DesktopDataImportSection = observer(function DesktopDataImportSecti
  */
 function useTerminalApps(machine: string | null) {
   const homes = useReplicas(agentConfigImportHomes, machine ? [[null], [machine]] : [[null]])
-  const covered = new Set(importProviders.flatMap(({ agentHome }) => agentHome ? [agentHome] : []))
-  const names = new Map<string, string>()
-  for (const reading of homes) if (reading.state === 'value') for (const home of reading.value) {
-    if (!covered.has(home.providerId) && !names.has(home.providerId)) names.set(home.providerId, home.name)
-  }
-  const key = JSON.stringify([...names].sort())
+  const available = homes.flatMap(reading => reading.state === 'value' ? reading.value : [])
+  const key = JSON.stringify(additionalTerminalApps(available, importProviders))
   return useMemo(() => (JSON.parse(key) as [string, string][]).map(([cli, name]) => terminalAppProvider(cli, name)), [key])
 }
