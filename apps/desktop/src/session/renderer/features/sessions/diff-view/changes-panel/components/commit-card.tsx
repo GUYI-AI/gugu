@@ -1,6 +1,7 @@
 import { CheckCircle } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { isValidGitIdentity } from '@gugu/session-core/session-record/contract';
+import type { GitWorktreeCommitError } from '@shared/core/git/rpc';
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { notify } from '@/lib/notices';
@@ -29,6 +30,8 @@ type CommitPhase =
   | 'committed'
   | 'pushing'
   | 'pushed';
+
+type CommitAction = 'commit' | 'commit-push' | 'commit-pr';
 
 interface CommitCardProps {
   autoStage?: boolean;
@@ -70,7 +73,6 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     const result = await git.stageAllFiles();
     if (!result.success) {
       notify({ title: vcsFailureText('stage', result.error, translate, 'changes.stageFailed'), tier: 'error' });
-      changesView.release();
       setPhase('idle');
       return false;
     }
@@ -81,13 +83,12 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
   const undoStage = async () => {
     if (!autoStage) return;
     await git.unstageAllFiles();
-    changesView.release();
   };
 
   /** 提交被拒是因为那台机器上的 git 没有署名:把填署名那一格摆出来(默认填这台电脑上 git 的署名),返回 true。 */
-  const askIdentityIfNeeded = (error: unknown, push: boolean): boolean => {
-    if ((error as { code?: string }).code !== 'identity_unknown' || !backend.setGitIdentity) return false;
-    setIdentity({ push, name: '', email: '', error: null });
+  const askIdentityIfNeeded = (error: GitWorktreeCommitError, action: CommitAction): boolean => {
+    if (error.type !== 'identity_unknown' || !backend.setGitIdentity) return false;
+    setIdentity({ action, name: '', email: '', error: null });
     void rpc.gitRepository.localIdentity().then(
       (local) => setIdentity((current) => (current && !current.name && !current.email ? { ...current, ...local } : current)),
       () => undefined
@@ -110,7 +111,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       return;
     }
     setIdentity(null);
-    await (identity.push ? doCommitAndPush() : doCommit());
+    await run(identity.action);
   };
 
   /** What was just committed is what a pull request would carry: where the form shows, its section opens on it. */
@@ -119,16 +120,18 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (openable && changesView.prComposerFor(openable.branch).shows({ hasPr, ownCommits: 1 })) changesView.showPrComposer();
   };
 
-  const doCommit = async () => {
+  /** Stages, where 提交 does that by itself, and commits. false: nothing was committed, and the page says why or asks. */
+  const commit = async (action: CommitAction): Promise<boolean> => {
     setPhase('committing');
-    if (!(await stageAllIfNeeded())) return;
+    if (!(await stageAllIfNeeded())) return false;
     const result = await git.commit(fullMessage);
     if (!result.success) {
       await undoStage();
       setPhase('idle');
-      if (askIdentityIfNeeded(result.error, false)) return;
-      notify({ title: vcsFailureText('commit', result.error, translate, 'changes.commitFailed'), tier: 'error' });
-      return;
+      if (!askIdentityIfNeeded(result.error, action)) {
+        notify({ title: vcsFailureText('commit', result.error, translate, 'changes.commitFailed'), tier: 'error' });
+      }
+      return false;
     }
     changesView.release();
     setCommitMessage('');
@@ -136,75 +139,47 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!autoStage) {
       changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
     }
-    setPhase('commit-only-done');
-    showPullRequestForm();
-    setTimeout(() => setPhase('idle'), 3000);
+    return true;
   };
 
-  const doCommitAndPush = async () => {
-    setPhase('committing');
-    if (!(await stageAllIfNeeded())) return;
-    const commitResult = await git.commit(fullMessage);
-    if (!commitResult.success) {
-      await undoStage();
+  const commitThen = async (action: CommitAction) => {
+    if (!(await commit(action))) return;
+    if (action === 'commit-pr') {
       setPhase('idle');
-      if (askIdentityIfNeeded(commitResult.error, true)) return;
-      notify({ title: vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed'), tier: 'error' });
+      changesView.prComposerFor(branchName ?? '').requestDraft();
+      changesView.showPrComposer();
       return;
     }
-    changesView.release();
-    setCommitMessage('');
-    setDescription('');
-    if (!autoStage) {
-      changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
+    if (action === 'commit') {
+      setPhase('commit-only-done');
+    } else {
+      setPhase('committed');
+      await new Promise((r) => setTimeout(r, 1000));
+      setPhase('pushing');
+      const pushResult = await git.push();
+      if (!pushResult.success) {
+        notify({ title: translate('changes.pushFailed', { detail: formatPushErrorDetail(pushResult.error, translate) }), tier: 'error' });
+        setPhase('idle');
+        return;
+      }
+      setPhase('pushed');
     }
-    setPhase('committed');
-    await new Promise((r) => setTimeout(r, 1000));
-    setPhase('pushing');
-    const pushResult = await git.push();
-    if (!pushResult.success) {
-      notify({ title: translate('changes.pushFailed', { detail: formatPushErrorDetail(pushResult.error, translate) }), tier: 'error' });
-      setPhase('idle');
-      return;
-    }
-    setPhase('pushed');
     showPullRequestForm();
     setTimeout(() => setPhase('idle'), 3000);
-  };
-
-  const doCommitAndCreatePr = async () => {
-    setPhase('committing');
-    if (!(await stageAllIfNeeded())) return;
-    const commitResult = await git.commit(fullMessage);
-    if (!commitResult.success) {
-      await undoStage();
-      notify({ title: vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed'), tier: 'error' });
-      setPhase('idle');
-      return;
-    }
-    changesView.release();
-    setCommitMessage('');
-    setDescription('');
-    if (!autoStage) {
-      changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
-    }
-    setPhase('idle');
-    changesView.prComposerFor(branchName ?? '').requestDraft();
-    changesView.showPrComposer();
   };
 
   /** However it ends, the page goes back to showing what git says. */
-  const settled = (work: Promise<void>) => work.finally(() => changesView.release());
+  const run = (action: CommitAction) => commitThen(action).finally(() => changesView.release());
 
   const actions: SplitButtonAction[] = [
-    { value: 'commit', label: translate('changes.commit'), action: () => void settled(doCommit()) },
-    ...(canPush ? [{ value: 'commit-push', label: translate('changes.commitAndPush'), action: () => void settled(doCommitAndPush()) }] : []),
+    { value: 'commit', label: translate('changes.commit'), action: () => void run('commit') },
+    ...(canPush ? [{ value: 'commit-push', label: translate('changes.commitAndPush'), action: () => void run('commit-push') }] : []),
     ...(canCreatePr
       ? [
           {
             value: 'commit-pr',
             label: translate('changes.commitAndCreatePr'),
-            action: () => void settled(doCommitAndCreatePr()),
+            action: () => void run('commit-pr'),
           },
         ]
       : []),
@@ -250,9 +225,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
           className="w-full"
           disabled={!commitMessage.trim()}
           defaultValue={effectiveAction}
-          onValueChange={(value) =>
-            diffView.setCommitAction(value as 'commit' | 'commit-push' | 'commit-pr')
-          }
+          onValueChange={(value) => diffView.setCommitAction(value as CommitAction)}
         />
       )}
       {phase === 'committing' && (
@@ -277,7 +250,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
   );
 });
 
-type IdentityDraft = { push: boolean; name: string; email: string; error: string | null };
+type IdentityDraft = { action: CommitAction; name: string; email: string; error: string | null };
 
 function GitIdentityForm({
   draft,
@@ -329,7 +302,7 @@ function GitIdentityForm({
             {translate('changes.identity.cancel')}
           </Button>
           <Button size="xs" onClick={onSave}>
-            {translate(draft.push ? 'changes.identity.saveAndPush' : 'changes.identity.save')}
+            {translate(draft.action === 'commit-push' ? 'changes.identity.saveAndPush' : 'changes.identity.save')}
           </Button>
         </div>
       )}
