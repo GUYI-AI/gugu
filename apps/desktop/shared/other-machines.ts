@@ -12,15 +12,15 @@ export type OtherMachines = {
   appSpawn(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppSpawnAction): Promise<{ agentId: string }>;
   /**
    * 别的机器上的会话(界面那份列表的整行);够不着的报在 unreached。`since` 之前就离线的机器不报,null = 都报。
-   * 同一台几秒内问过就用那一次的;`fresh` = 现问。`listsAgents` = 那台的行带 agent(老宿主不带)。
+   * 同一台几秒内问过就用那一次的;`fresh` = 现问。
    */
   sessions(since: string | null, options?: { fresh?: boolean }): Promise<{
-    sessions: Array<{ deviceId: string; label: string; session: SessionpageSessionSummary; listsAgents: boolean }>;
+    sessions: Array<{ deviceId: string; label: string; session: SessionpageSessionSummary }>;
     unreached: UnreachedMachine[];
   }>;
   /** The machine one session is on: the first machine to list it (the rest are not waited for); null when none does. */
   sessionHome(sessionId: string): Promise<{
-    found: { deviceId: string; label: string; session: SessionpageSessionSummary; listsAgents: boolean } | null;
+    found: { deviceId: string; label: string; session: SessionpageSessionSummary } | null;
     unreached: UnreachedMachine[];
   }>;
   archive(deviceId: string, sessionId: string, removeSocialIdentity?: boolean): Promise<void>;

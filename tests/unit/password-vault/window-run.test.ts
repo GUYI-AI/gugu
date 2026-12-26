@@ -29,7 +29,7 @@ vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault', ()
 }))
 vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => h.stopping,
   RUN_RESULT_LOST: '它可能已经跑了一部分',
-  passwordRunStarting: async (requestId: string) => { if (h.unremembered) throw new Error('database is locked'); h.starting.push(requestId) },
+  passwordRunStarting: async (_sessionId: string, requestId: string) => { if (h.unremembered) throw new Error('database is locked'); h.starting.push(requestId) },
   openPasswordRequest: async (view: PasswordRequestView, reject: () => Promise<void>, unanswered: () => boolean, gone: () => Promise<void>) => { h.asks.push({ view, reject, unanswered, gone }) } }))
 import * as window from '../../../apps/desktop/electron/password-vault/beta-host'
 import { mayRunPasswordCommand } from '../../../apps/desktop/electron/password-vault/account-runs'

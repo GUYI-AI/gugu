@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { defaultChatTranslator, type ChatTranslator } from '../localization';
 import { enUSMessages, zhCNMessages } from '../../../../apps/desktop/src/session/renderer/localization/messages';
-import { toolRunLabel } from './tool-run';
+import { tallyToolRun, toolRunLabel } from './tool-run';
+import type { ToolNode } from '../model';
 
 const from = (messages: Record<string, string>): ChatTranslator => (key, values) =>
   (messages[key] ?? defaultChatTranslator(key, values)).replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? `{${name}}`));
@@ -14,4 +15,10 @@ it.each([
   ['package default', defaultChatTranslator, { read: 1, edit: 2 }, '1 file read, 2 files edited'],
 ] as const)('words a %s tally compactly', (_, translate, tally, label) => {
   expect(toolRunLabel(tally, translate)).toBe(label);
+});
+
+it("counts a file a phone agent opened as a file read, and another server's tool of that name as an MCP tool", () => {
+  const call = (server: string) => ({ kind: 'mcp-tool-call', id: 'f', seq: 0, toolCallId: 'f', title: 'phone_file_read', server, tool: 'phone_file_read', status: 'done' }) as ToolNode;
+  expect(tallyToolRun([call('gugu')], true)).toEqual({ read: 1 });
+  expect(tallyToolRun([call('other')], true)).toEqual({ mcp: 1 });
 });

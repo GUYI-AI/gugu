@@ -39,6 +39,8 @@ function manualInstall(id: 'path' | 'cli', value: string): Installation {
 
 const installations: Installation[] = []
 const setUsedCalls: unknown[] = []
+const installCalls: unknown[] = []
+let installSucceeds = true
 
 const vm = {
   data: null,
@@ -60,7 +62,10 @@ const vm = {
   installingRegistry: undefined,
   updatingMethod: undefined,
   uninstallingMethod: undefined,
-  install: async () => {},
+  install: async () => {
+    installCalls.push(true)
+    return installSucceeds
+  },
   update: async () => {},
   uninstall: async () => {},
   setUsed: async (selection: unknown) => {
@@ -104,6 +109,8 @@ afterEach(() => {
   vm.statusFailure = null
   installations.length = 0
   setUsedCalls.length = 0
+  installCalls.length = 0
+  installSucceeds = true
 })
 
 function mount(): void {
@@ -230,4 +237,62 @@ it('读到过的安装情况再读没成:照旧画着,旁边说一句、带重�
   mount()
   await until('the failure is said', () => host.querySelector('[data-refresh-failed]') != null)
   expect(host.querySelector('[data-refresh-failed] button')).not.toBeNull()
+})
+
+const named = () => ({ ...manualInstall('cli', 'my-wrapper'), latestVersion: '2.0.0', updateAvailable: true })
+const switchButton = () => page.getByRole('button', { name: 'Install and switch', exact: true })
+const dialog = () => page.getByTestId('agent-switch-confirmation')
+
+it.each([
+  ['装好了才换过去', true, [{ kind: 'method', method: 'mise' }]],
+  ['装失败,指定的命令原样', false, []],
+])('指定了命令、有新版本:按钮是「安装并切换」,确认后%s', async (_label, succeeds, written) => {
+  installSucceeds = succeeds
+  installations.push(named())
+  vm.used = { kind: 'cli', command: 'my-wrapper' }
+  mount()
+
+  await userEvent.click(switchButton())
+  await expect.element(dialog()).toHaveTextContent('not your my-wrapper')
+  expect(installCalls, '问完之前什么都不装').toHaveLength(0)
+  await userEvent.click(dialog().getByRole('button', { name: 'Install and switch' }))
+  await until('install ran', () => installCalls.length === 1)
+  await expect.poll(() => setUsedCalls).toEqual(written)
+})
+
+it('确认框里点取消:不装、不换', async () => {
+  installations.push(named())
+  vm.used = { kind: 'cli', command: 'my-wrapper' }
+  mount()
+
+  await userEvent.click(switchButton())
+  await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
+  await expect.poll(() => dialog().query()).toBeNull()
+  expect(installCalls).toHaveLength(0)
+  expect(setUsedCalls).toHaveLength(0)
+})
+
+it.each([
+  ['没指定过', { kind: 'auto' }],
+  ['在「本机已安装」上点过(钉住那一份)', { kind: 'pinned', realpath: '/opt/homebrew/Cellar/claude/2.1.280/bin/claude' }],
+])('用着本机那份、%s:同一个按钮和确认,不点路径的名', async (_label, used) => {
+  installations.push({ ...brewCopy(), latestVersion: '2.1.358', updateAvailable: true })
+  vm.used = used
+  mount()
+
+  await userEvent.click(switchButton())
+  await expect.element(dialog()).toHaveTextContent('not the one installed on this computer')
+})
+
+it('指定的命令不在了:说出是哪一个,能换到本机那份,也能「安装并切换」', async () => {
+  installations.push(brewCopy(), { ...manualInstall('cli', 'my-wrapper'), status: 'missing', version: null })
+  vm.used = { kind: 'cli', command: 'my-wrapper' }
+  mount()
+
+  await expect.element(switchButton()).toBeVisible()
+  expect(host.textContent).toContain('Selected program not found')
+  expect(host.textContent).not.toContain('Not installed')
+  await userEvent.click(page.getByRole('radio', { name: /Installed on this computer/ }).element().closest('label')!)
+  // 本机那份就是自动嗅探:什么都不点名。
+  await expect.poll(() => setUsedCalls).toEqual([null])
 })

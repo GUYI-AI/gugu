@@ -8,4 +8,4 @@
  * settlement and runtime delivery; it lives in session-timeline/service, the host handler in ask.ts.
  * This module owns deadlines, cancellation and archive withdrawal. Callers keep no clock.
  */
-export { ask, withdrawAll, type AskAnswer, type AskResult } from './ask';
+export { amend, ask, withdrawAll, type AskAnswer, type AskResult } from './ask';

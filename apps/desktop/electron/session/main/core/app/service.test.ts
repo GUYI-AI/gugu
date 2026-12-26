@@ -132,25 +132,23 @@ describe('AppService.saveTextFile', () => {
     const defaultPath = 'session-transcript.json';
     const filePath = join(testHome, 'cancelled.json');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath });
-    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeUndefined();
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, {
+    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeNull();
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
       title, defaultPath: join(testHome, 'downloads', defaultPath),
       filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
     });
     await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('offers resource history in Downloads but streams to the chosen path', async () => {
-    const title = 'Export resource history';
-    const defaultPath = 'gugu-resource-history-123.json';
-    const filePath = join(testHome, 'chosen.json');
+  it('says where the person picked, in Downloads first, and leaves the writing to whoever holds the file', async () => {
+    const filePath = join(testHome, 'chosen.guguext');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath });
-    async function* content() { yield '[1'; yield ',2]'; }
-    await expect(appService.saveTextFile({ title, defaultPath, content: content() })).resolves.toBe(filePath);
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
-      title, defaultPath: join(testHome, 'downloads', defaultPath),
-    }));
-    expect(await readFile(filePath, 'utf8')).toBe('[1,2]');
+    await expect(appService.askSavePath({ defaultPath: 'demo-1.0.0.guguext' })).resolves.toBe(filePath);
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
+      title: undefined, defaultPath: join(testHome, 'downloads', 'demo-1.0.0.guguext'),
+      filters: [{ name: 'GUGUEXT', extensions: ['guguext'] }, { name: 'All files', extensions: ['*'] }],
+    });
+    await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 
