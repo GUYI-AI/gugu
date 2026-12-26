@@ -500,22 +500,23 @@ class AppService implements IInitializable, IDisposable {
     return canonicalPath(result.filePaths[0]);
   }
 
-  async saveTextFile(args: {
-    title: string;
-    defaultPath: string;
-    content: string | AsyncIterable<string>;
-  }): Promise<string | undefined> {
+  /** Where the person wants a file, for a writer that may be another process of this computer. Undefined: cancelled. */
+  async askSavePath(args: { title?: string; defaultPath: string }): Promise<string | undefined> {
     const result = await dialog.showSaveDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
       defaultPath: defaultDownloadPath(args.defaultPath),
       filters: [
-        { name: 'JSON', extensions: ['json'] },
+        { name: extname(args.defaultPath).slice(1).toUpperCase(), extensions: [extname(args.defaultPath).slice(1)] },
         { name: 'All files', extensions: ['*'] },
       ],
     });
-    if (result.canceled || !result.filePath) return undefined;
-    await writeFile(result.filePath, args.content, 'utf8');
-    return result.filePath;
+    return result.canceled || !result.filePath ? undefined : result.filePath;
+  }
+
+  async saveTextFile({ content, ...asked }: { title: string; defaultPath: string; content: string }): Promise<string | undefined> {
+    const path = await this.askSavePath(asked);
+    if (path) await writeFile(path, content, 'utf8');
+    return path;
   }
 
 }
