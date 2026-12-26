@@ -267,6 +267,9 @@ final class GuguInProcessHost {
         guard let action = bridge.payload["actionName"] as? String,
               let args = bridge.payload["args"] as? [String: Any],
               let callId = bridge.payload["toolCallId"] as? String else { throw failure("invalid_args", "Native tool payload is incomplete") }
+        // Before the call is saved: a saved one counts as calendar data in this chat, which is then closed while the calendar is off.
+        do { try executor.validateAccess(readGuard(context)) }
+        catch { if isPermissionFailure(error) { throw failure("not_granted", GuguPhoneText.say("calendarNotConnected")) }; throw error }
         let deadline = Int64(Date().timeIntervalSince1970 * 1000) + 15 * 60 * 1000
         let (request, prior) = try journal.admitTool(context, toolCallId: callId, action: action, arguments: args, deadlineAtMs: deadline)
         let access = control(for: request)
@@ -352,14 +355,16 @@ final class GuguInProcessHost {
     private func checkDataAccess(_ context: GuguHostContext) throws {
         try checkActive(context)
         if try journal.job(context.jobId)["usedCalendar"] as? Bool == true {
-            let guardOnly = GuguNativeToolControl(checkActive: { [weak self] in
-                guard let self else { throw GuguHostFailure(code: "cancelled", message: "Host has stopped") }
-                try self.checkActive(context)
-            }, beginMutation: { throw GuguHostFailure(code: "not_granted", message: "Read guard cannot authorize a write") },
-               finishMutation: { _ in throw GuguHostFailure(code: "not_granted", message: "Read guard has no write receipt") })
-            do { try executor.validateAccess(guardOnly) }
+            do { try executor.validateAccess(readGuard(context)) }
             catch { if isPermissionFailure(error) { try revokeCalendarAccess() }; throw error }
         }
+    }
+    private func readGuard(_ context: GuguHostContext) -> GuguNativeToolControl {
+        GuguNativeToolControl(checkActive: { [weak self] in
+            guard let self else { throw GuguHostFailure(code: "cancelled", message: "Host has stopped") }
+            try self.checkActive(context)
+        }, beginMutation: { throw GuguHostFailure(code: "not_granted", message: "Read guard cannot authorize a write") },
+           finishMutation: { _ in throw GuguHostFailure(code: "not_granted", message: "Read guard has no write receipt") })
     }
     private func authorizeSources(_ context: GuguHostContext, completion: @escaping (Result<Void, Error>) -> Void) {
         if let sourceAuthorization { sourceAuthorization(context, completion) } else { completion(.success(())) }
