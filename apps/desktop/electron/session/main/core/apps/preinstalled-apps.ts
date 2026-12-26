@@ -14,9 +14,10 @@ import { log } from '@main/lib/logger';
  *   package (electron-builder.cjs). A gugu server is the desktop without a window and gets every one of
  *   them: its package carries the folder at `app/apps/desktop/preinstalled-apps/` (build-gugu-server.mjs),
  *   which is where the unpackaged path resolves there. `GUGU_PREINSTALLED_APPS_DIR` overrides all for tests.
- * - **Who**: gugu, at every start (embedded-boot.ts), with origin `preinstalled` — the bytes installed
- *   are the bytes this build shipped, so an update of gugu is an update of its Apps, and a
- *   folder edited in dev shows up on the next start. No consent dialog: what a preinstalled App may
+ * - **Who**: gugu, at the start (embedded-boot.ts), with origin `preinstalled` — the bytes installed
+ *   are the bytes this build shipped, so an update of gugu is an update of its Apps. One installed from the same
+ *   content is left alone without reading it (`shippedMark`); a dev server and a test's folder have no such content
+ *   known, so there a folder edited shows up on the next start. No consent dialog: what a preinstalled App may
  *   do was reviewed with gugu itself.
  * - **Never removed**: uninstall and switch-off refuse (apps-service.ts), and no other
  *   package may take its id.
@@ -25,6 +26,22 @@ import { log } from '@main/lib/logger';
  *   and updated from the market. Which ones is read from the record, never named here.
  */
 const PREINSTALLED_APPS_RESOURCE_DIR = 'preinstalled-apps';
+
+/** What each App this build ships is, by content (scripts/build/preinstalled-app-digests.mts). */
+declare const __GUGU_PREINSTALLED_APPS__: Record<string, string> | undefined;
+function shippedContents(): Record<string, string> {
+  if (typeof __GUGU_PREINSTALLED_APPS__ === 'undefined' || process.env.GUGU_PREINSTALLED_APPS_DIR || process.env.VITE_DEV_SERVER_URL) return {};
+  return __GUGU_PREINSTALLED_APPS__;
+}
+
+/** In an installed App's folder, the shipped content it came from. Kept there, so files anyone puts in its place have none. */
+const shippedMark = (rootDir: string) => path.join(rootDir, '.gugu-shipped');
+
+function installedFrom(service: Pick<AppsService, 'get' | 'origins'>, id: string, content: string): boolean {
+  if (service.origins()[id] !== 'preinstalled') return false;
+  try { return fs.readFileSync(shippedMark(service.get(id).rootDir), 'utf8') === content; }
+  catch { return false; } // Not there, or not whole: installed again.
+}
 
 function preinstalledAppsRoot(): string {
   const override = process.env.GUGU_PREINSTALLED_APPS_DIR;
@@ -45,13 +62,14 @@ interface PreinstalledAppsReport {
 }
 
 /**
- * Installs every preinstalled App from `root`, replacing whatever copy is there, and makes sure it is
- * on; then releases each one recorded as preinstalled that `root` no longer carries. One App failing is
+ * Installs every preinstalled App from `root` that is not installed from the same content (`contents`), replacing whatever
+ * copy is there, and makes sure it is on; then releases each one recorded as preinstalled that `root` no longer carries. One App failing is
  * reported and does not stop the others.
  */
 export function ensurePreinstalledApps(
-  service: Pick<AppsService, 'inspectDirectory' | 'installFromDirectory' | 'isEnabled' | 'setEnabled' | 'origins' | 'releasePreinstalled'> = appsService(),
+  service: Pick<AppsService, 'get' | 'inspectDirectory' | 'installFromDirectory' | 'isEnabled' | 'setEnabled' | 'origins' | 'releasePreinstalled'> = appsService(),
   root: string = preinstalledAppsRoot(),
+  contents: Record<string, string> = shippedContents(),
 ): PreinstalledAppsReport {
   const report: PreinstalledAppsReport = { installed: [], failed: [], missing: null, released: [] };
   if (!fs.existsSync(root)) {
@@ -66,9 +84,12 @@ export function ensurePreinstalledApps(
     const dir = path.join(root, entry.name);
     shipped.add(entry.name);
     try {
+      const content = contents[entry.name];
+      if (content && installedFrom(service, entry.name, content)) continue;
       const { manifest, manifestDigest } = service.inspectDirectory(dir);
       shipped.add(manifest.id);
-      service.installFromDirectory(dir, manifestDigest, 'preinstalled');
+      const { rootDir } = service.installFromDirectory(dir, manifestDigest, 'preinstalled');
+      if (content) fs.writeFileSync(shippedMark(rootDir), content);
       if (!service.isEnabled(manifest.id)) service.setEnabled(manifest.id, true);
       report.installed.push(manifest.id);
     } catch (error) {

@@ -73,6 +73,26 @@ describe('preinstalled Apps', () => {
     expect(readFileSync(path.join(root, 'workspace', 'index.html'), 'utf8')).toContain('new code');
   });
 
+  it('leaves an App alone that is installed from what this build ships, and installs it again when that is another content, its manifest is gone, or someone put other files in its place', () => {
+    const page = path.join(root, 'workspace', 'index.html');
+    bundle(path.join(shipped, 'workspace'), 'workspace', '1.0.0');
+    const start = (content: string) => ensurePreinstalledApps(service, shipped, { workspace: content }).installed;
+    expect(start('one')).toEqual(['workspace']);
+    // Not even looked at: what is there now is not what is shipped, and stays.
+    writeFileSync(page, 'changed');
+    expect(start('one')).toEqual([]);
+    expect(readFileSync(page, 'utf8')).toBe('changed');
+    // The same version number, built again with other files.
+    expect(start('two')).toEqual(['workspace']);
+    expect(readFileSync(page, 'utf8')).toContain('workspace 1.0.0');
+    rmSync(path.join(root, 'workspace', 'manifest.json'));
+    expect(start('two')).toEqual(['workspace']);
+    // An older Gugu installs what it ships: the whole folder, without the mark.
+    ensurePreinstalledApps(service, shipped, {});
+    expect(start('two')).toEqual(['workspace']);
+    expect(start('two')).toEqual([]);
+  });
+
   it('startup upgrades a shipped App with chat:read through the same noninteractive install', () => {
     bundle(path.join(shipped, 'workspace'), 'workspace', '1.0.0', ['files:read']);
     ensurePreinstalledApps(service, shipped);

@@ -45,6 +45,7 @@ import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight
 import { appPaletteCss } from './apps/desktop/src/session/app-runtime/ui/app-palette.mjs'
 import { startupFirstFrame } from './scripts/build/startup-first-frame.mts'
 import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
+import { preinstalledAppDigests } from './scripts/build/preinstalled-app-digests.mts'
 import { ENGINE_FLOOR_BUILD_TARGET } from './scripts/build/engine-floor.mts'
 import { Features } from 'lightningcss'
 import { colorMixFallback } from './scripts/build/color-mix-fallback.mts'
@@ -165,6 +166,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
   define: {
     ...bakedSupabaseDefine,
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
+    __GUGU_PREINSTALLED_APPS__: JSON.stringify(preinstalledAppDigests(fileURLToPath(new URL('./apps/desktop/preinstalled-apps', import.meta.url)))),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
