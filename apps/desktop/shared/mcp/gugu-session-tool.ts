@@ -214,6 +214,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
       thinking: z.string().trim().min(1).describe('Harness reasoning level.').optional(),
+      sandbox: z.boolean().describe('Run it in the sandbox (chat UI only). Omit: on under a sandboxed session, which cannot turn it off; else that harness\'s default.').optional(),
       chat_id: z.string().min(1).describe('The group the child joins; its message_route talks there. Omit: the group its parent\'s tree lives in. Another group only with parent_session_id null (top-level, listed under no session): a group your owner is in.').optional(),
     }).strict(),
     action: 'spawn',

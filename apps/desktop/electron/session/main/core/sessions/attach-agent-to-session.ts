@@ -24,6 +24,7 @@ import {
 } from './platform-model-selection';
 import { mountSpawnedSession } from './spawn-session';
 import { resolveSession } from '../projects/utils';
+import { sandboxAtBirth, sessionSandboxed } from '../acp/sandbox-plan';
 
 /**
  * 在**已有的工作区**里再起一条会话:分叉,和 `agent.create`(身份先在云端建好的 agent)。派活不走这里,它与人新建同一条
@@ -78,6 +79,11 @@ export async function attachAgentToSession(
     }
   }
 
+  // A fork runs as its source does; anything else is a new session (`agent.create`).
+  const sandbox = origin.kind === 'fork'
+    ? await sessionSandboxed(origin.forkedFrom.sessionId) || undefined
+    : await sandboxAtBirth({ providerId: params.provider, runtime: sessionRuntime });
+
   // @@@2503 composer 平台模型 — 记在会话行**之前**落库:spawn 一发生,宿主的 pty 钩子就要按这条记录
   // 决定这次会话上不上平台中转,晚一步写等于第一次启动读不到选择。写失败就整单失败(此时还没有会话行,
   // 不会在界面上留下一个起不来的会话)。
@@ -109,6 +115,7 @@ export async function attachAgentToSession(
         effort: params.effort,
         agentDisplayName,
         forkFromProviderSessionId: params.forkFromProviderSessionId,
+        sandbox,
         // 这条路自己就地 spawn(下面),所以落库即认领首次启动。
         claimsFirstSpawn: true,
       })

@@ -28,6 +28,8 @@ export type EmdashPlatformInjection =
       kind: 'session-meta';
       /** A custom Claude settings document has the same carrier without a platform ticket. */
       platformAccessSessionId?: string;
+      /** The files Gugu wrote for this start, for a sandbox to let it read. */
+      files?: readonly string[];
       sessionMeta: Record<string, unknown>;
       /** Model-only env for the private Claude adapter process; credentials stay session-scoped. */
       adapterEnv?: Record<string, string>;

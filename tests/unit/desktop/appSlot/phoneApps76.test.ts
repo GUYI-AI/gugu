@@ -226,7 +226,8 @@ beforeEach(() => {
   shell.marketCaps = []
   shell.marketAsked = []
   vi.stubGlobal('__APP_VERSION__', '0.2.60')
-  const kept = new Map<string, string>()
+  // Somebody was signed in when the page last ran: the list told to the replica is theirs.
+  const kept = new Map([['gugu.readModel.v1.account', ALICE]])
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) }
   // The forget page in an origin (forget-entry.ts), played here: its frame is appended, "loads", and says it forgot.
   // The window and document are only as much of a page as the modules imported here touch.
