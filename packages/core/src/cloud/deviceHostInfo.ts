@@ -11,7 +11,6 @@ import { parseVersionRequestOutcome } from '../shared/serverVersionOutcome'
 import { readFileSync, statfsSync } from 'node:fs'
 import { arch as osArch, homedir as osHomedir, platform as osPlatform, release as osRelease } from 'node:os'
 import { join } from 'node:path'
-import { assistantHomeKind } from '../shared/assistantPolicy'
 import type { DeviceHostInfo, DeviceServerDisk, DeviceServerRollback, DeviceServerUpdate } from '../shared/types/deviceHost'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION, SERVER_ACTIVITY_STALE_MS, serverUpdateStaleMs } from './serverMachineHealth'
 import { readServerConnectVia } from './serverConnectVia'
@@ -194,10 +193,6 @@ export function resolveDeviceHostInfo(kind: DeviceKind, env: NodeJS.ProcessEnv =
   if (!isServer) return info
   // #6264 Surface root hosting in the device list because agents then run as administrators and can modify the machine.
   if ((deps.uid ?? (() => process.getuid?.()))() === 0) info.runs_as_root = true
-  const assistant = assistantHomeKind(env)
-  // #7199 Publish the assistant role with the device row. Waiting for the control plane once exposed the machine name.
-  if (assistant === 'cloud') info.assistant_home = true
-  if (assistant === 'computer' && platform === 'linux' && (info.arch === 'x64' || info.arch === 'arm64')) info.assistant_home_setup = 1
   const home = env.GUGU_SERVER_HOME?.trim()
   if (home) addInstallation(home)
   return info
