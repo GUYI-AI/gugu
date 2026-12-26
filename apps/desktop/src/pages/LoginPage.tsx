@@ -278,5 +278,6 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       {loginPane()}
     </section>
     <div className="gugu-auth-window-drag" aria-hidden="true" />
+    {!overWindow && other.overlay}
   </main>
 }

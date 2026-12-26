@@ -10,6 +10,7 @@ import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
   probeServer, type ProbeFetch,
 } from '../shared/own-server'
+import { edition } from '@gugu/edition/shared'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
 import { dataPath } from '@gugu/core/local/state/localData'
@@ -41,18 +42,18 @@ export function configureOwnServer(): string | undefined {
     process.env.GUGU_TMUX_SOCKET_LABEL = `gugu-own-${basename(directory)}`
     delete process.env.GUGU_CLOUD_COMPUTER_URL
   }
-  registerOwnServerIpc(server, file, () => {
+  registerOwnServerIpc(server, file, link => {
     delete process.env[OWN_SERVER_ENV]
     delete process.env.GUGU_OWN_SERVER_LAUNCH_HOME
     if (server) delete process.env.GUGU_TMUX_SOCKET_LABEL
     if (launchHome) process.env.GUGU_HOME = launchHome
     else delete process.env.GUGU_HOME
-    void scheduleDesktopRelaunch(createLogger('own-server'))
+    void scheduleDesktopRelaunch(createLogger('own-server'), link)
   })
   return directory
 }
 
-function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch: () => void): void {
+function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch: (link?: string) => void): void {
   // Only the app's own page may ask: a web tab or a link can never set the server.
   const appOrigin = process.env.VITE_DEV_SERVER_URL || 'gugu-app://app/'
   const fromApp = (event: IpcMainInvokeEvent) => {
@@ -63,13 +64,14 @@ function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch:
   const probe = (url: string) => probeOwnServer(url, (input, init) => egress.fetch(input, init))
   ipcMain.on(OWN_SERVER_CURRENT_CHANNEL, (event: IpcMainEvent) => { event.returnValue = current })
   ipcMain.handle(OWN_SERVER_PROBE_CHANNEL, (event, url: string) => { fromApp(event); return probe(url) })
-  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string) => {
+  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string) => {
     fromApp(event)
+    if (link !== undefined && !edition.isAccountLink(link)) throw new Error('Only an account link goes along to another server')
     // Ask again here: the key saved is the one the server answered, never one a page supplied.
     const answer = await probe(url)
     if (answer.ok) {
       writeFileSync(file, JSON.stringify(answer.server), { mode: 0o600 })
-      relaunch()
+      relaunch(link)
     }
     return answer
   })

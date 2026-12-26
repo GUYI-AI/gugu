@@ -328,6 +328,7 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { createAccountRestart, scheduleDesktopRelaunch } from './desktop-relaunch'
+import { OWN_SERVER_BUSY_CHANNEL } from '../shared/own-server'
 import { TERMINALS_LEFT_MS } from '../shared/account-switch'
 import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
 import { interruptCopy } from '../shared/host-localization'
@@ -1025,6 +1026,11 @@ installSshMachines({
   localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
 })
 
+// The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
+const busyAgents = async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
+  : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null
+ipcMain.handle(OWN_SERVER_BUSY_CHANNEL, busyAgents)
+
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
 const updateHost = createUpdateHost({
   setup: updaterSetup,
@@ -1034,9 +1040,7 @@ const updateHost = createUpdateHost({
   focusMainWindow,
   noteQuitIntent,
   sendUiEvent,
-  // The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
-  busyAgents: async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
-    : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
+  busyAgents,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
 
