@@ -240,7 +240,7 @@ export interface AppPlatform {
   shareToApps: (payload: ShareToAppsPayload) => Promise<void>
   /** 别的 App 分享进来的内容;订阅前收到的那一份在订阅时补发。只有安卓壳有这个口。 */
   subscribeIncomingShares?: (listener: (share: IncomingShare) => void) => () => void
-  /** 系统交给 App 打开的 https 链接(安卓 App Links);拉起 App 的那一条在第一次订阅时补发。只有安卓壳有这个口。 */
+  /** 系统交给 App 打开的链接(安卓 App Links、桌面 gugu://),登录回调除外;拉起 App 的那一条在第一次订阅时补发。安卓壳和桌面有这个口。 */
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
   subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void

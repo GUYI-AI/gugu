@@ -191,15 +191,6 @@ const HOST_CATALOG = {
         failedWithoutReason: '修改选项失败，provider 未说明原因。',
       },
     },
-    /** #6387 点了一条 gugu://ext 链接却没打开时,告诉人为什么。{name} = 扩展名(没装时是它的 id)。 */
-    appLinks: {
-      title: '无法打开链接',
-      notInstalled: '此链接需要打开 App「{name}」,但该 App 未安装。',
-      disabled: '此链接需要打开「{name}」,但它已停用。请在左栏「App」中启用。',
-      noSuchTab: '「{name}」中没有此链接指向的页面,链接可能来自其他版本。',
-      noSession: '此链接需要在任务中打开「{name}」,但该任务不在这台电脑上。',
-      openFailed: '无法打开「{name}」:{detail}',
-    },
     // What the agent host on a phone says to its owner. `questions`: what an action asks before it goes ahead, on the task
     // page or relayed as it is by an agent elsewhere.
     phoneHost: {
@@ -694,14 +685,6 @@ const HOST_CATALOG = {
         valueUnavailable: '{value} is not one of the available options.',
         failedWithoutReason: 'The option could not be changed. The provider gave no reason.',
       },
-    },
-    appLinks: {
-      title: 'Could not open the link',
-      notInstalled: 'This link opens the App "{name}", which is not installed.',
-      disabled: 'This link opens {name}, which is turned off. Turn it on in Apps, in the left rail.',
-      noSuchTab: '{name} has no page this link points to. The link may come from another version.',
-      noSession: 'This link opens {name} in a task that is not on this computer.',
-      openFailed: 'Could not open {name}: {detail}',
     },
     phoneHost: {
       projectName: 'Phone tasks',
