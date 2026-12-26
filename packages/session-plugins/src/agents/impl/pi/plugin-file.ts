@@ -124,7 +124,7 @@ function outcomeOfRun(messages: readonly unknown[]): RunOutcome {
 
 type PiMessage = { role?: unknown; stopReason?: unknown; errorMessage?: unknown; content?: unknown; timestamp?: number };
 
-// What the model is told of a reply that was stopped, as Gugu's phones tell it (apps/mobile/runtime/phone-stopped-reply.mjs).
+// What the model is told of a reply that was stopped, as Gugu's phones tell it (apps/mobile/runtime/phone-model-history.mjs).
 // Pi leaves such a reply out of what it sends: the message it answered stood there unanswered, and the next turn answered it too.
 // The saved session is unchanged.
 const STOPPED_NOTE = '[The reply to the message above was stopped before it was finished. Take that message up again only if the next one is about it.]';

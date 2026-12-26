@@ -2,7 +2,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
 // @ts-expect-error the phones' own module, plain JavaScript
-import { STOPPED_NOTE, withStoppedReplies } from '../../../../../../apps/mobile/runtime/phone-stopped-reply.mjs';
+import { modelHistory, STOPPED_NOTE } from '../../../../../../apps/mobile/runtime/phone-model-history.mjs';
+import { DIRECT_TURN_HINT } from '../../../../../core/src/local/agent/deliveryEnvelope';
 import { PI_EXTENSION_CONTENT } from './plugin-file';
 
 /** What the file Pi gets makes of a conversation before a request. */
@@ -26,7 +27,9 @@ it('tells the model of a stopped reply what the phones tell it', async () => {
     user('poem'), reply([text('')], 'aborted'), user('hello'), reply([text('half')], 'error', 'Stream ended'), user('2+2?'), reply([text('4')], 'stop'), user('next'),
   ];
   const seen = told(messages);
-  expect(seen).toEqual(JSON.parse(JSON.stringify(await withStoppedReplies(messages))));
+  // The phones also say which messages the owner typed; a computer does not.
+  const phones = (await modelHistory(messages) as { content: { text?: string }[] }[]).map((message) => ({ ...message, content: message.content.filter((block) => block.text !== DIRECT_TURN_HINT) }));
+  expect(seen).toEqual(JSON.parse(JSON.stringify(phones)));
   expect(seen.slice(0, 7)).toEqual([messages[0], messages[1], result, reply([text('It was dusk')], 'stop'), note, user('poem'), note]);
 });
 
