@@ -526,10 +526,7 @@ export default {
       "healthForegroundOnly": "This system version can read health data only while Gugu is open.",
       "healthBackgroundHint": "To read while Gugu is in the background, turn on \"Read in background\" in Health Connect",
       "restrictedHint": "If Gugu was installed from an APK and the system switch cannot be turned on, open the app's info page, tap the top-right menu and choose “Allow restricted settings”.",
-      "settingsUnreachable": "Could not open system settings. Open system settings manually, find 咕咕, and turn on {{name}}.",
-      "noticeText": "Agents on this phone can continue in the background",
-      "noticeReady": "Agents on this phone are ready",
-      "noticeCalling": "Running: {{action}}"
+      "settingsUnreachable": "Could not open system settings. Open system settings manually, find 咕咕, and turn on {{name}}."
     },
     "deviceActions": {
       "entryTitle": "What this computer can do",

@@ -526,10 +526,7 @@ export default {
       "healthForegroundOnly": "当前系统版本仅支持在咕咕打开时读取健康数据。",
       "healthBackgroundHint": "如需在咕咕处于后台时读取，请在 Health Connect 中打开「在后台读取」",
       "restrictedHint": "如通过安装包安装且系统开关无法打开，请在系统「应用信息」右上角菜单中选择「允许受限制的设置」。",
-      "settingsUnreachable": "无法打开系统设置。请手动打开系统设置，找到咕咕，并开启「{{name}}」。",
-      "noticeText": "手机上的智能体可在后台继续",
-      "noticeReady": "手机上的智能体已就绪",
-      "noticeCalling": "正在执行：{{action}}"
+      "settingsUnreachable": "无法打开系统设置。请手动打开系统设置，找到咕咕，并开启「{{name}}」。"
     },
     "deviceActions": {
       "entryTitle": "这台电脑能做的事",
