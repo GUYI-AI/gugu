@@ -63,5 +63,5 @@ export function upstreamSaid(text: string, data?: unknown): string | undefined {
  * coming in, alone or with the cause and its code behind it (`terminated: other side closed (UND_ERR_SOCKET)`, pi-ai `withCauseDetail`). Pi's bridge rejects the prompt with the words Pi records, so the live turn and the saved one are read by this one rule.
  */
 export function isReplyCut(words: string | undefined): boolean {
-  return /^(?:terminated(?:: .*\b(?:UND_ERR_[A-Z_]+|E[A-Z]{3,})\)?)?$|[\w .-]*\b[Ss]tream (?:ended|closed) (?:before|without) )/.test(words ?? '');
+  return /^(?:terminated(?:: .*\b(?:UND_ERR_[A-Z_]+|ECONNRESET|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTCONN|ENETDOWN|ENETUNREACH|EHOSTUNREACH)\)?)?$|[\w .-]*\b[Ss]tream (?:ended|closed) (?:before|without) )/.test(words ?? '');
 }
