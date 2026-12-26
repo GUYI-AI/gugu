@@ -2,7 +2,6 @@
 import type { KeyboardEvent } from 'react'
 import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { formatDate, i18n } from '../../i18n'
-import { cn } from '@/lib/cn'
 
 export const ct = i18n.getFixedT(null, 'contacts')
 

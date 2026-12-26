@@ -27,19 +27,14 @@ const agent = {
   bio: null, owner_user_id: ownerId, desired_status: null, device_id: null,
   category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
 }
-const group = {
-  id: 'group', owner_user_id: ownerId, name: 'Contacts', sort_order: 0,
-  created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
-}
-
-function respondWithNull(table: string, otherRows: Record<string, unknown[]> = {}) {
+function respondWithNull(table: string) {
   fetchLists.mockImplementation(async input => {
     const url = new URL(String(input))
     const resource = url.pathname.split('/').at(-1)!
-    if (resource !== table && !Object.hasOwn(otherRows, resource)) {
+    if (resource !== table) {
       throw new Error(`Unexpected contacts read: ${resource}`)
     }
-    return Response.json(resource === table ? null : otherRows[resource])
+    return Response.json(null)
   })
 }
 

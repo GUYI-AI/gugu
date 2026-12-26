@@ -1,6 +1,6 @@
 // 通讯录行里的三个小件:群头像、勾选圈、命中高亮。
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { Check } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { graphemes } from '@shared/core/search'

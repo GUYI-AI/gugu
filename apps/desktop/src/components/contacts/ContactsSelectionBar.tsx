@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Archive, ListChecks, Users } from '@/lib/icons'
+import { Archive, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Button } from '../ui/Button'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
