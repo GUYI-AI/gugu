@@ -9,6 +9,7 @@ import { modelProviderIcon } from '../../session/renderer/features/sessions/sess
 import { swatch } from './format'
 import { Button } from '../ui/Button'
 import { SettingsSelect } from '../settings/SettingsSelect'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { PAGE_SIZES, pageNumbers, stringToColor } from '../../lib/usage/table'
 
 // 用量页共用的几件:统计条、图表卡、模型标签、表格、分页器。
@@ -116,6 +117,7 @@ export function EmptyRows({ title, hint }: { title: string; hint?: string }) {
 export function Pagination({ page, pageSize, total, onPage, onPageSize }: {
   page: number; pageSize: number; total: number; onPage: (p: number) => void; onPageSize: (s: number) => void
 }) {
+  const mobile = useMobileShell()
   const { t } = useTranslation('settings')
   const pages = Math.max(1, Math.ceil(total / pageSize))
   return (
@@ -123,8 +125,10 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize }: {
       <span className="na-pager-total"><span>{t('usage.na.total')}</span>{formatNumber(total)}</span>
       <label className="na-pager-size">
         {t('usage.na.rowsPerPage')}
-        <SettingsSelect value={String(pageSize)} onChange={(size) => onPageSize(Number(size))} data-testid="usage-pager-size"
-          options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} />
+        {mobile ? <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} data-testid="usage-pager-size">
+          {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+        </select> : <SettingsSelect value={String(pageSize)} onChange={(size) => onPageSize(Number(size))} data-testid="usage-pager-size"
+          options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} />}
       </label>
       <div className="na-pager-btns">
         <Button variant="secondary" size="icon" className="na-pager-btn na-pager-edge" aria-label={t('usage.na.firstPage')} disabled={page <= 1} onClick={() => onPage(1)}><ChevronsLeft /></Button>

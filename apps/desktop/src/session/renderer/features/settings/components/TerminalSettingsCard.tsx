@@ -1,7 +1,7 @@
 import { shellAvailability } from '../../sessions/terminals/terminal-shell-availability';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { isMacHost } from '@shared/host-os';
-import { Minus, Plus } from '@/lib/icons'
+import { ChevronDown, Minus, Plus } from '@/lib/icons'
 import React, { useCallback, useMemo, useState } from 'react';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { cn } from '@renderer/utils/utils';
@@ -229,7 +229,7 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
                 )}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent align="end">
+            <SelectContent align="end" className="min-w-max">
               {shells.state === 'unknown' ? <Unknown className="m-2 w-24" /> : shells.state === 'error' ? (
                 <div className="p-2 text-sm text-foreground-muted">{translate('terminal.shellsLoadFailed')}</div>
               ) : shells.value.map((entry) => (
@@ -270,10 +270,22 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
               filter={null}
               autoHighlight
             >
-              <ComboboxTrigger variant="select" className="w-full" disabled={saving}>
-                {/* 字体名可以任意长:外壳给的单行省略号收尾,❌ 不许折行。 */}
-                <span className="min-w-0 truncate"><ComboboxValue placeholder={defaultFontOption.label} /></span>
-              </ComboboxTrigger>
+              <ComboboxTrigger
+                render={
+                  <button
+                    type="button"
+                    disabled={saving}
+                    data-settings-select=""
+                    className="flex h-9 w-full items-center justify-between gap-1.5 rounded-md border border-border bg-transparent px-2.5 py-1 text-left text-sm font-normal outline-none disabled:opacity-50"
+                  >
+                    {/* 单行兜底:装着的字体名可以任意长,长了省略号收尾,❌ 不许折行把按钮撑破。 */}
+                    <span className="min-w-0 truncate">
+                      <ComboboxValue placeholder={defaultFontOption.label} />
+                    </span>
+                    <ChevronDown aria-hidden className="size-4 shrink-0 text-foreground-muted" />
+                  </button>
+                }
+              />
               <ComboboxContent>
                 <ComboboxInput
                   showTrigger={false}

@@ -1,11 +1,22 @@
 import type { ComponentProps as ReactComponentProps } from 'react'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { OpenLayer, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
-import { selectTriggerClassName } from '@/components/ui/variants'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { menuRowClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 import { CheckIcon, ChevronDown, ChevronUpIcon } from '@/lib/icons'
+import './settings.css'
+
+/** The system's own picker, drawn as a settings row's control: the phone and group settings use it. */
+export function NativeSelect(props: Omit<ReactComponentProps<'select'>, 'className'>) {
+  return (
+    <span className="gg-settings-select-wrap">
+      <select {...props} className="gg-settings-select" />
+      <ChevronDown size={16} className="gg-settings-select-icon" aria-hidden />
+    </span>
+  )
+}
 
 export const Select = SelectPrimitive.Root;
 
@@ -34,7 +45,7 @@ export function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        selectTriggerClassName, 'data-[size=sm]:h-[var(--control-h-sm)] *:data-[slot=select-value]:line-clamp-1',
+        "flex w-fit items-center justify-between gap-[6px] whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--card)] px-[10px] text-[length:var(--font-body)] text-[var(--fg)] disabled:opacity-50 data-placeholder:text-[var(--text-secondary)] data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:line-clamp-1 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className
       )}
       {...props}
@@ -81,7 +92,7 @@ export function SelectContent({
           data-slot="select-content"
           data-align-trigger={alignItemWithTrigger}
           className={cn(
-            menuSurfaceClassName, 'relative isolate w-max min-w-[max(var(--anchor-width),9rem)] max-w-(--available-width) p-1 data-[align-trigger=true]:transition-none',
+            menuSurfaceClassName, 'relative isolate w-(--anchor-width) min-w-36 p-1 data-[align-trigger=true]:transition-none',
             className
           )}
           {...props}
@@ -155,16 +166,23 @@ function SelectScrollDownButton({
   );
 }
 
-/** One choice of a few, as a settings row's control: the select above with its options given as data. */
-export function SettingsSelect<Value extends string>({ value, options, onChange, ...trigger }: {
+/** One choice of a few, as a settings row's control: the app's select above with its options given as data; the phone keeps
+ *  the system picker. */
+export function SettingsSelect<Value extends string>({ value, options, onChange, ...control }: {
   value: Value
   options: readonly { value: Value; label: string }[]
   onChange: (value: Value) => void
-} & Omit<SelectPrimitive.Trigger.Props, 'value' | 'onChange' | 'children' | 'className'>) {
+} & Pick<ReactComponentProps<'select'>, 'id' | 'disabled' | 'aria-label' | 'aria-describedby'> & { 'data-testid'?: string }) {
+  if (useMobileShell()) {
+    return <NativeSelect {...control} value={value} onChange={(event) => onChange(event.target.value as Value)}>
+      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </NativeSelect>
+  }
   return (
     <Select value={value} items={options} onValueChange={(next) => { if (next !== null) onChange(next) }}>
-      <SelectTrigger {...trigger} className="max-w-full max-[719px]:h-[var(--control-h-touch)]"><SelectValue /></SelectTrigger>
-      <SelectContent align="end">
+      <SelectTrigger {...control} className="max-w-full"><SelectValue /></SelectTrigger>
+      {/* As wide as the longest option, so no option is cut. */}
+      <SelectContent align="end" className="w-max min-w-[max(var(--anchor-width),9rem)] max-w-(--available-width)">
         {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
       </SelectContent>
     </Select>

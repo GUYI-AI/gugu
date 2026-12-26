@@ -9,7 +9,6 @@ import {
   SelectValue,
 } from '@/components/settings/SettingsSelect';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { controlShell, controlShellFocusWithin } from '@/components/ui/variants';
 import { cn } from '@renderer/utils/utils';
 import {
   changePeriod,
@@ -77,7 +76,10 @@ function InlineSelect({
     >
       <SelectTrigger
         size="sm"
-        className={className}
+        className={cn(
+          'h-7 border-border/60 bg-background-2/20 px-2 text-sm font-medium hover:bg-background-2/40',
+          className
+        )}
       >
         {renderValue ? <SelectValue>{renderValue}</SelectValue> : <SelectValue />}
       </SelectTrigger>
@@ -178,7 +180,7 @@ function TimePicker({
 }) {
   const { translate } = useSessionMessages();
   return (
-    <div className={cn(controlShell, controlShellFocusWithin, 'inline-flex h-[var(--control-h-sm)] items-center gap-0.5 px-1.5 leading-none tabular-nums')}>
+    <div className="inline-flex h-7 items-center gap-0.5 rounded-md border border-border/60 px-1.5 text-sm leading-none font-medium text-foreground tabular-nums transition-colors focus-within:border-border-primary">
       <TimeSegment
         value={hour}
         min={0}
@@ -349,7 +351,7 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
               max={59}
               value={minute}
               onChange={handleMinuteChange}
-              className="h-[var(--control-h-sm)] w-16"
+              className="h-7 w-[64px] px-2 text-sm"
             />
             <Label>{translate('automations.cronMinuteSuffix')}</Label>
           </>

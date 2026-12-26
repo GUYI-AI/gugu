@@ -142,6 +142,15 @@ export async function typeInto(input: HTMLInputElement, value: string) {
   })
 }
 
+export async function selectValue(select: HTMLSelectElement, value: string) {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set
+    setter?.call(select, value)
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await Promise.resolve()
+  })
+}
+
 /** The select a person would call `name`: by its aria-label, or by the label that points at it. */
 export function selectNamed(name: string): HTMLElement {
   const found = [...document.querySelectorAll<HTMLElement>('[role="combobox"]')].filter((element) =>

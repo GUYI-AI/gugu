@@ -7,7 +7,6 @@ import { AccountLinking, AccountLinkingError, loginMethodNotice, loginMethods, t
 import { accountGoogleAvailable, cancelAccountGoogle, createAccountLinking } from '../../lib/accountLinkingAdapter'
 import { userVisibleAuthError } from '../../lib/authErrors'
 import { Button } from '../ui/Button'
-import { Field } from '../ui/Field'
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives'
 import { SettingsSelect } from './SettingsSelect'
 import { RefreshFailed } from '../ui/RefreshFailed'
@@ -113,7 +112,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
           {button(t(sent ? 'loginMethods.resend' : 'loginMethods.sendCode'), () => { void run(async controller => { await controller.requestVerification(); setSent(true) }) })}
           {sent && <>
             <label htmlFor="account-verify-code">{t('loginMethods.code')}</label>
-            <Field.Input id="account-verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
+            <input id="account-verify-code" className="gg-settings-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
             {button(t('loginMethods.verify'), () => { void run(async controller => { await controller.verifyEmail(code); await verified(controller) }) }, code.length !== 6)}
           </>}
         </> : button(t('loginMethods.byGoogle'), () => { void run(async controller => {
@@ -138,7 +137,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">
-        <Field.Input id="account-new-email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} />
+        <input id="account-new-email" type="email" autoComplete="email" className="gg-settings-input" value={email} onChange={event => setEmail(event.target.value)} />
         {button(t('loginMethods.sendCode'), () => { void run(async controller => {
           const result = await controller.changeEmail(email)
           setEmail(result.email)
@@ -152,7 +151,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
           { value: 'new', label: t('loginMethods.newEmailSource', { email }) },
           { value: 'current', label: t('loginMethods.currentEmailSource', { email: current.email }) },
         ]} />
-        <Field.Input id="account-email-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
+        <input id="account-email-code" className="gg-settings-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
         {button(t('loginMethods.confirmEmail'), () => { void run(async controller => {
           const result = await controller.confirmEmail(email, code, confirmation === 'new' ? email : current.email)
           if (result.complete) await refreshed(result.noticeSaved)

@@ -17,7 +17,6 @@ import { useAgentContactStatusLabel } from './contactAgentTone'
 import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
-import { SettingsSelect } from './settings/SettingsSelect'
 import { AgentCardActions } from './AgentCardActions'
 import { AddFriendAction } from './AddFriendAction'
 import { CopyValue } from './CopyValue'
@@ -246,7 +245,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
       {/* The group agent keeps identity fields only; other profiles preserve their existing fields. */}
       {profileDataFields(props, permissions, share, t)}
       {!groupPhone && profileListenMode(props, permissions, listenHeading, t)}
-      {profileManage(props, permissions, user?.id, phone, t)}
+      {profileManage(props, permissions, user?.id, t)}
     </div>
     {showShare && shareQrValue ? (
       <SelfOrContactShare
@@ -474,25 +473,23 @@ function profileListenMode(
 function profileManage(
   { member, editControls }: MemberProfileCardProps,
   { showEdits, editBusy, isAgent }: ProfilePermissions,
-  userId: string | undefined, phone: boolean, t: ProfileTranslate,
+  userId: string | undefined, t: ProfileTranslate,
 ) {
-  // Ownership is not a role pick: it moves through the transfer action below.
-  const roles = (['admin', 'member'] as const).map((role) => ({ value: role as GroupMemberRole, label: t(`profile.roles.${role}`) }))
   return showEdits ? (
     <div className={profileManageClass}>
       {editControls?.canChangeRole ? (
         <div className={profileManageRowClass}>
           <span className={profileManageLabelClass}>{t('profile.groupRole')}</span>
-          {phone ? <select
+          <select
             data-profile-role-select={member.id}
             className={profileManageSelectClass}
             value={member.role}
             disabled={editBusy}
             onChange={(event) => editControls.onChangeRole?.(event.target.value as GroupMemberRole)}
           >
-            {roles.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-          </select> : <SettingsSelect data-profile-role-select={member.id} aria-label={t('profile.groupRole')} value={member.role} options={roles}
-            disabled={editBusy} onChange={(role) => editControls.onChangeRole?.(role)} />}
+            {/* Ownership is not a role pick: it moves through the transfer action below. */}
+            {(['admin', 'member'] as const).map((role) => <option key={role} value={role}>{role === 'admin' ? t('profile.roles.admin') : t('profile.roles.member')}</option>)}
+          </select>
         </div>
       ) : null}
       {profileTransferOwnerButton(member.id, editControls?.transferOwner, editBusy, t)}

@@ -49,6 +49,38 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail:not([data-mobile]) :is(.gg-settings-row-control, .gg-section-label, .gg-section-label > span, .gg-import-toolbar) > :is([data-slot='button'][data-variant='ghost']:not([data-size^='icon']), [data-slot='icon-button']):last-child { margin-inline-end: calc(-1 * var(--button-inset)); }
 .gg-settings-detail:not([data-mobile]) [data-testid='machine-picker'] { margin-inline-start: calc(-1 * var(--button-inset)); }
 
+/* @@@control-shell - on the desktop settings page everything that holds a value has one box: a select, a searchable select,
+   a text field, a stepper, a search box. A call site only gives the width. Unlayered, so it wins over the shared controls'
+   own utility classes; the same controls elsewhere, and on the phone, keep theirs. */
+.gg-settings-detail:not([data-mobile]) :is([data-slot='select-trigger'], [data-settings-select], [data-slot='search-field'], [data-slot='input-group'], input[data-slot='field-control'], input[data-slot='input'], input.gg-settings-input, input.na-input, textarea[data-slot='textarea']) {
+  box-sizing: border-box;
+  height: var(--control-h-md);
+  min-height: var(--control-h-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+  box-shadow: none;
+  transition: border-color var(--dur-fast) ease-out;
+}
+.gg-settings-detail:not([data-mobile]) :is([data-slot='select-trigger'], [data-settings-select], [data-slot='search-field'], input[data-slot='field-control'], input[data-slot='input'], input.gg-settings-input, input.na-input, textarea[data-slot='textarea']) { padding-inline: 10px; }
+.gg-settings-detail:not([data-mobile]) [data-slot='select-trigger'][data-size='sm'] { height: var(--control-h-sm); min-height: var(--control-h-sm); }
+.gg-settings-detail:not([data-mobile]) textarea[data-slot='textarea'] { height: auto; min-height: 64px; padding-block: 6px; }
+.gg-settings-detail:not([data-mobile]) :is(input, textarea)::placeholder { color: var(--text-secondary); }
+.gg-settings-detail:not([data-mobile]) :is([data-slot='select-trigger'], [data-settings-select], [data-slot='search-field'], [data-slot='input-group'], input[data-slot='field-control'], input[data-slot='input'], input.gg-settings-input, input.na-input, textarea[data-slot='textarea']):hover:not(:disabled, [data-disabled]) { border-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)); }
+.gg-settings-detail:not([data-mobile]) input[data-slot='field-control']:read-only { border-color: var(--border); background: var(--muted); color: var(--faint-fg); }
+/* A field being edited has a dark edge, however it was reached; reached by keyboard it also has the ring every other
+   control has. The last two rules below are the same on a box drawn around its input. */
+.gg-settings-detail:not([data-mobile]) :is(input, textarea):is([data-slot='field-control'], [data-slot='input'], [data-slot='textarea'], .gg-settings-input, .na-input):focus { border-color: var(--primary); outline: none; }
+.gg-settings-detail:not([data-mobile]) :is(input, textarea):is([data-slot='field-control'], [data-slot='input'], [data-slot='textarea'], .gg-settings-input, .na-input):focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.gg-settings-detail:not([data-mobile]) :is([data-slot='search-field'], [data-slot='input-group']):has(input:focus) { border-color: var(--primary); }
+.gg-settings-detail:not([data-mobile]) :is([data-slot='search-field'], [data-slot='input-group']):has(input:focus-visible:not([data-pointer-focus])) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.gg-settings-detail:not([data-mobile]) :is(input, textarea, [data-slot='select-trigger']):is([aria-invalid='true'], [data-invalid]) { border-color: var(--danger); }
+.gg-settings-detail:not([data-mobile]) .gg-segtabs-pill .gg-segtab { padding-block: 6px; }
+/* A section name that is a control truncates itself; do not clip its hover fill and focus ring. */
+.gg-settings-detail:not([data-mobile]) .gg-section-label > span:has(button) { overflow: visible; }
+
 /* Navigation rows use the shared hover and press states: the fill reaches past the text on both sides, the text stays. */
 .gg-settings-detail:not([data-mobile]) .gg-settings-group > .gg-settings-card { overflow: visible; }
 .gg-settings-detail:not([data-mobile]) div.gg-settings-row[role='button'] {
@@ -158,7 +190,6 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   box-sizing: border-box;
   width: 100%;
 }
-.gg-settings-detail[data-mobile] [data-testid='settings-account'] input[data-slot='field-control'] { background: var(--card); }
 .gg-settings-detail[data-mobile] input#settings-account-name {
   border-color: transparent;
   border-radius: var(--radius-capsule);

@@ -10,7 +10,6 @@ import { type DayRange } from '../../lib/usage/derive'
 import { creditAmounts } from '../../lib/usage/charts'
 import { fetchLedgerPage, type LedgerRow } from '../../lib/usage/cloud'
 import { Button } from '../ui/Button'
-import { Field } from '../ui/Field'
 import { AwaitingNetwork } from '../connection/LinkDown'
 import { plain, stamp } from './format'
 import { EmptyRows, ModelBadge, Pagination } from './UsageParts'
@@ -166,7 +165,7 @@ function LedgerRows({ range, creditVersion, saidAbove }: { range: DayRange; cred
     <div className="grid gap-[var(--spacing-md)]" data-testid="usage-ledger">
       <div className="gg-usage-caption">{t('usage.na.logs')}</div>
       <form className="na-filter gg-settings-surface" onSubmit={(e) => { e.preventDefault(); setModel(draft.trim() || null); setPage(1) }}>
-        <Field.Input className="na-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('usage.na.modelName')}
+        <input className="na-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('usage.na.modelName')}
           aria-label={t('usage.na.modelName')} data-testid="usage-ledger-model" />
         <Button variant="secondary" size="md" onClick={() => { setDraft(''); setModel(null); setPage(1) }} data-testid="usage-ledger-reset">{t('usage.na.reset')}</Button>
         <Button type="submit" variant="primary" size="md" data-testid="usage-ledger-search">{t('usage.na.search')}</Button>

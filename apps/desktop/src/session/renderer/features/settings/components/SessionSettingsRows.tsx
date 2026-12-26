@@ -110,7 +110,7 @@ const PlatformModelSettingRow: React.FC<{
                   <SelectTrigger className={auxiliary ? "gg-auxiliary-model-select" : "w-[220px] shrink-0 gap-2"}>
                     <SelectValue>{auxiliary && current === defaultModel ? translate('customModels.defaultRecommended') : labelOf(current ?? MODEL_OFF)}</SelectValue>
                   </SelectTrigger>
-                  <SelectContent align="end">
+                  <SelectContent align="end" className="min-w-max">
                     {auxiliary && <SelectItem value="__recommended__">{translate('customModels.defaultRecommended')}</SelectItem>}
                     {listed.map((option) => (
                       <SelectItem key={option.id} value={option.id} disabled={option.requiresMembership}>

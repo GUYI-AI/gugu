@@ -1,5 +1,3 @@
-import { cn } from '@/lib/cn'
-import { controlShell, controlShellFocus } from '../ui/variants'
 import { messageForUser } from '@/lib/userFacingError';
 // @@@5856 Empty inherits the group or product default. A number overrides it.
 // Show the effective threshold computed by the same database that enforces it.
@@ -10,7 +8,7 @@ import { useReplica } from '../../lib/replica'
 import { groupSettings, writeGroupSettings } from './useGroupChatSettings'
 import { Unknown } from '../ui/Unknown'
 import { useToast } from '../toastContext'
-import { settingsMutedTextStyle, settingsRowStyle, settingsRowSubtitleStyle, settingsRowLabelStyle } from './groupSettingsStyles'
+import { settingsInputStyle, settingsMutedTextStyle, settingsRowStyle, settingsRowSubtitleStyle, settingsRowLabelStyle } from './groupSettingsStyles'
 import { parseAgentFloodThresholdDraft } from './agentFloodThresholdModels'
 
 export function AgentFloodThresholdSetting({
@@ -94,7 +92,8 @@ export function AgentFloodThresholdSetting({
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
-          className={cn('gg-room-number w-16 text-right', controlShell, controlShellFocus)}
+          className="gg-room-number"
+          style={settingsInputStyle}
         />
       ) : (
         <span style={settingsMutedTextStyle}>{effective}</span>

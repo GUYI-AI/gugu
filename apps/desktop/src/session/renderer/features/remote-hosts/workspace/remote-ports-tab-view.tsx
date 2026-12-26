@@ -131,7 +131,7 @@ const RemotePortsView = observer(function RemotePortsView({ ctx, onOpen }: { ctx
           aria-invalid={draftError ? true : undefined}
           placeholder={translate('remotePorts.forwardPlaceholder')}
           aria-label={translate('remotePorts.forwardPlaceholder')}
-          className="min-w-0 flex-1"
+          className="h-7 min-w-0 flex-1 text-xs"
         />
         <Button type="submit" size="xs" variant="outline" disabled={forwarding || !draft.trim()}>
           {forwarding ? <LoadingIndicator size="inline" /> : translate('remotePorts.forward')}
