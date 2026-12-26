@@ -38,7 +38,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
   app,
-  session,
   type BrowserWindow,
   ipcMain,
   dialog,
@@ -71,6 +70,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
+import { writePageStorage } from './page-storage-on-quit'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
 import { serveAccountWindowCalls } from './account-ready'
@@ -1073,7 +1073,7 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
   stopOwnedResources: stopDesktopOwnedResources,
   flushDurableStorage: () => {
     saveMainWindowState()
-    return session.defaultSession.flushStorageData()
+    return writePageStorage()
   },
 }))
 
