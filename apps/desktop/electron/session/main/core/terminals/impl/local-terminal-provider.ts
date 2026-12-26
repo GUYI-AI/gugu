@@ -100,7 +100,7 @@ export class LocalTerminalProvider implements TerminalProvider {
         : undefined,
       undefined,
       options.shell ?? terminal.shellId,
-      { terminalName: terminal.name },
+      { title: terminal.name },
       {
         respawnOnExit: true,
         preserveBufferOnExit: false,

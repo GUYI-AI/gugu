@@ -208,7 +208,7 @@ describe('deferred messages: kept on the session, sent when it starts working', 
           teardown: async () => {}, onExit: () => () => {}, onAgent: (_have, cb) => { status = cb; return () => {}; },
         } satisfies LegAdapter),
         forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {},
-        letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+        letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
       const send = async (text: string) => {
         owner.enqueue({ sessionId: 'a1', messageId: text, text, kind: 'session-direct', delivery: { queue: true, origin: 'manual' } });
         await owner.quiescent('a1');
