@@ -69,8 +69,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       describe: (ownerId, agentId, sessionId) => emdash.passwordRequestPresentation(ownerId, agentId, sessionId),
       deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
       deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
-      runs: thisWindow ? { refusal: sessionId => emdash.passwordRunRefusal(sessionId), deliver: (result, output) => emdash.deliverPasswordRunResult(result, output),
-        onSessionGone: listener => emdash.onSessionGone(listener) } : null,
+      runs: thisWindow ? { refusal: sessionId => emdash.passwordRunRefusal(sessionId), deliver: (result, output) => emdash.deliverPasswordRunResult(result, output) } : null,
       home: () => app.getPath('userData'),
       privateLogin: thisWindow ? null : (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
     }))
