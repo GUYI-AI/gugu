@@ -48,7 +48,9 @@ report({ agent_state: 'authenticating' });
 report({ agent_state: 'authenticating' });
 if (env.FAKE_AGY_MODE === 'refused') {
   report({ agent_state: 'initializing', email: env.FAKE_AGY_EMAIL });
-  fs.writeFileSync(process.argv[process.argv.indexOf('--log-file') + 1], env.FAKE_AGY_REFUSAL);
+  const at = process.argv.indexOf('--log-file');
+  if (at < 0) process.exit(4);
+  fs.writeFileSync(process.argv[at + 1], env.FAKE_AGY_REFUSAL);
 }
 if (env.FAKE_AGY_MODE === 'ok') {
   report({ agent_state: 'initializing', email: env.FAKE_AGY_EMAIL });
