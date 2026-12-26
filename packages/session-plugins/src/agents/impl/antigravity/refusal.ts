@@ -8,6 +8,11 @@ import { log } from '@gugu/session-shared/logger';
  */
 const REFUSED_REQUEST = /^I\d{4} .*\] Failed to make code assist backend request \([^)\s]+:(\w+)\): (\{\r?\n[\s\S]*?^\})\r?$/gm;
 const HELP_DETAIL = 'type.googleapis.com/google.rpc.Help';
+/** Where Google sends a person about their account. Other google.com hosts serve other people's pages and redirects. */
+const HELP_HOSTS = new Set([
+  'accounts.google.com', 'support.google.com', 'cloud.google.com', 'console.cloud.google.com', 'console.developers.google.com',
+  'developers.google.com',
+]);
 
 export type AgyRefusal = { method: string; message: string; helpLink?: HelpLink };
 
@@ -37,12 +42,12 @@ export function agyRefusals(text: string): AgyRefusal[] {
   });
 }
 
-/** The address comes out of a log, and becomes a button: only an https page of Google's own does. */
+/** The address comes out of a log, and becomes a button: only an https page on one of those hosts does. */
 function googleLink(link: { description?: string; url?: string } | undefined): HelpLink | undefined {
   if (!link?.description || !link.url || !URL.canParse(link.url)) return undefined;
   const { protocol, hostname, href } = new URL(link.url);
   // The address that was checked is the one that opens.
-  return protocol === 'https:' && (hostname === 'google.com' || hostname.endsWith('.google.com'))
+  return protocol === 'https:' && HELP_HOSTS.has(hostname)
     ? { label: link.description, url: href }
     : undefined;
 }

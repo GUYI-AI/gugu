@@ -1,9 +1,11 @@
-// @@@desktop-workers — the one list of worker entries. desktopWorkerPath (worker-manifest.ts) spawns them;
+// @@@desktop-workers — the one list of worker entries. desktopWorkerPath (desktop-worker.ts) spawns them;
 // the build derives its entries from this list (scripts/build/product-build-entries.mts) and checks every
 // `file` landed in dist-electron. `entry` is relative to apps/desktop/electron/session/. An .mts with no
 // imports, so node build scripts load it as ESM too. `heapMb` marks a worker thread of the main process and caps its heap
-// (startDesktopWorker, worker-manifest.ts); the others are child processes, each with a heap of its own.
+// (startDesktopWorker, desktop-worker.ts); the others are child processes, each with a heap of its own.
 export const desktopWorkers = {
+  // Starts one program, for `run-program.ts`.
+  'run-program': { entry: '../foundation/run-program-worker.ts', file: 'run-program.js', heapMb: 64 },
   'database-maintenance': { entry: 'main/db/maintenance-worker.ts', file: 'database-maintenance.js', heapMb: 64 },
   'codex-task-scan': { entry: 'main/core/session-import/codex-task-worker.ts', file: 'codex-task-scan.js' },
   // Claude Code's managed model policy, read once per app run (#4019): the Agent SDK it loads is too big to keep in the app.

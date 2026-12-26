@@ -1,8 +1,8 @@
-import { platform } from '@/platform'
+import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Database } from '@/lib/icons'
+import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Database } from '@/lib/icons'
 import { formatNumber } from '@/i18n'
 import { resolveModelProvider } from '../../session/renderer/features/sessions/session-config/model-provider'
 import { modelProviderIcon } from '../../session/renderer/features/sessions/session-config/model-provider-icon'
@@ -88,13 +88,14 @@ export function ModelBadge({ model, icon }: { model: string; icon?: ReactNode })
   const glyph = icon ?? modelProviderIcon(resolveModelProvider(model))
   return (
     <span className="na-badge" role="button" tabIndex={0} title={copied ? t('usage.na.copied') : model}
-      onClick={() => { void platform.writeClipboardText(model).then(() => setCopied(true), () => {}) }}
+      onClick={() => { void copyTextWithFeedback(model).then(() => setCopied(true), () => {}) }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return
         event.preventDefault()
         if (!event.repeat) event.currentTarget.click()
       }}>
-      {glyph ? <span className="na-badge-icon">{glyph}</span> : <span className="na-badge-dot" style={swatch(stringToColor(model))} />}
+      {copied ? <span className="na-badge-icon"><Check size={12} aria-label={t('usage.na.copied')} /></span>
+        : glyph ? <span className="na-badge-icon">{glyph}</span> : <span className="na-badge-dot" style={swatch(stringToColor(model))} />}
       <span className="na-badge-label">{model}</span>
     </span>
   )

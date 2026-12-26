@@ -33,7 +33,7 @@ import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file
 import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
-import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { endHeldThreads, killAllProgramsSync } from './foundation/run-program'
 import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
@@ -173,6 +173,7 @@ import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessi
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { installSessionBackendRecovery } from './sessionpage/backend-outage-recovery-host'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
+import { installSessionStatusLines } from './sessionpage/session-status-line'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
 import './sessionpage/desktop-delivery-lifecycle' // load order only: used by ./sessionpage-ready-stages
@@ -1068,8 +1069,10 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
     // The hard exit below skips will-quit, so the owned-process reap runs here too: whatever the bounded stop left
     // running (a worker past its grace, with the agent CLIs under it) goes now instead of outliving the app.
     killEnginesOnCrash('quit')
-    const hardExit = (): never =>
-      (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
+    const hardExit = (): never => {
+      endHeldThreads()
+      return (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
+    }
     squirrelHandoff.exit(updateQuit.forUpdate, hardExit)
   },
   warn: (message) => console.warn(message),
@@ -1099,7 +1102,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['opencode-serve-attach', () => opencodeServeAttachSessionDelivery.disposeSync()],
     ['droid-daemon', () => droidDaemonSessionDelivery.disposeSync()],
     ['extension-programs', () => state.emdashBridge?.emdashAppPrograms().killAllSync()],
-    ['mise', killAllMiseProcessesSync],
+    ['programs', killAllProgramsSync],
     ['remote-tunnel', () => {
       state.closeTunnelMachines?.()
       serverTunnelHost.currentEndpoint()?.stop()
@@ -1272,6 +1275,7 @@ function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? 
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
 installSessionTitleNaming(desktopAuthProvider)
+installSessionStatusLines(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   emdashBridge: () => state.emdashBridge,
   onSessionpageSessionLive,

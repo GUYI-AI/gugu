@@ -144,7 +144,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     overrides['@main/core/agents/fork-legs'] = { loadAcpForkHandshakes: async () => record('forks') }
     overrides['../../foundation/egress/harness-proxy'] = { resolveSystemProxy: async () => record('proxy') }
     overrides['@main/core/resource-monitor/resource-sampler'] = { reconcileResourceSampler: async () => record('sampler') }
-    overrides['@main/core/dependencies/mise-installer'] = { warmBundledMise: async () => record('warm') }
     overrides['@main/core/dependencies/dependency-managers'] = { ensureAgentDependenciesProbed: discover }
     overrides['./core/agent-status/resume-host-update'] = { resumeHostUpdate: resume }
     overrides['@main/core/install-database-maintenance'] = {
@@ -321,7 +320,7 @@ describe('real session host boot entry', () => {
         inspect: async () => {
           try {
             await updateStarted.promise
-            expect(order).toEqual(['life', 'names', 'forks', 'proxy', 'rpc', 'sampler', 'warm', 'discover', 'resume'])
+            expect(order).toEqual(['life', 'names', 'forks', 'proxy', 'rpc', 'sampler', 'discover', 'resume'])
           } finally { update.resolve() }
         },
       })

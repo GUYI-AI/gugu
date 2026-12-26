@@ -11,7 +11,7 @@ import { liveTmuxSessionIds } from '../../../../apps/desktop/electron/sessionpag
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   readSessionpageAgentBinding: async () => null, assertSessionpageIdentityForReattach: vi.fn(),
 }))
-vi.mock('../../../../apps/desktop/electron/foundation/mise-process', () => ({ killAllMiseProcessesSync: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/foundation/run-program', () => ({ killAllProgramsSync: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/detached-runtime', () => ({ liveTmuxSessionIds: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/capability-report-store', () => ({ writeCapabilityLoadReport: vi.fn() }))
 

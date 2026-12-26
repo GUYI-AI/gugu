@@ -1,1 +1,1 @@
-export { formatDate, registerLocaleNamespace } from '@/i18n'
+export { formatDate, formatRelativeTime, registerLocaleNamespace } from '@/i18n'
