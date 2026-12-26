@@ -15,7 +15,7 @@ import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { createLogger } from './lib/logger'
 import { directoryLinkType, parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
 import { homePath } from '@gugu/core/local/state/localData'
-import { atomicWriteText } from '@gugu/core/local/state/paths'
+import { atomicWriteText, oneWriterAtATime } from '@gugu/core/local/state/paths'
 
 interface ApplicableSessionMaterialization {
   artifacts?: readonly GeneratedArtifact[]
@@ -175,20 +175,6 @@ function withoutRetired(
     && typeof entry.args[0] === 'string' && entry.args[0].split(/[\\/]/).pop() === program
   return { ...config, [table]: Object.fromEntries(Object.entries(entries).filter(
     ([name, entry]) => Object.hasOwn(writing, name) || !names.includes(name) || !runsIt(entry))) }
-}
-
-const overlayWrites = new Map<string, Promise<void>>()
-
-/**
- * 同一份文件的合并写排队:读—合并—改名不是一步,几条会话同时起、写同一份共用配置(Antigravity 的
- * `mcp_config.json`)时,后落盘的那份会丢掉先落盘的键。
- */
-export function oneWriterAtATime(file: string, write: () => Promise<void>): Promise<void> {
-  const next = (overlayWrites.get(file) ?? Promise.resolve()).catch(() => undefined).then(write)
-  overlayWrites.set(file, next)
-  return next.finally(() => {
-    if (overlayWrites.get(file) === next) overlayWrites.delete(file)
-  })
 }
 
 /**
@@ -360,6 +346,8 @@ export async function applySessionMaterialization(input: {
     await applyTomlOverlay(guguHome, overlay)
   }
   for (const overlay of input.materialization.jsonOverlays ?? []) {
+    // 同一份文件的合并写排队:读—合并—改名不是一步,几条会话同时起、写同一份共用配置(Antigravity 的
+    // `mcp_config.json`)时,后落盘的那份会丢掉先落盘的键。
     await oneWriterAtATime(resolve(overlay.path), () => applyJsonOverlay(guguHome, overlay))
   }
   for (const link of input.materialization.symlinks ?? []) {

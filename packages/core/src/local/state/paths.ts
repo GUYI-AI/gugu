@@ -60,3 +60,14 @@ export async function atomicWriteText(path: string, text: string, mode = 0o600):
     throw error
   }
 }
+
+const fileWrites = new Map<string, Promise<void>>()
+
+/** Writes to one file, one after another in the order asked for; one that fails does not stop the next. */
+export function oneWriterAtATime(file: string, write: () => Promise<void>): Promise<void> {
+  const next = (fileWrites.get(file) ?? Promise.resolve()).catch(() => undefined).then(write)
+  fileWrites.set(file, next)
+  return next.finally(() => {
+    if (fileWrites.get(file) === next) fileWrites.delete(file)
+  })
+}

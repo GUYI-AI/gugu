@@ -2,10 +2,9 @@ import { resolveGuguHome } from '@gugu/core'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile, readdir, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { oneWriterAtATime } from '../session-materialization'
 import { liveTmuxSessionIds } from './detached-runtime'
 import { homePath } from '@gugu/core/local/state/localData'
-import { atomicWriteText } from '@gugu/core/local/state/paths'
+import { atomicWriteText, oneWriterAtATime } from '@gugu/core/local/state/paths'
 
 // A reattach can have a different bundle (e.g. no MCP). Persist what was actually
 // written, not what today's argv would use. Never accept a pathname from disk.

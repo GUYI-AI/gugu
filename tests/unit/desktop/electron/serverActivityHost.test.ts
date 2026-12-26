@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { launcherFact } from '../../../../apps/desktop/shared/launcher-facts'
-import { oneWriterAtATime } from '../../../../apps/desktop/electron/session-materialization'
+import { oneWriterAtATime } from '../../../../packages/core/src/local/state/paths'
 import type { createServerActivityHost } from '../../../../apps/desktop/electron/server/activity-host'
 
 afterEach(() => { vi.unstubAllEnvs() })
@@ -34,8 +34,7 @@ function installForTest() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
   const imports: Record<string, unknown> = {
-    '@gugu/core/local/state/paths': { atomicWriteText: reportWrite },
-    '../session-materialization': { oneWriterAtATime },
+    '@gugu/core/local/state/paths': { atomicWriteText: reportWrite, oneWriterAtATime },
     '../lib/logger': { createLogger: () => ({ warn }) },
     '../process-exit': { stopOnLostLock },
     './server-exit': { isSingleServerRun: () => true, EXIT_CONFIG: 78 },
@@ -133,5 +132,25 @@ describe('server activity heartbeat', () => {
     finish[1]()
     await written()
     expect(host.reportWrite.mock.calls.map(([, json]) => JSON.parse(json).busyAgents)).toEqual([2, 2, 5])
+  })
+
+  it('does not write a report still waiting when reporting stops, and reports again once it resumes', async () => {
+    const host = installForTest()
+    await written()
+    const [tick] = host.setInterval.mock.calls[0]
+    let finish!: () => void
+    host.reportWrite.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    tick()
+    await written()
+    tick()
+    host.controls.stop()
+    finish()
+    await written()
+    expect(host.reportWrite).toHaveBeenCalledTimes(2)
+    host.busy.agents = 7
+    host.controls.start()
+    await written()
+    expect(host.reportWrite).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(host.reportWrite.mock.calls[2][1]).busyAgents).toBe(7)
   })
 })

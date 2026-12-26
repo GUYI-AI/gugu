@@ -1,6 +1,5 @@
-import { atomicWriteText } from '@gugu/core/local/state/paths'
+import { atomicWriteText, oneWriterAtATime } from '@gugu/core/local/state/paths'
 import { createLogger } from '../lib/logger'
-import { oneWriterAtATime } from '../session-materialization'
 import { stopOnLostLock } from '../process-exit'
 import { EXIT_CONFIG, isSingleServerRun } from './server-exit'
 import type * as ServerStartup from './server-startup'
@@ -43,6 +42,7 @@ export function createServerActivityHost({
     void oneWriterAtATime(activityFile, async () => {
       const text = unwritten!
       unwritten = undefined
+      if (activityStopped) return // A report still waiting when reporting stops is not written.
       await atomicWriteText(activityFile, text)
       if (isSingleServerRun()) markServerReady(process.env.GUGU_SERVER_HOME!)
     }).catch(error => createLogger('server').warn({ err: error }, '忙闲写不进去'))
