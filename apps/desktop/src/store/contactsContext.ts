@@ -33,7 +33,6 @@ export interface ContactsContextValue {
   groupChatsStatus: ContactsLoadStatus
   sendRequest: (targetUserId: string, message?: string | null) => Promise<void>
   refreshContacts: () => Promise<void>
-  refreshGroups: () => Promise<void>
   refreshRequests: () => Promise<void>
   createGroup: (name: string) => Promise<string | null>
   renameGroup: (groupId: string, name: string) => Promise<void>
@@ -62,7 +61,6 @@ const EMPTY_CONTACTS: ContactsContextValue = {
   groupChatsStatus: 'idle',
   sendRequest: async () => {},
   refreshContacts: async () => {},
-  refreshGroups: async () => {},
   refreshRequests: async () => {},
   createGroup: async () => null,
   renameGroup: async () => {},
