@@ -67,5 +67,7 @@
 .gg-me-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--font-weight-semibold); }
 .gg-me-hint { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 /* Signing a personal account in again: the sign-in page over the window, the account shown stays signed in under it. */
-.gg-me-sign-in-again { position: fixed; inset: 0; z-index: var(--z-modal); overflow: auto; background: var(--bg); }
-.gg-me-sign-in-again-close { position: absolute; inset-block-start: var(--spacing-lg); inset-inline-end: var(--spacing-lg); z-index: 1; }
+.gg-me-sign-in-again { z-index: var(--z-settings-modal); overflow: auto; background: var(--bg); }
+.gg-me-sign-in-again .gugu-auth-page { height: calc(100% - var(--phone-keyboard-inset, 0px)); }
+.gg-me-sign-in-again .gugu-auth-shell { min-height: 100%; }
+.gg-me-sign-in-again-close { position: absolute; inset-block-start: var(--spacing-lg); inset-inline-end: var(--spacing-lg); z-index: 11; } /* over .gugu-auth-window-drag */
