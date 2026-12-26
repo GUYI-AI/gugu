@@ -9,6 +9,7 @@ import { compareCreditAmounts } from '@gugu/core/billing/creditAmount';
 import { creditRatio } from '@/lib/billing/creditGeometry';
 import { platform } from '@/platform';
 import { billingLinksAvailable, GUGU_BILLING_URL, GUGU_TOPUP_URL } from '@/lib/appLinks';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import { openDashboard } from '@/lib/session/openDashboard';
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { Button } from '@/components/ui/Button';
@@ -84,6 +85,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
   const { t } = useTranslation('settings');
   const { user } = useAuth();
   const freeCredits = useReplica(deviceFreeCredits, user ? [] : null);
+  useAccountCanPurchase();
   const deviceFull = freeCredits.state === 'value' && freeCredits.value === 'device_full';
   const { state, power, windows, membershipError, balanceError, windowsError, membership: plan } = useSpendingPower(user);
   const unknown = state === 'unknown';

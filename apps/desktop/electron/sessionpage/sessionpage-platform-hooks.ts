@@ -8,7 +8,6 @@
 // 登录态(RuntimeAuthProvider)、身份供给(SessionpageProvisionDeps),两样在两种宿主里都有。❌ 不在网页版另写一份:两份就会漂,而这正是 #5012 要消灭的那个形状。
 //
 // ⚠️ 本模块 ❌ 不碰 BrowserWindow / ipcMain / app,只被宿主接线调用。
-import { modelRoute } from '@gugu/core/region'
 import { cachedAgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
 import { localAgentForSession } from './sessionpage-session-agent'
 import { hasCredentialSink, requireInjectionContract, shouldReuseHeldPlatformToken } from '../engine-injection-contract'
@@ -228,7 +227,7 @@ async function resolveAcpPlatformModel(
   })
   // Explicit null selects the harness route. Existing rows with undefined retain agent-level resolution.
   // ⚠️ Explicit null must not reuse a platform credential, or a harness-branded request would spend platform quota.
-  if (modelRoute.of(info.platformModel) === 'own') return await platformModelForSession(request())
+  if (info.platformModel === null) return await platformModelForSession(request())
   // Contract absence disables reuse here. The injector owns rejection of unsupported envelopes.
   const contract = findInjectionContract(info.providerId, 'cui')
   const held = heldPlatformModelForSession(info.sessionId)
@@ -297,18 +296,16 @@ async function resolveTrackedAcpModel(context: PlatformHooksContext, info: Sessi
 
 async function injectAcpPlatform(context: PlatformHooksContext, info: SessionpagePlatformAcpInfo): Promise<EmdashPlatformInjection | null> {
   const { env } = context
-  const route = modelRoute.of(info.platformModel)
-  if (route !== 'platform' && info.providerId === 'claude') {
+  if (!info.platformModel && info.providerId === 'claude') {
     const { claudeCustomModelSessionMeta } = await import('../session/main/core/agents/custom-model-run-context')
     const sessionMeta = await claudeCustomModelSessionMeta(info.sessionId, info.sourceSessionId, { cwd: info.cwd })
     if (sessionMeta) return { kind: 'session-meta', sessionMeta }
   }
   // Unset Chat UI models follow the harness route. Record the billing choice for future reloads.
   // ❌ Do not adopt the PTY agent-level fallback. Chat UI sessions historically could not use platform models; that fallback would change their billing.
-  const contract = route === 'platform' && requireInjectionContract(info.providerId, 'cui')
+  const contract = info.platformModel && requireInjectionContract(info.providerId, 'cui')
   const platform = await resolveTrackedAcpModel(context, { ...info, platformModel: info.platformModel ?? null })
   // 解析下来不上平台(没选平台模型、或这个 agent 没有平台额度)→ 不注入,会话照常按它自己的配置跑。
-  modelRoute.requireCredential(platform.env, () => platformInjectionFault('no platform model to inject', info.providerId))
   if (!contract || !Object.keys(platform.env).length) return null
   const platformAccessSessionId = requirePlatformAccessSessionId(platform)
   // 这条诊断从 main.ts 一起搬过来 —— 抽取不该顺手弄丢可观测性。用 logger 不用 console:

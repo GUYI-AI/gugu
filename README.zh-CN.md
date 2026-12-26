@@ -10,8 +10,6 @@
 
 **咕咕是一个开源的企业级数字员工平台。数字员工由 Claude Code、Codex 等智能体驱动，运行在你自己的电脑或服务器上，能读写文件、操作浏览器和桌面软件，和团队成员在同一处协作。**
 
-例如：你在群里说一句话，退货登记、研发周报和回归测试就分给几位数字员工。它们在群里互相 @ 交接，超过 500 元的退货单会停下来等你拍板。
-
 [English](README.md) · **简体中文** · [关于咕咕](#关于咕咕) · [常见问题](#常见问题) · [官网](https://gugu.nextmind.space/zh/) · [文档](https://gugu.nextmind.space/help/) · [产品对比](https://gugu.nextmind.space/help/comparison/overview/) · [微信群](#交流)
 
 [Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
