@@ -159,7 +159,7 @@ it('an agent created with its own identity (agent.create) follows the switch', a
 });
 
 it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', async () => {
-  const { planSandbox } = await import('../acp/sandbox-plan');
+  const [{ planSandbox }, { KEPT_IN_GIT }] = await Promise.all([import('../acp/sandbox-plan'), import('../acp/project-guard')]);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-git-')));
   vi.stubEnv('GUGU_HOME', join(root, 'gugu'));
   const plan = async (cwd: string) => (await planSandbox({ providerId: 'claude', cwd, sessionId: 'boxed' }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CLAUDE_CONFIG_DIR: join(root, 'config') } } as never, false)).sandbox!;
@@ -167,7 +167,7 @@ it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', a
     const repo = join(root, 'repo'); await mkdir(repo); execFileSync('git', ['init', '-q', repo]);
     const { keep } = await plan(repo);
     // A real repo: the redirect files are kept read-only. Planning a start changes nothing in the project.
-    for (const name of ['hooks', 'config', 'commondir', 'config.worktree', 'worktrees', 'modules', 'info'].map((name) => `.git/${name}`)) expect(keep).toContain(join(repo, name));
+    for (const name of KEPT_IN_GIT) expect(keep).toContain(join(repo, '.git', name));
     expect(keep).not.toContain(join(repo, '.git'));
     expect(existsSync(join(repo, '.git', 'commondir'))).toBe(false);
     // A linked-worktree .git (a file) or no repo: the whole .git is kept.

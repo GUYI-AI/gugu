@@ -8,6 +8,7 @@ import { createGitExec } from '@gugu/session-core/git/git-env';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
+import { projectGuard } from './project-guard';
 import { rememberSandboxedProject, requireTrustedGit, sandboxedAround } from './sandboxed-projects';
 
 setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
@@ -169,6 +170,13 @@ describe('a link in the git folder of such a project', () => {
     expect(await readFile(outside())).toEqual(before);
     await run(project, args, false).catch(() => {});
     expect(await readFile(outside())).not.toEqual(before);
+  });
+
+  it.each(['hooks', 'info', 'modules', 'worktrees', 'lfs', 'refs', 'logs', 'objects', 'new'])('stops git, or the sandbox keeps its folder read-only: %s', async (name) => {
+    await mkdir(join(project, '.git', name), { recursive: true });
+    await symlink(outside(), join(project, '.git', name, 'x'));
+    const stopped = await run(project, ['add', '-A']).then(() => false, () => true);
+    expect(stopped).not.toBe((await projectGuard(project)).includes(join(project, '.git', name)));
   });
 
   it('that was there before the first sandbox stops nothing, until it leads elsewhere; a later sandbox does not make a new one old', async () => {

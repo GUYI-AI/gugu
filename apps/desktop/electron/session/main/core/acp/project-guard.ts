@@ -30,16 +30,22 @@ function harnessSettings(project: string): string[] {
 }
 
 /**
+ * What a sandboxed agent may not write in a git folder, and so what the look for new links there (`linksIn`) passes over:
+ * `hooks` and `config`, the redirect files `commondir` and `config.worktree`, the same of each linked worktree and submodule
+ * (`worktrees`, `modules`), `info`, which Gugu writes itself, and `lfs`, the files git-lfs keeps.
+ */
+export const KEPT_IN_GIT: readonly string[] = ['hooks', 'config', 'commondir', 'config.worktree', 'worktrees', 'modules', 'info', 'lfs'];
+
+/**
  * @@@git-redirect-guard - what git runs a command from in a project, and the files that say where it reads those from.
- * A real repo: `hooks` and `config`, the redirect files `commondir` and `config.worktree`, the same of each linked worktree
- * and submodule (`worktrees`, `modules`), and `info`, which Gugu writes itself. No repo, or the `.git` file of a linked
- * worktree or submodule: the whole `.git`, so the agent cannot forge one that Gugu's own `git status`/`diff` would then read.
+ * A real repo: `KEPT_IN_GIT`. No repo, or the `.git` file of a linked worktree or submodule: the whole `.git`, so the agent
+ * cannot forge one that Gugu's own `git status`/`diff` would then read.
  */
 async function plannedGitGuard(project: string): Promise<string[]> {
   const gitDir = join(project, '.git');
   const stat = await lstat(gitDir).catch(() => null);
   if (!stat?.isDirectory()) return [gitDir];
-  return ['hooks', 'config', 'commondir', 'config.worktree', 'worktrees', 'modules', 'info'].map((name) => join(gitDir, name));
+  return KEPT_IN_GIT.map((name) => join(gitDir, name));
 }
 
 /** The git settings whose command Gugu's own git runs. */

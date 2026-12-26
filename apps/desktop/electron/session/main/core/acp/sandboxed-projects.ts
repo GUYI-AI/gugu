@@ -7,6 +7,7 @@ import type { BoundExec } from '@gugu/session-core/exec';
 import { startedByPerson } from '@gugu/session-core/git/git-env';
 import { sessionHostCopy } from '@main/core/host-copy';
 import { hostText } from '../../../../../shared/host-localization';
+import { KEPT_IN_GIT } from './project-guard';
 
 /**
  * @@@sandboxed-projects - the projects a sandbox has run in, on this computer, whichever account's. What the agent left there
@@ -54,7 +55,7 @@ export async function sandboxedAround(path: string): Promise<string | null> {
   return projects.find(({ project }) => under(real, project) || under(project, real))?.project ?? null;
 }
 
-/** Every link in a git folder that git could write through. What an agent cannot write (`projectGuard`) is not looked into. */
+/** Every link in a git folder that git could write through. What an agent cannot write (`KEPT_IN_GIT`) is not looked into. */
 async function linksIn(gitDir: string): Promise<Record<string, string>> {
   const links: Record<string, string> = {};
   const look = async (dir: string, deep: boolean): Promise<void> => {
@@ -62,7 +63,7 @@ async function linksIn(gitDir: string): Promise<Record<string, string>> {
     await Promise.all(entries.map(async (entry) => {
       const path = join(dir, entry.name);
       if (entry.isSymbolicLink()) links[path] = await readlink(path);
-      else if (entry.isDirectory() && deep && !(dir === gitDir && ['hooks', 'info', 'modules', 'worktrees', 'lfs'].includes(entry.name))) {
+      else if (entry.isDirectory() && deep && !(dir === gitDir && KEPT_IN_GIT.includes(entry.name))) {
         await look(path, dir !== join(gitDir, 'objects'));
       }
     }));
