@@ -13,7 +13,7 @@ export {
   cmdShimArgs,
   diskWindowsShimReader,
   findWindowsCommandPaths,
-  planDirectSpawn,
+  isWindowsScript,
   planShellLine,
   resolveWindowsHandoffLaunch,
   type DirectSpawnPlan,
