@@ -131,4 +131,4 @@ GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android
 | [gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android 壳、无界面 server，以及共用的会话、助理、记忆与任务编排代码 |
 | [gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 身份、消息、同步、设备通信、权限与基础文件服务 |
 
-检查命令见[开发入口](development-tools.md)，贡献规则见[贡献指南](../../CONTRIBUTING.zh-CN.md)。许可条件以 [LICENSE](../../LICENSE) 为准，完整 Apache 2.0 文本见 [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0)。
+检查命令见[开发入口](development-tools.md)，贡献规则见[贡献指南](../CONTRIBUTING.zh-CN.md)。许可条件以 [LICENSE](../../LICENSE) 为准，完整 Apache 2.0 文本见 [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0)。

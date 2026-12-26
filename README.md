@@ -120,7 +120,7 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
 | [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, messages, sync, device communication and permissions |
 
-See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
+See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](docs/CONTRIBUTING.md) for installation and checks.
 
 ## FAQ
 
@@ -154,7 +154,7 @@ Ask a question or share what you’ve built on Discord or Reddit. English and Ch
 
 ## Contributing
 
-Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
+Contribute code, documentation, translations or Apps: [Contributing](docs/CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 
 ## Contributors
 
