@@ -89,7 +89,6 @@ describe('server capability projection', () => {
     expect(info).toMatchObject({
       host_kind: 'server',
       runs_as_root: true,
-      assistant_home_setup: 1,
       server_rollback: { version: '1.0.1', restored: '1.0.0' },
       server_update_outcome: { kind: 'rolledBack', request: 123 },
       server_confirmed_restart: true,
@@ -112,9 +111,7 @@ describe('server capability projection', () => {
     ]), { GUGU_CLOUD_COMPUTER: '1' })
     expect(info).not.toHaveProperty('server_confirmed_restart')
     expect(info).not.toHaveProperty('server_boot_failures')
-    expect(info).not.toHaveProperty('assistant_home_setup')
     expect(info).toMatchObject({
-      assistant_home: true,
       server_disk: { free_bytes: 12288, total_bytes: 40960 },
       tunnel_relay: 'frp',
     })

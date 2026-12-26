@@ -10,7 +10,7 @@ function setup(hasStore = true, accountSocket: Record<string, string> = {}) {
   const findSshMachine = vi.fn<(_rows: unknown, _device: string, _owner: string) => object | null>(() => null)
   const linkMachine = vi.fn<(_id: string) => object | null>(() => null)
   // With the switch off there is no account process host (null); with it on, its own device has a socket.
-  const accountProcessHost = Object.keys(accountSocket).length ? { localSocket: (device: string) => accountSocket[device] ?? null } : null
+  const accountProcessHost = Object.keys(accountSocket).length ? { localAccount: (device: string) => accountSocket[device] ? { accountId: 'owner', socket: accountSocket[device] } : null } : null
   const globals = { sshMachineStore, requireAuth, findSshMachine, accountProcessHost, state: { tunnelMachines: { linkMachine } } }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('function linkReaches(')

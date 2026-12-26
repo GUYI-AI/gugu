@@ -122,6 +122,25 @@ function outcomeOfRun(messages: readonly unknown[]): RunOutcome {
   return { kind: 'completed' };
 }
 
+type PiMessage = { role?: unknown; stopReason?: unknown; errorMessage?: unknown; content?: unknown; timestamp?: number };
+
+// What the model is told of a reply that was stopped, as Gugu's phones tell it (apps/mobile/runtime/phone-model-history.mjs).
+// Pi leaves such a reply out of what it sends: the message it answered stood there unanswered, and the next turn answered it too.
+// The saved session is unchanged.
+const STOPPED_NOTE = '[The reply to the message above was stopped before it was finished. Take that message up again only if the next one is about it.]';
+
+function withStoppedReplies(messages: readonly PiMessage[]): PiMessage[] {
+  return messages.flatMap((message) => {
+    if (message.role !== 'assistant' || outcomeOfRun([message]).kind !== 'aborted') return [message];
+    // Tool calls in it never ran, and some providers refuse a call without its result. Those that ran are in earlier messages.
+    const content = (message.content as { type: string; text?: string }[]).filter((block) => block.type === 'text' && block.text?.trim());
+    return [
+      ...(content.length ? [{ ...message, content, stopReason: 'stop' }] : []),
+      { role: 'user', content: [{ type: 'text', text: STOPPED_NOTE }], timestamp: message.timestamp },
+    ];
+  });
+}
+
 // ctx.ui 提示的种类 → 咕咕「需要你」的原因:confirm 是一次是/否的放行,select / input / editor 要一个答案,
 // custom 是扩展自己画的对话框。
 function waitKindOfPrompt(kind: unknown): 'approval' | 'question' | 'dialog' {
@@ -169,6 +188,8 @@ export default function (pi: ExtensionAPI) {
     if (!guguPrompt) return;
     return { systemPrompt: event.systemPrompt + '\\n\\n' + guguPrompt };
   });
+
+  pi.on('context', (event) => ({ messages: withStoppedReplies(event.messages as PiMessage[]) as typeof event.messages }));
 
   pi.on('session_start', async (_event, ctx) => {
     const sessionFile = ctx.sessionManager.getSessionFile();
