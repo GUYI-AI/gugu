@@ -64,15 +64,16 @@ async function fetchWithSignals(
 
 // The sign-in's one owner (the session coordinator) is asked twice about a data request that carries a **user** pass;
 // a guest key (anon) is no business of it. It is registered, not imported: it is built after supabase.ts.
-//   - @@@credential-first: before it goes. A pass being renewed, or known expired, waits for that renewal and the
-//     request goes with the new one: nothing is sent to be refused (SPEC 2.2「凭证有效(过期先换)→ 读」).
+//   - @@@credential-first: before it goes. A pass being renewed, or known expired, waits for that renewal (a failed
+//     turn's retry too) and the request goes with the new one: nothing is sent to be refused (SPEC 2.2「凭证有效(过期先换)
+//     → 读」). The wait is the request's own: its caller and its session end it, and it is 30 s at the most.
 //   - @@@rejected-token-recovery (#6338): after a refusal all the same (the server no longer takes it: a new signing key,
 //     revoked early), it is renewed on the same single flight and the request sent again with the new pass, once.
 type AccessTokenOwner = {
-  /** The pass to send with; null: it could not be renewed now. */
-  usable: (sent: string) => Promise<string | null>
-  /** A new pass for the refused one; null: none. */
-  rejected: (rejected: string) => Promise<string | null>
+  /** The pass to send with, once there is one; null: its sign-in is over. `gaveUp`: nobody waits any longer. */
+  usable: (sent: string, gaveUp: AbortSignal) => Promise<string | null>
+  /** A new pass for the refused one; null: none for it. Without `gaveUp` nobody waits: what one turn gives. */
+  rejected: (rejected: string, gaveUp?: AbortSignal) => Promise<string | null>
 }
 let accessTokenOwner: AccessTokenOwner | null = null
 export function setAccessTokenOwner(owner: AccessTokenOwner | null): void {
@@ -128,16 +129,20 @@ async function withLocalClockExpiry(response: Response): Promise<Response> {
 }
 
 /** End this read's wait without cancelling the coordinator's shared refresh. */
-async function waitForRecovery(recovery: Promise<string | null>, signals: AbortSignal[]): Promise<string | null> {
-  const signal = anySignal(signals)
+async function waitForRecovery(recovery: Promise<string | null>, signal: AbortSignal): Promise<string | null> {
   let onAbort: () => void = () => {}
   const aborted = new Promise<never>((_resolve, reject) => {
     onAbort = () => reject(signal.reason)
     if (signal.aborted) onAbort()
     else signal.addEventListener('abort', onAbort, { once: true })
   })
-  try { return await Promise.race([recovery, aborted]) }
-  finally { signal.removeEventListener('abort', onAbort) }
+  try {
+    const token = await Promise.race([recovery, aborted])
+    // @@@abort-order - a browser runs a signal's listeners one at a time with microtasks between them, so the
+    // coordinator's earlier one may answer null before `aborted` rejects. An answer after the abort is no answer.
+    signal.throwIfAborted()
+    return token
+  } finally { signal.removeEventListener('abort', onAbort) }
 }
 
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch,
@@ -161,11 +166,18 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
       })
   const carried = bearerOf(init?.headers)
   const owner = ownerOf(input, carried)
-  // The renewal is waited for within this request's own signals and deadline; the session ended meanwhile ends it too.
-  const waitFor = (renewal: Promise<string | null>) => waitForRecovery(renewal, [callerSignal, boundary, deadline].filter(signal => signal !== null))
-    .then((token) => { if (boundary.aborted) throw sessionEnded(); return token },
-      (error: unknown) => { throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error })
-  const sent = owner ? usableOrThrow(await waitFor(owner.usable(carried!))) : carried
+  // The renewal is waited for within this request's own signals; the session ended meanwhile ends it too. Every kind of
+  // request waits 30 s at the most: a REST one within its own deadline; a file or function one for the wait alone (its
+  // transfer is not bounded here).
+  const waitFor = (renewal: (gaveUp: AbortSignal) => Promise<string | null>) => {
+    const limit = deadline ?? AbortSignal.timeout(REST_NETWORK_TIMEOUT_MS)
+    const gaveUp = anySignal([callerSignal, boundary, limit])
+    return waitForRecovery(renewal(gaveUp), gaveUp)
+      .then((token) => { if (boundary.aborted) throw sessionEnded(); return token },
+        (error: unknown) => { throw limit.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error })
+  }
+  const sent = owner ? await waitFor(gaveUp => owner.usable(carried!, gaveUp)) : carried
+  if (owner && !sent) throw sessionEnded()
   if (sent !== carried) init = withBearer(init, sent!)
   // PostgREST wakes an aborted backoff and calls fetch once more; a caller may also give up while the pass is renewed.
   // Stop here, after the wait and right before dispatch, not just inside egress.
@@ -176,7 +188,7 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // A command acknowledgement can be lost after commit. This opt-in path may
   // renew credentials for later reads, but it never dispatches that body again.
   if (dispatch === 'once') return renewingLater(owner, sent, boundary, response)
-  const next = await waitFor(owner.rejected(sent))
+  const next = await waitFor(gaveUp => owner.rejected(sent, gaveUp))
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
   return !next || next === sent ? response : send(withBearer(init, next), currentAuthSessionSignal())
 }
@@ -203,11 +215,6 @@ function renewingLater(owner: AccessTokenOwner, sent: string, boundary: AbortSig
 // 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
 // ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
 const sessionEnded = () => new DOMException('Auth session ended during token recovery', 'AbortError')
-/** The pass a request goes with after @@@credential-first; none: it fails here, ❌ goes to be refused. */
-function usableOrThrow(usable: string | null): string {
-  if (!usable) throw Object.assign(new Error('The sign-in is being renewed and could not be renewed now'), { name: 'AuthRenewalError' })
-  return usable
-}
 
 // 渲染层的 postgrest-js 自带重试已关(withoutLibraryRetry),重试只在上层那一个钟。code 仍是 ABORT_ERR:没套 withoutLibraryRetry 的
 // PostgrestClient(2.103)对它也直接抛出、不重试 —— 升级 postgrest-js 时先看这条,

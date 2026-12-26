@@ -2,7 +2,7 @@ import { piUserMessageId } from '../../../packages/session-core/src/session-reco
 import { projectPhoneTaskOutcomes } from './phone-task-outcomes.mjs'
 
 /** Job ids are derived hashes; the original client identity must travel alongside the actual Pi record id. */
-export function phoneInputIdentity(turns, jobs, records = {}) {
+export function phoneInputIdentity(turns, jobs, records = {}, endedJobIds = []) {
   const clients = new Map()
   const inputJobs = new Map()
   for (const [recordId, clientMessageId] of Object.entries(records)) clients.set(piUserMessageId(recordId), clientMessageId)
@@ -18,5 +18,5 @@ export function phoneInputIdentity(turns, jobs, records = {}) {
     const clientMessageId = item.kind === 'message' && item.role === 'user' ? clients.get(item.id.split(':message:').at(-1)) : null
     return clientMessageId ? { ...item, _meta: { ...item._meta, guguClientMessageId: clientMessageId } } : item
   }) }))
-  return projectPhoneTaskOutcomes(identified, inputJobs, jobs)
+  return projectPhoneTaskOutcomes(identified, inputJobs, jobs, endedJobIds)
 }

@@ -55,6 +55,7 @@ import {
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
+import { resolveGuguHome } from '@gugu/core/local/state/paths'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
 import { registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
 // #5419 撤回一行没落地的本机身份 = 释放它的本机足迹,与「owner 删 agent」「回收器收 agent」
@@ -916,9 +917,13 @@ async function provisionFreshLocalFirst(
   mark('identity-inputs-loaded', { rosterSize: roster.length, minting: true, localFirst: true })
   // #6396 序号只增不减:起点 = max(服务端账本记的这个前缀用到几号, 本机名册里归这个账号的最大号) + 1。
   const rosterNames = agentsForOwner(roster, ownerAuth.userId).map((a) => ({ display_name: a.name }))
-  // The session was named at creation (session-name.ts); binding only makes that name unique.
+  // The session was named at creation (session-name.ts); binding only makes that name unique. No name to mint under: the
+  // session's identity exists and is not in this home (sessionAgentDisplayName). The code leads: an agent sees only the message.
   const requested = info.displayName?.trim()
-  if (!requested) throw new Error(`session ${info.sessionId} reached provisioning without a name`)
+  if (!requested) {
+    // Nothing here changes it: no retry on its own.
+    throw Object.assign(new Error(`session_outside_home: session ${info.sessionId} has no name to mint an identity under; its agent identity is not in this Gugu home (${resolveGuguHome(env)})`), { awaitsPerson: true })
+  }
   const label = getAgentTypeLabel(agentType)
   const displayName = uniqueAgentDisplayName(rosterNames, requested)
   noteAgentName(ownerAuth.userId, displayName, label)

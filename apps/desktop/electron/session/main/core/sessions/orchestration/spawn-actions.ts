@@ -18,7 +18,6 @@ import { envelopeOf, localEnvelopeSender, remoteEnvelopeSender } from './envelop
 import { assertOfferedHarness, assertSpawnableSurface, callerChildHarnessDefault } from './harness-gates';
 import { carriedPlatformModel, newSessionEngine, newSessionMemory, resolveSpawnModelSelection, spawnModelSelection } from './model-choice';
 import { SPAWN_ACTION_BUDGET_MS, createChildSession, directoryPlacement, spawnedBy } from './child-session';
-import { sessionName } from '@main/core/sessions/session-name';
 
 type SpawnAction = Extract<SessionAction, { action: 'spawn' }>;
 
@@ -29,7 +28,7 @@ function spawnLedger(what: string, fields: Record<string, unknown>) {
 async function modelForLocalSpawn(
   context: SessionCallerContext, caller: SessionRow, action: SpawnAction, transport: SessionRuntime, signal?: AbortSignal,
 ) {
-  const callerSession = mapSessionRowToSession(caller, false, sessionName(caller));
+  const callerSession = mapSessionRowToSession(caller);
   // #7199 A configured child harness counts as a named harness. Otherwise inherit the caller's.
   const requestedHarness = action.harness?.trim() || (await callerChildHarnessDefault(caller.id, callerSession.providerId));
   const requestedModel = action.model?.trim() || undefined;
@@ -128,7 +127,7 @@ export async function spawnSession(
     model, platformModel, inheritPlatformModelFrom: context.sessionId, relations, signal,
   });
   return {
-    ...snapshot(row, {}, await sessionModel(row), sessionName(row)),
+    ...snapshot(row, {}, await sessionModel(row)),
     message_route: spawnMessageRoute(row.id, chatId),
   };
 }
@@ -256,7 +255,7 @@ export async function spawnForRemoteCaller(
     ...model, relations, signal,
   });
   return {
-    ...snapshot(row, {}, await sessionModel(row), sessionName(row)),
+    ...snapshot(row, {}, await sessionModel(row)),
     message_route: spawnMessageRoute(row.id, chatId),
   };
 }

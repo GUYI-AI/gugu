@@ -8,7 +8,7 @@ import { sendMessage } from '@main/core/sessions/sendMessage';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { makeRoomForInsert } from './conversation-queue';
 import { nativePersonalInputContext } from '@main/core/sessions/native-publication-host';
-import type { LifecycleSession } from '@shared/core/sessions/sessions';
+import type { Session } from '@shared/core/sessions/sessions';
 import {
   remoteSettlementGap,
   type QuestionAnswer,
@@ -37,12 +37,11 @@ export class SessionWriteError extends Error {
 }
 
 /**
- * 写侧目标就是一条**完整的** `Conversation`,只少它的名字:写入是生命周期,这个 GUGU_HOME 叫不出名字的会话也照样投递
- * (`LifecycleSession`,@@@session-outside-home)。
+ * 写侧目标就是一条**完整的** `Conversation`。
  * ❌ 不收「够用的那几个字段」再 `as Conversation` —— 注入路径读的是这个类型，
  * 它哪天多读一个字段，投影版给出的是 undefined 而类型说它在。
  */
-export type SessionWriteTarget = LifecycleSession;
+export type SessionWriteTarget = Session;
 
 function errorMessage(error: unknown): string {
   return (error as { message?: string } | null)?.message ?? String(error);

@@ -45,18 +45,15 @@ async function fixture() {
   let permitted = true
   let deniedCode = 'not_granted'
   let authorizationError = null
-  let revokeDuringRead = false
   let settlements = []
   const make = () => createPhoneTimelineRuntime({ root, store, authorize: async () => {
     if (authorizationError) throw authorizationError
     if (!permitted) throw Object.assign(new Error('日历授权已撤销'), { code: deniedCode })
-    if (revokeDuringRead) { revokeDuringRead = false; queueMicrotask(() => { permitted = false }) }
   }, confirmations: () => settlements })
   let api = make()
   return { root, ownerId, agent, store, directory, path, record, get api() { return api },
     revoke: (code = 'not_granted') => { permitted = false; deniedCode = code }, restore: () => { permitted = true },
     failAuthorization: (error) => { authorizationError = error }, settlements: (next) => { settlements = next },
-    revokeDuringRead: () => { revokeDuringRead = true },
     async write(entries) { await writeFile(path, line({ type: 'session', version: 3, id: randomUUID(), cwd: directory, timestamp: stamp(1_700_000_000_000) }) + entries.map(line).join('')); agent.record = record },
     async append(entries) { await appendFile(path, entries.map(line).join('')) },
     async reopen() { await api.close(); api = make() },
@@ -91,9 +88,8 @@ test('actual Pi JSONL uses the shared transcript, cursor increment, pagination a
     assert.equal(restart.reset, 'epoch_changed')
     assert.match(JSON.stringify(restart.snapshot.turns), /第二件完成/)
     f.revoke()
-    const hidden = await f.api.snapshot(f.agent, {})
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /第一件|第二件/)
+    const kept = await f.api.snapshot(f.agent, {})
+    assert.match(JSON.stringify(kept), /第一件完成.*第二件完成.*手机数据的授权有变动/)
   } finally { await f.close() }
 })
 
@@ -205,18 +201,7 @@ test('a real tool image stays in the snapshot of its Pi record instead of a plac
   } finally { await f.close() }
 })
 
-test('revocation during asynchronous record loading prevents returning a previously permitted snapshot', async () => {
-  const f = await fixture()
-  try {
-    await f.write([row('u1', null, 1_700_000_000_000, { role: 'user', content: '查询私密日历' }), row('a1', 'u1', 1_700_000_000_001, assistant('private-calendar-read-during-revoke'))])
-    f.revokeDuringRead()
-    const hidden = await f.api.snapshot(f.agent, {})
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /查询私密日历|private-calendar-read-during-revoke/)
-  } finally { await f.close() }
-})
-
-test('explicit permission denial exposes only a stable notice timeline, resets old cursors, and restores the real record', async () => {
+test('lost phone access keeps the record for the owner with one line where the agent stops seeing it, and the line goes when access returns', async () => {
   for (const code of ['revoked', 'not_granted', 'os_permission']) {
     const f = await fixture()
     const at = 1_700_000_000_000
@@ -235,43 +220,98 @@ test('explicit permission denial exposes only a stable notice timeline, resets o
       const original = await f.api.snapshot(f.agent, {})
       assert.match(JSON.stringify(original), /private-phone-result|private-queued-prompt|private-approval-args/)
       f.revoke(code)
-      const [hidden, concurrent] = await Promise.all([f.api.snapshot(f.agent, {}), f.api.snapshot(f.agent, { trim: true })])
-      assert.match(JSON.stringify(hidden), /手机数据授权已改变，旧记录已隐藏。可以发送新的任务。/)
-      assert.doesNotMatch(JSON.stringify(hidden), /private-|phone_call|photos\.read|aW1hZ2UtZml4dHVyZQ==/)
-      assert.equal(hidden.turns.length, 1)
-      assert.equal(hidden.turns[0].items.length, 1)
-      assert.equal(hidden.turns[0].items[0].kind, 'session-notice')
-      assert.deepEqual(hidden.queuedPrompts, [])
-      assert.deepEqual(hidden.settlements, [])
-      assert.equal(hidden.liveReply, null)
-      assert.notEqual(hidden.cursor.epoch, original.cursor.epoch)
-      assert.deepEqual(hidden.cursor, concurrent.cursor)
+      const [lost, concurrent] = await Promise.all([f.api.snapshot(f.agent, {}), f.api.snapshot(f.agent, { trim: true })])
+      assert.deepEqual(lost.cursor, concurrent.cursor)
+      assert.match(JSON.stringify(lost), /private-original-prompt.*private-phone-result.*private-assistant-result/)
+      assert.equal(lost.turns.length, original.turns.length + 1)
+      // Its own row, which the chat never folds into "Worked for".
+      assert.deepEqual(lost.turns.at(-1).items.map(({ kind, title }) => [kind, title]), [['context-reset', '手机数据的授权有变动，智能体看不到上面的对话了。可以接着发消息。']])
+      assert.deepEqual(lost.queuedPrompts, original.queuedPrompts)
+      // The question can no longer be acted on.
+      assert.deepEqual(lost.settlements, [])
       const oldAfter = await f.api.after(f.agent, { cursor: original.cursor, trim: true })
-      assert.equal(oldAfter.ok, false)
       assert.equal(oldAfter.reset, 'epoch_changed')
-      assert.deepEqual(oldAfter.snapshot.cursor, hidden.cursor)
-      assert.doesNotMatch(JSON.stringify(oldAfter), /private-|phone_call|photos\.read/)
-      const unchanged = await f.api.after(f.agent, { cursor: hidden.cursor })
-      assert.equal(unchanged.ok, true)
-      assert.deepEqual(unchanged.batch.turns, [])
-      assert.deepEqual(await f.api.older(f.agent, { beforeTurnId: original.turns[0].id }), { epoch: hidden.cursor.epoch, turns: [], hasOlder: false })
-      assert.equal(f.agent.contextEpoch, contextEpoch)
+      assert.deepEqual(oldAfter.snapshot.cursor, lost.cursor)
+      assert.deepEqual((await f.api.after(f.agent, { cursor: lost.cursor })).batch.turns, [])
       assert.equal(f.store.state.jobs[id], queued)
       assert.equal(queued.status, 'queued')
       f.restore()
-      const recovered = await f.api.after(f.agent, { cursor: hidden.cursor })
-      assert.equal(recovered.ok, false)
+      const recovered = await f.api.after(f.agent, { cursor: lost.cursor })
       assert.equal(recovered.reset, 'epoch_changed')
-      assert.notEqual(recovered.snapshot.cursor.epoch, hidden.cursor.epoch)
-      assert.notEqual(recovered.snapshot.cursor.epoch, original.cursor.epoch)
-      assert.match(JSON.stringify(recovered.snapshot), /private-original-prompt/)
       assert.match(JSON.stringify(recovered.snapshot), /private-phone-result/)
-      assert.match(JSON.stringify(recovered.snapshot), /private-queued-prompt/)
       assert.match(JSON.stringify(recovered.snapshot), /private-approval-args/)
-      assert.doesNotMatch(JSON.stringify(recovered.snapshot), /旧记录已隐藏/)
+      assert.doesNotMatch(JSON.stringify(recovered.snapshot), /手机数据的授权有变动/)
       assert.equal(f.agent.contextEpoch, contextEpoch)
     } finally { await f.close() }
   }
+})
+
+test('the owner reads every context of a session in order; what ran in an ended one offers no retry', async () => {
+  const f = await fixture()
+  const at = 1_700_000_000_000
+  const job = (contextEpoch, prompt, inputRecordId, status, createdAt) => {
+    const id = randomUUID()
+    f.store.state.jobs[id] = { id, agentUserId: f.agent.agentUserId, contextEpoch, prompt, inputRecordId, status, createdAt: stamp(createdAt), startedAt: stamp(createdAt), finishedAt: stamp(createdAt + 2) }
+  }
+  const lines = ({ turns }) => turns.flatMap((turn) => turn.items).map((item) => item.text ?? item.title)
+  const line = '手机数据的授权有变动，智能体看不到上面的对话了。可以接着发消息。'
+  try {
+    const first = f.agent.contextEpoch
+    await f.write([row('u1', null, at, { role: 'user', content: 'lunch at noon' }), row('a1', 'u1', at + 1, assistant('added')), row('u2', 'a1', at + 10, { role: 'user', content: 'and dinner' })])
+    job(first, 'lunch at noon', 'u1', 'done', at)
+    job(first, 'and dinner', 'u2', 'interrupted', at + 10)
+    assert.equal((await f.api.snapshot(f.agent, {})).turns.at(-1).outcome.phoneInterruption.retryable, true)
+    // As the host starts a new context: nothing of the last one goes with it.
+    f.agent.contextEpoch = randomUUID()
+    f.api.reset(f.agent.sessionId)
+    assert.deepEqual(lines(await f.api.snapshot(f.agent, {})), ['lunch at noon', 'added', 'and dinner', line])
+    const next = join(f.root, f.agent.sessionId, f.agent.contextEpoch, 'sessions')
+    await mkdir(next, { recursive: true })
+    const path = join(next, 'next.jsonl')
+    await writeFile(path, [{ type: 'session', version: 3, id: randomUUID(), cwd: next, timestamp: stamp(at + 20) }, row('u3', null, at + 20, { role: 'user', content: 'hello again' }), row('a3', 'u3', at + 21, assistant('hi'))].map((entry) => `${JSON.stringify(entry)}\n`).join(''))
+    f.agent.record = { path, contextEpoch: f.agent.contextEpoch }
+    job(f.agent.contextEpoch, 'hello again', 'u3', 'done', at + 20)
+    await f.reopen()
+    const all = await f.api.snapshot(f.agent, {})
+    assert.deepEqual(lines(all), ['lunch at noon', 'added', 'and dinner', line, 'hello again', 'hi'])
+    assert.equal(all.turns[1].outcome.phoneInterruption.retryable, false)
+  } finally { await f.close() }
+})
+
+for (const [damage, spoil, kept] of [
+  ['gone', (path) => rm(path), []],
+  ['not a record', (path) => writeFile(path, 'garbage\n'), []],
+  ['unreadable', async (path) => { await rm(path); await mkdir(path) }, []],
+  ['missing its last turn', async (path) => writeFile(path, (await readFile(path, 'utf8')).split('\n').slice(0, 3).join('\n') + '\n'), ['lunch at noon', 'added']],
+]) test(`an ended context whose record is ${damage} says so in its place; the current chat reads on, and its own loss still fails`, async () => {
+  const f = await fixture()
+  const at = 1_700_000_000_000
+  const job = (contextEpoch, prompt, inputRecordId, createdAt) => {
+    const id = randomUUID()
+    f.store.state.jobs[id] = { id, agentUserId: f.agent.agentUserId, contextEpoch, prompt, inputRecordId, status: 'done', createdAt: stamp(createdAt), startedAt: stamp(createdAt), finishedAt: stamp(createdAt + 2) }
+  }
+  try {
+    const first = f.agent.contextEpoch, old = f.path
+    await f.write([row('u1', null, at, { role: 'user', content: 'lunch at noon' }), row('a1', 'u1', at + 1, assistant('added')), row('u2', 'a1', at + 10, { role: 'user', content: 'and dinner' }), row('a2', 'u2', at + 11, assistant('added too'))])
+    job(first, 'lunch at noon', 'u1', at)
+    job(first, 'and dinner', 'u2', at + 10)
+    f.agent.contextEpoch = randomUUID()
+    const next = join(f.root, f.agent.sessionId, f.agent.contextEpoch, 'sessions')
+    await mkdir(next, { recursive: true })
+    const path = join(next, 'next.jsonl')
+    await writeFile(path, [{ type: 'session', version: 3, id: randomUUID(), cwd: next, timestamp: stamp(at + 20) }, row('u3', null, at + 20, { role: 'user', content: 'hello again' }), row('a3', 'u3', at + 21, assistant('hi'))].map((entry) => `${JSON.stringify(entry)}\n`).join(''))
+    f.agent.record = { path, contextEpoch: f.agent.contextEpoch }
+    job(f.agent.contextEpoch, 'hello again', 'u3', at + 20)
+    await spoil(old)
+    const shown = await f.api.snapshot(f.agent, {})
+    assert.deepEqual(shown.turns.flatMap((turn) => turn.items).map((item) => item.text ?? item.title),
+      [...kept, '这里有一段对话的记录读不出来了。', '手机数据的授权有变动，智能体看不到上面的对话了。可以接着发消息。', 'hello again', 'hi'])
+    await appendFile(path, `${JSON.stringify(row('u4', 'a3', at + 30, { role: 'user', content: 'and on' }))}\n`)
+    assert.match(JSON.stringify((await f.api.after(f.agent, { cursor: shown.cursor })).batch.turns), /and on/)
+    await rm(path)
+    await f.reopen()
+    await assert.rejects(f.api.snapshot(f.agent, {}), { code: 'record_unreadable' })
+  } finally { await f.close() }
 })
 
 test('unexpected authorization errors still fail instead of being mistaken for revoked data', async () => {
