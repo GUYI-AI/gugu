@@ -219,11 +219,6 @@ export function buildOpencodeServeEnv(input: {
   }
 }
 
-// @@@completion-upper-bound (mirror of codex CODEX_TURN_COMPLETION_TIMEOUT_MS) — a started turn that
-// never emits a terminal SSE (session.idle / session.error) must not pin the in-flight fact forever.
-// 15min is wide enough to never clip a legitimately long turn; past it we settle the turn as errored.
-export const OPENCODE_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
-
 /**
  * The turn-boundary facts this transport publishes outward — the same edges every sidecar-backed
  * leg already speaks (`CodexTurnLifecycle`). Identical on purpose: the host relays both
@@ -283,13 +278,6 @@ export interface OpencodeServeOptions {
   /** How long a 2xx-admitted prompt has to actually start a turn before we call it a silent drop. */
   turnStartTimeoutMs?: number
   /**
-   * Upper bound on a STARTED turn's completion. Symmetric to turnStartTimeoutMs: that one bounds
-   * "HTTP admitted but no turn started"; this one bounds "turn started but no terminal SSE ever
-   * arrives" (backend silently dies, gateway 4xx/5xx with no error frame, dropped stream). Past it
-   * the in-flight fact is settled as errored so authority `running` cannot be pinned forever.
-   */
-  completionTimeoutMs?: number
-  /**
    * Publish this session's turn boundaries outward, once per edge. The transport already derives the
    * in-flight fact from `/event`; this hands the SAME edges to the host so the session-page agent status
    * (the badge) has a producer. Without it the leg emits no AgentEvent at all — the badge is only ever
@@ -331,7 +319,6 @@ export class OpencodeServeSession {
   private readonly sessionCreatePatch: Readonly<{ agent?: string }> | undefined
   private readonly readyTimeoutMs: number
   private readonly turnStartTimeoutMs: number
-  private readonly completionTimeoutMs: number
   private readonly onTurnLifecycle?: (lifecycle: OpencodeTurnLifecycle) => void
   private readonly onSessionTitle?: (title: string) => void
   /** `session.updated` 每改一格都发一次;同一个名只往外报一次。 */
@@ -346,10 +333,8 @@ export class OpencodeServeSession {
   private sse: http.ClientRequest | null = null
   private disposed = false
   private busy = false
-  /** When the current turn started — set ONCE on the idle→busy edge, not refreshed per busy. Bounds in-flight duration. */
-  private busySince: number | null = null
-  /** Completion watchdog: fires when a started turn emits no terminal SSE within the budget. */
-  private busyWatchdog: ReturnType<typeof setTimeout> | null = null
+  /** Moves on every busy frame and every new prompt: a status answer settles only what was running when asked. */
+  private turnMark = 0
   /** Waiters for the next terminal turn signal (idle → resolve, error → reject), created before each POST. */
   private turnWaiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
   /** Waiters for the next busy transition (turn-start confirmation). */
@@ -365,7 +350,6 @@ export class OpencodeServeSession {
     this.sessionCreatePatch = options.sessionCreatePatch
     this.readyTimeoutMs = options.readyTimeoutMs ?? 20_000
     this.turnStartTimeoutMs = options.turnStartTimeoutMs ?? 30_000
-    this.completionTimeoutMs = options.completionTimeoutMs ?? OPENCODE_TURN_COMPLETION_TIMEOUT_MS
     this.onTurnLifecycle = options.onTurnLifecycle
     this.onSessionTitle = options.onSessionTitle
     this.tmuxBackendName = process.platform !== 'win32' ? options.tmuxBackendName ?? null : null
@@ -505,13 +489,8 @@ export class OpencodeServeSession {
     const providerSessionId = this.providerSessionId
     if (!providerSessionId) throw new Error('opencode serve: no session to inject into')
     const turnId = randomUUID()
-    // Consult the BOUNDED in-flight fact, not raw `this.busy`: a prior turn that is over budget (its
-    // terminal SSE was lost) must not let a genuinely new prompt skip its own turn-start confirmation.
-    // This read comes FIRST, before this turn registers anything: over budget it SETTLES the prior turn,
-    // and settling clears and rejects EVERY registered waiter. Read after registration, it would reject
-    // this turn's completion with the previous turn's error and leave the genuinely live turn with no
-    // waiter at all — the very defect this bound exists to close, taking another route.
     const wasBusy = this.isTurnInFlight()
+    this.turnMark += 1
     // OpenCode 1.18.x applies the default `build` agent when prompt_async omits `agent`, even
     // after POST /session created the session with `{ agent: 'plan' }`. Read the engine's current
     // native agent before every prompt: a live Plan ↔ Edit change must win over the startup value,
@@ -551,22 +530,9 @@ export class OpencodeServeSession {
   /**
    * Authoritative turn-in-flight fact, held for the WHOLE turn: true from the SSE `session.status{busy}`
    * that starts a turn until the `session.idle`/`session.error` that ends it — not a start-of-turn flash.
-   *
-   * Bounded read: a turn whose terminal SSE was lost (backend silent death, dropped stream) must not
-   * report in-flight forever, or the runtime host projects `running` authority that never falls back.
-   * Over budget, this SETTLES the turn as errored on read (not merely reporting false) — otherwise `busy`
-   * would stay true and the next idle→busy edge would fail to record a fresh turn start. That mirrors
-   * codex's isActive(), which likewise settles on read rather than returning a value the state contradicts.
-   * The busyWatchdog is the active settle for a turn no one reads; this lazy path is the belt-and-suspenders
-   * that self-heals presence even if that timer is delayed under load.
    */
   isTurnInFlight(): boolean {
-    if (!this.busy) return false
-    if (this.busySince != null && Date.now() - this.busySince >= this.completionTimeoutMs) {
-      this.settleOverBudgetTurn()
-      return false
-    }
-    return true
+    return this.busy
   }
 
   disposeSync(): void {
@@ -677,9 +643,10 @@ export class OpencodeServeSession {
         }
       })
       // @@@event-stream-resubscribe - Kilo ends the stream when it rebuilds its instance (/connect does)
-      // and keeps serving. Without a new subscription every later turn reads as never started. Only a
-      // stream that opened is subscribed again: a server refusing /event would be asked again at once, forever.
-      res.on('end', () => {
+      // and keeps serving. Without a new subscription every later turn reads as never started. `close`
+      // covers a reset connection too. Only a stream that opened is subscribed again: a server refusing
+      // /event would be asked again at once, forever.
+      res.on('close', () => {
         if (this.disposed) return
         serveLogger().warn({ port: this.port, status: res.statusCode }, 'opencode serve /event stream ended')
         this.noticeBackendGone()
@@ -717,6 +684,10 @@ export class OpencodeServeSession {
     const sid = eventProviderSessionId(ev)
     if (sid && sid !== this.providerSessionId) return
     switch (ev.type) {
+      // A new subscription replays nothing: ask whether the turn we still hold is running.
+      case 'server.connected':
+        if (this.busy) void this.settleMissedIdle()
+        break
       case 'session.status':
         if (eventStatusIsBusy(ev)) this.markBusy()
         break
@@ -747,6 +718,17 @@ export class OpencodeServeSession {
     }
   }
 
+  private async settleMissedIdle(): Promise<void> {
+    const asked = this.turnMark
+    try {
+      const { status, body } = await this.requestJson('GET', '/session/status')
+      if (status !== 200) throw new Error(`GET /session/status returned ${status}`)
+      if (this.turnMark === asked && !Object.hasOwn(body as object, this.providerSessionId!)) this.markIdle()
+    } catch (error) {
+      serveLogger().error({ port: this.port, err: error instanceof Error ? error.message : String(error) }, 'opencode serve status read failed')
+    }
+  }
+
   /** 等待不是回合边界:收据、在飞事实、看门狗都不动,只多一条对外的边。 */
   private relayWaitEdge(ev: OpencodeEvent): void {
     let edge: TurnLifecycleEdge | null
@@ -763,15 +745,9 @@ export class OpencodeServeSession {
   }
 
   private markBusy(): void {
-    // Record the turn-start instant ONCE, on the idle→busy edge, and arm the completion watchdog once.
-    // The bound is a turn-DURATION upper bound (mirrors codex recording start once) — NOT an inter-heartbeat
-    // gap. Refreshing busySince per busy event would tie the bound to opencode's busy cadence (unverified),
-    // and an alive-but-stuck backend that keeps re-emitting busy would never expire — the exact failure the
-    // bound exists to prevent.
+    this.turnMark += 1
     if (!this.busy) {
       this.busy = true
-      this.busySince = Date.now()
-      this.armCompletionWatchdog()
       // Same edge, one more consumer. opencode re-emits `busy` several times inside one turn (3 on a
       // healthy turn, 6 across a retrying one — measured), so publishing per frame would give the badge
       // a burst of `start`s instead of one turn.
@@ -802,7 +778,7 @@ export class OpencodeServeSession {
 
   private failAllWaiters(error: Error): void {
     // A serve that exited/disposed is not in flight — clear the fact too, not just the waiters, or a
-    // crash mid-turn strands isTurnInFlight() true forever (same disease this whole guard exists to cure).
+    // crash mid-turn strands isTurnInFlight() true forever.
     // A serve that died under a live turn ended that turn badly — that is an `error` terminal, not a stop.
     // A serve we ourselves tore down is not: `disposed` is set before this runs on the teardown path.
     this.settleBusy(this.disposed ? null : { type: 'error' })
@@ -828,11 +804,6 @@ export class OpencodeServeSession {
   private settleBusy(outcome: TurnTerminalEdge | null): void {
     const wasBusy = this.busy
     this.busy = false
-    this.busySince = null
-    if (this.busyWatchdog) {
-      clearTimeout(this.busyWatchdog)
-      this.busyWatchdog = null
-    }
     if (wasBusy && outcome) this.publishLifecycle(outcome)
   }
 
@@ -846,31 +817,6 @@ export class OpencodeServeSession {
         'opencode serve turn-lifecycle subscriber threw',
       )
     }
-  }
-
-  // @@@completion-upper-bound — the completion-side mirror of awaitBusy's turn-start timeout. A started
-  // turn whose terminal SSE is lost (silent backend death, dropped stream) settles as errored here, so
-  // the in-flight fact — and the `running` authority projected from it — cannot be pinned forever.
-  private armCompletionWatchdog(): void {
-    if (this.busyWatchdog) clearTimeout(this.busyWatchdog)
-    this.busyWatchdog = setTimeout(() => {
-      this.busyWatchdog = null
-      if (this.busy) this.settleOverBudgetTurn()
-    }, this.completionTimeoutMs)
-    this.busyWatchdog.unref()
-  }
-
-  // Single place the over-budget verdict is issued — from the watchdog timer, or lazily from
-  // isTurnInFlight() when that timer ran late — so the two paths cannot settle the turn two different ways.
-  private settleOverBudgetTurn(): void {
-    serveLogger().warn(
-      { port: this.port, budgetMs: this.completionTimeoutMs },
-      'opencode serve turn emitted no terminal event within the completion budget — settling as errored',
-    )
-    this.markError(new Error(
-      `opencode serve: turn did not settle within ${this.completionTimeoutMs}ms ` +
-      '(no session.idle/session.error — backend likely died without a terminal event)',
-    ))
   }
 
   private awaitBusy(timeoutMs: number): Promise<void> {
