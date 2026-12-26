@@ -36,6 +36,8 @@ const FILE_NAME_CHARS = 60;
 const TOOL_NAME_CHARS = 40;
 /** The state is for the next call only and never shown. */
 const STATE_CHARS = 300;
+/** No more of a text than this is redacted: far more than is ever told, and it bounds the work on the main thread. */
+const READ_CHARS = 8_000;
 /** As a generated title: about 20 Chinese characters or 40 English ones. */
 const MAX_LINE_WIDTH = 40;
 
@@ -60,14 +62,18 @@ export type Heard = { from: string; words: string } | { from: null; words: null 
 /** `rounds`: the calls of each round, as told. */
 export type StatusActivity = { heard: Heard[]; rounds: string[][] };
 
+/** A secret as written after its name: in quotes, or a bare word. */
+const VALUE = String.raw`(?:"[^"\n]{0,200}"|'[^'\n]{0,200}'|["']?[^\s"']+)`;
+const before = (name: string, flags = 'g') => new RegExp(`(${name})${VALUE}`, flags);
+
 /** Secrets as a sentence or a quoted command writes them, beyond what the log redactor knows. Run before it. */
 const WRITTEN_SECRETS: [RegExp, string][] = [
-  [/\b(authorization\s*[:=]\s*)(?:basic|bearer|token|apikey)\s+[^\s"']+/gi, '$1<密钥>'],
-  [/(--(?:password|passwd|token|secret|api-?key)(?:\s+|=))[^\s"']+/gi, '$1<密钥>'],
-  [/\b(sshpass\s+-p\s*)[^\s"']+/g, '$1<密钥>'],
-  [/\b((?:mysql|mariadb|mysqldump)\b[^\n]*?\s-p)(?!\s)[^\s"']+/g, '$1<密钥>'],
-  [/(\s(?:-u|--user)\s+[^\s:"']+:)[^\s"']+/g, '$1<密钥>'],
-  [/\b([A-Z_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|PWD)=)[^\s"']+/g, '$1<密钥>'],
+  [before(String.raw`\bauthorization\s*[:=]\s*(?:basic|bearer|token|apikey)\s+`, 'gi'), '$1<密钥>'],
+  [before(String.raw`--(?:password|passwd|token|secret|api-?key)(?:\s+|=)`, 'gi'), '$1<密钥>'],
+  [before(String.raw`\bsshpass\s+-p\s*`), '$1<密钥>'],
+  [before(String.raw`\b(?:mysql|mariadb|mysqldump)\b[^\n]{0,200}?\s-p(?!\s)`), '$1<密钥>'],
+  [before(String.raw`\s(?:-u|--user)\s+["']?[^\s:"']+:`), '$1<密钥>'],
+  [before(String.raw`\b[A-Z_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|PWD)=`), '$1<密钥>'],
   [/(密码|口令|密钥|password|pwd)(\s*(?:是|为|改成|改为|[:：=])\s*)[!-~]{4,}/gi, '$1$2<密钥>'],
   [/\b(?:AIza|sb_secret_|sbp_|hf_|github_pat_)[A-Za-z0-9_-]{10,}/g, '<密钥>'],
   // Links keep where they point, not what they carry.
@@ -75,15 +81,24 @@ const WRITTEN_SECRETS: [RegExp, string][] = [
   [/(\/(?:hook|webhook|webhooks)\/)[A-Za-z0-9_/-]{8,}/g, '$1<密钥>'],
 ];
 
-/** Text on its way to a model or to other people, redacted. Cut it after, never before. */
+/** The start of a long text, ending between words so that no secret is left in part. */
+function readable(text: string): string {
+  if (text.length <= READ_CHARS) return text;
+  const cut = sliceWholeCharacters(text, 0, READ_CHARS);
+  const end = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
+  return end > READ_CHARS - 500 ? cut.slice(0, end) : cut;
+}
+
+/** Text on its way to a model or to other people, redacted. Cut it to what is told after, never before. */
 export function redactForStatus(text: string): string {
   // Invisible characters go first: one inside a secret would hide it from every rule below.
-  const visible = text.replace(/(?!\s)\p{Cc}|\p{Cf}/gu, '');
+  const visible = readable(text).replace(/(?!\s)\p{Cc}|\p{Cf}/gu, '');
   return redactAll(WRITTEN_SECRETS.reduce((done, [pattern, to]) => done.replace(pattern, to), visible))
     // A key block that never closes.
     .replace(/-----BEGIN[^-\n]{1,40}-----[\s\S]*/g, '<密钥>')
-    .replace(/[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/.])/g, '<长串>')
-    .replace(/(?=[A-Za-z_+-]*\d)(?=[0-9_+-]*[A-Za-z])[A-Za-z0-9_+-]{32,}={0,2}/g, '<长串>')
+    // Each tried from the start of a run only: from every place in it, a long run takes seconds.
+    .replace(/(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/.])/g, '<长串>')
+    .replace(/(?<![A-Za-z0-9_+-])(?=[A-Za-z_+-]*\d)(?=[0-9_+-]*[A-Za-z])[A-Za-z0-9_+-]{32,}={0,2}/g, '<长串>')
     .replace(/\b1[3-9]\d{9}\b/g, '<手机号>')
     .replace(/\s+/g, ' ')
     .trim();
@@ -109,7 +124,7 @@ function heardIn(text: string): Heard[] {
     return delivery.segments.flatMap(({ facts, body }): Heard[] => {
       // A notice Gugu posts is not a request.
       if (facts?.route === 'system' && facts.mode !== 'task') return [];
-      if (!facts?.fromId || facts.whisperTo != null) return [passedOver];
+      if (!facts?.fromId || facts.whisperTo != null || facts.viaApp != null) return [passedOver];
       // Only the owner's own sessions can write to a session directly, on this computer or another.
       // A message with no words still came: it is its sender's.
       return [{ from: facts.route === 'session-direct' ? OWNER : facts.fromId, words: body }];

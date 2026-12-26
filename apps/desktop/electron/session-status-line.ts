@@ -32,6 +32,9 @@ const log = createLogger('session-status-line')
 /** 停下后多久放开时间线:最后一批工具结果常常比「停了」晚一点到。 */
 const RELEASE_AFTER_IDLE_MS = 10_000
 
+/** `complete` false = 这次没查成,没在 `ids` 里的不一定是别人。 */
+export type OwnSenders = { ids: ReadonlySet<string>; complete: boolean }
+
 export interface SessionStatusLineDeps {
   /** edition 要不要这个账号的智能体有这一句。 */
   wanted: () => Promise<boolean>
@@ -39,7 +42,7 @@ export interface SessionStatusLineDeps {
   model: () => Promise<string | null>
   english: () => boolean
   /** 这些发信人(typed id)里哪些是主人本人、主人自己的智能体和会话;认不出的不算。 */
-  own: (senders: readonly string[]) => Promise<ReadonlySet<string>>
+  own: (senders: readonly string[]) => Promise<OwnSenders>
   /** 现在读一次这条会话最新的几轮,之后每有改动再读;返回停止。 */
   follow: (sessionId: string, read: (turns: readonly TranscriptTurn[]) => void) => () => void
   /** 这条会话现在的名字;`byPerson` = 主人自己改的。还没有名字 = null。 */
@@ -79,8 +82,8 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   const records = new Map<string, Followed>()
   /** 每个 agent 最后交出去的那一份;交付按 agent 排队,后发的不会先到。 */
   const published = new Map<string, { sessionId: string; title: string | null; line: string | null }>()
-  /** 第一条消息是主人这边发的会话:认定过就不再读,第一条不会变。 */
-  const openedByOwner = new Set<string>()
+  /** 各会话的第一条消息是不是主人这边发的:认出来就记着,是不是都记,第一条不会变。 */
+  const openedByOwner = new Map<string, boolean>()
   const publishing = new Map<string, Promise<void>>()
 
   const current = (record: Followed) => records.get(record.agentUserId) === record
@@ -98,11 +101,17 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   async function titleOf(sessionId: string): Promise<string | null> {
     const named = deps.name(sessionId)
     if (!named) return null
-    if (named.byPerson || openedByOwner.has(sessionId)) return named.name
-    const first = await deps.opener(sessionId)
-    if (!first || !isFromOwner(first, first.from ? await deps.own(statusSenders([first])) : new Set())) return null
-    openedByOwner.add(sessionId)
-    return named.name
+    if (named.byPerson) return named.name
+    let ours = openedByOwner.get(sessionId)
+    if (ours === undefined) {
+      const first = await deps.opener(sessionId)
+      if (!first) return null
+      const senders = statusSenders([first])
+      const { ids, complete } = senders.length ? await deps.own(senders) : { ids: new Set<string>(), complete: true }
+      ours = isFromOwner(first, ids)
+      if (ours || complete) openedByOwner.set(sessionId, ours)
+    }
+    return ours ? named.name : null
   }
 
   function publish(record: Followed, line: string | null): Promise<void> {
@@ -140,7 +149,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     const modelId = await deps.model()
     if (!modelId) return publish(record, '')
     const senders = statusSenders(taken.heard)
-    const { instructions, asked } = statusInstructions(taken.heard, senders.length ? await deps.own(senders) : new Set())
+    const { instructions, asked } = statusInstructions(taken.heard, senders.length ? (await deps.own(senders)).ids : new Set())
     const prompt = { instructions, rounds: taken.rounds, state: asked ? '' : record.state, english: deps.english() }
     const answer = await deps.generate({
       agentUserId,

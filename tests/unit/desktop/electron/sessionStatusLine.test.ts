@@ -88,6 +88,7 @@ describe('what of a timeline is told to the model', () => {
     expect(instructed(['修一下登录页', chat('user:mine', '把报告发给我'), chat('user:other', 'THEIRS')], ['user:mine']))
       .toEqual(['修一下登录页', '把报告发给我', '收到一条消息'])
     expect(instructed([chat('user:other', 'THEIRS')])).toEqual(['收到一条消息'])
+    expect(instructed([chat('user:mine', 'x', { viaApp: 'board' })], ['user:mine'])).toEqual(['收到一条消息'])
     // A session writes directly only to its owner's sessions, wherever it runs.
     expect(instructed([delivery({ content: '接着查' })])).toEqual(['接着查'])
     expect(instructed([delivery({ route: 'system', mode: 'notice', content: 'NOTICE' })])).toEqual([])
@@ -123,6 +124,14 @@ describe('what of a timeline is told to the model', () => {
       'PGPASSWORD=FakeSecret123 psql; tool --token FakeSecret123; Authorization: Basic RmFrZVNlY3JldA; 密码是 FakeSecret123',
       'mail someone@example.com 或 13912345678',
     ])
+    // Told apart from the ones above: only the newest five are told at once.
+    const quoted = instructed([
+      'tool --password "Fake Secret 123"; sshpass -p \'FakeSecret123\' ssh h; tool --token="FakeSecret123',
+      // Across the point past which a long text is not read.
+      `${' '.repeat(7_980)}tool sk-proj-${'FAKE'.repeat(12)}`,
+    ])
+    expect(quoted).toHaveLength(2)
+    expect(quoted.join('\n')).not.toMatch(/sk-proj|Fake ?Secret/)
     expect(told.join('\n')).not.toMatch(/sk-proj|MIIE|FakeSecret|RmFrZ|someone@example|13912345678/)
   })
 
@@ -162,6 +171,8 @@ describe('when a line is written', () => {
   const publish = vi.fn<SessionStatusLineDeps['publish']>()
   const generate = vi.fn<SessionStatusLineDeps['generate']>()
   const bodies: string[] = []
+  const opener = vi.fn<SessionStatusLineDeps['opener']>()
+  let lookupWorks = true
 
   const answer = (state: string, line: string) => ({ outcome: 'answered' as const, content: JSON.stringify({ 状态: state, 一句: line }) })
   const settle = () => vi.advanceTimersByTimeAsync(0)
@@ -172,10 +183,10 @@ describe('when a line is written', () => {
       wanted: async () => wanted,
       model: async () => model,
       english: () => false,
-      own: async (senders) => new Set(senders.filter((sender) => sender === 'user:mine')),
+      own: async (senders) => ({ ids: new Set(senders.filter((sender) => sender === 'user:mine')), complete: lookupWorks }),
       follow,
       name: () => ({ name: title, byPerson: renamedByPerson }),
-      opener: async () => opening,
+      opener,
       generate,
       publish,
       now: () => clock,
@@ -196,6 +207,8 @@ describe('when a line is written', () => {
     model = 'gpt-6-luna'
     title = '修登录页'
     renamedByPerson = false
+    lookupWorks = true
+    opener.mockReset().mockImplementation(async () => opening)
     opening = firstHeard([turn(1, [said('修一下登录页')])])
     push = null
     bodies.length = 0
@@ -234,6 +247,7 @@ describe('when a line is written', () => {
       delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: 'THEIRS' }),
       delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: '' }),
       delivery({ route: 'scheduled', fromId: undefined, content: 'unknown' }),
+      delivery({ route: 'chat', chat: '100', fromId: 'user:mine', viaApp: 'board', content: 'x' }),
       'This session is being continued from a previous conversation that ran out of context.',
     ]) {
       opening = opened(text)
@@ -263,7 +277,29 @@ describe('when a line is written', () => {
     expect(publish).toHaveBeenLastCalledWith('agent-1', '周报', null)
   })
 
-  it('looks again while the first message cannot be read', async () => {
+  it('reads the first message of a session once, whatever it says', async () => {
+    opening = opened(delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: 'THEIRS' }))
+    const host = await working()
+    for (let change = 0; change < 3; change++) {
+      host.observe('agent-1', 'session-1', true)
+      await settle()
+    }
+    expect(opener).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks again whose a message was when it could not be looked up', async () => {
+    lookupWorks = false
+    opening = opened(delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: 'x' }))
+    const host = await working()
+    lookupWorks = true
+    opening = opened(delivery({ route: 'chat', chat: '100', fromId: 'user:mine', content: 'x' }))
+    host.observe('agent-1', 'session-1', true)
+    await settle()
+    expect(publish).toHaveBeenLastCalledWith('agent-1', '修登录页', null)
+  })
+
+  it('looks again while there is no first message', async () => {
     opening = null
     const host = await working()
     expect(publish).toHaveBeenLastCalledWith('agent-1', null, null)
