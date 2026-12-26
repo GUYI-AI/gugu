@@ -8,6 +8,7 @@ import { transcriptMessageSchema } from './messages';
 import { transcriptSessionNoticeSchema } from './session-notice';
 import { transcriptThinkingSchema } from './thinking';
 import { toolNodeSchema } from './tool-calls';
+import { helpLinkSchema } from '../help-link';
 
 export const transcriptItemSchema = z.union([
   transcriptMessageSchema,
@@ -135,6 +136,8 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 由 session-runtime 的 `classifyTurnFailure` 定。老版本剥掉它,照旧显示「回合未能完成」。
      */
     said: z.string().optional(),
+    /** The page the refusing side gave for lifting this refusal; the failed row offers it as a button. Older readers drop it. */
+    helpLink: helpLinkSchema.optional(),
   }),
 ]);
 export type TranscriptTurnOutcome = z.infer<typeof transcriptTurnOutcomeSchema>;
