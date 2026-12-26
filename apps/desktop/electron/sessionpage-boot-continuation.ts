@@ -1,6 +1,5 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
-// socket and remote tunnel, the direct terminal resolver, pending links, the extension catalog and bridges, the
-// library bridges, the agent status feed and the boot-owner naming facts.
+// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the boot-owner naming facts.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'
@@ -20,7 +19,6 @@ import type { createAccountResumeHandler } from './server/account-resume-wiring'
 import { createDeviceLinkHost } from './server/device-link-host'
 import { lookAgainWhenWindowConnects } from './sessionpage/owned-agents-changed'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
-import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
 import { awaitSessionpageCloudIdentity, refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import {
@@ -39,8 +37,6 @@ import { JS_APPS } from '@shared/extensions/js-apps'
 import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
-import { guguKeyDir } from './server/ssh-key-install'
-import { createDirectTerminalResolver, createMachineKeyInstaller, type SshMachineStore } from './server/ssh-machines'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -62,13 +58,7 @@ interface SessionpageBootContinuationDeps {
   resumeAccountMessaging: ReturnType<typeof createAccountResumeHandler>
   recordDeviceSleep: (sleep: { since: number; until: number; source: 'native-power' | 'fc-confirmed' }) => void
   ensureServerTunnelEndpoint: () => void
-  /** main.ts `const sshMachineStore`. */
-  sshMachineStore: SshMachineStore | null
   desktopAuthProvider: () => RuntimeAuthProvider
-  /** main.ts `let tunnelMachines`: read when the body runs, as before. */
-  tunnelMachines: () => TunnelMachines | null
-  /** main.ts `const { flushPendingGuguLinks }` from installDeepLinkHost. */
-  flushPendingGuguLinks: () => void
   /** main.ts `const { GUGU_LINK_SCHEME }` from installDeepLinkHost. */
   GUGU_LINK_SCHEME: string
   appCallerSessionContext: NonNullable<Parameters<typeof createAppCatalog>[0]['sessionContext']>
@@ -91,8 +81,8 @@ interface SessionpageBootContinuationDeps {
 export function createSessionpageBootContinuation(deps: SessionpageBootContinuationDeps): () => Promise<void> {
   const {
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
-    resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, sshMachineStore, desktopAuthProvider,
-    tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
+    resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, desktopAuthProvider,
+    GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
     getAppGatewayHost,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
   } = deps
@@ -154,28 +144,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       // 远程隧道:别的电脑经中转连到这里的终端 / 浏览器 / 端口(不挡启动,失败原因留给 tunnel.open 答)。
       ensureServerTunnelEndpoint()
     }
-    // #6264 桌面:会话页打开 SSH 装上的机器上的「编程」会话时,问这里怎么连。
-    if (sshMachineStore) {
-      emdash.setDirectTerminalResolver(createDirectTerminalResolver({
-        store: sshMachineStore,
-        currentUserId: async () => {
-          const auth = await desktopAuthProvider().getAuth().catch(() => null)
-          return auth?.userId ?? null
-        },
-        // 开不出 askpass 时 ssh 退回在终端里自己问;记一笔,不挡终端。
-        onAskpassError: (err: unknown) => createLogger('server').warn({ err }, '直连终端的 askpass 开不出来 —— ssh 会在终端里自己问密码'),
-        // #6264「下次免密」:密码登上之后替人装咕咕的钥匙(钥匙在咕咕数据目录里,❌ 碰 ~/.ssh)。
-        installKey: createMachineKeyInstaller({
-          store: sshMachineStore,
-          keyDir: guguKeyDir(app.getPath('userData')),
-          log: (message, detail) => createLogger('server').info(detail ?? {}, message),
-        }),
-        // 远程隧道连通了的机器:浏览器 / 端口的转发骑在它那条共享连接上。
-        ...(tunnelMachines() ? { tunnels: tunnelMachines()! } : {}),
-      }))
-    }
-    // #6387 扩展服务就绪之后才处理链接 —— 之前到的都在排队。
-    flushPendingGuguLinks()
     // #6387 扩展服务就绪之后,会话开场才读得到扩展带来的 MCP 程序与 skill;程序经扩展网关给会话(#6615)。
     const onProblem = (message: string) => createLogger('extension-session').error({ message }, 'extension contribution left out of the session')
     const programHost = { nodeExecutable: process.execPath, toolsRuntime: toolsRuntimePath(), linkPrefix: `${GUGU_LINK_SCHEME}://ext`, onProblem }
