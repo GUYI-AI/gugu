@@ -86,7 +86,8 @@ function readable(text: string): string {
   if (text.length <= READ_CHARS) return text;
   const cut = sliceWholeCharacters(text, 0, READ_CHARS);
   const end = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
-  return end > READ_CHARS - 500 ? cut.slice(0, end) : cut;
+  // With no break near the end, the run of ASCII the cut went through goes instead.
+  return end > READ_CHARS - 500 ? cut.slice(0, end) : cut.replace(/(?<![!-~])[!-~]+$/, '');
 }
 
 /** Text on its way to a model or to other people, redacted. Cut it to what is told after, never before. */

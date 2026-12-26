@@ -132,6 +132,8 @@ describe('what of a timeline is told to the model', () => {
     ])
     expect(quoted).toHaveLength(2)
     expect(quoted.join('\n')).not.toMatch(/sk-proj|Fake ?Secret/)
+    // The same where no space or line break is near, after much that redaction takes out.
+    expect(instructed([`https://x.test/?q=${'a'.repeat(7_960)}'啊sk-proj-${'FAKE'.repeat(12)}`]).join()).not.toContain('sk-proj')
     expect(told.join('\n')).not.toMatch(/sk-proj|MIIE|FakeSecret|RmFrZ|someone@example|13912345678/)
   })
 
