@@ -14,6 +14,7 @@ import {
 } from '@renderer/lib/ui/select';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Input } from '@renderer/lib/ui/input';
+import { Switch } from '@/components/ui/Switch';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { useAgentSettings } from '@renderer/lib/stores/use-agent-settings';
@@ -26,6 +27,8 @@ type EnvEntry = { key: string; value: string };
 
 interface AgentAdvancedSectionProps {
   agentId: string;
+  /** This agent has been tried in the sandbox on this computer. */
+  canSandbox: boolean;
   children?: React.ReactNode;
   render: (content: React.ReactNode, reset: (() => void) | undefined) => React.ReactNode;
   /** 各下载源(含版本读数)。空数组 = 这一家只有一个下载点,那一项就不摆。 */
@@ -47,6 +50,7 @@ function makeDefaultValues(cfg: ProviderCustomConfig | undefined) {
 /** Settings for this agent on the selected host. The details panel includes its source selector. */
 export const AgentAdvancedSection = observer(function AgentAdvancedSection({
   agentId,
+  canSandbox,
   children,
   render,
   registries,
@@ -54,7 +58,7 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
   onRegistryChange
 }: AgentAdvancedSectionProps) {
   const { translate } = useSessionMessages();
-  const { value: storedConfig, defaults, isOverridden, isLoading, error: settingsError, retry: retrySettings, update, reset } = useAgentSettings(agentId);
+  const { value: storedConfig, isLoading, error: settingsError, retry: retrySettings, update } = useAgentSettings(agentId);
 
   const form = useForm({ defaultValues: makeDefaultValues(storedConfig) });
 
@@ -69,6 +73,14 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
     lastStored.current = next;
   }, [isLoading, storedConfig, form]);
 
+  /** Changes only what it is given. A config with nothing left in it is removed by the store. */
+  const save = useCallback((change: Partial<ProviderCustomConfig>, onSuccess?: () => void) => {
+    update({ ...(storedConfig ?? {}), ...change }, {
+      ...(onSuccess ? { onSuccess } : {}),
+      onError: (err) => log.error('Failed to save agent config:', err)
+    });
+  }, [storedConfig, update]);
+
   const commit = useCallback(() => {
     const { extraArgs, envEntries } = form.state.values;
     const envRecord: Record<string, string> = {};
@@ -79,30 +91,16 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
       }
     }
 
-    const isAtDefaults = extraArgs.trim() === '' && envEntries.every((e) => !e.key.trim());
-
-    if (isAtDefaults) {
-      reset(undefined, {
-        onError: (err) => log.error('Failed to reset agent config:', err)
-      });
-    } else {
-      const config: ProviderCustomConfig = {
-        ...(storedConfig ?? {}),
-        extraArgs: extraArgs.trim() || undefined,
-        env: Object.keys(envRecord).length > 0 ? envRecord : undefined
-      };
-      update(config, {
-        onError: (err) => log.error('Failed to save agent config:', err)
-      });
-    }
-  }, [form, storedConfig, reset, update]);
-
-  const handleResetToDefaults = useCallback(() => {
-    reset(undefined, {
-      onSuccess: () => form.reset(makeDefaultValues(defaults)),
-      onError: (err) => log.error('Failed to reset agent config:', err)
+    save({
+      extraArgs: extraArgs.trim() || undefined,
+      env: Object.keys(envRecord).length > 0 ? envRecord : undefined
     });
-  }, [defaults, form, reset]);
+  }, [form, save]);
+
+  // The two fields of this form only: the sandbox is turned off by its own switch.
+  const handleResetToDefaults = useCallback(() => {
+    save({ extraArgs: undefined, env: undefined }, () => form.reset(makeDefaultValues(undefined)));
+  }, [form, save]);
 
   const row = ({ label, control, children: below }: {
     label: React.ReactNode; control: React.ReactNode; children?: React.ReactNode;
@@ -245,16 +243,32 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
     </form.Field>
   );
 
+  const sandboxRow = (
+    <SettingsRow
+      title={translate('agentsPage.sandbox')}
+      description={translate(canSandbox ? 'agentsPage.sandboxHint' : 'agentsPage.sandboxUntested')}
+      control={
+        <Switch
+          aria-label={translate('agentsPage.sandbox')}
+          checked={storedConfig?.sandbox === true}
+          disabled={isLoading || (!canSandbox && !storedConfig?.sandbox)}
+          onCheckedChange={(on) => save({ sandbox: on || undefined })}
+        />
+      }
+    />
+  );
+
   return render(
     <div className="space-y-2" data-testid="agent-advanced-panel">
       <RefreshFailed error={settingsError} onRetry={retrySettings} />
       <SettingsGroup>
         {argsRow}
         {envRow}
+        {sandboxRow}
         {registryRow}
         {children}
       </SettingsGroup>
     </div>,
-    isOverridden ? handleResetToDefaults : undefined,
+    storedConfig?.extraArgs || storedConfig?.env ? handleResetToDefaults : undefined,
   );
 });

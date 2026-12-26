@@ -264,8 +264,10 @@ export interface AppPlatform {
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
   /** The phone keeps its sign-ins itself (the desktop's are kept by main as the mirror is written): each sign-in taken. */
   keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
-  /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */
+  /** The phone: that account signed out; it leaves this device. */
   forgetPageSignIn?: (accountId: string) => Promise<void>
+  /** Accounts kept signed in: the server ended that account's sign-in. It stays listed as signed out. */
+  lostPageSignIn?: (accountId: string) => Promise<void>
   /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
   leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>

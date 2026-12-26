@@ -52,6 +52,14 @@ describe('links the OS hands the desktop app', () => {
     expect(electron.relaunch.mock.calls).toEqual([[{ args: ['--flag', '--', ...links] }]])
   })
 
+  it('opens the link the last run handed over, as one of its arguments', () => {
+    const invitation = 'gugu-beta://team/invite?region=cn#invitation_token=x', state = { mainWindow: null }
+    process.argv = ['/gugu']
+    vi.stubEnv('GUGU_TIER', 'beta')
+    expect(installDeepLinkHost({ state, focusMainWindow: vi.fn(), handedOver: invitation }).openedLinks.take()).toEqual([invitation])
+    expect(installDeepLinkHost({ state, focusMainWindow: vi.fn(), handedOver: 'https://example.com/' }).openedLinks.take()).toEqual([])
+  })
+
   it('keeps one macOS hands over before there is a window', () => {
     const at = start(), preventDefault = vi.fn()
     at.fire('open-url', { preventDefault }, 'gugu-beta://chat/1')

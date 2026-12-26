@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { followRendererSession } from '@/lib/replica'
 import { createReactHarness } from '../../../../../../../../../../../tests/support/testHarness'
 import { COMMIT_PAGE_SIZE, useCommits } from './use-commits'
 
@@ -15,6 +16,8 @@ const page = (count: number, from: number) => ({
 })
 
 /** A range's commits, a page at a time: each page is its own entry, read once (both ends are oids). */
+beforeEach(() => followRendererSession('SIGNED_IN', 'me'))
+
 describe('commits of a range', () => {
   it('reads the first page, then the next one asked for at its offset; a remount reads nothing again', async () => {
     git.getLog.mockImplementation(async (_p, _w, _limit, offset: number) => page(offset === 0 ? COMMIT_PAGE_SIZE : 10, offset))

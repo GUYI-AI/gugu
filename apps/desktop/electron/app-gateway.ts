@@ -3,6 +3,9 @@ import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/proto
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Progress, type ServerNotification, type ServerRequest, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { AcpMcpServer } from './acp-engine-utils'
 import { appServerName, type AppSessionMcp } from './app-session-mcp'
+import { sessionSandbox } from './foundation/session-sandbox'
+import { admitSandboxedTool } from './permissions/sandboxed-tools'
+import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { GuguMcpHost, type GuguMcpHostPersistence } from './gugu-mcp-host'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { CatalogTool } from './mcp/gugu-catalog-tools'
@@ -344,6 +347,11 @@ export function createAppGatewayHost(
       toolScope: `extension:${context.program.extensionId}/${context.program.server}`,
     }),
     persistence,
+    undefined,
+    undefined,
+    // The Apps listed up front do not pass the Gugu server's own check of a sandboxed session's calls.
+    ({ program, session }, tool, args) => admitSandboxedTool(
+      sessionSandbox(sessionpageSessionOfGrantKey(session) ?? ''), `${program.extensionId}__${tool}`, args),
   )
 }
 

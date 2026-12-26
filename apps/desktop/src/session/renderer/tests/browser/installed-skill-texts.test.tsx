@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { setLocalePreference } from '@/i18n'
-import { queryClient } from '@/lib/replica'
+import { followRendererSession, queryClient } from '@/lib/replica'
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager'
 import { reloadPrompts } from '@renderer/features/library/prompts/use-prompt-library'
 import { MarketShell } from '@renderer/features/apps/panel/market-rail'
@@ -15,6 +15,8 @@ import '@renderer/lib/stores/app-state'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+
+followRendererSession('SIGNED_IN', 'me')
 
 type Text = { id: string; title: string; prompt: string }
 const installed = vi.hoisted(() => ({ reading: {} as object }))

@@ -1,5 +1,5 @@
 import { createRoot, type Root } from 'react-dom/client';
-import { queryClient } from '@/lib/replica';
+import { followRendererSession, queryClient } from '@/lib/replica';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -15,6 +15,8 @@ import {
 import { UnavailableTabPlaceholder } from '@renderer/features/tabs/unavailable-tab';
 import { installedApps, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+
+followRendererSession('SIGNED_IN', 'me');
 
 // owner (#5265):「如果扩展还在被其他 tab 页面上使用,但是我们把他移除了,这种情况你有考虑吗」
 // 从面板移除 = 停用,开着的 tab 落回占位。占位得分两种情况说话:扩展没了 → 说没了、给关闭;
