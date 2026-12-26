@@ -667,8 +667,9 @@ export interface SessionTimeline {
    * the stored turns as `slimTurn` leaves them, for a reader of messages and ids only.
    */
   pages(options?: { slim?: boolean }): AsyncIterable<TranscriptTurn[]>;
-  /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
-  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
+  /** Subscribe from the cursor, catching up immediately. Local readers replacing entire turns opt into
+   * wholeTurns. Transport subscribers still get only the items that changed. */
+  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean; wholeTurns?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
   settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult;
   /** 把记录读到此刻的文件尾(读完才返回)。判「选择器还开着没有」之前先调它。 */
