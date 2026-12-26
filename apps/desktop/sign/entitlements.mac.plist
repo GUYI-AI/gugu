@@ -15,9 +15,7 @@
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
 
-    <!-- 库校验关掉的两个真实理由:
-         1) tmux-bundle/ 里 install_name_tool 重定位过的 vendored dylib(@@@bundle-tmux);
-         2) acp-bundle / 用户侧 node 原生模块(.node)在运行时被 require。
+    <!-- 库校验关掉的真实理由:acp-bundle / 用户侧 node 原生模块(.node)在运行时被 require。
          开着 library validation 时,这些非同 Team-ID 签名的镜像会被 dyld 拒载。 -->
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
