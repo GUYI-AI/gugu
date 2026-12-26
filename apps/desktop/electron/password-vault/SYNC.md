@@ -65,6 +65,17 @@ What a device knows of the cloud (item versions, revision) holds for one `vault.
 sync state by the digest of its ciphertext. When another one is opened (an older copy was put back, its files were removed,
 an older Gugu wrote it), everything is pulled and merged again: the cloud wins where both have an item, a deleted one stays
 deleted, one only this device has is uploaded. Until that is done edits are refused (`SYNCING`); reads and uses go on.
+Where `vault.json` is gone from a device that is a member, the pull first makes an empty vault and then fills it from the
+start. Only after the cloud answered and everything in it opened: while it cannot be reached the person reads that the
+passwords come back once it can (`DATA_MISSING_SYNCED`), and it is tried again every 15 seconds beside the change hints.
+Where it answers and they do not open (an answer this version does not know, no key for this device yet), the person reads
+just that (`DATA_MISSING_UNOPENED`) and can try again; the next hint does too. Nothing is given up for it, neither the
+device key nor the membership: it may be the only one that opens them. A device that was removed, or whose cloud vault is
+gone, is told what one that never synced is (`DATA_MISSING`), and may start empty.
+An answer that there is no vault is believed only for as long as it is the last one: it can be wrong. The device keeps its
+membership and goes on with it when the vault is there again; what was saved here meanwhile is merged into it. A device that
+has passwords makes a new vault then, and gives its old membership up only once the cloud took that one (it refuses a second).
+Where the answer to that was lost, the device knows the new vault by the log entry it wrote for it (`pending`).
 
 ## Recovery code
 

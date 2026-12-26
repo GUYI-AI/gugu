@@ -9,7 +9,7 @@ import { AccountMark } from './AccountMark';
 import { signInAccount } from './sign-in-accounts';
 import { InlineNameInput } from '../ui/InlineNameInput';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { useConnectionDetails } from '@renderer/features/settings/subscriptions/listed-connections';
+import { useConnectionDetails, useConnectionRereading } from '@renderer/features/settings/subscriptions/listed-connections';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { refreshFailure } from '@/lib/replica';
 import { SubscriptionModelQuota } from './SubscriptionModelQuota';
@@ -63,16 +63,15 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const paysOutsidePlan = plan?.payer === 'api-key' || plan?.payer === 'custom-endpoint';
   const native = connection.kind === 'native';
   const provider = agent.id === 'antigravity' || agent.id === 'claude' ? agent.id : 'codex';
-  const signedOut = status?.kind === 'unauthenticated';
-  const expired = signedOut && status.reason === 'expired';
   const choosable = multiple || native || provider === 'antigravity';
-  const note = signInNote(status, plan, agent);
+  const note = signInNote(status, plan, agent, useConnectionRereading(machine, agent.id, connection.id));
+  const { signedOut, expired } = signOutOf(status, note);
   const usable = canSwitchTo(note, choosable, connection.current);
   const description = refreshFailure(reading)
     ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span>
     // An unnamed row is titled by its plan (defaultName): the line then says only the product, not the plan twice.
     : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} native={native}
-      current={choosable && !!connection.current && !signedOut && !paysOutsidePlan} signedOut={signedOut} expired={expired}
+      current={choosable && !!connection.current && status?.kind !== 'unauthenticated' && !paysOutsidePlan} signedOut={signedOut} expired={expired}
       note={note} agentName={agent.name} />;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
     account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && !paysOutsidePlan}>
@@ -118,10 +117,19 @@ function ConnectionLine({ id, product, plan, native, current, signedOut, expired
 const canSwitchTo = (note: ReturnType<typeof signInNote>, choosable: boolean, current: boolean | undefined) =>
   note !== 'customModels.signInReading' && note !== 'harnessCatalog.notInstalled' && choosable && !current;
 
-/** What is not known about an account's sign-in: still being read, or read without an answer. */
-function signInNote(status: AuthStatusModelState['status'] | undefined, plan: SubscriptionPlanReading | null | undefined, agent: OfferedAgent) {
+/** Without its CLI nobody can sign in: the line says so (`note`) in place of "signed out", and no button leads there. */
+function signOutOf(status: AuthStatusModelState['status'] | undefined, note: ReturnType<typeof signInNote>) {
+  const signedOut = status?.kind === 'unauthenticated' && note === undefined;
+  return { signedOut, expired: signedOut && status.reason === 'expired' };
+}
+
+/** What stands in the way of using an account: its sign-in is still being read, was read without an answer (`rereading`: the last
+ * time, and is asked again now), or needs a CLI that is not here. */
+function signInNote(status: AuthStatusModelState['status'] | undefined, plan: SubscriptionPlanReading | null | undefined, agent: OfferedAgent, rereading: boolean) {
   if (!status) return 'customModels.signInReading';
+  if (status.kind === 'unauthenticated') return agent.status === 'missing' ? 'harnessCatalog.notInstalled' : undefined;
   if (status.kind !== 'unknown' || (plan && plan.payer !== 'unknown')) return undefined;
+  if (rereading) return 'customModels.signInReading';
   return agent.status === 'missing' ? 'harnessCatalog.notInstalled' : 'customModels.signInUnread';
 }
 

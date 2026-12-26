@@ -109,7 +109,7 @@ export const agentConfigUnknownProviderErrorSchema = z.object({
   type: z.literal('unknown-provider'),
   providerId: z.string(),
 });
-const loginRefusalReasonSchema = z.enum(['native-login-refused', 'already-signed-in']);
+const loginRefusalReasonSchema = z.enum(['native-login-refused', 'already-signed-in', 'not-installed']);
 export type LoginRefusalReason = z.infer<typeof loginRefusalReasonSchema>;
 
 export const agentConfigInvalidStateErrorSchema = z.object({
