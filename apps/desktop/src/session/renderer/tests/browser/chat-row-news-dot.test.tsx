@@ -3,7 +3,7 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { Chip } from '@/components/ui/Chip'
 import '@/styles/tokens.css'
 
-// #2548: news that does not call you is a small grey dot, the counterpart of the red count. The chip's text
+// #2548: news that does not call you shows a small grey dot until its number is read. The chip's text
 // min-height (a box that holds text grows with the phone's font size) must not stretch the textless dot into a pill.
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => {

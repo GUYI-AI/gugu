@@ -1,6 +1,9 @@
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 
+/** An avatar's count; past three digits it no longer fits the face. */
+export const unreadLabel = (count: number) => count > 999 ? '…' : count
+
 /** What a line's mark reads of a conversation: the chat list's own rows, or the session page's summaries of them (summaryLineRow). */
 export type LineRow = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id' | 'first_unread' | 'calls' | 'is_muted' | 'hidden'>
 
@@ -26,8 +29,8 @@ export function chatLineCalls(chats: readonly LineRow[]): ReadonlyMap<string, nu
 }
 
 /**
- * 手动未读只改变列表提示和未读筛选。红数字之外的新消息只挂一个小灰点:这一行自己(主聊天,含回复串)有未读、却没有叫到你。
- * 话题里没叫到你的不点亮来源行(owner 10-28,同手机行与项目行);它们在内层栏话题那一行上挂灰点。
+ * 手动未读只改变列表提示和未读筛选。红数字之外的新消息另行提示(桌面灰色数字,手机小灰点):这一行自己(主聊天,含回复串)有未读、却没有叫到你。
+ * 话题里没叫到你的不点亮来源行(owner 10-28,同手机行与项目行);它们在内层栏话题那一行上显示。
  */
 export function chatLineNews(chat: Pick<ChatItem, 'first_unread' | 'calls' | 'marked_unread'>, calls: number): boolean {
   return calls === 0 && (chat.marked_unread === true || chatHasUnread(chat))

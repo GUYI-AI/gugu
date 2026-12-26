@@ -23,6 +23,8 @@ export type ChatSummary = {
   readonly firstUnread: ChatMessagePosition | null
   readonly alias?: string | null
   readonly publicId?: number
+  /** Where its unread messages are counted from; only while it has some. */
+  readonly unreadOf?: { id: string; last_read_seq: number; next_message_seq: number }
   /** Calls on you (chatAttention's rule); with firstUnread they say whether there is unread at all (chatHasUnread). */
   readonly calls: number
   /** 置顶 in the chat list (chat.is_pinned). */
@@ -52,7 +54,7 @@ const RESTORED_KEY = '__GUGU_CHAT_LIST_RESTORED__'
 
 type Summaries = ReadonlyMap<string, ChatSummary>
 type SummarySource = {
-  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; status?: ChatStatus; hidden?: boolean; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
+  peer_user_id?: string | null; last_read_seq?: number; next_message_seq?: number; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; status?: ChatStatus; hidden?: boolean; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
 }
 /** A chat as this file tells of it, under the name it is shown by. */
 export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): ChatSummary =>
@@ -61,6 +63,8 @@ export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: stri
     ...(typeof chat.public_id === 'number' && Number.isSafeInteger(chat.public_id) && chat.public_id > 0 ? { publicId: chat.public_id } : {}),
     peerUserId: chat.peer_user_id ?? null,
     firstUnread: chat.first_unread,
+    ...(chat.first_unread && chat.last_read_seq !== undefined && chat.next_message_seq !== undefined
+      ? { unreadOf: { id: chat.id, last_read_seq: chat.last_read_seq, next_message_seq: chat.next_message_seq } } : {}),
     calls: chat.calls,
     pinned: chat.is_pinned === true,
     ...(chat.hidden ? { hidden: true } : {}),

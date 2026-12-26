@@ -1,7 +1,7 @@
 // #3416 The default sources of chatNotificationPresentation: the faces the chat list already draws, as bitmaps an OS
 // notification can hold. Nothing here decides whose face it is — `identityFace` does, through `memberFace` for people
 // and directly for groups — it only resolves the group face's theme colours and rasterizes what the OS cannot read (SVG).
-import { groupAvatarColorIndex, groupAvatarDefaultText, groupAvatarSvg } from '@gugu/core/shared/ui/groupAvatar'
+import { desktopGroupAvatarColors, groupAvatarSvg } from '@gugu/core/shared/ui/groupAvatar'
 import type { PresentationSources } from '../chatNotificationPresentation'
 import { faceImageUrl, identityFace } from '../identityFace'
 import type { Identity } from '../displayIdentity'
@@ -20,7 +20,6 @@ const IDENTITY_WAIT_MS = 4000
  * its first characters, exactly as `Avatar variant="group"` draws it.
  */
 export function defaultGroupFaceSvg(group: { id: string; name: string }, readVar: (name: string) => string): string {
-  const index = groupAvatarColorIndex(group.id) + 1
   // Colours come from the theme tokens only. A token that cannot be read is an error, not a made-up colour: the
   // caller then shows the face as unavailable.
   const colour = (name: string) => {
@@ -28,12 +27,7 @@ export function defaultGroupFaceSvg(group: { id: string; name: string }, readVar
     if (!value) throw new Error(`Theme token ${name} is not defined`)
     return value
   }
-  const text = colour(`--avatar-group-text-${index}`)
-  const stroke = colour(`--avatar-group-stroke-${index}`)
-  const disc = colour('--card')
-  const face = groupAvatarSvg({ color: text, strokeColor: stroke, text: groupAvatarDefaultText(group.name), px: FACE_PX, label: group.name })
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 208" width="${FACE_PX}" height="${FACE_PX}">`
-    + `<circle cx="104" cy="104" r="104" fill="${disc}"/>${face}</svg>`
+  return groupAvatarSvg({ ...desktopGroupAvatarColors(group.id, colour), text: group.name, px: FACE_PX, label: group.name })
 }
 
 const rasterize = (src: string) => redrawImage(src, { size: FACE_PX, fit: 'cover', type: 'image/png' })

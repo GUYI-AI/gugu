@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/cn'
 
 /**
@@ -7,10 +7,11 @@ import { cn } from '@/lib/cn'
  * 中性附属文字默认透明;计数与有语义的状态保留填充。tone 只表达含义,不拿它当装饰色。
  */
 interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
+  ref?: Ref<HTMLSpanElement>
   /** dot 没有字。 */
   children?: ReactNode
   tone?: 'default' | 'accent' | 'danger' | 'ok' | 'warn'
-  /** count = 圆形计数徽标(最小 18×18,数永远完整:不截断、不收窄,「99+」也整个显示);dot = 不带数的小灰点(有新消息、没有叫到你,#2548)。 */
+  /** count = 圆形计数徽标(默认最小 18×18,桌面头像角上的是 17,数永远完整:不截断、不收窄,「99+」也整个显示);dot = 不带数的小灰点(有新消息、没有叫到你,#2548)。 */
   shape?: 'pill' | 'count' | 'dot'
   /** plain = 列表里的附属文字,不铺标签底板。 */
   appearance?: 'filled' | 'plain'

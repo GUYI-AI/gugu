@@ -36,7 +36,7 @@ it('names the group first, keeps the picks across back, and creates a group of o
   expect(q('create-group-next').disabled).toBe(true)
   await typeInto(name(), '杭州出行')
   expect(q('create-group-next').disabled).toBe(false)
-  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`--avatar-group-text-${groupAvatarColorIndex(id) + 1}`)
+  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`--desktop-group-ink-${groupAvatarColorIndex(id, 8) + 1}`)
 
   await clickElement(q('create-group-next'))
   await clickElement(await alice())

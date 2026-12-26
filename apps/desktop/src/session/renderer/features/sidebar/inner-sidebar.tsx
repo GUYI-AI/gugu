@@ -176,7 +176,7 @@ function GroupHeadAvatar({ chatId, summary }: { chatId: string; summary: ChatSum
  * 第二行直接在群 / 项目里创建智能体;收起按钮常驻在块外最右。❌ 悬停「⋯」(第 16 版稿):群的那些项在详情页里。
  * 项目那份菜单在项目页签的右键里。
  * 头像右上角只挂主聊天自己的未读(shuxue 12-19):读这个群自己那条摘要,叫到你的红数(chatAttention.callsYou),
- * 其余新消息一颗灰点(chatLineNews)。话题的未读挂在各自的话题行上,群在左边列表那一行才是主聊天加话题(chatLineCalls)。
+ * 其余新消息挂灰色数字(chatLineNews)。话题的未读挂在各自的话题行上,群在左边列表那一行才是主聊天加话题(chatLineCalls)。
  */
 const InnerHeadRow = observer(function InnerHeadRow({
   anchor,
@@ -199,7 +199,7 @@ const InnerHeadRow = observer(function InnerHeadRow({
   // #2600 挂了文件夹的群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
   const own = summary === null ? null : summaryLineRow(chatId, summary);
   const calls = own === null ? 0 : chatAttention(own).callsYou;
-  const avatar: ReactNode = <AvatarUnread calls={calls} news={own !== null && chatLineNews(own, calls)}><GroupHeadAvatar chatId={chatId} summary={summary} /></AvatarUnread>;
+  const avatar: ReactNode = <AvatarUnread calls={calls} news={own !== null && chatLineNews(own, calls)} unreadOf={summary?.unreadOf}><GroupHeadAvatar chatId={chatId} summary={summary} /></AvatarUnread>;
   return (
     <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside, windowId); }} trailingButtons={1}
       createAction={{ label: translate('sidebar.createAgent'), onClick: newAgent, active: creating }}>
