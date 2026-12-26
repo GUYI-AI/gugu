@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { Session } from '@supabase/supabase-js'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 
@@ -58,17 +59,22 @@ describe('whether the signed-in account is offered a purchase', () => {
   })
 
   test('a surface already drawn redraws when the answer arrives and when the account changes', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const host = document.createElement('div'), root = createRoot(host)
+    const Surface = () => createElement('span', null, useAccountCanPurchase() ? 'offered' : 'none')
+    const drawn = (text: string) => vi.waitFor(async () => { await act(async () => {}); expect(host.textContent).toBe(text) })
+
     answers(true)
     signIn('drawn-first')
-    const surface = renderHook(() => useAccountCanPurchase())
-    expect(surface.result.current).toBe(false)
-    await waitFor(() => expect(surface.result.current).toBe(true))
+    await act(async () => root.render(createElement(Surface)))
+    await drawn('offered')
 
     answers(false)
-    act(() => signIn('organization-account-later'))
-    await waitFor(() => expect(accountCannotPurchase()).toBe(true))
-    expect(surface.result.current).toBe(false)
-    surface.unmount()
+    await act(async () => signIn('organization-account-later'))
+    await drawn('none')
+    await vi.waitFor(() => expect(accountCannotPurchase()).toBe(true))
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
   })
 
   test('with no account there is nothing to ask', () => {
