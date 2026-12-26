@@ -77,6 +77,9 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import { installedApps } from '@renderer/features/apps/installed-apps'
+import { followRendererSession } from '@/lib/replica'
+
+followRendererSession('SIGNED_IN', 'me')
 
 // Nothing installed on this computer (the sidebar's rows name no App).
 installedApps.set(['local'], { extensions: [], invalid: [] } as never)
