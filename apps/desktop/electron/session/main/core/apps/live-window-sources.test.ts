@@ -10,8 +10,10 @@ vi.mock('./live-window-activity', () => ({ liveWindowActivity: () => 'idle' }));
 vi.mock('./session-app-page-host', () => ({ sessionTaskPage: fake.task, sessionAppPageForScreen: fake.page }));
 
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
+import { ProjectionInputFailure } from '../app-pages/projection-input';
+import { nativeSessionScreen } from '../session-extension-services';
 import { readLiveWindowSources } from './live-window-sources';
-import { setTaskPageWindow, watchTaskPageInWindow } from './task-page-window';
+import { answerTaskPageRequest, setTaskPageWindow, watchTaskPageInWindow } from './task-page-window';
 
 const lease = { id: 'page', signal: new AbortController().signal };
 const titles = async () => (await readLiveWindowSources('task')).map(source => source.title);
@@ -58,6 +60,28 @@ it('gives up the window watch of a viewer elsewhere once its page is gone', asyn
   await watchTaskPageInWindow('ended', 'task', { presentation: false, send, state: vi.fn() });
   await vi.waitFor(() => expect(window).toHaveBeenCalledWith({ op: 'unwatch', watchId: 'ended' }));
   expect(send).toHaveBeenCalledExactlyOnceWith(gone);
+});
+
+it('keeps whether a failed input may have acted, across the window', async () => {
+  const receive = vi.fn()
+    .mockRejectedValueOnce(new ProjectionInputFailure('after dispatch', true))
+    .mockRejectedValueOnce(new Error('stale picture'));
+  vi.mocked(nativeSessionScreen).mockResolvedValue(async () => ({ receive, control: vi.fn(), close: vi.fn() }));
+  let linked = true;
+  // The link carries an answer as JSON, and of a thrown error no more than its message.
+  setTaskPageWindow(async request => {
+    if (!linked) throw new Error('The window closed its link before it answered');
+    try { return JSON.parse(JSON.stringify(await answerTaskPageRequest(request, 'owner'))); }
+    catch (error) { throw new Error((error as Error).message); }
+  });
+  fake.task.mockReturnValue(lease);
+  const viewer = (await watchTaskPageInWindow('failing', 'task'))!;
+
+  await expect(viewer.receive({})).rejects.toMatchObject({ message: 'after dispatch', uncertain: true });
+  await expect(viewer.receive({})).rejects.toMatchObject({ message: 'stale picture', uncertain: false });
+  await expect(viewer.receive({})).resolves.toBeUndefined();
+  linked = false;
+  await expect(viewer.receive({})).rejects.toMatchObject({ uncertain: true });
 });
 
 it('keeps the rest of the list when the window refuses or is gone', async () => {

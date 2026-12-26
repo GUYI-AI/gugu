@@ -10,6 +10,7 @@ import { log } from '@main/lib/logger';
 import { sessionAppPageForScreen, sessionTaskPage } from './session-app-page-host';
 import { absent } from './app-window-link';
 import { lendTo } from '../lent-to-account';
+import { ProjectionInputFailure } from '../app-pages/projection-input';
 
 export type TaskPageRequest =
   | { op: 'title'; sessionId: string }
@@ -21,6 +22,8 @@ export type TaskPageRequest =
 type Sent = { packet: ProjectionHostPacket } | { state: SessionAppPageState };
 type Elsewhere = { presentation: boolean; send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void };
 type TaskPageWindow = (request: TaskPageRequest) => Promise<unknown>;
+/** An input the page did not take. Answered as a value: of a thrown error the link keeps only the code and the message. */
+type Failed = Pick<ProjectionInputFailure, 'message' | 'uncertain' | 'outcome'>;
 
 /** Set in an account's process of this computer only. */
 let taskPageWindow: TaskPageWindow | null = null;
@@ -52,7 +55,13 @@ export async function watchTaskPageInWindow(watchId: string, sessionId: string, 
   };
   if (elsewhere) void passOn(window, watchId, elsewhere, () => closed, unwatch);
   return {
-    receive: async (packet: unknown) => { await window({ op: 'send', watchId, packet }); },
+    receive: async (packet: unknown) => {
+      // No answer at all: the window may have acted before its link went.
+      const failed = await window({ op: 'send', watchId, packet }).catch((error: unknown) => {
+        throw new ProjectionInputFailure(error instanceof Error ? error.message : String(error), true);
+      }) as Failed | null;
+      if (failed) throw new ProjectionInputFailure(failed.message, failed.uncertain, failed.outcome);
+    },
     control: async (control: SessionAppPageControl) =>
       await window({ op: 'control', watchId, control }) as SessionAppPageControlResult,
     close: unwatch,
@@ -133,10 +142,16 @@ export async function answerTaskPageRequest(request: TaskPageRequest, account: s
       return await (await watched.viewer).control(request.control);
     }
     case 'send': {
-      const watched = shown.get(request.watchId);
-      if (!watched) throw new Error('This live picture is not watched');
-      await (await watched.viewer).receive(request.packet);
-      return null;
+      try {
+        const watched = shown.get(request.watchId);
+        if (!watched) throw new Error('This live picture is not watched');
+        await (await watched.viewer).receive(request.packet);
+        return null;
+      } catch (error) {
+        const input = error instanceof ProjectionInputFailure ? error : undefined;
+        return { message: error instanceof Error ? error.message : String(error),
+          uncertain: input?.uncertain === true, outcome: input?.outcome } satisfies Failed;
+      }
     }
     case 'unwatch': await shown.get(request.watchId)?.giveBack(); return null;
   }
