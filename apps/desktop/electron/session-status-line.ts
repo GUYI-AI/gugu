@@ -6,7 +6,7 @@
  * - 模型回的另一段「状态」只喂给下一次,不给任何人看;主人(或主人自己的智能体)有新指令就从头写。只留在内存里。
  * - 关掉(设置里模型为空)、换模型、没积分、模型要会员 = 撤掉那一句,别人看到的就是会话标题。
  * - 模型回了用不上的内容 = 这一段丢掉(钱已经花了,❌ 拿同样的再问)。没回上话 = 留着,隔够 5 分钟下次一起喂。
- * - 一个 agent 只绑一条会话:换了会话,旧的那一句撤掉。
+ * - 一个 agent 只绑一条会话:换了会话,旧的那一句撤掉,新会话没在干活也撤。
  */
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { createLogger } from './lib/logger'
@@ -64,6 +64,8 @@ interface Followed extends StatusActivity {
   agentUserId: string
   sessionId: string
   working: boolean
+  /** 刚从别的会话换过来,存着的那一句还没撤。 */
+  moved: boolean
   /** 时间线上已经算过的调用与消息。 */
   seen: Set<string>
   /** 第一次读到的历史不算新的。 */
@@ -203,7 +205,11 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       return
     }
     if (!current(record)) return
-    void publish(record, (await deps.model()) ? null : '')
+    const off = !(await deps.model())
+    if (!current(record)) return
+    const stale = record.moved
+    record.moved = false
+    void publish(record, off || stale ? '' : null)
     if (!current(record)) return
     if (!record.stop && record.working) record.stop = deps.follow(record.sessionId, (turns) => read(record, turns))
   }
@@ -215,24 +221,26 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       if (record?.sessionId !== sessionId) {
         if (record) unfollow(record)
         record = {
-          agentUserId, sessionId, working, seen: new Set(), baselined: false, state: '',
+          agentUserId, sessionId, working, moved: !!record, seen: new Set(), baselined: false, state: '',
           heard: [], rounds: [], firedAt: null, retryAt: 0, busy: false, stop: null, release: null,
         }
         records.set(agentUserId, record)
       }
       record.working = working
       chosen ??= deps.model()
+      const run = () => void start(record).catch((error: unknown) => log.warn({ sessionId, err: error }, 'session status: could not follow'))
       if (!working) {
         if (record.stop && !record.release) {
           const followed = record
           record.release = setTimeout(() => unfollow(followed), RELEASE_AFTER_IDLE_MS)
           record.release.unref?.()
         }
+        if (record.moved) run()
         return
       }
       if (record.release) clearTimeout(record.release)
       record.release = null
-      void start(record).catch((error: unknown) => log.warn({ sessionId, err: error }, 'session status: could not follow'))
+      run()
     },
     /** 设置改过:模型换了或关了,存着的那一句都撤掉,停着的智能体的也撤。 */
     async settingsChanged(): Promise<void> {

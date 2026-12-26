@@ -379,6 +379,18 @@ describe('when a line is written', () => {
     expect(publish).toHaveBeenLastCalledWith('agent-1', '写月报', null)
   })
 
+  it('takes the line down when the agent moves to a session that is not working', async () => {
+    const host = lines()
+    host.observe('agent-1', 'session-1', false)
+    await settle()
+    expect(publish).not.toHaveBeenCalled()
+    title = '写周报'
+    host.observe('agent-1', 'session-2', false)
+    await settle()
+    expect(publish.mock.calls).toEqual([['agent-1', '写周报', '']])
+    expect(follow).not.toHaveBeenCalled()
+  })
+
   it('writes no line when the model is turned off', async () => {
     model = null
     await working()
