@@ -8,7 +8,7 @@ import { sendMessage } from '@main/core/sessions/sendMessage';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { makeRoomForInsert } from './conversation-queue';
 import { nativePersonalInputContext } from '@main/core/sessions/native-publication-host';
-import type { LifecycleSession } from '@shared/core/sessions/sessions';
+import type { Session } from '@shared/core/sessions/sessions';
 import {
   remoteSettlementGap,
   type QuestionAnswer,
@@ -37,12 +37,11 @@ export class SessionWriteError extends Error {
 }
 
 /**
- * 写侧目标就是一条**完整的** `Conversation`,只少它的名字:写入是生命周期,这个 GUGU_HOME 叫不出名字的会话也照样投递
- * (`LifecycleSession`,@@@session-outside-home)。
+ * 写侧目标就是一条**完整的** `Conversation`。
  * ❌ 不收「够用的那几个字段」再 `as Conversation` —— 注入路径读的是这个类型，
  * 它哪天多读一个字段，投影版给出的是 undefined 而类型说它在。
  */
-export type SessionWriteTarget = LifecycleSession;
+export type SessionWriteTarget = Session;
 
 function errorMessage(error: unknown): string {
   return (error as { message?: string } | null)?.message ?? String(error);
@@ -161,10 +160,14 @@ async function sendTerminalSessionText(
   };
   // 冷着的终端腿(app 重启后没起、被停过)由 session-direct 的路由自己唤醒再投(#6546),
   // 这里 ❌ 再拉一遍 —— owner 2026-09-06 真机撞的那格(codex 终端腿)现在走的是同一条恢复。
+  const saidAt = Date.now();
   const result = await sendMessage(params);
   if (result.status === 'outcome-unknown') {
     throw new SessionWriteError('session_not_live', '这条会话没有接住这条消息(投递结果未知)');
   }
+  // Sent at once, these words carry no mark of being the person's (one would make a resend look like another message), so
+  // the question cards they answer are closed here; an after-turn send is marked and closes them when it is accepted.
+  if (!afterTurn) (await import('@main/core/asks')).withdrawHarnessQuestions(target.id, saidAt);
   return { accepted: result.status === 'queued' ? 'queued' : 'started' };
 }
 

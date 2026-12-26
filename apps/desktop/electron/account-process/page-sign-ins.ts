@@ -19,12 +19,12 @@ export function readPageSpace(value: unknown): PageSpace {
  * @@@page-sign-ins - accounts in their own processes (design §1): the page shows one account and holds one sign-in
  * (`sb-main`). The window keeps every signed-in account's page sign-in in `<userData>/page-sign-ins/<id>.sign-in` (0600, as
  * the sign-in the page itself keeps is plain): a switch hands the next one to the page (sessionCoordinator.switchAccount)
- * and signs no one out. Kept on every sign-in the page pushes (each renewal too); forgotten when that account signs out
- * or its sign-in is lost. ❌ Renewed here in the background: a refresh token does not expire with time, and the page
+ * and signs no one out. Kept on every sign-in the page pushes (each renewal too); forgotten when that account signs out.
+ * A sign-in the server ended drops its tokens and keeps the row, marked, so the account can be signed in again. ❌ Renewed here in the background: a refresh token does not expire with time, and the page
  * renews it once it shows that account again (design §2).
  * The switcher's rows come from plain files beside it (`<id>.json`: the email; `<id>.space.json`: what its page said it
  * is), so listing never reads a token, and a sign-in file that does not read fails that one switch alone: it is
- * forgotten and the account's process grants the page a fresh sign-in (or the person signs in again).
+ * forgotten and the person signs in again.
  */
 export function createPageSignIns(userData: string) {
   const log = createLogger('account-process/page-sign-ins')
@@ -49,6 +49,10 @@ export function createPageSignIns(userData: string) {
     const kept = text === undefined ? null : (JSON.parse(text) as { email?: unknown }).email
     return typeof kept === 'string' ? kept : null
   }
+  const signedOut = (accountId: string): true | null => {
+    const text = ifPresent(() => fs.readFileSync(rowFileOf(accountId), 'utf8'))
+    return text !== undefined && (JSON.parse(text) as { signedOut?: unknown }).signedOut === true ? true : null
+  }
   const forget = (accountId: string): void => {
     removeStoredFile(fileOf(accountId)); removeStoredFile(rowFileOf(accountId)); removeStoredFile(spaceFileOf(accountId))
   }
@@ -62,7 +66,7 @@ export function createPageSignIns(userData: string) {
     }
   }
   const row = (accountId: string): ListedPageSignIn | null => /^[A-Za-z0-9-]{1,64}$/.test(accountId)
-    ? { accountId, email: told(accountId, 'email', email), space: told(accountId, 'space', space) }
+    ? { accountId, email: told(accountId, 'email', email), space: told(accountId, 'space', space), signedOut: told(accountId, 'signed out', signedOut) === true }
     : null
   return {
     keep(signIn: PageSignIn): void {
@@ -91,6 +95,11 @@ export function createPageSignIns(userData: string) {
       writeFile(spaceFileOf(accountId), JSON.stringify(readPageSpace(described)))
     },
     forget,
+    /** The server ended this account's sign-in: its tokens go, its row stays and says so (a new `keep` clears that). */
+    lost(accountId: string): void {
+      removeStoredFile(fileOf(accountId))
+      if (ifPresent(() => fs.statSync(rowFileOf(accountId)))) writeFile(rowFileOf(accountId), JSON.stringify({ email: told(accountId, 'email', email), signedOut: true }))
+    },
     /** Every account signed in here, the one shown included, with what its page last said it is. Reads no token. */
     list(): ListedPageSignIn[] {
       const names = ifPresent(() => fs.readdirSync(directory)) ?? []

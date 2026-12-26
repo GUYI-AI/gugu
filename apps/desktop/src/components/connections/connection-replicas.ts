@@ -3,7 +3,7 @@ import type { ChatChannel, ChatChannelList } from '@gugu/core/cloud/chatChannels
 import { ConnectionError } from '@gugu/core/cloud/connections'
 import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
-import { refreshTag, refreshTagOn, replica, useReplica, type Reading } from '@/lib/replica'
+import { refreshTag, refreshTagOn, ofMachine, replica, useReplica, type Reading } from '@/lib/replica'
 import { libraryHostOf } from '@/session/renderer/features/library/library-host'
 import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionNeedsConfirmation } from './connection-application-status'
@@ -111,7 +111,7 @@ export const integrationsCatalog = replica({
 export const integrationStatuses = replica({
   name: 'integrationStatuses',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string) => libraryHostOf(hostKey).integrations.checkAllConnections(),
   fresh: 30_000,
 })
@@ -119,7 +119,7 @@ export const integrationStatuses = replica({
 export const configuredConnections = replica({
   name: 'configuredConnections',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string) => libraryHostOf(hostKey).integrations.checkConfiguredConnections(),
   fresh: Infinity,
 })
@@ -127,7 +127,7 @@ export const configuredConnections = replica({
 export const integrationAccounts = replica({
   name: 'integrationAccounts',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string, integrationId: string) => libraryHostOf(hostKey).integrations.accounts(integrationId),
   fresh: 30_000,
 })
@@ -135,7 +135,7 @@ export const integrationAccounts = replica({
 export const integrationAccountChecks = replica({
   name: 'integrationAccountChecks',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string, integrationId: string) => libraryHostOf(hostKey).integrations.checkAccounts(integrationId),
   fresh: 30_000,
 })

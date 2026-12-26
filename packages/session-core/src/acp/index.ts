@@ -4,6 +4,8 @@ export * from './api/errors';
 export * from './api/queries';
 export * from './api/runtime-contract';
 export * from './errors';
+export { harnessAskSchema, type HarnessAsk } from './harness-ask';
+export { codexQuestionItem } from './transport/codex-question-item';
 export * from './models';
 export { flattenSelectOptions } from './models/select-options';
 export { withDeclaredCategories } from './reducer/config-derive';
@@ -23,7 +25,7 @@ export {
 } from './recent-actions';
 export { runningBackgroundCommands, type RunningBackgroundCommand } from './background-commands';
 export { ACP_AUTH_REQUIRED_CODE, isAcpAuthRequired, isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, isCodexRoutingRefused } from './sign-in-failure';
-export { upstreamSaid } from './upstream-said';
+export { isReplyCut, upstreamSaid } from './upstream-said';
 export { isSessionContextText, withoutSessionContext } from './session-context';
 export { createRequestActivity, type RequestActivityAgent } from './transport/request-activity';
 export { providerRejectedMissingSession } from './transport/missing-session';

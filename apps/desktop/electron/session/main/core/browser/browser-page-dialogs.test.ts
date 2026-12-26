@@ -3,7 +3,7 @@ import type { BrowserWindow, WebContents } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostCatalog } from '../../../../../shared/host-localization';
 
-const { boxes } = vi.hoisted(() => ({ boxes: [] as Array<{ options: { message: string; detail?: string; buttons: string[] }; press(button: number): void }> }));
+const { boxes } = vi.hoisted(() => ({ boxes: [] as Array<{ options: { message: string; detail?: string; buttons: string[]; signal?: AbortSignal }; press(button: number): void }> }));
 vi.mock('electron', () => ({ dialog: { showMessageBox: (_host: unknown, options: (typeof boxes)[number]['options']) =>
   new Promise((resolve) => { boxes.push({ options, press: (response) => resolve({ response }) }); }) } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
@@ -146,7 +146,7 @@ describe('a page that asks before it is left', () => {
     expect(asks()).toBe(false);
     await settle();
     expect(boxes).toHaveLength(0);
-    expect(dialogs.leaving()).toBe(false);
+    expect(dialogs.waiting()).toBeUndefined();
   });
 
   it("waits for the agent that was told of it, though Electron has already closed the browser's own question", async () => {
@@ -157,10 +157,45 @@ describe('a page that asks before it is left', () => {
     page.debugger.emit('message', {}, 'Page.javascriptDialogClosed', { result: false });
     await settle();
     expect(boxes).toHaveLength(0);
-    expect(dialogs.leaving()).toBe(true);
-    dialogs.answerLeaving(true);
+    expect(dialogs.waiting()).toBe('beforeunload ""');
+    dialogs.answer(true);
     await settle();
     expect(go).toHaveBeenCalledTimes(2);
-    expect(dialogs.leaving()).toBe(false);
+    expect(dialogs.waiting()).toBeUndefined();
+  });
+});
+
+describe('a dialog on the page its person is looking at', () => {
+  beforeEach(() => { boxes.length = 0; });
+
+  it.each([['alert', 'Saved'], ['confirm', 'Say "yes"']] as const)('is told and answered from outside (%s), and leaves the screen', async (dialogType, messageText) => {
+    const { page, dialogs } = open();
+    const callback = vi.fn();
+    page.emit('-run-dialog', { dialogType, messageText }, callback);
+    expect(dialogs.waiting()).toBe(`${dialogType} ${JSON.stringify(messageText)}`);
+    expect(boxes[0]!.options.signal!.aborted).toBe(false);
+    dialogs.answer(true);
+    expect(callback.mock.calls).toEqual([[true, '']]);
+    expect(boxes[0]!.options.signal!.aborted).toBe(true);
+    expect(dialogs.waiting()).toBeUndefined();
+  });
+
+  it('is nobody else\'s to answer once the person has', async () => {
+    const { page, dialogs } = open();
+    const callback = vi.fn();
+    page.emit('-run-dialog', { dialogType: 'confirm', messageText: 'Sure?' }, callback);
+    boxes[0]!.press(1);
+    await settle();
+    expect(dialogs.waiting()).toBeUndefined();
+    dialogs.answer(true);
+    expect(callback.mock.calls).toEqual([[false, '']]);
+  });
+
+  it('does not hold the page off screen: an alert kept for its person is already answered', () => {
+    const { page, dialogs } = open(false);
+    const callback = vi.fn();
+    page.emit('-run-dialog', { dialogType: 'alert', messageText: 'Saved' }, callback);
+    expect(callback.mock.calls).toEqual([[true, '']]);
+    expect(dialogs.waiting()).toBeUndefined();
   });
 });

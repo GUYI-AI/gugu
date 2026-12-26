@@ -18,7 +18,7 @@ import { envelopeOf, localEnvelopeSender, remoteEnvelopeSender } from './envelop
 import { assertOfferedHarness, assertSpawnableSurface, callerChildHarnessDefault } from './harness-gates';
 import { carriedPlatformModel, newSessionEngine, newSessionMemory, resolveSpawnModelSelection, spawnModelSelection } from './model-choice';
 import { SPAWN_ACTION_BUDGET_MS, createChildSession, directoryPlacement, spawnedBy } from './child-session';
-import { sessionName } from '@main/core/sessions/session-name';
+import { SANDBOX_SAME_FOLDER, sessionSandbox } from '../../../../../foundation/session-sandbox';
 
 type SpawnAction = Extract<SessionAction, { action: 'spawn' }>;
 
@@ -29,7 +29,7 @@ function spawnLedger(what: string, fields: Record<string, unknown>) {
 async function modelForLocalSpawn(
   context: SessionCallerContext, caller: SessionRow, action: SpawnAction, transport: SessionRuntime, signal?: AbortSignal,
 ) {
-  const callerSession = mapSessionRowToSession(caller, false, sessionName(caller));
+  const callerSession = mapSessionRowToSession(caller);
   // #7199 A configured child harness counts as a named harness. Otherwise inherit the caller's.
   const requestedHarness = action.harness?.trim() || (await callerChildHarnessDefault(caller.id, callerSession.providerId));
   const requestedModel = action.model?.trim() || undefined;
@@ -108,6 +108,8 @@ export async function spawnSession(
   const callerFolder = (await resolveWorkspace(context.projectId, caller.workspaceId))?.path;
   const cwd = await groupFolderOf(chatId, action.cwd, callerFolder);
   const sharesCallerFolder = cwd === callerFolder;
+  // The sandbox opens the folder a session works in, so another one, or a link put in its place, would open that to the child.
+  if (!sharesCallerFolder && sessionSandbox(context.sessionId)) throw new Error(SANDBOX_SAME_FOLDER);
   const { projectId, workspaceId } = sharesCallerFolder
     ? { projectId: context.projectId, workspaceId: caller.workspaceId }
     : await directoryPlacement(cwd);
@@ -120,7 +122,7 @@ export async function spawnSession(
   const relations = spawnedBy({ localSessionId: context.sessionId }, parent);
   const row = await createChildSession({
     ledger, projectId, workspaceId, sharesCallerFolder, provider, transport, prompt,
-    title: action.title, thinking: action.thinking, sourceLink: action.source_link,
+    title: action.title, thinking: action.thinking, sandbox: action.sandbox, sourceLink: action.source_link,
     envelope: envelopeOf(await localEnvelopeSender(caller)),
     birthGroup: { chatId, asTask: true },
     // #4366 A platform session stores no harness model. Inheriting only that column made its child fall back to BYOK.
@@ -128,7 +130,7 @@ export async function spawnSession(
     model, platformModel, inheritPlatformModelFrom: context.sessionId, relations, signal,
   });
   return {
-    ...snapshot(row, {}, await sessionModel(row), sessionName(row)),
+    ...snapshot(row, {}, await sessionModel(row)),
     message_route: spawnMessageRoute(row.id, chatId),
   };
 }
@@ -250,13 +252,13 @@ export async function spawnForRemoteCaller(
   }, parent);
   const row = await createChildSession({
     ledger, projectId, workspaceId, transport, prompt,
-    title: action.title, thinking: action.thinking, sourceLink: action.source_link,
+    title: action.title, thinking: action.thinking, sandbox: action.sandbox, sourceLink: action.source_link,
     envelope: envelopeOf(remoteEnvelopeSender(caller)),
     birthGroup: { chatId, asTask: true },
     ...model, relations, signal,
   });
   return {
-    ...snapshot(row, {}, await sessionModel(row), sessionName(row)),
+    ...snapshot(row, {}, await sessionModel(row)),
     message_route: spawnMessageRoute(row.id, chatId),
   };
 }

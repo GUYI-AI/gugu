@@ -70,12 +70,13 @@ export const SidebarOneList = observer(function SidebarOneList() {
   const freshAgents: SidebarFreshAgent[] = fresh.map((session) => ({
     sessionId: session.sessionId,
     agentUserId: session.agentUserId,
+    title: session.title,
     time: session.time,
     lit: oneListSessionLit(session.sessionId),
     open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
     menu: (at, onClose) => <OneListSessionMenu projectId={session.projectId} sessionId={session.sessionId} at={at} onClose={onClose} />,
   }));
-  const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',');
+  const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',');
   useEffect(() => {
     publishSidebarFreshAgents(freshAgents);
     return () => publishSidebarFreshAgents([]);

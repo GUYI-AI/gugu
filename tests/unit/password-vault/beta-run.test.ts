@@ -72,7 +72,7 @@ describe('password_run', () => {
     const execute = vi.fn<BetaRunHost['execute']>()
     const { value, release, delivered } = runs(execute, async () => refused)
     await value.request(caller, [item], input)
-    refused = 'password_run is not available while Claude Code\'s sandbox is on.'
+    refused = 'password_run is only for sessions in Full access, and this one is in edit.'
     value.decide(value.pending()[0]!.requestId, 'allow_once')
     await vi.waitFor(() => expect(delivered).toHaveLength(1))
     expect(release).not.toHaveBeenCalled()

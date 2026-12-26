@@ -251,7 +251,6 @@ function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities {
   return {
     ...normalizeReportedRuntime(row),
     ...normalizeReportedHostEnvironment(row),
-    ...(row.assistant_home_setup === 1 ? { assistant_home_setup: 1 as const } : {}),
     ...(row.task_annotations === 1 ? { task_annotations: 1 as const } : {}),
     ...(row.text_attachments === 1 ? { text_attachments: 1 as const } : {}),
     ...(row.attention_events === 1 ? { attention_events: 1 as const } : {}),

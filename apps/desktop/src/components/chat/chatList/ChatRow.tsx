@@ -11,7 +11,8 @@ import { ChatRowContextMenu } from '../ChatRowContextMenu'
 import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
 import { formatCalendarDay } from '@/i18n/format'
-import { Avatar } from '../../Avatar'
+import { TopicMark } from '../TopicMark'
+import { Avatar, AVATAR_PX } from '../../Avatar'
 import { chatLineNews } from '@/lib/chatLineUnread'
 import { AvatarUnread } from '../../AvatarUnread'
 import { ONE_LIST_AVATAR_PX } from '../../../lib/sidebarOneList'
@@ -104,6 +105,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
+  const faceSize = mobile || oneList ? ONE_LIST_AVATAR_PX : AVATAR_PX.sm
   // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 
   return (
@@ -133,15 +135,19 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).
-          <SelectableLeading picked={picked}><AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}><Avatar
-            name={shownName}
-            avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
-            seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
-            size={mobile || oneList ? ONE_LIST_AVATAR_PX : 'sm'}
-            isAgent={isAgentChat}
-            agentStatus={isAgentChat ? agentStatus : undefined}
-            variant={isRoom ? 'group' : 'default'}
-          /></AvatarUnread></SelectableLeading>
+          <SelectableLeading picked={picked}>
+            <AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}>
+              {!mobile && chat.kind === 'topic' ? <TopicMark sourceId={chat.source_chat_id} size={faceSize} /> : <Avatar
+                name={shownName}
+                avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
+                seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
+                size={faceSize}
+                isAgent={isAgentChat}
+                agentStatus={isAgentChat ? agentStatus : undefined}
+                variant={isRoom ? 'group' : 'default'}
+              />}
+            </AvatarUnread>
+          </SelectableLeading>
         }
         title={
           <>

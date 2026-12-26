@@ -2,12 +2,12 @@
  * `claude-bridge.ts` 的真实现:读版本、读随包的包、跑随包的 npm、写缓存。逻辑与判断都在那边,
  * 这里只有 IO —— 那边的单测注入假件,不碰 electron、不连网。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
-import { resolveGuguHome } from '@gugu/core/local/state/paths';
+import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths';
 import { execWithStallWatch, resolveBundledNpmInvocation } from '../../../../../foundation/engine-downloader';
 import { DOWNLOAD_RETRY, withConfiguredNpmRegistry } from '../../../../../foundation/registry-download';
 import { runProgram } from '../../../../../foundation/run-program';
@@ -98,13 +98,7 @@ export const realClaudeBridgeDeps: ClaudeBridgeDeps = {
       lastCheck: raw.lastCheck ?? null,
     };
   },
-  writeCache(cacheDir, data) {
-    mkdirSync(cacheDir, { recursive: true });
-    const file = join(cacheDir, 'compat-cache.json');
-    const tmp = `${file}.${randomUUID()}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
-    renameSync(tmp, file);
-  },
+  writeCache: (cacheDir, data) => atomicWriteText(join(cacheDir, 'compat-cache.json'), `${JSON.stringify(data, null, 2)}\n`),
   async installBridge(spec, destDir, env) {
     const parent = join(destDir, '..');
     mkdirSync(parent, { recursive: true });

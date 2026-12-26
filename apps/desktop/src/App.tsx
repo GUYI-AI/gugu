@@ -33,6 +33,7 @@ import { ThemeProvider } from './store/theme'
 import { rendererCommandEventName } from '../shared/renderer-command-protocol'
 import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
+import { LostAccountNotice } from './features/accounts/LostAccountNotice'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
@@ -43,6 +44,8 @@ import { startAndroidPush } from './mobile/android-push/startAndroidPush'
 import { startPhoneFreeCredits } from './mobile/phone-free-credits/startPhoneFreeCredits'
 import { startIOSPush } from './mobile/ios-push/startIOSPush'
 import { useCapability } from './lib/installationCapabilities'
+import './lib/billing/purchase'
+import { useAccountCanPurchase } from './lib/billing/purchaseFact'
 import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
@@ -99,6 +102,8 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
             <ReleaseNotesOpener />
+            {/* Only once the shell is up: a notice shown while the account still loads is gone before the person sees it. */}
+            {effectsActive && <LostAccountNotice />}
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
           </ImagePreviewProvider>
@@ -152,6 +157,8 @@ function AppScreens() {
   }, [])
   const mobilePush = useCapability('mobile_push')
   const billing = useCapability('billing')
+  // Read at sign-in, with the membership, so it is here before any upgrade entry is drawn.
+  useAccountCanPurchase()
   useEffect(() => (mobilePush ? startIOSPush() : undefined), [mobilePush])
   useEffect(() => (mobilePush ? startAndroidPush() : undefined), [mobilePush])
   useEffect(() => (billing ? startPhoneFreeCredits() : undefined), [billing])

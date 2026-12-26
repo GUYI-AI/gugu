@@ -5,8 +5,8 @@ import { log } from '@main/lib/logger';
 import { ConversionRouterPool, ConversionRouterStartError, ccSwitchCandidates, harnessBaseUrl, isConversionHarness } from './conversion-router';
 import { dataPath } from '@gugu/core/local/state/localData';
 
-// Routers stay up while the app runs: sessions hold their base URL for their whole life, and a pool entry is keyed by
-// (harness, record), so a second session on the same record reuses it. They stop when the app quits.
+// Routers stay up while the app runs. Engines hold the forwarder's address, not a router's, and a pool entry is keyed by
+// (harness, route), so a second session on the same route reuses it. They stop when the app quits.
 const idleMs = 30 * 60_000;
 let pool: Promise<ConversionRouterPool> | undefined;
 

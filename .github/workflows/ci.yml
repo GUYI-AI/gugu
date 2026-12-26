@@ -391,8 +391,6 @@ jobs:
           profile: desktop
       - run: pnpm build:app:ci
       - run: pnpm rebuild:native
-      - name: Build the China edition
-        run: GUGU_REGION=cn pnpm exec tsx scripts/build/build-electron-app.mts
   # Immutable callees choose the mac1 CI runners for same-repository PRs; forks stay hosted.
   # Keep calls unconditional so docs/mobile skips still register their child checks. Each callee's Route job
   # is guarded by the same input as its child, so a run that does not need the child starts no runner for it.

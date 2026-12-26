@@ -21,6 +21,7 @@ import { DeviceSettingsNotice } from './DeviceSettingsScope';
 import { ResetToDefaultButton } from './ResetToDefaultButton';
 import { SettingSwitch, SettingValue } from './SettingControls';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 
 export const AutoGenerateSessionNamesRow: React.FC = () => {
   const sessions = useAppSettingsKey('sessions');
@@ -64,10 +65,15 @@ const PlatformModelSettingRow: React.FC<{
   const catalog = useReplica(sessionTitleModels, []);
   const { translate } = useSessionMessages();
   // 能选的排前面,要会员的排后面(各自保持目录里的顺序):免费档一打开就看得到自己能用的那几个。目录没读到 = null。
+  // 买不了会员的账号不列要会员的:列出来也只是一个解不开的锁。
+  const canPurchase = useAccountCanPurchase();
   const ordered = catalog.state === 'value'
-    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => option.requiresMembership)]
+    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => canPurchase && option.requiresMembership)]
     : null;
-  const modelName = (id: string) => ordered?.find(option => option.id === id)?.displayName ?? id;
+  const modelName = (id: string) => {
+    if (catalog.state !== 'value') return id;
+    return catalog.value.find(option => option.id === id)?.displayName ?? id;
+  };
   // 目录还没读到时画占位，读失败才只剩 id。
   const labelOf = (value: string): React.ReactNode =>
     value === MODEL_OFF

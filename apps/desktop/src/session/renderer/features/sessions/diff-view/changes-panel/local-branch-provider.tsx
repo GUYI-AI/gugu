@@ -1,7 +1,7 @@
 import type { BranchAction, BranchActionError } from '@gugu/session-core/git';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
-import { replica, useReplica, valueOf } from '@/lib/replica';
+import { ofMachine, replica, useReplica, valueOf } from '@/lib/replica';
 import { messageForUser } from '@/lib/userFacingError';
 import { useSessionViewContext, useWorkspace, useWorkspaceId, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
@@ -13,7 +13,7 @@ const SAID_MS = 4_000;
 /** `at` names the branch and the commits compared, so a commit or a switch is another reading. */
 const branchState = replica({
   name: 'localBranchState',
-  scope: 'device',
+  ...ofMachine,
   keep: 60_000,
   read: async (_device: string, projectId: string, workspaceId: string, base: string, branch: string | null, _at: string) => {
     const result = await workspaceRpc(projectId).gitWorktree.getBranchState(projectId, workspaceId, base);

@@ -10,6 +10,7 @@ import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
 import { mapWithConcurrency } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
+import { phoneReadTools } from './phone-table.mjs'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
 import { phoneTextWriteTool } from './phone-agent-file-write.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
@@ -202,7 +203,7 @@ export function phoneFileTools({ agent, job, cloud, store, authorize }) {
   const download = phoneDownloadFileTool({ agent, store, files, folderItem })
   return [
     phoneArtifactListTool({ agent, job, store, authorize }),
-    phoneTextFileTool({ agent, job, store, authorize, download }),
+    ...phoneReadTools(phoneTextFileTool({ agent, job, store, authorize, download })),
     phoneTextWriteTool({ agent, job, store, authorize, registerArtifact }),
     download,
   ]

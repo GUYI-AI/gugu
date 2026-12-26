@@ -786,6 +786,32 @@ it.each([false, true])('thinking requires the receiving router capability; ordin
   }
 })
 
+it.each([false, true])('a sandboxed spawn is refused by a computer too old to know the sandbox, never run without it (knows=%s)', async (knows) => {
+  const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>()
+  const hostRun = vi.fn(async (..._: unknown[]) => ({ session_id: 'child' }))
+  setAgentSessionHost(hostRun)
+  const { spawnSandboxed: _new, ...old } = agentSessionController
+  registerRPCRouter({ agentSession: knows ? agentSessionController : old }, { handle: (channel, handler) => { handlers.set(channel, handler) } })
+  const { xm } = makeCrossMachine(async (_device, channel, { args }) => {
+    const handler = handlers.get(channel)
+    return handler ? { result: await handler({ sender: { id: 1 } }, ...args) }
+      : { error: { code: 'unknown_method', message: `No handler registered for '${channel}'` } }
+  })
+  try {
+    const action = { action: 'spawn', prompt: 'work', thinking: 'native-level', sandbox: true }
+    const spawned = xm.runOnDevice('dev-b', CALLER, action)
+    if (knows) {
+      await expect(spawned).resolves.toMatchObject({ session_id: 'child' })
+      expect(hostRun).toHaveBeenCalledWith('spawn', expect.anything(), expect.objectContaining({ sandbox: true, thinking: 'native-level' }))
+    } else {
+      await expect(spawned).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
+      expect(hostRun).not.toHaveBeenCalled()
+    }
+  } finally {
+    setAgentSessionHost(null)
+  }
+})
+
 // owner 10-28:一台机器的会话列表只问一处(sessionsOn),几秒内复用,正在问的合成一个,失败不留;往那台发了别的就作废。
 describe('one machine\'s session list, asked once and reused for a few seconds', () => {
   const listing = (sessions: unknown[]) => async (_deviceId: string, type: string) =>

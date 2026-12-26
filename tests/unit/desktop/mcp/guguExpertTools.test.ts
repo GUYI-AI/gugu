@@ -3,7 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { instructionsInEffect, readAgentInstructions, resetInstructionsToldForTests, writeAgentInstructions } from '@gugu/core/local/agent/agentInstructions'
+import { agentInstructionsText, instructionsInEffect, instructionsTold, instructionsToTell, readAgentInstructions, resetInstructionsToldForTests, writeAgentInstructions } from '@gugu/core/local/agent/agentInstructions'
+import { groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests } from '@gugu/core/local/agent/groupRules'
 // @ts-expect-error — the injected MCP server is an untyped .mjs; the runtime import works.
 import { callTool, expertBlock, sessionContextOf, TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
@@ -150,7 +151,7 @@ describe('session context', () => {
     return new Response(JSON.stringify(body), { status: 200 })
   }
   let home: string
-  beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'gugu-instructions-')); vi.stubEnv('GUGU_HOME', home); resetInstructionsToldForTests() })
+  beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'gugu-instructions-')); vi.stubEnv('GUGU_HOME', home); resetInstructionsToldForTests(); resetSessionContextRulesForTests() })
   afterEach(async () => { vi.unstubAllEnvs(); await rm(home, { recursive: true, force: true }) })
 
   it('names the expert the agent carries, after its profile', async () => {
@@ -166,5 +167,35 @@ describe('session context', () => {
     expect(text).toMatch(/<\/expert>\n<owner_instructions>\nAnswer in French.\n<\/owner_instructions>/)
     expect(calls.some((call) => call.includes('instructions'))).toBe(false)
     expect(instructionsInEffect(CONTEXT.agentId, await readAgentInstructions(CONTEXT.agentId))).toBe(true)
+  })
+
+  it('a failed read leaves the session knowing nothing, also after one that succeeded; the next good read settles it', async () => {
+    await writeAgentInstructions(CONTEXT.agentId, 'Answer in French.', '')
+    const now = await readAgentInstructions(CONTEXT.agentId)
+    const untold = () => ({ rules: groupRulesToTell(CONTEXT.agentId, 'room', 'Rule A'), instructions: instructionsToTell(CONTEXT.agentId, now) })
+    const down = async () => new Response('{"message":"down"}', { status: 500 })
+    expect(untold()).toEqual({ rules: null, instructions: null })
+
+    await expect(sessionContextOf(CONTEXT, { fetch: down })).rejects.toThrow()
+    expect(untold()).toEqual({ rules: { text: 'Rule A' }, instructions: now })
+
+    expect(await sessionContextOf(CONTEXT, { fetch: rest() })).toContain('Answer in French.')
+    recordGroupRulesTold(CONTEXT.agentId, 'room', 'Rule A')
+    expect(untold()).toEqual({ rules: null, instructions: null })
+
+    await expect(sessionContextOf(CONTEXT, { fetch: down })).rejects.toThrow()
+    expect(untold()).toEqual({ rules: { text: 'Rule A' }, instructions: now })
+  })
+
+  it('rules and instructions cleared before a failed read are taken back afterwards: a resumed session may still follow them', async () => {
+    await writeAgentInstructions(CONTEXT.agentId, 'Answer in French.', '')
+    await sessionContextOf(CONTEXT, { fetch: rest() })
+    recordGroupRulesTold(CONTEXT.agentId, 'room', 'Rule A')
+    await writeAgentInstructions(CONTEXT.agentId, '', (await readAgentInstructions(CONTEXT.agentId)).hash)
+    await expect(sessionContextOf(CONTEXT, { fetch: async () => new Response('{"message":"down"}', { status: 500 }) })).rejects.toThrow()
+
+    expect(groupRulesToTell(CONTEXT.agentId, 'room', '')).toEqual({ text: null })
+    const cleared = instructionsToTell(CONTEXT.agentId, await readAgentInstructions(CONTEXT.agentId))
+    expect(agentInstructionsText(cleared!, instructionsTold(CONTEXT.agentId))).toContain('Your owner removed their instructions')
   })
 })

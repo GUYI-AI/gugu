@@ -226,7 +226,7 @@ describe('resolveCreateModelChoice', () => {
 
   it('refuses a membership model, and a bare Gugu model name the engine does not list as its own', async () => {
     mocks.listLocalPlatformModels.mockResolvedValue({ models: [{ id: 'platform:pro', requires_membership: true }], meta: { available: true, reason: null } });
-    await expect(resolveCreateModelChoice('codex', 'acp', 'platform:pro')).rejects.toThrow("model 'platform:pro' needs a Gugu membership");
+    await expect(resolveCreateModelChoice('codex', 'acp', 'platform:pro')).rejects.toThrow("model 'platform:pro' is not available to this account");
     mocks.listLocalPlatformModels.mockResolvedValue({ models: [{ id: 'platform:luna' }], meta: { available: true, reason: null } });
     await expect(resolveCreateModelChoice('codex', 'acp', 'luna')).rejects.toThrow("'luna' is a Gugu-provided model; pass it as 'platform:luna'");
   });

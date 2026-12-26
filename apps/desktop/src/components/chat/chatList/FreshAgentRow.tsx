@@ -16,7 +16,7 @@ import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
  */
 export function FreshAgentRow({ agent }: { agent: SidebarFreshAgent }) {
   const identity = useAvatarIdentity(agent.agentUserId ?? '')
-  const name = useShownAgentName({ name: identity?.display_name ?? '', createdAt: new Date(agent.time).toISOString() })
+  const name = useShownAgentName({ name: identity?.display_name || agent.title, createdAt: new Date(agent.time).toISOString() })
   const menu = useRowContextMenu()
   return (
     <div onContextMenu={menu.onContextMenu}>

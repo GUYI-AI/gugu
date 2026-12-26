@@ -43,7 +43,7 @@ it('keeps settings selector values and options addressed by the real name', asyn
   expect(trigger.textContent).toContain('Codex 5')
   expect(trigger.textContent).not.toContain('正在生成名称…')
   await clickElement(trigger)
-  expect(document.body.querySelector('[data-testid="channel-agent-option-fresh-agent"]')?.textContent).toContain('Codex 5')
+  expect(document.body.querySelector('[data-testid="agent-option-fresh-agent"]')?.textContent).toContain('Codex 5')
 })
 
 it.each(['user-1', 'other-owner'])('uses the same placeholder for either viewer, preserving the owner’s rename input (%s)', async ownerUserId => {

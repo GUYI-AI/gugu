@@ -44,7 +44,7 @@ export type ClaudeBridgeDeps = {
   /** 联网取最新的 `@gugu-acp/compat`。 */
   fetchLatestCompat(env: Record<string, string>): Promise<VersionedCompat>;
   readCache(cacheDir: string): { compat: VersionedCompat | null; lastCheck: CompatCheck | null };
-  writeCache(cacheDir: string, data: { compat: VersionedCompat | null; lastCheck: CompatCheck | null }): void;
+  writeCache(cacheDir: string, data: { compat: VersionedCompat | null; lastCheck: CompatCheck | null }): Promise<void>;
   /** 把 `spec` 装进 `destDir`(原子:装完才出现)。 */
   installBridge(spec: string, destDir: string, env: Record<string, string>): Promise<void>;
   exists(path: string): boolean;
@@ -176,7 +176,7 @@ function refreshCompatInBackground(opts: {
   if (refreshes.has(key)) return;
   const session = deps.fetchLatestCompat(env).then(
     (fetched) => {
-      safeWriteCache(deps, cacheDir, {
+      return safeWriteCache(deps, cacheDir, {
         compat: newerCompat(cachedCompat, fetched),
         lastCheck: { cli: cliVersion, at: deps.now() },
       });
@@ -198,9 +198,9 @@ function safeReadCache(deps: ClaudeBridgeDeps, cacheDir: string): ReturnType<Cla
   }
 }
 
-function safeWriteCache(deps: ClaudeBridgeDeps, cacheDir: string, data: Parameters<ClaudeBridgeDeps['writeCache']>[1]): void {
+async function safeWriteCache(deps: ClaudeBridgeDeps, cacheDir: string, data: Parameters<ClaudeBridgeDeps['writeCache']>[1]): Promise<void> {
   try {
-    deps.writeCache(cacheDir, data);
+    await deps.writeCache(cacheDir, data);
   } catch (error) {
     log.warn({ err: String(error) }, 'could not write the bridge cache');
   }

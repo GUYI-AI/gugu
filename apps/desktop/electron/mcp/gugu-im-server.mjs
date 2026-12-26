@@ -66,8 +66,8 @@ import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
 import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
-import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold } from '../../../../packages/core/src/local/agent/agentInstructions'
+import { effectiveGroupRules, recordSessionContextRules, recordSessionRulesUnread } from '../../../../packages/core/src/local/agent/groupRules'
+import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold, recordInstructionsUntold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { marketExpertCopy } from '../../src/session/shared/extensions/market-experts'
 
@@ -1005,6 +1005,10 @@ export async function sessionContextOf(context, injected = {}) {
   if (context.kind !== 'social' || context.forkOf !== undefined) return ''
   const deps = createDeps(context, injected)
   const agentId = context.agentId
+  // Until this read succeeds nothing counts as told: if it fails, the next delivery tells the rules and instructions.
+  const instructionsBefore = instructionsTold(agentId)
+  recordSessionRulesUnread(agentId)
+  recordInstructionsUntold(agentId)
   const [rows, chats, expert, instructions] = await Promise.all([
     deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
     myChats(deps),
@@ -1023,7 +1027,7 @@ export async function sessionContextOf(context, injected = {}) {
   // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
   recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
   // Its instructions too: a later delivery tells them again only when they change. The settings page shows them in effect.
-  const instructionsBlock = agentInstructionsBlock(instructions, instructionsTold(agentId))
+  const instructionsBlock = agentInstructionsBlock(instructions, instructionsBefore)
   recordInstructionsTold(agentId, instructions.hash)
   const lines = [
     `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
@@ -2031,6 +2035,7 @@ function friendOfOwnerDm(memberIds, ownerUserId, agentId, friendIds) {
  * 写不并进来:message_send 遇到这些会话指去 message_send_as_owner(assertNotOwnerFriendDm)。
  */
 async function ownerFriendDms(deps) {
+  if (deps.context.sandboxed?.()) return []
   const ownerUserId = await currentAuthUserId(deps)
   const [chats, friendIds] = await Promise.all([
     deps.restRpc('list_my_chats_as', { p_as_user_id: ownerUserId }),
@@ -2072,6 +2077,8 @@ async function ownerFriendDms(deps) {
  * ❌ 不靠库里「主人在就借给 agent」的可见域,那条已收掉(gugu-supabase 20261220150000)。
  */
 async function ownerFriendOfDm(deps, chatId) {
+  // In the sandbox an agent reads as itself only.
+  if (deps.context.sandboxed?.()) return null
   try {
     await chatKindOf(deps, chatId)
     return null
@@ -3160,6 +3167,9 @@ async function folderItemAs(deps, itemId, as) {
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
 // A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
 const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
+/** A sandboxed session cannot read the file store: it gets a copy of this one file. */
+const handedPath = async (file, deps) => deps.context.handFile?.(file) ?? file
+
 async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
@@ -3179,7 +3189,7 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
     { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
-  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
+  return JSON.stringify({ file_path: await handedPath(saved.file_path, deps), content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
@@ -3323,7 +3333,7 @@ async function downloadFile(args, deps) {
   let budget
   try {
     const result = await Promise.race([flight.saving, new Promise((resolve) => { budget = setTimeout(resolve, DOWNLOAD_CALL_BUDGET_MS, null) })])
-    if (result) return JSON.stringify(result)
+    if (result) return JSON.stringify({ ...result, file_path: await handedPath(result.file_path, deps) })
     return JSON.stringify({ status: 'transferring', state: flight.state, waited_ms: Date.now() - flight.started,
       next: 'call download_file again with the same file' })
   } finally {

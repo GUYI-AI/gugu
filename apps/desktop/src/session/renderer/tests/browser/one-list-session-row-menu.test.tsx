@@ -57,7 +57,7 @@ afterEach(() => {
 
 const row = <OneListSessionRow projectId="workspace" sessionId="task-1" />
 /** The same agent while it is newer than every conversation: the chat list draws it (SidebarFreshAgent). */
-const freshRow = <FreshAgentRow agent={{ sessionId: 'task-1', agentUserId: null, time: 0, lit: false, open: () => {},
+const freshRow = <FreshAgentRow agent={{ sessionId: 'task-1', agentUserId: null, title: 'Task one', time: 0, lit: false, open: () => {},
   menu: (at, onClose) => <OneListSessionMenu projectId="workspace" sessionId="task-1" at={at} onClose={onClose} /> }} />
 
 async function openMenu(drawn = row): Promise<HTMLElement[]> {

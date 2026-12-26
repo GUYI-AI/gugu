@@ -6,7 +6,7 @@ import type { AppAccountRequest } from '../apps/app-workspace-account';
 export async function accountAppWorkspace(input: AppAccountRequest) {
   if (!input?.accountId || input.accountId !== sessionDataAccountId()) throw new Error('Wrong account for this workspace');
   if (input.kind === 'page') {
-    const { servePageCall } = await import('../apps/app-page-link');
+    const { servePageCall } = await import('../apps/app-link-answers');
     return servePageCall(input.call);
   }
   if (input.kind === 'folder') {

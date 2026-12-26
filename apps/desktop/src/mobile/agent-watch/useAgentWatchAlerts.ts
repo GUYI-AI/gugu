@@ -109,7 +109,7 @@ export function useAgentWatchAlerts(devices: readonly Device[], { rosterRead = t
      */
     // 与 #7199 手机当设备共用这一条常驻通知:各自登记,最后一个放手才关(backgroundWatchClaims)。起不来的错在那里照实记。
     if (platform.capabilities.backgroundWatch && !remotePush) {
-      stops.push(claimBackgroundWatch('agentWatch', tRef.current('agentWatch.backgroundWatch', { count: onlineIds.length })))
+      stops.push(claimBackgroundWatch('agentWatch', { computers: onlineIds.length }))
     }
 
     const owns = () => ownerRef.current === ownerId

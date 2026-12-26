@@ -29,6 +29,7 @@ import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-cata
 import { createPlatformDraftText } from './sessionpage/platform-draft-text'
 import { installSessionTestHooks } from './session-test-hooks'
 import { syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
+import { loadCustomModels } from './sessionpage/host-api/platform-models'
 import { restorePlatformRelaySessions } from './sessionpage/sessionpage-platform-model'
 import { startSessionBootRoster } from './sessionpage/boot-roster'
 import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
@@ -119,7 +120,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' |
+    'SERVER_MODE' | 'emdash' | 'authProvider' |
     'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
@@ -401,6 +402,9 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
         desktopAuthKnown: SERVER_MODE ? undefined : rendererAccountKnown,
       }))
       .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, '认回重启前的平台会话失败'))
+    // The same for sessions on the user's own models: after boot, because every request reads the database.
+    void emdashBoot.then(loadCustomModels).then(({ restoreCustomModelRoutes }) => restoreCustomModelRoutes())
+      .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, 'Custom model address not restored'))
     startSessionBootRoster({
       emdash,
       emdashBoot,
@@ -416,7 +420,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, desktopAuthProvider, bootOwnerWithin, getSessionpageAuth,
+        SERVER_MODE, emdash, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

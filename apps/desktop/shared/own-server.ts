@@ -9,8 +9,13 @@ export type OwnServerProbe = { ok: true; server: OwnServer } | { ok: false; faul
 
 export interface OwnServerHost {
   probe(url: string): Promise<OwnServerProbe>
-  /** Saves the server and relaunches into it. Answers only when the server could not be used. */
-  connect(url: string): Promise<OwnServerProbe>
+  /**
+   * Saves the server and relaunches into it. Answers only when the server could not be used. The desktop opens
+   * `link`, one of the app's own, once it runs against that server; it is handed over, never saved.
+   */
+  connect(url: string, link?: string): Promise<OwnServerProbe>
+  /** The agents a relaunch would interrupt; null when that cannot be told. The desktop only. */
+  busyAgents?(): Promise<number | null>
   /** Forgets the server and relaunches into the built-in one. */
   leave(): Promise<void>
 }
@@ -18,6 +23,7 @@ export interface OwnServerHost {
 export const OWN_SERVER_PROBE_CHANNEL = 'own-server:probe'
 export const OWN_SERVER_CONNECT_CHANNEL = 'own-server:connect'
 export const OWN_SERVER_LEAVE_CHANNEL = 'own-server:leave'
+export const OWN_SERVER_BUSY_CHANNEL = 'own-server:busy-agents'
 export const OWN_SERVER_CURRENT_CHANNEL = 'own-server:current'
 
 /** Something worth asking: a domain, an IPv4 address or localhost, with an optional port. */

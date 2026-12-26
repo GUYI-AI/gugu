@@ -4,7 +4,7 @@ import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import type { ProjectWorkspace } from '@main/core/workspaces/project-workspace';
 import { resolveWorkspaceKind } from '../../workspaces/resolve-workspace-kind';
-import { listedSessionRows } from '../session-row-readers';
+import { sessionName } from '../session-name';
 
 /**
  * Returns all workspaces for a project:
@@ -41,10 +41,7 @@ export async function getProjectWorkspaces(projectId: string): Promise<ProjectWo
     })
     .from(sessions)
     .innerJoin(workspaces, eq(sessions.workspaceId, workspaces.id))
-    .where(and(eq(sessions.projectId, projectId), isNull(sessions.archivedAt)))
-    // Through the one listing source: a session this home cannot name is in no list (@@@session-outside-home).
-    .then((rows) => listedSessionRows(rows.map((row) => ({ ...row, id: row.sessionId, config: row.sessionConfig })))
-      .map(({ row, name }) => ({ ...row, sessionName: name })));
+    .where(and(eq(sessions.projectId, projectId), isNull(sessions.archivedAt)));
 
   // 3. If repositoryWorkspaceId exists, load it separately so we always have it
   //    even when no session points to it yet.
@@ -98,7 +95,7 @@ export async function getProjectWorkspaces(projectId: string): Promise<ProjectWo
       linesAdded: row.wsLinesAdded,
       linesDeleted: row.wsLinesDeleted,
       sessionId: row.sessionId,
-      title: row.sessionName,
+      title: sessionName({ id: row.sessionId, config: row.sessionConfig }),
       isLive: !!workspaceRegistry.get(row.wsId),
       linkedSessionCount: wsSessionCount.get(row.wsId) ?? 0,
     });

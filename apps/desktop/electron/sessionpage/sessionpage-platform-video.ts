@@ -27,7 +27,7 @@ export function platformVideoGeneration(): SessionVideoGeneration {
         const auth = await authenticate(signal)
         const held = await accountToolsTicket(auth, signal)
         if (!held.callableRoutes[VIDEO_ROUTE]?.length) {
-          throw platformToolFailure('This account cannot generate videos.', 'not-charged', 'Video generation is not available on this plan.')
+          throw platformToolFailure('This account cannot generate videos.', 'not-charged', 'Video generation is not available to this account.')
         }
         const send = (session_id: string) => invokeMediaModelAccess(auth, { ...body, session_id }, signal).catch((error: unknown) => {
           // A submission is admitted on its price, so what is left may be only too little for this one.

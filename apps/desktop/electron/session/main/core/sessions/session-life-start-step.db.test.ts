@@ -42,7 +42,7 @@ function rig(holdAt: StageName = 'channel', timing: Timing = 'next-tool-call') {
       onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; },
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
   /** The person's own message from the task page: Enter while it shows the agent at work or starting is an insert. */
   const typed = (id: string, insert = false) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'session-direct',
     delivery: { queue: true, origin: 'manual', ...(insert ? { steerIfBusy: true as const } : {}) } });

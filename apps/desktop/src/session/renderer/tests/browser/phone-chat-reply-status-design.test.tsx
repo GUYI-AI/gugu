@@ -77,13 +77,13 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
   })
 }
 
-it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop, and keeps the token action', async stateKey => {
+it('draws the same running mark on the phone dock as on desktop, and keeps the token action', async () => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
   const clicked = vi.fn()
-  const token = { id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey, mine: true, toolCount: 0, lastActiveAt: null }
+  const token = { id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', mine: true }
   const bar = <RunningTokenBar tokens={[token]} previewChatId={null} onTokenClick={clicked} />
   await renderWithAppProviders(harness, <><div data-old-running>{bar}</div><ChatBottomDock reserve={false} running above={bar}><div>Input</div></ChatBottomDock></>)
   const tokenButton = harness.container.querySelector<HTMLButtonElement>('.gg-phone-chat-dock .rtb-tok')!
@@ -91,7 +91,7 @@ it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone d
   expect(glyph(tokenButton).width).toBeCloseTo(glyph(harness.container.querySelector('[data-old-running]')!).width, 1)
   expect(glyph(tokenButton).left).toBeGreaterThan(tokenButton.querySelector('.rtb-nm')!.getBoundingClientRect().right)
   expect(tokenButton.getAttribute('aria-label')).toContain('Agent')
-  expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t(`runtime.stateWord.${stateKey}`, { ns: 'agents' }))
+  expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t('runtime.stateWord.running', { ns: 'agents' }))
   await act(async () => { await userEvent.click(tokenButton) })
   expect(clicked).toHaveBeenCalledWith('agent')
 })
@@ -103,7 +103,7 @@ it('keeps the existing phone running-token long press separate from its mention 
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
   const clicked = vi.fn()
   await renderWithAppProviders(harness, <ChatBottomDock reserve={false} running above={<RunningTokenBar
-    tokens={[{ id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey: 'running', toolCount: 0, lastActiveAt: null }]}
+    tokens={[{ id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent' }]}
     previewChatId="test-chat" onTokenClick={clicked} />}><div>Input</div></ChatBottomDock>)
   const button = harness.container.querySelector<HTMLElement>('.rtb-tok')!
   await act(async () => { button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 10, clientY: 10 })) })
