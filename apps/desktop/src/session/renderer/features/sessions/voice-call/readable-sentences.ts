@@ -3,6 +3,14 @@ export interface SpokenText {
   inCode: boolean
 }
 
+// A semicolon ends a sentence only after a word, a closing mark or inline code, and the ASCII one only before a space:
+// not in a URL, a face such as ;) or (；´д｀), or an entity such as &amp;.
+const sentenceEnd = /[。！？!?\n]|\.(?=\s)|(?<=[\p{L}\p{N}\p{Pe}\p{Pf}"'%`])(?<!&#?\w+)(?:；|;(?=\s))/u
+
+// A Markdown link, or what may become one at the end of the text so far. Brackets with no address after them are prose.
+const partialLink = /\[[^\]\n]*(?:$|\](?:$|\([^)\n]*(?:$|\))))/g
+const masked = (part: string) => '`'.repeat(part.length)
+
 /** Keep a cursor in the raw reply so partial lines and code fences survive streaming updates. */
 export function readableSentences(text: string, cursor: SpokenText, ended: boolean): string[] {
   if (text.length < cursor.offset) return []
@@ -22,7 +30,8 @@ export function readableSentences(text: string, cursor: SpokenText, ended: boole
       cursor.offset += newline + 1
       continue
     }
-    const boundary = tail.search(/[。！？!?\n]|\.(?=\s)/u)
+    // Punctuation inside inline code or a link is not the sentence's, and either may still be arriving.
+    const boundary = tail.replace(/`[^`\n]*`?/g, masked).replace(partialLink, masked).search(sentenceEnd)
     if (boundary < 0 && !ended) break
     const raw = boundary < 0 ? tail : tail.slice(0, boundary + 1)
     cursor.offset += raw.length
