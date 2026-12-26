@@ -43,8 +43,8 @@ test('the iPhone reads an attachment a page at a time, answered as Android does,
 })
 
 test('a file the phone does not read is refused in the native words', async () => {
-  const tool = phoneLinkedTextTool(async () => ({ ok: false, code: 'not_granted', message: 'Only a file attached to the message' }))
-  await assert.rejects(tool.execute('other', { file_path: link }), { code: 'not_granted', message: 'Only a file attached to the message' })
+  const tool = phoneLinkedTextTool(async () => ({ ok: false, code: 'not_granted', message: 'This file is deleted or not visible' }))
+  await assert.rejects(tool.execute('other', { file_path: link }), { code: 'not_granted', message: 'This file is deleted or not visible' })
 })
 
 /** What the native decoder answers: the text, or null when the bytes are not in that encoding. Foundation keeps a byte-order mark. */

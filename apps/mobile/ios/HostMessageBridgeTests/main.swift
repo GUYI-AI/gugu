@@ -116,9 +116,15 @@ private final class Fixture {
         try require(read["ok"] as? Bool == true && readData?["text"] as? String == "月份,销售额" && Set(readData!.keys) == ["text", "sha256"], "An attached text file was not read, or its signed link reached the agent")
         try require((readBody?["ref"] as? [String: Any])?["item_id"] as? String == f.attached && readBody?["as"] as? String == f.context.agentUserId, "The file was not read as the agent")
         try require((try f.store.record("inputs", id: f.context.jobId)?["usedChatIds"] as? [String])?.contains(f.fileChat) == true, "The file's chat is missing from the task's sources")
-        let asked = f.requestBodies.filter { $0["ref"] != nil }.count
-        let other = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(UUID().uuidString.lowercased())"])
-        try require(other["code"] as? String == "not_granted" && f.requestBodies.filter { $0["ref"] != nil }.count == asked, "A file the message does not name was asked for")
+        // A later message asks about a file it does not name: the server is asked, as the agent, and its refusal stands.
+        let earlier = UUID().uuidString.lowercased()
+        let later = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(earlier)"]), laterBody = f.requestBodies.last { $0["ref"] != nil }
+        try require((later["data"] as? [String: Any])?["text"] as? String == "月份,销售额" && (laterBody?["ref"] as? [String: Any])?["item_id"] as? String == earlier && laterBody?["as"] as? String == f.context.agentUserId, "A file of an earlier message was not read as the agent")
+        let visible = f.file; f.file = ["status": "gone"]
+        let hidden = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(earlier)"])
+        try require(hidden["code"] as? String == "not_granted" && hidden["data"] == nil, "A file the server refuses the agent was read")
+        f.file = visible
+        try require(try f.invoke(reopened, "phone_file_read", ["file_path": "/etc/hosts"])["code"] as? String == "invalid_args", "A path that is no file link was accepted")
         // "表,￥\n" as Excel writes a CSV on a Chinese computer: not UTF-8, so the server keeps it as a stored file.
         f.storedBytes = Data([0xb1, 0xed, 0x2c, 0xa3, 0xa4, 0x0a]); f.file["text"] = nil; f.file["size_bytes"] = f.storedBytes.count
         let stored = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(f.attached)"]), storedData = stored["data"] as? [String: Any]
@@ -130,7 +136,7 @@ private final class Fixture {
         f.file["size_bytes"] = (1 << 20) + 1
         let large = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(f.attached)"])
         try require(large["code"] as? String == "unsupported" && large["data"] == nil, "A file over the limit was downloaded")
-        cases.append("attached_text_is_read_as_the_agent_and_no_other_file_is")
+        cases.append("chat_text_is_read_as_the_agent_and_no_file_the_server_refuses_it")
         f.moved = true
         let moved = try f.invoke(reopened, "message_send", args)
         try require(moved["code"] as? String == "not_granted" && f.sendIDs.count == 2, "Moved Agent identity reused old native outbox")

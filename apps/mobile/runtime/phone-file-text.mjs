@@ -14,8 +14,8 @@ export async function readText(firstBytes, read) {
   throw fail('unsupported', 'This file is not text, which is all this phone tool reads')
 }
 
-/** How both name a file of the message without downloading it first. */
-export const FILE_LINK_ARGUMENT = 'file_path is the gugu-file:// link of a file in the message, read at once'
+/** How both name a chat's file without downloading it first. */
+export const FILE_LINK_ARGUMENT = 'file_path is the gugu-file:// link of a file in a message, read at once'
 
 /** `phone_file_read` as both phones offer it: one name, one set of arguments. No Node import: the iPhone runs this file in JavaScriptCore. */
 export const phoneFileRead = (source, rest) => ({ name: 'phone_file_read', label: 'Read task text attachment',
@@ -34,11 +34,11 @@ export function textPageAnswer(file, { text, offset, limit, total }) {
 }
 
 /**
- * The iPhone's: the native side checks that the message names the file, and answers its whole text, or its bytes when it is stored
+ * The iPhone's: the native side asks the server for the file as the agent, and answers its whole text, or its bytes when it is stored
  * as a file. JavaScriptCore has no TextDecoder, so `decode` is native too: the text, or no string when the bytes are not in that encoding.
  */
 export const phoneLinkedTextTool = (invoke, decode) => ({
-  ...phoneFileRead(`attached to the message you are answering. ${FILE_LINK_ARGUMENT}.`, 'Pictures, PDF, Office and other binary files are not parsed; do not claim to have read them.'),
+  ...phoneFileRead(`attached to a message in a chat you are in. ${FILE_LINK_ARGUMENT}.`, 'Pictures, PDF, Office and other binary files are not parsed; do not claim to have read them.'),
   execute: async (callId, args, signal) => {
     const page = textPage(args)
     const answer = await invoke('phone_file_read', { file_path: args.file_path }, callId, signal)

@@ -252,12 +252,11 @@ final class GuguIOSMessageBridge {
             } catch { done(.failure(error)) }
         } }
     }
-    /// The text of a file the message being answered names; no other file is read, whatever link the agent gives.
+    /// The text of a chat file, asked for as the agent: the server answers it only to a member of the file's chat.
     private func readFile(_ context: GuguHostContext, _ link: String, _ authorize: @escaping Authorize, _ done: @escaping (Result<Any, Error>) -> Void) throws {
         let prefix = "gugu-file://"
-        guard link.hasPrefix(prefix), UUID(uuidString: String(link.dropFirst(prefix.count))) != nil,
-              let prompt = try store.record("inputs", id: context.jobId)?["prompt"] as? String, prompt.contains(link) else {
-            throw Self.failure("not_granted", "Only a file attached to the message you are answering can be read, by its gugu-file:// link")
+        guard link.hasPrefix(prefix), UUID(uuidString: String(link.dropFirst(prefix.count))) != nil else {
+            throw Self.failure("invalid_args", "A file is read by its gugu-file:// link")
         }
         perform(.readFile(itemId: String(link.dropFirst(prefix.count)), agentId: context.agentUserId), authorize) { response in self.queue.async {
             do {
