@@ -1,10 +1,42 @@
-import { MessageSquare } from '@/lib/icons'
+import { Hash, MessageSquare } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { useAvatarIdentity } from '@/lib/avatarIdentity'
+import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
+import { cn } from '@/lib/cn'
+import { Avatar, AVATAR_PX, type AvatarProps } from '../Avatar'
 
-/** A topic's face (第 16 版设计稿): a round warm disc with the message glyph, where a group or person shows an avatar. */
-export function TopicMark({ size, glyph = Math.round(size / 2) }: { size: 44 | 64; glyph?: number }) {
+/** The message glyph `glyph` px wide in the middle of a `px` box: the viewBox pads its 24 units. */
+function CentredGlyph({ px, glyph, className }: { px: number; glyph: number; className: string }) {
+  const pad = 12 * (px / glyph - 1)
+  return <MessageSquare size={px} viewBox={`${-pad} ${-pad} ${24 + 2 * pad} ${24 + 2 * pad}`} className={cn('shrink-0', className)} />
+}
+
+/** A topic wears its source conversation's face with a # in the corner. The phone, and a source this window does not know
+ *  of, keep the plain message disc. */
+export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string | null; size?: AvatarProps['size']; glyph?: number }) {
+  const mobile = useMobileShell()
+  const source = useChatSummariesSelect(rows => sourceId ? rows.get(sourceId) : undefined)
+  const px = typeof size === 'number' ? size : AVATAR_PX[size]
+  const direct = source?.kind === 'dm'
+  const seed = direct ? source.peerUserId : sourceId
+  // A 1:1 carries no picture of its own: it is the peer's.
+  const peer = useAvatarIdentity(direct ? source.peerUserId ?? '' : '')
+  // The plain disc's glyph is half of it unless told otherwise.
+  if (mobile || !source || !seed) return <CentredGlyph px={px} glyph={glyph ?? px / 2} className="rounded-full bg-[var(--topic-mark-bg)] text-[var(--topic-mark-fg)]" />
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-full bg-[var(--topic-mark-bg)] text-[var(--topic-mark-fg)] ${size === 64 ? 'size-16' : 'size-11'}`}>
-      <MessageSquare size={glyph} />
+    <span aria-hidden data-topic-face="" className="relative inline-flex shrink-0">
+      <Avatar variant={direct ? 'default' : 'group'} seed={seed} name={source.alias || source.name || ''} avatarUrl={direct ? peer?.avatar : source.avatar} size={px} />
+      <span className="absolute bottom-0 right-0 grid size-2/5 min-h-2.5 min-w-2.5 place-items-center rounded-full bg-[var(--topic-hash)] text-[var(--color-white)]">
+        <Hash className="size-[72%]" strokeWidth={3} />
+      </span>
     </span>
   )
+}
+
+/** A topic in a pick or search list: the phone keeps its bare glyph, centred in a `box`-wide column where the list lines
+ *  its faces up. */
+export function PickedTopic({ sourceId, size, box }: { sourceId?: string | null; size?: AvatarProps['size']; box?: number }) {
+  if (!useMobileShell()) return <TopicMark sourceId={sourceId} size={size} />
+  if (!box) return <MessageSquare size={13} className="shrink-0 self-center text-[var(--faint-fg)]" />
+  return <CentredGlyph px={box} glyph={13} className="text-foreground/45" />
 }

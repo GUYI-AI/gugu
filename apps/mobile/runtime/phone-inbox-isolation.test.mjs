@@ -172,7 +172,7 @@ for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of 
   let readJournal
   let failAck = lostAckForA
   const turns = []
-  const fx = await fixture(agentId, async command => { turns.push(command.sessionId); return { status: 'done', text: '[NO_REPLY]' } }, {
+  const fx = await fixture(agentId, async command => { turns.push(command.sessionId); return { status: 'done', text: '' } }, {
     onEvent: event => { if (turnsSettled(event)) checkpoints.emit('turnsSettled') },
     prepare: async ({ root, users, cloud }) => {
       readJournal = async () => JSON.parse(await readFile(join(root, 'hosts', ownerId, 'host.json'), 'utf8'))
