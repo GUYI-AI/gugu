@@ -47,15 +47,6 @@ function turn(id: number, items: TranscriptItem[], done = true): TranscriptTurn 
 }
 
 describe('预览投影', () => {
-  it('只说了 [NO_REPLY] 的回合不往群里推那一声;带正文的照推', () => {
-    const { entries } = projectMessagePreview([
-      turn(1, [user(envelope('111')), said('[NO_REPLY][NO_REPLY]')]),
-      turn(2, [user(envelope('111', 'hi', 'msg:2')), said('[NO_REPLY] 不过补充一句')]),
-      turn(3, [user(envelope('111', 'hi', 'msg:3')), said('[NO_RE')], false),
-    ]);
-    expect(entries.filter((entry) => entry.kind === 'text').map((entry) => entry.kind === 'text' && entry.text)).toEqual(['[NO_REPLY] 不过补充一句']);
-  });
-
   it('出正文与工具类别;thinking 原文、工具参数与输出一个字都不出', () => {
     const preview = projectMessagePreview([
       turn(1, [user(envelope('207974')), think('我在想 owner 的密码'), tool('read-tool-call'), tool('read-tool-call'), said('读完了,开始改')]),
