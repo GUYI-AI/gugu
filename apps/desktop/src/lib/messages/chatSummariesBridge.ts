@@ -10,7 +10,7 @@
 // 壳那棵树知道每个对话(聊天列表那一份),会话页不知道:壳写、会话页读,同一个 window 对象 +
 // 一个 window 事件(谁先起来都接得上)。两边都只 import 这一个文件,❌ 各写一份键名。
 import { subscribeWindowSignal } from '../windowSignal';
-import type { ChatMessagePosition, ChatStatus, UnreadSpan } from '@gugu/core/shared/types/chat'
+import type { ChatMessagePosition, ChatStatus } from '@gugu/core/shared/types/chat'
 import { useSyncExternalStore } from 'react'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from '../memoizeByReference'
@@ -21,7 +21,6 @@ import type { LineRow } from './chatLineUnread'
 export type ChatSummary = {
   readonly peerUserId?: string | null
   readonly firstUnread: ChatMessagePosition | null
-  readonly unreadSpan?: UnreadSpan
   readonly alias?: string | null
   readonly publicId?: number
   /** Calls on you (chatAttention's rule); with firstUnread they say whether there is unread at all (chatHasUnread). */
@@ -53,7 +52,6 @@ const RESTORED_KEY = '__GUGU_CHAT_LIST_RESTORED__'
 
 type Summaries = ReadonlyMap<string, ChatSummary>
 type SummarySource = {
-  unread_span?: UnreadSpan
   peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; status?: ChatStatus; hidden?: boolean; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
 }
 /** A chat as this file tells of it, under the name it is shown by. */
@@ -63,7 +61,6 @@ export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: stri
     ...(typeof chat.public_id === 'number' && Number.isSafeInteger(chat.public_id) && chat.public_id > 0 ? { publicId: chat.public_id } : {}),
     peerUserId: chat.peer_user_id ?? null,
     firstUnread: chat.first_unread,
-    ...(chat.unread_span ? { unreadSpan: chat.unread_span } : {}),
     calls: chat.calls,
     pinned: chat.is_pinned === true,
     ...(chat.hidden ? { hidden: true } : {}),

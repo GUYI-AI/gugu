@@ -58,26 +58,11 @@ export function rowOf(c: Conversation, alias: (key: string) => string | null, qu
     name: chat.kind === 'dm' ? '' : chat.name ?? fallbackChatName(chat.kind), avatar: chat.avatar_url,
     peer_user_id: c.peer_user_id, peer_alias: chat.kind === 'dm' ? mine : null, alias: chat.kind === 'group' ? mine : null,
     ...activityOf(c, line.preview, quotes), native_personal_activity_revision: c.seat.activity?.value.revision,
-    ...(chat.kind !== 'dm' && line.first_unread && !line.calls ? { unread_span: ordinaryUnread(c, line.first_unread.seq) } : {}),
     first_unread: line.first_unread, calls: line.calls, first_call: line.first_call, latest_call: callOf(c.id, line.latest_call),
     pinned_message_id: chat.pinned_message_id, last_read_seq: readTo(c), next_message_seq: line.latest_seq + 1,
     ...settings, is_muted: settings.notification_level === 'none',
     my_role: chat.kind === 'dm' ? undefined : c.seat.role?.value ?? null, source_chat_id: chat.source_chat_id,
   }
-}
-
-/** New pushes change only the live part. A visible badge can keep its snapshot answer until the list replaces it. */
-function ordinaryUnread(c: Conversation, first: number) {
-  const from = Math.max(first, readTo(c) + 1)
-  const through = c.base?.latest_seq ?? 0
-  const live = c.tail.filter(m => !m.mine && m.seq >= from && m.seq > through).map(m => m.send_group_id)
-  // The snapshot names the only unread message. Its send id can cover files in the tail too.
-  const last = c.base?.preview
-  if (first === through && first === from && last?.seq === first) {
-    live.unshift(word(last, 'send_group_id'))
-    return { chatId: c.id, first: from, through: from - 1, live }
-  }
-  return { chatId: c.id, first: from, through, live }
 }
 
 /** Puts `row` where its last activity belongs. */

@@ -284,7 +284,6 @@ export default {
     "muted": "Notifications muted",
     "newMessage": "New message",
     "openLatestCall": "Open latest mention ({{count}} unread calls)",
-    "newsCountFailed": "New messages, count unavailable",
     "newsNotCallingYou": "New messages, none mentioning you",
     "sendPreview": "[{{count}} attachments]",
     "noResults": "No chats found",

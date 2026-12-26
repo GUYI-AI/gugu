@@ -89,7 +89,7 @@ export function GroupSectionRow({
         selected={selected}
         pinned={pinned}
         emphasis={facts.calls > 0 || facts.news}
-        leading={<AvatarUnread size={32} calls={facts.calls} news={facts.news} span={facts.span} marked={facts.marked}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
+        leading={<AvatarUnread size={32} calls={facts.calls} news={facts.news} marked={facts.marked}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
         title={groupDisplayName(group)}
         meta={facts.activityAt ? formatCalendarDay(facts.activityAt) : undefined}
         subtitle={<GroupMembersLine facts={facts} />}

@@ -27,15 +27,6 @@ export type ChatCallPreview = ChatMessagePosition & {
   is_sticker?: boolean
 }
 
-/** A room's ordinary unread sends. The list knows the live ones, but only the bounds of its snapshot. */
-export type UnreadSpan = {
-  chatId: string
-  first: number
-  through: number
-  /** One entry per incoming message after the snapshot. Files posted together share a send id. */
-  live: (string | null)[]
-}
-
 export interface ChatItem {
   id: string
   native_personal_activity_at?: string | null
@@ -65,7 +56,6 @@ export interface ChatItem {
   last_message_send_group_size?: number | null
   /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
   first_unread: ChatMessagePosition | null
-  unread_span?: UnreadSpan
   /**
    * The unread messages that call on me: in a room, naming me, @all or a reply to what I said; in a dm every
    * message from the other side.

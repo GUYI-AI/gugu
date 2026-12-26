@@ -8,7 +8,7 @@ import type { Identity } from '@/lib/displayIdentity'
 import { useChatStore } from '../../store/chatContext'
 
 // 通讯录群行与群资料要的那几样事实:谁在里面、最近一次动静。全是客户端已有的:
-// 会话行(活动时刻、未读:同会话列表一个口径,叫到你的数 + 其余新消息)、身份目录(成员是人还是 Agent:群的名册,@@@roster-cell)。
+// 会话行(活动时刻、未读:同会话列表一个口径,叫到你的数 + 其余新消息的灰点)、身份目录(成员是人还是 Agent:群的名册,@@@roster-cell)。
 // ❌ 再读一次。
 
 export type GroupRowFacts = {
@@ -17,7 +17,6 @@ export type GroupRowFacts = {
   calls: number
   /** 其余新消息(chatLineNews)。 */
   news: boolean
-  span?: ChatItem['unread_span']
   marked?: boolean
   /** 人在前、Agent 在后。 */
   members: Identity[]
@@ -40,7 +39,6 @@ export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
       activityAt: chat ? chatActivityAt(chat) : null,
       calls,
       news: !!chat && chatLineNews(chat, calls),
-      span: chat?.unread_span,
       marked: chat?.marked_unread,
       members: [...humans, ...agents],
       humans: humans.length,
