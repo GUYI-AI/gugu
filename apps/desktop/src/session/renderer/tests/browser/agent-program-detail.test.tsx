@@ -187,10 +187,9 @@ it('shows device versions, scopes both tabs and reset to the selected device, an
   await expect.element(page.getByRole('radio', { name: /Managed by Gugu/ })).toBeChecked();
   await page.getByRole('tab', { name: 'Advanced' }).click();
   await expect.element(page.getByRole('textbox', { name: 'Additional parameters' })).toHaveValue('--office');
-  fixtures.reset.mockResolvedValueOnce({ extraArgs: '' });
   await page.getByTestId('market-detail-more').click();
   await page.getByRole('menuitem', { name: 'Reset to defaults' }).click();
-  await expect.poll(() => fixtures.settings.mock.calls).toEqual([['office', { extraArgs: '' }]]);
+  await expect.poll(() => fixtures.settings.mock.calls).toEqual([['office', { extraArgs: undefined, env: undefined }]]);
   await picker.click();
   await page.getByRole('menuitem', { name: /Windows PC/ }).click();
   await expect.element(page.getByRole('tab', { name: 'Advanced' })).toHaveAttribute('aria-selected', 'true');

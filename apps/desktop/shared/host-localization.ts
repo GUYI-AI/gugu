@@ -89,6 +89,7 @@ const HOST_CATALOG = {
       closeToTray: {
         title: '咕咕 仍在后台运行',
         body: '点击咕咕图标或重新打开应用以恢复窗口；如需退出，请在图标菜单中选择「退出咕咕」。',
+        macBody: '点击菜单栏里的咕咕图标恢复窗口。要退出，请右键点击程序坞里的咕咕图标，选择「退出」。',
       },
       authExpired: {
         title: '咕咕登录已失效，请在该设备重新登录',
@@ -113,7 +114,7 @@ const HOST_CATALOG = {
       alerts: '消息',
       quiet: '静音消息',
       backgroundWatch: '后台运行',
-      phoneAgent: '手机智能体',
+      backgroundWatchDescription: '咕咕在后台运行时一直挂着的那一条通知',
     },
     /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
     chatCard: {
@@ -126,15 +127,6 @@ const HOST_CATALOG = {
       unsureOther: '{count} 个会话有新消息',
     },
     /**
-     * 「后台守着」那条常驻通知的第二行(product spec)。标题由渲染层给(在看管几台机器),
-     * 这一行回答「它凭什么常驻在我的通知栏里」—— 说给用户的好处,不说前台服务这类机制。
-     * ⚠️ 必须给:不给的话插件会填它自带的默认句 "App will start faster" ——
-     * 一句英文,而且讲的是它作者关心的事(2026-09-16 在模拟器通知栏里实际看到)。
-     */
-    backgroundWatch: {
-      text: '有人需要你回复时及时通知你',
-    },
-    /**
      * 会话页那一侧(electron/session/main)写给人看的字,由宿主整块注入(session/main/core/host-copy.ts)。
      * @@@5301 agentNotifications = 会话页 agent 的系统通知正文(agent-hooks/notification.ts),与上面 notifications
      * 那条(聊天/托盘)彼此独立。integrations / sessionOptions = 设备答给界面、界面原样显示的那一句(设备说的话,
@@ -142,6 +134,11 @@ const HOST_CATALOG = {
      */
     sessionHost: {
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
+      /** 给 agent 的话里点到一档权限时,用界面上的叫法(和渲染层 sessionSettings.permission* 一字不差)。 */
+      permissionTier: {
+        plan: '规划', 'read-only': '每次询问', edit: '自动接受编辑', 'ai-review': '替我批准', 'full-access': '完全访问',
+        own: '用 {agent} 自己的设置',
+      },
       /** 密码卡的结果,咕咕系统交给发起请求的 agent;会话里人也看得到。id 不进正文(放投递的上下文格)。 */
       passwordRequest: {
         filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
@@ -307,6 +304,9 @@ const HOST_CATALOG = {
         cancel: '取消',
         onlyOnPhone: '手机操作需要主人在这台手机的任务页确认，其他智能体不能代替主人批准',
         invalidOption: '这条手机操作的确认选项无效',
+        // The person's answer as their line in the chat.
+        confirmationApproved: '允许：{question}',
+        confirmationDeclined: '拒绝：{question}',
         notThisTask: '这条手机操作不属于当前主人和任务上下文',
       },
     },
@@ -624,6 +624,7 @@ const HOST_CATALOG = {
       closeToTray: {
         title: 'Gugu is still running in the background',
         body: 'Click the Gugu icon or reopen the app to restore it; to quit, choose Quit Gugu from the icon menu.',
+        macBody: 'Click the Gugu icon in the menu bar to restore the window. To quit, right-click Gugu in the Dock and choose Quit.',
       },
       authExpired: {
         title: 'Your Gugu sign-in expired',
@@ -647,7 +648,7 @@ const HOST_CATALOG = {
       alerts: 'Messages',
       quiet: 'Silent messages',
       backgroundWatch: 'Background running',
-      phoneAgent: 'Phone agent',
+      backgroundWatchDescription: 'The one notification that stays while Gugu runs in the background',
     },
     chatCard: {
       messagesOne: '{count} new message',
@@ -658,12 +659,12 @@ const HOST_CATALOG = {
       unsureOne: 'New messages in {count} conversation',
       unsureOther: 'New messages in {count} conversations',
     },
-    /** 见 zh-CN 那条的说明:插件不给正文就会填一句英文默认句,所以这一行必须自己写。 */
-    backgroundWatch: {
-      text: 'Notifies you when someone needs your reply',
-    },
     sessionHost: {
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
+      permissionTier: {
+        plan: 'Plan', 'read-only': 'Ask for approval', edit: 'Accept edits', 'ai-review': 'Approve for me', 'full-access': 'Full access',
+        own: 'Use {agent}\'s own settings',
+      },
       passwordRequest: {
         filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
         unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
@@ -821,6 +822,8 @@ const HOST_CATALOG = {
         cancel: 'Cancel',
         onlyOnPhone: 'Only the owner can confirm this, on the task page of this phone.',
         invalidOption: 'That is not one of the answers to this phone action.',
+        confirmationApproved: 'Allowed: {question}',
+        confirmationDeclined: 'Declined: {question}',
         notThisTask: 'This phone action belongs to another account or task.',
       },
     },

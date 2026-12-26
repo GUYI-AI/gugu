@@ -129,7 +129,8 @@ export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
     if (isTestMode || !(await notificationGate.usable())) return
     const state = readAppState()
     if (state.closeToTrayHintShown === true) return
-    showNative(hostCopy().notifications.closeToTray, 'close-to-tray ')
+    const { title, body, macBody } = hostCopy().notifications.closeToTray
+    showNative({ title, body: process.platform === 'darwin' ? macBody : body }, 'close-to-tray ')
     writeAppState({ ...state, closeToTrayHintShown: true })
   }
 

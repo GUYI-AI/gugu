@@ -190,6 +190,28 @@ describe('an ask the page already follows', () => {
   });
 });
 
+describe('a terminal session page that read before the host knew the session', () => {
+  it('reads again once the session waits on the person, and shows the question', async () => {
+    const question = {
+      ...ask, itemId: 'question-1', kind: 'question', title: 'Which one?', origin: { source: 'agent-question', payload: {} },
+      questions: [{ question: 'Which one?', multiSelect: false, options: [{ optionId: 'a', name: 'A' }] }],
+    } as unknown as Settlement;
+    let shown: Settlement | null = null;
+    function QuestionProbe({ waiting }: { waiting: boolean }) {
+      shown = useSessionHostAsk('session-new', ['agent-question'], true, undefined, waiting);
+      return null;
+    }
+    mocks.snapshot.mockResolvedValueOnce({ ok: false, error: { code: 'session_not_found', message: 'not here yet' } })
+      .mockResolvedValue({ ok: true, value: { settlements: [question], cursor: {} } });
+    const probeRoot = createRoot(document.createElement('div'));
+    await act(async () => probeRoot.render(<QuestionProbe waiting={false} />));
+    expect(shown).toBeNull();
+    await act(async () => probeRoot.render(<QuestionProbe waiting />));
+    expect(shown).toMatchObject({ itemId: 'question-1' });
+    act(() => probeRoot.unmount());
+  });
+});
+
 describe('device capabilities held by the session', () => {
   it('answers a valid capability directly without an install sheet or another timeline read', async () => {
     const capability = {

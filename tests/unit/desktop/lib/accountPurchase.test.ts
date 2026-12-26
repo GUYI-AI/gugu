@@ -12,6 +12,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async (importOriginal) => (
 }))
 
 import { publishRendererSession } from '@/lib/sessionPublication'
+import { link } from '@/lib/connection/link'
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { purchaseAccess } from '@/lib/billing/purchase'
 import { accountCannotPurchase, accountCanPurchase, useAccountCanPurchase } from '@/lib/billing/purchaseFact'
@@ -106,6 +107,90 @@ describe('whether the signed-in account is offered a purchase', () => {
     await vi.waitFor(async () => { await act(async () => {}); expect(host.textContent).toBe('ask the administrator') })
     await act(async () => root.unmount())
     vi.unstubAllGlobals()
+  })
+
+  // A look that began the read would hear its failure as a change and look again, without end: the window froze on it.
+  // Every way the read can fail, over an answer kept from before and with none.
+  const failures: [string, () => Promise<{ data: null; error: { code: string; message: string } }>][] = [
+    ['a backend without the read', async () => ({ data: null, error: { code: 'PGRST202', message: 'no such function' } })],
+    ['a server error', async () => ({ data: null, error: { code: '500', message: 'unavailable' } })],
+    ['no network', async () => { throw new TypeError('Failed to fetch') }],
+    ['a request refused at once as the sign-in ended', async () => { throw new DOMException('signal is aborted without reason', 'AbortError') }],
+  ]
+  // A runaway is stopped at 50 reads, so the test can say so instead of hanging with the window.
+  const failWith = (fail: () => Promise<unknown>) => rpc.mockReset()
+    .mockImplementation(() => (rpc.mock.calls.length < 50 ? fail() : new Promise(() => {})) as never)
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  async function surface() {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const host = document.createElement('div'), root = createRoot(host)
+    const Surface = () => createElement('span', null, useAccountCanPurchase() ? 'offered' : 'none')
+    await act(async () => root.render(createElement(Surface)))
+    return { host, close: async () => { await act(async () => root.unmount()); vi.unstubAllGlobals() } }
+  }
+
+  test.each(failures)('%s is read once, however often it is looked at', async (name, fail) => {
+    failWith(fail)
+    signIn(`never-answered: ${name}`)
+    const drawn = await surface()
+    await settle()
+    for (let look = 0; look < 20; look++) accountCanPurchase()
+    await settle()
+    expect(accountCanPurchase()).toBe(true)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await drawn.close()
+  })
+
+  test.each(failures)('over a kept answer, %s is read once and the answer stands', async (name, fail) => {
+    answers(true)
+    signIn(`kept: ${name}`)
+    await vi.waitFor(() => expect(accountCanPurchase()).toBe(true))
+    const drawn = await surface()
+    failWith(fail)
+    await act(async () => { await purchaseAccess.refresh() })
+    await settle()
+    for (let look = 0; look < 20; look++) accountCanPurchase()
+    await settle()
+    expect(accountCanPurchase()).toBe(true)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await drawn.close()
+  })
+
+  // The replica sends what is newly shown once, link or no link, and then waits for the link.
+  test('with no link the read goes out once and waits, however often it is looked at', async () => {
+    link.os(false)
+    failWith(async () => { throw new TypeError('Failed to fetch') })
+    signIn('offline-account')
+    const drawn = await surface()
+    for (let look = 0; look < 20; look++) accountCanPurchase()
+    await settle()
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(drawn.host.textContent).toBe('none')
+
+    answers(false)
+    await act(async () => link.os(true))
+    await vi.waitFor(() => expect(accountCannotPurchase()).toBe(true))
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await drawn.close()
+  })
+
+  test('once the session has ended the kept answer stands and nothing is asked, until the same person is back', async () => {
+    answers(true)
+    signIn('lapsed-account')
+    await vi.waitFor(() => expect(accountCanPurchase()).toBe(true))
+    const drawn = await surface()
+    rpc.mockClear()
+    await act(async () => publishRendererSession('TOKEN_REFRESH_FAILED', null))
+    await act(async () => { await purchaseAccess.refresh() })
+    expect(accountCanPurchase()).toBe(true)
+    await settle()
+    expect(rpc).not.toHaveBeenCalled()
+
+    answers(false)
+    await act(async () => signIn('lapsed-account'))
+    await vi.waitFor(async () => { await act(async () => {}); expect(drawn.host.textContent).toBe('none') })
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await drawn.close()
   })
 
   test('with no account there is nothing to ask', () => {
