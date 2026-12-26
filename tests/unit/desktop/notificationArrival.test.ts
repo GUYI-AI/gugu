@@ -69,6 +69,11 @@ describe('delivery of chat notifications', () => {
     expect(showNotification.mock.calls.map(([payload]) => payload.body)).toEqual(['second', 'hi'])
   })
 
+  it('says the words of a text message, a notice from the support identity included', async () => {
+    await deliver(createAlertClaims(), arrival({ client_message_id: 'support-notice:m:credits:5:grant' }))
+    expect(showNotification.mock.calls.map(([payload]) => payload.body)).toEqual(['hi'])
+  })
+
   it('keeps a grouped send together and lets a second signed-in account notify independently', async () => {
     const claim = createAlertClaims()
     const grouped = arrival({ send_group_id: 'batch', send_group_size: 2 })

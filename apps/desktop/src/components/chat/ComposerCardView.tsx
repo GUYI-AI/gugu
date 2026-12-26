@@ -3,8 +3,10 @@ import { EdgeTrace } from '@/components/ui/EdgeTrace'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
+import { cn } from '@/lib/cn'
 import type { ComposerCard, QuestionCard, AppInstallCard, AgentCard } from '@gugu/core/shared/ui/agentCardModels'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import type { SupportNotice } from '@/features/support/customerSupport'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
 import { readFileLinkLines, type FileLinkLine } from '@gugu/core/shared/ui/fileLinkLines'
@@ -184,15 +186,17 @@ function agentCardRecipient(
 
 /**
  * Agent 卡 / 已安排卡的那一面:卡头(记号、是什么、时刻)、原话,底下一行由调用方给。只管长相,❌ 读任何数据 ——
- * 群里的卡(ComposerCardView)和示例项目(#709)里那张预先写好的卡画的是同一面。
+ * 群里的卡(ComposerCardView)、示例项目(#709)里那张预先写好的卡和官方通知(SupportNoticeCard)画的是同一面。
  */
-function ComposerCardFrame({ cardType, mark, title, time, star, text, onOpen, tour, links = false, arrivalId, children }: {
-  cardType: ComposerCard['type']
+export function ComposerCardFrame({ cardType, mark, title, time, star, text, wholeText = false, onOpen, tour, links = false, arrivalId, children }: {
+  cardType: ComposerCard['type'] | SupportNotice['kind']
   mark: ReactNode
   title: string
   time: ReactNode
   star?: ReactNode
-  text: string
+  text: ReactNode
+  /** The text is short by its making: all of it is shown, not its first four lines. */
+  wholeText?: boolean
   /** 给了 = 整张卡可点(打开它的会话、话题或详情)。 */
   onOpen?: () => void
   /** 分步引导定位这张卡用的锚点。 */
@@ -227,7 +231,7 @@ function ComposerCardFrame({ cardType, mark, title, time, star, text, onOpen, to
         <span className="min-w-0 truncate text-[length:var(--font-body)] font-semibold">{title}</span>
         <span className="msg-composer-card-time ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
       </span>
-      <span className="line-clamp-4 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{text}</span>
+      <span className={cn(!wholeText && 'line-clamp-4', 'whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]')}>{text}</span>
       {children}
       <CardArrival id={arrivalId} />
     </Root>

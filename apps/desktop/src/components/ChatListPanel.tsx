@@ -56,6 +56,7 @@ import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
+import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { useConversationSelection } from './chat/selection/useConversationSelection'
 import { ConversationSelectionBar, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
@@ -164,6 +165,7 @@ export function ChatListPanel({
   const sidebarView = useSidebarChatView()
   const { t } = useTranslation('messaging')
   const { t: tMain } = useTranslation('main')
+  const support = useSupport()
   const { chats: imChats, identitiesById, profilesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
   // The list read failed with nothing to show: that is a failure, not "no conversations" (same rule as the contacts sections).
   const listReadFailed = chatsLoadFailed && imChats.length === 0
@@ -243,7 +245,7 @@ export function ChatListPanel({
   const selectedRowId = rowIdOf(selectedChatId)
   const hasSearchQuery = listQuery.trim().length > 0
   const found = hasSearchQuery ? rankPickMatches(chats, listQuery, chat => [
-    chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name), chat.name, chatPreviewText(chat),
+    chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name), chat.name, supportNoticeTitle(chat, support) ?? chatPreviewText(chat),
   ], { recentAt: activityOf }) : null
   const matchIds = found && new Set(found.map(chat => chat.id))
   const matchesSearch = (chat: ChatItem) => !matchIds || matchIds.has(chat.id)

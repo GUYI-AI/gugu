@@ -5,6 +5,9 @@ import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { formatVoiceDuration, parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
+import { supportNotice } from '@/features/support/customerSupport'
+import { useSupport } from '@/features/support/supportContext'
+import { SupportNoticeCard } from '@/features/support/SupportNoticeCard'
 import { openSenderFile } from '@/lib/openMessageSender'
 import { Markdown } from '../markdown/Markdown'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
@@ -76,6 +79,8 @@ function MessageBodyContent({
   message: msg, compact, isGroup, senderName, time, star, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile,
 }: MessageBodyProps & { album: ReturnType<typeof useMessageAlbum> }) {
   const { t } = useTranslation('messaging')
+  const notice = supportNotice(useSupport(), msg)
+  if (notice) return <SupportNoticeCard notice={notice} time={time} star={star} />
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
   if (card?.type === 'app-install') return <AppInstallCardView card={card} message={msg} time={time} mobile={compact} />
   if (card?.type === 'question') return <QuestionCardView card={card} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} />
