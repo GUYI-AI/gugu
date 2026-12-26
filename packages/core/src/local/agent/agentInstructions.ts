@@ -88,13 +88,18 @@ const toldHash = new Map<string, string>()
  * typing in the session): the hash, and the digest of the text it was handed. They count as told once a turn carried it.
  */
 const queued = new Map<string, { hash: string; sent: string }>()
-/** A told hash no file has: its session lost what it was told (`forgetInstructionsTold`). */
+/** A told hash no file has: its session lost what it was told (`forgetInstructionsTold`), or is still to be told (`recordInstructionsUntold`). */
 const LOST = 'lost'
 
 export function recordInstructionsTold(agentUserId: string, hash: string): void {
   toldHash.set(agentUserId, hash)
   // Told by the session context or a delivery: what was handed over before is older, or the same.
   queued.delete(agentUserId)
+}
+
+/** The agent's session context is being read: until that succeeds its session has nothing, so a delivery tells the instructions. */
+export function recordInstructionsUntold(agentUserId: string): void {
+  recordInstructionsTold(agentUserId, LOST)
 }
 
 /** The instructions to tell this agent's session with its next delivery, or null when it has them (or none was read). */

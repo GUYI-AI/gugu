@@ -2012,6 +2012,21 @@ describe('group rules on the next delivery (the session context said what the se
     await pullAgentInbox(AGENT, d.deps)
     expect(d.told()).toEqual(['Rule A'])
   })
+
+  it('a failed read of the rules does not cost the message: it is delivered, and the next one tells them', async () => {
+    const recordFailure = vi.fn(async () => {}), postDisclosure = vi.fn(async () => {})
+    const d = rig({ text: 'Rule A' }, { recordFailure, postDisclosure })
+    recordSessionContextRules(AGENT, [])
+    d.readChatFacts.mockRejectedValueOnce(new Error('chat_facts failed: HTTP 500'))
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule A', null])
+    expect(recordFailure).not.toHaveBeenCalled()
+    expect(postDisclosure).not.toHaveBeenCalled()
+  })
 })
 
 describe('the owner\'s instructions on the next delivery (the session context said which text the session has)', () => {

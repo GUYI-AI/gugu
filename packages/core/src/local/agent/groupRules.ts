@@ -32,8 +32,9 @@ export async function effectiveGroupRules(
 /**
  * The rules each agent's session has been told, room by room (trimmed text; '' = no rules). The session context
  * (`sessionContextOf`) sets the whole map whenever it is read — session start, resume, compaction, Antigravity's open —
- * and a delivery that carried `<group_rules>` updates its room once admitted. An agent absent here has had no session
- * context read on this host: its session start will tell it, so a delivery adds nothing.
+ * and a delivery that carried `<group_rules>` updates its room once admitted. While that read runs, and after it failed,
+ * the map is empty: the session is taken to know no rules, so a delivery tells them. An agent absent here has had no
+ * session context read on this host: its session start will tell it, so a delivery adds nothing.
  */
 const toldRules = new Map<string, Map<string, string>>()
 
