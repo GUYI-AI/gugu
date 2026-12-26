@@ -502,10 +502,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       return { accessToken, refreshToken }
     },
 
-    /** A voice call of one of the account's sessions, told to the session where it runs: whether the session took it. */
-    async announceVoiceCall(accountId: string, call: VoiceCallAnnouncement): Promise<boolean> {
+    /** A voice call of one of the account's sessions, told to the session where it runs: whether the session took it, or `replaced` by another call. */
+    async announceVoiceCall(accountId: string, call: VoiceCallAnnouncement): Promise<boolean | 'replaced'> {
       const { delivered, error } = await ask(await serving(accountId), 'voice-call', VOICE_CALL_ANSWER_MS, call)
-      if (typeof delivered !== 'boolean') throw new Error(`The account process did not take the voice call: ${String(error)}`)
+      if (typeof delivered !== 'boolean' && delivered !== 'replaced') throw new Error(`The account process did not take the voice call: ${String(error)}`)
       return delivered
     },
 

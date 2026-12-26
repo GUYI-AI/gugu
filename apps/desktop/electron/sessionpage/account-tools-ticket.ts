@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { loginSessionIdFromSupabaseAccessToken, requireRuntimeAuth, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
+import { edition } from '@gugu/edition/main'
 import { invokeAccountToolsTicket, invokeToolModelCatalog } from '../model-access'
 
 /**
@@ -54,7 +55,11 @@ export async function accountToolsTicket(auth: RuntimeAuth, signal: AbortSignal)
   if (!login) throw new Error('the 咕咕 sign-in names no login session')
   const now = Date.now()
   if (held && held.login === login && now < held.renewAt) return held
-  pending ??= obtain(auth, login, signal).finally(() => { pending = null })
+  // A spent allowance is said in the edition's words, the same ones chat uses, not the service's.
+  pending ??= obtain(auth, login, signal).catch((error: unknown) => {
+    const stop = edition.funding.stop(error)
+    throw stop ? new Error(stop.message()) : error
+  }).finally(() => { pending = null })
   return pending
 }
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { edition } from '@gugu/edition/main'
 import { invokeMediaModelAccess } from '../model-access'
 import { GENERATE_VIDEO_TOOL, videoArtifact, type SessionVideoGeneration } from '../mcp/gugu-video-generation'
 import { accountToolsAvailable, accountToolsTicket, replaceAccountToolsTicket } from './account-tools-ticket'
@@ -28,7 +29,11 @@ export function platformVideoGeneration(): SessionVideoGeneration {
         if (!held.callableRoutes[VIDEO_ROUTE]?.length) {
           throw platformToolFailure('This account cannot generate videos.', 'not-charged', 'Video generation is not available on this plan.')
         }
-        const send = (session_id: string) => invokeMediaModelAccess(auth, { ...body, session_id }, signal)
+        const send = (session_id: string) => invokeMediaModelAccess(auth, { ...body, session_id }, signal).catch((error: unknown) => {
+          // A submission is admitted on its price, so what is left may be only too little for this one.
+          const stop = body.action === GENERATE_VIDEO_TOOL ? edition.funding.stop(error) : null
+          throw stop ? new Error(stop.message('this-request')) : error
+        })
         return send(held.id).catch(async (error: unknown) => {
           if (!TICKET_REFUSALS.has(String((error as { reason?: unknown } | null)?.reason))) throw error
           return send((await replaceAccountToolsTicket(auth, held, signal)).id)
