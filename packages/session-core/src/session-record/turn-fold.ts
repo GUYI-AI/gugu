@@ -831,6 +831,12 @@ export class TurnFold {
       if (checkpoint.stored.count > (checkpoint.segment?.base?.count ?? 0) && await this.record.recordPath?.().catch(() => null)) return false;
     } else if (!checkpoint.resume && this.record.resumePoint) return false;
     if (!!this.journalSource !== !!checkpoint.journalResume) return false;
+    if (!await this.restoreNewestSegment(checkpoint)) return false;
+    this.load(checkpoint);
+    return true;
+  }
+
+  private async restoreNewestSegment(checkpoint: FoldCheckpoint): Promise<boolean> {
     // Its store must still hold its turns (a generation is removed whole): the newest segment is read, and kept.
     const { generation, count } = checkpoint.stored;
     if (count > 0) {
@@ -851,7 +857,6 @@ export class TurnFold {
         return false;
       }
     }
-    this.load(checkpoint);
     return true;
   }
 
@@ -931,6 +936,26 @@ export class TurnFold {
     this.changed({});
   }
 
+  /** A named record may have left memory before its first journal line. Adopt that position
+   * for this line and all revisions. Counted ids restart with a runtime and cannot be matched. */
+  private storedLinePosition(key: string, turn: TranscriptTurn): number | undefined {
+    if (this.journalKeys.has(key)) return undefined;
+    const existing = this.storedLines.get(key);
+    if (existing !== undefined || turn.referenceId === undefined) return existing;
+    const record = `record:${turn.id}`;
+    const position = this.storedLines.get(record);
+    if (position !== undefined) {
+      this.storedLines.delete(record);
+      this.storedLines.set(key, position);
+    }
+    return position;
+  }
+
+  private rememberStoredLine(turn: TranscriptTurn, line: JournalTurn | null): void {
+    if (line) this.storedLines.set(line.key, turn.seq);
+    else if (this.journalSource && turn.referenceId !== undefined) this.storedLines.set(`record:${turn.id}`, turn.seq);
+  }
+
   private applyJournal(entries: RecordEntry[]): void {
     if (this.disposed) return;
     let changed = false;
@@ -943,17 +968,8 @@ export class TurnFold {
       if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
       if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.goingOn(entry.src); continue; }
-      // A named record can already have left memory when the journal catches up. Its first line
-      // replaces it just like a revision. Counted ids restart with a runtime and cannot be matched.
-      const recordKey = entry.committed.referenceId === undefined ? undefined : `record:${entry.committed.id}`;
-      const stored = this.journalKeys.has(entry.key) ? undefined
-        : this.storedLines.get(entry.key) ?? (recordKey === undefined ? undefined : this.storedLines.get(recordKey));
-      if (stored !== undefined) {
-        if (recordKey) this.storedLines.delete(recordKey);
-        this.storedLines.set(entry.key, stored);
-        this.replaceStored(stored, entry.committed, entry.imageOrigins);
-        continue;
-      }
+      const stored = this.storedLinePosition(entry.key, entry.committed);
+      if (stored !== undefined) { this.replaceStored(stored, entry.committed, entry.imageOrigins); continue; }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
     }
@@ -1301,11 +1317,8 @@ export class TurnFold {
       const parts = leaving.slice(first, until).map(({ rows, line }, offset) =>
         ({ turn: tail[first + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
       const readingBack = new Map<JournalTurn, Parked>();
-      for (const { turn, line } of parts) {
-        if (line) this.storedLines.set(line.key, turn.seq);
-        else if (this.journalSource && turn.referenceId !== undefined) this.storedLines.set(`record:${turn.id}`, turn.seq);
-      }
       for (const { turn, line, records } of parts) {
+        this.rememberStoredLine(turn, line);
         if (records.length === 0 || !hasRunningItem(turn.items)) continue;
         const one: Parked = { seq: turn.seq, rows: records.map((row) => row.id), journal: line?.turn ?? null, written: records, ...(line && !line.whole ? { reading: true as const } : {}) };
         parking.push(one);
