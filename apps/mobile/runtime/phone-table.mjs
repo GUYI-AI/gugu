@@ -148,7 +148,7 @@ function drawn(answer, by, pieces, file) {
 
 /** An answer too long for the model keeps, of each list of groups, those that moved most, without their value at every step. */
 function shortened(answer) {
-  const short = ({ groups, say, rose, fell, ...result }) => {
+  const short = ({ groups, say: _say, rose: _rose, fell: _fell, ...result }) => {
     const size = (x) => Math.abs(x.change === undefined ? x.sum : x.change ?? 0), kept = new Set([...groups].sort((a, b) => size(b) - size(a)).slice(0, MOST))
     return { ...result, groups: groups.filter((x) => kept.has(x)).map(({ name, sum, first, last, change, change_percent }) => ({ name, sum, first, last, change, change_percent })), groups_left_out: groups.length - kept.size }
   }

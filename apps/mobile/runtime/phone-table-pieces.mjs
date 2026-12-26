@@ -78,17 +78,24 @@ function writing(answer) {
   return { zh, plain, move, from, to, gone: esc(absent(answer, name, zh)), names: steps.slice(from, to + 1).map(name), words: across ? changed : (g) => plain(g.sum), size: (g) => across ? g.change : g.sum, note: (left) => { const lacking = lacks(answer, name, zh, left); return lacking && grey(esc(lacking)) } }
 }
 
+const markWords = (s) => s.replace(/--+|[<>]/g, ' ')
+
+/** The bars and the small table of one list of groups; `of` is what their marks say. */
+function groupPieces({ value, across, groups }, by, { zh, plain, move, names, words, size, note }, of) {
+  const { shown, rest } = most(groups, size, zh), widest = Math.max(...shown.map((g) => Math.abs(size(g)))) || 1, left = note(zh ? '没算进涨跌' : 'not compared')
+  return {
+    [`bars ${of}`]: piece(shown.map((g) => bar(g.name, words(g), size(g), widest)).join('') + (rest && grey(rest)) + left),
+    [`table ${of}`]: piece(table(across ? [by, `${names[0]} → ${names.at(-1)}`, zh ? '涨跌' : 'Change'] : [by, value], [...shown.map((g) => cell(esc(g.name)) + (across
+      ? cell(`${plain(g.first)} → ${plain(g.last)}`) + cell(`${move(g.change)}<br>${percent(g.change_percent)}`, `color:${tone(g.change)}`) : cell(plain(g.sum)))), ...(rest ? [cell(rest, 'color:#6f817a')] : [])]) + left),
+  }
+}
+
 /** Every piece one answer of `phone_table` offers, by what its mark says, and its changes written out to be quoted. */
 export function drawTable(answer, by, file) {
-  const { value, across, groups, total } = answer, { zh, plain, move, from, to, gone, names, words, size, note } = writing(answer), clean = (s) => s.replace(/--+|[<>]/g, ' '), subject = clean(value), mine = file ? ` @${file}` : '', pieces = {}
-  if (groups) {
-    const { shown, rest } = most(groups, size, zh), widest = Math.max(...shown.map((g) => Math.abs(size(g)))) || 1, of = `${subject} / ${clean(by)}${across ? ` over ${clean(across)}` : ''}${mine}`
-    pieces[`bars ${of}`] = piece(shown.map((g) => bar(g.name, words(g), size(g), widest)).join('') + (rest && grey(rest)) + note(zh ? '没算进涨跌' : 'not compared'))
-    pieces[`table ${of}`] = piece(table(across ? [by, `${names[0]} → ${names.at(-1)}`, zh ? '涨跌' : 'Change'] : [by, value], [...shown.map((g) => cell(esc(g.name)) + (across
-      ? cell(`${plain(g.first)} → ${plain(g.last)}`) + cell(`${move(g.change)}<br>${percent(g.change_percent)}`, `color:${tone(g.change)}`) : cell(plain(g.sum)))), ...(rest ? [cell(rest, 'color:#6f817a')] : [])]) + note(zh ? '没算进涨跌' : 'not compared'))
-  }
-  pieces[`sum ${subject}${mine}`] = plain(total.sum)
-  const dates = `${subject}${across ? ` over ${clean(across)}` : ''}${mine}`
+  const { value, across, groups, total } = answer, written = writing(answer), { zh, plain, move, from, to, gone, names, words, note } = written
+  const subject = markWords(value), mine = `${across ? ` over ${markWords(across)}` : ''}${file ? ` @${file}` : ''}`, pieces = groups ? groupPieces(answer, by, written, `${subject} / ${markWords(by)}${mine}`) : {}
+  pieces[`sum ${subject}${file ? ` @${file}` : ''}`] = plain(total.sum)
+  const dates = `${subject}${mine}`
   if (total.values) {
     const course = total.values.slice(from, to + 1)
     if (!course.includes(null) && Math.min(...course) >= 0 && Math.max(...course) > 0) pieces[`line ${dates}`] = piece(line(course, names, plain) + note(zh ? '没画进来' : 'not shown'))
