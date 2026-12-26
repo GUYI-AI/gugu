@@ -1,6 +1,7 @@
 /**
  * My menu when it is longer than the window (@@@me-menu-flat): my credits and 设置 stay in sight at its top, at least one
- * row of the rest shows under them and scrolls, and the accounts at its foot can be reached.
+ * row of the rest shows under them and scrolls, the accounts at its foot can be reached, and the keyboard's place is never
+ * under them.
  */
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -50,7 +51,7 @@ async function open() {
   await vi.waitFor(() => expect(byTestId('me-menu').getAnimations()).toHaveLength(0));
 }
 
-it.each([800, 300])('in a %i high window: 设置 stays, a row shows under it, the last account is reached', async (height) => {
+it.each([800, 300])('in a %i high window: 设置 stays, a row shows under it, the last account is reached, Shift+Tab shows every row', async (height) => {
   await page.viewport(700, height);
   seen.apps = Array.from({ length: 14 }, (_, index) => ({ extensionId: `app.${index}`, name: `App ${index}`, kind: `k${index}`, iconDataUrl: null }));
   seen.spaces = [{ accountId: 'me', email: 'me@example.test', space: { kind: 'personal', name: null } },
@@ -71,4 +72,19 @@ it.each([800, 300])('in a %i high window: 设置 stays, a row shows under it, th
   const last = [...document.querySelectorAll<HTMLElement>('[data-testid="me-space"]')].at(-1)!.getBoundingClientRect();
   expect(last.top).toBeGreaterThan(settings.getBoundingClientRect().bottom);
   expect(last.bottom).toBeLessThanOrEqual(box.bottom);
+
+  const teams = [...document.querySelectorAll<HTMLElement>('[data-testid="me-space"]')];
+  expect(teams.map((row) => row.querySelector('.gg-menu-item-label')!.textContent), 'a team is its name alone').toEqual(teams.map((row) => row.title));
+  // From the last account back up to 联系人: whatever has the focus is wholly between the pinned head and the menu's foot.
+  await act(async () => teams.at(-1)!.focus());
+  const hidden: string[] = [];
+  let steps = 0;
+  for (; document.activeElement !== byTestId('sidebar-contacts-nav') && steps < 40; steps++) {
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    const at = document.activeElement!.getBoundingClientRect(), head = document.querySelector('.gg-me-head')!.getBoundingClientRect();
+    if (at.top < head.bottom - 1 || at.bottom > box.bottom + 1) hidden.push(document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent!);
+  }
+  expect(document.activeElement, '联系人 is reached').toBe(byTestId('sidebar-contacts-nav'));
+  expect(steps, 'by way of every App').toBeGreaterThan(seen.apps.length);
+  expect(hidden, 'under the head or the foot').toEqual([]);
 });

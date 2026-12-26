@@ -207,7 +207,7 @@ function MeRow({ icon, label, state, badge, trailing, ...button }: MeRowProps) {
   return (
     <ButtonPrimitive type="button" {...button} className={cn('gg-me-row', menuButtonRowClassName)}>
       <span className={menuRowIconClassName}>{icon}</span>
-      <span className={cn(menuRowLabelClassName, 'gg-me-space-label')}>
+      <span className={menuRowLabelClassName}>
         <MenuRowName state={state && <span className={menuRowStateClassName}>{state}</span>}>{label}</MenuRowName>
       </span>
       {badge != null && badge > 0 && <span className="gg-sidebar-badge gg-me-row-badge" aria-hidden="true" />}
@@ -254,7 +254,7 @@ export function MeCreateOrJoin({ options, onBack, onPick }: { options: JoinOptio
   const row = (icon: ReactNode, title: string, subtitle: string, onClick: () => void, testId: string) =>
     <ButtonPrimitive type="button" className={cn('gg-me-row', menuButtonRowClassName)} onClick={onClick} data-testid={testId}>
       <span className={menuRowIconClassName}>{icon}</span>
-      <span className={cn(menuRowLabelClassName, 'gg-me-space-label')}><span>{title}</span><span className="gg-me-hint">{subtitle}</span></span>
+      <span className={cn(menuRowLabelClassName, 'gg-me-two-lines')}><span>{title}</span><span className="gg-me-hint">{subtitle}</span></span>
       <span className={menuRowTrailingClassName}><ChevronRight size={14} /></span>
     </ButtonPrimitive>
   return <div data-testid="me-create-or-join">
@@ -334,6 +334,17 @@ function MeTrigger({ rail, open, face, name, dot }: { rail: boolean; open: boole
 }
 
 /**
+ * @@@me-head-focus - my menu scrolls under its pinned head, so a row the keyboard brings into view must stop below it: the
+ * menu keeps the head's own height clear, whatever the head holds (an organization's note is a line more).
+ */
+function keepClearOfHead(head: HTMLDivElement) {
+  const menu = head.parentElement!
+  const observer = new ResizeObserver(() => { menu.style.scrollPaddingTop = `${head.offsetHeight}px` })
+  observer.observe(head)
+  return () => { observer.disconnect(); menu.style.scrollPaddingTop = '' }
+}
+
+/**
  * The rows of my menu (shuxue 12-26 msg:79c7f584, the short list): one line each, what is opened most nearest my avatar.
  * My credits and 设置 stay in sight while the rest scrolls; 反馈 is a button of its own at the end of 设置's line.
  */
@@ -347,7 +358,7 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
   const hotkeyText = useHotkeyText()
   const showSessions = () => onTabChange('tasks')
   return (<>
-    <div className="gg-me-head">
+    <div ref={keepClearOfHead} className="gg-me-head">
       {billing && <MeUsage signedIn={!!user} balance={balance} low={low} managed={managed}
         onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />}
       <div className="gg-me-settings">
