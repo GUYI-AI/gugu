@@ -156,7 +156,8 @@ export async function initializeNativeCodexSession(env, request, { platform = fa
   const session = {
     async ensure() {
       const updated = await requestNativeCodexAccess(env, { useToken: true })
-      if (!updated || updated.identity !== current.identity) throw new Error('Native Codex account changed; select its connection again')
+      if (!updated) throw signInGone()
+      if (updated.identity !== current.identity) throw new Error('Native Codex account changed; select its connection again')
       if (updated.accessToken !== current.accessToken) {
         await request('account/login/start', { type: 'chatgptAuthTokens', ...payload(updated) })
         current = updated
