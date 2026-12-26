@@ -9,6 +9,7 @@ import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 import { fileRefKey, type FileContext } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
+import { homePath } from '@gugu/core/local/state/localData'
 
 export async function fileSha256(path: string): Promise<string> {
   const hash = createHash('sha256')
@@ -20,12 +21,12 @@ const code = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code
 const missing = (error: unknown) => { if (code(error) === 'ENOENT') return null; throw error }
 const inspect = (path: string) => lstat(path, { bigint: true }).catch(missing)
 const stamp = (file: BigIntStats) => [file.dev, file.ino, file.birthtimeNs, file.mtimeNs, file.size].join(':')
-const receipt = (home: string, path: string) => requireAgentFileAccess(join(home, 'file-opened', createHash('sha256').update(path).digest('hex')))
+const receipt = (home: string, path: string) => requireAgentFileAccess(homePath(home, 'file-opened', createHash('sha256').update(path).digest('hex')))
 
 // An explicit save belongs to one reader and entry. Unlike a managed copy it never authorizes a later overwrite.
 function saveReceipt(home: string, { actor, ref }: FileContext) {
   const key = JSON.stringify([actor.accountId, actor.actorId, fileRefKey(ref)])
-  return requireAgentFileAccess(join(home, 'file-saved', createHash('sha256').update(key).digest('hex')))
+  return requireAgentFileAccess(homePath(home, 'file-saved', createHash('sha256').update(key).digest('hex')))
 }
 
 export async function rememberSave(home: string, context: FileContext, sha: string, path: string) {

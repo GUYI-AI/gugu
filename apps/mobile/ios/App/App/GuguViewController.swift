@@ -1,5 +1,6 @@
 import Capacitor
 import UIKit
+import UserNotifications
 import WebKit
 
 final class GuguViewController: CAPBridgeViewController {
@@ -50,6 +51,7 @@ final class GuguViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(GuguSharePlugin())
         bridge?.registerPluginInstance(GuguImageViewerChromePlugin())
         bridge?.registerPluginInstance(GuguShellChromePlugin())
+        bridge?.registerPluginInstance(GuguNotificationStylePlugin())
         bridge?.registerPluginInstance(GuguDeviceIdentityPlugin())
         installTextScale()
         NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -236,6 +238,26 @@ enum GuguShellTheme {
     }
 
     static func save(_ preference: String) { UserDefaults.standard.set(preference, forKey: key) }
+}
+
+/// Whether a notification drops down from the top of the screen (Settings → Gugu → Notifications → Banners).
+@objc(GuguNotificationStylePlugin)
+public final class GuguNotificationStylePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "GuguNotificationStylePlugin"
+    public let jsName = "GuguNotificationStyle"
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise)]
+
+    @objc public func read(_ call: CAPPluginCall) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let style: String
+            switch settings.alertSetting == .enabled ? settings.alertStyle : .none {
+            case .banner: style = "banner"
+            case .alert: style = "alert"
+            default: style = "none"
+            }
+            call.resolve(["style": style])
+        }
+    }
 }
 
 /// The iOS side of `syncTone` (capacitorShellChrome.ts); Android's is MobileShellChrome.java.

@@ -22,7 +22,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const installAppBridgeRelay = vi.fn(mark('extension-relay'))
   const releaseSubscriptionsOf = vi.fn()
   const setSessionAcpSessionStopper = vi.fn<(stopper: Stopper) => void>()
-  const interrupt = vi.fn(async () => {})
+  const stopForTeardown = vi.fn(async () => {})
   const sessionRuntime = vi.fn((): string | null => 'acp')
   const warn = vi.fn()
   const globals = {
@@ -36,8 +36,8 @@ function setup({ browserFeatures = true, server = false } = {}) {
     captureAgentHomeUpgradeProfile, firstRunAtBoot, migrateAppInstallDirectory: mark('app-directory'), installClearDataPolyfill, registerWebviewAttachPolicy,
     setupPreviewProtocol, registerAppBridge, setSessionAcpSessionStopper, installAppBridgeRelay,
     sessionRuntime,
-    sessionLife: () => ({ interrupt }),
-    guguNodeTarget: vi.fn(), installGuguNode: vi.fn(mark('bundled-node')),
+    sessionLife: () => ({ stopForTeardown }),
+    clearTerminalStarts: vi.fn(), guguNodeTarget: vi.fn(), installGuguNode: vi.fn(mark('bundled-node')),
     log: { info: vi.fn(), warn }, process: { env: {}, execPath: '/app/binary' },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-prepare.ts', import.meta.url), 'utf8')
@@ -49,7 +49,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   })
   runInNewContext(outputText, { exports, process: globals.process, require: () => globals })
   const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server, installAppBridgeRelay)
-  return { ...globals, run, originalIpc, hostIpc, order, firstRun, interrupt, warn }
+  return { ...globals, run, originalIpc, hostIpc, order, firstRun, stopForTeardown, warn }
 }
 
 describe('embedded session host preparation', () => {
@@ -58,6 +58,7 @@ describe('embedded session host preparation', () => {
     expect(f.run()).toEqual({ ipcMain: f.hostIpc.ipcMain, firstRun: f.firstRun, migrateAgentHomes: true, priorProfile: 'old-profile', browserFeatures: true })
     expect(f.withDatabaseActivity).toHaveBeenCalledExactlyOnceWith(f.originalIpc)
     expect(f.setHostIpc).toHaveBeenCalledExactlyOnceWith(f.hostIpc)
+    expect(f.clearTerminalStarts).toHaveBeenCalledOnce()
     expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
     expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf]])
     expect(f.order).toEqual([
@@ -72,6 +73,7 @@ describe('embedded session host preparation', () => {
     expect(f.run().migrateAgentHomes).toBe(true)
     expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
     expect(f.firstRunAtBoot).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.clearTerminalStarts).toHaveBeenCalledOnce()
     expect(f.warn).toHaveBeenCalledOnce()
     expect(f.order).toEqual(['host-ipc', 'capture-profile', 'first-run-profile', 'app-directory'])
     const web = setup({ browserFeatures: false })
@@ -86,8 +88,8 @@ describe('embedded session host preparation', () => {
     await stop({ sessionId: 'session' }, 'archive')
     f.sessionRuntime.mockReturnValueOnce('pty')
     await stop({ sessionId: 'session' }, 'stop')
-    expect(f.interrupt).not.toHaveBeenCalled()
+    expect(f.stopForTeardown).not.toHaveBeenCalled()
     await stop({ sessionId: 'session' }, 'stop')
-    expect(f.interrupt).toHaveBeenCalledExactlyOnceWith('session', { k: 'interrupt', reason: 'user-stop' })
+    expect(f.stopForTeardown).toHaveBeenCalledExactlyOnceWith('session')
   })
 })

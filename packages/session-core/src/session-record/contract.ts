@@ -157,8 +157,10 @@ export type RecordBoundary = { messageId?: string } & (
   /**
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
+   * `retries` = this harness may try again by itself, and its record does not say so: what the agent does next, with nobody
+   * asking again, is still this turn. `replyCut` = the model's reply stopped before its end, in the harness's words and not the provider's.
    */
-  | { kind: 'turn_failed'; detail?: string; status?: number });
+  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true; replyCut?: true });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -464,7 +466,8 @@ export type TimelineInsert = {
 export type InsertDelivery =
   | { state: 'receiving' }
   | { state: 'accepted' }
-  | { state: 'awaiting-choice' }
+  /** returnable: only words, so cancelling it puts all of it back in the composer. */
+  | { state: 'awaiting-choice'; returnable?: true }
   | { state: 'failed'; resendable: boolean; discardable?: true; failure: string }
   | { state: 'unknown'; resendable: boolean; discardable?: true; failure: string | null };
 
@@ -664,8 +667,9 @@ export interface SessionTimeline {
    * the stored turns as `slimTurn` leaves them, for a reader of messages and ids only.
    */
   pages(options?: { slim?: boolean }): AsyncIterable<TranscriptTurn[]>;
-  /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
-  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
+  /** Subscribe from the cursor, catching up immediately. Local readers replacing entire turns opt into
+   * wholeTurns. Transport subscribers still get only the items that changed. */
+  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean; wholeTurns?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
   settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult;
   /** 把记录读到此刻的文件尾(读完才返回)。判「选择器还开着没有」之前先调它。 */
@@ -932,6 +936,8 @@ export type SessionpageSessionSummary = {
   nativeUnreadKeys?: string[];
   /** Only deliberate owner notifications contribute a numeric notification badge. */
   nativeOwnerNotificationUnreadCount?: number;
+  /** Only unread explicit sends on a live host. A notice has no IM message to jump to. */
+  nativeOwnerNotifications?: import('./native-read').NativeOwnerNotice[];
   nativeUnreadAliases?: Record<string, string>;
   conversationId: string;
   projectId: string;
@@ -1217,6 +1223,10 @@ export type GuguCatalogReason =
   | 'key-rejected'
   /** The provider says the selected route has no API key. */
   | 'key-missing'
+  /** The computer that runs the session holds a key for this model and cannot decrypt it: enter it again. */
+  | 'key-unreadable'
+  /** The saved connection the session's model is on was deleted: switch the model and try again. */
+  | 'connection-removed'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1240,7 +1250,7 @@ const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */

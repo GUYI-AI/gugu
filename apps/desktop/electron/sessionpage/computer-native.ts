@@ -49,7 +49,7 @@ function unreachable(app: string, windows: Window[] | undefined, windowId: numbe
 }
 /** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
 const outlineOf = (result: CallToolResult) => textOf(result).split('\n')
-  .filter(line => !/^(window_id=|element_token |since |no change since |Invalidated snapshots |target:0x|selector:)/.test(line))
+  .filter(line => !/^(window_id=|element_token |since |no change since |Invalidated snapshots |Screenshot only: snapshot |target:0x|selector:)/.test(line))
   .join('\n').trim().replace(/ \(menus collapsed:.*?\)$/m, '')
 const listedIn = (result: CallToolResult) => (result.structuredContent as { windows?: Window[] } | undefined)?.windows ?? []
 const windowsIn = (result: CallToolResult) => listedIn(result).filter(window => !window.layer)
@@ -82,7 +82,7 @@ export async function openWindows(use: ComputerUse, signal: AbortSignal) {
       .map(window => ({ app: window.app_name ?? '', title: window.title!, windowId: window.window_id }))
   } catch (error) {
     signal.throwIfAborted()
-    return error instanceof Error ? error.message : String(error)
+    return `${error instanceof Error ? error.message : String(error)} (Only this computer's own software needs that. Web tabs and Apps' pages work without it.)`
   }
 }
 
@@ -212,9 +212,10 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       case 'ax': return outline(action.full, signal)
       case 'picture': {
         seen = await current(signal)
-        const image = (await said(use('get_window_state', { pid: target.pid, window_id: seen, include_accessibility_tree: false }, signal))).content.find(part => part.type === 'image')
+        const result = await said(use('get_window_state', { pid: target.pid, window_id: seen, include_accessibility_tree: false }, signal))
+        const image = result.content.find(part => part.type === 'image'), words = outlineOf(result)
         if (!image) throw new Error('The window gave no picture')
-        return image.data
+        return words ? { image: image.data, words } : image.data
       }
       case 'click': return run(action.count === 2 && action.button === 'left' ? 'double_click' : BUTTONS[action.button], { ...await at(action.at),
         ...(action.button === 'middle' ? { button: 'middle' } : {}), ...(action.keys ? { modifier: key(`${action.keys}+x`).slice(0, -1) } : {}) })

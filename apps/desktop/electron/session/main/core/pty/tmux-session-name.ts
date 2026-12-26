@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import { log } from '@main/lib/logger';
 import { quoteShellArg } from '../../../../foundation/shell-escape';
+import { writeTerminalStart } from './terminal-start-file';
 
 export const TMUX_SESSION_PREFIX = 'gugu-';
 const TMUX_HISTORY_LIMIT = 100_000;
@@ -13,6 +14,8 @@ type TmuxShellOptions = {
   /** Socket label used to isolate local app sessions from the user's default server. */
   socketLabel?: string;
   attachOnly?: boolean;
+  /** Whoever watches is shown how the command ended (@@@terminal-end). Without it the terminal closes and says nothing. */
+  showEnd?: boolean;
 };
 
 /** tmux 自己管的、按终端算的变量:❌ 从客户端拷(`update-environment` 里不列它们)。 */
@@ -26,14 +29,51 @@ const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'SHLVL', 
  * GUGU_PTY_ID、账号进程重启前的 hook 端口与 MCP 授权,也没有后来才有的 BROWSER —— 状态回不来、
  * 咕咕插件连不上(#6264 走查机实测:第二条会话的 claude 里 GUGU_PTY_ID 是第一条会话的)。
  *
+ * 服务器全局环境里有、这次没有的名字也要列进去:tmux 对列了却没拷到的变量是在新会话里去掉它。不列的话,第一个终端
+ * 选了平台模型,后来选自己订阅的终端就仍带着平台的地址和 Key。
+ *
  * 名字在运行时从这个 shell 自己的环境里取(这次 spawn 的真实环境,值 ❌ 进命令行 —— 里面有 MCP 授权,
- * 命令行谁都看得见;名字不是秘密)。服务器还没起时这一句失败无妨:那时 new-session 起的服务器全局环境就是这次的。
+ * 命令行谁都看得见;名字不是秘密)。按字节认(`LC_ALL=C`):值里有非 UTF-8 字节时名字照样取得到。
+ * 名单和 new-session 是同一条 tmux 命令(`\;`):分成两条的话,同时开的几个终端会用上彼此的名单。
  * 只在咕咕自己的服务器(有 socketLabel)上改这个选项,❌ 动用户自己的 tmux。
  */
 function tmuxTakeClientEnvironment(tmux: string): string {
   const own = TMUX_OWN_ENV.join('|');
-  const names = `$(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | grep -Ev '^(${own})$' | sort -u | tr '\\n' ' ')`;
-  return `${tmux} set-option -g update-environment "${names}" 2>/dev/null; `;
+  const names = `$({ env; ${tmux} show-environment -g 2>/dev/null; } | LC_ALL=C sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | LC_ALL=C grep -Ev '^(${own})$' | sort -u | tr '\\n' ' ')`;
+  return `set-option -g update-environment "${names}" \\; `;
+}
+
+/**
+ * @@@terminal-end - The app watches tmux's viewer, which leaves with 0 however the program ended. So the start script stays
+ * until the program ends, then has tmux give every viewer its last lines and the same ending, and closes the terminal in
+ * the same step. tmux's own word for it (`remain-on-exit`) is not enough: before 3.6 it can miss that a program ended.
+ *
+ * The last lines go through the start file, which only this account can read, and never a command line, which every
+ * account can. An app started since has cleared that folder, so it is made again.
+ *
+ * A shell reports a signal as 128 + its number: those that end any program are passed on as the signal; 130 (Ctrl+C) and
+ * the rest stay a code.
+ *
+ * An update may have removed this tmux while the program ran: then nobody can be told, and the terminal closes at once.
+ */
+function tmuxRunAndShowEnd(quotedBinary: string, tmux: string, quotedName: string, startFile: string): string {
+  // The program keeps its own error output; only this script's is off, or its shell would write "Killed" over the last lines.
+  return `trap : INT QUIT
+exec 3>&2 2>/dev/null
+(exec "$SHELL" -c "$(cat "$0"; rm -f "$0")" 2>&3 3>&-)
+code=$?
+command -v ${quotedBinary} >/dev/null || exit $code
+trap '' HUP
+tries=0
+while [ -z "$(${tmux} display-message -p -t "$TMUX_PANE" '#{session_last_attached}')" ] && [ $tries -lt 50 ]; do tries=$((tries + 1)); sleep 0.1; done
+umask 077
+mkdir -p "\${0%/*}"
+printf '%s\\n' "$(${tmux} capture-pane -p -t "$TMUX_PANE")" | tail -n 20 > "$0"
+end="exit $code"
+[ $code -gt 130 ] && [ $code -lt 144 ] && end="exec /bin/sh -c 'ulimit -c 0; kill -$((code - 128)) \\$\\$'"
+${tmux} detach-client -s ${quotedName} -E ${quoteShellArg(`cat ${startFile}; `)}"$end" \\; kill-pane -t "$TMUX_PANE" || ${tmux} kill-pane -t "$TMUX_PANE"
+sleep 5
+rm -f "$0"`;
 }
 
 export function getConfiguredTmuxBinary(): string {
@@ -91,11 +131,11 @@ export function buildTmuxShellLine(
     ? ` -L ${quoteShellArg(options.socketLabel.trim())}`
     : '';
   const tmux = `${quotedBinary}${socket}`;
-  // Both values are parsed by the inner `/bin/sh -c` as well as the outer shell. JSON's
-  // double quotes would leave prompt content such as `$()` and backticks executable there;
-  // single-quote each shell argument so it remains data through both parses.
+  // Parsed by the inner `/bin/sh -c` as well as the outer shell: single-quote each shell argument so it
+  // remains data through both parses.
   const quotedName = quoteShellArg(sessionName);
-  const quotedCmd = quoteShellArg(commandLine);
+  const startFile = options.attachOnly ? null : quoteShellArg(writeTerminalStart(commandLine));
+  const dropStart = startFile ? `rm -f ${startFile}; ` : '';
   // `-u` forces tmux into UTF-8 mode regardless of the inherited locale. GUI-launched
   // apps (e.g. Electron on macOS) often have no LANG set, so without this tmux assumes a
   // non-UTF-8 locale and mangles multibyte glyphs like Nerd-font/box-drawing characters.
@@ -103,29 +143,35 @@ export function buildTmuxShellLine(
     `gugu: tmux is enabled but unavailable (${binary}); install tmux or repair the bundled runtime`
   );
   const preflight =
-    `if ! command -v ${quotedBinary} >/dev/null 2>&1; then printf '%s\\n' ${unavailableMessage} >&2; exit 127; fi`;
+    `if ! command -v ${quotedBinary} >/dev/null 2>&1; then printf '%s\\n' ${unavailableMessage} >&2; ${dropStart}exit 127; fi`;
   const checkExists = `${tmux} has-session -t ${quotedName} 2>/dev/null`;
   const takeClientEnv = options.socketLabel?.trim() ? tmuxTakeClientEnvironment(tmux) : '';
-  const newSession = `{ ${takeClientEnv}${tmux} -u new-session -d -s ${quotedName} ${quotedCmd}; }`;
-  const enableMouse = `${tmux} set-option -t ${quotedName} mouse on 2>/dev/null || true`;
-  const setHistoryLimit = `${tmux} set-option -t ${quotedName} history-limit ${TMUX_HISTORY_LIMIT} 2>/dev/null || true`;
-  // OSC 52(程序把文字写进剪贴板,如 nvim 的 "+y):tmux 默认 `external` 只让 tmux 自己的复制模式往外写,
-  // 里面程序发的 OSC 52 被吞掉。`on` = 让它穿过 tmux 到达咕咕的终端,再由终端写进这台电脑的剪贴板
-  // (VS Code / Zed 终端直连时本来就是这样)。这是 server 级选项;咕咕的 tmux 永远跑在自己那条 `-L`
-  // 套接字上(GUGU_TMUX_SOCKET_LABEL),❌ 碰不到用户自己的 tmux。
-  const enableClipboard = `${tmux} set-option -s set-clipboard on 2>/dev/null || true`;
-  // tmux 在这里只是让终端活过重启的底座,❌ 不该露面:它默认的绿色状态栏会叠在 harness 自己的界面底下
-  // (d22 实测,#6264)。只关咕咕自己这个会话的状态栏,用户自己的 tmux 会话不受影响。
-  const hideStatus = `${tmux} set-option -t ${quotedName} status off 2>/dev/null || true`;
-  const configure = `(${enableMouse}) && (${setHistoryLimit}) && (${enableClipboard}) && (${hideStatus})`;
-  const attach = `${tmux} -u attach-session -t ${quotedName}`;
+  const configure = [
+    `set-option -t ${quotedName} mouse on`,
+    `set-option -t ${quotedName} history-limit ${TMUX_HISTORY_LIMIT}`,
+    // OSC 52(程序把文字写进剪贴板,如 nvim 的 "+y):tmux 默认 `external` 只让 tmux 自己的复制模式往外写,
+    // 里面程序发的 OSC 52 被吞掉。`on` = 让它穿过 tmux 到达咕咕的终端,再由终端写进这台电脑的剪贴板
+    // (VS Code / Zed 终端直连时本来就是这样)。这是 server 级选项;咕咕的 tmux 永远跑在自己那条 `-L`
+    // 套接字上(GUGU_TMUX_SOCKET_LABEL),❌ 碰不到用户自己的 tmux。
+    'set-option -s set-clipboard on',
+    // tmux 在这里只是让终端活过重启的底座,❌ 不该露面:它默认的绿色状态栏会叠在 harness 自己的界面底下
+    // (d22 实测,#6264)。只关咕咕自己这个会话的状态栏,用户自己的 tmux 会话不受影响。
+    `set-option -t ${quotedName} status off`,
+  ].join(' \\; ');
+  const run = startFile && options.showEnd
+    ? tmuxRunAndShowEnd(quotedBinary, tmux, quotedName, startFile)
+    : 'exec "$SHELL" -c "$(cat "$0"; rm -f "$0")"';
+  const newSession = `${tmux} -u ${takeClientEnv}new-session -d -s ${quotedName} /bin/sh -c ${quoteShellArg(run)} ${startFile}`;
   // An attach prepared no new settings. Never start a replacement if the target just vanished.
-  const open = options.attachOnly ? checkExists : `(${checkExists} || ${newSession})`;
-  const script = `${preflight}; ${open} && ${configure} && ${attach}`;
+  const open = startFile
+    ? `if ${checkExists}; then ${dropStart}else ${newSession} || { ${dropStart}exit 1; }; fi`
+    : checkExists;
+  const watch = `exec ${tmux} -u ${configure} \\; attach-session -t ${quotedName}`;
+  const script = `${preflight}; ${open} && ${watch}`;
   // This string is parsed by the selected outer shell (zsh/bash) before `/bin/sh` sees it.
-  // Single-quote the entire script so provider prompts and system envelopes remain data in the
-  // selected outer shell. The inner argument quoting above protects the second shell parse.
-  return `/bin/sh -c ${quoteShellArg(script)}`;
+  // Single-quote the entire script so its arguments remain data in the selected outer shell. The inner
+  // argument quoting above protects the second shell parse.
+  return `exec /bin/sh -c ${quoteShellArg(script)}`;
 }
 
 export function makeTmuxSessionName(ptySessionId: string): string {

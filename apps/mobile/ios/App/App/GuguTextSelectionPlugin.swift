@@ -19,7 +19,7 @@ public final class GuguTextSelectionPlugin: CAPPlugin, CAPBridgedPlugin {
               let width = appearance["width"] as? Double, width > 0,
               let height = appearance["height"] as? Double, height > 0,
               let viewportWidth = appearance["viewportWidth"] as? Double, viewportWidth > 0,
-              let bubble = appearance["bubble"] as? [String: Any],
+              appearance["bubble"] is [String: Any], appearance["clip"] is [String: Any],
               let runs = call.getArray("runs") as? [[String: Any]],
               let paragraphs = call.getArray("paragraphs") as? [[String: Any]],
               let blocks = call.getArray("blocks") as? [[String: Any]],
@@ -101,6 +101,8 @@ private final class NativeSelectionTextView: UITextView {
 
 private final class NativeTextSelectionController: UIViewController, UIGestureRecognizerDelegate, UITextViewDelegate {
     private let body: NativeSelectionTextView
+    /** Where the chat shows its messages: the message is not drawn over the title above or the composer below. */
+    private let chat = UIView()
     private let storage: NSTextStorage
     private let richLayout: NativeRichLayoutManager
     private let initialAttributed: NSAttributedString
@@ -117,6 +119,8 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         let storage = NSTextStorage()
         let layout = NativeRichLayoutManager()
         layout.blocks = rich.blocks
+        layout.paragraphs = rich.paragraphs
+        layout.delegate = layout
         let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
         container.heightTracksTextView = false
@@ -141,6 +145,8 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         let outside = UITapGestureRecognizer(target: self, action: #selector(closePage))
         outside.delegate = self
         view.addGestureRecognizer(outside)
+        // A paragraph is placed by its distance from the top of the text, so every line above it is laid out first.
+        richLayout.allowsNonContiguousLayout = false
         body.isEditable = false
         body.isSelectable = true
         body.attributedText = initialAttributed
@@ -156,7 +162,9 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         }
         body.accessibilityCustomActions = [UIAccessibilityCustomAction(name: closeLabel, target: self, selector: #selector(closePage))]
         body.accessibilityIdentifier = "message-native-text-selection"
-        view.addSubview(body)
+        chat.clipsToBounds = true
+        view.addSubview(chat)
+        chat.addSubview(body)
     }
 
     /** A web rectangle (CSS pixels) in this page's coordinates. */
@@ -171,8 +179,9 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         richLayout.scale = view.bounds.width / (appearance["viewportWidth"] as? Double ?? view.bounds.width)
-        body.frame = pageFrame(appearance)
-        if let bubble = appearance["bubble"] as? [String: Any] { body.bubble = pageFrame(bubble) }
+        if let clip = appearance["clip"] as? [String: Any] { chat.frame = pageFrame(clip) }
+        body.frame = view.convert(pageFrame(appearance), to: chat)
+        if let bubble = appearance["bubble"] as? [String: Any] { body.bubble = view.convert(pageFrame(bubble), to: chat) }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -184,7 +193,7 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         body.selectedRange = NSRange(location: initialRange.location, length: 0)
         body.select(nil)
         body.selectedRange = initialRange
-        body.scrollRangeToVisible(initialRange)
+        body.contentOffset.y = richLayout.displacement(at: initialRange.location)
         body.layoutIfNeeded()
         guard let selection = body.selectedTextRange else { return }
         let rect = body.firstRect(for: selection)

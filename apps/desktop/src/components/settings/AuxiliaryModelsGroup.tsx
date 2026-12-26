@@ -8,14 +8,14 @@ import { errorText } from '@renderer/features/settings/subscriptions/subscriptio
 import { useReplica, type Reading } from '@/lib/replica';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { Unknown } from '@/components/ui/Unknown';
-import { REGION_MODELS } from '@gugu/core/shared/regionModels';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { autoReviewModelOptions, platformAutoReviewModelOptions, type AutoReviewModel } from '@gugu/session-core/models/auto-review-model';
 import { platformModels } from '@/lib/agentModelReplicas';
 import { followSettingsFocus } from './settings-focus';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
-import { SessionTitleModelRow } from '@renderer/features/settings/components/SessionSettingsRows';
+import { SessionStatusModelRow, SessionTitleModelRow } from '@renderer/features/settings/components/SessionSettingsRows';
+import { edition } from '@gugu/edition/renderer';
 import { SettingValue } from '@renderer/features/settings/components/SettingControls';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -103,6 +103,7 @@ function AvailableAuxiliaryModelsGroup() {
   const models = useReplica(customModels, [null]);
   const catalog = useReplica(platformModels, []);
   const reviewer = useAppSettingsKey('autoReviewModel');
+  const { StatusLineSetting } = edition.settings;
   // Opened from a greyed Auto mode ("choose a review model"): bring this row into view and focus its picker.
   useEffect(() => followSettingsFocus('review-model', () => requestAnimationFrame(() => {
     const row = document.querySelector<HTMLElement>('[data-settings-anchor="review-model"]');
@@ -128,9 +129,10 @@ function AvailableAuxiliaryModelsGroup() {
   // A stored pick no longer listed (a removed connection, a model the catalog dropped) stays visible, named as such.
   const stale = preference && options && !selected;
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
-    title={translate('customModels.auxiliaryTitle')} note={REGION_MODELS.autoReview ? translate('customModels.auxiliaryDescription') : undefined}>
+    title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
     <SessionTitleModelRow auxiliary />
-    {REGION_MODELS.autoReview && <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
+    {StatusLineSetting && <StatusLineSetting><SessionStatusModelRow /></StatusLineSetting>}
+    <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
       control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">
       {() => {
         if (options === null) return <Unknown className="h-8 w-[200px]" />;
@@ -156,11 +158,11 @@ function AvailableAuxiliaryModelsGroup() {
           </SelectContent>
         </Select>;
       }}
-    </SettingValue>} />}
+    </SettingValue>} />
     <VoiceInputModelRow />
     {failure && <SettingsNote tone="danger" role="alert">{failure}</SettingsNote>}
     {models.state !== 'unknown' && <RefreshFailed reading={models} />}
     {catalog.state !== 'unknown' && <RefreshFailed reading={catalog} />}
-    {stale && REGION_MODELS.autoReview && <SettingsNote>{translate('customModels.reviewerUnavailable')}</SettingsNote>}
+    {stale && <SettingsNote>{translate('customModels.reviewerUnavailable')}</SettingsNote>}
   </SettingsGroup>;
 }

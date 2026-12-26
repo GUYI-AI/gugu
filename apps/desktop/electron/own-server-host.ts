@@ -2,18 +2,17 @@
 // to it (accounts, caches, sessions, Gugu home) in a directory of its own, so two backends never share local state.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename } from 'node:path'
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { causeCode, egress } from '@gugu/core/shared/egress'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
-  probeServer, serverUrl, type ProbeFetch,
+  probeServer, type ProbeFetch,
 } from '../shared/own-server'
-export { serverUrl }
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** The egress keeps the runtime's own error, which names what failed, as the cause. */
 export const probeOwnServer = (input: string, fetchImpl: ProbeFetch) => probeServer(input, fetchImpl, causeCode)
@@ -24,20 +23,20 @@ export const probeOwnServer = (input: string, fetchImpl: ProbeFetch) => probeSer
  */
 export function configureOwnServer(): string | undefined {
   const root = app.getPath('userData')
-  const file = join(root, 'own-server.json')
+  const file = dataPath(root, 'own-server.json')
   // A relaunch inherits the environment: remember the person's own GUGU_HOME so leaving restores it.
   const launchHome = process.env.GUGU_OWN_SERVER_LAUNCH_HOME ?? process.env.GUGU_HOME ?? ''
   delete process.env[OWN_SERVER_ENV]
   let server: OwnServer | null = null
   let directory: string | undefined
-  if (!CN_BUILD && existsSync(file)) {
+  if (existsSync(file)) {
     server = parseOwnServer(readFileSync(file, 'utf8'))!
-    directory = join(root, 'own-server', createHash('sha256').update(server.url).digest('hex').slice(0, 16))
+    directory = dataPath(root, 'own-server', createHash('sha256').update(server.url).digest('hex').slice(0, 16))
     mkdirSync(directory, { recursive: true })
     app.setPath('userData', directory)
     process.env[OWN_SERVER_ENV] = JSON.stringify(server)
     process.env.GUGU_OWN_SERVER_LAUNCH_HOME = launchHome
-    process.env.GUGU_HOME = join(directory, 'gugu-home')
+    process.env.GUGU_HOME = dataPath(directory, 'gugu-home')
     // A tmux server keeps the environment it started with: each backend has its own.
     process.env.GUGU_TMUX_SOCKET_LABEL = `gugu-own-${basename(directory)}`
     delete process.env.GUGU_CLOUD_COMPUTER_URL
@@ -48,7 +47,7 @@ export function configureOwnServer(): string | undefined {
     if (server) delete process.env.GUGU_TMUX_SOCKET_LABEL
     if (launchHome) process.env.GUGU_HOME = launchHome
     else delete process.env.GUGU_HOME
-    scheduleDesktopRelaunch(createLogger('own-server'))
+    void scheduleDesktopRelaunch(createLogger('own-server'))
   })
   return directory
 }

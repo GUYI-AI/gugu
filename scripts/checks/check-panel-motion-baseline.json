@@ -29,11 +29,9 @@
     "apps/desktop/src/main.tsx": "MotionConfig reducedMotion=\"user\" for the window, no animation",
     "apps/desktop/src/mobile/phoneChatMotion.ts": "phone page push; phone is out of scope (owner 11-21)",
     "apps/desktop/src/pages/LoginPage.tsx": "login page motion, not a panel",
-    "apps/desktop/src/pages/login/PhoneLogin.tsx": "the login page's step-to-step slide (mainland China edition), not a panel",
     "apps/desktop/src/session/renderer/embedded.tsx": "MotionConfig reducedMotion=\"user\" for the session page, no animation",
     "apps/desktop/src/session/renderer/lib/drop-highlight.tsx": "drop-target highlight following its target, an overlay out of the flow, not a panel",
     "apps/desktop/src/session/renderer/lib/layout/layout-provider.tsx": "motion values the track publishes (edges, progress), no animation",
-    "apps/desktop/src/session/renderer/lib/layout/panel-clock.ts": "the track's frame clock (its spring, played by the frame loop)",
-    "apps/desktop/src/session/renderer/lib/ui/animated-height.tsx": "in-panel disclosure height; vertical disclosures are out of scope (owner 11-21)"
+    "apps/desktop/src/session/renderer/lib/layout/panel-clock.ts": "the track's frame clock (its spring, played by the frame loop)"
   }
 }

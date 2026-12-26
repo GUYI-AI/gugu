@@ -4,6 +4,7 @@ import { redactAll } from '@gugu/session-shared/logger';
 import { app } from 'electron';
 import type pinoLib from 'pino';
 import { flushTaskLogWrites, LOG_FILE_RETENTION, switchTaskLogFile, taskLogDestination } from '../../../foundation/lib/logger';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 // 会话页那半边的日志。宿主那半边是 `gugu-main.log`,两份并排放在同一个 logs 目录里,
 // 用户翻日志时看得见文件名 —— 所以它也得姓 gugu。
@@ -29,7 +30,7 @@ function initializeFileLogger() {
   const electronApp = app as Electron.App | undefined;
   if (!electronApp?.setAppLogsPath) return;
 
-  electronApp.setAppLogsPath(join(electronApp.getPath('userData'), 'logs'));
+  electronApp.setAppLogsPath(dataPath(electronApp.getPath('userData'), 'logs'));
   logBaseDir = electronApp.getPath('logs');
   adoptLegacyLogFiles(logBaseDir);
   logFilePath = join(logBaseDir, LOG_FILE_NAME);

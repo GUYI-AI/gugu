@@ -3,7 +3,10 @@ import { flushSync } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Trans, useTranslation } from 'react-i18next'
 import { authService } from '../lib/auth'
+import { AccountKeptError } from '../lib/accountKeptError'
+import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
+import type { GoogleLoginFailure } from '../lib/account/googleLoginFlow'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -22,10 +25,6 @@ import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
 import { inLanguage, inTheme } from '@/lib/brand'
 import { brandViews, useBrand } from '@/lib/brand-react'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { PhoneLogin } from './login/PhoneLogin'
-import { completeCodeSignIn } from './login/completeCodeSignIn'
-import { stepMotion } from './login/stepMotion'
 import { Fold, OwnServerEntry, OwnServerField, OwnServerLine } from './login/OwnServer'
 import { useOwnServerForm } from './login/ownServerStore'
 import { edition } from '@gugu/edition/renderer'
@@ -56,6 +55,11 @@ function LoginSide() {
   const ours = <><AuthBrandMotion />{copy}</>
   return Side ? <Side copy={copy} fallback={ours} /> : ours
 }
+
+function stepMotion(reduceMotion: boolean, enterFrom: number) {
+  return { initial: reduceMotion ? false as const : { opacity: 0, x: enterFrom }, animate: { opacity: 1, x: 0 },
+    transition: reduceMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' as const } }
+}
 /** While an address is being typed, the form's button connects to it. */
 function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loading: boolean; label: string }) {
   return <Button type="submit" variant="primary" size="xl" disabled={disabled} className="gugu-auth-submit">
@@ -69,13 +73,18 @@ function loginFormError({ askingEmail, showExpiry, error, sendError, expiryMessa
   return error || (showExpiry ? expiryMessage : '')
 }
 
+function showLoginExpiry(status: string, registering: boolean) {
+  return status === 'expired' && !registering
+}
+
+/** A suspended account is said the same way however it signed in. */
+function googleFailureCopy(failure: Exclude<GoogleLoginFailure, 'cancelled'>) {
+  return failure === 'suspended' ? 'auth.accountSuspended' as const : `auth.google.${failure}` as const
+}
+
 function selectField(input: HTMLInputElement | null) {
   input?.focus()
   input?.select()
-}
-
-function showPhoneLoginExpiry(mobile: boolean, status: string, registering: boolean) {
-  return mobile && status === 'expired' && !registering
 }
 
 /** `overWindow`: the dialog over a signed-in window, which signs in on the server in use and cannot change it. No
@@ -149,10 +158,20 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     setLoading(true)
     setSubmitFailed(false)
     try {
-      const failure = await completeCodeSignIn(t, () => authService.verifyLoginOtp(email, otpCode))
-      if (!failure) return
-      // While resend is disabled, ask the user to check the digits.
-      setError(failure.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : failure.error!)
+      const attempt = sessionCoordinator.beginInteractiveLogin()
+      const result = await authService.verifyLoginOtp(email, otpCode)
+      let failure: string | undefined
+      if (!result.success) {
+        // While resend is disabled, ask the user to check the digits.
+        failure = result.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : result.error ?? t('auth.verifyFailed')
+      } else if (result.session) {
+        await sessionCoordinator.acceptInteractiveSession(attempt, result.session).catch((error: unknown) => {
+          // The coordinator already logs why the local save failed.
+          failure = error instanceof AccountKeptError ? error.message : t('auth.sessionStorageFailed')
+        })
+      }
+      if (failure === undefined) return
+      setError(failure)
       setSubmitFailed(true)
     } finally {
       verifying.current = false
@@ -190,7 +209,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
           <GoogleMark />{t(googleRunning && !googleFinishing ? 'auth.google.cancel' : 'auth.google.signIn')}
       </Button>}
       {googleRunning && <p role="status" className="gugu-auth-status">{t(google.phase === 'authorizing' ? 'auth.google.waiting' : 'auth.google.exchanging')}</p>}
-      {google.failure && google.failure !== 'cancelled' && <LoginError message={t(`auth.google.${google.failure}`)} />}
+      {google.failure && google.failure !== 'cancelled' && <LoginError message={t(googleFailureCopy(google.failure))} />}
       {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
       {offersGoogle && <AuthDivider />}
       </Fold>
@@ -209,7 +228,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const form = () => {
     const askingEmail = step === 'email'
     const formError = loginFormError({
-      askingEmail, showExpiry: showPhoneLoginExpiry(mobile, authStatus, registering),
+      askingEmail, showExpiry: showLoginExpiry(authStatus, registering),
       error, sendError: otpSend.error, expiryMessage: t('auth.sessionExpired'),
     })
     const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !email : otpSend.phase !== 'sent' || otpCode.length !== 6)
@@ -240,15 +259,6 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
     }} /></p>}
   </>
-  // The China edition signs in with a phone number: no Google, no email, no server of one's own.
-  const phoneCard = () => <div className="gugu-auth-login">
-    <header className="gugu-auth-heading">
-      <LoginBrandMark mobile={mobile} label={name} />
-      <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
-      <p>{t('auth.phone.subtitle')}</p>
-    </header>
-    <PhoneLogin expired={showPhoneLoginExpiry(mobile, authStatus, false) ? t('auth.sessionExpired') : ''} />
-  </div>
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
       <LoginBrandMark mobile={mobile} label={name} />
@@ -268,7 +278,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
     return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{other.pane ?? (showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
-        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : CN_BUILD ? phoneCard() : loginCard())}</div>
+        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard())}</div>
   }
   return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>

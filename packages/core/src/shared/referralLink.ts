@@ -25,7 +25,7 @@ export function parseReferralLink(value: string): string | null {
   try {
     const url = new URL(value)
     const site = siteOrigin()
-    if (!site || !(url.protocol === 'https:' || /^gugu(?:-cn)?(?:-beta|-dev)?:$/.test(url.protocol)) || url.hostname !== new URL(site).hostname
+    if (!site || !(url.protocol === 'https:' || /^gugu(?:-beta|-dev)?:$/.test(url.protocol)) || url.hostname !== new URL(site).hostname
       || !/^\/j\/?$/.test(url.pathname) || [...url.searchParams.keys()].some(key => key !== 'r' && key !== 'channel')
       || url.searchParams.getAll('r').length !== 1) return null
     return normalizeReferralCode(url.searchParams.get('r') ?? '')

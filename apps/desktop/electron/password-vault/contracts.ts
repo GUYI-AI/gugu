@@ -11,11 +11,11 @@ export interface CredentialSecrets { account: string; password: string; fields: 
 export interface CredentialInput { origin: string; name?: string; account: string; accountSecret?: boolean; password: string
   fields?: { id: string; name: string; value: string; secret?: boolean }[]; sites?: string[] }
 export type LockReason = 'explicit' | 'os-lock' | 'suspend' | 'logout' | 'account-switch' | 'app-exit' | 'failure'
-export interface Invalidation { epoch: string; reason: LockReason | 'edit' | 'delete' | 'recovery'; credentialId?: string }
+export interface Invalidation { epoch: string; reason: LockReason | 'edit' | 'delete' | 'recovery' | 'replaced'; credentialId?: string }
 export interface VaultState { status: 'locked' | 'unlocked' | 'unavailable'; epoch: string; reason?: VaultCode }
 export interface AuditInput {
   id: string
-  action: 'pre-submit' | 'setup' | 'recovery' | 'unlock' | 'lock' | 'add' | 'edit' | 'delete' | 'request' | 'decision' | 'use' | 'invalidate' | 'clear' | 'grant' | 'reveal'
+  action: 'pre-submit' | 'setup' | 'recovery' | 'unlock' | 'lock' | 'add' | 'edit' | 'delete' | 'request' | 'decision' | 'use' | 'invalidate' | 'grant' | 'reveal'
   loginSurfaceId?: string; agentId?: string; sessionId?: string; requestId?: string; useId?: string
   credential?: { id: string; version: number }; origin?: string
   decision?: 'allow-once' | 'reject' | 'cancel' | 'expire'
@@ -48,7 +48,7 @@ export interface VaultDependencies {
   /** Synchronous revocation first, then wait for browser cleanup before edit/delete success. */
   invalidate(event: Invalidation): Promise<void>
   /** Cross-device sync (SYNC.md). Absent = this device keeps a local-only vault. */
-  sync?: { publish(change: import('./management').SyncChange): Promise<void> }
+  sync?: Pick<import('./sync').VaultSync, 'publish' | 'opened' | 'wrote'>
   now?: () => number
 }
 import type { PasswordAvailability } from '../permissions/password-readiness'

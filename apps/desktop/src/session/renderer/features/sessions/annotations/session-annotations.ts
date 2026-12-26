@@ -3,11 +3,12 @@ import type { SupportedLocale } from '@gugu/session-shared/format';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from '../../../localization/messages-annotations';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
 import { ANNOTATION_EXCERPT_CHARS, annotationFitsMessage, type AnnotationSource, type TurnAnnotation } from '@gugu/core/shared/turnAnnotations';
-import { resolveReplyDelivery, type ReplySource } from '@gugu/core/shared/replyDelivery';
+import type { ReplySource } from '@gugu/core/shared/replyDelivery';
 import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { placeTarget, type FileReference, type SelectionPlace } from '@shared/extensions/file-selection';
 import { placeLabel } from '@/components/preview/quote-preview-file';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 
 export type AnnotationRect = { x: number; y: number; width: number; height: number };
 export type BrowserAnnotationSelection = {
@@ -105,9 +106,9 @@ export class SessionAnnotations {
     return action(() => { this.removers = this.removers.filter(current => current !== remove); });
   }
 
-  /** Identity matters: an edit or addition made while Send waits is still a draft. */
+  /** Words changed or a comment added while Send waits is still a draft; one left with the words that went is sent. */
   submitted(snapshot: readonly SessionAnnotation[]): void {
-    this.items = this.items.filter(item => !snapshot.includes(item));
+    this.items = this.items.filter(item => !snapshot.some(sent => sent.id === item.id && sent.annotation === item.annotation));
     this.submissionVersion++;
     if (!this.items.length) this.nextNumber = 1;
   }
@@ -149,6 +150,11 @@ export function annotationPlace(item: AnnotationSelection): string {
   return item.kind === 'browser' ? item.filePath ?? item.url : item.kind === 'message' ? item.authorName : item.path;
 }
 
+/** The chat folder file a comment is on (a computer's path is none). */
+export function annotationFileItemId(item: AnnotationSelection): string | undefined {
+  return item.kind === 'file' ? parseGroupFileLink(item.file.target)?.itemId : undefined;
+}
+
 type PromptKey = Extract<keyof typeof enUSAnnotationMessages, `annotations.prompt.${string}`>;
 const PROMPT_KIND = { diff: 'annotations.prompt.diff', file: 'annotations.prompt.file', message: 'annotations.prompt.message' } as const;
 function promptCopy(locale: SupportedLocale) {
@@ -163,7 +169,7 @@ function promptCopy(locale: SupportedLocale) {
  * Localized section names; page evidence never becomes an instruction. A comment that opens a section carries its
  * heading, so the agent's texts joined by a blank line read as one sectioned list.
  */
-type AnnotationAudience = { chatId: string | null; senderUserId?: string | null; whisperId?: string };
+type AnnotationAudience = { chatId: string | null; whisperId?: string };
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** The first whole graphemes of `text` within the excerpt's budget of code points (an emoji sequence is never cut). */
@@ -180,7 +186,8 @@ function excerptPrefix(text: string): string {
 function sourceHidden(item: SessionAnnotation, audience?: AnnotationAudience): boolean {
   if (item.kind !== 'message' || !item.audience?.is_whisper) return false;
   if (!audience || item.source?.kind !== 'chat' || item.source.chatId !== audience.chatId || !audience.whisperId) return true;
-  return resolveReplyDelivery({ senderUserId: audience.senderUserId, source: item.audience })?.toUserIds[0] !== audience.whisperId;
+  // A whisper's words are quoted only to someone already in that whisper.
+  return ![item.audience.sender_user_id, ...item.audience.to_user_ids ?? []].includes(audience.whisperId);
 }
 
 function visibleSource(item: SessionAnnotation, text: string | undefined): AnnotationSource | undefined {
@@ -261,7 +268,9 @@ function promptAnnotation(item: SessionAnnotation, text: string | undefined, hid
     ...target, ...evidence, copy('annotations.prompt.comment'), item.annotation,
   ].join('\n');
   const promptText = heading ? `${copy(heading)}\n\n${entry}` : entry;
-  return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}) };
+  const fileItemId = annotationFileItemId(item);
+  return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}),
+    ...(fileItemId ? { fileItemId } : {}) };
 }
 
 /** One send's words and comments: the words are what the person typed, the comments travel beside them. */

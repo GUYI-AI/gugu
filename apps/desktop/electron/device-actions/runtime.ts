@@ -6,12 +6,15 @@ import os from 'node:os'
 import path from 'node:path'
 import type { IpcMain } from 'electron'
 import { enUSDeviceActionGroups, zhCNDeviceActionGroups } from '../../shared/locale-subtables'
+import { hostText } from '../../shared/host-localization'
+import { hostCopy, hostLocaleStore } from '../foundation/host-locale-store'
 import {
   DEVICE_ACTION_RESULT_ACK_RPC_TYPE,
   DEVICE_ACTION_RPC_TYPE,
   crossDeviceAction,
   deviceScopeError,
   type DeviceActionsCapability,
+  type DeviceActionsReadFailure,
 } from '@gugu/core/shared/deviceActions'
 import { createDeviceActionHost, type DeviceActionHost } from '@gugu/core/cloud/deviceActionHost'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
@@ -22,6 +25,7 @@ import {
   type DeviceActionsState,
 } from '../../shared/device-actions-ipc'
 import type { ActionFamily, FamilyDeps, Outcome } from './catalog'
+import { createWindowActions, createWindowActionsAnswer, type ComputerActions, type UngrantedGroup } from './window-actions'
 import { createAllFamilies } from './families'
 import { createDeviceActionGrantsStore, defaultDeviceActionGrantsFile } from './grants-store'
 import { execFileAsync, runJxa } from './mac-scripts'
@@ -34,7 +38,7 @@ type Log = { info(fields: Record<string, unknown>, msg: string): void; warn(fiel
 type ElectronDeviceDeps = Pick<FamilyDeps, 'clipboardRead' | 'clipboardWrite' | 'clipboardReadImage' | 'notify' | 'openExternal' | 'trashItem' | 'shrinkImage' | 'perf'>
 
 export interface DeviceActionsRuntime {
-  capability(): DeviceActionsCapability | null
+  capability(): DeviceActionsCapability | DeviceActionsReadFailure | null
   /** 挂进这台设备的设备 RPC 处理器(主账号那条频道)。 */
   rpcHandlers(): DeviceRpcHandlers
   /** 本机自己调本机(agent 跑在这台电脑上):不经频道(频道 self:false,自己发的收不到),直接交给同一个 host。 */
@@ -47,19 +51,27 @@ export interface DeviceActionsRuntime {
    */
   readLocal(action: string, args: Record<string, unknown>): Promise<Outcome>
   /** The group this action still needs connected, and its names, when connecting it is all that is missing (provider.ungrantedGroup). */
-  ungrantedGroup(action: string): { group: string; groupTitle: Record<'zh-CN' | 'en-US', string> } | null
+  ungrantedGroup(action: string): Promise<UngrantedGroup | null> | UngrantedGroup | null
   /** Connect a group — the settings page's 「连接」 and an agent's approved ask alike (macOS permission included). */
   connect(group: string): Promise<DeviceActionsConnectResult>
-  registerIpc(ipcMain: IpcMain, getWindows: () => Array<{ isDestroyed(): boolean; webContents: { send(channel: string): void } }>): void
   /** 原生助手(只 Mac;没编进来时 null):资源监视器借它读进程 footprint,❌ 另起一个。 */
   macHelper(): MacHelperClient | null
-  /** 授权变了(之后要重新登记这台电脑的动作)。 */
-  onGrantsChanged(listener: () => void): () => void
+  /** What this computer can do for an agent changed (a grant, a system permission): its device row is to say so. */
+  onCapabilityChanged(listener: () => void): () => void
   dispose(): void
 }
 
+/** The runtime of the process that is on the screen: the grants are kept and changed here, and its account processes ask it. */
+export interface WindowDeviceActionsRuntime extends DeviceActionsRuntime {
+  registerIpc(ipcMain: IpcMain, getWindows: () => Array<{ isDestroyed(): boolean; webContents: { send(channel: string): void } }>): void
+  accounts: Omit<ReturnType<typeof createWindowActionsAnswer>, 'changed' | 'stopOthers'> & {
+    /** The window shows `account` now (null: none): what another one's Agents had running stops, and what they called is not this one's to see. */
+    shown(account: string | null): void
+  }
+}
+
 /**
- * 拦下调用时告诉调用方的分组名 = 设置页上的那个名字。中英都给:调用方转述给人时,人看哪种语言的界面都对得上。
+ * 拦下调用时告诉调用方的分组名 = 设置页上的那个名字。英文界面只给英文名;中文界面中英都给,因为整句是英文。
  * 名字只此一份(settings 文案表),❌ 主进程另写一份。
  */
 function groupTitles(id: string): Record<'zh-CN' | 'en-US', string> {
@@ -70,10 +82,99 @@ function groupTitles(id: string): Record<'zh-CN' | 'en-US', string> {
 }
 function groupTitle(id: string): string {
   const titles = groupTitles(id)
-  return titles['zh-CN'] === id ? id : `${titles['zh-CN']} / ${titles['en-US']}`
+  if (hostLocaleStore().current() === 'en-US' || titles['zh-CN'] === id) return titles['en-US']
+  return `${titles['zh-CN']} / ${titles['en-US']}`
 }
 
 export { nativeComponentsDir } from '../foundation/mac-native'
+
+/** The calls agents make, over whatever does them: this process, or the window of an account process. */
+function deviceActionCalls(actions: ComputerActions, input: { deviceId(): Promise<string>; log: Log }): Omit<DeviceActionsRuntime, 'macHelper' | 'onCapabilityChanged'> {
+  let localSink: ((payload: unknown) => void) | null = null
+  const host: DeviceActionHost = createDeviceActionHost({
+    say: (text, values = {}) => hostText(hostCopy().deviceActionHost[text], values),
+    provider: actions.provider,
+    publishEvent: (payload) => localSink?.(payload),
+    log: input.log,
+  })
+  return {
+    capability: actions.capability,
+    ungrantedGroup: actions.ungrantedGroup,
+    connect: (group) => actions.connect(group),
+    rpcHandlers: () => ({
+      // Another device of this account may run crossDeviceAction ones (decided here, whatever the caller checked);
+      // every other remote request never reaches the provider, confirmation or action-result cache.
+      [DEVICE_ACTION_RPC_TYPE]: async (payload, ctx) => {
+        const action = (payload as { action?: unknown } | null)?.action
+        if (typeof action === 'string' && crossDeviceAction(action)) return host.handleCall(payload, { publishEvent: ctx.publishEvent })
+        return { error: deviceScopeError(hostText(hostCopy().deviceActionCaller.otherDevice, { id: await input.deviceId() })) }
+      },
+      // Only stops re-sending a finished result of a call that also came from another device.
+      [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload, true),
+    }),
+    async callLocal(type, payload) {
+      if (type === DEVICE_ACTION_RPC_TYPE) return host.handleCall(payload)
+      if (type === DEVICE_ACTION_RESULT_ACK_RPC_TYPE) return host.handleResultAck(payload)
+      return { error: { code: 'unknown_method', message: `unknown device RPC type: ${type}` } }
+    },
+    setLocalEventSink(sink) {
+      localSink = sink
+    },
+    async readLocal(action, args) {
+      const permit = await actions.provider.permit(action)
+      if (!permit.ok) return permit
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 30_000)
+      try {
+        return await actions.provider.run(action, args, { callId: `gugu-local-${Date.now()}`, signal: controller.signal, note: () => undefined })
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+    dispose: () => host.dispose(),
+  }
+}
+
+function macHelperOf(input: { nativeDir: string | null; isPackaged: boolean; log: Log }, platform: NodeJS.Platform) {
+  let helper: MacHelperClient | null = null
+  const missingMessage = () => input.isPackaged
+    ? hostCopy().deviceActions.componentsMissing
+    : '开发环境还没编原生组件:在仓库根运行 node scripts/build/build-mac-native.mjs'
+  const get = () => (helper ??= createMacHelperClient({
+    binary: input.nativeDir ? path.join(input.nativeDir, 'gugu-mac-helper') : null, missingMessage, log: input.log,
+  }))
+  return {
+    get,
+    available: () => platform === 'darwin' && get().available().ok ? get() : null,
+    dispose: () => helper?.dispose(),
+  }
+}
+
+/** An account process of the desktop: the computer is the window's (window-actions.ts). */
+export function createAccountDeviceActionsRuntime(input: {
+  deviceId(): Promise<string>
+  call: Parameters<typeof createWindowActions>[0]['call']
+  onAttached: Parameters<typeof createWindowActions>[0]['onAttached']
+  nativeDir: string | null
+  isPackaged: boolean
+  log: Log
+  /** 测试注入。 */
+  answerMs?: number
+}): DeviceActionsRuntime {
+  const actions = createWindowActions(input)
+  const calls = deviceActionCalls(actions, input)
+  const helper = macHelperOf(input, process.platform)
+  return {
+    ...calls,
+    macHelper: helper.available,
+    onCapabilityChanged: actions.onChanged,
+    dispose() {
+      actions.dispose()
+      calls.dispose()
+      helper.dispose()
+    },
+  }
+}
 
 export function createDeviceActionsRuntime(input: {
   userData: string
@@ -89,16 +190,10 @@ export function createDeviceActionsRuntime(input: {
   /** 测试注入。 */
   families?: ActionFamily[]
   platform?: NodeJS.Platform
-}): DeviceActionsRuntime {
+}): WindowDeviceActionsRuntime {
   const store = createDeviceActionGrantsStore(defaultDeviceActionGrantsFile(input.userData))
-  const missing = input.isPackaged
-    ? '这台电脑上的咕咕缺原生组件（安装包不完整），请重新安装咕咕'
-    : '开发环境还没编原生组件:在仓库根运行 node scripts/build/build-mac-native.mjs'
   const platform = input.platform ?? process.platform
-  let helper: MacHelperClient | null = null
-  const makeHelper = () => (helper ??= createMacHelperClient({
-    binary: input.nativeDir ? path.join(input.nativeDir, 'gugu-mac-helper') : null, missingMessage: missing, log: input.log,
-  }))
+  const helper = macHelperOf(input, platform)
   const deps: FamilyDeps = {
     ...input.deps,
     platform,
@@ -107,17 +202,13 @@ export function createDeviceActionsRuntime(input: {
     homedir: () => os.homedir(),
     jxa: runJxa,
     exec: execFileAsync,
-    macHelper: makeHelper,
+    macHelper: helper.get,
   }
   const families = input.serverMode ? [] : (input.families ?? createAllFamilies())
-  const actions = createDeviceActionsProvider({ store, families, deps, groupTitle })
-
-  let localSink: ((payload: unknown) => void) | null = null
-  const host: DeviceActionHost = createDeviceActionHost({
-    provider: actions.provider,
-    publishEvent: (payload) => localSink?.(payload),
-    log: input.log,
-  })
+  const capabilityListeners = new Set<() => void>()
+  const capabilityChanged = () => { for (const listener of capabilityListeners) listener() }
+  const actions = createDeviceActionsProvider({ store, families, deps, groupTitle, onBlockedChanged: capabilityChanged })
+  store.onChange((kind) => { if (kind === 'grants') capabilityChanged() })
 
   // 各分组的 App 图标(日历、提醒事项……)由原生助手一次画好(NSWorkspace → PNG)。
   // ❌ Electron 的 app.getFileIcon(size: 'large'):Electron 44 + macOS 26 上取 .app 的大图标会让整个咕咕 SIGTRAP 闪退(2026-10-15 实测)。
@@ -185,63 +276,47 @@ export function createDeviceActionsRuntime(input: {
     }
   }
 
-  const connect = async (group: string): Promise<DeviceActionsConnectResult> => {
-    const result = await actions.connect(group)
+  const connect = async (group: string, stopped?: AbortSignal): Promise<DeviceActionsConnectResult> => {
+    const result = await actions.connect(group, stopped)
     input.log.info({ group, ok: result.ok, ...(result.ok ? {} : { code: result.code }) }, 'device action group connect')
     // spec system-permissions: macOS no longer asks → go straight to 咕咕's page in System Settings, ❌ leave a button
     // for the person to find it. (Where it can still ask, its own box is already up; this page is behind it.)
-    if (!result.ok && result.code === 'os_permission' && result.settingsUrl) {
+    if (!result.ok && result.code === 'os_permission' && result.settingsUrl && !stopped?.aborted) {
       const opened = await input.openSystemSettings(result.settingsUrl).then(() => true, (error: unknown) => {
         input.log.warn({ group, err: String(error) }, 'device action group connect: could not open System Settings')
         return false
       })
-      return opened ? { ...result, message: `${result.message}(已打开系统设置里对应的那一页)`, openedSettings: true as const } : result
+      return opened ? { ...result, message: hostText(hostCopy().deviceActions.openedSettings, { message: result.message }), openedSettings: true as const } : result
     }
     return result
   }
 
-  return {
+  const here: ComputerActions = {
+    provider: actions.provider,
     capability: () => actions.capability(),
     ungrantedGroup(action) {
       const group = actions.ungrantedGroup(action)
       return group ? { group, groupTitle: groupTitles(group) } : null
     },
     connect,
-    rpcHandlers: () => ({
-      // Another device of this account may run crossDeviceAction ones (decided here, whatever the caller checked);
-      // every other remote request never reaches the provider, confirmation or action-result cache.
-      [DEVICE_ACTION_RPC_TYPE]: async (payload, ctx) => {
-        const action = (payload as { action?: unknown } | null)?.action
-        if (typeof action === 'string' && crossDeviceAction(action)) return host.handleCall(payload, { publishEvent: ctx.publishEvent })
-        return { error: deviceScopeError(await input.deviceId()) }
-      },
-      // Only stops re-sending a finished result of a call that also came from another device.
-      [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload, true),
-    }),
-    async callLocal(type, payload) {
-      if (type === DEVICE_ACTION_RPC_TYPE) return host.handleCall(payload)
-      if (type === DEVICE_ACTION_RESULT_ACK_RPC_TYPE) return host.handleResultAck(payload)
-      return { error: { code: 'unknown_method', message: `unknown device RPC type: ${type}` } }
+  }
+  const calls = deviceActionCalls(here, input)
+  const { changed, stopOthers, ...answering } = createWindowActionsAnswer(here)
+  capabilityListeners.add(changed)
+  let shownAccount: string | null = null
+  const accounts = {
+    ...answering,
+    shown(account: string | null) {
+      if (account === shownAccount) return
+      shownAccount = account
+      stopOthers(account)
+      store.forgetRecent()
     },
-    setLocalEventSink(sink) {
-      localSink = sink
-    },
-    async readLocal(action, args) {
-      const permit = await actions.provider.permit(action)
-      if (!permit.ok) return permit
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 30_000)
-      try {
-        return await actions.provider.run(action, args, { callId: `gugu-local-${Date.now()}`, signal: controller.signal, note: () => undefined })
-      } finally {
-        clearTimeout(timer)
-      }
-    },
-    macHelper() {
-      if (platform !== 'darwin') return null
-      const client = makeHelper()
-      return client.available().ok ? client : null
-    },
+  }
+  return {
+    ...calls,
+    accounts,
+    macHelper: helper.available,
     registerIpc(ipcMain, getWindows) {
       ipcMain.handle(DEVICE_ACTIONS_CHANNELS.state, () => state())
       // 先碰一下系统能力，第一次连接会弹系统授权框。
@@ -283,10 +358,13 @@ export function createDeviceActionsRuntime(input: {
       }
       store.onChange(changed)
     },
-    onGrantsChanged: (listener) => store.onChange((kind) => { if (kind === 'grants') listener() }),
+    onCapabilityChanged(listener) {
+      capabilityListeners.add(listener)
+      return () => capabilityListeners.delete(listener)
+    },
     dispose() {
-      host.dispose()
-      helper?.dispose()
+      calls.dispose()
+      helper.dispose()
     },
   }
 }

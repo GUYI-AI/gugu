@@ -8,6 +8,7 @@ import { transcriptMessageSchema } from './messages';
 import { transcriptSessionNoticeSchema } from './session-notice';
 import { transcriptThinkingSchema } from './thinking';
 import { toolNodeSchema } from './tool-calls';
+import { helpLinkSchema } from '../help-link';
 
 export const transcriptItemSchema = z.union([
   transcriptMessageSchema,
@@ -65,6 +66,8 @@ export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
 export const errorTurnReasonSchema = z.enum([
   'send_failed',
   'prompt_failed',
+  /** The turn ended normally and holds nothing but what was asked: the model answered with nothing. */
+  'empty_reply',
   'process_closed',
   'spawn_failed',
   'initialize_failed',
@@ -116,6 +119,8 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 老版本不认这一格会把它剥掉,照旧显示成一次普通的失败 —— 不会读坏。
      */
     signInRequired: z.boolean().optional(),
+    /** The model's reply stopped before its end: the page says so in its own words, `detail` keeps the harness's. Older readers ignore it. */
+    replyCut: z.boolean().optional(),
     /** A refresh token explicitly revoked by the provider; older readers ignore this optional reason. */
     signInReason: z.literal('revoked').optional(),
     /**
@@ -131,6 +136,8 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 由 session-runtime 的 `classifyTurnFailure` 定。老版本剥掉它,照旧显示「回合未能完成」。
      */
     said: z.string().optional(),
+    /** The page the refusing side gave for lifting this refusal; the failed row offers it as a button. Older readers drop it. */
+    helpLink: helpLinkSchema.optional(),
   }),
 ]);
 export type TranscriptTurnOutcome = z.infer<typeof transcriptTurnOutcomeSchema>;
@@ -143,6 +150,11 @@ export const transcriptTurnSchema = z.object({
   referenceId: z.string().min(1).optional(),
   /** Stable session order, assigned when the turn opens. */
   seq: z.number().int(),
+  /**
+   * A message no agent took, drawn before the turn numbered `seq`: its rank among the session's undelivered ones, from 1.
+   * Only a timeline sets it, as it draws; it is never stored (`compareTurns`).
+   */
+  ahead: z.number().int().positive().optional(),
   /** Who opened the turn: a user prompt or agent-originated background activity. */
   initiator: transcriptTurnInitiatorSchema,
   /** What started it (see `transcriptTurnTriggerSchema`); absent on old or replayed turns. */
@@ -181,3 +193,25 @@ export const transcriptTurnSchema = z.object({
   hostEnd: z.object({ at: z.number() }).optional(),
 });
 export type TranscriptTurn = z.infer<typeof transcriptTurnSchema>;
+
+/**
+ * The turn as it leaves the person's interface: the page that lifts a refusal is addressed to their account. The cell
+ * keeps it on `outcome` only; turns written before that hold it in `foreground._meta` as well.
+ */
+export function withoutHelpLink(turn: TranscriptTurn): TranscriptTurn {
+  const { outcome, foreground } = turn;
+  const sent = { ...turn };
+  if (outcome?.kind === 'error') {
+    const { helpLink: _, ...shown } = outcome;
+    sent.outcome = shown;
+  }
+  if (foreground?._meta) {
+    const { helpLink: _, ...meta } = foreground._meta;
+    sent.foreground = { ...foreground, _meta: meta };
+  }
+  return sent;
+}
+
+/** Where a turn stands among a session's turns. */
+export type TurnPlace = Pick<TranscriptTurn, 'seq' | 'ahead'>;
+export const compareTurns = (a: TurnPlace, b: TurnPlace): number => a.seq - b.seq || (a.ahead ?? Number.MAX_VALUE) - (b.ahead ?? Number.MAX_VALUE);

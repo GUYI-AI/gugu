@@ -36,8 +36,10 @@ async function open(owner: string | null) {
   const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
   windowLock = { release: releaseHeldDirectories };
   host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  expect(host.sessionDataOfAnotherAccount('someone else'), 'none is open yet').toBe(false);
   const dir = host.sessionDataDir();
   expect(host.sessionDataAccountId()).toBe(owner);
+  expect(['someone else', ...(owner ? [owner] : [])].map(host.sessionDataOfAnotherAccount)).toEqual([true, ...(owner ? [false] : [])]);
   return dir;
 }
 
@@ -136,6 +138,43 @@ it('gives each split account its own workspace rows and a copy of the older view
     .map(key => 'view-state:' + key).sort());
   // B never reads A's keys: none of them come along, not even the node of B's own session written under A.
   expect(layout('B')).toEqual([...older, 'session:b:tabs', 'workspace:B/shell'].map(key => 'view-state:' + key).sort());
+});
+
+it('gives the connections and keys, which name no account, to the one that ran last, and says whom the data names', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  const db = new Database(join(state.root, 'gugu4.db'));
+  db.exec("INSERT INTO provider_accounts (id, provider_id, account_id, credential_ref, created_at, updated_at) VALUES ('x', 'harness:claude', 'work', '', 1, 1); INSERT INTO app_secrets (key, secret) VALUES ('model', 'sealed')");
+  db.close();
+  await open('B');
+  const kept = (account: string) => {
+    const copy = new Database(join(state.root, 'accounts', account, 'gugu4.db'), { readonly: true });
+    try { return ['SELECT account_id FROM provider_accounts', 'SELECT key FROM app_secrets'].flatMap(sql => copy.prepare(sql).pluck().all()); } finally { copy.close(); }
+  };
+  expect([kept('A'), kept('B')]).toEqual([[], ['work', 'model']]);
+  expect(JSON.parse(readFileSync(join(state.root, 'legacy-session-data', 'summary.json'), 'utf8'))).toMatchObject({ found: ['A', 'B'] });
+});
+
+// A data folder copied to another computer without the home that says who ran last: someone else signs in there first.
+it.each([['one account', [['a', 'A']]], ['two', [['a', 'A'], ['b', 'B']]]])('leaves the connections and keys of %s in the backup when nobody is known to have run last', async (_which, bindings) => {
+  legacy(bindings.map(([id]) => id!), bindings);
+  const db = new Database(join(state.root, 'gugu4.db'));
+  db.exec("INSERT INTO provider_accounts (id, provider_id, account_id, credential_ref, created_at, updated_at) VALUES ('x', 'harness:claude', 'work', '', 1, 1); INSERT INTO app_secrets (key, secret) VALUES ('model', 'sealed')");
+  db.close();
+  windowLock?.release();
+  vi.resetModules();
+  state.owner = null;
+  const host = await import('./session-data-dir');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  windowLock = { release: releaseHeldDirectories };
+  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  host.makeAccountDirectory(state.root, 'C');
+  const kept = (dir: string) => {
+    const copy = new Database(join(state.root, dir, 'gugu4.db'), { readonly: true });
+    try { return ['SELECT account_id FROM provider_accounts', 'SELECT key FROM app_secrets', 'SELECT id FROM sessions'].flatMap(sql => copy.prepare(sql).pluck().all()); } finally { copy.close(); }
+  };
+  expect(kept(join('accounts', 'C'))).toEqual([]);
+  expect(kept(join('accounts', 'A'))).toEqual(['a']);
+  expect(kept('legacy-session-data')).toEqual(['work', 'model', ...bindings.map(([id]) => id)]);
 });
 
 it('keeps unbound sessions on a single-account machine', async () => {

@@ -129,10 +129,16 @@ it('reopens a saved marker at its anchor, preserves its number and deletes from 
 
   await act(async () => { await userEvent.click(marker()!); });
   const editor = () => root.querySelector<HTMLFormElement>('[data-annotation-editor]');
-  const field = () => editor()?.querySelector<HTMLInputElement>('input');
+  const field = () => editor()?.querySelector<HTMLTextAreaElement>('textarea');
   expect(field()?.value).toBe('Original note');
-  expect(editor()!.getBoundingClientRect().left).toBeCloseTo(markerBox.left);
-  expect(editor()!.getBoundingClientRect().bottom).toBeLessThan(markerBox.top + 1);
+  // The number stands on the corner of what it marks; the box stands above it, and a long comment pushes it up, not down.
+  const [left, top] = [markerBox.left + 20, markerBox.top + 12];
+  const height = editor()!.offsetHeight;
+  expect(editor()!.getBoundingClientRect().left).toBeCloseTo(left);
+  expect(editor()!.getBoundingClientRect().bottom).toBeCloseTo(top - 8);
+  await act(async () => { await userEvent.keyboard(' that runs on past the first line'); });
+  expect(editor()!.offsetHeight).toBeGreaterThan(height);
+  expect(editor()!.getBoundingClientRect().bottom).toBeCloseTo(top - 8);
   await act(async () => { field()!.select(); await userEvent.keyboard('Updated note{Enter}'); });
   expect(draft.items[0]).toMatchObject({ id: item.id, number: 7, annotation: 'Updated note' });
   expect(editor()).toBeNull();
@@ -141,12 +147,42 @@ it('reopens a saved marker at its anchor, preserves its number and deletes from 
   await act(async () => { field()!.select(); await userEvent.keyboard('Discarded edit{Escape}'); });
   expect(draft.items[0]?.annotation).toBe('Updated note');
   expect(marker()).not.toBeNull();
+  // Escape with the focus outside the box cancels it just the same.
+  await act(async () => { await userEvent.click(marker()!); });
+  await act(async () => { await userEvent.keyboard(' half'); });
+  expect(draft.items[0]?.annotation).toBe('Updated note half');
+  await act(async () => { root.querySelector<HTMLElement>('[data-browser-annotation-layer]')!.focus(); await userEvent.keyboard('{Escape}'); });
+  expect(editor()).toBeNull();
+  expect(draft.items[0]?.annotation).toBe('Updated note');
   await act(async () => { await userEvent.click(marker()!); });
   await act(async () => { await userEvent.click(editor()!.querySelector('button')!); });
   expect(draft.items).toHaveLength(0);
   expect(marker()).toBeNull();
 });
 
+
+it('says so when a new comment cannot be saved, with its box still open', async () => {
+  await page.viewport(800, 600);
+  const id = crypto.randomUUID();
+  const target = { url: 'https://example.org/', selector: '#intro', targetPath: 'p#intro', elementTag: 'p', text: 'Page quote',
+    rect: { x: 100, y: 100, width: 200, height: 30 }, viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0 } };
+  function BrokenPage() {
+    const annotation = useBrowserAnnotations({ conversation: { kind: 'session', sessionId: id }, browserId: 'page', visible: true, available: true,
+      inspect: async () => ({ target, screenshot: 'data:image/png;base64,broken' }) });
+    return <>{annotation.toolbar}<div className="gugu-skin" style={{ position: 'relative', width: 780, height: 500 }}>{annotation.overlay}</div></>;
+  }
+  harness = createReactHarness();
+  await harness.render(<SessionLocalizationProvider><BrokenPage /></SessionLocalizationProvider>);
+  const root = harness.container;
+  await act(async () => { await userEvent.click(root.querySelector('button[aria-pressed]')!); });
+  await act(async () => { await userEvent.click(root.querySelector('[data-browser-annotation-layer]')!); });
+  await until('the box is open', () => !!root.querySelector('[data-annotation-editor]'));
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => { await userEvent.keyboard('Too small{Enter}'); });
+  await until('the failure is said', () => !!root.querySelector('[role="alert"]'));
+  expect(root.querySelector<HTMLTextAreaElement>('[data-annotation-editor] textarea')?.value).toBe('Too small');
+  expect(sessionAnnotations.forSession(id).items).toHaveLength(0);
+});
 
 it('returns keyboard routing from a real opaque HTML iframe for another Space browse', async () => {
   await page.viewport(800, 600);
