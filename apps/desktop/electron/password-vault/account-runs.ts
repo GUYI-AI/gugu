@@ -50,7 +50,8 @@ export function createAccountPasswordRuns(host: AccountRunHost) {
     const answer = await host.ask<RunAnswer>({ op: 'runResult', caller: run.caller, requestId })
       .catch(async (): Promise<RunAnswer> => { await unlessStopping(); return run.allowed ? { decision: 'allowed', output: { error: RUN_RESULT_LOST } } : { decision: 'invalidated' } })
     open.delete(requestId)
-    const { output, ...ended }: RunAnswer = run.ended ? { decision: run.ended } : answer
+    // Ended after it was allowed: the window's answer says how the command it stopped ended, not that nothing ran.
+    const { output, ...ended }: RunAnswer = run.ended && !run.allowed ? { decision: run.ended } : answer
     await host.deliver({ request: view, ...ended }, output)
   }
 

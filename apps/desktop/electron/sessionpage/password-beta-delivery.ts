@@ -3,7 +3,7 @@ import { buildSystemNoticeEnvelope, buildSystemTaskEnvelope, formatDeliveryTimes
 import { eq } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
-import { sendMessage, SessionDirectDeliveryError } from '../session/main/core/sessions/sendMessage'
+import { readAcceptedMessage, sendMessage, SessionDirectDeliveryError } from '../session/main/core/sessions/sendMessage'
 import { sessionHostCopy, type SessionHostCopy } from '../session/main/core/host-copy'
 import { createLogger } from '../lib/logger'
 import { endPasswordRequest, RUN_RESULT_LOST } from '../password-vault/beta-messages'
@@ -19,7 +19,7 @@ export async function deliverPasswordBetaDecision(sessionId: string, requestId: 
 
 /** Every outcome ends the request where the person was asked (its Ask), even when the session can no longer be told. It is
  * forgotten once its message is in the session's queue, or the session is gone; until then the next start tells it. The
- * message id is of the request and its outcome, so a second telling adds nothing. */
+ * message id is of the request and its outcome: one whose message is already there was told. */
 async function tell(sessionId: string, requestId: string, outcome: string, words: ((messageId: string) => string) | '' | undefined): Promise<void> {
   endPasswordRequest(requestId)
   if (!words) throw new Error('password_delivery_unavailable')
@@ -28,6 +28,7 @@ async function tell(sessionId: string, requestId: string, outcome: string, words
   if (!row || row.archivedAt) return forgetPasswordRequest(requestId)
   if (row.runtime !== 'acp') { forgetPasswordRequest(requestId); throw new Error('password_delivery_unavailable') }
   const messageId = decisionMessageId(requestId, outcome)
+  if (readAcceptedMessage(messageId)) return forgetPasswordRequest(requestId)
   try { await sendMessage({ sessionId, projectId: row.projectId, clientMessageId: messageId, kind: 'session-direct', text: words(messageId) }) }
   catch (error) {
     // Its row is there and says it failed: telling it again would be refused each time.

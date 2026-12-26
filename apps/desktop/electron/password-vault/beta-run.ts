@@ -173,7 +173,7 @@ export class BetaPasswordRuns {
     else if (run.status === 'pending') this.end(run, decision)
   }
   /** Nobody may use this run any more (its session or a credential is gone, the vault closed): what waits ends, what runs is
-   * stopped with everything it started, and a yes just given starts nothing. */
+   * stopped with its process group, and a yes just given starts nothing. */
   private stop(run: Run): void {
     if (run.status === 'pending') this.end(run, 'invalidated')
     else if (run.status === 'running') run.abort.abort()

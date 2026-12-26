@@ -30,7 +30,7 @@ describe('password requests left open by a process that is gone', () => {
       UPDATE sessions SET archived_at = '2026-01-01' WHERE id = 'gone';
     `);
   });
-  afterEach(() => { fixture.close(); mocks.db = undefined; });
+  afterEach(() => { fixture.close(); mocks.db = undefined; vi.useRealTimers(); });
   /** A process of this account, from its start. */
   const start = async () => {
     vi.resetModules();
@@ -63,6 +63,7 @@ describe('password requests left open by a process that is gone', () => {
   });
 
   it('keeps what could not be told for the next start, and a message already queued is not queued again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     (await start()).rememberPasswordRequest(run('waiting'));
     mocks.refuse = true;
     await (await start()).tellLapsedPasswordRequests();
@@ -71,6 +72,8 @@ describe('password requests left open by a process that is gone', () => {
     // The process before told the Agent and stopped before it could forget the request.
     fixture.sqlite.exec("CREATE TRIGGER keep BEFORE DELETE ON kv BEGIN SELECT RAISE(ABORT, 'stopped'); END");
     await (await start()).tellLapsedPasswordRequests();
+    // Later: the notice says when it was written, so the same one again would not read the same.
+    vi.setSystemTime(Date.now() + 10 * 60_000);
     await (await start()).tellLapsedPasswordRequests();
     expect([told().length, kept()]).toEqual([1, 1]);
     fixture.sqlite.exec('DROP TRIGGER keep');

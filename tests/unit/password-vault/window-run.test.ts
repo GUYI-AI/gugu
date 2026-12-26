@@ -258,7 +258,8 @@ describe('password_run of an Agent whose account has its own process: the window
   })
 
   it.each([['the link breaks', async () => breakLink(), 'allowed'], ['another account is shown', async () => { shown = b; await window.passwordVaultOwnerChanged(b) }, 'allowed'],
-    ['its session is archived or deleted', () => h.asks[0]!.gone(), 'invalidated']] as const)(
+    // Restored within the moment that takes, the session hears it: part of the command may have run.
+    ['its session is archived or deleted', () => h.asks[0]!.gone(), 'allowed']] as const)(
     'stops a running command with what it started when %s', async (_name, change, decision) => {
       const pids = join(h.root, 'pids')
       execute = runPasswordCommand

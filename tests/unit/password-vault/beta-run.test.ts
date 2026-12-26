@@ -90,6 +90,9 @@ describe('password_run', () => {
     asks.at(-1)!.gone()
     await vi.waitFor(() => expect(running.filter(pid => { try { return process.kill(pid, 0) } catch { return false } })).toEqual([]), { timeout: 10_000 })
     await vi.waitFor(() => expect(delivered).toHaveLength(1))
+    // It had started, and is told so: not that nothing ran.
+    expect(delivered[0]![0]).toMatchObject({ decision: 'allowed' })
+    expect(delivered[0]![0].notRun).toBeUndefined()
     await rm(folder, { recursive: true })
   })
   it('starts nothing for a session archived or deleted before the yes, or while the value is being read', async () => {
