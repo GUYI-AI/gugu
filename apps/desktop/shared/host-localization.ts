@@ -207,7 +207,7 @@ const HOST_CATALOG = {
         },
       },
       /** 起终端会话时没跑 shellSetup,而引擎没起来(`@@@scripts-by-hand`)。 */
-      startedWithoutShellSetup: '智能体没有起来。沙盒里的智能体可能改过项目 shellSetup 用到的文件，所以这次没有运行它；没起来可能就是因为这个。请先检查 shellSetup 和它用到的文件，确认没问题再点「重试」，重试时会运行它。',
+      startedWithoutShellSetup: '沙盒里的智能体可能改过项目 shellSetup 用到的文件，所以这次没有运行它；没起来可能就是因为这个。请先检查 shellSetup 和它用到的文件，确认没问题再点「重试」，重试时会运行它。',
       sessionOptions: {
         noRuntime: '这台机器上没有运行中的 ACP 会话，无法修改选项。',
         notRunning: '这条会话未在运行，运行后才能修改选项。',
@@ -719,23 +719,23 @@ const HOST_CATALOG = {
         link: 'Gugu did not run this git command. {link} is a link to {to}. It was not there before a sandbox first ran here, and git would write through it. If you did not put it there, delete it and try again.',
       },
       sandbox: {
-        untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or turn the sandbox off in Apps → Agents → Advanced, then start a new session.',
-        root: 'Gugu is running as root, and the sandbox cannot keep an agent away from system files that only root can read. Run Gugu as an ordinary user, or turn the sandbox off in Apps → Agents → Advanced, then start a new session.',
-        account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, turn it off in Apps → Agents → Advanced, then start a new session.',
+        untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
+        root: 'Gugu is running as root, and the sandbox cannot keep an agent away from system files that only root can read. Run Gugu as an ordinary user, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
+        account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, turn it off in Marketplace → Agents → Advanced, then start a new session.',
         homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run in the sandbox. Choose a project folder instead.',
         recordTooLarge: 'This session cannot be forked: its record is too large (over {size} MB). Start a new session and tell it what it needs to know.',
         diskFull: 'This session cannot be forked: there is not enough disk space for its record. Free some space, then try again.',
         recordUnreadable: 'This session cannot be forked: part of its record cannot be read. Try again. If that fails, start a new session.',
         chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
-        terminalDefault: 'Terminals do not support the sandbox yet. Use a chat instead, or turn off the sandbox for this agent in Apps → Agents → Advanced.',
+        terminalDefault: 'Terminals do not support the sandbox yet. Use a chat instead, or turn off the sandbox for this agent in Marketplace → Agents → Advanced.',
         start: {
           missing: 'The sandbox could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
           ubuntu: 'The sandbox could not start: this Ubuntu does not let programs make a sandbox by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which the sandbox uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',
           denied: 'The sandbox could not start: the system does not let programs make one. This is common in containers. Ask whoever manages it to allow this.',
-          linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or turn the sandbox off in Apps → Agents → Advanced, then start a new session.',
+          linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
         },
       },
-      startedWithoutShellSetup: 'The agent did not start. A sandboxed agent may have changed files that the project\'s shellSetup uses, so it was not run this time. That may be why. Check shellSetup and those files first, then choose Retry, which runs it.',
+      startedWithoutShellSetup: 'A sandboxed agent may have changed files that the project\'s shellSetup uses, so it was not run this time. That may be why the agent did not start. Check shellSetup and those files first, then choose Retry, which runs it.',
       sessionOptions: {
         noRuntime: 'No ACP session is running on this machine, so options cannot be changed.',
         notRunning: 'This session is not running. Its options can be changed once it runs.',
