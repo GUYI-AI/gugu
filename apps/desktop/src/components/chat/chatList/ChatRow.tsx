@@ -133,8 +133,10 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         onContextMenu={picking ? preventMenu : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
         {...(mobile && !picking ? longPress : {})}
         leading={
+          // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
+          // top-right dot was consolidated into it (#793 follow-up).
           <SelectableLeading picked={picked}>
-            <AvatarUnread size={faceSize} calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}>
+            <AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}>
               {!mobile && chat.kind === 'topic' ? <TopicMark sourceId={chat.source_chat_id} size={faceSize} /> : <Avatar
                 name={shownName}
                 avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import type { ChatCallPreview } from '@gugu/core/shared/types/chat'
@@ -20,9 +20,9 @@ export function UnreadMark({ calls, news, marked, latest, at, className }: Unrea
 }
 
 /** The top-right corner holds the conversation mark. The bottom-right corner belongs to the agent's status. */
-export function AvatarUnread({ children, size = 40, ...mark }: UnreadProps & { children: ReactNode; size?: number }) {
+export function AvatarUnread({ children, ...mark }: UnreadProps & { children: ReactNode }) {
   return (
-    <span className="gg-avatar-unread" style={{ '--chat-count-height': `${Math.round(size * 0.43)}px` } as CSSProperties}>
+    <span className="gg-avatar-unread">
       {children}
       <UnreadMark {...mark} className="gg-avatar-unread-mark" />
     </span>

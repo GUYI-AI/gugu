@@ -2384,20 +2384,22 @@ body.barcode-scanner-active #root {
 .gg-avatar-unread > .gg-avatar-unread-mark[data-shape='count'] { padding: 0 4px; }
 .gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: 3px; right: auto; left: calc(100% - 7px); }
 
-/* Desktop badges grow toward the face, including when the chip is inside a link to the latest call. */
+/* Desktop counts, measured on Feishu's client against a 40px face: 17 high, the right edge 1.1px and the top 1.7px outside
+   the face (in percent, so a smaller face keeps the proportion). More digits grow leftwards. The chip may sit inside a
+   link to the latest call. */
 .gg-avatar-unread > .gg-avatar-unread-mark:is([data-chat-count], :has(> [data-chat-count])) {
   display: inline-flex;
   top: -4%;
   right: -2.75%;
 }
 .gg-chip[data-chat-count][data-shape='count'] {
-  min-width: var(--chat-count-height, 17px);
-  min-height: var(--chat-count-height, 17px);
-  height: var(--chat-count-height, 17px);
-  padding: 0 calc(var(--chat-count-height, 17px) * 0.265);
-  font-size: calc(var(--chat-count-height, 17px) * 0.647);
+  min-width: 17px;
+  min-height: 17px;
+  height: 17px;
+  padding: 0 4.5px;
+  font-size: 11px;
   line-height: 1;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: white;
   background: var(--desktop-call);
 }
