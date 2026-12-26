@@ -142,6 +142,13 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
 ]);
 export type TranscriptTurnOutcome = z.infer<typeof transcriptTurnOutcomeSchema>;
 
+/** The outcome as it leaves the person's interface: the page that lifts a refusal is addressed to their account. */
+export function withoutHelpLink(outcome: TranscriptTurnOutcome): TranscriptTurnOutcome {
+  if (outcome.kind !== 'error') return outcome;
+  const { helpLink: _, ...shown } = outcome;
+  return shown;
+}
+
 export const transcriptTurnSchema = z.object({
   foreground: foregroundEndSchema.optional(),
   /** Reducer-generated turn id used to scope all item ids in this exchange. */

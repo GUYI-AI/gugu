@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
+import { withoutHelpLink } from '@gugu/session-core/acp'
 import { redactAll } from '@gugu/session-shared/logger'
 import type { FeedbackAttachments, FeedbackContext, FeedbackItem, SessionFeedback, SessionFeedbackReading } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
@@ -91,7 +92,8 @@ async function readJournal(sessionId: string, turn: FeedbackContext['turn']) {
   }
   if (index < 0) matchedBy = null
   const through = index >= 0 ? turns.slice(0, index + 1) : turns
-  return { turnId: turn?.id ?? null, matchedBy, turns: through.slice(-JOURNAL_TURNS).map((entry) => redactAll(JSON.stringify(entry))) }
+  const sent = through.slice(-JOURNAL_TURNS).map((entry) => entry.outcome ? { ...entry, outcome: withoutHelpLink(entry.outcome) } : entry)
+  return { turnId: turn?.id ?? null, matchedBy, turns: sent.map((entry) => redactAll(JSON.stringify(entry))) }
 }
 
 /** The agent's own record lines in the record window. Records kept in a database (no line timestamps) are left out. */

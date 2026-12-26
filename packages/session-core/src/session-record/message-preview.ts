@@ -5,7 +5,7 @@ import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
 import { z } from 'zod';
-import { compareTurns, transcriptTurnOutcomeSchema } from '../acp/models/turns';
+import { compareTurns, transcriptTurnOutcomeSchema, withoutHelpLink } from '../acp/models/turns';
 import { previewActivitySourceSchema } from './preview-activity';
 import type { PreviewActivity, PreviewActivitySources } from './preview-activity';
 
@@ -156,13 +156,6 @@ function previewNow(running: boolean, lastItem: TranscriptItem | undefined): Mes
   return isToolNode(lastItem) && lastItem.status === 'running' ? stateOfTool(lastItem) : null;
 }
 
-/** The page that lifts a refusal is addressed to the person's account: its link stays on this device. */
-function previewOutcome(outcome: TranscriptTurnOutcome | undefined): TranscriptTurnOutcome | null {
-  if (outcome?.kind !== 'error') return outcome ?? null;
-  const { helpLink: _, ...shown } = outcome;
-  return shown;
-}
-
 /** 按时间顺序:每条输入一个 prompt(一批投递按信封各一个),agent 原话截尾,工具只留类别;thinking 不出。 */
 export function projectMessagePreview(
   turns: readonly TranscriptTurn[],
@@ -196,6 +189,6 @@ export function projectMessagePreview(
   const windowed = entries.slice(-MESSAGE_PREVIEW_MAX_ENTRIES);
   const lastPrompt = entries.findLast((entry) => entry.kind === 'prompt');
   if (lastPrompt && !windowed.includes(lastPrompt)) windowed[0] = lastPrompt;
-  return { running, now: previewNow(running, lastItem), ended: previewOutcome(last?.outcome), entries: windowed,
+  return { running, now: previewNow(running, lastItem), ended: last?.outcome ? withoutHelpLink(last.outcome) : null, entries: windowed,
     ...(activitySources ? { activityVersion: 1 as const } : {}) };
 }
