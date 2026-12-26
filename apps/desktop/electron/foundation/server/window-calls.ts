@@ -8,9 +8,9 @@
  * answered the same way. A newer window link takes the place of an older one (the window reconnected).
  */
 import { randomUUID } from 'node:crypto';
-import { deviceKind } from '../../shared/device-kind';
-import { WINDOW_CALL } from '../foundation/server/attach-protocol';
-import type { WindowAnswers, WindowCapabilities, WindowCapability } from './window-capabilities';
+import { deviceKind } from '../../../shared/device-kind';
+import { WINDOW_CALL } from './attach-protocol';
+import type { WindowAnswers, WindowCapabilities, WindowCapability } from '../../server/window-capabilities';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };

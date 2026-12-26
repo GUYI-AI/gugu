@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { answerWith, endFor } from '../../../../apps/desktop/electron/server/window-calls'
+import { answerWith, endFor } from '../../../../apps/desktop/electron/foundation/server/window-calls'
 import type { WindowAnswers } from '../../../../apps/desktop/electron/server/window-capabilities'
 
 const table = () => ({

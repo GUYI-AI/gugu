@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { extensionTabKind, isValidExtensionId } from '@shared/extensions/manifest';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
-import { windowAsker } from '../../../../server/window-calls';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { appSessionPane, log, notificationFocus } from '../session-extension-services';
 import { systemNotificationsUsable } from '../agent-hooks/system-notifications';
 import { windowAppSelection } from './apps-root';

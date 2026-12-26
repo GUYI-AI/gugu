@@ -45,7 +45,7 @@ import type { FileActor, FileContext, FileRef, ResolvedFile } from '@gugu/core/s
 import type { GuguMcpRequestTracker } from './gugu-mcp-host'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { pagePicturesInWindow } from './page-picture-window'
-import { windowAsker } from './server/window-calls'
+import { windowAsker } from './foundation/server/window-calls'
 import { nodeScaleImage } from '@gugu/core/local/files/nodeImagePreview'
 
 export type AcpMcpServer =

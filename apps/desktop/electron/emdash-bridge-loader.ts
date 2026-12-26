@@ -15,7 +15,7 @@ import {
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
 import { createLogger } from './lib/logger'
-import { callWindow, onWindowAttached, windowAsker, windowSide } from './server/window-calls'
+import { callWindow, onWindowAttached, windowAsker, windowSide } from './foundation/server/window-calls'
 import { clearPicturesToScale } from './imagePreview'
 import {
   APP_HOST_ACTION_METHOD,
@@ -164,7 +164,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         return invokeRendererApps(APP_MEMBER_FACES_METHOD, { people }, mainWindow()!.webContents.id) as Promise<Record<string, string>>
       },
       // A process with no window of its own (an account process, design §16.3) asks the window of this computer over its
-      // link; with none connected that fails as window_absent (server/window-calls.ts).
+      // link; with none connected that fails as window_absent (foundation/server/window-calls.ts).
       listedSession: (sessionId, hint) => {
         if (windowSide() !== 'here') return callWindow('listedSession', { sessionId, hint })
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))

@@ -6,7 +6,7 @@ import { app } from 'electron'
 import { z } from 'zod'
 import { dataPath } from '@gugu/core/local/state/localData'
 import { invokeRendererImages } from './ipc-bridge'
-import { callWindow, windowSide } from './server/window-calls'
+import { callWindow, windowSide } from './foundation/server/window-calls'
 import { IMAGE_PREVIEW, type ScaleImage } from '../shared/image-preview'
 import { sessionDataDirFor } from '../shared/session-layout'
 

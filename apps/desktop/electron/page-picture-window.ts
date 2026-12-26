@@ -1,7 +1,7 @@
 /**
  * @@@page-pictures-in-window - Accounts in their own processes: a page is drawn in a hidden window, and an account process
  * can open none. It asks the window for the picture of an html-render page, of an App's card and of gugu's look
- * (`html_preview`, `guide_read apps/ui`), over the link the two have (server/window-calls.ts).
+ * (`html_preview`, `guide_read apps/ui`), over the link the two have (foundation/server/window-calls.ts).
  *
  * Which chat files a card may read is the asking session's to say: the window puts each such question in its answer, and
  * the account process answers it with its next call.

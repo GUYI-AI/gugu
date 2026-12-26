@@ -1,6 +1,6 @@
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { PASSWORD_SAVE_CARD_RPC } from '@gugu/core/shared/passwordCardCipher'
-import { callWindow } from '../server/window-calls'
+import { callWindow } from '../foundation/server/window-calls'
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
 import type { HostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { VaultError, type VaultCode } from './contracts'

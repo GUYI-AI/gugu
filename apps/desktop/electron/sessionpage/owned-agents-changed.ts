@@ -1,5 +1,5 @@
 import type { RuntimeAuth } from '@gugu/core'
-import { onWindowAttached } from '../server/window-calls'
+import { onWindowAttached } from '../foundation/server/window-calls'
 
 /**
  * @@@owned-agents-changed - One of my agents was renamed, made or removed anywhere: the window's page hears it on the

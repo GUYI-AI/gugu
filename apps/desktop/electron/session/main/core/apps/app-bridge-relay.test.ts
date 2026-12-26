@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { APP_CHOOSE_CREDENTIAL_METHOD, APP_HOST_ACTION_METHOD, APP_PICK_DISPATCH_TARGET_METHOD } from '@shared/extensions/host-actions';
-import { answerWith } from '../../../../server/window-calls';
+import { answerWith } from '../../../../foundation/server/window-calls';
 import { rendererAnswers, setAppHostWindowChannel, type AppHostWindowChannel } from './app-bridge-relay';
 
 it('an account process reaches three commands of the page, and no other', async () => {

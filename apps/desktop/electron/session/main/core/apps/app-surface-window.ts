@@ -5,7 +5,7 @@
 import type { AppSurfaceOptions, AppSurfaceUpdate } from '@shared/extensions/app-surface';
 import type { AppSurfaceNative, OpenAppSurface } from './installed-app-surfaces';
 import { log } from '@main/lib/logger';
-import { windowAsker, windowSide } from '../../../../server/window-calls';
+import { windowAsker, windowSide } from '../../../../foundation/server/window-calls';
 import { lendTo } from '../lent-to-account';
 
 type Shown = { shown: boolean; reason?: string };

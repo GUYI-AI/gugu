@@ -1,4 +1,4 @@
-import * as windowCalls from '../../apps/desktop/electron/server/window-calls'
+import * as windowCalls from '../../apps/desktop/electron/foundation/server/window-calls'
 import type { WindowCapabilities } from '../../apps/desktop/electron/server/window-capabilities'
 
 type Answers = { [K in keyof WindowCapabilities]?: (ask: WindowCapabilities[K]['ask']) => unknown }

@@ -81,7 +81,7 @@ const { integrationConnectionService } = await import('../integrations/integrati
 const { GITHUB_PROVIDER_ID, upsertGitHubAccount } = await import('../github/accounts/github-accounts');
 const { setAppHostWindowChannel } = await import('../apps/app-bridge-relay');
 const { windowAnswers } = await import('../../../../sessionpage/window-answers');
-const { answerWith } = await import('../../../../server/window-calls');
+const { answerWith } = await import('../../../../foundation/server/window-calls');
 
 const SECRET = 'fixture-secret-0123456789WXYZ';
 const URL_OF_MCP = 'https://docs.example.test/mcp';

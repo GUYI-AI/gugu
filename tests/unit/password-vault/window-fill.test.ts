@@ -20,7 +20,7 @@ const h = vi.hoisted(() => {
     callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown>, stopping: undefined as Promise<void> | undefined }
 })
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (_channel: string, answer: typeof h.person) => { h.person = answer } } }))
-vi.mock('../../../apps/desktop/electron/server/window-calls', () => ({ callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }))
+vi.mock('../../../apps/desktop/electron/foundation/server/window-calls', () => ({ callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }))
 vi.mock('../../../apps/desktop/electron/password-vault/system-keys', () => ({ systemVaultKeyProtector: () => h.keys }))
 vi.mock('@gugu/core/local/state/agentFileBoundary', async original => ({ ...await original<typeof import('@gugu/core/local/state/agentFileBoundary')>(), protectedPrivateStorageStatus: async () => ({ status: 'ready' }) }))
 vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault-log', () => ({ log: { warn() {} } }))

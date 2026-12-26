@@ -2,7 +2,7 @@
  * @@@window-device-actions - Accounts in their own processes: the clipboard, notifications, the screen, the system's
  * permissions and the person's grants are the window's. An account process keeps each call's bookkeeping
  * (core/cloud/deviceActionHost.ts) and asks the window everything else, over the one link it has to it
- * (server/window-calls.ts): which actions there are, whether one may run, to run it, to connect a group.
+ * (foundation/server/window-calls.ts): which actions there are, whether one may run, to run it, to connect a group.
  *
  * Two kinds of waiting are kept apart. A question the window answers by itself has WINDOW_ANSWER_MS. An action, or a
  * connect that waits for a person, takes as long as it takes: the call's own time limit ends it, or the link going away.

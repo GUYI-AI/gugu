@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExtensionBridgeResponse, ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { bindings, type SurfaceBinding } from '../app-pages/bindings';
 import { log } from '@main/lib/logger';
-import { windowAsker } from '../../../../server/window-calls';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { windowAppSelection } from './apps-root';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { hearOn } from './app-surface-events';

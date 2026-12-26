@@ -12,8 +12,8 @@ import { accountProcess, DEVICE, windowOf } from '../desktop/electron/accountWin
 const h = vi.hoisted(() => ({ root: '', keys: undefined as unknown as VaultKeyProtector, person: undefined as unknown as (...args: unknown[]) => Promise<PasswordUiReply>,
   callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown>, overLink: undefined as unknown as (method: string, payload: unknown) => Promise<unknown> }))
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (_channel: string, answer: typeof h.person) => { h.person = answer } } }))
-vi.mock('../../../apps/desktop/electron/server/window-calls', async original => {
-  const real = await original<typeof import('../../../apps/desktop/electron/server/window-calls')>()
+vi.mock('../../../apps/desktop/electron/foundation/server/window-calls', async original => {
+  const real = await original<typeof import('../../../apps/desktop/electron/foundation/server/window-calls')>()
   h.overLink = real.callWindow as typeof h.overLink
   return { ...real, callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }
 })

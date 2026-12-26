@@ -15,7 +15,7 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
 import { holdTaskPage } from './held-task-page'
-import { windowAsker, windowSide } from '../../../../server/window-calls'
+import { windowAsker, windowSide } from '../../../../foundation/server/window-calls'
 import { lendTo } from '../lent-to-account'
 import { pageDialogsOf } from './browser-page-dialogs'
 import { leavingEnded, mayLeave } from './page-leaving'
@@ -59,7 +59,7 @@ function isWebPage(url: string): boolean {
 /**
  * @@@computer-tabs-window — accounts in their own processes: the tabs are in this computer's window, and so are their
  * pages. The account's process names the tab; the window borrows its page and works it with the code here, as it does
- * with no account process. Only what a script asks and what it gets back cross the link (server/window-calls.ts).
+ * with no account process. Only what a script asks and what it gets back cross the link (foundation/server/window-calls.ts).
  */
 export type ComputerPageRequest =
   | { op: 'panes'; request: ComputerPaneRequest }

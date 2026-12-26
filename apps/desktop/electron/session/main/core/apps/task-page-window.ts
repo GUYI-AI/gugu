@@ -6,7 +6,7 @@ import { liveWindowPacketChannel, liveWindowPageStateChannel } from '@shared/eve
 import { sessionAppPageForScreen } from './session-app-page-host';
 import { absent } from './app-window-link';
 import { heldTaskPage } from '../browser/held-task-page';
-import { windowAsker } from '../../../../server/window-calls';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { lendTo } from '../lent-to-account';
 
 export type TaskPageRequest =

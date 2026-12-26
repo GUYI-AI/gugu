@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({ userData: '', renderer: vi.fn(), window: vi.fn() }))
 vi.mock('electron', () => ({ app: { getPath: () => f.userData } }))
 vi.mock('../../../../apps/desktop/electron/ipc-bridge', () => ({ invokeRendererImages: f.renderer }))
-vi.mock('../../../../apps/desktop/electron/server/window-calls', async original => ({ ...await original<object>(), callWindow: f.window }))
+vi.mock('../../../../apps/desktop/electron/foundation/server/window-calls', async original => ({ ...await original<object>(), callWindow: f.window }))
 const { answerScaleImage, clearPicturesToScale, rendererScaleImage } = await import('../../../../apps/desktop/electron/imagePreview')
 
 const edge = { fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 } as const

@@ -10,7 +10,7 @@ vi.mock('./apps-root', () => ({ appsRoot: () => join(owner.root, 'apps') }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 /** The module as this process has just loaded it, and what its window answers. */
 async function load() {
-  const link = await import('./app-window-link'), calls = await import('../../../../server/window-calls');
+  const link = await import('./app-window-link'), calls = await import('../../../../foundation/server/window-calls');
   return { ...link, answers: (appPage: (request: AppWindowRequest) => unknown) => windowOverLink({ appPage }, calls) };
 }
 const fresh = () => mkdtempSync(join(tmpdir(), 'app-owner-'));

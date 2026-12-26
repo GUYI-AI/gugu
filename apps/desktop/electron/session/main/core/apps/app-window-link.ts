@@ -5,7 +5,7 @@ import { dataPath } from '@gugu/core/local/state/localData';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { isValidExtensionId } from '@shared/extensions/manifest';
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
-import { windowAsker } from '../../../../server/window-calls';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { appsRoot } from './apps-root';
 import { log } from '@main/lib/logger';
 import type { MemberChange } from '@shared/extensions/app-files-core';

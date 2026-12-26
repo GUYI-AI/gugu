@@ -13,7 +13,7 @@ import { createClipboardFamily } from '../../../../apps/desktop/electron/device-
 import { createPerfFamily } from '../../../../apps/desktop/electron/device-actions/families/perf'
 import { createWindowActions, type DeviceActionAsk } from '../../../../apps/desktop/electron/device-actions/window-actions'
 import type { ActionFamily, FamilyContext, Outcome } from '../../../../apps/desktop/electron/device-actions/catalog'
-import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
+import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/foundation/server/window-calls'
 import { ACCOUNT, accountProcess, DEVICE, TIMEOUT, windowOf } from './accountWindowRig'
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 

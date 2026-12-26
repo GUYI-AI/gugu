@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isValidExtensionId } from '@shared/extensions/manifest';
 import { placeLink } from '@shared/extensions/file-openers';
-import { windowAsker } from '../../../../server/window-calls';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { windowAppSelection } from './apps-root';
 import { deliverToApp, deliverToAppPages, deliverToChatFilePage } from './app-surface-events';
 
