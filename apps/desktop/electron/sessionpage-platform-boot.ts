@@ -1,11 +1,11 @@
 import { app } from 'electron'
 import { createLogger } from './lib/logger'
-import { keepCustomModelForwarder } from './session/main/core/agents/custom-model-forwarder'
 import { createSessionpagePlatformHooks, type SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import {
   configurePlatformCredentialRefusalSink,
   configurePlatformMembershipListener,
   configurePlatformRelayPersistence,
+  keepCustomModelForwarder,
 } from './sessionpage/sessionpage-platform-model'
 import { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import {

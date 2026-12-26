@@ -76,6 +76,7 @@ import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/rev
 import { previousModelCompaction, rewriteForSwitchedModel } from '../session/main/core/agents/model-switch-request'
 import { sessionPlatformModel } from '../session/main/core/sessions/platform-model-selection'
 import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
+export { keepCustomModelForwarder } from '../session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
