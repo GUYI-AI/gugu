@@ -10,6 +10,7 @@ import type { createMenuCloseRouting } from './menu-close-routing'
 interface DesktopMenuHostDeps {
   state: Readonly<{ mainWindow: BrowserWindow | null }>
   focusMainWindow: () => void
+  onMenuInstalled?: () => void
   menuCloseRouting: ReturnType<typeof createMenuCloseRouting>
 }
 
@@ -36,6 +37,7 @@ export function createDesktopMenuHost(deps: DesktopMenuHostDeps) {
         deps.state.mainWindow.webContents.send(menuOpenSettingsChannel.name)
       },
     })
+    deps.onMenuInstalled?.()
   }
 
   function keyboardChanged(keyboard: AppSettings['keyboard']): void {

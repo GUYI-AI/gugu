@@ -4,10 +4,15 @@ import { windowControlsPath } from './foundation/mac-native'
 import { SIDEBAR_TRAFFIC_LIGHT_POSITION, sidebarTrafficLightPosition } from '@shared/window-chrome-native'
 import { createLogger } from './lib/logger'
 
-type NativeControls = { setSpacing(handle: Buffer, margin: number, reduction: number): void }
+type NativeControls = {
+  setSpacing(handle: Buffer, margin: number, reduction: number): void
+  bundleIcon(): Buffer
+  restoreBundleIcon(png: Buffer): boolean
+  setAppMenuTitle(title: string): void
+}
 let nativeControls: NativeControls | null | undefined
 
-function loadNativeControls(): NativeControls | null {
+export function loadNativeControls(): NativeControls | null {
   if (nativeControls !== undefined) return nativeControls
   try {
     nativeControls = createRequire(import.meta.url)(windowControlsPath(app)) as NativeControls

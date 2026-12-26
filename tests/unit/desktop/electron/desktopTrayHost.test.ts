@@ -5,10 +5,10 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { formatBadgeCount, OVERLAY_BADGE_SIZE } from '../../../../apps/desktop/electron/tray-badge'
 
-function loadTrayWiring(platform: NodeJS.Platform) {
+function loadTrayWiring(platform: NodeJS.Platform, distributor = false) {
   const app = { getAppPath: () => '/fixture/app', setBadgeCount: vi.fn(), quit: vi.fn() }
   const focusMainWindow = vi.fn()
-  const mainWindow = { isDestroyed: () => false, setOverlayIcon: vi.fn() }
+  const mainWindow = { isDestroyed: () => false, setIcon: vi.fn(), setOverlayIcon: vi.fn() }
   const nativeTheme = { shouldUseDarkColors: false, on: vi.fn<(_event: string, _cb: () => void) => void>() }
   const tray = {
     setToolTip: vi.fn(), setContextMenu: vi.fn(), setTitle: vi.fn(), setImage: vi.fn(),
@@ -27,7 +27,7 @@ function loadTrayWiring(platform: NodeJS.Platform) {
     buildOverlayBadgeBitmap,
     process: { platform },
     paintBadgeOnBitmap: vi.fn(),
-    hostCopy: () => ({ tray: { tooltip: 'App', show: 'Show', quit: 'Quit' } }),
+    hostCopy: () => ({ tray: { tooltip: 'App', show: distributor ? 'Show App' : 'Show', quit: distributor ? 'Quit App' : 'Quit' } }),
     Menu: { buildFromTemplate: (template: unknown) => template },
     Tray: vi.fn(function () { return tray }),
   }
@@ -41,6 +41,7 @@ function loadTrayWiring(platform: NodeJS.Platform) {
     exports: {},
     options: {
       state: { mainWindow },
+      appearance: () => distributor ? { name: 'Pine', icon: { resize: () => nativeImage.createFromPath('Pine.ico') } } : null,
       focusMainWindow,
       setDockBadge: app.setBadgeCount,
       setTaskbarBadge: (_window: typeof mainWindow, icon: unknown, label: string) => mainWindow.setOverlayIcon(icon, label),
@@ -56,6 +57,20 @@ function loadTrayWiring(platform: NodeJS.Platform) {
 }
 
 describe('desktop tray wiring', () => {
+  it('keeps the installed Windows icon through badge and theme changes', () => {
+    const f = loadTrayWiring('win32', true)
+    f.host.startTray()
+    f.host.setUnreadChatMessages(1)
+    f.nativeTheme.on.mock.calls[0]![1]()
+    f.host.refreshTrayChrome()
+    expect(f.mainWindow.setIcon).toHaveBeenCalledOnce()
+    expect(f.tray.setToolTip).toHaveBeenLastCalledWith('Pine')
+    expect(f.tray.setContextMenu).toHaveBeenLastCalledWith([
+      expect.objectContaining({ label: 'Show Pine' }), { type: 'separator' }, expect.objectContaining({ label: 'Quit Pine' }),
+    ])
+    expect(f.nativeImage.createFromPath.mock.calls.map(([path]) => path)).toEqual(['Pine.ico', 'Pine.ico', 'Pine.ico'])
+  })
+
   it('uses the macOS template icon and keeps Dock count and status-bar text in sync', () => {
     const f = loadTrayWiring('darwin')
     f.host.setUnreadChatMessages(128)
