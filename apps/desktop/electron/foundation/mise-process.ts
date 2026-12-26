@@ -1,5 +1,5 @@
-import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import type { InstallProgressReport } from '@gugu/session-core/deps';
+import { runProgram } from './run-program';
 
 // eslint-disable-next-line no-control-regex -- Mise emits ANSI SGR sequences that begin with the escape character.
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]/g;
@@ -103,15 +103,6 @@ export function miseLineActivity(line: string): string {
 }
 
 /**
- * 正在跑的 mise(各自一个进程组,`detached`):实例被信号停掉时主进程直接退出,组不会跟着走 —— 由 main.ts 的原生腿回收
- * 同步收掉,❌ 留成孤儿(首启的 `mise install` 没有时限,还占着从主进程继承来的调试端口)。
- */
-const running = new Set<OwnedChild>();
-export function killAllMiseProcessesSync(): void {
-  for (const owned of running) owned.kill('SIGKILL');
-}
-
-/**
  * Deadline for every mise command except `install` (which has its own idle watchdog). These commands work on local
  * files only, but the first launch of the bundled mise.exe (106 MB) on Windows waits for Defender to scan it: 13 s
  * and 32 s on a clean Windows 11 machine, with MsMpEng busy for 9 s and 24 s, against 0.1-0.2 s for every later
@@ -119,54 +110,32 @@ export function killAllMiseProcessesSync(): void {
  */
 export const MISE_COMMAND_TIMEOUT_MS = 120_000;
 
-/** Direct process execution; cancellation waits for the owned process tree to terminate. */
-export function runMiseProcess(command: string, args: string[], options: {
+/** Run one mise command to its end; cancellation waits for the whole process tree to stop. */
+export async function runMiseProcess(command: string, args: string[], options: {
   cwd: string;
   env: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   onOutput?: (line: string) => void;
 }): Promise<string> {
-  options.signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const owned = spawnOwnedChild(command, args, {
-      cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-      onError: (error) => { options.signal?.removeEventListener('abort', abort); reject(error); },
-    });
-    const child = owned.child;
-    running.add(owned);
-    let stdout = '';
-    let stderr = '';
-    let pendingLine = '';
-    let kill: Promise<void> | undefined;
-    const abort = () => {
-      if (!child.pid || kill) return;
-      kill = owned.stop({ graceMs: 0 });
-      void kill.catch(reject);
-    };
-    options.signal?.addEventListener('abort', abort, { once: true });
-    if (options.signal?.aborted) abort();
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      stderr += chunk;
-      pendingLine += chunk;
-      const lines = pendingLine.split(/\r?\n/);
-      pendingLine = lines.pop() ?? '';
-      for (const line of lines) options.onOutput?.(line);
-    });
-    child.once('close', (code) => {
-      running.delete(owned);
-      options.signal?.removeEventListener('abort', abort);
-      if (pendingLine) options.onOutput?.(pendingLine);
-      void (async () => {
-        if (kill) await kill;
-        options.signal?.throwIfAborted();
-        if (code !== 0) {
-          const { cause, log } = miseFailure(stderr);
-          const fallback = 'mise exited with code ' + code;
-          throw new MiseCommandError(cause ?? (log || fallback), log || stderr.trim() || fallback);
-        }
-        return stdout.trim();
-      })().then(resolve, reject);
-    });
+  const { cwd, env, signal, onOutput } = options;
+  let pendingLine = '';
+  const onStderr = onOutput && ((chunk: string) => {
+    const lines = (pendingLine + chunk).split(/\r?\n/);
+    pendingLine = lines.pop() ?? '';
+    for (const line of lines) onOutput(line);
   });
+  try {
+    const { stdout } = await runProgram(command, args, { cwd, env, signal, onStderr, maxBuffer: Infinity });
+    signal?.throwIfAborted();
+    return stdout.trim();
+  } catch (error) {
+    const { code, stderr, spawnErrorCode } = error as { code?: number | null; stderr?: string; spawnErrorCode?: string | null };
+    // Anything but a mise that ran and failed (cancelled, not started, a thread that died) is reported as it is.
+    if (signal?.aborted || stderr === undefined || spawnErrorCode !== undefined) throw error;
+    const { cause, log } = miseFailure(stderr);
+    const fallback = 'mise exited with code ' + code;
+    throw new MiseCommandError(cause ?? (log || fallback), log || stderr.trim() || fallback);
+  } finally {
+    if (pendingLine) onOutput?.(pendingLine);
+  }
 }

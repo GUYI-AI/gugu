@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSurfaceEvent } from '@shared/extensions/app-surface';
 import type { BridgeCaller } from './app-bridge';
 import { closeProgramResources } from './program-resource-lifetime';
@@ -12,6 +12,7 @@ vi.mock('electron', () => ({
   BrowserWindow: class extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), { id: 700 + f.windows.length, setWindowOpenHandler: vi.fn() });
     destroyed = false; visible = false; above: string[] = []; bounds: unknown;
+    static getAllWindows = () => f.windows;
     constructor() { super(); f.windows.push(this); }
     setContentProtection() {} setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {}
     loadURL = async () => { await f.loading; }; isDestroyed = () => this.destroyed; isVisible = () => this.visible;
@@ -31,7 +32,7 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./app-bridge', () => ({ openAppSurfaceHere: async (input: never) => (await import('./app-surface-host')).openAppSurface(f.bridge, input) }));
 
 const { createInstalledAppSurfaces } = await import('./app-surface-host');
-const { answerAppSurfaceRequest, appSurfaceWindow, setAppSurfaceWindow } = await import('./app-surface-window');
+const { answerAppSurfaceRequest, appSurfaceWindow, otherWindowsInUse, setAppSurfaceWindow } = await import('./app-surface-window');
 const { takeBack } = await import('../lent-to-account');
 type Window = EventEmitter & { visible: boolean; destroyed: boolean; above: string[]; bounds: unknown; webContents: EventEmitter & { id: number }; destroy(): void };
 const surfaces = createInstalledAppSurfaces(f.bridge), bounds = { x: 0, y: 40, width: 236, height: 44 };
@@ -104,4 +105,45 @@ it('tells the App when the window goes away', async () => {
   const id = await open();
   gone.reject(Object.assign(new Error('The window closed its link'), { code: 'window_absent' }));
   await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ id, type: 'closed' }));
+});
+
+describe('while Computer Use is used, windows behind this one keep being drawn', () => {
+  const shown = (opacity: number) => { const win = { opacity, getOpacity: () => win.opacity, setOpacity: (value: number) => { win.opacity = value; } }; f.windows.push(win); return win; };
+  const on = (platform: string) => vi.spyOn(process, 'platform', 'get').mockReturnValue(platform as NodeJS.Platform);
+  const asks = (account: string) => setAppSurfaceWindow(async request => copy(await answerAppSurfaceRequest(copy(request), account)));
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it.each(['this process', 'the account\'s process'])('from %s: every window on screen, until 30 seconds without another use', async (from) => {
+    on('darwin'); if (from === 'this process') setAppSurfaceWindow(null);
+    const main = shown(1), popOut = shown(1), leaving = shown(0), now = () => [main.opacity, popOut.opacity, leaving.opacity];
+    await otherWindowsInUse();
+    expect(now()).toEqual([0.999, 0.999, 0]);
+    await vi.advanceTimersByTimeAsync(29_000);
+    await otherWindowsInUse();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(now()).toEqual([0.999, 0.999, 0]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(now()).toEqual([1, 1, 0]);
+  });
+  it('ends with the last of two accounts, whichever process is gone by then', async () => {
+    on('darwin'); const main = shown(1);
+    asks('account-a'); await otherWindowsInUse();
+    await vi.advanceTimersByTimeAsync(20_000);
+    asks('account-b'); await otherWindowsInUse(); takeBack('account-a');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(main.opacity).toBe(0.999);
+    takeBack('account-b');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(main.opacity).toBe(1);
+  });
+  it.each(['win32', 'linux'])('leaves %s alone', async (platform) => {
+    on(platform); const main = shown(1);
+    await otherWindowsInUse();
+    expect(main.opacity).toBe(1);
+  });
+  it('does not fail the call when the window is gone', async () => {
+    on('darwin'); setAppSurfaceWindow(async () => { throw new Error('The window closed its link'); });
+    await expect(otherWindowsInUse()).resolves.toBeUndefined();
+  });
 });

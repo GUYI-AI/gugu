@@ -48,9 +48,12 @@ const STOPPED_BY_MS = 30_000
 export const unlessStopping = () => new Promise<void>(resolve => { setTimeout(resolve, STOPPED_BY_MS).unref?.() })
 /** Allowed, and nobody is left who knows how it ended: the window or the process that ran it is gone. */
 export const RUN_RESULT_LOST = '咕咕切换了账号、重启过，或者和它的窗口断开了，没有等到命令的结果。它可能已经跑了一部分：先查清楚，再决定要不要重新请求。'
-/** The command may start from here on: should this process stop, its Agent is told that part of it may have run. */
-export async function passwordRunStarting(requestId: string): Promise<void> {
-  (await loadOpenPasswordRequests()).passwordRunStarting(requestId)
+/** The command may start from here on: should this process stop, its Agent is told that part of it may have run. Every
+ * surface showing its Ask says it is running, also one without the vault. */
+export async function passwordRunStarting(sessionId: string, requestId: string): Promise<void> {
+  const [{ passwordRunStarting: remember }, { amend }] = await Promise.all([loadOpenPasswordRequests(), loadAsks()])
+  remember(requestId)
+  amend(sessionId, requestId, { running: true })
 }
 
 /** The request has its outcome (or ended): its Ask leaves every surface. */

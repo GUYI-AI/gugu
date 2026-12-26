@@ -13,6 +13,7 @@ import { revokeAppProgramAccess, withAppProgramAccess } from '../session-extensi
 import { programRuntimePath } from './app-runtime-dir';
 import { PROGRAM_CALL_META_KEY, WORKSPACE_OWNER_TIME_ZONE_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { getLocalTimeZone } from '@shared/core/automations/timezone';
+import { otherWindowsInUse } from './app-surface-window';
 import { recordLiveWindowActivity } from './live-window-activity';
 import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
@@ -583,6 +584,7 @@ async function use<T>(program: AppProgram, signal: AbortSignal, work: (client: C
     if (instance.stopping) throw new Error('App program access was revoked');
     release = call ? instance.transport.surface?.hand(call.id, call.agent ?? null, call.handed, call.handedChats, call.sessionId, call.callerKind ?? 'agent', signal) : undefined;
     if (call?.agent && call.sessionId && call.callerKind !== 'person') recordLiveWindowActivity(call.sessionId, program.extensionId);
+    if (call && program.extensionId === 'computer-use') await otherWindowsInUse();
     return await work(instance.client);
   } finally {
     await release?.();
