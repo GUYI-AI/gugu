@@ -15,6 +15,7 @@ function setup() {
   }) => {})
   const live = { locked: false, settings: 'Settings' }
   const globals = {
+    process: { platform: 'linux' },
     childFrameName: vi.fn(() => 'pop'), ipcMain, applyApplicationMenu, state: { mainWindow: win },
     focusMainWindow: vi.fn(), createMenuCloseRouting: () => menuCloseRouting,
     menuCloseChannel: { name: 'close' }, menuCloseHandlerChannel: { name: 'claim' }, menuOpenSettingsChannel: { name: 'settings' },

@@ -27,3 +27,57 @@
     ${EndIf}
   ${EndIf}
 !macroend
+
+# The per-user distributor wrapper leaves exactly one <display name>.ico outside
+# the installation tree. Resolve it before taking the shortcut snapshots and
+# before the first registry write. Upgrades run this same stock installer.
+!macro customInstallAppearance
+  Var /GLOBAL guguLinkName
+  Var /GLOBAL guguDisplayName
+  Var /GLOBAL guguDisplayIcon
+  Var /GLOBAL guguLinkIcon
+  StrCpy $guguLinkName "${SHORTCUT_NAME}"
+  StrCpy $guguDisplayName "${UNINSTALL_DISPLAY_NAME}"
+  StrCpy $guguLinkIcon "$appExe"
+  !ifdef UNINSTALLER_ICON
+    StrCpy $guguDisplayIcon "$INSTDIR\uninstallerIcon.ico"
+  !else
+    StrCpy $guguDisplayIcon "$appExe,0"
+  !endif
+  ${If} $installMode != "all"
+    FindFirst $R0 $R1 "$LOCALAPPDATA\gugu-partner\*.ico"
+    ${If} $R1 != ""
+      FindNext $R0 $R2
+      FindClose $R0
+      ${If} $R2 != ""
+        Abort "Multiple distributor icons in $LOCALAPPDATA\gugu-partner"
+      ${EndIf}
+      StrCpy $guguLinkName $R1 -4
+      StrCpy $guguDisplayName $guguLinkName
+      StrCpy $guguLinkIcon "$LOCALAPPDATA\gugu-partner\$R1"
+      StrCpy $guguDisplayIcon $guguLinkIcon
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+  !define /redef SHORTCUT_NAME "$guguLinkName"
+  !define /redef UNINSTALL_DISPLAY_NAME "$guguDisplayName"
+  !define INSTALL_DISPLAY_ICON "$guguDisplayIcon"
+  !define INSTALL_LINK_ICON "$guguLinkIcon"
+!macroend
+
+# The stock uninstaller removes both shortcuts by their registered name.
+# Only remove our own icon. Do not recurse into a directory outside the app.
+!macro customUnInstall
+  ${IfNot} ${isUpdated}
+  ${AndIf} $installMode != "all"
+    FindFirst $R0 $R1 "$LOCALAPPDATA\gugu-partner\*.ico"
+    ${If} $R1 != ""
+      FindClose $R0
+      ${If} $R1 == "$oldShortcutName.ico"
+        Delete "$LOCALAPPDATA\gugu-partner\$R1"
+        RMDir "$LOCALAPPDATA\gugu-partner"
+      ${EndIf}
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend

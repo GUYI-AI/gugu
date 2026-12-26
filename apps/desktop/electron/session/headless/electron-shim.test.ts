@@ -153,7 +153,7 @@ function shimGaps(shim: Record<string, unknown>, used: Map<string, string[]>): s
     if (RENDERER_ONLY.has(exported) || key in WINDOW_ONLY) continue
     const object = shim[exported] as Record<string, unknown> | undefined
     // `in` first: a getter answers only inside the process that has its launcher facts (app.isPackaged). The server's
-    // app is a proxy whose extras only its get trap knows.
+    // app exposes its extra members through both the has and get traps.
     if (object === undefined || !(member in object) && Reflect.get(object, member) === undefined) gaps.push(`${key} (${used.get(key)![0]})`)
   }
   return gaps.sort()
@@ -179,6 +179,14 @@ describe('electron shims: every member main reads', () => {
     expect([...electronMembersIn(`const electron = await import('electron')\nelectron.app.quit()`)]).toEqual(['app.quit'])
     expect([...electronMembersIn(`import { app } from 'electron'\nwatch(app)\napp.quit()`)]).toEqual(['app.quit'])
     expect([...electronMembersIn(`import { app } from 'electron'\nconst f = (app: App) => app.quit()`)]).toEqual([])
+  })
+
+  it('distinguishes server-only declarations from missing app members without calling getters', async () => {
+    const { app } = await import('../../server/server-electron-shim')
+    expect('dock' in app).toBe(true)
+    expect(app.dock).toBeUndefined()
+    expect('isPackaged' in app).toBe(true)
+    expect('nonexistentMember' in app).toBe(false)
   })
 
   it('the server shim has every member main reads', async () => {
