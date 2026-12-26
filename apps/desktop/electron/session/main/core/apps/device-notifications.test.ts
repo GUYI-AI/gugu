@@ -53,6 +53,27 @@ describe('device banners use the shared task preferences and limiter', () => {
     expect(instances).toEqual([]);
   });
 
+  it('a window whose accounts run in their own processes shows it as the account it shows has set, not from data of its own', async () => {
+    const [{ setWindowWorkspaceRequest }, { selectWindowApps }] = await Promise.all([import('./app-workspace-account'), import('./apps-root')]);
+    vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+    vi.stubEnv('GUGU_SERVER_MODE', '0');
+    const ask = vi.fn(async () => ({ enabled: true, sound: false }) as unknown);
+    try {
+      await expect(showDeviceNotification('Review', 'Question')).rejects.toThrow('No account');
+      setWindowWorkspaceRequest(ask);
+      selectWindowApps('a');
+      expect(await showDeviceNotification('Review', 'Question')).toEqual({ shown: true });
+      expect(shown).toEqual([expect.objectContaining({ title: 'Review', silent: true })]);
+      ask.mockResolvedValue({ enabled: false, sound: true });
+      expect(await showDeviceNotification('Review', 'Question')).toEqual({ shown: false });
+      expect(ask).toHaveBeenCalledWith({ kind: 'notifications', accountId: 'a' });
+    } finally {
+      setWindowWorkspaceRequest(null);
+      selectWindowApps(null);
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('rejects a missing host injection rather than touching Electron support', async () => {
     vi.resetModules();
     const { showDeviceNotification: unwired } = await import('./app-notifications');

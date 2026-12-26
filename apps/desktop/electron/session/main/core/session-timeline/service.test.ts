@@ -128,11 +128,12 @@ vi.mock('../sessions/session-conversation-activity', () => ({ nativeConversation
 
 
 // The session index has tests of its own (session-index.db.test.ts); here the timelines it follows are fakes.
-const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0) }));
+const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0), fold: vi.fn(async () => {}) }));
 vi.mock('../session-index/session-index', () => ({
   followSessionIndex: () => () => {},
   prepareSessionIndex: index.prepare,
   indexedTurnCount: index.count,
+  indexFoldedRecord: index.fold,
 }));
 vi.mock('@main/db/client', () => ({
   db: {
@@ -547,6 +548,21 @@ describe('session timeline service', () => {
     const opened = await service.snapshot({ conversationId: 'conv-1' });
     expect(opened.ok).toBe(true);
     await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+  });
+
+  it('an open timeline without a turn asks the record as it is now, and a record that cannot be read is not "never ran"', async () => {
+    const { timeline } = makeTimeline();
+    const base = await timeline.getSnapshot();
+    timeline.getSnapshot = async () => ({ ...base, turns: [] });
+    service.setSessionTimelineFactory(async () => timeline);
+    expect((await service.snapshot({ conversationId: 'conv-1' })).ok).toBe(true);
+
+    index.count.mockReturnValue(0);
+    index.fold.mockImplementationOnce(async () => { index.count.mockReturnValue(1); });
+    await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+    index.count.mockReturnValue(0);
+    index.fold.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(service.sessionHasRecordedTurn('conv-1')).rejects.toThrow('database is locked');
   });
 
   it('a reader that merges terminals by id gets only the changed ones and ends up holding what the whole list says', async () => {
@@ -2623,6 +2639,18 @@ describe('session timeline service', () => {
       expect(state.hostWaits.at(-1)).toEqual({ sessionId: 'conv-1', id: 'host-ask:agent-question:async', open: false, waitKind: 'question' });
       expect(await service.respond({ conversationId: 'conv-1', itemId: 'agent-question:async', kind: 'question', answers: [{ selected: ['one'] }], by: 'desktop' }))
         .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+    });
+
+    it.each(['session:archived', 'session:deleted'] as const)('on %s, withdraws what its agent asked the person for, and no other session\'s', async event => {
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      state.rows = [row({ runtime: 'acp' }), row({ id: 'conv-2', runtime: 'acp' })];
+      const request = { itemId: 'password:1', kind: 'permission' as const, title: 'Fill?', options: [], origin: { source: 'password' as const, payload: {} } };
+      const [gone, other] = ['conv-1', 'conv-2'].map(id => asks.ask(id, request, { signal: new AbortController().signal }));
+      const { sessionEvents } = await import('../sessions/session-events');
+      sessionEvents._emit(event, 'conv-1');
+      await expect(gone).resolves.toBe('withdrawn');
+      expect(await settled(other!)).toBe('still asked');
+      asks.withdrawAll('conv-2', 'password');
     });
 
     it('leaves a host question pending when sent only an option identifier', async () => {

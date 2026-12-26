@@ -327,21 +327,20 @@ private func labelConstant(_ text: String?, _ kind: LabelKind) -> String? {
 private struct ScalarField {
     let param: String
     let key: String
-    let zh: String
     let get: (CNContact) -> String
     let set: (CNMutableContact, String) -> Void
 }
 
 private func scalarFields() -> [ScalarField] {
     [
-        ScalarField(param: "firstName", key: CNContactGivenNameKey, zh: "名", get: { $0.givenName }, set: { $0.givenName = $1 }),
-        ScalarField(param: "lastName", key: CNContactFamilyNameKey, zh: "姓", get: { $0.familyName }, set: { $0.familyName = $1 }),
-        ScalarField(param: "middleName", key: CNContactMiddleNameKey, zh: "中间名", get: { $0.middleName }, set: { $0.middleName = $1 }),
-        ScalarField(param: "nickname", key: CNContactNicknameKey, zh: "昵称", get: { $0.nickname }, set: { $0.nickname = $1 }),
-        ScalarField(param: "organization", key: CNContactOrganizationNameKey, zh: "公司", get: { $0.organizationName }, set: { $0.organizationName = $1 }),
-        ScalarField(param: "jobTitle", key: CNContactJobTitleKey, zh: "职位", get: { $0.jobTitle }, set: { $0.jobTitle = $1 }),
-        ScalarField(param: "department", key: CNContactDepartmentNameKey, zh: "部门", get: { $0.departmentName }, set: { $0.departmentName = $1 }),
-        ScalarField(param: "note", key: CNContactNoteKey, zh: "备注", get: { $0.note }, set: { $0.note = $1 }),
+        ScalarField(param: "firstName", key: CNContactGivenNameKey, get: { $0.givenName }, set: { $0.givenName = $1 }),
+        ScalarField(param: "lastName", key: CNContactFamilyNameKey, get: { $0.familyName }, set: { $0.familyName = $1 }),
+        ScalarField(param: "middleName", key: CNContactMiddleNameKey, get: { $0.middleName }, set: { $0.middleName = $1 }),
+        ScalarField(param: "nickname", key: CNContactNicknameKey, get: { $0.nickname }, set: { $0.nickname = $1 }),
+        ScalarField(param: "organization", key: CNContactOrganizationNameKey, get: { $0.organizationName }, set: { $0.organizationName = $1 }),
+        ScalarField(param: "jobTitle", key: CNContactJobTitleKey, get: { $0.jobTitle }, set: { $0.jobTitle = $1 }),
+        ScalarField(param: "department", key: CNContactDepartmentNameKey, get: { $0.departmentName }, set: { $0.departmentName = $1 }),
+        ScalarField(param: "note", key: CNContactNoteKey, get: { $0.note }, set: { $0.note = $1 }),
     ]
 }
 
@@ -459,22 +458,44 @@ private struct ContactEdit {
     }
 }
 
-/// 改完之后旧的里面有、新的里面没了的东西(给人看的中文,一项一条)。
-private func lostData(old: CNContact, new: CNContact) -> [String] {
+/// The texts of the question, sent with the request in the App's language (`deviceQuestions.contacts`, host-localization.ts).
+private struct QuestionTexts {
+    private let texts: [String: Any]
+    init(_ p: Params) throws {
+        guard let texts = p.object("questions") else { throw HelperError.invalid("questions is required") }
+        self.texts = texts
+    }
+
+    /// One text with its `{name}` placeholders filled; a missing text or value is a wiring error.
+    func callAsFunction(_ key: String, _ values: [String: String] = [:]) throws -> String {
+        guard let template = texts[key] as? String else { throw HelperError.failed("question text is missing: \(key)") }
+        var out = "", rest = template[...]
+        while let open = rest.firstIndex(of: "{"), let close = rest[open...].firstIndex(of: "}") {
+            let name = String(rest[rest.index(after: open)..<close])
+            guard let value = values[name] else { throw HelperError.failed("question text \(key) is missing {\(name)}") }
+            out += rest[..<open] + value
+            rest = rest[rest.index(after: close)...]
+        }
+        return out + rest
+    }
+}
+
+/// What the old contact has and the changed one does not, for the person to read, one entry each.
+private func lostData(old: CNContact, new: CNContact, _ ask: QuestionTexts) throws -> [String] {
     var lost: [String] = []
     for f in scalarFields() {
-        if let before = field(old, f.key, f.get), field(new, f.key, f.get) == nil { lost.append("\(f.zh)「\(before.prefix(40))」") }
+        if let before = field(old, f.key, f.get), field(new, f.key, f.get) == nil { lost.append(try ask("lostText", ["field": ask(f.param), "value": String(before.prefix(40))])) }
     }
-    func diff<T>(_ key: String, _ zh: String, _ list: (CNContact) -> [T], _ norm: (T) -> String, _ show: (T) -> String) {
+    func diff<T>(_ key: String, _ field: String, _ list: (CNContact) -> [T], _ norm: (T) -> String, _ show: (T) -> String) throws {
         guard old.isKeyAvailable(key), new.isKeyAvailable(key) else { return }
         let keep = Set(list(new).map(norm))
-        for item in list(old) where !keep.contains(norm(item)) { lost.append("\(zh) \(show(item))") }
+        for item in list(old) where !keep.contains(norm(item)) { lost.append(try ask("lostItem", ["field": ask(field), "value": show(item)])) }
     }
-    diff(CNContactEmailAddressesKey, "邮箱", { $0.emailAddresses }, { ($0.value as String).lowercased() }, { $0.value as String })
-    diff(CNContactPhoneNumbersKey, "电话", { $0.phoneNumbers }, { digitsOf($0.value.stringValue) }, { $0.value.stringValue })
-    diff(CNContactPostalAddressesKey, "地址", { $0.postalAddresses }, { squash(addressLine($0.value)) }, { addressLine($0.value) })
-    diff(CNContactUrlAddressesKey, "网址", { $0.urlAddresses }, { ($0.value as String).lowercased() }, { $0.value as String })
-    if old.isKeyAvailable(CNContactBirthdayKey), let before = dayText(old.birthday), dayText(new.birthday) == nil { lost.append("生日 \(before)") }
+    try diff(CNContactEmailAddressesKey, "email", { $0.emailAddresses }, { ($0.value as String).lowercased() }, { $0.value as String })
+    try diff(CNContactPhoneNumbersKey, "phone", { $0.phoneNumbers }, { digitsOf($0.value.stringValue) }, { $0.value.stringValue })
+    try diff(CNContactPostalAddressesKey, "address", { $0.postalAddresses }, { squash(addressLine($0.value)) }, { addressLine($0.value) })
+    try diff(CNContactUrlAddressesKey, "url", { $0.urlAddresses }, { ($0.value as String).lowercased() }, { $0.value as String })
+    if old.isKeyAvailable(CNContactBirthdayKey), let before = dayText(old.birthday), dayText(new.birthday) == nil { lost.append(try ask("lostItem", ["field": ask("birthday"), "value": before])) }
     return lost
 }
 
@@ -483,11 +504,12 @@ private func save(_ store: CNContactStore, _ request: CNSaveRequest, id: String?
 }
 
 /// 问句里点名用:「张三(Acme · 138 0000 0000)」。
-private func whoText(_ c: CNContact) -> String {
+private func whoText(_ c: CNContact, _ ask: QuestionTexts) throws -> String {
     var bits: [String] = []
     if let org = field(c, CNContactOrganizationNameKey, { $0.organizationName }), org != contactDisplayName(c) { bits.append(org) }
     if c.isKeyAvailable(CNContactPhoneNumbersKey), let phone = c.phoneNumbers.first { bits.append(phone.value.stringValue) } else if c.isKeyAvailable(CNContactEmailAddressesKey), let email = c.emailAddresses.first { bits.append(email.value as String) }
-    return "「\(contactDisplayName(c))」" + (bits.isEmpty ? "" : "（\(bits.joined(separator: "，"))）")
+    let name = contactDisplayName(c)
+    return try bits.isEmpty ? ask("who", ["name": name]) : ask("whoDetailed", ["name": name, "about": bits.joined(separator: ask("detailSeparator"))])
 }
 
 func registerContacts(_ r: Router) {
@@ -575,9 +597,10 @@ func registerContacts(_ r: Router) {
                 return true
             }
             if !same.isEmpty {
-                let list = same.prefix(3).map(whoText).joined(separator: "、")
+                let ask = try QuestionTexts(p)
+                let list = try same.prefix(3).map { try whoText($0, ask) }.joined(separator: ask("separator"))
                 throw HelperError.confirm(
-                    "通讯录里已经有 \(same.count) 位「\(contactDisplayName(contact))」：\(list)。还要再新建一个同名联系人吗？",
+                    try ask("exists", ["count": String(same.count), "name": contactDisplayName(contact), "list": list]),
                     details: ["existing": same.prefix(10).map(contactSummary), "hint": "To change the existing contact use contacts.update with its id; resend with confirmed: true only if the person wants a second contact."])
             }
         }
@@ -599,11 +622,12 @@ func registerContacts(_ r: Router) {
         if contact.givenName.isEmpty, contact.familyName.isEmpty, contact.organizationName.isEmpty {
             throw HelperError.invalid("The contact would be left without firstName, lastName and organization; keep at least one")
         }
-        let lost = lostData(old: old, new: contact)
+        let ask = try QuestionTexts(p)
+        let lost = try lostData(old: old, new: contact, ask)
         if !lost.isEmpty, p.bool("confirmed") != true {
-            let shown = lost.prefix(8).joined(separator: "、") + (lost.count > 8 ? " 等 \(lost.count) 项" : "")
+            let shown = try lost.prefix(8).joined(separator: ask("separator")) + (lost.count > 8 ? ask("updateMore", ["count": String(lost.count)]) : "")
             throw HelperError.confirm(
-                "修改\(whoText(old))会删掉：\(shown)。确定吗？",
+                try ask("update", ["who": whoText(old, ask), "lost": shown]),
                 details: ["contact": contactSummary(old), "removes": lost, "hint": "emails / phones / addresses / urls replace the whole list. To add an entry, pass the existing entries too (see contacts.get). Resend with confirmed: true only if the person agrees to remove these."])
         }
         let request = CNSaveRequest()
@@ -619,7 +643,8 @@ func registerContacts(_ r: Router) {
         let contact = try loadContact(store, id, summaryKeys())
         let name = contactDisplayName(contact)
         if p.bool("confirmed") != true {
-            throw HelperError.confirm("要从这台电脑的通讯录里删除\(whoText(contact))吗？删除后无法撤销。", details: ["contact": contactSummary(contact)])
+            let ask = try QuestionTexts(p)
+            throw HelperError.confirm(try ask("delete", ["who": whoText(contact, ask)]), details: ["contact": contactSummary(contact)])
         }
         guard let mutable = contact.mutableCopy() as? CNMutableContact else { throw HelperError.failed("Contacts did not give an editable copy of \(id)") }
         let request = CNSaveRequest()

@@ -4,7 +4,8 @@ import { join } from 'node:path'
  * @@@local-data - What Gugu keeps on this computer, whose it is, and where: the one list. Whatever reads, writes or moves
  * one of these takes its path from `homePath` / `dataPath`, so a name that is not listed does not compile.
  * - `HOME` is the Gugu home (GUGU_HOME). The machine has one (`~/.gugu`); an account's process has its own
- *   (`accounts/<id>/home`), into which the window carries once what the machine's had (account-home-carry.ts).
+ *   (`accounts/<id>/home`), into which the window carries once what the machine's had (account-home-carry.ts,
+ *   window-data-carry.ts).
  * - `DATA` is the data folder (Electron's userData). The window has one; an account's process has `accounts/<id>`.
  *   An account's sessions there are named in session-layout.ts, its sign-in and locks in server/server-layout.ts and beside.
  * Whose it is:
@@ -24,7 +25,6 @@ export const HOME = {
   'assistant-panel-body-failures': 'account',
   'assistant-resource-state': 'account',
   backups: 'account',
-  bots: 'account',
   'capability-reports': 'account',
   'connection-operations': 'account',
   'expert-skills': 'account',
@@ -39,15 +39,14 @@ export const HOME = {
   'integration-tools': 'account',
   'machine-id': 'account',
   'platform-access': 'account',
-  private: 'account',
   'private-service-permissions': 'account',
   'reaped-agents.json': 'account',
   'runtime-fork-ownership': 'account',
   'skill-library': 'account',
   'task-funding': 'account',
   'taskpage-agent-archival-sync.json': 'account',
-  // Read and deleted by the terminal it starts; the app clears the rest when it starts.
-  'terminal-starts': 'account',
+  // Every file by its content's hash, and some are nowhere else. Carried with the window's data, for its size.
+  'file-store': 'account',
 
   // One per harness, not per account: account processes use the machine's where it is (config-root.ts @@@agent-homes-shared).
   'agent-homes': 'computer',
@@ -55,6 +54,12 @@ export const HOME = {
   'desktop-user-data-path': 'computer',
   'device-runtime-owner.json': 'computer',
   devices: 'computer',
+  // The person's scripts have the path of a bot's key.
+  bots: 'computer',
+  // The password vault, which only the window opens; each account has its folder in it.
+  private: 'computer',
+  // Read and deleted by the terminal it starts; the app clears the rest when it starts.
+  'terminal-starts': 'computer',
 
   'acp-bridges': 'again',
   agents: 'again',
@@ -63,7 +68,6 @@ export const HOME = {
   'capability-packages': 'again',
   'engine-pids': 'again',
   // Can run to gigabytes. The account closure counts the last three as caches too (desktop-account-closure.ts).
-  'file-store': 'again',
   'file-cache': 'again',
   attachments: 'again',
   'device-reads': 'again',
@@ -94,6 +98,7 @@ export const DATA = {
   'account-processes': 'computer',
   'account-sign-outs': 'computer',
   accounts: 'computer',
+  'accounts-before.json': 'computer',
   'app-state.json': 'computer',
   'cloud-browser': 'computer',
   'device-action-grants.json': 'computer',
@@ -131,6 +136,7 @@ export const DATA = {
   'extension-market': 'again',
   'extension-sessions': 'again',
   migrations: 'again',
+  'pictures-to-scale': 'again',
   'project-kind-migration.json': 'again',
   run: 'again',
   'session-journal-export.done': 'again',

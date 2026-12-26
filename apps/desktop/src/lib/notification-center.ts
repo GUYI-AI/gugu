@@ -5,14 +5,15 @@
  * of the same thing is a new entry under its own key. The rules:
  * - In the bell: a card put off the deck, each failure or wait of an agent (its host's journal, needsYou/agentEventFeed.ts),
  *   new devices asking for the passwords, what 「新的请求」 holds for you to decide (friend requests, group invitations, join
- *   requests to groups you manage), and event toasts (the tiers `notices.tsx` logs as read: error, warning, destructive).
+ *   requests to groups you manage), the requests of an organization the account belongs to, and event toasts (the tiers `notices.tsx` logs as read: error, warning, destructive).
  *   Receipts of the person's own action (success, info, untiered) and finished agents (#1752) are not entries.
  * - Read is the only thing that changes, and only from unread to read: the person saw it (opened its row, used its button,
  *   closed its card), it was born read (an event toast, a ✕-closed card, an agent event the host wrote as seen or that
  *   happened before this bell met that host), or its host says that very occurrence was seen or is over.
  * - The bell's count is the number of unread entries. Nothing else is added to it.
  * - Per account, on this device only (read state does not sync across devices); 7 days, and of the read the latest 100.
- * - The one removal: a request 「新的请求」 can no longer read is not drawn (the permission rule outranks the history).
+ * - The one removal: a request its source (「新的请求」, the organization) can no longer read is not drawn (the permission
+ *   rule outranks the history).
  */
 
 type NotificationKind = 'agent' | 'password' | 'card' | 'event' | 'group-join-request'
@@ -40,15 +41,20 @@ export interface NotificationEntry {
   from?: { id: string; isAgent: boolean }
   /** A request already decided: the word of it, in place of its buttons. Never stored either. */
   outcome?: string
+  /** A request of the organization: its row opens this organization page. Never stored either. */
+  section?: string
 }
 
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
 const READ_MAX = 100
 const STORAGE_PREFIX = 'gugu.notifications.v2:'
 
-// @@@request-kind - every entry of 「新的请求」 (a friend request, a group invitation, a join request to a group I manage)
-// is this kind. Their content is never stored: only key, time and read (`RequestReadMark`).
+// @@@request-kind - every entry that is a request (of 「新的请求」: a friend request, a group invitation, a join request to
+// a group I manage; of the organization) is this kind. Their content is never stored: only key, time and read
+// (`RequestReadMark`).
 const REQUEST_KIND = 'group-join-request'
+/** Whose a request's key is: each source replaces its own rows and leaves the other's. */
+const ofOrganization = (key: string) => key.startsWith('organization-request:')
 type RequestReadMark = Pick<NotificationEntry, 'key' | 'at' | 'read'>
 type Stored = { entries: NotificationEntry[]; cursors: Record<string, number> }
 
@@ -140,7 +146,7 @@ export function setNotificationAccount(account: string | null): void {
   publish([...entries, ...loose.filter(entry => !known.has(entry.key))])
 }
 
-/** One request of 「新的请求」 as the bell shows it; `key` names its source and id (`friend-request:<id>`, …). */
+/** One request as the bell shows it; `key` names its source and id (`friend-request:<id>`, …). */
 export type RequestNotification = {
   key: string
   at: number
@@ -149,6 +155,7 @@ export type RequestNotification = {
   from?: NotificationEntry['from']
   /** Decided (accepted, declined, …): it is read. */
   outcome: string | null
+  section?: string
 }
 
 /**
@@ -157,6 +164,16 @@ export type RequestNotification = {
  * request no longer on a list that was read is not drawn. Realtime packets are only wake-ups.
  */
 export function setRequestNotifications(account: string, source: readonly RequestNotification[], unread: readonly string[] = [], now = Date.now()): void {
+  replaceRequests(account, source, now, key => !ofOrganization(key), key => unread.some(name => key.startsWith(`${name}:`)))
+}
+
+/** The organization's requests, one list under the same rules (`null`: not read); every key starts with `organization-request:`. */
+export function setOrganizationRequestNotifications(account: string, source: readonly RequestNotification[] | null, now = Date.now()): void {
+  replaceRequests(account, source ?? [], now, ofOrganization, () => source === null)
+}
+
+function replaceRequests(account: string, source: readonly RequestNotification[], now: number, mine: (key: string) => boolean,
+  unreadKey: (key: string) => boolean): void {
   const state = centre()
   if (state.account !== account) return
   const keys = new Set<string>()
@@ -167,15 +184,16 @@ export function setRequestNotifications(account: string, source: readonly Reques
     keys.add(key)
     const mark = state.requestReadMarks.get(key)
     rows.push({ key, kind: REQUEST_KIND, at: item.at, title: item.title, detail: item.detail, from: item.from, outcome: item.outcome ?? undefined,
-      read: item.outcome !== null || (mark?.at === item.at && mark.read) })
+      section: item.section, read: item.outcome !== null || (mark?.at === item.at && mark.read) })
   }
   let discarded = false
   for (const key of state.requestReadMarks.keys()) {
-    if (!keys.has(key) && !unread.some((name) => key.startsWith(`${name}:`))) { state.requestReadMarks.delete(key); discarded = true }
+    if (mine(key) && !keys.has(key) && !unreadKey(key)) { state.requestReadMarks.delete(key); discarded = true }
   }
-  const previousRows = state.entries.filter(entry => entry.kind === REQUEST_KIND)
+  const replaced = (entry: NotificationEntry) => entry.kind === REQUEST_KIND && mine(entry.key)
+  const previousRows = state.entries.filter(replaced)
   if (!discarded && JSON.stringify(previousRows) === JSON.stringify(rows)) return
-  commit([...state.entries.filter(entry => entry.kind !== REQUEST_KIND), ...rows])
+  commit([...state.entries.filter(entry => !replaced(entry)), ...rows])
 }
 
 export function readEntries(): readonly NotificationEntry[] {

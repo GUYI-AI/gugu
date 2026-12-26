@@ -20,7 +20,7 @@ export const edition: RendererEdition = {
     isManaged: () => false,
     useManaged: () => false,
     Membership: nothing,
-    SignInMethods: nothing,
+    SignInSection: ({ children }) => children,
   },
   settings: { organizationLabelKey: '' },
   me: {

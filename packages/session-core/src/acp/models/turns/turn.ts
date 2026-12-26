@@ -118,6 +118,8 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 老版本不认这一格会把它剥掉,照旧显示成一次普通的失败 —— 不会读坏。
      */
     signInRequired: z.boolean().optional(),
+    /** The model's reply stopped before its end: the page says so in its own words, `detail` keeps the harness's. Older readers ignore it. */
+    replyCut: z.boolean().optional(),
     /** A refresh token explicitly revoked by the provider; older readers ignore this optional reason. */
     signInReason: z.literal('revoked').optional(),
     /**
@@ -145,6 +147,11 @@ export const transcriptTurnSchema = z.object({
   referenceId: z.string().min(1).optional(),
   /** Stable session order, assigned when the turn opens. */
   seq: z.number().int(),
+  /**
+   * A message no agent took, drawn before the turn numbered `seq`: its rank among the session's undelivered ones, from 1.
+   * Only a timeline sets it, as it draws; it is never stored (`compareTurns`).
+   */
+  ahead: z.number().int().positive().optional(),
   /** Who opened the turn: a user prompt or agent-originated background activity. */
   initiator: transcriptTurnInitiatorSchema,
   /** What started it (see `transcriptTurnTriggerSchema`); absent on old or replayed turns. */
@@ -183,3 +190,7 @@ export const transcriptTurnSchema = z.object({
   hostEnd: z.object({ at: z.number() }).optional(),
 });
 export type TranscriptTurn = z.infer<typeof transcriptTurnSchema>;
+
+/** Where a turn stands among a session's turns. */
+export type TurnPlace = Pick<TranscriptTurn, 'seq' | 'ahead'>;
+export const compareTurns = (a: TurnPlace, b: TurnPlace): number => a.seq - b.seq || (a.ahead ?? Number.MAX_VALUE) - (b.ahead ?? Number.MAX_VALUE);

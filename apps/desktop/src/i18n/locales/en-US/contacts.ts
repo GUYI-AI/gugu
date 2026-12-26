@@ -124,6 +124,7 @@ export default {
     "add": "Add",
     "alreadyFriend": "Already connected",
     "clearSearch": "Clear search",
+    "colleague": "Colleague",
     "emptyHint": "Type a name, Gugu ID or email. Results appear as you type.",
     "emptyTitle": "Find people",
     "guguNumberUnassigned": "Gugu ID not assigned",
@@ -349,6 +350,8 @@ export default {
     "unconfigured": "Not configured",
     "findMessages": "Find this member's messages",
     "findMessagesShort": "Search",
+    "addFriendShort": "Add",
+    "sendMessageShort": "Chat",
     "viewProfile": "View {{name}} profile",
     "whisper": "Whisper"
   },

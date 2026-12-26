@@ -1,5 +1,5 @@
 import type { SpawnOptions } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,7 +19,7 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 // process holds the account's lock (fake.lock, its pid) from its first line, before any grant, while it runs; reports `needs-grant` on file descriptor 3 when no
 // sign-in is stored and takes the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later,
 // and `device` (its own pid in the id: each process is told apart) FAKE_DEVICE_MS after that, and exits by itself
-// FAKE_CRASH_MS after that if set. Of the commands it takes `appearance` (appended to appearances.log); the end of stdin stops it (143), FAKE_STOP_MS later, or never
+// FAKE_CRASH_MS after that if set. With FAKE_KEYS it asks the window's keys once: as it serves (1), or as its stdin ends (leaving); answers go to keys.log. Of the commands it takes `appearance` (appended to appearances.log); the end of stdin stops it (143), FAKE_STOP_MS later, or never
 // (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log. FAKE_RAW_REPORT is reported in place of `ready`.
 // A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
 // work whether or not its stdin is still open — unless the account's lock is held by a live process (9): if the
@@ -32,10 +32,12 @@ let input = null, waitingGrant = false
 const session = () => path.join(input.directory, 'server-session.enc')
 const lockFile = () => path.join(input.directory, 'fake.lock')
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const askKeys = () => fs.writeSync(3, JSON.stringify({ event: 'keys', id: 'k1', method: 'open', value: 'sealed-of-' + input.account }) + '\\n')
 const serve = () => setTimeout(() => {
   if (process.env.FAKE_FAIL) return fs.writeSync(3, JSON.stringify({ event: 'failed', error: 'EADDRINUSE' }) + '\\n')
   if (process.env.FAKE_RAW_REPORT) return fs.writeSync(3, process.env.FAKE_RAW_REPORT + '\\n')
   fs.writeSync(3, JSON.stringify({ event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
+  if (process.env.FAKE_KEYS === '1') askKeys()
   setTimeout(() => fs.writeSync(3, JSON.stringify({ event: 'device', deviceId: 'device-of-' + input.account + '-' + process.pid }) + '\\n'), Number(process.env.FAKE_DEVICE_MS || 0))
   if (process.env.FAKE_CRASH_MS) setTimeout(() => process.exit(5), Number(process.env.FAKE_CRASH_MS))
 }, Number(process.env.FAKE_REPORT_MS || 0))
@@ -77,13 +79,14 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (input.signOut) process.exit(4)
   if (command.op === 'voice-call' || command.op === 'device-slept' || command.op === 'host-resumed') {
     fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
-    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'session-a' } : {}) }) + '\\n')
+    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'replaced' ? 'replaced' : command.sessionId === 'session-a' } : {}) }) + '\\n')
   }
   if (command.op === 'busy-sessions' || command.op === 'stop-terminals') {
     fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
     const file = path.join(input.directory, command.op + '.json')
     return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { sessions: [], running: null }) }) + '\\n')
   }
+  if (command.op === 'keys') return fs.appendFileSync(path.join(input.directory, 'keys.log'), line + '\\n')
   if (command.op === 'appearance') return fs.appendFileSync(path.join(input.directory, 'appearances.log'), JSON.stringify(command.appearance) + '\\n')
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
@@ -91,6 +94,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   serve()
 }).on('close', () => {
   if (input && input.signOut) return
+  if (process.env.FAKE_KEYS === 'leaving') { askKeys(); fs.writeFileSync(path.join(input.directory, 'asked-leaving'), '') }
   if (process.env.FAKE_IGNORE_EOF) return setInterval(() => undefined, 1000)
   setTimeout(() => process.exit(143), Number(process.env.FAKE_STOP_MS || 0))
 })
@@ -122,8 +126,9 @@ beforeEach(() => {
     app: { path: '/opt/Gugu/resources/app.asar', version: '9.8.7', packaged: true },
     log: { info: () => undefined, error: () => undefined },
     appearance: () => ({ locale: 'zh-CN', dark: false }),
+    keys: async () => { throw new Error('nothing asks here') },
     makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '', FAKE_KEYS: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -560,6 +565,12 @@ describe('the window following its sign-in', () => {
     await expect(host.busySessions()).resolves.toEqual(['session-a', 'other', 'session-c'])
     await host.announceVoiceCall('session-c', false, 'call-2')
     await expect(host.busySessions()).resolves.toEqual(['session-a', 'other'])
+    // A call another one replaced interrupts nothing, whether it is told so itself or the new one is taken first.
+    await expect(host.announceVoiceCall('replaced', true, 'call-3')).resolves.toBe('replaced')
+    await host.announceVoiceCall('session-c', true, 'call-4')
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other', 'session-c'])
+    await expect(host.announceVoiceCall('session-a', true, 'call-5')).resolves.toBe(true)
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other'])
     writeFileSync(path.join(dir(A), 'stop-terminals.json'), JSON.stringify({ running: 'Deploy' }))
     await expect(host.stopTerminals()).resolves.toBe('Deploy')
     writeFileSync(path.join(dir(A), 'busy-sessions.json'), JSON.stringify({ error: 'no database' }))
@@ -853,6 +864,30 @@ describe('the window following its sign-in', () => {
     }
   })
 
+  it('tells the page the account\'s data is being moved once that takes long, until it is done; not another account\'s', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    const homes: unknown[] = []
+    const host = createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, () => undefined, (home) => homes.push(home))
+    try {
+      await host.accountChanged()
+      const before = homes.length
+      vi.useFakeTimers()
+      await host.movingData(A, async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      await vi.advanceTimersByTimeAsync(10_000)
+      await host.movingData(B, async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      expect(homes.slice(before).filter(home => (home as { moving?: true }).moving)).toEqual([])
+      await expect(host.movingData(A, async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(host.home()).toMatchObject({ accountId: A, moving: true })
+        throw new Error('the disk')
+      })).rejects.toThrow('the disk')
+      expect(host.home()).not.toHaveProperty('moving')
+    } finally {
+      vi.useRealTimers()
+      await host.stopAll()
+    }
+  })
+
   // The start that failed is tried again, so what the page asked waits for it: told that no process comes, the page's own
   // start read nothing, and stayed empty once the process served.
   it('keeps the account\'s process coming while a start that failed is tried again', async () => {
@@ -974,54 +1009,42 @@ it('makes an account\'s directory before its process starts, and starts it only 
   }
 })
 
-// An account first started by a build that sealed its key with the system keychain (account-keys/<id>.enc, handed to
-// the process) keeps that key: carried once into the process's own key file, so the sign-in it encrypted still opens.
-describe('the key an earlier build sealed', () => {
-  const unseal = (sealed: Buffer) => Buffer.from(sealed.toString().replace(/^sealed:/, ''), 'base64').toString()
-  async function carry() {
-    vi.resetModules()
-    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: unseal }, dialog: {} }))
-    return (await import('../../../../apps/desktop/electron/account-process/account-process-host')).carrySealedKey
-  }
-  const key = Buffer.alloc(32, 7)
-  const keyFile = () => path.join(dir(A), 'task-host-secret.key')
-  const sealedFile = () => path.join(deps.userData, 'account-keys', `${A}.enc`)
-  const sealedSignIn = () => path.join(deps.userData, 'page-sign-ins', `${A}.enc`)
-  beforeEach(() => {
-    mkdirSync(dir(A), { recursive: true })
-    mkdirSync(path.dirname(sealedFile()), { recursive: true })
-    mkdirSync(path.dirname(sealedSignIn()), { recursive: true })
-    writeFileSync(sealedFile(), `sealed:${Buffer.from(key.toString('base64')).toString('base64')}`)
-    writeFileSync(sealedSignIn(), 'sealed:old')
-  })
-  afterEach(() => { vi.doUnmock('electron'); vi.resetModules() })
+// A process asks the window's keychain over the pipes it was started with (foundation/secrets/window-keys.ts).
+describe('what a process asks of the window\'s keys', () => {
+  const answers = (account: string) => existsSync(path.join(dir(account), 'keys.log'))
+    ? readFileSync(path.join(dir(account), 'keys.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
 
-  it('becomes the process\'s own key file, and the sealed copies go', async () => {
-    const carrySealedKey = await carry()
-    carrySealedKey(deps.userData, A)
-    expect(readFileSync(keyFile())).toEqual(key)
-    expect(statSync(keyFile()).mode & 0o777).toBe(0o600)
-    expect(existsSync(sealedFile())).toBe(false)
-    expect(existsSync(sealedSignIn())).toBe(false)
-    carrySealedKey(deps.userData, A)
-    expect(readFileSync(keyFile())).toEqual(key)
+  it('is answered on its own pipe; a refusal carries a name, and neither is logged', async () => {
+    const logged: unknown[] = [], keys = vi.fn(async (_method: unknown, value: unknown) => {
+      if (value === `sealed-of-${B}`) throw Object.assign(new Error('secret-of-b'), { name: 'SecureStorageUnavailableError' })
+      return `opened ${String(value)}`
+    })
+    const log = (...line: unknown[]) => void logged.push(line)
+    const asking = createAccountProcesses({ ...deps, keys, log: { info: log, error: log }, env: { ...deps.env, FAKE_KEYS: '1' } })
+    try {
+      await Promise.all([asking.ensure(A, mint), asking.ensure(B, mint)])
+      await vi.waitFor(() => expect([answers(A), answers(B)]).toEqual([
+        [{ op: 'keys', id: 'k1', result: `opened sealed-of-${A}` }], [{ op: 'keys', id: 'k1', error: { name: 'SecureStorageUnavailableError' } }]]))
+      expect(keys.mock.calls.sort()).toEqual([['open', `sealed-of-${A}`], ['open', `sealed-of-${B}`]].sort())
+      expect(JSON.stringify(logged)).not.toMatch(/sealed-of|secret-of|opened/)
+    } finally { await asking.stopAll() }
   })
 
-  it('cut short after the key was written, runs again to the same end', async () => {
-    const carrySealedKey = await carry()
-    writeFileSync(keyFile(), key, { mode: 0o600 })
-    carrySealedKey(deps.userData, A)
-    expect(readFileSync(keyFile())).toEqual(key)
-    expect(existsSync(sealedFile())).toBe(false)
-    expect(existsSync(sealedSignIn())).toBe(false)
-  })
-
-  it('fails the start while the sealed key does not open, and leaves it for the next', async () => {
-    vi.resetModules()
-    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: () => { throw new Error('the keychain was reset') } }, dialog: {} }))
-    const { carrySealedKey } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
-    expect(() => carrySealedKey(deps.userData, A)).toThrow('the keychain was reset')
-    expect(existsSync(keyFile())).toBe(false)
-    expect(existsSync(sealedFile())).toBe(true)
+  it('is refused once its account was left, while the next account\'s process is answered', async () => {
+    const asked: unknown[] = []
+    const asking = createAccountProcesses({ ...deps, stopTimeoutMs: 1_500, keys: async (_method, value) => { asked.push(value); return 'opened' }, env: { ...deps.env, FAKE_KEYS: 'leaving', FAKE_IGNORE_EOF: '1' } })
+    try {
+      await asking.ensure(A, mint)
+      const left = asking.stop(A)
+      await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'asked-leaving'))).toBe(true))
+      await left
+      expect(asked).toEqual([])
+      const next = createAccountProcesses({ ...deps, keys: async (_method, value) => { asked.push(value); return 'opened' }, env: { ...deps.env, FAKE_KEYS: '1' } })
+      try {
+        await next.ensure(B, mint)
+        await vi.waitFor(() => expect(answers(B)).toEqual([{ op: 'keys', id: 'k1', result: 'opened' }]))
+        expect(asked).toEqual([`sealed-of-${B}`])
+      } finally { await next.stopAll() }
+    } finally { await asking.stopAll() }
   })
 })

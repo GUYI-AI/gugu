@@ -263,9 +263,9 @@ final class GuguIOSTaskScheduler {
                     guard let raw = job["context"] as? [String: Any], let id = raw["jobId"] as? String else { throw Self.failure("invalid_journal", "Native task context is missing") }
                     let authorized = try host.readTask(jobId: id)
                     for call in authorized["nativeCalls"] as? [[String: Any]] ?? [] where call["status"] as? String == "needs_confirmation" {
-                        guard let request = call["requestId"] as? String, let action = call["actionName"] as? String, let args = call["argumentsJSON"] as? String else { throw Self.failure("invalid_journal", "Native permission parameters are missing") }
-                        pending.append(["itemId": request, "kind": "permission", "title": "允许这次手机日历操作？", "detail": "\(action)\n\(args)",
-                            "options": [["optionId": "approve", "name": "允许这一次", "kind": "allow_once"], ["optionId": "cancel", "name": "取消", "kind": "reject_once"]]])
+                        guard let request = call["requestId"] as? String, let asked = call["confirmation"] as? [String: String], let title = asked["title"], let detail = asked["detail"] else { throw Self.failure("invalid_journal", "Native permission parameters are missing") }
+                        pending.append(["itemId": request, "kind": "permission", "title": title, "detail": detail,
+                            "options": [["optionId": "approve", "name": GuguPhoneText.say("approveOnce"), "kind": "allow_once"], ["optionId": "cancel", "name": GuguPhoneText.say("cancel"), "kind": "reject_once"]]])
                     }
                 }
                 let approvals = try self.store.snapshot()["requests"] as? [String: [String: Any]] ?? [:]
@@ -317,9 +317,9 @@ final class GuguIOSTaskScheduler {
                 let nativeCalls = try journal.jobs(in: context).flatMap { job -> [[String: Any]] in
                     guard let raw = job["context"] as? [String: Any], let id = raw["jobId"] as? String else { throw Self.failure("invalid_journal", "Approval task context is missing") }; return try journal.calls(jobId: id)
                 }
-                guard let call = nativeCalls.first(where: { $0["requestId"] as? String == requestId }), let action = call["actionName"] as? String, let args = call["argumentsJSON"] as? String else { throw Self.failure("invalid_journal", "Approved native call disappeared") }
-                let settlement: [String: Any] = ["itemId": requestId, "kind": "permission", "title": "允许这次手机日历操作？", "detail": "\(action)\n\(args)",
-                    "options": [["optionId": "approve", "name": "允许这一次", "kind": "allow_once"], ["optionId": "cancel", "name": "取消", "kind": "reject_once"]],
+                guard let call = nativeCalls.first(where: { $0["requestId"] as? String == requestId }), let asked = call["confirmation"] as? [String: String], let title = asked["title"], let detail = asked["detail"] else { throw Self.failure("invalid_journal", "Approved native call disappeared") }
+                let settlement: [String: Any] = ["itemId": requestId, "kind": "permission", "title": title, "detail": detail,
+                    "options": [["optionId": "approve", "name": GuguPhoneText.say("approveOnce"), "kind": "allow_once"], ["optionId": "cancel", "name": GuguPhoneText.say("cancel"), "kind": "reject_once"]],
                     "state": "resolved", "optionId": option, "resolvedBy": self.binding.ownerId, "resolvedAt": Int64(Date().timeIntervalSince1970 * 1000)]
                 try self.store.update("requests", id: key) { $0["status"] = "completed"; $0["settlement"] = settlement }
                 completion(.success(["accepted": true, "settlement": settlement])); self.changed()
@@ -384,7 +384,7 @@ final class GuguIOSTaskScheduler {
                         guard let id = action["id"] as? String, ordered.contains(id) else { throw Self.failure("queue_update_failed", "Input is no longer queued") }
                         if kind == "edit" {
                             guard let text = action["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.failure("queue_update_failed", "Queued input cannot be empty") }
-                            if ["/compact", "/clear"].contains(String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isWhitespace })) { throw Self.failure("queue_update_failed", "手机智能体还不支持这个命令") }
+                            if ["/compact", "/clear"].contains(String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isWhitespace })) { throw Self.failure("queue_update_failed", GuguPhoneText.say("commandUnsupported")) }
                             rows[id]?["prompt"] = text
                             if let edit = action["queueEdit"] as? [String: Any] {
                                 guard edit["draftText"] is String, edit["originalDraftText"] is String else { throw Self.failure("queue_update_failed", "Invalid queued edit state") }; rows[id]?["queueEdit"] = edit

@@ -16,7 +16,7 @@ describe('product event contract', () => {
     expect(cleanProductEvent({ event: 'engine_install', engine: reason, result: 'failed' })).toBeNull()
   })
 
-  it.each([null, 'app_opened', {}, { event: 'page_viewed' }, { event: 'toString' }, { event: 'agent_create' }, { event: 'agent_create', result: 'cancelled' }])('refuses what is not a listed event: %j', input => {
+  it.each([null, 'app_opened', {}, { event: 'page_viewed' }, { event: 'toString' }, { event: 'agent_create' }, { event: 'agent_create', result: 'cancelled' }, { event: 'agent_start_failed', reason: 'connect ECONNREFUSED 10.0.0.1:443' }])('refuses what is not a listed event: %j', input => {
     expect(cleanProductEvent(input)).toBeNull()
   })
 

@@ -592,6 +592,30 @@ it('a request is answered on its line, which stays open; once decided it says so
   expect(line('friend-request:r1').querySelector('[data-bell-done]')?.textContent).toBe('Added')
 })
 
+it('a request of the organization has no answer on its line: the line opens its organization page', async () => {
+  const { setOrganizationRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
+  state.sessions = []
+  const asked: unknown[] = []
+  const listen = (event: Event) => asked.push((event as CustomEvent).detail)
+  window.addEventListener(UI_EVENTS.openOrganization, listen)
+  const contacts = vi.fn()
+  try {
+    await renderWithAppProviders(shell, <NeedsYouHost onOpenContactRequests={contacts} />)
+    state.mobile = false
+    await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+    await act(async () => setOrganizationRequestNotifications('user-1', [{ key: 'organization-request:a1', at: Date.now(), title: 'Ann',
+      detail: 'Asks for credits', from: { id: 'ann', isAgent: false }, outcome: null, section: 'approvals' }]))
+    await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification="organization-request:a1"]')!
+    expect(line.querySelector('[data-testid="notification-accept"]')).toBeNull()
+    await act(async () => line.click())
+    expect(asked).toEqual([{ section: 'approvals' }])
+    expect(contacts).not.toHaveBeenCalled()
+    expect(list(), 'the list closes over the page it opened').toBeNull()
+  } finally { window.removeEventListener(UI_EVENTS.openOrganization, listen) }
+})
+
 it('a request line names who asks as I call them', async () => {
   const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
   state.sessions = []

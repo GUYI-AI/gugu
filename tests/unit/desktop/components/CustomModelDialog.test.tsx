@@ -21,6 +21,8 @@ const h = vi.hoisted(() => {
     test: (_input: unknown): Promise<unknown> => answer({ kind: 'unlisted', reason: 'no-list' }),
     save: (input: unknown): Promise<unknown> => answer(input),
     refresh: (): Promise<void> => Promise.resolve(),
+    /** What the computer reports of its agents. */
+    agents: [] as unknown[],
   })
   /** Every request made of the settings process, and every reread of the saved list, in order. */
   const state = { calls: [] as unknown[][], machines: [] as (string | null)[], answer, defaults, ...defaults() }
@@ -39,6 +41,13 @@ const h = vi.hoisted(() => {
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: (machine: string | null) => { h.machines.push(machine); return h.clientAnswer ?? Promise.resolve(h.client) },
 }))
+vi.mock('@renderer/lib/stores/agent-replicas', async (importOriginal) => {
+  const { replica } = await import('@/lib/replica')
+  return {
+    ...await importOriginal<typeof import('../../../../apps/desktop/src/session/renderer/lib/stores/agent-replicas')>(),
+    agentsMetadata: replica({ name: 'dialogTestAgents', scope: 'device', fresh: 0, read: async (_device: string, _machine: string | null) => h.agents }),
+  }
+})
 vi.mock('@renderer/lib/stores/use-agents', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../../apps/desktop/src/session/renderer/lib/stores/use-agents')>(),
   useAgents: () => ({ state: 'value', value: [], stale: false, error: null }),
@@ -777,6 +786,40 @@ describe('Save sends', () => {
       }],
       ['refresh', null],
     ])
+  })
+})
+
+describe('Persistent', () => {
+  const codex = [{ id: 'codex', capabilities: { effort: { kind: 'selectable', declaredOnlyOptions: { persistent: { name: 'Persistent' } } }, modelProtocols: ['openai-responses'] } }]
+  const box = () => q('custom-model-effort-persistent')?.querySelector<HTMLElement>('[data-slot="checkbox"]')
+  const savedModel = () => (h.calls.filter(([kind]) => kind === 'save').at(-1)![1] as { models: { persistent?: boolean }[] }).models[0]!
+
+  it('is checked beside the levels and saved as its own field', async () => {
+    h.agents = codex
+    await open({ connection: saved({ endpoints: [RESPONSES], models: [{ id: 'm1', efforts: ['high'] }] }), modelId: 'm1' })
+    h.detect = () => answer(probe({ endpoints: [RESPONSES], models: ['m1'] }))
+    await advance(400)
+    await click(box()!)
+    await submit()
+    expect(savedModel()).toMatchObject({ efforts: ['high'], persistent: true })
+  })
+
+  it('is not shown where no engine of that computer declares it, and what is stored stays', async () => {
+    await open({ connection: saved({ endpoints: [RESPONSES], models: [{ id: 'm1', persistent: true }] }), modelId: 'm1' })
+    h.detect = () => answer(probe({ endpoints: [RESPONSES], models: ['m1'] }))
+    await advance(400)
+    expect(box()).toBeUndefined()
+    await submit()
+    expect(savedModel().persistent).toBe(true)
+  })
+
+  it('is off for an address its engine only reaches through the converter', async () => {
+    h.agents = codex
+    await open({ connection: deepseek({ models: [{ id: 'deepseek-chat', persistent: true }] }), modelId: 'deepseek-chat' })
+    await advance(400)
+    expect([box()!.hasAttribute('data-checked'), box()!.hasAttribute('data-disabled')]).toEqual([false, true])
+    await submit()
+    expect(savedModel()).not.toHaveProperty('persistent')
   })
 })
 

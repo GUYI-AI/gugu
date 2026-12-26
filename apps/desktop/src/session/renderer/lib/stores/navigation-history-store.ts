@@ -136,10 +136,10 @@ export class NavigationHistoryStore {
    * Hook point for future entity-cleanup (deleted conversations, closed tabs, etc.).
    */
   prune(predicate: (entry: HistoryEntry) => boolean): void {
-    const currentEntry = this.entries[this.index];
-    const retained = flatten(this.entries.filter((e) => !predicate(e)));
+    const keep = (entries: HistoryEntry[]) => flatten(entries.filter((e) => !predicate(e)));
+    const retained = keep(this.entries);
+    // Counted, not looked up: collapsing may drop the current entry for an identical one before it.
+    this.index = Math.min(Math.max(keep(this.entries.slice(0, this.index + 1)).length - 1, 0), retained.length - 1);
     if (retained.length !== this.entries.length) this.entries = retained;
-    const newIndex = currentEntry ? this.entries.indexOf(currentEntry) : -1;
-    this.index = newIndex !== -1 ? newIndex : this.entries.length - 1;
   }
 }

@@ -5,6 +5,7 @@ import { invokeMediaModelAccess } from '../model-access'
 import {
   IMAGE_EDIT_ROUTE, IMAGE_ROUTE, imageContentType, type GeneratedImage, type ImageResult, type SessionImageGeneration,
 } from '../mcp/gugu-image-generation'
+import { onAccountToolsTicket } from './account-tools-call'
 import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
@@ -38,21 +39,21 @@ export function platformImageGeneration(): SessionImageGeneration {
         throw platformToolFailure(`This account cannot ${image ? 'change pictures' : 'draw pictures'} with ${model}.`, 'not-charged',
           image ? 'Leave image_path out to draw a new picture, or choose another model.' : CHOOSE)
       }
-      const { token, relayUrl: baseUrl } = ticket
       signal.throwIfAborted()
       const cancelled = () => platformToolFailure('The picture was cancelled or timed out.', 'may-be-charged', 'Try again.')
-      let response: Response
-      try {
-        response = await egress.fetch(`${baseUrl.replace(/\/$/, '')}${route}`, {
-          ...imageRequestBody(token, { ...options, model, prompt, size }, image),
-          signal, redirect: 'error',
-          // A picture takes about a minute upstream: egress's 30 s header deadline would cut every one off. The 180 s
-          // signal above is this call's only deadline.
-          timeoutMs: 0,
-        })
-      } catch {
-        throw signal.aborted ? cancelled() : platformToolFailure('The image service could not be reached.', 'not-charged', 'Try again in a moment.')
-      }
+      const response = await onAccountToolsTicket(auth, ticket, signal, async ({ token, relayUrl: baseUrl }) => {
+        try {
+          return await egress.fetch(`${baseUrl.replace(/\/$/, '')}${route}`, {
+            ...imageRequestBody(token, { ...options, model, prompt, size }, image),
+            signal, redirect: 'error',
+            // A picture takes about a minute upstream: egress's 30 s header deadline would cut every one off. The 180 s
+            // signal above is this call's only deadline.
+            timeoutMs: 0,
+          })
+        } catch {
+          throw signal.aborted ? cancelled() : platformToolFailure('The image service could not be reached.', 'not-charged', 'Try again in a moment.')
+        }
+      })
       if (!response.ok) throw await gatewayRefusal(response, 'image')
       let first: { b64_json?: unknown; url?: unknown } | undefined
       try { first = ((await response.json()) as { data?: { b64_json?: unknown; url?: unknown }[] }).data?.[0] } catch {
