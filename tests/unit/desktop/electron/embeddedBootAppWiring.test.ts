@@ -11,7 +11,7 @@ function setup(headless: boolean) {
     id, name: id, apiVersion: 1, contributes: { skills: 'skills', mcpServers: [{ id: 'mcp' }] },
   }))
   const service = {
-    list: () => ({ extensions: manifests.map(manifest => ({ manifest, rootDir: '/installed/' + manifest.id })) }),
+    list: () => ({ extensions: manifests.map(manifest => ({ manifest, rootDir: '/installed/' + manifest.id, manifestDigest: 'digest' })) }),
     settings: vi.fn((id: string) => {
       if (id === 'refused') throw new Error('invalid configuration')
       return { port: '42' }
@@ -38,9 +38,6 @@ function setup(headless: boolean) {
     appSourcesRoot: '/sources', appDataRoot: (id: string) => '/data/' + id, appKey: vi.fn(),
     appsService: () => service,
     appProgramRegistry: { agentToolsRefusal: (id: string) => id === 'refused' },
-    bundleContentDigest: (dir: string) => 'digest:' + dir,
-    sessionSnapshotDir: (_root: string, id: string, _digest: string) => '/frozen/' + id,
-    ensureSessionSnapshot: vi.fn((_installed: string, snapshot: string) => snapshot),
     log: { warn: vi.fn() },
     localAgentForSession: vi.fn(async () => ({ name: 'Agent Here', gugu_user_id: 'agent-1' })),
     agentIdsBySession: async () => new Map([['session-1', 'agent-1']]),
@@ -74,15 +71,14 @@ function setup(headless: boolean) {
 }
 
 describe('embedded session host extension wiring', () => {
-  it('keeps refused extensions visible without freezing them, while an admitted package uses its frozen copy', () => {
+  it('keeps refused extensions visible, and runs each from the files it is installed as', () => {
     const f = setup(false)
     const [refused, granted] = f.emdashAppAgentContributions()
-    expect(f.ensureSessionSnapshot).toHaveBeenCalledExactlyOnceWith('/installed/granted', '/frozen/granted')
     expect(refused).toMatchObject({
       extensionId: 'refused', rootDir: '/installed/refused', settings: {}, settingsInvalid: true,
     })
     expect(granted).toMatchObject({
-      extensionId: 'granted', rootDir: '/frozen/granted', skillsDir: '/frozen/granted/skills',
+      extensionId: 'granted', rootDir: '/installed/granted', skillsDir: '/installed/granted/skills',
       networkHosts: ['example.test'], settings: { port: '42' },
     })
     expect(f.log.warn).toHaveBeenCalledOnce()

@@ -226,6 +226,23 @@ describe('bringing what the window kept into an account', () => {
     expect(apps(A)).not.toContain('prompts')
   })
 
+  it.skipIf(asRoot)('brings an updated App with the files it runs from, or not at all until it can', async () => {
+    startedInBeta(A)
+    write('update', root, 'apps', '.installs', 'prompts', 'ab12', 'manifest.json')
+    const current = { prompts: { folder: 'ab12', over: 'digest' } }
+    write(current, root, 'apps', '.current.json')
+    const update = path.join(root, 'apps', '.installs', 'prompts', 'ab12', 'manifest.json')
+    chmodSync(update, 0)
+    expect(await start()).toMatchObject({ left: ['apps/prompts'] })
+    expect(apps(A)).not.toContain('prompts')
+    expect(existsSync(path.join(account(A), 'apps', '.current.json'))).toBe(false)
+    chmodSync(update, 0o600)
+    expect(await start()).toMatchObject({ carried: ['apps/prompts'], left: [] })
+    expect(text(account(A), 'apps', 'prompts', 'manifest.json')).toBe('window')
+    expect(text(account(A), 'apps', '.installs', 'prompts', 'ab12', 'manifest.json')).toBe('update')
+    expect(json(account(A), 'apps', '.current.json')).toEqual(current)
+  })
+
   it.skipIf(asRoot)('leaves out an App it cannot read, brings the rest, and tries only that one at the next starts', async () => {
     startedInBeta(A)
     const broken = path.join(root, 'apps', 'data-lens', 'manifest.json')

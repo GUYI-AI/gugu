@@ -4,6 +4,7 @@ import { isAccountSessionDir } from '../../../../../shared/session-layout';
 import { APP_INSTALL_DIRECTORIES } from '../../migrations/app-install-directory';
 import { isValidExtensionId } from '@shared/extensions/manifest';
 import { appsRoot, appsService, windowAppSelection } from './apps-root';
+import { AppsService } from './apps-service';
 import {
   appSessionBytes, clearAppSessionData, clearAppStorage, configureAppSession, isAppSessionConfigured, releaseAppSession, reloadAppSurfaces,
 } from './app-session';
@@ -68,7 +69,8 @@ function stillInstalled(appId: string): boolean {
   const accounts = dirname(here);
   return readdirSync(accounts, { withFileTypes: true }).some(entry =>
     entry.isDirectory() && APP_INSTALL_DIRECTORIES.some(directory =>
-      lstatSync(join(accounts, entry.name, directory, appId), { throwIfNoEntry: false })));
+      lstatSync(join(accounts, entry.name, directory, appId), { throwIfNoEntry: false })
+        && new AppsService(join(accounts, entry.name, directory)).isInstalled(appId)));
 }
 
 function untilClosed(appId: string): Promise<void> | void {

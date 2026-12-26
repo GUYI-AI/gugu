@@ -339,6 +339,8 @@ async function bringApps(by: Carrier): Promise<void> {
       const data = await by.whole(by.inWindow('extension-data', id), by.inAccount('extension-data', id))
       if (await present(path.join(to, id))) return data
       await mkdir(to, { recursive: true })
+      // What it was updated to is beside it, and which one runs is in the records (@@@app-installs): never the one without the other.
+      await by.whole(path.join(from, '.installs', id), path.join(to, '.installs', id), { durable: false })
       carryAppRecords(from, to, records, id, by.accountId)
       return by.whole(path.join(from, id), path.join(to, id), { durable: false })
     })

@@ -401,7 +401,7 @@ export function bundleEntryRejection(entryName: string): string | null {
 export const MAX_BUNDLE_ENTRIES = 2000;
 export const MAX_BUNDLE_UNPACKED_BYTES = 64 * 1024 * 1024;
 // 打包时跳过的东西:它们不是扩展的一部分,而且会让同一份源码打出不同的字节。
-export const BUNDLE_SKIP_NAMES: ReadonlySet<string> = new Set(['.DS_Store', '.git', 'node_modules', '.gugu-market.json']);
+export const BUNDLE_SKIP_NAMES: ReadonlySet<string> = new Set(['.DS_Store', '.git', 'node_modules', '__pycache__', '.gugu-market.json', '.gugu-shipped']);
 
 /**
  * 下载:这么久一个新字节都没来才算失败(等回答的那段也算),❌ 不让按钮永远转「读取中」。只要还在往下走就让它下完 ——

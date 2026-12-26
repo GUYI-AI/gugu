@@ -18,12 +18,9 @@ function setup(browserFeatures: boolean) {
     workspaceFileIndexService: { initialize: action('file-index') },
     migrateLegacyBrowserPartitionDirs: action('browser-partitions'),
     sweepAppSessionLeftovers,
-    appsService: () => ({ list: () => {
-      sweepAppSessionLeftovers()
-      return { extensions: [] }
-    } }),
+    appsService: () => ({ sweepInstalls: async () => sweepAppSessionLeftovers() }),
+    promises: { rm: vi.fn(async () => undefined) }, dataPath: () => '/test/profile/extension-sessions',
     app: { getPath: () => '/test/profile' },
-    pruneSessionSnapshots: vi.fn(),
     ensurePreinstalledApps: action('preinstalled-apps'),
     syncAppBackgrounds: action('extension-backgrounds'),
     firstRun: { start: action('first-run') },
@@ -92,7 +89,7 @@ describe('embedded startup services', () => {
     const f = setup(true)
     f.globals.sweepAppSessionLeftovers.mockImplementationOnce(() => { throw new Error('leftover cleanup failed') })
     await f.run()
-    expect(f.globals.log.warn).toHaveBeenCalledWith('extensions: failed to sweep session leftovers', expect.objectContaining({ error: expect.any(Error) }))
+    expect(f.globals.log.warn).toHaveBeenCalledWith('extensions: failed to sweep old App files', expect.objectContaining({ error: expect.any(Error) }))
     expect(f.order).toEqual([
       'search', 'file-index', 'browser-partitions', 'preinstalled-apps', 'extension-backgrounds', 'first-run', 'app-updates',
       'project-settings', 'pr-sync', 'activity', 'automations', 'app-service', 'app-settings', 'terminal-settings',

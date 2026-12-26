@@ -33,7 +33,6 @@ import './core/apps/preinstalled-apps' // load order only: used by ./boot-servic
 import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
 import './core/apps/auto-update-apps' // load order only: boot services and App program, background and relay dependencies
-import './core/apps/app-session-snapshot' // load order only: used by ./core/apps/host-app-management
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
 // import 只会拿到复制品。

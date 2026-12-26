@@ -3,7 +3,6 @@ import { getMainWindow } from '../../../../foundation/main-window';
 import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { app } from 'electron';
 import { APP_WINDOW_ABSENT, notifyAppWatchers, onAppWindow, refreshAppLists } from './app-window-link';
 import {
   bindAppSurface,
@@ -27,7 +26,6 @@ import { appGiven, changeAppPlaces, forgetAccountGrants, ownInstallIdentity } fr
 import { events, log, readAppSkills } from '../session-extension-services';
 import { placeFor } from '@shared/extensions/file-openers';
 import { bridgeFailure, type ExtensionDevice } from '@shared/extensions/bridge-protocol';
-import { removeUninstalledLeftovers } from '@main/core/apps/app-session-snapshot';
 import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/apps/app-programs';
 import { firstSentence } from '../../../../foundation/first-sentence';
 import {
@@ -1210,7 +1208,8 @@ export const appsController = createRPCController({
           await stopped;
           if (!appsService().isInstalled(appId)) {
             if (identity) void forgetAccountGrants(identity);
-            await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
+            await fs.promises.rm(appDataRoot(appId), { recursive: true, force: true });
+            await appsService().removeUninstalled(appId);
           }
         }
       });

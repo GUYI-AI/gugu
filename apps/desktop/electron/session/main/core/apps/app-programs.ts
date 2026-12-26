@@ -52,7 +52,7 @@ export interface AppProgram {
   extensionId: string;
   /** The program's name in the manifest. */
   server: string;
-  /** Manifest digest of the version this program comes from. */
+  /** The install this program comes from, with the App's settings (host-app-management.ts). */
   digest: string;
   command: string;
   args: string[];

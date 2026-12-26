@@ -26,11 +26,12 @@ import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/
 import { appVariantsSchema, type AppVariants, type AppVariant } from '@shared/extensions/variants';
 import { retryWindowsFileLock } from '@gugu/core/local/state/paths';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
+import { log } from '@main/lib/logger';
 
 /**
  * Inventory of installed task extensions. The extensions root holds one
- * directory per extension, named by its manifest id; the directory scan is the
- * single source of truth (no side index that can drift). Refs #2374.
+ * directory per extension, named by its manifest id; what is installed is read
+ * from that, and which of its files run from the record beside it (@@@app-installs). Refs #2374.
  *
  * This module stays free of electron imports: the root directory is injected
  * so the whole service is unit-testable against a temp dir. The app-level
@@ -39,9 +40,24 @@ import { removeTreeSync } from '@main/core/utils/remove-tree';
 
 export const APP_MANIFEST_FILENAME = 'manifest.json';
 
-/** Dot-prefixed so an interrupted install can never be mistaken for inventory. */
-const STAGING_PREFIX = '.staging-';
-const TRASH_PREFIX = '.trash-';
+/**
+ * @@@app-installs - Files of an App are never changed or moved once installed, so sessions, programs and pages run from them
+ * as they are, and an update never waits for one of them (Windows moves no folder a program works in).
+ *
+ * The first install is `<id>/`, and stays: it is the one a Gugu from before this knows. Each later one is a folder of its
+ * own, `.installs/<id>/<name>/`, and `.current.json` says which runs now. That says it only over the `<id>/` it was written
+ * for (`over`, its manifest's digest): an older Gugu that updates the App replaces `<id>/`, and then that one runs.
+ * What nothing runs from any more goes at the next start, before any session (`sweepInstalls`).
+ */
+const INSTALLS_DIR = '.installs';
+const CURRENT_FILENAME = '.current.json';
+/** `folder`: null when the App is uninstalled and its files are not gone yet. */
+interface CurrentInstall { folder: string | null; over: string }
+const isCurrentInstall = (value: unknown): boolean => !!value && typeof value === 'object'
+  && typeof (value as CurrentInstall).over === 'string'
+  && ((value as CurrentInstall).folder === null || /^[0-9a-f]+$/.test(String((value as CurrentInstall).folder)));
+/** Left in the Apps folder by an install a Gugu from before this did not finish. */
+const UNFINISHED = /^\.(staging|trash)-/;
 
 /**
  * Where withdrawn permissions are recorded, as `{ [extensionId]: host[] }`.
@@ -197,6 +213,17 @@ function bindingDeclaration(bindings: NonNullable<ExtensionManifest['permissions
   })) ?? null);
 }
 
+/** Whether it is gone. Windows keeps a file a program still has open. */
+async function removeFiles(target: string): Promise<boolean> {
+  try {
+    await fs.promises.rm(target, { recursive: true, force: true });
+    return true;
+  } catch (error) {
+    log.warn('Files of an App nothing runs from could not be removed yet', { target, error });
+    return false;
+  }
+}
+
 function assertConsentedInstall(manifestDigest: string, consentedDigest: string): void {
   if (manifestDigest !== consentedDigest) {
     // The folder changed between being shown and being installed. Refuse
@@ -219,6 +246,7 @@ function mergeInstallPermissions(previous: ExtensionManifest['permissions'], man
 type InstallAs = [consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord];
 
 export class AppsService {
+  private readonly currentFile: JsonFile<Record<string, CurrentInstall>>;
   private readonly variantsFile: JsonFile<Record<string, AppVariants>>;
   private readonly grantsFile: JsonFile<Record<string, NonNullable<ExtensionManifest['permissions']>>>;
   private readonly settingsFile: JsonFile<Record<string, AppSettings>>;
@@ -240,9 +268,12 @@ export class AppsService {
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
   /** #1927 (42): who holds a binding's authority past one call (resource subscriptions), told when it may have changed. */
   private readonly bindingAuthorityListeners = new Set<(appId: string) => void>();
+  private currentRead: { id: string | undefined; current: Record<string, CurrentInstall> } | undefined;
+  private readonly digests = new Map<string, { id: string; digest: string }>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
 
   constructor(private readonly rootDir: string) {
+    this.currentFile = jsonFile(rootDir, CURRENT_FILENAME, '{}', mapOf<CurrentInstall>(CURRENT_FILENAME, 'installs', isCurrentInstall));
     this.unreadBindingsFile = jsonFile(rootDir, '.conversation-unread-bindings.json', '{}', readUnreadBindings, 0o600);
     this.bindingAuthorsFile = jsonFile(rootDir, BINDING_AUTHORS_FILENAME, '{}', mapOf<BindingAuthor>(BINDING_AUTHORS_FILENAME, 'binding authors',
       (value) => value === 'person' || (!!value && typeof value === 'object' && Object.keys(value).length === 1
@@ -420,8 +451,8 @@ export class AppsService {
     const apps: InstalledApp[] = [];
     const invalid: InvalidAppDir[] = [];
     for (const entry of fs.readdirSync(this.rootDir, { withFileTypes: true })) {
-      // Dot-directories are install staging/trash leftovers, never inventory.
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      // Dot-directories hold later installs, never inventory of their own.
+      if (!entry.isDirectory() || entry.name.startsWith('.') || !this.installDir(entry.name)) continue;
       try {
         apps.push(this.readAppDir(entry.name));
       } catch (error) {
@@ -447,7 +478,59 @@ export class AppsService {
 
   /** Whether a bundle is in place under this id (readable or not). */
   isInstalled(appId: string): boolean {
-    return isValidExtensionId(appId) && fs.existsSync(path.join(this.rootDir, appId));
+    return isValidExtensionId(appId) && this.installDir(appId) !== null;
+  }
+
+  /** The folder the App runs from now; null when it is not installed. */
+  private installDir(appId: string): string | null {
+    const first = path.join(this.rootDir, appId);
+    if (!fs.existsSync(first)) return null;
+    const current = this.current()[appId];
+    if (!current || current.over !== this.digestOf(first)) return first;
+    if (current.folder === null) return null;
+    const dir = path.join(this.rootDir, INSTALLS_DIR, appId, current.folder);
+    if (fs.existsSync(dir)) return dir;
+    log.error('An App runs as first installed: its current files are gone', { extensionId: appId, dir });
+    return first;
+  }
+
+  /** Read at every call of a page's bridge, so once per file: whatever writes it puts a new file there. */
+  private current(): Record<string, CurrentInstall> {
+    const id = fileStamp(path.join(this.rootDir, CURRENT_FILENAME))?.id;
+    if (this.currentRead?.id === id && this.currentRead) return this.currentRead.current;
+    try {
+      this.currentRead = { id, current: this.readCurrent() };
+      return this.currentRead.current;
+    } catch (error) {
+      log.error('Which files of each App are current cannot be read now; every App runs as first installed', { error });
+      return {};
+    }
+  }
+
+  /** Throws when it cannot be read: then nothing may be written over it, or removed by it. One that is no record starts over. */
+  private readCurrent(): Record<string, CurrentInstall> {
+    try { return this.currentFile.read(); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code) throw error;
+      log.error('The record of which files of each App are current is damaged; every App runs as first installed', { error });
+      return {};
+    }
+  }
+
+  private writeCurrent(current: Record<string, CurrentInstall>): void {
+    this.currentFile.write(current);
+    this.currentRead = undefined;
+  }
+
+  /** Of the manifest in a folder; empty when it has none. Its files never change, only another folder can take its place. */
+  private digestOf(dir: string): string {
+    const file = path.join(dir, APP_MANIFEST_FILENAME), id = fileStamp(file)?.id;
+    if (!id) return '';
+    const known = this.digests.get(dir);
+    if (known?.id === id) return known.digest;
+    const digest = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    this.digests.set(dir, { id, digest });
+    return digest;
   }
 
   /**
@@ -461,51 +544,43 @@ export class AppsService {
   }
 
   /**
-   * Installs (or replaces) the extension whose bundle lives at sourceDir.
-   * The copy goes through a staging directory and lands via rename, so a
-   * crashed install never leaves a half-written bundle under the extension's
-   * id, and a replace that fails puts the previous version back.
+   * Installs the extension whose bundle lives at sourceDir, over the one here if there is one. Nothing runs from the new
+   * files until they are whole and `land` says so: an install that fails or dies before that leaves the App as it was,
+   * and what it had put here goes at the next start (`sweepInstalls`).
    *
    * `consentedDigest` is the fingerprint `inspectDirectory` handed back with the
    * permission list the user agreed to. It is required rather than optional: the
    * check is only worth anything if no caller can install without it.
    */
   installFromDirectory(sourceDir: string, ...as: InstallAs): InstalledApp {
-    const { source, staging } = this.beginInstall(sourceDir, as);
-    try {
-      // Symlinks are copied as links, never followed: dereferencing would pull
-      // whatever a bundle points at — a key, someone's documents — into the
-      // extension's own origin, where it is then served to the extension.
-      fs.cpSync(source, staging, { recursive: true, dereference: false, verbatimSymlinks: true, ...(as[1] === 'fork' ? { filter: (file: string) => !BUNDLE_SKIP_NAMES.has(path.basename(file)) } : {}) });
-      return this.land(staging, as);
-    } finally {
-      removeTreeSync(staging);
-    }
+    const { source, landing } = this.beginInstall(sourceDir, as);
+    // Symlinks are copied as links, never followed: dereferencing would pull
+    // whatever a bundle points at — a key, someone's documents — into the
+    // extension's own origin, where it is then served to the extension.
+    fs.cpSync(source, landing, { recursive: true, dereference: false, verbatimSymlinks: true, ...(as[1] === 'fork' ? { filter: (file: string) => !BUNDLE_SKIP_NAMES.has(path.basename(file)) } : {}) });
+    return this.land(landing, as);
   }
 
   /** The same for a package gugu unpacked itself, in its own data: the folder is moved in instead of copied, and is gone from where it was. */
   async installUnpacked(sourceDir: string, ...as: InstallAs): Promise<InstalledApp> {
-    const { source, staging } = this.beginInstall(sourceDir, as);
-    try {
-      await retryWindowsFileLock(() => fs.promises.rename(source, staging));
-      return this.land(staging, as);
-    } finally {
-      removeTreeSync(staging);
-    }
+    const { source, landing } = this.beginInstall(sourceDir, as);
+    await retryWindowsFileLock(() => fs.promises.rename(source, landing));
+    return this.land(landing, as);
   }
 
   /** Whether these files may be installed at all, before any is put anywhere. */
-  private beginInstall(sourceDir: string, [consentedDigest, origin, , variant]: InstallAs): { source: string; staging: string } {
+  private beginInstall(sourceDir: string, [consentedDigest, origin, , variant]: InstallAs): { source: string; landing: string } {
     const { source, manifest, manifestDigest } = this.validateSource(sourceDir);
     requireAppPlatform(manifest, 'desktop');
     this.requireInstallVariant(manifest.id, origin, this.origins(), this.variantsFile.read()[manifest.id], variant);
     assertConsentedInstall(manifestDigest, consentedDigest);
-    fs.mkdirSync(this.rootDir, { recursive: true });
-    this.sweepInterruptedInstalls();
-    return { source, staging: path.join(this.rootDir, `${STAGING_PREFIX}${manifest.id}-${randomHex()}`) };
+    const installs = path.join(this.rootDir, INSTALLS_DIR, manifest.id);
+    fs.mkdirSync(installs, { recursive: true });
+    return { source, landing: path.join(installs, randomHex()) };
   }
 
-  private land(staging: string, [consentedDigest, origin, publisher, variant, marketSource]: InstallAs): InstalledApp {
+  /** From here on this folder is the App. */
+  private land(landing: string, [consentedDigest, origin, publisher, variant, marketSource]: InstallAs): InstalledApp {
     // Read what is there now, not where it came from: anything that rewrote the source since its digest was taken would
     // otherwise land unseen. The containment check inside also catches a manifest symlinked out of the bundle.
     //
@@ -514,9 +589,9 @@ export class AppsService {
     // consent was about — it is not a signature over the code. Two folders
     // with identical manifests and different code are interchangeable here,
     // by design: nobody was shown the code either way.
-    const text = readManifestText(staging);
+    const text = readManifestText(landing);
     assertConsentedInstall(createHash('sha256').update(text).digest('hex'), consentedDigest);
-    const manifest = parseExtensionManifest(parseManifestJson(text, staging));
+    const manifest = parseExtensionManifest(parseManifestJson(text, landing));
     // Read the withdrawal record up front. It is written after the bundle lands,
     // and reading it can throw — doing that afterwards would report a failed
     // install for one that already happened: the new bundle on disk, the caller
@@ -528,10 +603,22 @@ export class AppsService {
     const approval = this.installApproval(manifest, origin, publisher);
     const variants = this.variantsFile.read();
     const variantState = variants[manifest.id];
-    const target = path.join(this.rootDir, manifest.id);
+    const current = this.readCurrent();
+    const before = this.installDir(manifest.id);
     // The first install (none of this id here) is where an App's own choices count; read up front, like the withdrawals.
-    const firstInstall = fs.existsSync(target) ? null : { full: this.fullDisclosureFile.read(), dock: this.dock() };
-    this.replaceInstalledBundle(staging, target, manifest, variantState);
+    const firstInstall = before ? null : { full: this.fullDisclosureFile.read(), dock: this.dock() };
+    if (before && variantState) this.cacheVariant(manifest.id, variantState.active, before);
+    const first = path.join(this.rootDir, manifest.id);
+    if (fs.existsSync(first)) {
+      current[manifest.id] = { folder: path.basename(landing), over: this.digestOf(first) };
+      this.writeCurrent(current);
+    } else {
+      if (Object.hasOwn(current, manifest.id)) {
+        delete current[manifest.id];
+        this.writeCurrent(current);
+      }
+      fs.renameSync(landing, first);
+    }
     this.retainInstallRevocations(manifest, approval.approved, revocations);
     origins[manifest.id] = origin;
     this.originsFile.write(origins);
@@ -577,28 +664,6 @@ export class AppsService {
     // part of gugu (and be put back at the next start anyway).
     if (origins[id] === 'preinstalled' && origin !== 'preinstalled') {
       throw new Error(`"${id}" is a preinstalled App; another package cannot replace it.`);
-    }
-  }
-
-  private replaceInstalledBundle(staging: string, target: string, manifest: ExtensionManifest, variantState: AppVariants | undefined): void {
-    let displaced: string | null = null;
-    try {
-      if (fs.existsSync(target)) {
-        if (variantState) this.cacheVariant(manifest.id, variantState.active, target);
-        displaced = path.join(this.rootDir, `${TRASH_PREFIX}${manifest.id}-${randomHex()}`);
-        fs.renameSync(target, displaced);
-      }
-      fs.renameSync(staging, target);
-    } catch (error) {
-      // Put the working install back. Losing the extension the user already had
-      // is a worse outcome than the upgrade they attempted not happening.
-      if (displaced && !fs.existsSync(target)) {
-        fs.renameSync(displaced, target);
-        displaced = null;
-      }
-      throw error;
-    } finally {
-      if (displaced) removeTreeSync(displaced);
     }
   }
 
@@ -742,7 +807,7 @@ export class AppsService {
    */
   olderInterface(id: string): (ApprovedApp & { id: string; version: string }) | null {
     if (!this.isInstalled(id) || this.list().extensions.some((entry) => entry.manifest.id === id)) return null;
-    const raw = readManifestJson(path.join(this.rootDir, id)) as { id?: unknown; version?: unknown; apiVersion?: unknown } & Pick<ApprovedApp, 'permissions' | 'contributes'>;
+    const raw = readManifestJson(this.installDir(id)!) as { id?: unknown; version?: unknown; apiVersion?: unknown } & Pick<ApprovedApp, 'permissions' | 'contributes'>;
     if (raw.id !== id || typeof raw.version !== 'string' || typeof raw.apiVersion !== 'number' || raw.apiVersion >= EXTENSION_API_VERSION_MIN_SUPPORTED) return null;
     const identity = this.identityOf(id);
     return { id, version: raw.version, apiVersion: raw.apiVersion, contributes: raw.contributes, permissions: (identity ? this.grantsFile.read()[appKey(identity)] : undefined) ?? raw.permissions ?? {} };
@@ -793,16 +858,38 @@ export class AppsService {
   }
 
   /**
-   * Removes staging and trash directories left by an install that died partway.
-   * They are hidden from `list()` by design, so nothing else would ever notice
-   * them, and each one is a full copy of a bundle.
+   * At gugu's start, before any session: files no App runs from now — replaced, uninstalled, never finished — were the
+   * last run's sessions' and go. Which ones is settled here; the rest is not waited for.
    */
-  private sweepInterruptedInstalls(): void {
-    for (const entry of fs.readdirSync(this.rootDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      if (!entry.name.startsWith(STAGING_PREFIX) && !entry.name.startsWith(TRASH_PREFIX)) continue;
-      removeTreeSync(path.join(this.rootDir, entry.name));
-    }
+  async sweepInstalls(): Promise<void> {
+    if (!fs.existsSync(this.rootDir)) return;
+    const current = this.readCurrent();
+    const installs = path.join(this.rootDir, INSTALLS_DIR);
+    const old = fs.readdirSync(this.rootDir).filter((name) => UNFINISHED.test(name)).map((name) => path.join(this.rootDir, name));
+    for (const appId of fs.existsSync(installs) ? fs.readdirSync(installs) : []) old.push(...this.installsBut(appId, this.installDir(appId)));
+    await Promise.all([
+      ...old.map((dir) => removeFiles(dir)),
+      ...Object.keys(current).filter((appId) => !this.isInstalled(appId)).map((appId) => this.removeUninstalled(appId)),
+    ]);
+  }
+
+  /** An uninstalled App's files, once its programs have exited. What cannot go yet goes at the next start. */
+  async removeUninstalled(appId: string): Promise<void> {
+    if (this.isInstalled(appId)) return;
+    const first = path.join(this.rootDir, appId);
+    const files = fs.existsSync(first) ? fs.readdirSync(first).filter((name) => name !== APP_MANIFEST_FILENAME) : [];
+    const gone = await Promise.all([...this.installsBut(appId, null), ...files.map((name) => path.join(first, name))].map((file) => removeFiles(file)));
+    // The mark goes by the manifest: that goes last, and with the mark. Installed again meanwhile, the App has both.
+    if (!gone.every(Boolean) || this.isInstalled(appId)) return;
+    removeTreeSync(first);
+    const current = this.readCurrent();
+    delete current[appId];
+    this.writeCurrent(current);
+  }
+
+  private installsBut(appId: string, used: string | null): string[] {
+    const dir = path.join(this.rootDir, INSTALLS_DIR, appId);
+    return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => path.join(dir, name)).filter((install) => install !== used) : [];
   }
 
   /**
@@ -1011,15 +1098,12 @@ export class AppsService {
     if (!isValidExtensionId(appId)) {
       throw new Error(`Invalid App id: ${appId}`);
     }
-    const target = path.join(this.rootDir, appId);
-    if (!fs.existsSync(target)) {
+    if (!this.isInstalled(appId)) {
       throw new Error(`App not installed: ${appId}`);
     }
     if (this.origins()[appId] === 'preinstalled') {
       throw new Error(`"${appId}" is a preinstalled App and cannot be uninstalled.`);
     }
-    // Rename first so a partially deleted bundle can never be mistaken for an
-    // installed extension by a concurrent list().
     // Before the bundle is touched, not after: reading this can throw, and a
     // throw after the delete would leave the extension gone from disk while the
     // caller sees a failure and skips the rest of its teardown — its cookies and
@@ -1069,9 +1153,8 @@ export class AppsService {
     const autoUpdateOff = this.autoUpdateOffFile.read();
     if (autoUpdateOff.includes(appId)) this.autoUpdateOffFile.write(autoUpdateOff.filter((id) => id !== appId));
 
-    const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
-    fs.renameSync(target, trash);
-    removeTreeSync(trash);
+    // Its programs may still run from its files: from here it is not installed, and `removeUninstalled` takes them.
+    this.writeCurrent({ ...this.readCurrent(), [appId]: { folder: null, over: this.digestOf(path.join(this.rootDir, appId)) } });
   }
 
   /**
@@ -1114,14 +1197,14 @@ export class AppsService {
 
   private readAppDir(dirName: string): InstalledApp {
     // @@@bundle-reading - Every bridge call asks through here (grantedCapabilities), so a parse per call is main-thread
-    // work per call. A reading holds while the files it read are the same files: an install lands by rename and an edit
+    // work per call. A reading holds while the files it read are the same files: an install is another folder and an edit
     // moves mtime or size, so nothing has to remember to invalidate it, and a bundle gone bad is still reported at once.
     // Only while the files have settled: see SETTLED_MS.
+    const bundleDir = this.installDir(dirName)!;
     const known = this.readings.get(dirName);
-    if (known && known.stamps.every(({ file, stamp }) => fileStamp(file)?.id === stamp?.id)) return known.installed;
+    if (known?.installed.rootDir === bundleDir && known.stamps.every(({ file, stamp }) => fileStamp(file)?.id === stamp?.id)) return known.installed;
     this.readings.delete(dirName);
     const readAt = Date.now();
-    const bundleDir = path.join(this.rootDir, dirName);
     const manifestFile = path.join(bundleDir, APP_MANIFEST_FILENAME);
     const manifestStamp = fileStamp(manifestFile);
     const text = readManifestText(bundleDir);

@@ -70,22 +70,22 @@ describe('preinstalled Apps', () => {
     ensurePreinstalledApps(service, shipped);
     writeFileSync(path.join(shipped, 'workspace', 'index.html'), '<!doctype html><p>new code, same version</p>');
     ensurePreinstalledApps(service, shipped);
-    expect(readFileSync(path.join(root, 'workspace', 'index.html'), 'utf8')).toContain('new code');
+    expect(readFileSync(path.join(service.get('workspace').rootDir, 'index.html'), 'utf8')).toContain('new code');
   });
 
   it('leaves an App alone that is installed from what this build ships, and installs it again when that is another content, its manifest is gone, or someone put other files in its place', () => {
-    const page = path.join(root, 'workspace', 'index.html');
+    const file = (name: string) => path.join(service.get('workspace').rootDir, name);
     bundle(path.join(shipped, 'workspace'), 'workspace', '1.0.0');
     const start = (content: string) => ensurePreinstalledApps(service, shipped, { workspace: content }).installed;
     expect(start('one')).toEqual(['workspace']);
     // Not even looked at: what is there now is not what is shipped, and stays.
-    writeFileSync(page, 'changed');
+    writeFileSync(file('index.html'), 'changed');
     expect(start('one')).toEqual([]);
-    expect(readFileSync(page, 'utf8')).toBe('changed');
+    expect(readFileSync(file('index.html'), 'utf8')).toBe('changed');
     // The same version number, built again with other files.
     expect(start('two')).toEqual(['workspace']);
-    expect(readFileSync(page, 'utf8')).toContain('workspace 1.0.0');
-    rmSync(path.join(root, 'workspace', 'manifest.json'));
+    expect(readFileSync(file('index.html'), 'utf8')).toContain('workspace 1.0.0');
+    rmSync(file('manifest.json'));
     expect(start('two')).toEqual(['workspace']);
     // An older Gugu installs what it ships: the whole folder, without the mark.
     ensurePreinstalledApps(service, shipped, {});

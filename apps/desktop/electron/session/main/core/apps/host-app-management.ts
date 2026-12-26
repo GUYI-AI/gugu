@@ -1,6 +1,8 @@
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
 import { app } from 'electron'
+import { dataPath } from '@gugu/core/local/state/localData'
 import { appKey } from '@shared/extensions/app-identity'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
 import type { AppApprovalDestination } from '@shared/extensions/host-actions'
@@ -9,7 +11,6 @@ import { appAgentRoster, appLocalSessionAgent, runAppInstallForSession } from '.
 import { log } from '@main/lib/logger';
 import { appSourcesRoot, appDataRoot, appsService } from './apps-root'
 import { appProgramRegistry, stopAllAppPrograms, type AppPrograms } from './app-programs'
-import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './app-session-snapshot'
 import { installAppBridgeRelay, requestAppInstallConsent, setAppHostWindowChannel as configureAppHostWindowChannel, type AppHostWindowChannel } from './app-bridge-relay'
 import { pushAppStateToAllSurfaces, pushContextToAllSurfaces } from './app-bridge'
 import { runAppAgentAction } from './app-agent-actions'
@@ -97,11 +98,7 @@ export function emdashAppAgentContributions(): {
   const service = appsService()
   return service
     .list()
-    .extensions.map(({ manifest, rootDir: installedDir }) => {
-      // 程序从这一版的副本起、技能从这里读:装、升、卸都是 rename 安装目录,程序 ❌ 能以它为 cwd(Windows 上 EBUSY)。
-      // 不能给 agent 用的扩展既不起程序也不给技能,不冻结副本。副本与程序的版本都按包的内容认:同一版本号重装了
-      // 新代码,就是新副本、新程序(10-06)。
-      const bundleDigest = bundleContentDigest(installedDir)
+    .extensions.map(({ manifest, rootDir, manifestDigest }) => {
       let settings: Record<string, string | boolean> = {}
       let settingsInvalid: true | undefined
       try { settings = service.settings(manifest.id) }
@@ -109,9 +106,6 @@ export function emdashAppAgentContributions(): {
         settingsInvalid = true
         log.warn('App configuration is invalid; its programs are left out', { extensionId: manifest.id, error })
       }
-      const rootDir = appProgramRegistry.agentToolsRefusal(manifest.id)
-        ? installedDir
-        : ensureSessionSnapshot(installedDir, sessionSnapshotDir(app.getPath('userData'), manifest.id, bundleDigest))
       return {
         extensionId: manifest.id,
         name: manifest.name,
@@ -122,7 +116,8 @@ export function emdashAppAgentContributions(): {
         enabled: service.isEnabled(manifest.id),
         rootDir,
         dataDir: appDataRoot(manifest.id),
-        digest: createHash('sha256').update(bundleDigest).update(JSON.stringify(settings)).digest('hex'),
+        // Each install has a folder of its own (@@@app-installs): the same version installed again with other code is another program.
+        digest: createHash('sha256').update(rootDir).update(manifestDigest).update(JSON.stringify(settings)).digest('hex'),
         settings,
         ...(settingsInvalid ? { settingsInvalid } : {}),
         disclosure: service.disclosure(manifest.id),
@@ -154,14 +149,10 @@ export function emdashLookPicture(): Promise<AppPicture> {
 }
 
 export function prepareAppHostAtBoot(browserFeatures: boolean, firstRun: { start(): void }): void {
-  // #6387 上一次运行的会话都已随进程结束:只清它们冻结的扩展副本。App 数据只随明确卸载清除。
-  // 放在任何会话启动之前,才保证清的都是没人在用的。
-  try {
-    const { extensions: apps } = appsService().list()
-    pruneSessionSnapshots(app.getPath('userData'), new Map(apps.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
-  } catch (e: unknown) {
-    log.warn('extensions: failed to sweep session leftovers', { error: e })
-  }
+  // #6387 上一次运行的会话都已随进程结束:它们用过、现在没人用的那几份文件清掉。App 数据只随明确卸载清除。
+  // 放在任何会话启动之前,才保证清的都是没人在用的。`extension-sessions` 是以前给会话的副本,现在没有了。
+  void Promise.all([appsService().sweepInstalls(), fs.promises.rm(dataPath(app.getPath('userData'), 'extension-sessions'), { recursive: true, force: true })])
+    .catch((error: unknown) => log.warn('extensions: failed to sweep old App files', { error }))
 
   // 预装 App(工作区等)随包带来,每次启动按这一版装一遍(preinstalled-apps.ts)。放在后台拉起之前:
   // 预装 App 若声明了 background,也要在下面那一步被拉起来。
