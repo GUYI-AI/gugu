@@ -18,6 +18,7 @@ function fixture(): string {
   write(join(root, '.gitignore'), 'dist\napps/desktop/dist-electron\n')
   write(join(root, 'package.json'), '{"name":"provenance-fixture"}\n')
   write(join(root, 'apps/desktop/src/App.tsx'), 'export const state = "S1"\n')
+  write(join(root, 'apps/desktop/public/assets/tools/codex.svg'), '<svg/>\n')
   write(join(root, 'apps/desktop/dist-electron/main.js'), 'complete main artifact\n')
   write(
     join(root, 'apps/desktop/dist-electron/emdash-main-bridge.js'),
@@ -73,10 +74,10 @@ describe('#2798 Electron E2E build provenance', () => {
     expect(checked.stdout).toMatch(/[0-9a-f]{40}\+dirty/)
   })
 
-  it('refuses a complete S1 artifact set after source moves to S2 without rebuilding', () => {
+  it.each(['apps/desktop/src/App.tsx', 'apps/desktop/public/assets/tools/codex.svg'])('refuses stale artifacts after changing %s', (file) => {
     const root = fixture()
     expect(run(root, '--write').status).toBe(0)
-    write(join(root, 'apps/desktop/src/App.tsx'), 'export const state = "S2"\n')
+    write(join(root, file), 'changed after the build\n')
 
     const checked = run(root, '--check')
     expect(checked.status).toBe(1)
