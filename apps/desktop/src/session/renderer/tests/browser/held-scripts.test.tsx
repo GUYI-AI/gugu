@@ -16,7 +16,7 @@ vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () =>
 
 let harness: ReturnType<typeof createReactHarness> | null = null;
 afterEach(() => { harness?.cleanup(); harness = null; scripts.held.mockReset(); scripts.run.mockReset(); });
-const draw = async (width = 1000) => {
+const draw = async (width = 1400) => {
   harness = createReactHarness();
   await harness.render(<SessionLocalizationProvider><div style={{ width, background: 'var(--bg)' }}><HeldScripts /></div></SessionLocalizationProvider>);
   await act(async () => { await vi.waitFor(() => expect(scripts.held).toHaveBeenCalled()); });
