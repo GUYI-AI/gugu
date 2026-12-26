@@ -24,6 +24,7 @@ import { ThreadComposer } from '@/components/assistant-ui/thread.aui'
 import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extras'
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
+import { platform } from '@/platform'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
@@ -180,7 +181,6 @@ function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'mach
 
 export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
   const { t } = useTranslation('main')
-  const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
@@ -191,14 +191,14 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
   // Every Agent is born with a folder (owner 12-04); the folder decides its computer, in a group and outside one (12-06).
-  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, !loading)
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, !loading, draftKey)
   const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
   if (machine) previous.current.machine = machine
   // The computer chosen before stays while it cannot take work (gone offline, being created on), as it is now: the draft
   // stays and the page says why it cannot send.
-  const kept = previous.current.machine && rows.find((row) => row.device.device_id === previous.current.machine!.device.device_id)
+  const kept = place.phoneOff ? undefined : previous.current.machine && rows.find((row) => row.device.device_id === previous.current.machine!.device.device_id)
   const editingMachine = editingMachineFor(place, kept, submittedDeviceId)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
     <CreateTarget machine={machine ?? kept} machineLabel={machineLabel}
@@ -210,10 +210,8 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const placeNotice = !loading && error && devices.length === 0 ? (
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
   ) : place.readFailed ? <div className="gg-phone-place-read-failed"><MemoryReadFailed shown retry={place.retry} /></div>
-  : place.unavailable && !loading && !error ? <>
-    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : phoneAgents ? 'noOnlineComputer' : 'connectComputer')}</p>
-    {!agentCardGroup && <PhoneHostSetupEntry />}
-  </> : null
+  : place.unavailable && !loading && !error ? <NoPlaceNotice group={!!agentCardGroup} phoneAgents={phoneAgents} />
+  : place.phoneStart && <PhoneStartNotice {...place.phoneStart} />
   return (
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
@@ -249,7 +247,7 @@ function CreateOnMachine({
 }: {
   /** The chosen place's machine; none while the place is unread or not chosen yet (a send asks for the folder). */
   device: Device | null
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'unavailable' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** Why there is nothing to start in, said above the input. */
   placeNotice: ReactNode
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
@@ -356,8 +354,8 @@ function CreateOnMachine({
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
   const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
-  // No machine yet asks too: the folder decides it. Still reading the place: nothing to ask yet.
-  const canAskForFolder = !folder.placeReady && !folder.waiting && (online || !device) && !phone && !creating && !otherGroupAttempt
+  // No machine yet asks too: the folder decides it. Still reading the place, or no place at all: nothing to ask.
+  const canAskForFolder = !folder.placeReady && !folder.waiting && !folder.unavailable && (online || !device) && !phone && !creating && !otherGroupAttempt
   const canSubmit = folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
   const reloadOptions = () => {
     if (!deviceId) return
@@ -520,12 +518,15 @@ function CreateOnMachine({
 
   const composer = runtime.thread.composer
   const { consumePickedForSend } = folder
+  // The send that asked goes with the words and files it was pressed on: changed while a phone starts, they wait for another press.
+  const asked = useRef('')
   useEffect(() => {
-    if (!canSubmit || creating || !consumePickedForSend()) return
+    if (!canSubmit || creating || !consumePickedForSend() || asked.current !== written(composer.getState())) return
     composer.send()
   }, [canSubmit, composer, consumePickedForSend, creating])
   const beforeSubmit = () => {
     if (!canAskForFolder) return canSubmit
+    asked.current = written(composer.getState())
     folder.askFolder()
     return false
   }
@@ -690,6 +691,26 @@ function CreateOnMachine({
     </AgentWatchScreen>
   )
 }
+
+/** Nothing to start in: no computer online, and no phone agent on this device, or where to set one up. */
+function NoPlaceNotice({ group, phoneAgents }: { group: boolean; phoneAgents: boolean }) {
+  const { t } = useTranslation('mobileTaskFlow')
+  const onPhone = phoneAgents && platform.capabilities.phoneAgentHost
+  return <>
+    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{t(group ? 'noGroupComputer' : onPhone ? 'noOnlineComputer' : 'connectComputer')}</p>
+    {!group && <PhoneHostSetupEntry />}
+  </>
+}
+
+/** A send waits for this phone to be ready, or it could not be turned on. */
+function PhoneStartNotice({ error, words }: { error: string | null; words: string }) {
+  return error
+    ? <p className="gg-aw-action-error" role="alert" data-testid="phone-agent-starting">{error}</p>
+    : <p className="gg-aw-create-blocker" role="status" data-testid="phone-agent-starting">{words}</p>
+}
+
+/** What a box holds, to tell whether it changed. */
+const written = (box: { text: string; attachments: readonly { id: string }[] }) => JSON.stringify([box.text, box.attachments.map((entry) => entry.id)])
 
 /** A place in words: 「computer · folder」 (the folder with its telling parent when names collide); none chosen = null. */
 function placeLabel(where: { device: string; folder: string | null } | null): string | null {

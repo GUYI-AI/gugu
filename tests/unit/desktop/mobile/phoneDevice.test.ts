@@ -50,7 +50,7 @@ import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createPhoneActionProvider, mergeCallRecord } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider'
 import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
-import { phoneDeviceId, phoneInstallId } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { phoneDeviceId, phoneInstallId, phoneSettingsSaved, readPhoneDeviceSettings } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
 import { backgroundWatchLabel, backgroundWatchText, claimBackgroundWatch } from '../../../../apps/desktop/src/mobile/backgroundWatchClaims'
 
@@ -440,6 +440,14 @@ describe('安装标识', () => {
     const restored = phoneInstallId('key-b', 'registration-key-b')
     expect(restored).not.toBe(first)
     expect(phoneInstallId('key-b', 'registration-key-b')).toBe(restored)
+  })
+
+  it('a phone never asked keeps nothing saved when it is first registered: off is not yet the person\'s choice', () => {
+    readPhoneDeviceSettings('new-owner')
+    store.set('gugu.phoneDevice.v1:restored-owner', JSON.stringify({ enabled: true, hostEnabled: true, groups: {} }))
+    phoneInstallId('key-c', 'registration-key-c')
+    expect([phoneSettingsSaved('new-owner'), phoneSettingsSaved('restored-owner')]).toEqual([false, true])
+    expect(readPhoneDeviceSettings('restored-owner')).toMatchObject({ enabled: false, hostEnabled: false })
   })
 })
 

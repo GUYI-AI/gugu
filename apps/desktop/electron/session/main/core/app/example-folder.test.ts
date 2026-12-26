@@ -13,7 +13,7 @@ describe('prepareExample', () => {
     const { folder, file } = await prepareExample(home, 'sales', 'zh-CN');
     expect(folder).toBe(join(home, 'Gugu', 'sample-sales'));
     expect(file).toBe('示例销售表.csv');
-    expect((await readFile(join(folder, '示例销售表.csv'), 'utf8')).split('\r\n')[0]).toBe('\uFEFF月份,地区,产品,销量,销售额');
+    expect((await readFile(join(folder, '示例销售表.csv'), 'utf8')).split('\r\n')[0]).toBe('\uFEFF月份,地区,产品,销量,销售额（元）');
   });
 
   it('keeps a file the person changed', async () => {

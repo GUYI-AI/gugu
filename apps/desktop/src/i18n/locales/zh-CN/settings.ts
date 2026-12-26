@@ -442,7 +442,10 @@ export default {
         "failed": "手机智能体启动失败",
         "waiting": "正在核验这台手机",
         "retryHint": "请尝试重新启动手机智能体。",
-        "interruptedHint": "上次运行已中断，可在原智能体里继续。"
+        "interruptedHint": "上次运行已中断，可在原智能体里继续。",
+        "turnOnTitle": "打开手机智能体？",
+        "turnOnHint": "它现在是关着的。打开后，这条会自动发出。",
+        "turnOn": "打开"
       },
       "notificationsAndDnd": "通知与勿扰",
       "readFailed": "读取系统权限失败",

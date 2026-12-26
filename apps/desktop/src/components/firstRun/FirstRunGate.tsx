@@ -8,6 +8,7 @@ import { FullScreenLoader } from '../FullScreenLoader'
 import { enterFirstRun, firstRunDoneHere, rememberFirstRunDone } from '../../lib/firstRun'
 import type { AuthUser } from '../../store/auth'
 import { rendererLogger } from '../../lib/log'
+import { link } from '../../lib/connection/link'
 import '../../i18n/registerMainCatalog'
 import { PhoneAgentSetupGate } from '../../mobile/local-agent/PhoneAgentSetupGate'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -74,6 +75,8 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
   }, [user.id, done])
 
   useEffect(load, [load])
+  // Unread for want of a network: read again by itself once the link is back.
+  useEffect(() => state.kind === 'unreadable' ? link.onReadAgain(load) : undefined, [state.kind, load])
 
   useEffect(() => {
     if (state.kind !== 'done' || platform.kind !== 'electron') return
