@@ -1,5 +1,4 @@
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
-import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
@@ -27,6 +26,7 @@ import { ForwardNoteEditor } from './ForwardNoteEditor'
 import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
 import { useResolveTargets } from './useResolveTargets'
+import { forwardFailureText } from './forwardFailure'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
@@ -231,7 +231,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
       await onSend(note)
       onDone()
     } catch (e) {
-      setError(messageForUser(e, { fallback: t('forward.failed'), scope: 'chat/forward' }))
+      setError(forwardFailureText(e))
     } finally {
       setSending(false)
     }
@@ -270,7 +270,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
               </div>}
         </div>
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />
-        {error ? <p role="alert" className="!m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p> : null}
+        {error ? <p role="alert" className="!m-0 whitespace-pre-line text-[length:var(--font-caption)] text-[var(--danger-fg)] [overflow-wrap:anywhere]">{error}</p> : null}
         <div className={cn('flex justify-end gap-3', mobile && '[&>button]:min-h-11 [&>button]:rounded-2xl [&>button]:text-xs')}>
           <Button variant="secondary" onClick={onBack} data-testid="forward-cancel">{t('common.cancel')}</Button>
           <Button variant="primary" onClick={() => void send()} disabled={sending} data-testid="forward-send">
