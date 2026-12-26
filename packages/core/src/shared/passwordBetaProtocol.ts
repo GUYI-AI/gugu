@@ -147,6 +147,11 @@ export type PasswordUiCommand =
    * With requestId: the person completes that Agent's save request. */
   | { type: 'save'; origin: string; name?: string; account: string; accountSecret?: boolean; password: string; fields: PasswordField[]; sites?: string[]; reference?: PasswordReference; requestId?: string }
   | { type: 'delete'; reference: PasswordReference }
+  /** The password files are gone from this computer (`DATA_MISSING`). `retry` looks for them again, here and in the cloud.
+   * `start-empty` goes on without them, only where the cloud has none for it: with `DATA_MISSING_SYNCED` it brings them back
+   * once it can be reached, with `DATA_MISSING_UNOPENED` it has them and they cannot be opened yet. */
+  | { type: 'retry' }
+  | { type: 'start-empty' }
   | { type: 'reveal'; reference: PasswordReference }
   | { type: 'grants'; reference: PasswordReference; grants: PasswordGrant[] }
   /** allow_always: allow, and from now on this Agent uses this credential on this website without asking. */

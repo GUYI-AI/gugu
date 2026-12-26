@@ -33,6 +33,11 @@ export function selectWindowApps(accountId: string | null): boolean {
   return true;
 }
 
+/** Whose the pages' storage is, of the browser and of Apps: the account shown here, or the one this process runs for. */
+export function pageStorageAccount(): string | null {
+  return windowAccount === undefined ? process.env.GUGU_SERVER_ACCOUNT ?? null : windowAccount?.accountId ?? null;
+}
+
 function appUserData(): string {
   const data = app.getPath('userData');
   if (windowAccount === null) throw new Error('No account is showing Apps in this window');
