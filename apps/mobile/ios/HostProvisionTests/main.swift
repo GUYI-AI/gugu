@@ -24,6 +24,7 @@ private final class Fixture {
             let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             self.requests.append(["name": name, "body": body])
             var value: Any = NSNull()
+            if name == "capabilities" { value = ["release": "fixture", "capabilities": ["platform_models"]] }
             if name == "model-access" { value = ["models": [["id": "selected-model", "display_name": "fixture", "enabled": true, "protocols": ["openai-chat-completions"]]]] }
             if name == "start_agent_provision_operation" {
                 let operation = body["p_operation_id"] as! String
