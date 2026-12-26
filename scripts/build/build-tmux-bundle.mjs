@@ -14,7 +14,10 @@ rmSync(outDir, { recursive: true, force: true })
 
 if (process.platform === 'darwin') {
   const arch = process.argv.includes('--arch') ? process.argv[process.argv.indexOf('--arch') + 1] : process.arch
-  assertTmuxOpensWithoutHomebrew(unpackPinnedTmux({ platform: 'darwin', arch, directory: outDir }))
+  const binary = unpackPinnedTmux({ platform: 'darwin', arch, directory: outDir })
+  const archs = execFileSync('/usr/bin/lipo', ['-archs', binary], { encoding: 'utf8' }).trim()
+  if (archs !== { arm64: 'arm64', x64: 'x86_64' }[arch]) throw new Error(`tmux for darwin-${arch} is built for ${archs}`)
+  assertTmuxOpensWithoutHomebrew(binary)
   console.log(`[build-tmux] bundled tmux for darwin-${arch}; it opens a window without Homebrew`)
 } else {
   let source = process.env.GUGU_BUNDLE_TMUX?.trim()
