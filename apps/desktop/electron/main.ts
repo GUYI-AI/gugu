@@ -1,5 +1,6 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
+import { oneVoiceCall } from './agent-voice-call/one-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
@@ -808,9 +809,11 @@ const {
   appActionsFor,
 })
 
-/** A voice call told to a session this process hosts. */
-async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
-  return await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false
+// The window's calls and the ones phones make through this computer are all announced here, so here a new one replaces the last.
+const voiceCalls = oneVoiceCall()
+/** A voice call told to a session this process hosts. A replaced call no longer speaks for its session. */
+async function announceVoiceCallHere(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean | 'replaced'> {
+  return voiceCalls.announce(callId, active, async () => await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, callId, prompt) ?? false)
 }
 // An account's process of this desktop answers it too: it is the device a phone calls (no window there, so no window IPC).
 const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(

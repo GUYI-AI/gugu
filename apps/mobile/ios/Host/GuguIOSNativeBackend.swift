@@ -198,7 +198,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         guard ticket.binding == expected, ticket.expiresAt > Date() else { throw Self.failure("auth_unavailable", "Native verified credentials are unavailable") }
     }
     var workspacePath: String { root.appendingPathComponent("tasks", isDirectory: true).path }
-    func project(_ binding: GuguIOSHostBinding) throws -> [String: Any] { ["id": try GuguIOSStableID.strings("phone-project", binding.ownerId, binding.deviceId), "name": "手机任务", "path": workspacePath] }
+    func project(_ binding: GuguIOSHostBinding) throws -> [String: Any] { ["id": try GuguIOSStableID.strings("phone-project", binding.ownerId, binding.deviceId), "name": GuguPhoneText.say("projectName"), "path": workspacePath] }
     func snapshot(_ expected: GuguIOSHostBinding) throws -> [String: Any] {
         try check(expected)
         guard binding == expected else { throw Self.failure("host_not_ready", "Native host is not configured") }
@@ -206,7 +206,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         let healthy = heartbeatAt.map { Date().timeIntervalSince($0) <= 60 } == true
         let ready = !stopped && startupComplete && remoteConnected && heartbeatHealthy && healthy && failure == nil
         let sessions = try activeRecords().map { agent -> [String: Any] in ["agentUserId": agent["agentUserId"] ?? NSNull(), "sessionId": agent["sessionId"] ?? NSNull(),
-            "displayName": agent["displayName"] ?? "手机任务智能体", "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
+            "displayName": agent["displayName"] ?? GuguPhoneText.say("newAgentName"), "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
             "status": agent["status"] ?? "idle", "lastJobStatus": agent["lastJobStatus"] ?? NSNull()] }
         return ["ownerId": expected.ownerId, "deviceId": expected.deviceId, "status": failure != nil ? "failed" : stopped ? "stopped" : ready ? "ready" : "starting", "ready": ready,
             "taskTimeline": ready, "project": try project(expected), "sessions": sessions, "lastHeartbeatAt": heartbeatAt.map { Int64($0.timeIntervalSince1970 * 1000) } as Any? ?? NSNull(),
