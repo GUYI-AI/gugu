@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { assertNoUndefinedBindingsInEmdashBundles } from './build/verify-emdash-bundle-no-undef.mts'
-import { assertMainStaticGraphDefersHomeReaders } from './build/verify-main-static-graph.mts'
+import { assertMainStaticGraph } from './build/verify-main-static-graph.mts'
 
 const root = resolve(process.cwd())
 const manifestRelative = 'dist/gugu-build-provenance.json'
@@ -72,7 +72,7 @@ function artifact(path) {
 
 function currentArtifacts() {
   assertNoUndefinedBindingsInEmdashBundles(join(root, 'apps/desktop/dist-electron'))
-  assertMainStaticGraphDefersHomeReaders(join(root, 'apps/desktop/dist-electron'))
+  assertMainStaticGraph(join(root, 'apps/desktop/dist-electron'))
   const indexPath = join(root, 'dist/index.html')
   const preloadPath = join(root, 'apps/desktop/dist-electron/preload.js')
   const main = artifact(join(root, 'apps/desktop/dist-electron/main.js'))

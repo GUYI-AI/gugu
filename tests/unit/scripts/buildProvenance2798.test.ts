@@ -12,6 +12,9 @@ function write(path: string, value: string): void {
   writeFileSync(path, value)
 }
 
+// What verify-main-static-graph.mts expects to find in the session part.
+const homeReaders = 'function ensureUserBinDirsInPath() {}\nensureUserBinDirsInPath();\nvar localDependencyManager = new Map();\n'
+
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'gugu-provenance-'))
   fixtures.push(root)
@@ -21,7 +24,7 @@ function fixture(): string {
   write(join(root, 'apps/desktop/dist-electron/main.js'), 'complete main artifact\n')
   write(
     join(root, 'apps/desktop/dist-electron/emdash-main-bridge.js'),
-    'exports.setLocalSessionDeliveryBridge = function setLocalSessionDeliveryBridge() {}\n',
+    `exports.setLocalSessionDeliveryBridge = function setLocalSessionDeliveryBridge() {}\n${homeReaders}`,
   )
   write(join(root, 'apps/desktop/dist-electron/preload.js'), 'contextBridge.exposeInMainWorld("electronAPI", {})\n')
   write(join(root, 'dist/index.html'), '<script type="module" src="/assets/index-S1.js"></script>\n')
@@ -110,7 +113,7 @@ describe('#2798 Electron E2E build provenance', () => {
     expect(run(root, '--write').status).toBe(0)
     write(
       join(root, 'apps/desktop/dist-electron/emdash-main-bridge.js'),
-      'exports.setLocalSessionDeliveryBridge = function staleBridge() {}\n',
+      `exports.setLocalSessionDeliveryBridge = function staleBridge() {}\n${homeReaders}`,
     )
 
     const checked = run(root, '--check')
