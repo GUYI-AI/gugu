@@ -5,7 +5,7 @@ import { observer } from 'mobx-react-lite'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, CircleAlert, Download, ExternalLink } from '@/lib/icons'
 import { Markdown } from '@/components/markdown/Markdown'
-import { useReplica, type Reading } from '@/lib/replica'
+import { replicaAccount, useReplica, type Reading } from '@/lib/replica'
 import { notify } from '@/lib/notices'
 import { messageForUser } from '@/lib/userFacingError'
 import { Button } from '@renderer/lib/ui/button'
@@ -74,7 +74,7 @@ export const SkillMarket = observer(function SkillMarket({ selected, onOpen, onB
 type Stop = 'risk' | 'missing' | 'offline' | 'too_large' | 'name_taken'
 type Operation = { phase?: 'checking' | 'installing' | 'removing'; stop?: Stop; done?: boolean }
 const operations = observable.map<string, Operation>({}, { deep: false })
-const operationKey = (hostKey: string, id: string) => `${hostKey}\n${id}`
+const operationKey = (hostKey: string, id: string) => `${replicaAccount().id}\n${hostKey}\n${id}`
 const setOperation = action((key: string, next?: Operation) => { if (next) operations.set(key, next); else operations.delete(key) })
 
 /**

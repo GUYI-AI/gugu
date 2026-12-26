@@ -2,6 +2,7 @@ import { JSDOM } from 'jsdom';
 import React, { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { followRendererSession } from '@/lib/replica';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { createPaneDimensionSink, PaneDimensionProvider } from '@renderer/features/tabs/pane-dimension-provider';
 import { PaneSizingContextProvider } from './pane-sizing-context';
@@ -72,6 +73,7 @@ async function focus(target: EventTarget, type: string) {
 
 describe('terminal activation reasserts the visible pane grid', () => {
   beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me');
     vi.useFakeTimers();
     dataSubscriptions = 0;
     sendInput.mockReset();

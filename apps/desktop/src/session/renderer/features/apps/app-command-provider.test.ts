@@ -1,5 +1,5 @@
 import { autorun } from 'mobx';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 
 const invokeCommand = vi.hoisted(() => vi.fn(async () => ({ success: true })));
@@ -9,6 +9,7 @@ vi.mock('./open-session-tab', () => ({ openHostRequestedAppInSessionWhenReady: v
 
 const { createInstalledAppCommandProvider } = await import('./app-command-provider');
 const { installedApps } = await import('./installed-apps');
+const { followRendererSession } = await import('@/lib/replica');
 const { setLocalePreference } = await import('@/i18n');
 const { appViewStore: views } = await import('./app-view-store');
 const { appSurfaceStore: surfaces } = await import('./app-surface-store');
@@ -33,6 +34,8 @@ afterEach(() => {
   appPlacementStore.take('board.main');
   vi.unstubAllGlobals();
 });
+
+beforeEach(() => followRendererSession('SIGNED_IN', 'me'));
 
 describe('enabled App commands in the global registry', () => {
   it('prefixes localized App names, combines menu/toolbar ids and does not open blank file pages', () => {

@@ -3,6 +3,7 @@ import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
 import { base64ToBytes, bytesToBase64 } from '../../session/shared/lib/base64'
+import { replicaAccount } from '../../lib/replica'
 import { installedApps, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledAppsList } from '../../session/renderer/features/apps/installed-apps'
 import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/apps-api'
 import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
@@ -219,7 +220,8 @@ function listed(): InstalledAppsList {
 let toldVersions: string | null = null
 function tell(): void {
   const list = listed()
-  installedApps.set([PHONE_HOST], list)
+  // Nobody signed in: the reader answers the same list once somebody is.
+  if (replicaAccount().id) installedApps.set([PHONE_HOST], list)
   // An App updated by itself (owner 10-19): what the market says of it is read again.
   const versions = list.extensions.map((manifest) => `${manifest.id}@${manifest.version}`).join(' ')
   if (toldVersions !== null && versions !== toldVersions) void marketUpdatesReplica.refresh(PHONE_HOST)
