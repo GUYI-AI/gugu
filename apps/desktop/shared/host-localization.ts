@@ -38,7 +38,7 @@ const HOST_CATALOG = {
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
       secretsAway: '暂时读不出保存的密钥，请重试。',
-      signInNotKept: '这台电脑没有系统钥匙串，存不了登录。装好并解锁钥匙串，再重启咕咕。',
+      noKeychain: '这台电脑没有系统钥匙串，存不了密钥和登录信息。请装好并解锁钥匙串，再重启咕咕。',
       agentNotOnDevice: '这个智能体不在当前设备上运行。',
       modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
@@ -53,12 +53,16 @@ const HOST_CATALOG = {
       updateUnsupportedArch: '不支持此 Mac 的架构 {arch}，安装包只有 arm64 和 x64 两种。',
       updateInstallerMissing: '更新清单中没有 {arch} 架构的安装包（{files}）。',
     },
-    /** 密码本(electron/password-vault)。pullTitle = 另一台设备申请用这里的密码时的系统通知;verifyReason 由 macOS 拼进指纹框。 */
+    /** 密码本(electron/password-vault)。pullTitle = 另一台设备申请用这里的密码时的系统通知;verifyReason 由 macOS 拼进指纹框;
+     *  fromComputer 接在条目名字后面:同一网站同一账号,这台和云端存得不一样时两条都留;
+     *  这个名字也有了,就用 fromComputerAgain。 */
     passwordVault: {
       pullTitle: '「{device}」想用你的密码',
       pullNewDevice: '新设备',
       pullBody: '打开咕咕，核对两台设备上的数字。',
       verifyReason: '查看已保存的密码',
+      fromComputer: '（来自 {computer}）',
+      fromComputerAgain: '（来自 {computer}）({count})',
     },
     tray: {
       tooltip: '咕咕',
@@ -248,7 +252,12 @@ const HOST_CATALOG = {
       queuedEmpty: '排队消息不能为空',
       queuedEditing: '请先完成这条排队消息的编辑',
       callerOutdated: '请更新发起调用的那台电脑上的咕咕',
+      callerDeviceOutdated: '请更新发起调用的那台设备上的咕咕',
       callerInvalid: '发起调用的一端版本太旧或连接信息无效',
+      askTaskAgent: '请通过这台手机上的任务智能体委托本机工作',
+      requestReused: '原请求编号不能更换内容',
+      resultUnverifiable: '本机任务没有返回可核验结果',
+      requestUnreadable: '本机任务请求无法编码',
       skillsMax: '每个任务最多配置 {count} 个 Skill',
       skillsTotal: 'Skill 配置总量不能超过 {count} 字节',
       skillsUnreadable: '已保存的 Skill 配置无法读取：{reason}',
@@ -555,7 +564,7 @@ const HOST_CATALOG = {
     },
     hostErrors: {
       secretsAway: 'The saved keys cannot be reached right now. Try again.',
-      signInNotKept: 'This computer has no system keyring, so the sign-in cannot be saved. Install and unlock one, then restart Gugu.',
+      noKeychain: 'This computer has no system keyring, so keys and sign-ins cannot be saved. Install and unlock one, then restart Gugu.',
       agentNotOnDevice: 'This agent does not run on this device.',
       modelSessionUnknown: "The default model was updated, but the agent's current session could not be determined ({detail}). Try again later.",
       modelRuntimeUnavailable: 'The default model was updated, but the task runtime is not available, so the current session was not switched.',
@@ -576,6 +585,8 @@ const HOST_CATALOG = {
       pullNewDevice: 'A new device',
       pullBody: 'Open Gugu and compare the numbers on both devices.',
       verifyReason: 'show saved passwords',
+      fromComputer: ' (from {computer})',
+      fromComputerAgain: ' (from {computer}) ({count})',
     },
     tray: {
       tooltip: 'Gugu',
@@ -744,7 +755,12 @@ const HOST_CATALOG = {
       queuedEmpty: 'A queued message cannot be empty',
       queuedEditing: 'Finish editing this queued message first',
       callerOutdated: 'Update Gugu on the computer you are calling from',
+      callerDeviceOutdated: 'Update Gugu on the device that sent this request',
       callerInvalid: 'Gugu on the calling side is too old, or its connection details are not valid',
+      askTaskAgent: 'Ask a task agent on this phone to do work on it',
+      requestReused: 'This request ID was already used for something else',
+      resultUnverifiable: 'The task on this phone returned no result that could be verified',
+      requestUnreadable: 'The request to this phone could not be read',
       skillsMax: 'A task can have at most {count} skills',
       skillsTotal: 'The skills of a task cannot be larger than {count} bytes',
       skillsUnreadable: 'The saved skills cannot be read: {reason}',

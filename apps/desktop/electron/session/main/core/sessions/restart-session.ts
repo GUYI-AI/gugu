@@ -7,6 +7,7 @@ import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { forgetLostAcpSession } from '@main/core/acp/runtime-process/host';
 import type { SessionConfig } from '@shared/core/sessions/session-config';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
+import { withoutFirstLine } from './first-line';
 import { hydrateSession } from './hydrateSession';
 import { sessionRowInProject } from './session-row-in-project';
 import { sessionLife } from './session-life';
@@ -66,8 +67,7 @@ export async function restartSession(
     }
   }
   const { providerSessionState: _cleared, ...kept } = row.config;
-  const { initialPrompt: _prompt, initialMessageId: _owed, ...unowed } = kept;
-  const rest = ran ? unowed : kept;
+  const rest = ran ? withoutFirstLine(kept) : kept;
   // ACP replays through session-life's queue (below) only: its creation turns go too, or a session created before
   // session-life (no earlier pending row) would get them enqueued again at provision. A terminal leg's hydrate
   // reads initialPrompt.

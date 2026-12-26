@@ -154,7 +154,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
   login.bindVault(vault)
   const sync = port.sync = new VaultSync({ root: syncDirectory(privatePasswordVaultDirectory(), ownerId), ownerId, deviceId, keys, changed,
     rpc: async (name, args) => { assertCurrent(); const currentOwner = await host.account(); assertCurrent(); if (currentOwner !== ownerId) throw unavailable(); return host.rpc(name, args) },
-    vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
+    vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
   return { ownerId, deviceId, vault, login, saves, remote, runs, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
     presence: () => host.presence(), notify: (title, body) => host.notify(title, body), changes: changed => host.changes(ownerId, changed),
     atMachine: listener => host.atMachine(listener),
@@ -164,8 +164,19 @@ async function createAccount(ownerId: string, host: NativeHost) {
 export function closePasswordVaultForAccountClosure(ownerId: string): Promise<void> {
   return accounts.close(ownerId)
 }
+const MISSING = { none: 'DATA_MISSING', unreached: 'DATA_MISSING_SYNCED', unopened: 'DATA_MISSING_UNOPENED' } as const
+/** What is saved here. Where the files are gone and the cloud has them, they are brought back first. */
+async function credentials({ vault, sync }: Account) {
+  const missing = (error: unknown) => error instanceof VaultError && error.code === 'DATA_MISSING'
+  try { return await vault.list(person) }
+  catch (error) {
+    if (!missing(error)) throw error
+    const copy = await sync.cloudCopy()
+    return vault.list(person).catch((again: unknown) => { throw missing(again) ? new VaultError(MISSING[copy]) : again })
+  }
+}
 async function snapshot(value: Account): Promise<PasswordSnapshot> {
-  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), deviceId: value.deviceId, sync: value.sync.view() }
+  return { items: await credentials(value), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), deviceId: value.deviceId, sync: value.sync.view() }
 }
 /** A dedicated native renderer IPC. Never uses generic action logging, transcript or device RPC. */
 export function installPasswordBetaHost(host: NativeHost): void {
@@ -192,6 +203,8 @@ async function invokePasswordCommand(value: Account, command: PasswordUiCommand)
       case 'reject-save': value.saves.reject(command.requestId); break
       case 'delete': await value.vault.delete(person, randomUUID(), command.reference); break
       case 'reveal': return { ok: true, snapshot: await snapshot(value), secrets: await value.vault.reveal(person, command.reference) }
+      case 'retry': await value.sync.refresh().catch(() => undefined); break
+      case 'start-empty': await startEmpty(value); break
       case 'grants': await value.vault.setGrants(person, command.reference, command.grants); break
       case 'decide': decidePasswordLogin(value, command); break
       default: return await invokePasswordSyncCommand(value, command)
@@ -203,6 +216,14 @@ async function invokePasswordCommand(value: Account, command: PasswordUiCommand)
     // Keep command data and underlying errors out of both the renderer and logs.
     return { ok: false, code: error instanceof VaultError ? error.code : error instanceof SyncError && error.code === 'STALE' ? 'STALE_REFERENCE' : 'UNAVAILABLE' }
   }
+}
+
+async function startEmpty({ sync, vault, pull }: Account) {
+  // The page shows an earlier answer: the cloud is asked once more before an empty one is made.
+  await sync.refresh().catch(() => undefined)
+  const copy = await sync.cloudCopy()
+  if (copy !== 'none') throw new VaultError(MISSING[copy])
+  await vault.startEmpty(person); pull.now()
 }
 
 async function savePasswordPerson(value: Account, command: Extract<PasswordUiCommand, { type: 'save' }>) {
@@ -248,8 +269,8 @@ async function invokePasswordSyncCommand(value: Account, command: Extract<Passwo
   return { ok: true, snapshot: await snapshot(value), ...recovery }
 }
 
-async function findCredential({ vault }: Account, id: string) {
-  return (await vault.list(person)).find(item => item.reference.id === id)
+async function findCredential(value: Account, id: string) {
+  return (await credentials(value)).find(item => item.reference.id === id)
 }
 
 // For an existing credential, only an authorized write that preserves secret fields can bypass the person's form.
@@ -272,7 +293,7 @@ async function agentSave(value: Account, caller: { agentId: string; sessionId: s
 /** password_fill for one Agent: which credential it is, then the request on its own tab (beta-login.ts). */
 async function agentFill(value: Account, who: () => PasswordIdentity | undefined, subjects: string[], signal: AbortSignal, input: FillInput,
   remote?: { agentName: string; sessionTitle: string }) {
-  const items = await value.vault.list(person)
+  const items = await credentials(value)
   let item = input.credentialId ? items.find(entry => entry.reference.id === input.credentialId) : undefined
   if (input.credentialId && !item) throw unavailable()
   if (!item) {
@@ -298,7 +319,7 @@ function asCaller<R>(context: GuguMcpContext, operation: (caller: Caller) => Pro
 export const passwordBetaAgent = Object.freeze({
   start: (context: GuguMcpContext, requestId: string) => accounts.use(async value => value.login.start(context, requestId)),
   list: (context: GuguMcpContext, search: CredentialSearch = {}) => asCaller(context, async ({ value, subjects }) =>
-    searchCredentials((await value.vault.list(person)).map(item => agentCredential(item, subjects)), search)),
+    searchCredentials((await credentials(value)).map(item => agentCredential(item, subjects)), search)),
   request: (context: GuguMcpContext, signal: AbortSignal, input: FillInput) => asCaller(context, ({ value, subjects }) =>
     agentFill(value, () => passwordNativeMcpIdentity(context), subjects, signal, input)),
   status: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>

@@ -18,6 +18,7 @@ import { sendAppLink } from './app-link-events';
 import {
   appDataRoot,
   appsService,
+  pageStorageAccount,
 } from '@main/core/apps/apps-root';
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
@@ -232,7 +233,7 @@ export const appsController = createRPCController({
       return {
         success: true,
         data: {
-          partition: appPartition(installed.manifest.id),
+          partition: appPartition(installed.manifest.id, pageStorageAccount()),
           entryUrl: appResourceUrl(
             installed.manifest.id,
             entryForTab(installed.manifest, args.tabKind)
