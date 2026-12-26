@@ -82,12 +82,8 @@ export async function lookupCustomModelEfforts(ids: readonly string[]) {
 
 async function enrichModelEntries(entries: readonly CustomModelEntry[]): Promise<CustomModelEntry[]> {
   if (!getCustomModelEffortResolver()) return [...entries];
-  const facts = await modelEffortFacts(entries.flatMap(({ id, modelsDevId }) => modelsDevId ? [id, modelsDevId] : [id]));
-  return entries.map((entry) => {
-    const direct = facts.get(entry.id) ?? unavailable;
-    const chosen = entry.modelsDevId ? facts.get(entry.modelsDevId) : undefined;
-    return { ...entry, effortCatalog: direct.kind === 'found' ? direct : chosen ?? direct };
-  });
+  const facts = await modelEffortFacts(entries.map(({ id }) => id));
+  return entries.map((entry) => ({ ...entry, effortCatalog: facts.get(entry.id) ?? unavailable }));
 }
 
 /** A key this device stores but cannot read right now (the system keychain refused it): not the same as no key (#4043). */
@@ -441,7 +437,7 @@ export type ResolvedCustomModel = {
   route: string;
 };
 
-async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string) {
+async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string, compaction?: { threadId?: string }) {
   const row = await registry.getAccount(namespace, connectionId);
   const meta = row?.meta?.customModel;
   const route = meta?.routes?.find(({ id, outgoing }) => id === routeId && outgoing === protocol);
@@ -450,7 +446,16 @@ async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol,
   if (!endpoint) return null;
   const apiKey = await readConnectionSecret(connectionId);
   if (!apiKey) return null;
-  return { endpoint, apiKey, ...(sessionId && meta && FAST_PROTOCOLS.includes(protocol) && sessionAsksFast(sessionId, connectionId, meta) ? { priority: true } : {}) };
+  return { endpoint, apiKey, ...(sessionId && meta && FAST_PROTOCOLS.includes(protocol) && sessionAsksFast(sessionId, connectionId, meta) ? { priority: true } : {}),
+    serves: (model: string) => !!meta?.models.some(({ id }) => id === model),
+    ...(compaction ? { currentModel: sessionModelOn(connectionId, sessionId, compaction.threadId) } : {}) };
+}
+
+/** The model the session is on now, when that is one of this connection's. A converted route names the session by its thread. */
+function sessionModelOn(connectionId: string, sessionId: string | undefined, threadId: string | undefined): string | undefined {
+  const session = sessionId ? eq(sessions.id, sessionId) : threadId ? eq(sessions.providerSessionId, threadId) : null;
+  const ref = session && customModelRefFromOption(db.select({ config: sessions.config }).from(sessions).where(session).get()?.config?.model);
+  return ref && ref.connectionId === connectionId ? ref.modelId : undefined;
 }
 
 /** One saved connection as the renderer sees it, without the discovery scan `listCustomModels` runs (launch paths read this). */
