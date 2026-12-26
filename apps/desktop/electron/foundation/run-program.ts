@@ -8,7 +8,7 @@ export type ProgramJob = {
   args: string[];
   options: Omit<ProgramOptions, 'signal' | 'onStderr'>;
   streamStderr: boolean;
-  /** Two Int32: the program's pid while it runs, and whether the app is quitting. */
+  /** Two Int32: the program's pid (0 until it is there, -1 once it has ended), and whether the app is quitting. */
   shared: SharedArrayBuffer;
 };
 export type ProgramReply =
@@ -63,7 +63,7 @@ export function killAllProgramsSync(): void {
   for (const program of running) {
     Atomics.store(program, 1, 1);
     const pid = Atomics.load(program, 0);
-    if (pid) killTreeNow(pid);
+    if (pid > 0) killTreeNow(pid);
   }
 }
 
@@ -72,7 +72,12 @@ export function killAllProgramsSync(): void {
  *
  * @@@held-thread-at-exit - Exiting waits for every thread, also for one the system holds while it creates a program: the
  * app would stay on, closed, for as long. Everything is saved and stopped by now, so the process ends without waiting.
+ * A program that is only just starting is there within milliseconds: the exit then keeps its code, which says whether a
+ * server is to be started again.
  */
 export function endHeldThreads(): void {
-  for (const program of running) if (!Atomics.load(program, 0)) process.kill(process.pid, 'SIGKILL');
+  const until = Date.now() + 500;
+  for (const program of running) {
+    if (Atomics.wait(program, 0, 0, Math.max(0, until - Date.now())) === 'timed-out') process.kill(process.pid, 'SIGKILL');
+  }
 }

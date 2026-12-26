@@ -152,8 +152,8 @@ export function killTreeNow(pid: number): void {
     taskkillTree(pid).catch(() => { /* already gone, or Windows ends it with this process (its job object) */ });
     return;
   }
-  try { process.kill(-pid, 'SIGKILL'); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+  // Already gone; macOS answers EPERM for a group whose processes have all ended.
+  try { process.kill(-pid, 'SIGKILL'); } catch { /* nothing left to end */ }
 }
 
 function taskkillTree(pid: number): Promise<void> {
