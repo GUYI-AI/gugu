@@ -14,6 +14,7 @@ import { nativeChatDelivery } from './delivery.mjs'
 import { mergeDeliveryEnvelopes } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
 import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
+import { withStoppedReplies } from '../phone-stopped-reply.mjs'
 import { disclosureRow } from '../../../../packages/core/src/local/agent/deliveryDisclosure.ts'
 import { agentFailureReason } from '../../../../packages/core/src/shared/agentQuotaReason.ts'
 
@@ -143,7 +144,7 @@ async function run(command) {
   ]
   const model = { id: command.modelId, api: 'openai-completions', provider: 'gugu' }
   const agent = new Agent({ initialState: { model, systemPrompt: command.systemPrompt, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
-    streamFn: streamFor(context), toolExecution: 'sequential', sessionId: context.sessionId })
+    streamFn: streamFor(context), transformContext: withStoppedReplies, toolExecution: 'sequential', sessionId: context.sessionId })
   active.set(context.sessionId, { context, agent })
   let loop = null
   const guard = createRefusedCallGuard((reason) => { loop = reason; agent.abort() })
@@ -155,6 +156,8 @@ async function run(command) {
   try {
     await agent.prompt(command.prompt)
     const last = agent.state.messages.at(-1)
+    // The guard ended it, no person did: the next turn is not told of a stop.
+    if (loop && last?.stopReason === 'aborted') last.stopReason = 'error'
     const status = loop ? 'failed' : last?.stopReason === 'aborted' ? 'cancelled' : last?.stopReason === 'error' ? 'failed' : 'done'
     const error = loop ?? last?.errorMessage
     const result = { context, status, messages: agent.state.messages, ...(error ? { error } : {}),
