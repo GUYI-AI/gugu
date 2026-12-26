@@ -122,7 +122,7 @@ export function phoneTextFileTool({ agent, job, store, authorize, download }) {
       job.permissionRequirements = [...new Map([...(job.permissionRequirements ?? []), ...(file.permissionRequirements ?? [])].map((proof) => [JSON.stringify(proof), proof])).values()]
       await store.save()
       await authorize(groups, file)
-      return textPageAnswer({ file_path: file.file_path, sha256: file.sha256 }, { text: page.text, offset, limit, total: page.total })
+      return textPageAnswer({ file_path: file.file_path, sha256: file.sha256, encoding: page.encoding }, { text: page.text, offset, limit, total: page.total })
     },
   }
 }

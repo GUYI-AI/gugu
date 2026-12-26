@@ -47,7 +47,7 @@ it.each([true, false])('New tab offers the existing named file (present: %s)', a
     id, name: label, version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
     contributes: { tabs: [{ name: 'main', title: label, opensFiles: { chat: [`.${id}.json`] }, ...(chatFile ? { chatFile } : {}) }] },
   });
-  followRendererSession('SIGNED_IN', 'new-tab-reader');
+  followRendererSession('SIGNED_IN', 'user-1'); // whom renderWithAppProviders signs in
   installedApps.set(['local'], { extensions: [manifest('board', '任务看板'), manifest('code-reincarnation', name, name + '.code-reincarnation.json')], invalid: [] } as never);
   sharedAppPackages.set([chatId], []);
   publishChatSummaries([{ id: chatId, kind: 'group', first_unread: null, calls: 0 }]);
@@ -78,8 +78,8 @@ it.each([true, false])('New tab offers the existing named file (present: %s)', a
     });
     view.cleanup();
     publishChatSummaries([]);
-    followRendererSession('SIGNED_OUT', null);
     installedApps.set(['local'], { extensions: [], invalid: [] } as never);
+    followRendererSession('SIGNED_OUT', null);
     fixture.open.mockClear();
     if (theme) document.documentElement.dataset.theme = theme;
     else delete document.documentElement.dataset.theme;

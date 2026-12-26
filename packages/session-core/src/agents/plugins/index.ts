@@ -212,6 +212,7 @@ export type {
   AgentHomePluginDirectories,
   NativeHome,
   HarnessSkills,
+  HarnessSandbox,
   ShellEnv,
   AgentFirstRunState,
   AgentFirstRunStateContext,

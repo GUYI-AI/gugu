@@ -2,7 +2,7 @@ import type { HarnessPlatform } from './platform';
 import semver from 'semver';
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
-import type { AgentConfigRoot, AgentFirstRunState, AgentHomePluginDirectories } from './session-bundle-agent-home';
+import type { AgentConfigRoot, AgentFirstRunState, AgentHomePluginDirectories, HarnessSandbox } from './session-bundle-agent-home';
 import type { HarnessSessionSurface } from './session-bundle-delivery';
 import { matchesRuntimeCompatibility } from './session-bundle-runtime-compat';
 import { citedEvidenceSchema, hasCitedEvidence } from './session-bundle-evidence';
@@ -25,6 +25,7 @@ export type {
   HarnessSkills,
   NativeHome,
   NativeOsHome,
+  HarnessSandbox,
   ShellEnv,
 } from './session-bundle-agent-home';
 export type { HarnessSelfUpdateControl, HarnessSessionChannelKind } from './session-bundle-self-update';
@@ -612,6 +613,13 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
     passThrough: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).optional(),
     denied: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).optional(),
   }).strict().optional(),
+  /** Same as above: not in the schema = stripped by zod, and the harness reads as never tried in the sandbox. */
+  sandbox: z.object({
+    bring: z.array(z.string().min(1)),
+    tmpEnv: z.array(z.string().min(1)).optional(),
+    given: z.custom<HarnessSandbox['given']>((value) => typeof value === 'function'),
+    evidence: z.string().min(1),
+  }).strict().optional(),
   /** ⚠️ 同上:少了这一条,`platform` 会被 zod 静默剥掉(而它是必答字段)。 */
   customModel: z.object({
     modelOptional: z.literal(true).optional(),
@@ -650,6 +658,7 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
    *    就算托管」的隐式推导,而 tsc 与测试全绿 —— 那正是本票要根除的形状。
    */
   injectionMode: z.enum(['runtime', 'managed-config-root']),
+  projectSettings: z.array(z.string().min(1)),
 }).superRefine((descriptor, ctx) => {
   // 两个声明不得互相矛盾。建在 schema 上而不是只放考卷里:每一家 definePlugin 的必经之路。
   const managed = descriptor.injectionMode === 'managed-config-root';

@@ -192,6 +192,7 @@ export const kimiSessionBundleDescriptor = {
   // 托管侧:实测证明 env 注入的模型在 kimi 内部是 `__kimi_env_model__`,
   // `support_efforts` 挂不上去 ⇒ 档位只能落 config.toml(dd0463a634)。
   injectionMode: 'managed-config-root',
+  projectSettings: ['.kimi-code', '.agents'],
   platform: harnessPlatform,
   // `KIMI_CODE_HOME` 与 `CODEX_HOME` / `QWEN_HOME` 同类:用户把数据根挪过家时唯一的告知方式;它也是 `kimi login` 拿到的那份环境。
   shellEnv: { passThrough: ['KIMI_API_KEY', 'KIMI_CODE_HOME'] },

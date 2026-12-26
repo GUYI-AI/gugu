@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { followRendererSession } from '@/lib/replica'
 import { pickGroups, terminalConfigurationProvider } from '@/components/settings/data-import/terminal-configuration-provider'
 
 const calls = vi.hoisted(() => ({ home: vi.fn(), diff: vi.fn(), reimport: vi.fn(), import: vi.fn(), client: vi.fn() }))
@@ -21,7 +22,7 @@ const source = { id: 'claude-code', label: 'Claude Code', iconId: 'claude' }
 const imported = (groups: string[]) => ({ sourceReadable: true, needsImport: false,
   groups: ['settings', 'hooks', 'rules', 'skills', 'plugins'].map(id => ({ id, count: 1, imported: groups.includes(id) })) })
 const entry = (id: string, group: string, state: string) => ({ id, path: id, group, state, revision: `r-${id}` })
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => { vi.clearAllMocks(); followRendererSession('SIGNED_IN', 'me') })
 
 it('follows only what changed in the terminal alone, in the groups the person took in', async () => {
   calls.home.mockReturnValue(imported(['settings', 'rules', 'skills']))
