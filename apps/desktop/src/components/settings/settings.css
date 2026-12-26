@@ -183,59 +183,7 @@ div.gg-settings-row {
   .gg-settings-row[data-stack='wrap'] .gg-settings-row-body { flex: 1 1 10rem; }
   .gg-settings-row[data-stack='wrap'] .gg-settings-row-control { flex: 0 1 auto; max-width: 100%; }
   /* A labelled field's input is as wide as the row, like the choice beside it (name / occupation / bio). */
-  .gg-settings-row[data-settings-layout='field'] input.gg-settings-input[data-field='wide'] { width: 100%; }
-}
-
-/* 行内的原生下拉(语言、设备筛选同形)。触控高度与 ui/Button 同一条断点。 */
-.gg-settings-select-wrap {
-  position: relative;
-  display: inline-grid;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--fg);
-}
-select.gg-settings-select {
-  appearance: none;
-  min-width: 0;
-  max-width: 100%;
-  min-height: var(--control-h-md);
-  padding-block: 0;
-  padding-inline: 10px calc(2 * var(--spacing-2xl));
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--card);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--font-body);
-  cursor: pointer;
-}
-.gg-settings-select-icon {
-  position: absolute;
-  inset-inline-end: var(--spacing-xs);
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-@media (max-width: 719px) {
-  select.gg-settings-select { min-height: var(--control-h-touch); }
-}
-
-/* 行内的单行输入(设备改名)。 */
-input.gg-settings-input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  min-height: var(--control-h-md);
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--card);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--font-body);
-}
-@media (max-width: 719px) {
-  input.gg-settings-input { min-height: var(--control-h-touch); }
+  .gg-settings-row[data-settings-layout='field'] input[data-field='wide'] { width: 100%; }
 }
 
 /* 设置左栏:组与组之间靠留白,每组上面一行小标题(咕咕 / 我的 / 偏好 / 工作)。不画分隔线 ——
@@ -283,7 +231,7 @@ div.gg-settings-body [data-session-settings-section] {
 .gg-settings-actions-note[data-tone='danger'] { color: var(--danger-fg); }
 
 /* 行内的文字输入给一个固定的舒服宽度(名称、简介、助理的名字),窄屏退到整行。 */
-input.gg-settings-input[data-field='wide'] {
+input[data-field='wide'] {
   width: min(100%, 260px);
 }
 

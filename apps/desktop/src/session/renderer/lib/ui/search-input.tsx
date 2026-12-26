@@ -2,7 +2,6 @@ import { SearchField } from '@/components/ui/SearchField';
 import * as React from 'react';
 import { isImeComposing } from '@/lib/ime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { cn } from '@renderer/utils/utils';
 
 type SearchInputProps = Omit<React.ComponentProps<'input'>, 'value' | 'defaultValue' | 'type'> & {
   type?: 'search' | 'text';
@@ -33,7 +32,7 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(functio
     <SearchField
       ref={ref}
       type={type}
-      className={cn('h-8 bg-[var(--em-surface-input)]', containerClassName)}
+      className={containerClassName}
       inputClassName={className}
       clearLabel={translateSessionMessage('search.clear')}
       onClear={clear}

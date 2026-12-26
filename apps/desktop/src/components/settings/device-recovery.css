@@ -22,8 +22,11 @@
 .gg-device-summary:is([aria-expanded='true'], [data-open]) .gg-device-chevron, .gg-recovery-details[open] > summary svg { transform: rotate(90deg); }
 .gg-device-expanded { display: grid; gap: 14px; padding: 2px 16px 14px 48px; color: var(--fg); font-size: var(--font-caption); }
 .gg-device-foot, .gg-device-update { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-/* The buttons' own padding and edge: their words start on the facts' line. */
-.gg-device-foot { margin-inline-start: -13px; }
+/* The desktop settings page: words on the page's edge, the hover fill past it, as its other pressable rows. */
+.gg-settings-detail:not([data-mobile]) .gg-device-summary[data-slot] { width: calc(100% + 2 * var(--spacing-md)); margin-inline: calc(-1 * var(--spacing-md)); padding-inline: var(--spacing-md); }
+.gg-settings-detail:not([data-mobile]) .gg-device-expanded { padding-inline: 32px 0; }
+/* Their words start on the facts' line. */
+.gg-device-foot > :first-child { margin-inline-start: calc(-1 * var(--button-inset)); }
 /* The address keeps the height of the other facts; the button reaches over it. */
 .gg-device-copy { margin-block: -6px; vertical-align: middle; }
 .gg-device-recovery { min-width: 0; color: var(--fg); text-align: start; overflow-wrap: anywhere; }

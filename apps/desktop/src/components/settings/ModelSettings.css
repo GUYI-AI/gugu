@@ -10,7 +10,7 @@
 .gg-model-expired { display: inline-flex; align-items: center; height: 20px; border-radius: 4px; padding: 0 6px; background: var(--model-sign-in-expired-bg); color: var(--model-sign-in-expired-fg); font-size: 12px; white-space: nowrap; }
 .gg-auxiliary-models .gg-settings-row-control { max-width: 100%; }
 .gg-model-page .gg-auxiliary-models .gg-settings-row-title { font-weight: 400; }
-.gg-auxiliary-model-select { width: 200px; max-width: 100%; height: 32px; }
+.gg-auxiliary-model-select { width: 200px; max-width: 100%; }
 .gg-model-dialog { max-height: calc(100dvh - 160px); border-radius: var(--radius-dialog); }
 .gg-model-dialog [data-slot='dialog-header'] { padding: 26px 24px 8px 25px; align-items: flex-start; }
 .gg-model-dialog [data-slot='dialog-close'] { margin: 0; }
@@ -24,11 +24,7 @@
 .gg-model-dialog-body > .gg-model-field + [data-slot] { margin-top: 18px; }
 .gg-model-form > .gg-model-field-spaced { margin-top: 26px; }
 .gg-model-field-label { font-size: 14px; line-height: 20px; color: var(--text-secondary); }
-.gg-model-dialog input,
-.gg-model-dialog .gg-model-select-trigger,
-.gg-model-dialog [data-slot='select-trigger'] { min-height: 32px; height: 32px; }
 .gg-model-dialog .gg-model-picker [data-slot='combobox-chip-input'] { min-height: 22px; height: 22px; }
-.gg-model-select-trigger { gap: 6px; padding: 0 10px; }
 /* An unchecked box reads as something to check: a control edge one step above the hairline the shared checkbox uses. */
 .gg-model-dialog [data-slot='checkbox']:not([data-checked]):not([data-indeterminate]) { border-color: color-mix(in oklab, var(--fg) 22%, transparent); }
 .gg-model-provider-option { display: flex; min-width: 0; align-items: center; gap: 6px; }
@@ -82,7 +78,6 @@
 .gg-plan-dialog .gg-model-dialog-body { padding: 8px 20px 0; scrollbar-gutter: auto; }
 .gg-plan-dialog .gg-model-field { gap: 6px; }
 .gg-plan-dialog .gg-model-field-label { color: var(--fg); font-size: var(--font-body); }
-.gg-plan-dialog .gg-model-select-trigger { height: 38px; border-radius: 9px; }
 /* Signing in, step one: a row per account (design: 登录三家直选). */
 .gg-plan-choices { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
 .gg-plan-choice { justify-content: flex-start; gap: 12px; height: 56px; padding: 0 16px; width: 100%; border-radius: 12px; }

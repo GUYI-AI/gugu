@@ -15,10 +15,7 @@ it('a long description does not squeeze the dropdown until its choice is cut off
   await renderWithAppProviders(harness, <SettingsSelectRow title="How to join"
     description="An admin must approve each request before the person can read or send anything here"
     value="approval" options={[['open', 'Anyone'], ['approval', 'Approval required']]} onChange={() => {}} />)
-  const select = harness.container.querySelector('select')!
-  const free = select.cloneNode(true) as HTMLSelectElement
-  free.style.position = 'absolute'
-  free.style.maxWidth = 'none'
-  harness.container.append(free)
-  expect(select.getBoundingClientRect().width).toBeGreaterThanOrEqual(free.getBoundingClientRect().width - 0.5)
+  const value = page.getByRole('combobox', { name: 'How to join' }).element().querySelector('[data-slot="select-value"]')!
+  expect(value.textContent).toBe('Approval required')
+  expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth)
 })

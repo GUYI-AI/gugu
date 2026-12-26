@@ -321,7 +321,7 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     await renderPanel('member-2')
     await click(q('[data-member-row="member-1"]'))
     await waitForCondition(() => q('[data-testid="group-member-profile-menu"]') !== null, 'profile card open')
-    expect(q('[data-testid="group-member-profile-menu"] select')).toBeNull()
+    expect(q('[data-testid="group-member-profile-menu"] [role="combobox"]')).toBeNull()
     expect(q('[data-testid="group-member-profile-menu"]')?.textContent).not.toContain('移出群聊')
   })
 
@@ -329,7 +329,7 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     await renderPanel('owner-1')
     await click(q('[data-member-row="member-1"]'))
     await waitForCondition(() => q('[data-testid="group-member-profile-menu"]') !== null, 'profile card open')
-    expect(q('[data-testid="group-member-profile-menu"] select')).not.toBeNull()
+    expect(q('[data-testid="group-member-profile-menu"] [role="combobox"]')).not.toBeNull()
     expect(q('[data-testid="group-member-profile-menu"]')?.textContent).toContain('移出群聊')
   })
 
@@ -337,7 +337,9 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     await renderPanel('owner-1')
     await click(q('[data-member-row="member-1"]'))
     await waitForCondition(() => q('[data-profile-transfer-owner="member-1"]') !== null, 'transfer action shown')
-    expect([...document.querySelectorAll('[data-profile-role-select="member-1"] option')].map((option) => (option as HTMLOptionElement).value)).toEqual(['admin', 'member'])
+    await act(async () => { q('[data-profile-role-select="member-1"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    await waitForCondition(() => q('[role="option"]') !== null, 'roles listed')
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(['管理员', '成员'])
     const readsBefore = readRoom.mock.calls.length
     await click(q('[data-profile-transfer-owner="member-1"]'))
     await waitForCondition(() => transferGroupOwnerMock.mock.calls.length === 1, 'transfer called')
@@ -421,7 +423,7 @@ describe('Agent owner and source-group listen-mode controls', () => {
     expect(card()).not.toBeNull()
     await click(segment('主动') ?? null)
     expect(setListenMode.mock.calls).toEqual([['chat-1', 'codex', 'active']])
-    expect(q('[data-testid="group-member-profile-menu"] select')).not.toBeNull()
+    expect(q('[data-testid="group-member-profile-menu"] [role="combobox"]')).not.toBeNull()
     expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('移出群聊')
     expect(q('[data-profile-remove-hint="codex"]')).toBeNull()
     // 阳控:同一张卡、同一个分段,换成群主自己的 agent 就真的改了。
@@ -453,7 +455,7 @@ describe('Agent owner and source-group listen-mode controls', () => {
     await renderPanel('member-1')
     await click(q('[data-member-row="codex"]'))
     expect(card()).not.toBeNull()
-    expect(q('[data-testid="group-member-profile-menu"] select')).toBeNull()
+    expect(q('[data-testid="group-member-profile-menu"] [role="combobox"]')).toBeNull()
     expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('移出本群')
   })
 

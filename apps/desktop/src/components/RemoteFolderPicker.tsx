@@ -479,7 +479,6 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             placeholder={t('create.remoteFolders.filterPlaceholder')}
             clearLabel={t('create.remoteFolders.filterClear')}
             onClear={() => setFilter('')}
-            className="h-7"
             data-testid="remote-folder-filter"
           />
           {!compact && <Button

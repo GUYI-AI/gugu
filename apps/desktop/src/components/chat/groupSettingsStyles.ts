@@ -45,10 +45,6 @@ export const settingsTextareaStyle: CSSProperties = {
   fontSize: 'var(--font-body)', color: 'var(--fg)', lineHeight: 1.6,
   background: 'var(--card)', outline: 'none', fontFamily: 'inherit',
 }
-export const settingsInputStyle: CSSProperties = {
-  width: 64, height: 'var(--control-h-md)', boxSizing: 'border-box', textAlign: 'right', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', padding: '0 10px',
-  fontSize: 'var(--font-body)', color: 'var(--fg)', background: 'var(--card)', outline: 'none', fontFamily: 'inherit',
-}
 export const settingsMutedTextStyle: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--muted-fg)', flexShrink: 0 }
 export const settingsErrorStyle: CSSProperties = { padding: '8px 0 0', fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
 // Keep the inset consistent across the pages in each stack.

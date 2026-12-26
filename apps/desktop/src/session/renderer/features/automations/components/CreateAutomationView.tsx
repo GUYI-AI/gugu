@@ -8,8 +8,8 @@ import { useInterface, writeWorkspace } from '@/lib/workspace/workspace';
 import { Button } from '@renderer/lib/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/Collapsible';
 import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
-import { EditableNameField } from '@renderer/lib/ui/editable-name-field';
 import { Field } from '@renderer/lib/ui/field';
+import { Input } from '@renderer/lib/ui/input';
 import { Label } from '@renderer/lib/ui/label';
 import { DrawerFooter } from '@renderer/lib/ui/drawer';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -123,12 +123,11 @@ export const CreateAutomationView = observer(function CreateAutomationView({
           <div className="flex flex-col gap-4 px-4">
             <Field>
               <Label>{translate('automations.nameLabel')}</Label>
-              <EditableNameField
+              <Input
                 autoFocus={name.trim().length === 0}
                 value={name}
-                onChange={setName}
+                onChange={(event) => setName(event.target.value)}
                 placeholder={translate('automations.createNamePlaceholder')}
-                className="h-9 rounded-lg border border-solid border-border px-3 text-sm"
               />
             </Field>
             <AutomationSettingsFields

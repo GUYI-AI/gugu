@@ -89,12 +89,10 @@ export function ActivitySection({ preset }: { preset: RangePreset }) {
           <SettingsSelect
             aria-label={t('usage.deviceFilter')}
             value={deviceId ?? ''}
-            onChange={(e) => setDeviceId(e.target.value || null)}
+            onChange={(id) => setDeviceId(id || null)}
             data-testid="usage-device-filter"
-          >
-            <option value="">{t('usage.allDevices')}</option>
-            {deviceOptions.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-          </SettingsSelect>
+            options={[{ value: '', label: t('usage.allDevices') }, ...deviceOptions.map((d) => ({ value: d.id, label: d.label }))]}
+          />
         )}
       </div>
       {data.syncError && <span className="gg-usage-caption" data-testid="usage-sync-error" title={data.syncError}>{t('usage.syncError')}</span>}

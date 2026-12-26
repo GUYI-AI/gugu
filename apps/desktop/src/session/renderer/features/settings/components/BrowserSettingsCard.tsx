@@ -272,7 +272,7 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
                 disabled={disabled}
                 placeholder={translate('browserSettings.newProfilePlaceholder')}
                 aria-label={translate('browserSettings.newProfileLabel')}
-                className="h-7 min-w-0 flex-1"
+                className="min-w-0 flex-1"
                 onKeyDown={(event) => {
                   if (isImeComposing(event)) return;
                   if (event.key === 'Enter') addProfile(event.currentTarget.value);
@@ -307,7 +307,7 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
               type="button"
               variant="ghost"
               size="sm"
-              className="text-foreground-muted"
+              className="ml-[calc(-1*var(--button-inset))] text-foreground-muted"
               disabled={disabled}
               onClick={() => setIsAdding(true)}
             >

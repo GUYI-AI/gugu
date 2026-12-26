@@ -28,7 +28,7 @@ export function EditableNameField({
       value={value}
       placeholder={placeholder}
       maxLength={maxLength}
-      className={cn('border-none px-0 text-lg focus-visible:ring-0', className)}
+      className={cn('border-none bg-transparent px-0 text-lg', className)}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
       onKeyDown={onKeyDown}

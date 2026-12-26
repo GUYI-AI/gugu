@@ -4,7 +4,7 @@
 import { act, createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CreditUsageDay, UsageDay } from '../../../../packages/core/src/shared/usage/dailyUsage'
-import { createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { chooseOption, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 import type { Loadable, UsageData } from '../../../../apps/desktop/src/components/usage/useUsageData'
 import { localDay } from '../../../../apps/desktop/src/lib/usage/derive'
 
@@ -192,9 +192,7 @@ describe('#6334「用量」页', () => {
     state.activity = activity({ usage: { status: 'ready', value: state.accountUsage }, devices: [{ deviceId: 'a' }, { deviceId: 'b' }] as UsageData['devices'] })
     const harness = await render(UsageSection)
     try {
-      const filter = document.querySelector('[data-testid="usage-device-filter"]') as HTMLSelectElement
-      expect(filter).not.toBeNull()
-      await act(async () => { filter.value = 'a'; filter.dispatchEvent(new Event('change', { bubbles: true })) })
+      await chooseOption('设备', '已移除的设备')
       expect(tile('sessions')).toContain('1')
       expect(tile('gugu-tokens')).toContain('100')
       expect(document.querySelector('[data-testid="credit-probe"]')?.textContent).toContain('|30')

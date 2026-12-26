@@ -4,6 +4,7 @@ import type { HTMLAttributes } from 'react'
 import { Field as FieldPrimitive } from '@base-ui/react/field'
 import { Input as InputPrimitive } from '@base-ui/react/input'
 import { cn } from '@/lib/cn'
+import { controlShell, controlShellFocus } from './variants'
 
 type ClassNameProp = { className?: string }
 
@@ -21,26 +22,15 @@ const fieldLabel = cn(
   'data-[visually-hidden=true]:[clip-path:inset(50%)]',
 )
 
-const fieldControlFrame = 'rounded-[var(--radius-control)] border border-[var(--border-strong)]'
-
 const fieldControl = cn(
-  // @@@ui-ruler 控件高 = --control-h-lg(36),与 SearchField 同高;py 由 min-h 撑,不再 34 与 36 错 2px。
-  'box-border w-full min-h-[var(--control-h-lg)] px-2.5 py-[7px] max-[719px]:min-h-[var(--control-h-touch)]',
-  fieldControlFrame, 'bg-transparent',
-  'font-[inherit] text-[length:var(--font-body)] text-[var(--fg)]',
-  'outline-none transition-[border-color,box-shadow] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none',
-  'hover:border-[color-mix(in_srgb,var(--primary)_45%,var(--border-strong))]',
-  // @@@5111 只读态。原来调用点(设置→账户的邮箱)自己手写 background/color 去压灰,压不掉上面那条
+  controlShell, controlShellFocus,
+  'w-full font-[inherit] max-[719px]:min-h-[var(--control-h-touch)] max-[719px]:h-auto max-[719px]:bg-transparent max-[719px]:py-[7px]',
+  // @@@5111 只读态。原来调用点(设置→账户的邮箱)自己手写 background/color 去压灰,压不掉
   // hover 边框 —— 指针悬上去边框照样变主色,一个改不了的框自报「可编辑」。只读的外观归变体表出。
+  // 只读域仍可聚焦(要能选中复制),但不该亮起「正在编辑」的边。
   'read-only:cursor-default read-only:border-[var(--border)] read-only:bg-[var(--muted)] read-only:text-[var(--faint-fg)]',
-  'read-only:hover:border-[var(--border)]',
-  // 焦点/非法态由 Field.Root 下发,所以选择器挂在祖先上而不是控件自己。
-  'group-data-[focused]/field:border-[var(--primary)]',
-  'group-data-[focused]/field:shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)]',
-  // 只读域仍可聚焦(要能选中复制),但不该亮起「正在编辑」的主色环 —— 写在焦点态之后压住它。
-  'read-only:group-data-[focused]/field:border-[var(--border)] read-only:group-data-[focused]/field:shadow-none',
+  'read-only:hover:border-[var(--border)] read-only:focus:border-[var(--border)]',
   'group-data-[invalid]/field:border-[var(--danger)]',
-  'disabled:cursor-not-allowed disabled:opacity-[0.58]',
 )
 
 // @@@field-bare #6264 —— 输入框本身就是一整条带(命令面板的搜索行、浮在终端上的 SSH 提问):
@@ -57,7 +47,7 @@ const fieldError = 'text-[length:var(--font-body)] text-[var(--danger-fg)]'
 
 /** A shared input frame; the caller keeps the compound control's existing layout. */
 function InputGroup({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div {...props} data-slot="field-input-group" className={cn(fieldControlFrame, className)} />
+  return <div {...props} data-slot="field-input-group" className={cn('rounded-[var(--radius-control)] border border-[var(--border-strong)]', className)} />
 }
 
 function Root({ className, ...props }: Omit<FieldPrimitive.Root.Props, 'className'> & ClassNameProp) {
@@ -97,7 +87,7 @@ function Textarea({ className, rows = 8, ...props }: Omit<FieldPrimitive.Control
       {...props}
       render={<textarea rows={rows} />}
       data-slot="field-control"
-      className={cn(fieldControl, 'resize-y leading-[var(--lh-body)]', className)}
+      className={cn(fieldControl, 'h-auto resize-y py-[7px] max-[719px]:leading-[var(--lh-body)]', className)}
     />
   )
 }

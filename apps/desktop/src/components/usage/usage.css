@@ -165,9 +165,11 @@
 .na-seg-item[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 2px color-mix(in oklab, black 12%, transparent); }
 .na-seg-item svg { width: 14px; height: 14px; }
 
-/* 使用日志表 */
+/* 使用日志表。桌面:筛选框、表头和行里的字与页标题同一条左缘,行的悬停底色向外伸出。 */
 .na-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
-.na-input { height: 32px; min-width: 10rem; flex: 1 1 10rem; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--na-radius-lg); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--font-body); }
+.na-input { min-width: 10rem; flex: 1 1 10rem; }
+.gg-settings-detail:not([data-mobile]) .na-filter { padding-inline: 0; }
+.gg-settings-detail:not([data-mobile]) .na-table-wrap { margin-inline: -8px; }
 .na-table-wrap { overflow: auto; transition: opacity var(--dur-fast) var(--ease); }
 .na-table-wrap[data-busy] { pointer-events: none; opacity: .6; }
 .na-table { width: 100%; border-collapse: collapse; font-size: var(--font-body); font-variant-numeric: tabular-nums; }
@@ -197,7 +199,6 @@
 .na-pager-total { font-size: var(--font-body); font-weight: var(--font-weight-medium); }
 .na-pager-total span { color: color-mix(in oklch, var(--muted-fg) 80%, transparent); }
 .na-pager-size { display: inline-flex; align-items: center; gap: 8px; color: color-mix(in oklch, var(--muted-fg) 80%, transparent); font-size: var(--font-body); font-weight: var(--font-weight-medium); }
-.na-pager-size select { height: 32px; width: 70px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--na-radius-lg); background: var(--bg); color: var(--fg); font: inherit; font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; }
 .na-pager-btns { display: inline-flex; align-items: center; gap: 8px; }
 .na-pager-btn { min-height: 0; display: inline-flex; height: 32px; min-width: 32px; align-items: center; justify-content: center; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--na-radius-lg, var(--radius-control)); background: var(--bg); color: var(--muted-fg); font: inherit; font-size: var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .na-pager-btn:hover:not(:disabled):not([data-disabled]) { color: var(--fg); background: var(--muted); }

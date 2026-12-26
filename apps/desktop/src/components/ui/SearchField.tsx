@@ -3,7 +3,7 @@ import { Search, X } from '@/lib/icons'
 import { useCallback, useRef, type ReactNode, type Ref } from 'react'
 import { cn } from '@/lib/cn'
 import { Button } from './Button'
-import { controlTransition } from './variants'
+import { controlShell, controlShellFocusWithin } from './variants'
 
 type ClearAction =
   | { clearLabel: string; onClear: () => void }
@@ -55,14 +55,11 @@ export function SearchField({
       data-slot="search-field"
       data-disabled={disabled || undefined}
       className={cn(
-        'group/search-field window-no-drag-region box-border flex h-9 w-full min-w-0 items-center gap-2',
-        'rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--input-bg)] px-2.5',
-        'text-[var(--faint-fg)]',
-        controlTransition,
-        'hover:border-[var(--border-strong)] focus-within:border-[var(--border-strong)]',
-        'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.58] data-[disabled]:hover:border-[var(--border-color)]',
-        'max-[719px]:h-11',
-        variant === 'nav' && 'rounded-[var(--radius-capsule)] border-transparent bg-[var(--hover)] hover:border-transparent focus-within:border-[var(--border-strong)]',
+        'group/search-field window-no-drag-region', controlShell, controlShellFocusWithin,
+        'flex w-full min-w-0 items-center gap-2 text-[var(--faint-fg)]',
+        'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.58] data-[disabled]:hover:border-[var(--border-strong)]',
+        'max-[719px]:h-[var(--control-h-touch)] max-[719px]:border-[var(--border-color)] max-[719px]:bg-[var(--input-bg)]',
+        variant === 'nav' && 'h-[var(--control-h-lg)] rounded-[var(--radius-capsule)] border-transparent bg-[var(--hover)] hover:border-transparent max-[719px]:border-transparent max-[719px]:bg-[var(--hover)]',
         className,
       )}
     >

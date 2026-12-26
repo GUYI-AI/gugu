@@ -1,7 +1,6 @@
 import type { GitBranchRef, GitRemote } from '@gugu/session-core/git';
 import { RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { GitBranch } from '@/lib/icons'
 import React, { useMemo, useState } from 'react';
 import { Badge } from '@renderer/lib/ui/badge';
 import {
@@ -11,8 +10,6 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
-  ComboboxTrigger,
-  ComboboxValue,
 } from '@renderer/lib/ui/combobox';
 import { InputGroupButton } from '@renderer/lib/ui/input-group';
 import { Select, SelectTrigger } from '@renderer/lib/ui/select';
@@ -43,7 +40,7 @@ interface BranchSelectorProps {
   /** One more row under the list. */
   footer?: (query: string, close: () => void) => React.ReactNode;
   branchLabelRemote?: BranchLabelRemoteMode;
-  trigger?: React.ReactNode;
+  trigger: React.ReactNode;
   /** Where focus goes when the list closes: back to the trigger when true, nowhere by default. */
   finalFocus?: boolean;
   onRefresh?: () => void;
@@ -154,14 +151,7 @@ export function BranchSelector({
         return true;
       }}
     >
-      {trigger ?? (
-        <ComboboxTrigger className="hover:bg-row-hover flex h-9 items-center justify-between rounded-md border border-border px-2.5 py-1 text-left text-sm outline-none">
-          <div className="text-foreground-muted flex items-center gap-2">
-            <GitBranch />
-            <ComboboxValue placeholder={translate('git.selectBranch')} />
-          </div>
-        </ComboboxTrigger>
-      )}
+      {trigger}
       <ComboboxContent
         side={side}
         finalFocus={finalFocus}

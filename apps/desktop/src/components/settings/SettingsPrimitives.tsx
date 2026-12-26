@@ -49,8 +49,10 @@ export function SettingsGroup({ title, actions, note, footer, children, classNam
   /** Content roles share controls; their composition carries the hierarchy. */
   presentation?: 'form' | 'editor' | 'navigation' | 'summary' | 'danger'
 }) {
+  // @@@untitled-groups - a title is what makes a group: plain lists without one read as one list (settings-content.css).
+  const untitled = title === undefined && note === undefined && presentation !== 'editor' && presentation !== 'summary'
   return (
-    <section {...rest} data-settings-group={presentation} className={cn('gg-settings-group', className)}>
+    <section {...rest} data-settings-group={presentation} data-untitled={untitled || undefined} className={cn('gg-settings-group', className)}>
       {title !== undefined ? <SectionLabel trailing={actions}>{title}</SectionLabel> : null}
       {note !== undefined ? <SettingsNote>{note}</SettingsNote> : null}
       <div className="gg-settings-card window-no-drag-region">{children}</div>

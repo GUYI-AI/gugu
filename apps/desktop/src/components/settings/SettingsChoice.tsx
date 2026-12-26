@@ -18,12 +18,7 @@ export function SettingsChoice<Value extends string>({ id, testId, label, mobile
 }) {
   const [open, setOpen] = useState(false)
   if (!mobile) {
-    return <SettingsSelect id={id} data-testid={testId} value={value} onChange={event => {
-      const choice = options.find(option => option.value === event.currentTarget.value)
-      if (choice) onChange(choice.value)
-    }}>
-      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </SettingsSelect>
+    return <SettingsSelect id={id} data-testid={testId} value={value} options={options} onChange={onChange} />
   }
 
   const current = options.find(option => option.value === value)

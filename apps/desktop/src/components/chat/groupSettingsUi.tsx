@@ -1,4 +1,4 @@
-import { useId, type ChangeEvent, type CSSProperties, type ReactNode } from 'react'
+import { useId, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
@@ -141,8 +141,7 @@ export function SettingsSelectRow<T extends string>({ title, description, value,
 }) {
   const mobile = useMobileShell()
   const descriptionId = useId()
-  const items = options.map(([id, label]) => <option key={id} value={id}>{label}</option>)
-  const control = { value, 'aria-label': title, 'aria-describedby': description ? descriptionId : undefined, onChange: (event: ChangeEvent<HTMLSelectElement>) => onChange(event.target.value as T) }
+  const about = { 'aria-label': title, 'aria-describedby': description ? descriptionId : undefined }
   return (
     <div className="gg-room-manage-policy" data-testid={testId} style={description ? settingsRowStyle : settingsCenteredRowStyle}>
       <div>
@@ -151,8 +150,10 @@ export function SettingsSelectRow<T extends string>({ title, description, value,
       </div>
       {mobile ? <>
         <span className="gg-room-manage-policy-value" aria-hidden="true"><span className="min-w-0 truncate">{options.find(([id]) => id === value)?.[1]}</span><ChevronRight className="gg-room-chevron" size={16} style={chevronStyle} /></span>
-        <select className="gg-room-manage-policy-control" {...control}>{items}</select>
-      </> : <span className="shrink-0"><SettingsSelect {...control}>{items}</SettingsSelect></span>}
+        <select className="gg-room-manage-policy-control" {...about} value={value} onChange={(event) => onChange(event.target.value as T)}>
+          {options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </> : <span className="shrink-0"><SettingsSelect {...about} value={value} onChange={onChange} options={options.map(([id, label]) => ({ value: id, label }))} /></span>}
     </div>
   )
 }

@@ -206,14 +206,12 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       <Input
         placeholder={translate('changes.commitMessagePlaceholder')}
         autoFocus
-        className="w-full bg-background"
         value={commitMessage}
         onChange={(e) => setCommitMessage(e.target.value)}
         disabled={isInFlight}
       />
       <Textarea
         placeholder={translate('changes.commitDescriptionPlaceholder')}
-        className="w-full bg-background"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         disabled={isInFlight}
@@ -277,7 +275,6 @@ function GitIdentityForm({
       <Input
         aria-label={translate('changes.identity.name')}
         placeholder={translate('changes.identity.name')}
-        className="w-full bg-background"
         value={draft.name}
         onChange={(e) => onChange({ ...draft, name: e.target.value, error: null })}
         disabled={busy}
@@ -286,7 +283,6 @@ function GitIdentityForm({
       <Input
         aria-label={translate('changes.identity.email')}
         placeholder={translate('changes.identity.email')}
-        className="w-full bg-background"
         type="email"
         value={draft.email}
         onChange={(e) => onChange({ ...draft, email: e.target.value, error: null })}
