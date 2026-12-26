@@ -155,6 +155,7 @@ import './sessionpage/agent-rename-notice' // load order only: used by ./session
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/boot-owner' // load order only: used by ./sessionpage-ready-stages
+import { storedSignIn } from './stored-sign-in'
 import './sessionpage/sessionpage-agent-archival' // load order only: used by ./sessionpage-ready-stages
 import type { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import './sessionpage/local-session-source' // load order only: used by ./sessionpage-ready-stages
@@ -783,6 +784,9 @@ registerAppServicesIpcHandlers({
   updaterLogger: () => updaterLogger,
 })
 const editionHost = windowEdition.register({ auth: readAuth, getWindow: () => state.mainWindow })
+// Offline, or with its token expired, no sign-in may ever be pushed: the edition is told the one this computer holds.
+void storedSignIn(SERVER_MODE).then((auth) => { if (state.pushedHumanAuth === undefined) editionHost.identityChanged(auth) })
+  .catch((error: unknown) => createLogger('edition').warn({ error: String(error) }, 'The sign-in kept on this computer could not be read'))
 registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
   remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,

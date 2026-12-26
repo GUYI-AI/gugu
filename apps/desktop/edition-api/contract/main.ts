@@ -1,5 +1,6 @@
 import type { RuntimeAuth } from '@gugu/core'
 import type { CatalogTool } from '../../electron/mcp/gugu-catalog-tools'
+import type { AppPolicy } from './shared'
 
 /**
  * What the product asks of an edition in the Electron main process. No `electron` import may be reachable from the
@@ -10,6 +11,7 @@ export interface MainEdition {
   readonly id: string
   readonly funding: EditionFunding
   readonly tools: EditionTools
+  readonly apps: AppPolicy
   /** Absent: this edition's Agents say nothing about what they are busy with. */
   readonly statusLines?: EditionStatusLines
 }

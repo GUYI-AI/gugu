@@ -137,13 +137,14 @@ function WidgetUnavailable({ widget, reason, chatId }: { widget: WidgetMessage; 
   const { ref, shown } = useConversationVisibility(true)
   const [installing, setInstalling] = useState(false)
   const [error, setError] = useState('')
+  const withheld = installed.state === 'value' ? installed.value.withheld(widget.app) : null
   const canOffer = reason === 'missing' || reason === 'view'
   const asked = shown && canOffer && !!appsHere && !!user?.id
   const shared = useReplica(sharedAppPackages, asked ? [chatId] : null)
   const marketReading = useReplica(marketOffers, asked ? [] : null)
   // The market unreadable: the offer is looked for among what is shared here only; the failure is said below.
   const offer = asked && shared.state === 'value' && marketReading.state !== 'unknown' && installed.state === 'value'
-    ? widgetInstallOffer(availableInstallOffers(shared.value, marketReading.state === 'value' ? marketReading.value : null, installed.value.manifests, installed.value.origins),
+    ? widgetInstallOffer(availableInstallOffers(shared.value, marketReading.state === 'value' ? marketReading.value : null, installed.value),
       widget.app, widget.view, platform.kind === 'electron' ? 'desktop' : 'phone') : null
   const offerUnknown = asked && (shared.state === 'unknown' || marketReading.state === 'unknown' || installed.state === 'unknown')
   // Unread, or read before and its read again failing (the offer from what was read stays): said with a retry.
@@ -163,7 +164,7 @@ function WidgetUnavailable({ widget, reason, chatId }: { widget: WidgetMessage; 
   }
   return <div ref={ref} className="max-w-full min-w-0">
     <p className="whitespace-pre-wrap break-words">{widget.text}</p>
-    <p className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t(`message.widgetUnavailable.${reason}`)}{' '}
+    <p className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{withheld?.message ?? t(`message.widgetUnavailable.${reason}`)}{' '}
       {offer ? <Button size="sm" variant="ghost" disabled={installing} onClick={() => void install()} data-widget-install>{t('chatArea.openWith.install')}</Button> : offerUnknown ? <Unknown className="h-6 w-14 align-middle" /> : null}
     </p>
     {error ? <p role="alert">{error}</p> : null}

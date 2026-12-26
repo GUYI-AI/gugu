@@ -15,6 +15,7 @@ import {
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
 import { createLogger } from './lib/logger'
+import { edition } from '@gugu/edition/main'
 import { deviceKind } from '../shared/device-kind'
 import { callWindow, onWindowAttached } from './server/window-calls'
 import { clearPicturesToScale } from './imagePreview'
@@ -83,6 +84,8 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // boot 是可失败的(失败时宿主只 log 后继续,见下方调用点),把安全策略挂在它后面 =
     // 一旦出问题就从「默认拒绝」退化成「默认放行」。注册幂等,boot 里那次照旧。
     emdashBridge.registerWebviewAttachPolicy()
+    // Before anything asks whether an App is usable: the edition's answer for this account.
+    emdashBridge.setAppPolicy(edition.apps)
     // 同理:guide_read apps/ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
     const bridgeForPicture = emdashBridge
     setGuideLookPicture(deviceKind() === 'server' ? null

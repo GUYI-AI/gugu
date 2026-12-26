@@ -309,3 +309,19 @@ describe('a computer that kept only the removed 「agents in no project」', () 
 afterEach(() => {
   state.unread = null;
 });
+
+describe('an App the account may not use is refused before anything is asked', () => {
+  it('shows no install sheet for it', async () => {
+    const service = new AppsService(path.join(work, 'withheld'), () => ({ all: null, apps: { searcher: { label: 'Not allowed', message: 'No Searcher here.' } } }));
+    state.service = service;
+    const dir = source();
+    const { manifest, manifestDigest } = service.inspectDirectory(dir);
+    const requestInstallConsent = vi.fn(async () => ({ outcome: 'confirmed' as const }));
+    await expect(installPrepared(
+      { dir, manifest, manifestDigest, origin: 'folder', publisher: { id: 'owner-1' }, asks: true, sheet: { revokedPermissions: [] }, places: { identity: APP } },
+      { kind: 'here' },
+      { requestInstallConsent, afterInstall: () => {}, notifyInstalledChanged: async () => {} },
+    )).rejects.toThrow('No Searcher here.');
+    expect(requestInstallConsent).not.toHaveBeenCalled();
+  });
+});

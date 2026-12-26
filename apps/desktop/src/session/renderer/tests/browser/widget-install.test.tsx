@@ -31,7 +31,7 @@ vi.mock('@/components/appSlot/PhoneAppFrame', () => ({ PhoneAppFrame: () => <div
 vi.mock('@renderer/features/apps/installed-apps', async original => {
   const installed = {
   isLoaded: true, get manifests() { return state.manifests; }, origins: {},
-  manifestFor: (id: string) => state.manifests.find(m => m.id === id), isEnabled: () => true,
+  withheld: () => null, manifestFor: (id: string) => state.manifests.find(m => m.id === id), isEnabled: () => true,
 }
   return { ...(await original<object>()), useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: installed }),
     peekInstalledApps: () => installed, peekInstalledAppsTracked: () => installed, fetchInstalledApps: async () => installed }

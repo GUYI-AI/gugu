@@ -14,7 +14,7 @@ vi.mock('@/lib/messages/widgetSnapshots', async original => ({ ...(await origina
 }))
 vi.mock('@/store/theme', async original => ({ ...(await original<object>()), useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@renderer/features/apps/installed-apps', async original => {
-  const installed = { manifestFor: (id: string) => id === 'ready' ? { apiVersion: EXTENSION_WIDGET_READY_API_VERSION } : undefined }
+  const installed = { withheld: () => null, manifestFor: (id: string) => id === 'ready' ? { apiVersion: EXTENSION_WIDGET_READY_API_VERSION } : undefined }
   return { ...(await original<object>()), useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: installed }),
     peekInstalledApps: () => installed, peekInstalledAppsTracked: () => installed, fetchInstalledApps: async () => installed }
 })

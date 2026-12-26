@@ -80,6 +80,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
   const autoUpdate = store.autoUpdates(appId)
   const main = remote ? undefined : store.mainTabOf(appId)
   const builtIn = store.isPreinstalled(appId)
+  const withheld = store.withheld(appId) ?? undefined
   const notice: InstalledRowNotice | undefined = updateVersion
     ? { kind: 'update', version: updateVersion, releaseNotes: '' } : gone ? { kind: 'gone' } : undefined
 
@@ -159,13 +160,13 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
     readOnly={busy || remote?.device.is_online === false}
     readOnlyReason={remote?.device.is_online === false ? t('connection.computerOffline') : undefined}
     permissionsNote={remote ? undefined : translate(builtIn ? 'apps.permissionsNoteBuiltIn' : 'apps.permissionsNotePhone')}
-    iconDataUrl={store.appIcons[appId]} enabled={enabled} switching={busy}
-    lifecycle={appLifecycle({ installed, enabled, preinstalled: builtIn, canOpen: Boolean(main) && !builtIn }, translate)}
+    iconDataUrl={store.appIcons[appId]} enabled={enabled} withheld={withheld} switching={busy}
+    lifecycle={appLifecycle({ installed, enabled, withheld, preinstalled: builtIn, canOpen: Boolean(main) && !builtIn }, translate)}
     locale={locale} translate={translate} hostKey={hostKey}
     backLabel={translate('apps.tabInstalled')} notice={notice} origin={builtIn ? 'preinstalled' : origin}
     autoUpdate={autoUpdate === null ? undefined : { on: autoUpdate, onToggle: (on) => void changeAutoUpdate(on) }}
     onBack={onClose} onLifecycle={onLifecycle} onInstallVersion={onInstallVersion}
-    onToggleEnabled={builtIn ? undefined : (on) => void changeEnabled(on)}
+    onToggleEnabled={store.canSwitch(appId) ? (on) => void changeEnabled(on) : undefined}
     onViewInMarket={fromMarket && !gone ? onViewInMarket : undefined}
     onUninstall={builtIn ? undefined : () => setAsking(true)}
     onOpenExternal={(url) => { window.open(url, '_blank', 'noopener,noreferrer') }}

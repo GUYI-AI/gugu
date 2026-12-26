@@ -40,6 +40,7 @@ function deviceDeps(): FirstRunDeps {
         .filter((id) => origins[id] !== undefined);
     },
     usable: () => true,
+    withheld: (id) => appsService().withheld(id) !== null,
     required: [],
     install: async (id, version) => {
       const { installAppFromMarket } = await import('./app-market-install');

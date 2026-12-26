@@ -8,6 +8,7 @@ const noRequests: EditionRequests = { rows: [], status: 'ready', error: null, re
 /** The personal edition: every account is its own, so each surface adds nothing. */
 export const edition: RendererEdition = {
   id: 'personal',
+  apps: { refusals: () => ({ all: null, apps: {} }), subscribe: () => () => {}, refresh: async () => {} },
   shell: {
     start: () => () => {},
     Overlays: nothing,

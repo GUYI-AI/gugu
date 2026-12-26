@@ -178,6 +178,7 @@ describe('the market shelf', () => {
 describe('an installed App', () => {
   const apps = (over: Partial<Record<'enabled' | 'preinstalled' | 'withPage', string[]>> & { origins?: Record<string, string> } = {}) => ({
     origins: over.origins ?? {},
+    withheld: () => null,
     isEnabled: (id: string) => (over.enabled ?? []).includes(id),
     isPreinstalled: (id: string) => (over.preinstalled ?? []).includes(id),
     mainTabOf: (id: string) => ((over.withPage ?? []).includes(id) ? { kind: `app:${id}` } : null),
@@ -191,6 +192,16 @@ describe('an installed App', () => {
     expect(isOnRail(null, apps({ withPage: ['notes'] }), notes)).toBe(false);
     expect(isOnRail(null, apps({ enabled: ['notes'], preinstalled: ['notes'], withPage: ['notes'] }), notes)).toBe(false);
     expect(isOnRail(null, apps({ enabled: ['notes'] }), notes)).toBe(false);
+  });
+
+  it('lifecycleFor: an App the account may not use says so instead of any button, installed or only listed', () => {
+    const refusal = { label: 'Not available', message: 'This account may not use it.' };
+    const word = { kind: 'word', text: refusal.label, title: refusal.message };
+    const context = { apps: { ...(apps() as object), withheld: () => refusal } as never, installedById: new Map([['notes', manifest('notes') as never]]),
+      updates: null, onRail: () => false, translate: ((key: string) => key) as never };
+    expect(lifecycleFor(context, 'notes')).toEqual(word);
+    const listed = { manifest: manifest('tasks'), cloud: { compat: null } } as never;
+    expect(lifecycleFor(context, 'tasks', listed)).toEqual(word);
   });
 
   it('noticeOf: withdrawn, then deprecated, behind upstream, a newer version, gone', () => {

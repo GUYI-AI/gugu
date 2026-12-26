@@ -62,6 +62,8 @@ export async function removeAppVariant(id: string, name: string, consent?: Hande
   const upstream = state.variants.find((entry) => entry.name === 'upstream');
   if (active && !upstream) throw new Error('The original is missing; restore it before removing the active fork.');
   const prepared = active ? prepareVariant(service.variantDirectory(id, 'upstream'), upstream!) : null;
+  // Removing the fork in use installs the original: refused before it is asked about, like any install.
+  if (prepared) service.requireAllowed(id, prepared.origin);
   const fingerprint = () => {
     const snapshot = service.variants(id);
     return createHash('sha256').update(JSON.stringify({ operation: 'remove', id, name, identity: service.identityOf(id), state: snapshot,

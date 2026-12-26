@@ -2,6 +2,7 @@ import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
 import { app } from 'electron';
 import { resetWindowApps } from './app-window-state';
 import { AppsService } from './apps-service';
+import { appRefusals } from './app-policy-source';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import { sessionDataDirFor } from '../../../../../shared/session-layout';
 import { appDataDir } from './app-data';
@@ -64,6 +65,11 @@ export function appDataRoot(appId: string): string {
 }
 
 export function appsService(): AppsService {
-  service ??= new AppsService(appsRoot());
+  service ??= new AppsService(appsRoot(), appRefusals);
   return service;
+}
+
+/** Why the account may not use this App, installed here or not, for a reader outside the session host's bundle. */
+export function appWithheldMessage(appId: string): string | undefined {
+  return appsService().withheld(appId)?.message;
 }

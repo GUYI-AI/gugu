@@ -56,6 +56,7 @@ function ItemTile({ item, selected, managing, onSelect }: {
             }}>
             {item.busyLabel ?? (item.updateError ? t('staleRead.retry', { ns: 'common' }) : item.updateLabel ?? t('installedManager.update'))}
           </Button>}
+          {item.offNote && <span className="mk-market-sub" title={item.offNote.message}>{item.offNote.label}</span>}
           {item.setEnabled && (
             <Switch checked={item.enabled === true} aria-label={item.name} disabled={item.busy}
               onCheckedChange={(value) => { void item.setEnabled?.(value) }} />

@@ -56,7 +56,7 @@ export function useGroupApps(chatId: string): GroupApp[] | null {
     installed.value.manifestFor(app.extensionId)?.contributes.tabs.some((tab) => tab.chatFile)
       ? { ...app, itemId: withFiles.value[app.extensionId] } : app)
   const cards = shared.state === 'value'
-    ? shared.value.filter((pkg) => !installed.value.manifestFor(pkg.appId))
+    ? shared.value.filter((pkg) => !installed.value.manifestFor(pkg.appId) && !installed.value.withheld(pkg.appId))
       .map((pkg): GroupApp => ({ extensionId: pkg.appId, name: pkg.manifest.name, kind: '', iconDataUrl: null, card: pkg.card }))
     : null
   return cards ? [...here, ...cards] : here

@@ -197,7 +197,7 @@ export function PhoneAppFrame({
   if (missing) {
     return (
       <div hidden={hidden} className="min-h-0 flex-1" data-testid={missingTestId}>
-        <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('chatArea.openWith.unavailable')}</p>
+        <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]">{missingLine(installed, appId, t('chatArea.openWith.unavailable'))}</p>
         <div className="!px-4">
           <Button variant="secondary" data-testid="phone-app-missing-apps" onClick={() => void followLink({ kind: 'app-detail', extensionId: appId })}>{t('chatArea.openWith.goToApps')}</Button>
         </div>
@@ -245,6 +245,11 @@ type PhoneFrameHost = ReturnType<typeof hostAppFrame>
 type WorkingCopyPreview = {
   path: string
   readFileChunk: (input: SessionpageOpenedFileReadRequest) => Promise<SessionpageOpenedFileChunk>
+}
+
+/** What stands where the page was: the edition's words when it withholds the App, else `unavailable`. */
+function missingLine(installed: ReturnType<typeof useInstalledApps>, appId: string, unavailable: string): string {
+  return (installed.state === 'value' ? installed.value.withheld(appId)?.message : undefined) ?? unavailable
 }
 
 function usePhoneAppPage(appId: string, tabName: string) {

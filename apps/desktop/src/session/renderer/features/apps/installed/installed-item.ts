@@ -18,6 +18,8 @@ export type InstalledItem = {
   open?: () => void
   enabled?: boolean
   setEnabled?: (value: boolean) => void | Promise<void>
+  /** Said where the switch would be, when the switch is not the person's to flip. */
+  offNote?: { label: string; message: string }
   update?: () => void | Promise<void | boolean>
   /** Like `update`: false when it did not happen, so a bulk removal keeps the row selected. */
   remove?: () => void | Promise<void | boolean>

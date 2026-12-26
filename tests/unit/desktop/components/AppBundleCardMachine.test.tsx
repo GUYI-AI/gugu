@@ -81,7 +81,7 @@ vi.mock('../../../../apps/desktop/src/components/appBundle/sharedPackages', () =
 // Read: nothing installed here.
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', () => ({
   installedApps: { refresh: async () => undefined },
-  useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: { manifests: [], origins: {}, manifestFor: () => undefined } }),
+  useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: { manifests: [], origins: {}, withheld: () => null, manifestFor: () => undefined } }),
 }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/app-consent', () => ({
   // Says which computer it was asked about (`machine`), so the card's preview can be read for it.

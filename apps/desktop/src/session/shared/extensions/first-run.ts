@@ -63,6 +63,8 @@ export interface FirstRunDeps {
   here(): Promise<string[]>;
   /** Whether the App does anything on this device at all. */
   usable(manifest: ExtensionManifest): boolean;
+  /** Whether the account may not use it now: it stays of the set, and goes in at a go after it may. */
+  withheld(id: string): boolean;
   /**
    * #1931 Apps of gugu's own this device puts in with the set whether or not the index marks them `firstRun`: the host's
    * own dependencies (the desktop's: the product's assistant App, whose rules the host reads). None on the phone.
@@ -103,7 +105,7 @@ async function runFirstRun(deps: FirstRunDeps): Promise<void> {
   let current: FirstRunRecord = { state: 'pending', apps, installed };
   await deps.save(current);
   // Each one still in the set as the market has it now: an App taken off the set (or no version for here now) waits.
-  const wanted = apps.filter((id) => !installed.includes(id)).flatMap((id) => offers.filter((offer) => offer.manifest.id === id && own(offer)));
+  const wanted = apps.filter((id) => !installed.includes(id) && !deps.withheld(id)).flatMap((id) => offers.filter((offer) => offer.manifest.id === id && own(offer)));
   const arriving = new Map(wanted.map((offer) => [offer.manifest.id, { manifest: offer.manifest, installing: true }]));
   deps.arriving({ apps: [...arriving.values()], pending: true });
   for (const offer of wanted) {

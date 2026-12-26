@@ -791,6 +791,17 @@ describe('the Apps as app_search reads them (10-19)', () => {
     ])
   })
 
+  it('a market App the account may not use is offered as off, saying why — never as one to install', async () => {
+    const catalog = createAppCatalog({ programs: () => programs, onProblem: () => {}, apps: () => [], market: async () => [entry('turtle-soup'), entry('paper-club')],
+      withheld: (id) => id === 'turtle-soup' ? 'No turtle soup here.' : undefined })
+    const { apps } = await catalog.apps('s1', true)
+    expect(apps.map((app) => [app.manifest.id, app.state, app.next!.startsWith('Not installed. To use it here')])).toEqual([
+      ['turtle-soup', 'off', false],
+      ['paper-club', 'market', true],
+    ])
+    expect(apps[0]!.next).toBe('Not installed. No turtle soup here.')
+  })
+
   it('a market not reached is said, and the installed Apps are still there', async () => {
     const { apps, market } = await catalogWith(async () => { throw new Error('fetch failed') }).apps('s1', true)
     expect(apps.map((app) => app.manifest.id)).toEqual(['agent-notes', 'radar', 'pomodoro'])

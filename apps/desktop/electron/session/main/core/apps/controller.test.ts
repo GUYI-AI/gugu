@@ -239,7 +239,8 @@ describe('extensions controller', () => {
       expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: { extensionId: APP_ID } });
       emitted.length = 0;
       expect((await appsController.setEnabled({ extensionId: APP_ID, enabled: on })).success).toBe(true);
-      expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: { extensionId: APP_ID } });
+      // The switch and the account's answer are applied the one way (app-use-changed.ts): the list changed.
+      expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: {} });
     }
   });
 

@@ -605,7 +605,7 @@ export const appProgramRegistry: AppPrograms = {
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    if (!service.isEnabled(appId)) return `Extension ${appId} is turned off`;
+    if (!service.isEnabled(appId)) return service.offReason(appId);
     if (!service.hasCapability(appId, 'agents:tools')) return `Extension ${appId} may no longer give agents tools`;
     return null;
   },

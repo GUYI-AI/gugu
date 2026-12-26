@@ -21,7 +21,7 @@ vi.mock('@/lib/widgetRegistry', async original => {
 vi.mock('@/session/renderer/features/apps/installed-apps', async original => {
   const installed = {
   isLoaded: true, isEnabled: () => true,
-  manifestFor: () => ({ id: 'vote', version: '1.0.0', contributes: { tabs: [{ name: 'poll', widget: { height: 240 } }] } }),
+  withheld: () => null, manifestFor: () => ({ id: 'vote', version: '1.0.0', contributes: { tabs: [{ name: 'poll', widget: { height: 240 } }] } }),
 }
   return { ...(await original<object>()), useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: installed }),
     peekInstalledApps: () => installed, peekInstalledAppsTracked: () => installed, fetchInstalledApps: async () => installed }

@@ -42,6 +42,7 @@ function phoneDeps(): FirstRunDeps {
       const asks = manifest.permissions?.capabilities ?? []
       return here.runs(manifest) && (asks.length === 0 || (here.grantable(manifest).permissions?.capabilities ?? []).length > 0)
     },
+    withheld: (id) => phoneApps.withheld(id) !== null,
     install: async (id, version) => {
       const done = await answered(phoneApps.installFromMarket({ ref: { extensionId: id, version }, consent: { kind: 'gugu' } }))
       if (!done.installed) throw new Error(`${id}@${version} did not go in (${done.outcome})`)

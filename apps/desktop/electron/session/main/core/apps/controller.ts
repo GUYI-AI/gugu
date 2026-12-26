@@ -20,6 +20,7 @@ import {
   appsService,
   pageStorageAccount,
 } from '@main/core/apps/apps-root';
+import { appRefusals, refreshAppPolicy } from '@main/core/apps/app-policy-source';
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
@@ -45,6 +46,7 @@ import { EXTENSION_ARCHIVE_MIME, packInstalledApp } from '@main/core/apps/app-ar
 import { installAppFromAttachment, type AttachmentInstall } from '@main/core/apps/app-attachment-install';
 import { installAppFromMarket, type MarketInstall } from '@main/core/apps/app-market-install';
 import { autoUpdateApps } from '@main/core/apps/auto-update-apps';
+import { appsUseChanged } from '@main/core/apps/app-use-changed';
 import { cloudAppMarket } from '@main/core/apps/market-catalog-root';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
@@ -166,6 +168,8 @@ export const appsController = createRPCController({
           }
         }
       }
+      // Which Apps the account may not use, installed or not: the screens read it here and nowhere else.
+      const refusals = appRefusals();
       return {
         success: true,
         data: {
@@ -175,6 +179,7 @@ export const appsController = createRPCController({
           appIcons,
           ...(Object.keys(variants).length ? { variants } : {}),
           disabled: appsService().disabledIds(),
+          ...(refusals ? { refusals } : {}),
           // The market Apps not updated by themselves (owner 10-19): their 「自动更新」 is off.
           autoUpdateOff: appsService().autoUpdateOffIds(),
           // 「退出了、还没再打开」的(#7050):启用着,后台却没在跑。
@@ -225,7 +230,7 @@ export const appsController = createRPCController({
       // Off is enforced here, not only by the renderer not offering the tab: a
       // tab that was open when the switch flipped must not come back to life.
       if (!appsService().isEnabled(installed.manifest.id)) {
-        throw new Error(`Extension is switched off: ${installed.manifest.id}`);
+        throw new Error(appsService().offReason(installed.manifest.id));
       }
       // Configure the real partition first. Only a successful open ends a previous Quit.
       await onAppWindow({ kind: 'activate', appId: installed.manifest.id });
@@ -739,11 +744,16 @@ export const appsController = createRPCController({
   marketOffers: async () => {
     try {
       const offers = await cloudAppMarket().offers();
-      return { success: true as const, data: offers.map((entry) => ({ manifest: entry.manifest, version: entry.version })) };
+      return { success: true as const, data: offers.map((entry) => ({ manifest: entry.manifest, version: entry.version, iconUrl: entry.iconUrl })) };
     } catch (error) {
       log.warn('The market could not be read for an offer:', error);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }
+  },
+
+  /** The account's answer about its Apps was just changed from this window: asked again now. */
+  refreshAppPolicy: async () => {
+    await refreshAppPolicy();
   },
 
   /** 再装一次还没装上的那几个(有人打开了它们会开的文件):答在这一趟装完以后。 */
@@ -1022,21 +1032,7 @@ export const appsController = createRPCController({
     try {
       const service = appsService();
       service.setEnabled(args.extensionId, args.enabled);
-      if (!args.enabled) {
-        void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after being disabled:', error));
-      }
-      if (forgetQuit(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      // 后台与**启用状态**同生死,不与 tab 同生死:停用即销毁,启用即拉起。
-      syncAppBackgrounds();
-      // Switched back on, it is brought up to date at once, as VS Code checks on an enablement change
-      // (https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts#L1157-L1161 ).
-      if (args.enabled) void autoUpdateApps();
-      else await onAppWindow({ kind: 'disable', appId: args.extensionId });
-      if (service.get(args.extensionId).manifest.permissions?.capabilities?.includes('chat:unread')) {
-        events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
-      }
-      // 摩擦单 F87: who opens which group file changed with it — open group pages list again.
-      refreshAppLists();
+      await appsUseChanged([args.extensionId]);
       return { success: true, data: { disabled: service.disabledIds() } };
     } catch (error) {
       log.error('Failed to switch extension:', error);
@@ -1098,7 +1094,7 @@ export const appsController = createRPCController({
     try {
       const service = appsService();
       const installed = service.get(args.extensionId);
-      if (!service.isEnabled(args.extensionId)) throw new Error(`Extension is switched off: ${args.extensionId}`);
+      if (!service.isEnabled(args.extensionId)) throw new Error(service.offReason(args.extensionId));
       if (!installed.manifest.contributes.tabs.some((tab) => tab.hostPage === 'settings')) throw new Error('This App has no host settings page');
       if (appOpened(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       return { success: true as const, data: service.settings(args.extensionId) };

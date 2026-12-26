@@ -85,6 +85,8 @@ export function emdashAppAgentContributions(): {
   manifest: ExtensionManifest
   /** Switched on in 「App」: an agent's app_search says a switched-off one is there, and who switches it on. */
   enabled: boolean
+  /** Why the account may not use it, when that is why it is off. */
+  withheld?: string
   rootDir: string
   dataDir: string
   digest: string
@@ -120,6 +122,7 @@ export function emdashAppAgentContributions(): {
         ...(manifest.contributes.instructions ? { instructions: manifest.contributes.instructions } : {}),
         manifest,
         enabled: service.isEnabled(manifest.id),
+        withheld: service.withheld(manifest.id)?.message,
         rootDir,
         dataDir: appDataRoot(manifest.id),
         digest: createHash('sha256').update(bundleDigest).update(JSON.stringify(settings)).digest('hex'),

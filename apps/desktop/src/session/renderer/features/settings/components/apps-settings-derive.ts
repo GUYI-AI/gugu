@@ -147,7 +147,7 @@ export function noticeOf(updates: MarketUpdatesSummary | null, manifest: Extensi
  */
 export function lifecycleFor(
   { apps, installedById, updates, onRail, translate }: {
-    apps: Pick<InstalledApps, 'origins' | 'isEnabled' | 'isPreinstalled'> | null;
+    apps: Pick<InstalledApps, 'origins' | 'withheld' | 'isEnabled' | 'isPreinstalled'> | null;
     installedById: Map<string, ExtensionManifest> | null;
     updates: MarketUpdatesSummary | null;
     onRail: (manifest: ExtensionManifest) => boolean;
@@ -163,6 +163,7 @@ export function lifecycleFor(
   return appLifecycle({
     installed,
     enabled: installed ? apps.isEnabled(installed.id) : false,
+    withheld: apps.withheld(appId),
     updateVersion: fork ? undefined : updates?.updates[appId]?.version,
     offered: fork ? undefined : item,
     preinstalled: apps.isPreinstalled(appId),

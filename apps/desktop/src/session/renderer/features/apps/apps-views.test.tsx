@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   saidFor: [] as [string | null, string][],
   toggle: null as null | (() => void),
   loaded: true,
+  withheld: {} as Record<string, { label: string; message: string }>,
 }));
 
 vi.mock('@renderer/features/apps/app-surface-store', async (original) => ({
@@ -39,7 +40,7 @@ vi.mock('@renderer/features/apps/app-shared-slot', () => ({
 }));
 // What is installed here, as the replica reads it (`loaded` false: not read yet).
 vi.mock('@renderer/features/apps/installed-apps', () => {
-  const apps = { mainTabOf: () => mocks.main, get allTabContributions() { return mocks.tabs; } };
+  const apps = { mainTabOf: () => mocks.main, get allTabContributions() { return mocks.tabs; }, withheld: (id: string) => mocks.withheld[id] ?? null };
   return {
     LOCAL_HOST: 'local',
     installedApps: { refresh: async () => undefined },
@@ -113,6 +114,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.main = { kind: 'clock.main', enabled: true, extensionName: 'Clock' };
     mocks.lastSession = { projectId: 'project-1', sessionId: 'task-1' };
     mocks.loaded = true;
+    mocks.withheld = {};
   });
 
   it('uses the same live page title as its task tab and keeps the App name as the initial title', () => {
@@ -168,6 +170,15 @@ describe('an App opened from the far-left rail', () => {
     expect(renderToStaticMarkup(<appView.MainPanel />)).toMatch(/data-testid="app-page"[^>]*>[^]*apps\.turnOnInSettings/);
     expect(renderToStaticMarkup(<appView.MainPanel />)).toContain(`padding-top:${WINDOW_CONTROL_BAR_HEIGHT_PX}px`);
     expect(mocks.claims).toEqual([]);
+  });
+
+  it('withheld by the edition, it says why in the edition\'s words, not where a switch is', () => {
+    mocks.main = { kind: 'clock.main', enabled: false, extensionName: 'Clock' };
+    mocks.withheld = { clock: { label: 'Not offered', message: 'Clock is not offered here.' } };
+    mocks.params = { appId: 'clock' };
+    const page = renderToStaticMarkup(<appView.MainPanel />);
+    expect(page).toContain('Clock is not offered here.');
+    expect(page).not.toContain('apps.turnOnInSettings');
   });
 
   // Reload, then the rail's App clicked before what is installed is read — the page said 「已停用」 and the title was

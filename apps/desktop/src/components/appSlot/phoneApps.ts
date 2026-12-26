@@ -1,4 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
+import { edition } from '@gugu/edition/renderer'
+import { withheldBy } from '../../session/shared/extensions/withheld'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
@@ -165,6 +167,22 @@ async function readShipped(): Promise<ExtensionManifest[]> {
 let shipped: ExtensionManifest[] = []
 let shippedIcons: Record<string, string> = {}
 let shippedAppIcons: Record<string, string> = {}
+
+/** Why the account may not use this App here, or null (`withheldBy`, as on the desktop). */
+function withheld(id: string) {
+  return withheldBy(edition.apps.refusals(), id, shipped.some((manifest) => manifest.id === id))
+}
+
+/** Refuses an install the account may not use: before anyone is asked about it, and again as its files land. */
+function requireAllowed(id: string): void {
+  const refused = withheld(id)
+  if (refused) throw new Error(refused.message)
+}
+
+/** Whether this App is used here: the person's switch is on, and the account may use it. */
+function isEnabled(id: string): boolean {
+  return !(index.disabled ?? []).includes(id) && !withheld(id)
+}
 let index: Index = { version: 1, installed: {}, serve: {} }
 
 /** 「始终用它」 on the phone: kept in this page (the desktop keeps it in main). */
@@ -200,6 +218,7 @@ function listed(): InstalledAppsList {
     dock: [],
     hiddenTabs: {},
     disabled: index.disabled ?? [],
+    refusals: edition.apps.refusals(),
     autoUpdateOff: index.autoUpdateOff ?? [],
     // Quit from the rail (#7050): the phone has no rail, and no background to stop.
     quit: [],
@@ -227,8 +246,14 @@ function tell(): void {
 }
 
 let loading: Promise<void> | null = null
+let followingPolicy = false
 /** Read once per page load: what is installed, the shipped Apps' serving, pages re-tagged if the runtime line changed. */
 function ready(): Promise<void> {
+  // Followed from the first read on: a module merely imported asks the edition nothing.
+  if (!followingPolicy) {
+    followingPolicy = true
+    edition.apps.subscribe(() => { void loading?.then(tell) })
+  }
   loading ??= inOrder(load).catch((error: unknown) => {
     loading = null
     throw error
@@ -612,6 +637,7 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
     }
     // A deadline, because the consent window only starts after this.
     const { files, manifest, manifestDigest, sha256: digest } = await readPackage(await packageBytes(found.file))
+    requireAllowed(manifest.id)
     const installed = installedHere(manifest.id)
     // Asked only about what this phone can grant (`grantableBy`): the rest is not on its pages' gugu, and a sheet about it
     // asks the person for nothing they could use here. The whole manifest is what is stored.
@@ -706,6 +732,7 @@ async function installFromMarket(args: {
   try {
     await writable()
     const { extensionId: appId, version } = args.ref
+    requireAllowed(appId)
     const key = (version: string) => `${appId}@${version}`
     let pkg = args.consent?.kind === 'given' && version ? held.get(key(version)) : undefined
     let signed = false
@@ -757,7 +784,7 @@ function notOverGugusCopy(id: string, over: { manifestDigest: string } | undefin
   if (!over) return 'it is not put in again without asking'
   const record = index.installed[id]
   if (record?.origin !== 'market') return 'it is not the market\'s copy'
-  if ((index.disabled ?? []).includes(id)) return 'it is switched off'
+  if (!isEnabled(id)) return 'it is switched off'
   if (record.manifestDigest !== over.manifestDigest) return 'it changed since it was looked at'
   return null
 }
@@ -789,6 +816,7 @@ async function store(
   files: ReadonlyMap<string, Uint8Array>,
   meta: { publisher: Publisher; sha256: string; manifestDigest: string; origin: 'attachment' | 'market'; marketSource?: MarketCodeSource },
 ): Promise<void> {
+  requireAllowed(manifest.id)
   let committed = false
   const stage = `stage-${hex(crypto.getRandomValues(new Uint8Array(8)).buffer)}`
   const pages: string[] = []
@@ -859,9 +887,8 @@ async function marketUpdates(): Promise<Result<MarketUpdatesSummary>> {
 async function autoUpdateOnce(): Promise<AppsAutoUpdated> {
   const pass: AppsAutoUpdated = { updated: [], asks: [] }
   const off = new Set(index.autoUpdateOff ?? [])
-  const disabled = new Set(index.disabled ?? [])
   const eligible = Object.values(index.installed)
-    .filter((record) => record.origin === 'market' && !disabled.has(record.manifest.id) && !off.has(record.manifest.id))
+    .filter((record) => record.origin === 'market' && isEnabled(record.manifest.id) && !off.has(record.manifest.id))
     .map((record) => ({ id: record.manifest.id, version: record.manifest.version }))
   if (eligible.length === 0) return pass
   const offers = await market.entries()
@@ -1107,6 +1134,7 @@ export const phoneApps = {
   /** Why this page load could not read the list of Apps here (null: it could); nothing is changed until it can. */
   unreadable: (): string | null => unreadable,
   firstRun,
+  withheld,
   installAttachment,
   installFromMarket,
   market,
@@ -1119,7 +1147,7 @@ export const phoneApps = {
     const record = index.installed[id]
     return record ? {
       origin: record.origin ?? 'attachment', marketSource: record.marketSource ?? null, manifestDigest: record.manifestDigest,
-      version: record.manifest.version, enabled: !(index.disabled ?? []).includes(id),
+      version: record.manifest.version, enabled: isEnabled(id),
     } : null
   },
   /** Where an App installed here came from: from the market, or from a chat (null: not installed here). */

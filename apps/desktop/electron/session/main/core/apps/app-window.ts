@@ -86,7 +86,7 @@ function configurePage(appId: string, kind: 'activate' | 'installed' | 'permissi
   if (kind === 'installed' && !isAppSessionConfigured(appId)) return;
   const service = appsService();
   const installed = service.get(appId);
-  if (kind === 'activate' && !service.isEnabled(appId)) throw new Error(`Extension is switched off: ${appId}`);
+  if (kind === 'activate' && !service.isEnabled(appId)) throw new Error(service.offReason(appId));
   configureAppSession({
     extensionId: appId,
     apiVersion: installed.manifest.apiVersion,

@@ -83,7 +83,7 @@ export function AppsSection({ installed, offered, onManage }: {
                       : phoneApps.originOf(manifest.id) === 'market'
                         ? t('settings.apps.fromMarket', { version: manifest.version })
                         : t('settings.apps.from', { version: manifest.version, name: from ?? '—' }),
-                    ...(enabled ? [] : [translateSessionMessage('apps.switchedOff')]),
+                    ...(enabled ? [] : [installed.withheld(manifest.id)?.label ?? translateSessionMessage('apps.switchedOff')]),
                     ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('apps.rowGone')] : []),
                   ].join(metadataSeparator())}
                   control={<ChevronRight className="size-4 text-[var(--text-secondary)]" />}

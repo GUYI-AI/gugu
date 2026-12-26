@@ -7,6 +7,8 @@ export interface LinkOpenDeps {
   supabaseUrl?: string;
   installed(): readonly { manifest: ExtensionManifest }[];
   isEnabled(appId: string): boolean;
+  /** Why the account may not use this App, when that is why it is off. */
+  withheld?(appId: string): string | undefined;
   /** The interface language: a failure names the App as its manifest says it there. */
   locale(): string;
   /**
@@ -72,7 +74,7 @@ export async function openLinkWith(deps: LinkOpenDeps, raw: string | OpenTarget)
   if (!installed) return { kind: 'failed', reason: 'not-installed', name: link.extensionId };
   const { manifest } = installed;
   const name = localizedManifestText(manifest, deps.locale()).name;
-  if (!deps.isEnabled(manifest.id)) return { kind: 'failed', reason: 'disabled', name };
+  if (!deps.isEnabled(manifest.id)) return { kind: 'failed', reason: 'disabled', name, detail: deps.withheld?.(manifest.id) };
   if (!manifest.contributes.tabs.some(tab => tab.name === link.tab)) return { kind: 'failed', reason: 'no-such-tab', name, detail: link.tab };
   try {
     if (link.place && 'chat' in link.place) {

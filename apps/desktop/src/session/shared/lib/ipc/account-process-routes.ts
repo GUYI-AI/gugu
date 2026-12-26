@@ -54,7 +54,7 @@ export const NAMESPACE_ROUTES = {
     sessionFilePlace: A, readChatFolderText: A, groupWorkspaceChanged: A, groupMountsChanged: A, devicesOnlineChanged: A,
     accountRevisionsSkipped: A, openWithDefaults: A, setOpenWithDefault: A, chatMembersChanged: A,
     market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A, marketExperts: A, marketExpert: A,
-    marketOffers: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, exportInstalled: A, installFromFolder: A,
+    marketOffers: A, refreshAppPolicy: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, exportInstalled: A, installFromFolder: A,
     conversationUnreadBindings: A, appCredentials: A, setAppCredential: A, saveAppCredential: A,
     unreadBindingChoices: A, setUnreadBinding: A, appGiven: A, changeAppPlaces: A, installAttachment: A,
     setPermissionGranted: A, setDock: A, setTabHidden: A, appData: A, clearAppData: A, agentSkills: A, setEnabled: A,

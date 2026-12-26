@@ -207,7 +207,7 @@ const AppMainPanel = observer(function AppMainPanel() {
       ) : installed.state === 'error' ? (
         <ReadFailed kind="block" className="p-6" data-testid="app-page-unreadable" message={translate('apps.loadFailed')} onRetry={retryOf(installed)} />
       ) : !main?.enabled ? (
-        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('apps.turnOnInSettings')}</p>
+        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{installed.value.withheld(params.appId ?? '')?.message ?? translate('apps.turnOnInSettings')}</p>
       ) : (
         <>
           {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}

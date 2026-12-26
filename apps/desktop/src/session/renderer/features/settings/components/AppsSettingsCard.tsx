@@ -804,15 +804,16 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     };
   };
   const toggleOf = (manifest: ExtensionManifest) =>
-    apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
+    apps!.canSwitch(manifest.id) ? (enabled: boolean) => void switchApp(manifest, enabled) : undefined;
 
   const marketStatus = (item: MarketListItem) => {
     const { id } = item.manifest;
     const active = operation(id);
     if (active?.phase) return { progress: pendingLabel(active.phase, translate, active.percent) };
     const state = lifecycleOf(id, item);
-    if (installedById?.has(id)) return { status: translate(state?.kind === 'update' ? 'apps.updateAction' : 'apps.installedMark') };
-    return { status: state?.kind === 'word' ? state.text : undefined };
+    // A word is all there is to say of it (not for this account, not for this version): said as it is.
+    if (state?.kind === 'word') return { status: state.text };
+    return { status: installedById?.has(id) ? translate(state?.kind === 'update' ? 'apps.updateAction' : 'apps.installedMark') : undefined };
   };
 
   const installedRows = installedRowsOf(apps, query);
@@ -913,7 +914,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         open: onOpenInstalledApp ? () => onOpenInstalledApp(manifest.id) : undefined,
         busy: !!operation(manifest.id)?.phase || !!switching[manifest.id],
         enabled: apps!.isEnabled(manifest.id),
-        setEnabled: apps!.isPreinstalled(manifest.id) ? undefined : (next) => switchApp(manifest, next),
+        setEnabled: apps!.canSwitch(manifest.id) ? (next) => switchApp(manifest, next) : undefined,
+        offNote: apps!.withheld(manifest.id) ?? undefined,
         update: state?.kind === 'update' ? async () => {
           await installFromShelf({ extensionId: manifest.id, version: state.version }, manifest.id, { singleMachine: true });
           return peekInstalledApps(host.key)?.manifests.find((entry) => entry.id === manifest.id)?.version === state.version;
@@ -1099,6 +1101,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           manifest={managed}
           iconDataUrl={apps.appIcons[managed.id]}
           enabled={enabled}
+          withheld={apps.withheld(managed.id) ?? undefined}
           switching={switching[managed.id] === true}
           lifecycle={lifecycle}
           updateError={updateError}

@@ -1,7 +1,8 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { Unplug, X } from '@/lib/icons'
 import { useState } from 'react';
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
+import type { Reading } from '@/lib/replica';
+import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { Button } from '@renderer/lib/ui/button';
@@ -9,7 +10,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { localizedManifestText } from '@shared/extensions/catalog';
-import { parseExtensionTabKind } from '@shared/extensions/manifest';
+import { parseExtensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 import type { ResolvedTab, TabResource } from './core/tab-provider';
 import type { TabHost } from './core/tab-host';
 import { GenericTabDragPreview, GenericTabItem } from './tab-bar/generic-tab-item';
@@ -64,6 +65,12 @@ export function UnavailableTabContent({ tab, host }: { tab: ResolvedTab; host: T
   );
 }
 
+/** An installed App that is off here, with what the account says of it when the account is why. */
+function offHere(installed: Reading<InstalledApps>, manifest: ExtensionManifest | undefined) {
+  if (!manifest || installed.state !== 'value' || installed.value.isEnabled(manifest.id)) return null;
+  return { manifest, refusal: installed.value.withheld(manifest.id)?.message };
+}
+
 /**
  * The placeholder itself, without the engine around it.
  *
@@ -93,7 +100,7 @@ export function UnavailableTabPlaceholder({
   // An App's tab while what is installed is not known: whether it is off or gone is not known either (drawn as placeholders).
   const listUnknown = !!parsed && installed.state !== 'value';
   const manifest = parsed && installed.state === 'value' ? installed.value.manifestFor(parsed.extensionId) : undefined;
-  const notEnabled = manifest !== undefined && installed.state === 'value' && !installed.value.isEnabled(manifest.id);
+  const off = offHere(installed, manifest);
   /** 会话类的标签页(会话页聊天 / 终端)——它们不是扩展，落到这一屏时文案要另说一句。 */
   const isSessionKind = kind === 'session' || kind === 'acp-chat' || kind === 'side-chat';
 
@@ -127,19 +134,19 @@ export function UnavailableTabPlaceholder({
     <div
       data-testid="unavailable-tab-placeholder"
       data-tab-kind={kind}
-      data-reason={listUnknown ? 'unknown' : notEnabled ? 'not-enabled' : 'unavailable'}
+      data-reason={listUnknown ? 'unknown' : off ? 'not-enabled' : 'unavailable'}
       className="flex h-full w-full flex-col items-center justify-center p-8"
     >
       <div className="flex max-w-md flex-col items-center gap-3 text-center">
         <Unplug className="size-6 text-foreground-passive" />
         <p className="font-sans text-sm font-medium text-foreground">
-          {listUnknown ? <Unknown className="w-40" /> : notEnabled
-            ? translate('tabs.notEnabledTitle', { name: localizedManifestText(manifest, locale).name })
+          {listUnknown ? <Unknown className="w-40" /> : off
+            ? translate('tabs.notEnabledTitle', { name: localizedManifestText(off.manifest, locale).name })
             : translate('tabs.unavailableTitle')}
         </p>
         <p className="text-xs text-foreground-passive">
-          {listUnknown ? <Unknown className="w-56" /> : notEnabled
-            ? translate('tabs.notEnabledDescription')
+          {listUnknown ? <Unknown className="w-56" /> : off
+            ? off.refusal ?? translate('tabs.notEnabledDescription')
             : isSessionKind
               ? /* 会话标签页落到这一屏说的是「它的提供方还没注册」（快照恢复期、provider 注销），
                    ❌ 不是「某个扩展不可用」—— 扩展语境那句话对着一条会话是错的文案
@@ -148,7 +155,7 @@ export function UnavailableTabPlaceholder({
               : translate('tabs.unavailableDescription', { kind })}
         </p>
         <div className="flex items-center gap-2">
-          {notEnabled && (
+          {off && !off.refusal && (
             <Button size="sm" disabled={enabling} onClick={() => void enable()}>
               {enabling && <LoadingIndicator size="inline" className="size-3" />}
               {translate(enabling ? 'tabs.enabling' : 'tabs.enableApp')}

@@ -4,6 +4,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '' } }));
 vi.mock('./apps-root', () => ({ appsService: () => null }));
 
 const { firstRunAtBoot, withoutRetired } = await import('./first-run-apps');
+const { firstRunRunner } = await import('@shared/extensions/first-run');
 
 // 复评 10-16: first-run at boot belongs to the desktop and 咕咕 server (both boot with `browserFeatures`). The web build's
 // headless host reads the desktop's own profile — before this it started a go on the desktop's record. bootSessionHostCore
@@ -49,5 +50,38 @@ describe('a set noted with a retired App (withoutRetired)', () => {
   it('leaves other records alone', () => {
     expect(withoutRetired({ state: 'pending' })).toEqual({ state: 'pending' });
     expect(withoutRetired({ state: 'existing' })).toEqual({ state: 'existing' });
+  });
+});
+
+describe('a set with an App the account may not use', () => {
+  it('leaves it for later without fetching it, and puts it in once it may be used', async () => {
+    let record: import('@shared/extensions/first-run').FirstRunRecord = { state: 'pending' };
+    const refused = new Set(['board']);
+    const here = new Set<string>();
+    const install = vi.fn(async (id: string) => void here.add(id));
+    const warn = vi.fn();
+    const offer = (id: string) => ({ manifest: { id } as never, version: '1.0.0', firstRun: true });
+    const runner = firstRunRunner({
+      record: async () => record,
+      save: async (next) => { record = next; },
+      offers: async () => [offer('notes'), offer('board')],
+      here: async () => [...here],
+      usable: () => true,
+      withheld: (id) => refused.has(id),
+      install,
+      arriving: () => {},
+      now: () => 'now',
+      warn,
+    });
+    await runner.run();
+    expect(install.mock.calls.map(([id]) => id)).toEqual(['notes']);
+    expect(warn).not.toHaveBeenCalled();
+    // Still of the set: named when it was first read, not dropped.
+    expect(record).toEqual({ state: 'pending', apps: ['notes', 'board'], installed: ['notes'] });
+
+    refused.clear();
+    await runner.run();
+    expect(install.mock.calls.map(([id]) => id)).toEqual(['notes', 'board']);
+    expect(record).toEqual({ state: 'done', at: 'now' });
   });
 });

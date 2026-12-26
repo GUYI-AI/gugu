@@ -1,5 +1,5 @@
 import { compareExtensionVersions, type ExtensionManifest } from '../../session/shared/extensions/manifest'
-import type { AppOrigin } from '../../session/shared/extensions/upgrade'
+import type { InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import type { PackageCard, SharedPackage } from './sharedPackages'
 
 /** A market App's installable version on this device. */
@@ -14,14 +14,15 @@ export interface AppInstallOffer {
 }
 
 /** The group's own package first, only versions newer than here. `market` null = unreadable: only what is shared is offered. */
-export function availableInstallOffers(shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: readonly ExtensionManifest[], origins: Readonly<Record<string, AppOrigin>>): AppInstallOffer[] {
-  const notHere = (manifest: ExtensionManifest) => {
-    const mine = installed.find(candidate => candidate.id === manifest.id)
+export function availableInstallOffers(shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: Pick<InstalledApps, 'manifests' | 'origins' | 'withheld'>): AppInstallOffer[] {
+  const offerable = (manifest: ExtensionManifest) => {
+    if (installed.withheld(manifest.id)) return false
+    const mine = installed.manifests.find(candidate => candidate.id === manifest.id)
     return !mine || compareExtensionVersions(mine.version, manifest.version) < 0
   }
   return [
-    ...shared.filter(pkg => notHere(pkg.manifest)).map(pkg => ({ manifest: pkg.manifest, from: { kind: 'shared' as const, card: pkg.card } })),
-    ...(market ?? []).filter(entry => origins[entry.manifest.id] !== 'fork' && notHere(entry.manifest) && !shared.some(pkg => pkg.manifest.id === entry.manifest.id))
+    ...shared.filter(pkg => offerable(pkg.manifest)).map(pkg => ({ manifest: pkg.manifest, from: { kind: 'shared' as const, card: pkg.card } })),
+    ...(market ?? []).filter(entry => installed.origins[entry.manifest.id] !== 'fork' && offerable(entry.manifest) && !shared.some(pkg => pkg.manifest.id === entry.manifest.id))
       .map(entry => ({ manifest: entry.manifest, from: { kind: 'market' as const, extensionId: entry.manifest.id, version: entry.version } })),
   ]
 }

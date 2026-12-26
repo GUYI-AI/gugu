@@ -9,7 +9,7 @@ import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol'
 
 const fixtures = vi.hoisted(() => ({
   host: vi.fn<typeof hostAppFrame>(),
-  installed: 'enabled' as 'unknown' | 'disabled' | 'enabled',
+  installed: 'enabled' as 'unknown' | 'disabled' | 'enabled' | 'withheld',
   version: '1',
   subscribe: vi.fn<ChatContextValue['subscribeAccountRevision']>(),
   onMachine: vi.fn<(deviceId: string, channel: string, deliver: (payload: unknown) => void) => () => void>(),
@@ -27,6 +27,7 @@ vi.mock('@renderer/features/apps/installed-apps', () => ({
     state: 'value',
     value: {
       isEnabled: () => fixtures.installed === 'enabled',
+      withheld: () => (fixtures.installed === 'withheld' ? { label: 'Not offered', message: 'Sample is not offered here.' } : null),
       manifestFor: () => ({ version: fixtures.version, entry: 'index.html', contributes: { tabs: [{ name: 'main' }] } }),
     },
   },
@@ -89,6 +90,9 @@ it('shows loading for an unknown reading and the missing action for a disabled A
   expect(harness.container.querySelector('[data-testid="app-missing"]')).not.toBeNull()
   expect(placeholder()).toBeNull()
   expect(fixtures.host).not.toHaveBeenCalled()
+  fixtures.installed = 'withheld'
+  await render()
+  expect(harness.container.querySelector('[data-testid="app-missing"]')?.textContent).toContain('Sample is not offered here.')
 })
 
 it('waits for the first paint and recreates the frame on an App version change', async () => {

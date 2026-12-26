@@ -1,18 +1,22 @@
 import { shelfRelation } from '@shared/extensions/catalog';
 import { compareExtensionVersions, type ExtensionManifest } from '@shared/extensions/manifest';
 import { marketCompatText, type MarketListItem } from '@shared/extensions/market';
+import type { AppWithheld } from '@gugu/edition-api/contract/shared';
 import type { SessionTranslate } from '../app-consent';
 import type { AppLifecycle } from './app-lifecycle-button';
 
 /** One lifecycle for every market surface; hosts supply their inventory and ability to open a page. */
-export function appLifecycle({ installed, enabled, updateVersion, offered, preinstalled, canOpen }: {
+export function appLifecycle({ installed, enabled, withheld, updateVersion, offered, preinstalled, canOpen }: {
   installed?: ExtensionManifest;
   enabled: boolean;
+  /** Why the account may not use the App, installed or not. */
+  withheld?: AppWithheld | null;
   updateVersion?: string;
   offered?: Pick<MarketListItem, 'manifest' | 'cloud'>;
   preinstalled: boolean;
   canOpen: boolean;
 }, translate: SessionTranslate): AppLifecycle {
+  if (withheld) return { kind: 'word', text: withheld.label, title: withheld.message };
   if (!installed) {
     if (!offered) return null;
     const compat = offered.cloud.compat;

@@ -48,6 +48,8 @@ const shell = vi.hoisted(() => ({
   marketCaps: [] as (number | undefined)[],
   /** Each time the store asked the market replica to read again (`marketUpdates.refresh`), by host. */
   marketAsked: [] as string[],
+  /** The Apps the account may not use here, as the edition answers it (`edition.apps.refusals`). */
+  refused: [] as string[],
   /** What each auto-update pass told its listeners (`onAutoUpdated`; appsHere.ts hands it to the window's notices). */
   noticed: [] as unknown[],
 }))
@@ -117,6 +119,11 @@ vi.mock('@capacitor/core', () => ({
   }),
 }))
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => SUPABASE }))
+vi.mock('@gugu/edition/renderer', async (importOriginal) => {
+  const { edition } = await importOriginal<typeof import('@gugu/edition/renderer')>()
+  const refusals = () => ({ all: null, apps: Object.fromEntries(shell.refused.map((id) => [id, { label: 'Not allowed', message: `No ${id} here.` }])) })
+  return { edition: { ...edition, apps: { ...edition.apps, refusals } } }
+})
 // An icon as this page re-encodes it: the bytes' first letters stand in for the PNG it would draw (no canvas here).
 const blobs = vi.hoisted(() => new Map<string, Blob>())
 vi.mock('../../../../apps/desktop/src/lib/redrawImage', () => ({ redrawImage: async (url: string) => `png:${await blobs.get(url)!.text()}` }))
@@ -225,6 +232,7 @@ beforeEach(() => {
   shell.marketReads = []
   shell.marketCaps = []
   shell.marketAsked = []
+  shell.refused = []
   vi.stubGlobal('__APP_VERSION__', '0.2.60')
   const kept = new Map<string, string>()
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) }
@@ -775,6 +783,21 @@ describe('the phone installs Apps from the market', () => {
     expect([...shell.versions.keys()]).toEqual(['notes@1.0.0'])
     expect(JSON.parse(shell.index!).installed.notes).toMatchObject({ origin: 'market' })
     expect(lastList().publishers.notes).toEqual({ id: 'gugu' })
+  })
+
+  it('an App the account may not use is refused before anything is asked, from the market or a chat', async () => {
+    await list('notes', '1.0.0', ['files:read'])
+    shell.refused = ['notes', 'vote']
+    const apps = await start()
+
+    for (const result of [
+      await apps.installFromMarket({ ref: { extensionId: 'notes' } }),
+      await apps.installFromMarket({ ref: { extensionId: 'notes' }, consent: { kind: 'return' } }),
+    ]) expect(result).toEqual({ success: false, error: 'No notes here.' })
+    await expect(apps.installAttachment({ messageId: await publish('vote', '1.0.0', ALICE_UPLOADER, ['chat:relay']) }))
+      .resolves.toEqual({ success: false, error: 'No vote here.' })
+    expect(shell.asked).toEqual([])
+    expect(shell.versions.size).toBe(0)
   })
 
   it('`return` hands back what it would ask and keeps the package; `given` installs it — read from the market once', async () => {

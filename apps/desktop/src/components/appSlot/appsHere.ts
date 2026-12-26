@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer'
 import { revealSessionpage } from '../../hooks/useSessionpageReveal'
 import type { ErrorDetail } from '../../session/shared/extensions/bridge-protocol'
 import { rendererLogger } from '../../lib/log'
@@ -64,6 +65,8 @@ interface AppsHere {
   installFromMarket(args: AppMarketInstall): Promise<Answer<AppMarketAnswer>>
   /** The market's Apps this device can install, each its version for here: what a group's 「用 X 打开」 offer looks among. */
   marketOffers(): Promise<Answer<{ manifest: ExtensionManifest; version: string }[]>>
+  /** The Apps a list picks among: on a computer, the market's for it; on the phone, every one the market has for a computer. */
+  catalog(): Promise<Answer<{ manifest: ExtensionManifest; iconUrl: string | null }[]>>
   /** The market index this device reads was fetched again and differs (`changed`): what it offers is read again. Returns stop. */
   onMarketChanged(listener: () => void): () => void
   /** `at`: the place a pill points at — the App that opens the file gets it as a `link` event (desktop: main; phone: its host). */
@@ -73,6 +76,8 @@ interface AppsHere {
   setOpenWithDefault(args: { key: string; tabKind: string | null }): Promise<unknown>
   /** An installed App switched on or off (161 10-16, every App has its switch): the Apps page's own switch on the desktop, the phone's store on the phone. */
   setEnabled(args: { manifest: ExtensionManifest; enabled: boolean }): Promise<Answer<unknown>>
+  /** The account's answer about its Apps was just changed from here: this device asks for it again now. */
+  refreshPolicy(): Promise<void>
   /** This device's App page, where its Apps are managed: the far-left rail's 「App」 on the desktop, settings' 「App」 on the phone. */
   openAppsPage(): void
 }
@@ -83,6 +88,7 @@ const desktop: AppsHere = {
   installAttachment: (args) => rpc.extensions.installAttachment(args),
   installFromMarket: (args) => rpc.extensions.installFromMarket(args),
   marketOffers: () => rpc.extensions.marketOffers(),
+  catalog: () => rpc.extensions.marketOffers(),
   onMarketChanged: (listener) => onMachineEvent(null, marketRefreshedChannel, (refreshed) => { if (refreshed.outcome === 'changed') listener() }),
   groupFileOpener: (args) => rpc.extensions.groupFileOpener(args),
   appInChat: (args) => rpc.extensions.appInChat(args),
@@ -95,6 +101,7 @@ const desktop: AppsHere = {
       return { success: false, error: error instanceof Error ? error.message : String(error) }
     }
   },
+  refreshPolicy: () => rpc.extensions.refreshAppPolicy(),
   openAppsPage: () => {
     revealSessionpage()
     appState.navigation.navigate('apps')
@@ -118,6 +125,14 @@ const phone: AppsHere = {
       return { success: false, error: error instanceof Error ? error.message : String(error) }
     }
   },
+  catalog: async () => {
+    try {
+      const { entries } = await phoneMarketCatalog.fetch('desktop')
+      return { success: true, data: entries.filter((entry) => entry.compat === null && !entry.deprecated) }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
   groupFileOpener: async (args) => {
     await phoneApps.ready()
     return groupFileOpener(args)
@@ -128,6 +143,7 @@ const phone: AppsHere = {
   },
   setOpenWithDefault: async (args) => phoneApps.setOpenWithDefault(args),
   setEnabled: ({ manifest, enabled }) => phoneApps.setEnabled(manifest.id, enabled),
+  refreshPolicy: () => edition.apps.refresh(),
   openAppsPage: () => window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'apps' } })),
 }
 

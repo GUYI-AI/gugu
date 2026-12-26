@@ -40,6 +40,7 @@ vi.mock('./apps-root', () => ({
       if (!service.installed) throw new Error(`App not installed: ${id}`);
     },
     isEnabled: () => service.enabled,
+    offReason: (id: string) => `Extension ${id} is turned off`,
     settings: () => ({}),
     origins: () => ({ workspace: service.workspaceOrigin }),
     hasCapability: (_id: string, capability: string) => capability === 'agents:tools' && service.agentTools,

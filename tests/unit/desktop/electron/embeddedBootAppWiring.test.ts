@@ -18,6 +18,7 @@ function setup(headless: boolean) {
     }),
     grantedHosts: () => ['example.test'],
     isEnabled: () => true,
+    withheld: () => null,
     disclosure: () => 'progressive',
   }
   type ActionOptions = { headless: boolean; requestInstallConsent: (request: unknown) => Promise<unknown>; notifyInstalledChanged?: () => Promise<void> }

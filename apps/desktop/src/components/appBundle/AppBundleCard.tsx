@@ -272,6 +272,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
     ? cardOffer({ installedVersion, installedOrigin: here?.origin, cardVersion: manifest.version, ...(newer ? { newestVersion: newer.manifest.version } : {}) })
     : null
   const installed = offer?.action === 'open'
+  const withheld = manifest && installedHere.state === 'value' ? installedHere.value.withheld(manifest.id) : null
   const waiting = awaiting !== null && (installedVersion === null || compareExtensionVersions(installedVersion, awaiting) < 0)
   useEffect(() => {
     if (awaiting !== null && !waiting) setAwaiting(null)
@@ -324,7 +325,9 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
               {t('apps.bundleCardElsewhere')}
             </span>
           )}
-          {runsHere && (
+          {runsHere && (withheld ? (
+            <span data-testid="app-bundle-card-withheld" className={`text-[length:var(--font-caption)] ${muted}`}>{withheld.message}</span>
+          ) : (
             <>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <InstallTarget selectedId={machineId} onSelect={setMachineId} />
@@ -390,7 +393,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
                   <span className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('apps.bundleCardInstallFailed')}</span>
                 )}
             </>
-          )}
+          ))}
         </>
       )}
     </div>

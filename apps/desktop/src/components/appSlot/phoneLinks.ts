@@ -25,6 +25,7 @@ export async function openPhoneLink(target: string | OpenTarget, source?: Pick<L
   return openLinkWith({
     installed: () => (installed ? installed.manifests.map((manifest) => ({ manifest })) : []),
     isEnabled: (id) => installed?.isEnabled(id) === true,
+    withheld: (id) => installed?.withheld(id)?.message,
     locale: () => document.documentElement.lang,
     resourceChat: async (chatId) => { const { token, userId } = await sendPlatform.account(); return resourceChatIdOf(token, chatId, userId) },
     sessionProject: async (sessionId) => { const listed = listedSession(readCachedDevices(), liveDeviceSessions(), sessionId); return 'row' in listed ? listed.row.session.projectId : null },
