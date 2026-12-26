@@ -2395,11 +2395,8 @@ body.barcode-scanner-active #root {
 .gg-chip[data-chat-count][data-shape='count'] {
   min-width: 17px;
   min-height: 17px;
-  height: 17px;
   padding: 0 4.5px;
-  font-size: 11px;
-  line-height: 1;
-  font-weight: var(--font-weight-medium);
+  line-height: 17px;
   color: white;
   background: var(--desktop-call);
 }
