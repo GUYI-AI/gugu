@@ -33,6 +33,7 @@ import { ThemeProvider } from './store/theme'
 import { rendererCommandEventName } from '../shared/renderer-command-protocol'
 import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
+import { LostAccountNotice } from './features/accounts/LostAccountNotice'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
@@ -101,6 +102,8 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
             <ReleaseNotesOpener />
+            {/* Only once the shell is up: a notice shown while the account still loads is gone before the person sees it. */}
+            {effectsActive && <LostAccountNotice />}
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
           </ImagePreviewProvider>
