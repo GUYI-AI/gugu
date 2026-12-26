@@ -40,5 +40,6 @@ it('keeps waits only for unread, unblocked messages in the affected line', () =>
   const held = { wait: 'undelivered', undeliveredTo: ['agent'] }
 
   expect([...deliveryWaits(messages, { agent: 1 }, wakes, new Set())]).toEqual([['before', held], ['after', held]])
-  expect([...deliveryWaits(messages, { agent: 4 }, wakes)]).toEqual([])
+  expect([...deliveryWaits(messages, { agent: 4 }, wakes, new Set())]).toEqual([])
+    expect([...deliveryWaits(messages, { agent: 1 }, wakes, new Set(['agent']))]).toEqual([])
 })

@@ -8,11 +8,11 @@ import { scheduleComposerFocus } from '@/lib/focusComposer'
 import { rendererLogger } from '@/lib/log'
 import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
-import { mergeIntoDraft, revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
+import { mergeIntoDraft, type ChatDraftState } from './useChatDraft'
 import { contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
 import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
-import { useChatStore, type DraftAudience } from '../../store/chatContext'
+import { revokeAttachmentPreviewUrls, useChatStore, withPreviewUrl, type DraftAudience } from '../../store/chatContext'
 import { holdUnsent } from '@/lib/unsentNotices'
 import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
@@ -135,7 +135,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
           return true
         }
         const back = putBack()
-        // A composer showing the restored draft acquires its own previews.
+        // The restored draft holds its own previews.
         revokeAttachmentPreviewUrls(held)
         if (back && unchanged) submission.revision = draft.revisionOf(draftChatId)
         if (back || (!typed && !files.length)) return attempt.failed(chatSendFailureNotice(files, error, t))
