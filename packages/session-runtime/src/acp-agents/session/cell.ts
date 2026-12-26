@@ -268,10 +268,6 @@ export class SessionCell {
   private get settingsBlockedReason(): string | null {
     return [...this.settingsBlockedReasons.values()].join('; ') || null;
   }
-  /** A setting is still being confirmed, or one was not: waiting messages stay in the queue until it is. */
-  private get settingsHoldQueue(): boolean {
-    return this.settingsInFlight > 0 || this.settingsBlockedReason !== null;
-  }
   /**
    * 刚落定的那一轮**还能不能被改口** —— 只由 `classifyTurnFailure` 在 prompt 边界上打开,
    * 任何一次新的落定都把它收回(见 `settleTurn`)。理由与守卫写在 `turn-failure.ts` 上:
@@ -313,7 +309,8 @@ export class SessionCell {
     this.supportsSteering = deps.supportsSteering === true;
     this.liveSettings = deps.liveSettings;
     this.pendingSessionContext = deps.sessionContext?.trim() || null;
-    this.machine = new SessionMachine(deps.sessionId);
+    // A setting is still being confirmed, or one was not: waiting messages stay in the queue until it is.
+    this.machine = new SessionMachine(deps.sessionId, () => this.settingsInFlight > 0 || this.settingsBlockedReason !== null);
     this.transcript = new AcpTranscriptParser({ sessionId: deps.sessionId, newTurnReference: () => `source:${crypto.randomUUID()}` });
     this.rawLog = new RawAcpLog({
       sessionId: deps.sessionId,
@@ -550,8 +547,7 @@ export class SessionCell {
     this.transcript.replaceHistory(this.recordedDeliveryIds instanceof Set ? [] : withoutReplayedContext(this.transcript.history));
     this.reconcileReplayedQueue();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
-    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete',
-      dequeueQueuedPrompt: !this.settingsHoldQueue });
+    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete' });
     this.emitTranscriptChanged();
   }
 
@@ -630,7 +626,7 @@ export class SessionCell {
   }
 
   applySessionReady(meta?: SessionMeta): void {
-    this.applyEvent({ type: 'SessionReady', dequeueQueuedPrompt: !this.settingsHoldQueue });
+    this.applyEvent({ type: 'SessionReady' });
     this.seedTranscriptMeta(meta);
   }
 
@@ -1781,7 +1777,7 @@ export class SessionCell {
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
       // A turn that ended before running still records its outcome (machine: WorkEnded in ready).
       if (working || this.machine.phase.kind === 'ready') this.applyEvent({ type: 'WorkEnded', outcome: machineOutcome(outcome),
-        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.settingsHoldQueue || this.closeRequested)
+        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.closeRequested)
           ? { dequeueQueuedPrompt: false } : {}) });
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
@@ -2031,7 +2027,7 @@ export class SessionCell {
   }
 
   private applyEvent(event: DomainEvent): void {
-    if (event.type === 'AdmissionReady' && (this.context().dispatchPending || this.settingsHoldQueue)) return;
+    if (event.type === 'AdmissionReady' && this.context().dispatchPending) return;
     this.interpretEffects(this.machine.apply(event));
   }
 
@@ -2909,7 +2905,7 @@ export class SessionCell {
     ).length;
     if (nextRunningAgentCount === previousRunningAgentCount) return;
     this.lastRunningAgentCount = nextRunningAgentCount;
-    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending && !this.settingsHoldQueue });
+    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending });
   }
 
   /**
