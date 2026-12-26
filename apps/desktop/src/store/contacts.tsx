@@ -374,7 +374,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests,
     requests, requestFailures, requestsStatus, loadingContacts,
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest,
-    loadContacts, loadGroups, refreshAllRequests, createGroup, renameGroup,
+    loadContacts, refreshAllRequests, createGroup, renameGroup,
     deleteGroup, updateContactAlias, setAgentDesiredStatus,
     updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
   ])
