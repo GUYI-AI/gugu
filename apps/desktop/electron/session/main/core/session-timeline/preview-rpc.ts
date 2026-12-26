@@ -4,6 +4,7 @@ import { SUBSCRIPTION_IDLE_MS } from '@gugu/session-core/session-record';
 import {
   MESSAGE_PREVIEW_RPC,
   messagePreviewTopic,
+  previewActivityLine,
   projectMessagePreview,
   type MessagePreviewPayload,
   type MessagePreviewProjection,
@@ -28,10 +29,12 @@ export type MessagePreviewHostDeps = {
   turnLimit?: number;
 };
 
+const PREVIEW_TURN_LIMIT = 4;
+
 /** 一条会话的预览投影:推给 working 栏的、session_children / session_get 行上带的,是同一份。 */
 export async function readSessionPreview(
   sessionId: string,
-  turnLimit = 4,
+  turnLimit = PREVIEW_TURN_LIMIT,
   options: { once?: boolean } = {},
 ): Promise<service.SessionTimelineResult<MessagePreviewProjection>> {
   const snapshot = await service.snapshot({ conversationId: sessionId, limit: turnLimit, ...options });
@@ -121,13 +124,13 @@ export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
     const force = pending.get(watch) === true;
     pending.delete(watch);
     try {
-      const read = await readSessionPreview(watch.sessionId, deps.turnLimit);
+      const read = await service.snapshot({ conversationId: watch.sessionId, limit: deps.turnLimit ?? PREVIEW_TURN_LIMIT });
       if (!isWatching(watch)) return;
       if (!read.ok) warn('messagePreview: snapshot failed', { topic: watch.topic, error: read.error });
       // 读不到也推:查看端照原错误码说是哪一种(记录不在这台机器上……),❌ 让它等满超时报「连不上」。
-      const projection: MessagePreviewProjection = read.ok
-        ? read.value
-        : { running: false, now: null, ended: null, entries: [], error: read.error };
+      const projection: MessagePreviewProjection & Required<Pick<MessagePreviewPayload, 'toolCalls' | 'activeAt'>> = read.ok
+        ? { ...projectMessagePreview(read.value.turns, activityPreviewSources), ...previewActivityLine(read.value) }
+        : { running: false, now: null, ended: null, entries: [], error: read.error, toolCalls: 0, activeAt: null };
       const wire = JSON.stringify(projection);
       if (wire === watch.lastWire && !force) return;
       watch.lastWire = wire;

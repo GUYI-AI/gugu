@@ -30,7 +30,7 @@ afterEach(() => {
   harness?.cleanup()
 })
 
-const token = (id: string): RunningToken => ({ id, name: id, avatarUrl: null, avatarSeed: id, stateKey: 'running', toolCount: 0, lastActiveAt: null })
+const token = (id: string): RunningToken => ({ id, name: id, avatarUrl: null, avatarSeed: id })
 
 function Surfaces() {
   const list = useRef<HTMLDivElement>(null)

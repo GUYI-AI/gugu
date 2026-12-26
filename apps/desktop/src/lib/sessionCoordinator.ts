@@ -4,6 +4,7 @@ import { isAuthRetryableFetchError, type Session, type User } from '@supabase/su
 import { hydrateIdentityAuthUser } from './auth'
 import { AccountKeptError } from './accountKeptError'
 import { edition } from '@gugu/edition/shared'
+import type { ListedPageSignIn } from '../../shared/account-process-mode'
 import { setAccessTokenOwner } from './authBoundedFetch'
 import { createClock, READ_STEPS_MS, requests } from './connection/clock'
 import { link } from './connection/link'
@@ -41,11 +42,14 @@ export interface SessionCoordinatorDeps {
   decidedSignOut?: DecidedSignOut
   /**
    * Several accounts kept signed in (desktop account processes; the phone): `open` — the sign-in kept for another one,
-   * null when none. The phone also `forget`s one signed out or lost (desktop: main does). `leave`: the one shown is about
-   * to be left for `next`; false when it is not (desktop: tasks are running and the person would rather stay).
+   * null when none; `lost` — the server ended that sign-in, its row stays saying so; `list` — every account kept. The
+   * phone also `forget`s one signed out (desktop: main does). `leave`: the one shown is about to be left for `next`;
+   * false when it is not (desktop: tasks are running and the person would rather stay).
    */
   pageSignIns?: {
     open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+    list: () => Promise<ListedPageSignIn[]>
+    lost: (accountId: string) => Promise<void>
     forget?: (accountId: string) => Promise<void>
     leave?: (shown: Session, next: Session) => Promise<boolean>
   }
@@ -180,6 +184,10 @@ export class SessionCoordinator {
   /** @@@4395 本代已请求过登出;用来认领那条迟到的 SIGNED_OUT(见 logout / handleAuthChange)。 */
   private signOutRequested: Work | null = null
   private interactiveAttempt = 0
+  /** The account shown whose sign-in the server ended, until it has been said (takeLostAccount). */
+  private lostAccount: string | null = null
+  /** Why the window's mirror is cleared: decided where the sign-in ends, read when the queued clear runs. */
+  private mirrorEnd: 'lost' | 'signed-out' = 'signed-out'
   private mirrorVersion = 0
   private mirrorTail: Promise<void> = Promise.resolve()
   private active = false
@@ -282,11 +290,11 @@ export class SessionCoordinator {
     if (!pageSignIns) throw new Error('Only a device that keeps several accounts signed in switches accounts')
     const attempt = this.beginInteractiveLogin()
     const kept = await pageSignIns.open(accountId)
-    if (!kept) return 'needs-sign-in'
-    const { data: { session }, error } = await this.deps.restoreSession(kept)
+    const restored = kept && await this.deps.restoreSession(kept)
     // Only a sign-in the server refuses needs the person again: one it could not be asked about is kept and still good.
-    if (error && !isPermanentAuthError(error)) throw errorOf(error, 'Account switch failed')
-    if (error || session?.user.id !== accountId) return 'needs-sign-in'
+    if (restored?.error && !isPermanentAuthError(restored.error)) throw errorOf(restored.error, 'Account switch failed')
+    const session = restored && !restored.error && restored.data.session?.user.id === accountId ? restored.data.session : null
+    if (!session) { await pageSignIns.lost(accountId); return 'needs-sign-in' }
     try {
       await this.acceptInteractiveSession(attempt, session)
     } catch (error) {
@@ -419,6 +427,7 @@ export class SessionCoordinator {
   private async logoutDecided(session: Session, decided: DecidedSignOut, { cleanupFailed }: { cleanupFailed: string | null }): Promise<{ success: true }> {
     const generation = this.nextGeneration()
     this.leaving = false
+    this.mirrorEnd = 'signed-out'
     abortAuthSessionBoundary()
     // The account's message store is its process's data, kept with its sessions (that process has left).
     clearMessageWindows(session.user.id)
@@ -805,12 +814,13 @@ export class SessionCoordinator {
     return flight
   }
   private async finishTerminal(plan: TerminalPlan): Promise<boolean> {
-    const session = plan.session
+    const session = plan.session, lost = plan.status === 'expired'
     if (session) try {
       await this.deps.clearPersistedSession(session, this.generationAbort.signal)
-      const forget = this.deps.pageSignIns?.forget
-      if (forget) await forget(session.user.id)
+      // A sign-in the server ended keeps its account listed, to be signed in again; a sign-out takes it off this device.
+      await (lost ? this.deps.pageSignIns?.lost : this.deps.pageSignIns?.forget)?.(session.user.id)
       if (!this.generationIsCurrent(plan.generation)) return false
+      if (lost) this.lostAccount = session.user.id
       plan.session = null
       this.resetRetry('terminal-storage')
     } catch (error) {
@@ -821,15 +831,60 @@ export class SessionCoordinator {
     }
     if (!this.generationIsCurrent(plan.generation)) return false
     abortAuthSessionBoundary()
-    this.show(plan.event, { status: plan.status, session: null, user: null, error: this.deps.getPersistedSessionState().warning })
-    return this.setMirrorDesired(null, { generation: plan.generation }, true).then(() => true, () => false)
+    this.mirrorEnd = lost ? 'lost' : 'signed-out'
+    const others = lost ? await this.otherSignIns() : []
+    if (!this.generationIsCurrent(plan.generation)) return false
+    // While another account is tried, who is signed in is not decided yet: no login page in between.
+    this.show(plan.event, { status: others.length ? 'boot-restoring' : plan.status, session: null, user: null, error: this.deps.getPersistedSessionState().warning })
+    const cleared = this.setMirrorDesired(null, { generation: plan.generation }, true).then(() => true, () => false)
+    // After the clear, and outside this flight: taking an account is a sign-in of its own.
+    if (others.length) void cleared.then(() => this.showAnother(others, plan.generation))
+    else this.lostAccount = null
+    return cleared
+  }
+
+  /** The other accounts kept here that may still sign in, personal ones first. */
+  private async otherSignIns(): Promise<string[]> {
+    try {
+      const kept = await this.deps.pageSignIns?.list() ?? []
+      return kept.filter(row => !row.signedOut && row.accountId !== this.lostAccount)
+        .sort((a, b) => Number(a.space?.kind === 'organization') - Number(b.space?.kind === 'organization'))
+        .map(row => row.accountId)
+    } catch (error) {
+      rendererLogger('auth/session').error({ error: String(error) }, 'The accounts kept here could not be read after a sign-in was lost')
+      return []
+    }
+  }
+
+  /** The account shown lost its sign-in: the next one kept here that still signs in is shown, else the login page. */
+  private async showAnother(accountIds: string[], generation: number): Promise<void> {
+    for (const accountId of accountIds) {
+      // Someone signed in meanwhile: theirs stands.
+      if (!this.generationIsCurrent(generation)) return
+      try {
+        if (await this.switchAccount(accountId) === 'switched') return
+      } catch (error) {
+        rendererLogger('auth/session').error({ error: String(error) }, 'Another account kept here could not be shown')
+      }
+    }
+    if (!this.generationIsCurrent(generation)) return
+    // The login page says it itself.
+    this.lostAccount = null
+    this.setSnapshot({ status: 'expired', session: null, user: null, error: this.deps.getPersistedSessionState().warning })
+  }
+
+  /** The account whose sign-in was lost while another took its place; answered once, for the notice. */
+  takeLostAccount(): string | null {
+    const lost = this.lostAccount
+    this.lostAccount = null
+    return lost
   }
 
   private async setMirrorDesired(session: Session | null, work: Work, drainAfterStop = false,
     version = ++this.mirrorVersion, attempt = 0): Promise<void> {
     const task = this.mirrorTail.catch(() => undefined).then(async () => {
       if ((!drainAfterStop && !this.workIsCurrent(work, false)) || version !== this.mirrorVersion) return
-      if (session) await this.deps.writeMirror(session); else await this.deps.clearMirror(this.snapshot.status === 'expired' ? 'lost' : 'signed-out')
+      if (session) await this.deps.writeMirror(session); else await this.deps.clearMirror(this.mirrorEnd)
     })
     this.mirrorTail = task
     try {
@@ -944,7 +999,8 @@ export const sessionCoordinator = new SessionCoordinator({
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
   },
-  ...(platform.openPageSignIn ? { pageSignIns: { open: platform.openPageSignIn,
+  ...(platform.openPageSignIn && platform.listPageSignIns && platform.lostPageSignIn ? { pageSignIns: {
+    open: platform.openPageSignIn, list: platform.listPageSignIns, lost: platform.lostPageSignIn,
     forget: platform.forgetPageSignIn,
     leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),

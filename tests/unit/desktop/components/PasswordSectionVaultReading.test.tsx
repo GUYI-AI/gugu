@@ -3,6 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PasswordItem, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '../../../../packages/core/src/shared/passwordBetaProtocol'
 import { requestPasswordFill } from '../../../../packages/core/src/shared/passwordBetaProtocol'
+import type { ContactUser } from '../../../../packages/core/src/shared/types/contacts'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
 
 
@@ -110,36 +111,50 @@ describe('Settings → 密码 reads the vault as a reading fed by its push', () 
   })
 })
 
-describe('the Agents a password can be given to come from the process that holds the sessions', () => {
+describe('the Agents a password can be given to are the person\'s contacts', () => {
+  const agent = (id: string, name: string): ContactUser => ({ id, type: 'agent', display_name: name, avatar: null, owner_user_id: 'me' }) as ContactUser
+  const granted = { ...item('a', 'GitHub'), grants: [{ subject: 'agent:away', level: 'read' as const }] }
+  const show = (contactsStatus: 'loading' | 'ready', contacts: ContactUser[]) =>
+    renderWithAppProviders(harness, createNode(PasswordSection), { auth: { id: 'me' }, contacts: { contacts, contactsStatus } })
   const openGrants = async () => {
     await waitForCondition(() => text().includes('GitHub'), 'list not drawn')
     const row = (words: string) => [...harness.container.querySelectorAll<HTMLElement>('*')].filter((node) => node.childElementCount === 0 && node.textContent === words).at(-1)!
     await clickElement(row('GitHub'))
     await clickElement(row('已授权的智能体'))
   }
-  const answer = (read: () => Promise<unknown>) => {
-    vi.stubGlobal('__GUGU_TASK_HOST_BRIDGE__', { invoke: vi.fn((channel: string) => channel === 'sessions.passwordGrantCandidates' ? read() : new Promise(() => {})), eventOn: () => () => {}, eventSend: () => {} })
-  }
-  afterEach(() => { vi.unstubAllGlobals() })
-  const granted = { ...item('a', 'GitHub'), grants: [{ subject: 'agent:1', level: 'read' as const }] }
+  const row = () => harness.container.querySelector('[data-testid="password-grant-away"]')!
 
-  it('names a granted Agent once they are read, never "removed" before', async () => {
-    let reply!: (value: unknown) => void
-    answer(() => new Promise((resolve) => { reply = resolve }))
+  it('holds the name until the contacts are read, then names an Agent that runs elsewhere', async () => {
     fakeVault(async () => ({ ok: true, snapshot: snapshotOf(granted) }))
-    await render(); await openGrants()
+    await show('loading', []); await openGrants()
+    expect(row().querySelector('[data-unknown]')).not.toBeNull()
     expect(text()).not.toContain('已移除')
-    await act(async () => { reply([{ subject: 'agent:1', name: 'Codex 5' }]) })
-    await waitForCondition(() => text().includes('Codex 5'), 'the Agent is not named')
+    await show('ready', [agent('away', 'Codex 5')])
+    expect(row().textContent).toContain('Codex 5')
   })
 
-  it('says a list that could not be read, not "no options"', async () => {
-    answer(() => Promise.reject(new Error('unreadable')))
+  it('says removed only of one the contacts do not have', async () => {
     fakeVault(async () => ({ ok: true, snapshot: snapshotOf(granted) }))
-    await render(); await openGrants()
-    await waitForCondition(() => harness.container.querySelector('[data-testid="password-grants"] button') !== null && !harness.container.querySelector('[data-testid="password-grants"] [data-unknown]'), 'failure not said')
-    expect(text()).not.toContain('已移除')
-    expect(text()).not.toContain('授权智能体')
+    await show('ready', []); await openGrants()
+    expect(row().textContent).toContain('已移除的智能体')
+  })
+
+  it('offers the Agents not yet given access, and gives the one picked read access', async () => {
+    const vault = fakeVault(async () => ({ ok: true, snapshot: snapshotOf(granted) }))
+    await show('ready', [agent('away', 'Codex 5'), agent('here', 'Codex 6')]); await openGrants()
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="password-grant-add"]')!)
+    expect(document.querySelector('[data-testid="agent-option-away"]')).toBeNull()
+    await clickElement(document.querySelector<HTMLElement>('[data-testid="agent-option-here"]')!)
+    expect(vault.invoke).toHaveBeenCalledWith({ type: 'grants', reference: granted.reference,
+      grants: [{ subject: 'agent:away', level: 'read' }, { subject: 'agent:here', level: 'read' }] })
+  })
+
+  it.each([['可读写', [{ subject: 'agent:away', level: 'write' }]], ['取消授权', []]])('changes access from the one dropdown (%s)', async (choice, grants) => {
+    const vault = fakeVault(async () => ({ ok: true, snapshot: snapshotOf(granted) }))
+    await show('ready', [agent('away', 'Codex 5')]); await openGrants()
+    await clickElement(row().querySelector<HTMLElement>('[data-slot="select-trigger"]')!)
+    await clickElement([...document.querySelectorAll<HTMLElement>('[data-slot="select-item"]')].find((option) => option.textContent === choice)!)
+    expect(vault.invoke).toHaveBeenCalledWith({ type: 'grants', reference: granted.reference, grants })
   })
 })
 
