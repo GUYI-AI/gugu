@@ -4,12 +4,15 @@ import { passwordErrorText } from '../passwordErrorText'
 import { replica, useReplica, type Retry } from '../replica'
 import { rpc } from '@/session/renderer/lib/ipc'
 
+/** Why the vault did not answer: the line the person reads, and its `code`. */
+export class PasswordVaultFailure extends Error { constructor(readonly code: string) { super(passwordErrorText(code)) } }
+
 /** One vault command answered by this device's vault; a refusal is an error carrying the line the person reads. */
 async function ask(command: PasswordUiCommand): Promise<Extract<PasswordUiReply, { ok: true }>> {
   const vault = window.passwordVaultBeta
-  if (!vault) throw new Error(passwordErrorText(''))
+  if (!vault) throw new PasswordVaultFailure('')
   const reply = await vault.invoke(command)
-  if (!reply.ok) throw new Error(passwordErrorText(reply.code))
+  if (!reply.ok) throw new PasswordVaultFailure(reply.code)
   return reply
 }
 

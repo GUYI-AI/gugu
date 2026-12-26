@@ -68,6 +68,37 @@ describe('Settings → 密码 reads the vault as a reading fed by its push', () 
     expect(snapshotReads(vault.invoke)).toBe(2)
   })
 
+  describe('passwords whose files are gone', () => {
+    const page = () => harness.container.querySelector('[data-testid="password-missing"]')
+    const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(entry => entry.textContent === label).at(-1)
+    const shown = async (code: string, then: (command: PasswordUiCommand) => PasswordUiReply = () => ({ ok: false, code })) => {
+      let reply: PasswordUiReply = { ok: false, code }
+      const vault = fakeVault(async command => command.type === 'snapshot' ? reply : then(command))
+      await render(); await waitForCondition(() => page() !== null, 'page not drawn')
+      return { ...vault, back: async () => { reply = { ok: true, snapshot: snapshotOf(item('a', 'GitHub')) }; await vault.push() }, asked: (type: string) => vault.invoke.mock.calls.filter(([command]) => command.type === type).length }
+    }
+    it('starts empty only after it was asked', async () => {
+      const vault = await shown('DATA_MISSING', () => ({ ok: true, snapshot: snapshotOf() }))
+      await clickElement(button('从空白开始')!); await clickElement(button('取消')!)
+      expect(vault.asked('start-empty')).toBe(0)
+      await clickElement(button('从空白开始')!)
+      expect(document.querySelector('[data-testid="password-start-empty"]')).not.toBeNull()
+      await clickElement(button('从空白开始')!)
+      await waitForCondition(() => page() === null, 'page still there')
+      expect(vault.asked('start-empty')).toBe(1); expect(document.querySelector('[data-testid="password-start-empty"]')).toBeNull()
+    })
+    it.each([['DATA_MISSING_SYNCED', '连上网络后会自动从云端恢复'], ['DATA_MISSING_UNOPENED', '云端存有你的密码，但暂时恢复不了']])('only offers to try again where the cloud has them (%s), and draws them once they are back', async (code, words) => {
+      const vault = await shown(code)
+      expect(text()).toContain(words)
+      expect(button('从空白开始')).toBeUndefined()
+      await clickElement(button('重试')!)
+      expect(vault.asked('retry')).toBe(1); expect(page()).not.toBeNull(); expect(document.querySelector('[role="alert"]')).toBeNull()
+      await vault.back()
+      await waitForCondition(() => text().includes('GitHub'), 'list not drawn')
+      expect(page()).toBeNull(); expect(document.querySelector('[role="alert"]')).toBeNull()
+    })
+  })
+
   it('shares one read and one feed with the other surfaces that show the vault', async () => {
     const { usePasswordVault } = await import('../../../../apps/desktop/src/lib/passwordBetaNotifications')
     function Count() { return <span data-testid="count">{usePasswordVault().snapshot?.items.length}</span> }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -49,7 +49,7 @@ async function computer() {
       acquireFeatureGuard: async () => ({ status: 'ready', signal: new AbortController().signal, assertCurrent() {} }), invalidate: async event => { ended.push(event.reason) }, keys,
       sync: { publish: async change => { await port.sync!.publish(change); await published() }, opened: id => port.sync!.opened(id), wrote: id => port.sync!.wrote(id) } })
     const sync = port.sync = new VaultSync({ root: syncDirectory(files, owner), ownerId: owner, deviceId, keys, changed() {}, rpc: cloud.rpc,
-      vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
+      vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
     const app = { vault, sync, ended, storage, stop: async () => { await vault.dispose(); await sync.close() } }
     running.push(app)
     return app
@@ -189,13 +189,103 @@ describe('a synced vault whose files are swapped', () => {
     const { start, away, cloud } = await computer()
     const app = start(); await app.sync.refresh()
     let once = true
-    cloud.net.pulled = async () => { if (!once) return; once = false; await app.vault.lock(); await away('folder'); await app.vault.list(person) }
+    cloud.net.pulled = async () => { if (!once) return; once = false; await app.vault.lock(); await away('folder'); await app.vault.startEmpty(person) }
     await app.sync.refresh(); await app.sync.refresh()
     expect(await passwords(app)).toEqual(['a=a-old', 'b=b-old'])
   })
 })
 
+describe('a synced computer whose password files are gone', () => {
+  const list = async ({ vault }: App) => vault.list(person).then(items => items.map(item => item.origin.slice(8, -8)).sort(), (error: { code: string }) => error.code)
+  const gone = async () => { const pc = await computer(); await pc.away('folder'); pc.cloud.writes.length = 0; pc.cloud.since.length = 0; return { ...pc, app: pc.start() } }
+  it('gets them back from the cloud, asked for once, before anything is said', async () => {
+    const { app, cloud } = await gone()
+    expect(await list(app)).toBe('DATA_MISSING')
+    await app.sync.cloudCopy()
+    expect(await list(app)).toEqual(['a', 'b'])
+    expect(await edit(app, 'a', 'later')).toBe('saved')
+    expect(cloud.writes).toEqual(['save'])
+  })
+  it('takes what the cloud has into the empty vault: nothing there is changed, and what is not here is not deleted there', async () => {
+    const { app, cloud, cloudHolds } = await gone()
+    await app.vault.startEmpty(person); expect(await list(app)).toEqual([])
+    expect(await code(app.vault.save(person, randomUUID(), login('c', 'too early')))).toBe('SYNCING')
+    await app.sync.refresh(); await app.sync.refresh()
+    expect(await passwords(app)).toEqual(['a=a-old', 'b=b-old'])
+    expect(cloud.writes).toEqual([]); expect(await cloudHolds()).toEqual(['a=a-old', 'b=b-old'])
+  })
+  it('gets them back by itself when the cloud can be reached again', async () => {
+    const { app, cloud } = await gone(); cloud.net.offline = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      expect(await app.sync.cloudCopy()).toBe('unreached'); expect(await list(app)).toBe('DATA_MISSING')
+      const tries = vi.spyOn(app.sync, 'refresh')
+      await vi.advanceTimersByTimeAsync(15_000); await tries.mock.results.at(-1)!.value.catch(() => undefined)
+      expect(tries).toHaveBeenCalledOnce(); expect(await list(app)).toBe('DATA_MISSING')
+      cloud.net.offline = false
+      await vi.advanceTimersByTimeAsync(15_000); await tries.mock.results.at(-1)!.value
+      expect(await list(app)).toEqual(['a', 'b'])
+      const settled = tries.mock.calls.length + 1
+      await vi.advanceTimersByTimeAsync(60_000); expect(tries.mock.calls.length).toBeLessThanOrEqual(settled)
+    } finally { vi.useRealTimers() }
+    expect(cloud.writes).toEqual([])
+  })
+  it('gets them back when they went while Gugu is open', async () => {
+    const pc = await computer(), app = pc.start(); await app.sync.refresh()
+    await app.vault.lock(); await pc.away('folder')
+    await app.sync.cloudCopy()
+    expect(await list(app)).toEqual(['a', 'b'])
+  })
+  it.each(['removed', 'gone'] as const)('is told so when the cloud does not have them for it any more (%s), and can start empty', async how => {
+    const { app, cloud } = await gone(); cloud.net.offline = true
+    expect(await app.sync.cloudCopy()).toBe('unreached')
+    cloud.net.offline = false; cloud.net[how] = true
+    await app.sync.refresh().catch(() => undefined)
+    expect(await app.sync.cloudCopy()).toBe('none'); expect(await list(app)).toBe('DATA_MISSING')
+    await app.vault.startEmpty(person)
+    expect(await list(app)).toEqual([])
+    await app.vault.save(person, randomUUID(), login('new', 'new')).catch(() => undefined)
+    expect(cloud.writes).toEqual([])
+  })
+  it.each(['an answer it does not know', 'no key for it', 'a password that does not open'] as const)('waits, giving nothing up, while the cloud answers and they cannot be opened (%s)', async what => {
+    const { app, cloud, device, mark, here } = await gone(), kept = async () => [await readFile(device, 'utf8'), await readFile(mark, 'utf8')], before = await kept()
+    cloud.net.answer = answer => what === 'an answer it does not know' ? { ...answer, epoch: 'new' } : what === 'no key for it' ? { ...answer, shares: [] }
+      : { ...answer, items: answer.items.map((item, at) => at ? item : { ...item, ciphertext: item.ciphertext && `AAAA${String(item.ciphertext).slice(4)}` }) }
+    const tries = vi.spyOn(app.sync, 'refresh')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      expect(await app.sync.cloudCopy()).toBe('unopened'); expect(await list(app)).toBe('DATA_MISSING')
+      await vi.advanceTimersByTimeAsync(60_000); expect(tries).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+    expect(await kept()).toEqual(before); expect(await readdir(join(here, owner))).toEqual(['installation.json'])
+    cloud.net.answer = answer => answer
+    // The next change hint, or a retry.
+    await app.sync.refresh()
+    expect(await list(app)).toEqual(['a', 'b']); expect(await edit(app, 'a', 'later')).toBe('saved')
+  })
+  it('that never joined the sync does not ask the cloud', async () => {
+    const pc = await computer(); await rm(pc.here, { recursive: true })
+    const first = pc.start(); await first.vault.list(person); await first.stop(); await pc.away('folder')
+    const app = pc.start()
+    pc.cloud.since.length = 0
+    expect(await app.sync.cloudCopy()).toBe('none'); expect(await list(app)).toBe('DATA_MISSING')
+    expect(pc.cloud.since).toEqual([])
+  })
+})
+
 describe('a synced vault whose files stay', () => {
+  it('is in the cloud again when nothing is there any more, and goes on syncing', async () => {
+    const { start, cloud, here } = await computer(), app = start(); await app.sync.refresh()
+    cloud.reset()
+    expect((await app.sync.refresh()).state).toBe('ready')
+    expect(await passwords(app)).toEqual(['a=a-old', 'b=b-old']); expect(await edit(app, 'a', 'later')).toBe('saved')
+    expect(cloud.live()).toBe(2)
+    // What is there now opens with the key that is there, not with the old one this run still had.
+    await app.stop(); const next = start(); expect((await next.sync.refresh()).state).toBe('ready')
+    expect(await edit(next, 'b', 'later')).toBe('saved')
+    await rm(join(here, owner, hash(owner)), { recursive: true }); await next.stop(); const last = start()
+    expect(await last.sync.cloudCopy()).toBe('unopened'); expect(await passwords(last)).toEqual(['a=later', 'b=later'])
+  })
   it('pulls only what changed, after its own saves, a refused one, a lock and a restart', async () => {
     const { start, cloud } = await computer()
     cloud.since.length = 0

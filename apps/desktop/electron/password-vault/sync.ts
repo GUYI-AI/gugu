@@ -20,7 +20,11 @@ export type SyncRpc = (name: string, args: Record<string, unknown>) => Promise<u
 export interface SyncVault {
   syncExport(): Promise<(SyncValue & { id: string })[]>
   syncApply(changes: { id: string; value?: SyncValue }[]): Promise<void>
+  /** Where its files are gone: a new, empty one. */
+  startEmpty(): Promise<void>
 }
+/** Between two tries to bring passwords back that are gone from this computer. */
+const BRING_BACK_MS = 15_000
 interface SyncDevice { deviceId: string; label: string; platform: string; current: boolean }
 /** new: nobody opened it yet · elsewhere: opened on another device (or before this app restarted) · waiting: our nonce is
  * posted, the device has not revealed yet · compare: both screens show `code` · mismatch: the device broke its commitment. */
@@ -86,15 +90,20 @@ export class VaultSync {
   #unchecked?: string
   /** The one the sync state is for (`synced-vault`), read once: what is on the disk later may be a copy put back. */
   #synced?: string
+  /** The password files are gone from this computer (`DATA_MISSING`), as the last pull found. */
+  #missing = false
+  /** The last pull did not get as far as the cloud. */
+  #unreached = false
   #closed = false
   #closing?: Promise<void>
+  #later?: ReturnType<typeof setTimeout>
   readonly #active = new Set<Promise<unknown>>()
   /** Per requesting device: the nonce this device posted as approver, and the key and commitment it saw before posting.
    * Lost on restart: the request then shows as elsewhere, and opening it again starts a new round. */
   readonly #challenges = new Map<string, { nonce: string; publicKey: string; commitment: string }>()
   constructor(options: VaultSyncOptions) { this.#o = options }
   view(): SyncView { return this.#view }
-  sealAdmission(): void { this.#closed = true }
+  sealAdmission(): void { this.#closed = true; clearTimeout(this.#later) }
   dispose() { this.sealAdmission(); this.#secret?.fill(0); this.#secret = undefined; this.#vaultKey?.key.fill(0); this.#vaultKey = undefined; this.#file = undefined; this.#challenges.clear(); this.#view = { state: 'off' } }
 
   /** Seal admission before waiting for independent publish operations,
@@ -215,16 +224,33 @@ export class VaultSync {
   /** Pull, join, merge and apply. Safe to call often; serialized. */
   refresh(): Promise<SyncView> {
     return this.serial(async () => {
-      try { this.#view = await this.step() }
-      catch (error) { if (!(error instanceof SyncError) || error.code !== 'OFFLINE') this.#view = { state: 'off' }; throw error }
-      finally { this.#o.changed() }
+      try { this.#view = await this.step(); this.#unreached = false }
+      catch (error) {
+        this.#unreached = error instanceof SyncError && error.code === 'OFFLINE'
+        if (!this.#unreached) this.#view = { state: 'off' }
+        // ❌ left to the next change hint: the person has no passwords until then, and the connection may never have dropped.
+        else if (this.#missing) this.later(BRING_BACK_MS)
+        throw error
+      } finally { this.#o.changed() }
       return this.#view
     })
+  }
+  /** Asked when the password files are gone from this computer: what of the cloud's copy? Waits for the first pull since they
+   * are, which brings them back when it can. `none`: this device never joined, was removed, or nothing is there · `unreached`:
+   * they come back once it is · `unopened`: it answered, and they could not be opened (an answer this version does not know,
+   * no key yet). That may pass, so the person can only wait: ❌ this device's key or its membership given up for it. */
+  async cloudCopy(): Promise<'none' | 'unreached' | 'unopened'> {
+    if (!(await this.track(() => this.load())).trusted) return 'none'
+    await this.#queue
+    if (!this.#missing) await this.refresh().catch(() => undefined)
+    return !this.#file?.trusted ? 'none' : this.#unreached ? 'unreached' : 'unopened'
   }
   private async fetch(file: DeviceFile, since: string, logSince = this.trusted(file)?.seq ?? 0) {
     const parsed = remoteState.safeParse(await this.call('password_vault_state', { p_device_id: file.deviceId, p_since: Number(since), p_log_since: logSince }))
     if (!parsed.success) throw new SyncError('INVALID')
     if (parsed.data.initialized) await this.verify(file, parsed.data)
+    // Nobody's passwords are there any more: what this device was a member of is gone, and its key with it.
+    else if (file.trusted) { delete file.trusted; this.#vaultKey?.key.fill(0); this.#vaultKey = undefined; await this.startOver(file) }
     return parsed.data
   }
   /** While this device is a member, the cloud's word on who holds the key and which key is current counts only as far
@@ -293,11 +319,11 @@ export class VaultSync {
     if ((this.#synced ??= await readFile(this.syncedPath, 'utf8').catch(() => '')) !== vault) await this.startOver(file)
     if (this.#unchecked === vault) this.#unchecked = undefined
   }
-  private later(): void { setTimeout(() => { void this.refresh().catch(() => {}) }, 0) }
+  private later(delay = 0): void { clearTimeout(this.#later); this.#later = setTimeout(() => { void this.refresh().catch(() => {}) }, delay); this.#later.unref?.() }
   private async step(): Promise<SyncView> {
     const file = await this.load()
     // Opens the vault. One that cannot be opened now says so where it is used, and is looked at next time.
-    if (file.merged) await this.#o.vault.syncExport().catch(() => undefined)
+    this.#missing = !!file.trusted && await this.#o.vault.syncExport().then(() => false, error => error instanceof VaultError && error.code === 'DATA_MISSING')
     await this.check(file)
     const since = file.revision, current = await this.fetch(file, since)
     let state = current.initialized ? current : await this.initializeVault(file)
@@ -313,6 +339,7 @@ export class VaultSync {
     }
     const vaultKey = await this.openVaultKey(state, file)
     if (!vaultKey) return { state: 'joining' }
+    if (this.#missing) { await this.makeRoom(file, vaultKey); return this.step() }
     // A brand-new member pulls everything once, then only what changed.
     if (!file.merged && since !== '0') { Object.assign(file, { revision: '0', versions: {} }); state = await this.fetch(file, '0') as RemoteState }
     this.#state = state
@@ -322,6 +349,13 @@ export class VaultSync {
     if (this.#state !== state) return this.step()
     if (state.rotationRequired && me.scope === 'full') { await this.rotate([]); this.#state = state = await this.fetch(file, file.revision) as RemoteState }
     return this.ready(file, state)
+  }
+  /** The password files are gone here. All of it is in the cloud, and opens: an empty vault, for the pull from the start that
+   * every new one gets. */
+  private async makeRoom(file: DeviceFile, vaultKey: Buffer): Promise<void> {
+    const all = await this.fetch(file, '0') as RemoteState
+    for (const item of all.items) if (!item.deleted) this.open(vaultKey, item)
+    await this.#o.vault.startEmpty()
   }
   private async requestJoin(file: DeviceFile): Promise<Extract<SyncView, { state: 'joining' | 'blocked' }>> {
     file.nonce = c.randomNonce(); delete file.pinned; delete file.pinnedKey; await this.save()
