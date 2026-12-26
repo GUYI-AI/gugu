@@ -696,6 +696,8 @@ export class SessionCell {
 
   push(event: NormalizedEvent, submitted = false): void {
     if (event.kind === 'ignored' || !this.acceptConfigUpdate(event)) return;
+    // Not transcript and not turn state: the question's words are already there as the agent's message.
+    if (event.kind === 'harness_ask') return void this.deps.callbacks?.onAsked?.(event.ask);
     if (event.kind === 'config') event = { ...event, options: withDeclaredCategories(event.options, this.liveSettings) };
     if (event.kind === 'commands') event = { ...event, commands: event.commands.filter(({ name }) => !isWithheldCommand(commandToken(name), this.deps.withheldCommands)) };
     if (event.kind === 'terminal_snapshots') {

@@ -1,6 +1,7 @@
 import { buildSystemNoticeEnvelope, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { expect, it } from 'vitest';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
+import { CODEX_QUESTION_REPLY_TAG, questionReplyText } from './question-answer';
 import { isOwnerTypedInput, personalConversationMessages, personalConversationPreview } from './personal-conversation';
 
 const chat = (chatKind: 'dm' | 'group') => renderDeliveryEnvelope({ route: 'chat', chat: `${chatKind}-1`, chatKind, from: 'Someone',
@@ -46,6 +47,18 @@ it('keeps a completed App delivery out of the sidebar without hiding a pasted ex
   expect(preview(typed('manual', 'My last question'), receipt)).toBe('My last question');
   expect(preview(receipt, { ...reply('done'), at: 2 })).toBe('re done');
   expect(preview(typed('example', example))).toBe(example);
+});
+
+it('shows what was answered on a question card, not the wrapping the agent reads', () => {
+  const typed = (id: string, text: string) => user(id, text, { guguOrigin: 'manual' });
+  const preview = (...items: TranscriptMessage[]) => personalConversationPreview(turn({ kind: 'owner' }, items))?.text;
+  const questions = ['Lunch?', 'When?'];
+  const codex = (outcome: Parameters<typeof questionReplyText>[2]) =>
+    typed('codex', questionReplyText({ tag: CODEX_QUESTION_REPLY_TAG, questionIds: ['a', 'b'] }, questions, outcome));
+  expect(preview(codex([{ selected: ['noodles'] }, { selected: [], other: 'noon' }]))).toBe('noodles / noon');
+  expect(preview(typed('gugu', '<gugu_question_answer>\n{"state":"answered","answers":[{"selected":["noodles"]}]}\n</gugu_question_answer>\nThe owner submitted.')))
+    .toBe('noodles');
+  expect(preview(typed('before', 'My last question'), codex('dismissed'))).toBe('My last question');
 });
 
 it('keeps the line breaks of a reply, so a code fence still opens on its own line', () => {
